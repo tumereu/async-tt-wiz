@@ -4336,9 +4336,9 @@ class GameDevice(
      * A recording going on: begun after event [start] on [model] (a copy of the state there). [events]: those read so far into
      * [recorder], in order (kept here: the line may be trimmed, or loaded again from a later point). [said]: what the player said
      * they mean by a step's choices ([MacroAsk]), by the step's place and only while that step is the very input it was said of
-     * (an Undo and another step there asks anew).
+     * (a step taken back takes it along: made again, it is asked about again, STK-268).
      */
-    private class Recording(val start: String, val model: GameModel) {
+    private class Recording(var start: String, val model: GameModel) {
         val events = mutableListOf<GameEvent>()
         var recorder: Macros.Recorder? = null
         val said = HashMap<Int, Said>()
@@ -4815,7 +4815,7 @@ class GameDevice(
                 if (command.rounds !in 1..Macros.MAX_ROUNDS) return no("1 to ${Macros.MAX_ROUNDS} rounds")
                 val under = review ?: return no("no macro under review")
                 if (under.open.isNotEmpty()) return no("${under.open.size} choices are still to be said")
-                Macros.problem(under.macro)?.let { return no(it) }
+                Macros.problem(under.macro)?.let { return cant(MacroCause.Failed, it) }
                 return startRun(under.macro, command.rounds, ::cant) {
                     review = null
                     change(SettingsChange.SaveMacro(under.macro))
@@ -4873,16 +4873,23 @@ class GameDevice(
             macroLog("recording begun after ${rec.start.take(8)} dropped: $why (${where()}, line from ${session.lineStart.take(8)})")
             return null
         }
+        fun after(id: String): Int = if (id == session.lineStart) 0 else line.indexOfLast { it.id == id }.let { if (it < 0) -1 else it + 1 }
         // The last event read that still stands, and where the line goes on after it
         var stands = rec.events.size
         var next: Int
         while (true) {
-            val id = if (stands == 0) rec.start else rec.events[stands - 1].id
-            next = if (id == session.lineStart) 0 else line.indexOfLast { it.id == id }.let { if (it < 0) -1 else it + 1 }
+            next = after(if (stands == 0) rec.start else rec.events[stands - 1].id)
             if (next >= 0 || stands == 0) break
             stands--
         }
-        if (next < 0) return drop("its start left the line")
+        if (next < 0) {
+            // SYS-077: the other player's own same event took the place of the one it began after, the board as it was
+            val same = adoptedAs(rec.start) ?: return drop("its start left the line")
+            next = after(same)
+            if (next < 0) return drop("its start, become ${same.take(8)}, left the line")
+            macroLog("recording begun after ${rec.start.take(8)}: that became the other player's same ${same.take(8)} (SYS-077)")
+            rec.start = same
+        }
         try {
             val going = rec.recorder?.takeIf { stands == rec.events.size }
             rec.recorder = null
@@ -4898,6 +4905,11 @@ class GameDevice(
             return drop("it couldn't be read ($e)")
         }
         val reader = rec.recorder ?: return null
+        // What was said of a step taken back goes with it
+        rec.said.keys.filter { it >= reader.steps.size }.forEach { gone ->
+            macroLog("step ${gone + 1} was taken back: what was said of it is forgotten")
+            rec.said.remove(gone)
+        }
         val steps = reader.steps.mapIndexed { i, step -> rec.said[i]?.takeIf { it.input == step.input }?.let { step.said(it.slots) } ?: step }
         val ask = askedNow(unsaid(rec, steps))
         if (ask != null && draftMemo?.second?.ask != ask) steps[ask.step].let { step -> macroLog("asked what is meant at step ${ask.step + 1} (${step.text}): " +
@@ -4987,9 +4999,11 @@ class GameDevice(
 
     /**
      * Events of the player's own repeat left the line ([gone]): [by] responded inside it ([answered]), or an undo of [by]'s took
-     * them back. Its band says so (owner, 2026-12-23), or goes when nothing of the repeat is left.
+     * them back. Its band says so (owner, 2026-12-23), or goes when nothing of the repeat is left. A recording going on is read at
+     * once: a step made again in the place of one of [gone] is a new one, asked about anew (STK-268).
      */
     private fun repeatCut(gone: List<GameEvent>, by: PlayerId, answered: Boolean) {
+        if (gone.isNotEmpty()) recording?.let(::draft)
         val first = gone.firstOrNull { it.macro != null && it.author == me.value } ?: return
         val mark = first.macro ?: return
         run?.takeIf { it.from == mark.run }?.let { endRun(stopped(if (answered) MacroCause.Acted(by) else MacroCause.ByHand(by))) }
@@ -5172,7 +5186,7 @@ class GameDevice(
         var step = 0
         // What lies on the Stack under the round
         val base = Macros.waiting(m.engine, me)
-        val made = mutableListOf<MutableList<ObjectId>>()
+        val round = Macros.Round()
         val events = mutableListOf<Planned>()
         var tentative = tentative0
         var open: OpenEvent? = null
@@ -5185,7 +5199,6 @@ class GameDevice(
             if (o.before != null && shownBy(o.before, o.builder, m) != null) {
                 o.builder.abandon()
                 step = o.step
-                made.clear(); o.made.forEach { made += it.toMutableList() }
                 return false
             }
             o.builder.build()
@@ -5210,7 +5223,7 @@ class GameDevice(
             val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
             val b = EventBuilder(m, "~macro", "~macro", me.value)
             line?.let { b.startLine(it, assumeReveals.reshuffles(lineBranch)); line = null }
-            return OpenEvent(b, Planned(assumed), before, step, made.map { it.toList() }).also { open = it }
+            return OpenEvent(b, Planned(assumed), before, step).also { open = it }
         }
         /** The open event to add the player's own or an automatic input to (a new one after an assumed input when [own]). */
         fun ownEvent(own: Boolean): OpenEvent? = open?.takeIf { !own || !it.planned.assumed } ?: begin(false)
@@ -5225,19 +5238,19 @@ class GameDevice(
                 if (b.engineSteps.size > k) random = true
             } catch (e: RuntimeException) { b.takeBack(mark); return e.message ?: "refused" }
             o.planned.inputs += input
-            made.lastOrNull()?.let { list -> Macros.newObjects(b.engineSteps.drop(from0).flatMap { it.changes }).forEach { if (it !in list) list += it } }
+            round.made.lastOrNull()?.let { list -> Macros.newObjects(b.engineSteps.drop(from0).flatMap { it.changes }).forEach { if (it !in list) list += it } }
             return null
         }
         /** The player's own step at their decision or priority: null to go on, else how the round ends. */
         fun mine(): Plan? {
             if (step >= steps.size) return done()
             val s = steps[step]
-            when (val r = Macros.resolve(s, step, m, me, made)) {
+            when (val r = Macros.resolve(s, step, m, me, round)) {
                 is Macros.Resolution.Failed -> return stop(r.why)
                 is Macros.Resolution.Made -> {
                     val o = ownEvent(own = true) ?: return held()
-                    made += mutableListOf<ObjectId>()
-                    perform(o, r.input, false)?.let { made.removeAt(made.lastIndex); return stop(MacroCause.NotAllowed(step, s.text), "${r.input}: $it") }
+                    round.next(r.chosen)
+                    perform(o, r.input, false)?.let { return stop(MacroCause.NotAllowed(step, s.text), "${r.input}: $it") }
                     step++
                     return null
                 }
@@ -5274,15 +5287,29 @@ class GameDevice(
                 // Owner, 2026-12-12: the other player's decisions are left out of macros, so their question stops the round
                 return stop(MacroCause.TheirChoice(last(), Host.decider(s, d.player)), "${d.kind} ${d.id.value}")
             }
-            val holder = s.priority.holder ?: return if (step >= steps.size) done()
-                else stop(MacroCause.WentOn(last(), ResumePoints.position(s.turn.step)))
+            val holder = s.priority.holder
+            if (holder == null) {
+                if (step >= steps.size) return done()
+                // CR 508.1, 509.1: attackers or blockers are awaited. The player's own are a step of theirs; the other player's blocks are theirs
+                // to choose, as any question
+                val whose = s.players.firstOrNull { p -> Engine.options(s, p.id, m.keptView(), EnginePreferences.of(s))
+                    .any { it is Input.DeclareAttackers || it is Input.DeclareBlockers } }?.let { Host.decider(s, it.id) }
+                if (whose != null && whose != me) return stop(MacroCause.TheirChoice(last(), whose), "attackers or blockers, ${s.turn.step}")
+                val declares = steps[step].input.let { it is Input.DeclareAttackers || it is Input.DeclareBlockers }
+                if (whose == null || !declares) return stop(MacroCause.WentOn(last(), ResumePoints.position(s.turn.step)))
+                mine()?.let { return it }
+                continue
+            }
             if (Host.decider(s, holder) == me) {
                 // The round goes by the Stack as the recorded one had it ([MacroStep.left]), whoever could do what at each pass there
                 // and here (a forced pass is no step, STK-246): what lies there beyond it resolves before the next step, and a
-                // question still to come over the Stack is let come. With nothing on it, a point where they can do nothing goes by
+                // question still to come over the Stack is let come. With nothing on it, a point where they can do nothing goes by, and so does
+                // the one before an attack or a block still to come (CR 507.2, 508.2)
                 val next = steps.getOrNull(step)?.input
                 val more = s.stack.size - base - (if (step == 0) 0 else steps[step - 1].left)
-                val passes = if (s.stack.isEmpty()) next != null && next !is Input.PassPriority && Stops.forcedPass(m, holder)
+                val combat = next is Input.DeclareAttackers && s.turn.step == TurnStep.BeginningOfCombat ||
+                    next is Input.DeclareBlockers && s.turn.step == TurnStep.DeclareAttackers
+                val passes = if (s.stack.isEmpty()) combat || next != null && next !is Input.PassPriority && Stops.forcedPass(m, holder)
                     else more > 0 || next is Input.Answer && s.stack.size > base
                 if (passes) {
                     val o = ownEvent(own = true) ?: return held()
@@ -5290,7 +5317,9 @@ class GameDevice(
                     continue
                 }
                 // A pass over something that isn't there this time: made, it would let something else resolve or move the game on
-                if (next is Input.PassPriority && (more < 0 || s.stack.isEmpty() && !steps[step].idle)) { made += mutableListOf<ObjectId>(); step++; continue }
+                val nothingThere = next is Input.PassPriority && (more < 0 || s.stack.isEmpty() && !steps[step].idle)
+                // Attacking with nothing where nothing could attack this time: the game didn't ask (CR 508.8)
+                if (nothingThere || next is Input.DeclareAttackers && next.attacks.isEmpty()) { round.next(); step++; continue }
                 mine()?.let { return it }
                 continue
             }
@@ -5308,9 +5337,8 @@ class GameDevice(
     }
 
     /** The event a round being worked out has open: its [builder], what it makes ([planned]), the state before it when the
-     * information rule judges it ([before]), and the round's [step] and [made] when it began (taken back with it). */
-    private class OpenEvent(val builder: EventBuilder, val planned: Planned, val before: InformationRule.Before?, val step: Int,
-        val made: List<List<ObjectId>>)
+     * information rule judges it ([before]), and the round's [step] when it began (taken back with it). */
+    private class OpenEvent(val builder: EventBuilder, val planned: Planned, val before: InformationRule.Before?, val step: Int)
 
     /** The device's reproduction bundle (I-D43) on the engine-state model, with [codec] (the game's definitions). */
     fun repro(codec: EngineJson): GameRepro {

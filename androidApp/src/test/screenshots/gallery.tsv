@@ -670,15 +670,15 @@ number	item	screenshot	catalog	decisions	sequence
 1064	Scoreboard option B (mockup): the score bar, dark	scoreboard-options/b-dark.png	LOB-284		Scoreboard options (mockups)
 1065	Scoreboard option C (mockup): a compact pill, a dot for each game won, light	scoreboard-options/c-light.png	LOB-284		Scoreboard options (mockups)
 1066	Scoreboard option C (mockup): the compact pill, dark	scoreboard-options/c-dark.png	LOB-284		Scoreboard options (mockups)
-1072	Recording: asked which one a later round means, as the choice is made	macros/question.png	STK-247 STK-268		Macros: asked what a choice means
-1073	The same question in landscape, one of three Thopters chosen	macros/question-landscape.png	STK-247 STK-267		Macros: asked what a choice means
-1074	The same question on the desktop table	macros/question-desktop.png	STK-247 STK-267 WEB-019 WEB-032		Macros: asked what a choice means
-1075	The game asks something while recording: its panel alone, the recording bar back after it	macros/panel-while-recording.png	STK-271 STK-044		Macros: asked what a choice means
-1076	A repeat that can't begin: the review says why and marks the step	macros/cant-begin.png	STK-269 STK-249		
-1077	The other player's repeat told over the main button, with the skips	macros/other-player/told.png	HIS-279		Macros: the other player's repeat
-1078	Skip 10 rounds pressed: the same point of the 11th round	macros/other-player/skipped.png	HIS-292		Macros: the other player's repeat
-1079	Resolve pressed there: the next point of the same round	macros/other-player/resolved.png	HIS-279		Macros: the other player's repeat
-1080	Undo pressed: back where Resolve was pressed, nobody asked	macros/other-player/undone.png	HIS-294		Macros: the other player's repeat
-1081	A response there: the repeating player's bar says in which round	macros/other-player/responded.png	STK-252 HIS-279		Macros: the other player's repeat
-1082	The other player's repeat in landscape	macros/other-player/told-landscape.png	HIS-279 STK-044		Macros: the other player's repeat
-1083	The other player's repeat on the desktop table	macros/other-player/told-desktop.png	HIS-279 WEB-019		Macros: the other player's repeat
+1073	Recording: asked which one a later round means, as the choice is made	macros/question.png	STK-247 STK-268		Macros: asked what a choice means
+1074	The same question in landscape, one of three Thopters chosen	macros/question-landscape.png	STK-247 STK-267		Macros: asked what a choice means
+1075	The same question on the desktop table	macros/question-desktop.png	STK-247 STK-267 WEB-019 WEB-032		Macros: asked what a choice means
+1076	The game asks something while recording: its panel alone, the recording bar back after it	macros/panel-while-recording.png	STK-271 STK-044		Macros: asked what a choice means
+1077	A repeat that can't begin: the review says why and marks the step	macros/cant-begin.png	STK-269 STK-249		
+1078	The other player's repeat told over the main button, with the skips	macros/other-player/told.png	HIS-279		Macros: the other player's repeat
+1079	Skip 10 rounds pressed: the same point of the 11th round	macros/other-player/skipped.png	HIS-292		Macros: the other player's repeat
+1080	Resolve pressed there: the next point of the same round	macros/other-player/resolved.png	HIS-279		Macros: the other player's repeat
+1081	Undo pressed: back where Resolve was pressed, nobody asked	macros/other-player/undone.png	HIS-294		Macros: the other player's repeat
+1082	A response there: the repeating player's bar says in which round	macros/other-player/responded.png	STK-252 HIS-279		Macros: the other player's repeat
+1083	The other player's repeat in landscape	macros/other-player/told-landscape.png	HIS-279 STK-044		Macros: the other player's repeat
+1084	The other player's repeat on the desktop table	macros/other-player/told-desktop.png	HIS-279 WEB-019		Macros: the other player's repeat

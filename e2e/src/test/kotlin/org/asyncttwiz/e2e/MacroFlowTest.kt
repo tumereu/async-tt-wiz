@@ -1,7 +1,6 @@
 package org.asyncttwiz.e2e
 
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.performClick
 import arcanum.engine.Engine
@@ -130,8 +129,7 @@ class MacroFlowTest : E2e() {
         val way = Macros.label(draft.steps[ask.step].picks.single { it.slots == ask.slots }.readings.first())
         waitUntil("the question what she means") { alice.showsText("Which one each round?") && alice.showsText(way) }
         assertTrue(way.startsWith("Made this round, by step "), way)
-        // Her chips behind it say nothing of this choice: the way as a button of the panel
-        alice.node(hasText(way) and androidx.compose.ui.test.hasClickAction()).performClick()
+        alice.text(way).performClick()
         waitUntil("the question answered") { alice.macros()?.recording?.ask == null }
     }
 
@@ -219,7 +217,7 @@ class MacroFlowTest : E2e() {
         waitUntil("the life the repeat gained", along = listOf(bob)) { alice.life() == start + 2 * loop.gain }
         assertEquals(MacroEnd.Done, alice.engine { device.session.events.last { it.macro != null }.macro?.end })
         waitUntil("the band saying so") { alice.shows(hasContentDescription("Repeated 2 times", substring = true)) }
-        alice.control("Close").performClick()
+        alice.text("Close").performClick()
         waitUntil("the band closed") { alice.macros()?.run == null }
         logSays(alice, "Repeated 2 times")
         // HIS-281: Undo takes the whole repeat back as one step
@@ -233,9 +231,9 @@ class MacroFlowTest : E2e() {
         waitUntil("the Macros list") { alice.shows(hasContentDescription("Macro of ", substring = true)) }
         alice.text("Repeat ×10").performClick()
         val ended = repeatEnded()
-        assertTrue(ended.startsWith("Stopped after 2 of 10: step "), ended)
+        assertTrue(ended.startsWith("Stopped after 2 of 10: step ") && ", not enough mana for " in ended, ended)
         waitUntil("the life two rounds gained", along = listOf(bob)) { alice.life() == start + 2 * loop.gain }
-        alice.control("Close").performClick()
+        alice.text("Close").performClick()
         waitUntil("the band closed") { alice.macros()?.run == null }
         logSays(alice, "Stopped after 2 of 10: step ")
         // Bob's playback caught up (his stops at Alice's passes before the repeat confirmed), then his log says it too

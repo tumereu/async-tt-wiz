@@ -318,7 +318,7 @@ private fun MacroBar(text: String, detail: String?, button: @Composable () -> Un
  * Macros over the table (owner, 2026-12-06, 2026-12-23), docked above the hand while no other panel is open there
  * ([DockedPanels.occupied]; the game's next choice waits for the recording's question, [EngineTableRoutes.askingMeaning]): the other
  * player's repeat as the viewer goes through it ([RepeatNotice], HIS-279), else the viewer's own recording (its question first,
- * STK-271, STK-247), else what they are told of their macros (STK-265, STK-269), else their own repeat going on or how it ended
+ * STK-271, STK-247), else what they are told of their macros (STK-275, STK-269), else their own repeat going on or how it ended
  * (STK-252). The review is a panel over the table (STK-249).
  */
 @Composable
@@ -446,7 +446,7 @@ fun MacrosPanel(play: TableBoard, viewer: String, macros: List<Macro>, onRepeat:
     LaunchedEffect(Unit) { AppLog.info("macro", "Macros opened: ${macros.size} saved" + macros.joinToString("") { "; ${it.id.take(8)} ${it.steps.size} steps" }) }
     TableMenuPanel(onDismiss, width = 520.dp, title = "Macros (experimental)", gap = 8.dp) {
         if (macros.isEmpty()) Text("No macros in this game yet. Table actions → Record macro (experimental) records one round of your own actions to repeat.",
-            fontSize = 12.sp, color = MacroQuiet)
+            fontSize = 12.sp, lineHeight = 15.sp, color = MacroQuiet)
         for ((m, macro) in macros.withIndex().reversed()) key(macro.id) {
             var rounds by remember { mutableIntStateOf(10) }
             Column(Modifier.fillMaxWidth().background(Color(0xfff6f3fb), RoundedCornerShape(8.dp)).border(1.dp, Color(0x22000000), RoundedCornerShape(8.dp))

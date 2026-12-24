@@ -320,7 +320,7 @@ class MacroUiTest {
         refresh()
         kit.playOn("the repeat ended") { kit.alice.device.macroShown()?.run?.ended != null }
         refresh()
-        compose.onNodeWithContentDescription("Stopped after 2 of 10: step $crane, its cost can't be paid").assertExists()
+        compose.onNodeWithContentDescription("Stopped after 2 of 10: step $crane, not enough mana for ${Choices.CRANE}'s ability").assertExists()
         captureShot("$SCREENSHOTS/macros/stopped.png", "Alice repeated her macro ×10 with two Shards left to pay for it: the bar over her hand says " +
             "the repeat stopped after 2 of 10 rounds, at which step and why, with Close.")
     }

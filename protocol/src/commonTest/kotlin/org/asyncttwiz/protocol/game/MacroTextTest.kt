@@ -8,6 +8,7 @@ import org.asyncttwiz.protocol.TurnPosition
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /** Macros (owner, 2026-12-23): what a choice's meaning, a repeat's end and a notice are called, each player reading them in their own
@@ -49,12 +50,34 @@ class MacroTextTest {
         // A card the other player couldn't see as it was chosen
         assertEquals("step 3, there is no such card to choose", why(MacroCause.NoneToChoose(2, Qualifier.Named(""))))
         assertEquals("step 3, the card is gone", why(MacroCause.Gone(2, "card")))
+        assertEquals("step 3, the card can't be cast", why(MacroCause.Unusable(2, "the card", "Cast")))
         assertEquals("step 3, Opal Station's ability can't be activated", why(MacroCause.Unusable(2, "Opal Station", "Activate")))
         assertEquals("step 3, it would choose the same Thopter twice", why(MacroCause.Twice(2, "Thopter")))
-        assertEquals("step 3, its cost can't be paid", why(MacroCause.Unpayable(2)))
+        assertEquals("step 3, not enough mana for Opal Crane's ability", why(MacroCause.Unpayable(2, "Opal Crane's ability")))
+        assertEquals("step 3, not enough mana", why(MacroCause.Unpayable(2)))
+        assertEquals("step 3, the game asks for modes for Opal Charm at this point, which it didn't in the recorded round", why(MacroCause.NewQuestion(2, "modes for Opal Charm")))
         assertEquals("after step 3, the game would go on to the next step (End step)", why(MacroCause.WentOn(2, TurnPosition.END_STEP)))
         assertEquals("after step 3, the game would end", why(MacroCause.GameEnds(2)))
         assertEquals("the Thopter is gone", why(MacroCause.Gone(2, "Thopter"), step = false))
+    }
+
+    // STK-273, CR 603.3b (owner, 2026-12-23): the triggers there now in the order the recorded ones had, however they are listed; more or fewer alike together
+    // where they stood; none where that can't be told
+    @Test fun theRecordedOrderOfTriggers() {
+        assertEquals(listOf(1, 0), Macros.sameOrder(listOf("persist", "counter"), listOf("counter", "persist")))
+        assertEquals(listOf(0, 2, 1), Macros.sameOrder(listOf("b", "a", "b"), listOf("b", "b", "a")))
+        assertEquals(listOf(2, 0, 1), Macros.sameOrder(listOf("a", "b"), listOf("b", "b", "a")))
+        assertEquals(listOf(0), Macros.sameOrder(listOf("a", "b", "b"), listOf("b")))
+        assertNull(Macros.sameOrder(listOf("a"), listOf("a", "c")), "one not among the recorded")
+        assertNull(Macros.sameOrder(listOf("b", "a", "b"), listOf("b", "a")), "those alike were apart")
+    }
+
+    // STK-275 (owner, 2026-12-23): the objects a macro names are counted over all its steps, not one by one
+    @Test fun howMuchAMacroHolds() {
+        fun step(objects: Int) = MacroStep(Input.PassPriority(alice), "Attack", List(objects) { MacroSlot(id("a$it"), Qualifier.AnyFits, "Thopter") })
+        assertNull(Macros.problem(Macro("m", listOf(step(500), step(500)))))
+        assertNotNull(Macros.problem(Macro("m", List(3) { step(Macros.MAX_SLOTS / 2) })))
+        assertNotNull(Macros.problem(Macro("m", List(Macros.MAX_STEPS + 1) { step(0) })))
     }
 
     // STK-252, HIS-280 (owner 2026-12-23): the same end told to each player from their own side
@@ -84,12 +107,12 @@ class MacroTextTest {
         assertEquals("Bob responded in round 4 of 6", ended(MacroRunShown(6, 6, 4, MacroEnd.Done, answeredBy = bob)))
     }
 
-    // STK-265, STK-269: what the player is told outside a repeat
+    // STK-275, STK-269: what the player is told outside a repeat
     @Test fun notices() {
         fun said(notice: MacroNotice) = Macros.said(notice, alice, this::name)
         assertEquals("Recording ended: the point it began at was taken back", said(MacroNotice.Dropped))
         assertEquals("Nothing recorded: you did nothing in between", said(MacroNotice.Empty))
-        assertEquals("Nothing recorded: the round has more than 64 steps", said(MacroNotice.TooLong))
+        assertEquals("Nothing recorded: the round is too long (a macro holds at most 64 steps)", said(MacroNotice.TooLong))
         assertEquals("Can't record now: there is more of the game to watch first", said(MacroNotice.CantRecord(MacroCause.Behind)))
         assertEquals("Can't repeat it now: step 3, there is no Thopter to choose",
             said(MacroNotice.CantRepeat(MacroCause.NoneToChoose(2, Qualifier.Named("Thopter")))))

@@ -654,16 +654,15 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
 
     private fun affected(board: WorkBoard, e: ContinuousEffect): Set<ObjectId> {
         started[e.key]?.let { return it.affected }
-        val ids = e.locked ?: when (val a = e.affects) {
+        // cr 19, CR 400.7b: a grant goes on only on the spell and the permanent it becomes, not on its card anywhere else
+        val ids = (if (e.keeps == null) e.locked else e.locked?.filter { id -> state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack } }) ?: when (val a = e.affects) {
             // spm: a keyword with an alternative cost given to spells is on the cards as the spells they would be (CR 601.2a, b)
             is Affected.Objects -> if (e.mechanics.isNotEmpty() && e.mechanics.all { grantsAlternativeCost(it) })
                 evaluator(board, e).let { ev -> ev.with(ev.ctx.copy(prospectiveCast = true)) }.objects(a.objects).filter { state.obj(it)?.zone != Zone.Battlefield }
                 else evaluator(board, e).objects(a.objects)
             else -> emptyList()
         }
-        return ids.filter { it in board.work && state.obj(it)?.phasedOut != true }
-            // cr 19, CR 400.7b: a grant goes on only on the spell and the permanent it becomes, not on its card anywhere else
-            .filter { id -> e.keeps == null || state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack } }.toSet()
+        return ids.filter { it in board.work && state.obj(it)?.phasedOut != true }.toSet()
     }
 
     private fun resolve(board: WorkBoard, e: ContinuousEffect, layer: Layer): Resolved {

@@ -39,7 +39,10 @@ class Reaudit4CrFixes19ScenariosTest {
         carol.battlefield(herald)
         alice.hand(snare)
         alice.casts(snare, target = herald, kicked = 1)
-        (pending as? Decision.ChoosePlayer)?.let { answer(Answer.Player(bob.id)) }
+        answer(Answer.Player(bob.id))
+        answer(Answer.Targets(listOf(target(herald))))
+        answer(Answer.ManaPayment((pending as Decision.ManaPayment).suggestion))
+        assertEquals(null, pending)
         perform(Input.Concede(bob.id))
         resolveAll()
         expect { herald.tapped shouldBe true }

@@ -608,7 +608,7 @@ internal object Steps {
                 else m.copy(counters = m.counters + (modification.kind to e.value(modification.amount)))
             // cr 03: the marks it enters with ("tribute paid", CR 702.104b)
             is Modification.EntersMarked -> if (m.to in arcanum.api.MarkRules.of(modification.mark).zones) m.copy(marks = m.marks + modification.mark) else m
-            is Modification.EntersUnderControlOf -> m.copy(controller = e.players(modification.players).firstOrNull() ?: m.controller)
+            is Modification.EntersUnderControlOf -> e.players(modification.players).firstOrNull()?.let { m.under(it) } ?: m
             is Modification.EntersWithAbilities -> m.copy(abilities = m.abilities + modification.abilities)
             // mh3: what it enters as, chosen as it enters ("it becomes your choice of a 3/3 creature with flying, …", CR 614.12)
             // reaudit cr 10: with a power and toughness it is part of its copiable values (CR 613.2a)

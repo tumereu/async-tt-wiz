@@ -38,7 +38,9 @@ internal object LeftPlayers {
         // reaudit cr 16: the resolving spell's or ability's controller, though its source may have left its zone or changed control since;
         // another object's (a replacement effect's) is its controller now, or as it last existed (CR 608.2h)
         val controller = d.source?.let { id ->
-            if (resolving != null && (id == resolving.id || id == Resolution.selfOf(resolving))) resolving.controller else Snapshot(s).board.controller(id)
+            // cr 42, CR 112.2: a spell's is who controls it now, though another player cast it
+            if (resolving != null && (id == resolving.id || id == Resolution.selfOf(resolving))) Resolution.controllerOf(Snapshot(s).board, resolving)
+            else Snapshot(s).board.controller(id)
         }?.takeIf { !s.player(it).lost }
             ?: return Redirect.To(arcanum.engine.turn.Priority.nextPlayer(s, left))
         val inGame = s.players.filter { !it.lost }.map { it.id }

@@ -344,7 +344,7 @@ internal object Costs {
                 when (from) {
                     Zone.Battlefield -> s.phasedIn.filter { snap.board.controller(it) == player } // cr 11: CR 702.26b
                     // rtr chunk 11: spells the payer controls ("Exile an instant or sorcery spell you control")
-                    Zone.Stack -> s.stack.filter { s.stackItems[it]?.controller == player }
+                    Zone.Stack -> s.stack.filter { snap.board.controller(it) == player }
                     Zone.Exile, Zone.Command -> emptyList()
                     else -> s.zone(from, player)
                 }

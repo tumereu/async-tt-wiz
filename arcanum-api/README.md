@@ -268,6 +268,7 @@ The definition model (overview in `Definitions.kt`):
   would lose the game, instead …": one for every reason to lose at once, CR 614.1a, 704.7; not for conceding, nor when another player wins).
 - Comprehensive Rules fixes: `EventPattern.ZoneChange.asPut` (the object as it is in the zone it was put into: descend's "a
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a).
+  `Effect.Cast.onePerOwner` ("a spell from each opponent's graveyard": one for each owner at most, in the caster's order, CR 608.2g).
 
 `ExampleCardsTest` shows about twenty invented cards written in the model and their
 JSON. Decisions from the API reviews (D19–D49) are built here where they concern card

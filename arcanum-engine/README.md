@@ -337,7 +337,7 @@ library card only they may look at; a face-down permanent is a public 2/2, CR 70
 on what card it is (`Evaluator.identityDecides`: types, colours, names, abilities, P/T and mana value could go either
 way; zone, owner, controller, status and counters are read). Skips that depend on nothing hidden ("discard a card" with one card in hand, "sacrifice a creature"
 with one creature, a search of a library nobody sees) stay automatic either way (P5). Covered: choices of objects during
-resolution (`Step.Choose`), discards with a filter, costs paid on resolution and their choices, the companion reveal at
+resolution (`Step.Choose`), of the cards an effect lets a player cast (`Effect.Cast`), discards with a filter, costs paid on resolution and their choices, the companion reveal at
 the start; not casting and activating, which the player does themselves.
 
 Every answer, a player's or the host's, is checked against its decision before anything happens (`AnswerCheck`: kind,
@@ -425,7 +425,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   effect (CR 608.2g) with the casting flow's own plan (face, modes, optional costs, X, targets, cost objects, mana;
   without paying its mana cost with X 0, for another cost such as madness, or for its own or an alternative cost the
   card has or another object gives it, within its limit each turn, the player choosing which (CR 601.2b, 118.9; none
-  when the effect's terms are one, CR 118.9a, and none face down); not cast without legal targets), the card going to the graveyard/exile/battlefield (an
+  when the effect's terms are one, CR 118.9a, and none face down); not cast without legal targets; "a spell from among them" chosen among
+  the cards that can be cast, each judged as the spell it would be, CR 601.3e; told to play one, as a land or a spell, whichever its
+  player chooses of what it can be now, CR 712.9, 716.3), the card going to the graveyard/exile/battlefield (an
   Adventure to exile, castable from there as the creature, CR 716.4); mana paid on resolution as a
   `ManaPayment` decision, asked only when a payment is found (CR 118.3); an X nothing defines chosen by the payer as they pay, up
   to the most they may pay, and read as X by the rest (CR 107.3f); "its mana cost" the source's (X as 0 unless it is a spell, CR

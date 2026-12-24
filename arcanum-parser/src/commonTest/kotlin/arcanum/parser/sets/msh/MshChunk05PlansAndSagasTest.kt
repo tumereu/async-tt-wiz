@@ -96,7 +96,7 @@ class MshChunk05PlansAndSagasTest {
             targets = listOf(targetOpponent)))),
     )
 
-    // CR 608.2g: casting spells from among the exiled cards while the ability resolves
+    // CR 608.2g: casting spells from among the exiled cards while the ability resolves, each judged as the spell it would be (CR 601.3e)
     @Test
     fun tyrannyReignsEternal() = card(
         name = "Tyranny Reigns Eternal",
@@ -110,9 +110,7 @@ class MshChunk05PlansAndSagasTest {
         triggered(enters(and(villainFilter, you)), loseLife(1, Players.Each(PlayerFilter.Opponent)), gainLife(1), planCounter),
         triggered(nthPlanCounter(5), *sacrificeItWhenYouDo(reflexive(
             move(Objects.LibraryCards(Players.Target("opponent"), n(5), fromTop = true), Zone.Exile, postBind = "exiled"),
-            Step.Choose(Choice.Objects(nonland, n(0), n(2), from = Objects.Bound("exiled")), bind = "chosen", chooser = Players.You),
-            Step.ForEach(arcanum.api.Each.Objects(Objects.Bound("chosen")), "card", listOf(
-                Step.Do(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))),
+            Step.Do(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 2, resultingSpell = nonland)),
             targets = listOf(targetOpponent)))),
     )
 

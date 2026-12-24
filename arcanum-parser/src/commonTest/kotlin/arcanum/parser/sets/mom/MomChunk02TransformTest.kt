@@ -11,7 +11,6 @@ import arcanum.api.Condition
 import arcanum.api.CounterKind
 import arcanum.api.Destination
 import arcanum.api.Duration
-import arcanum.api.Each
 import arcanum.api.Effect
 import arcanum.api.EventPattern
 import arcanum.api.EventRole
@@ -182,9 +181,8 @@ class MomChunk02TransformTest {
                     Duration.AsLongAs(Condition.ObjectMatches(Objects.Self, you))))),
             chapter(2, move(Objects.Each(and(not(sub("Phyrexian")), creature)), Zone.Hand)),
             chapter(3,
-                Step.Choose(Choice.Objects(ObjectFilter.And(listOf(nonland) + hand), n(0), null), bind = "chosen", chooser = Players.You),
-                Step.ForEach(Each.Objects(Objects.Bound("chosen")), bind = "card", steps = listOf(
-                    doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))),
+                doing(Effect.Cast(Objects.Each(and(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), PlayKind.Cast, withoutPaying = true,
+                    caster = Players.You, anyNumber = true, resultingSpell = nonland)),
                 *exileAndReturnFrontFaceUp),
         ),
     )

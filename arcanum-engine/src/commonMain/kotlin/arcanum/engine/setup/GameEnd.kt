@@ -17,6 +17,7 @@ import arcanum.engine.change.Recorder
 import arcanum.engine.combat.Combat
 import arcanum.engine.decision.Continuation
 import arcanum.engine.input.Input
+import arcanum.engine.resolution.Resolution
 import arcanum.engine.state.CombatState
 import arcanum.engine.state.EffectObject
 import arcanum.engine.state.GameState
@@ -162,7 +163,7 @@ internal object GameEnd {
     /** An open flow can go on unless the Stack item it resolves has left the game, or the player who left was declaring attackers or
      * blockers (paying for them). */
     private fun stillOpen(s: GameState, c: Continuation): Boolean = when (c) {
-        is Continuation.Resolving -> c.item in s.stackItems || (c.left != null && !s.player(c.left.controller).lost)
+        is Continuation.Resolving -> c.item in s.stackItems || (c.left != null && !s.player(Resolution.controllerOf(Snapshot(s).board, c.left)).lost)
         is Continuation.Event -> (c.planned as? PlannedEvent.DeclareAttackers ?: c.planned as? PlannedEvent.DeclareBlockers)
             ?.let { !s.player(it.controller).lost } ?: true
         else -> true
@@ -184,9 +185,14 @@ internal object GameEnd {
     private fun owned(s: GameState, p: PlayerId): List<ObjectId> = s.objects.values.filter { it.owner == p && it.zone != Zone.Outside }.map { it.id }
 
     private fun inGame(s: GameState, p: PlayerId): Boolean =
-        s.priority.holder == p || owned(s, p).isNotEmpty() || s.stackItems.values.any { it.controller == p } ||
+        s.priority.holder == p || owned(s, p).isNotEmpty() || s.stackItems.values.any { it.id is ObjectId.StackItem && it.controller == p } ||
             s.triggered.any { it.controller == p && !it.oneShot } || s.delayedTriggers.values.any { it.controller == p && !it.oneShot } ||
-            Snapshot(s).let { snap -> givingControl(snap, p).isNotEmpty() || s.battlefield.any { snap.board.controller(it) == p } }
+            Snapshot(s).let { snap -> givingControl(snap, p).isNotEmpty() || controlled(snap, p).isNotEmpty() }
+
+    /** The permanents and the spells that are cards [p] controls. cr 42, CR 112.2, 800.4a: not a spell another player gained control of, though [p] cast it.
+     * (Abilities and copies of spells are gone with the player who put them on the Stack, whoever controls them: a copy is theirs, CR 707.10.) */
+    private fun controlled(snap: Snapshot, p: PlayerId): List<ObjectId> =
+        (snap.state.battlefield + snap.state.stack.filter { it is ObjectId.Card }).filter { snap.board.controller(it) == p }
 
     /** The effects that give [p] control of objects, whoever made them (CR 800.4a). */
     private fun givingControl(snap: Snapshot, p: PlayerId): List<EffectObject> = snap.state.effects.values.filter { e ->
@@ -235,9 +241,7 @@ internal object GameEnd {
         removeSpells(recorder, owned)
         if (owned.isNotEmpty()) recorder.record(Changes.move(s, owned, Zone.Outside))
         // What they still control is exiled
-        val snap = Snapshot(s)
-        val controlled = s.battlefield.filter { snap.board.controller(it) == player } +
-            s.stack.filter { it is ObjectId.Card && s.stackItems[it]?.controller == player }
+        val controlled = controlled(Snapshot(s), player)
         removeSpells(recorder, controlled)
         if (controlled.isNotEmpty()) recorder.record(Changes.move(s, controlled, Zone.Exile))
         // CR 800.4d: their triggered abilities aren't put on the Stack

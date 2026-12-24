@@ -115,9 +115,15 @@ data class ObjectsShape(
                     "$tap the cards to discard ($count).", "Hand", "Discard")
                 text.startsWith("Put ") && text.endsWith("on the bottom of your library") -> ObjectsShape(Shape.Places, "Mulligan",
                     "$tap the cards to put on the bottom ($count).", "Keep", "Bottom")
-                text.startsWith("Order") -> ObjectsShape(Shape.Order, "Order",
-                    "Drag the cards into order, or ${tap.lowercase()} them in order: 1 goes on top.",
-                    if ("on the bottom" in text) "Bottom" else "Top")
+                text.startsWith("Order") -> {
+                    // CR 405.2, 608.2g, 707.10d: of the spells one effect casts, or the copies it makes, the first is the lowest of them on the Stack
+                    val (first, area) = when {
+                        text.startsWith("Order to cast") -> "1 is cast first" to "Casting order"
+                        text.startsWith("Order the copies") -> "1 goes on the Stack first" to "Order of the copies"
+                        else -> "1 goes on top" to if ("on the bottom" in text) "Bottom" else "Top"
+                    }
+                    ObjectsShape(Shape.Order, "Order", "Drag the cards into order, or ${tap.lowercase()} them in order: $first.", area)
+                }
                 // STK-056: a search is titled by what is searched, up to the sentence's first comma ("Search your
                 // library for a basic land card"), an activated ability's cost left out
                 SEARCH.find(text) != null -> ObjectsShape(Shape.Pick,

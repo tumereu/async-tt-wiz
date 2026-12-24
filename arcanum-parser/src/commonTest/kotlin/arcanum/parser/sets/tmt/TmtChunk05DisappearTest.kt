@@ -2,7 +2,6 @@ package arcanum.parser.sets.tmt
 
 import arcanum.api.Affected
 import arcanum.api.CardType
-import arcanum.api.Choice
 import arcanum.api.Color
 import arcanum.api.Condition
 import arcanum.api.Cost
@@ -148,8 +147,7 @@ class TmtChunk05DisappearTest {
             doing(Effect.RevealUntil(nonland, Players.Bound("player"), n(1), reveal = false, into = Zone.Exile, foundBind = "found", restBind = "rest")),
             doing(Effect.Remember("exiled", Objects.Union(listOf(Objects.Bound("found"), Objects.Bound("rest")))))))),
         disappearAtEndStep(
-            Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), n(1), from = Objects.Where(Objects.Remembered("exiled"), inZone(Zone.Exile))), bind = "toCast", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You))),
+            doing(Effect.Cast(Objects.Where(Objects.Remembered("exiled"), inZone(Zone.Exile)), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1))),
     )
 
     // CR 205.1b: a creature in addition to its other types (layer 4), 0/0 (layer 7b)

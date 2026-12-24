@@ -1,0 +1,1 @@
+3: When one card lets you cast or copy several spells, the panel for their order says which one goes on the Stack first.

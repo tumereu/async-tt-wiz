@@ -26,6 +26,7 @@ import arcanum.engine.change.Placed
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.MergedPart
 import arcanum.engine.state.StackItem
+import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
 
 /**
@@ -42,12 +43,20 @@ internal object Mutate {
     const val UNDER: String = "under"
 
     /** CR 702.140a: "targets a non-Human creature with the same owner as this spell". */
-    val slot: TargetSlot = TargetSlot(SLOT, TargetKind.Objects(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature),
+    val slot: TargetSlot = slotFor(Players.OwnerOf(Objects.Self))
+
+    /** The [slot] of a copy not on the Stack yet: its owner will be who puts it there, "you" (CR 707.10). */
+    val slotOfNewCopy: TargetSlot = slotFor(Players.You)
+
+    private fun slotFor(owner: Players): TargetSlot = TargetSlot(SLOT, TargetKind.Objects(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature),
         ObjectFilter.Not(ObjectFilter.Sub(SubtypeRef.Literal(Subtype("Human")))),
-        ObjectFilter.OwnedBy(PlayerFilter.Is(Players.OwnerOf(Objects.Self)))))), min = Value.Fixed(1), max = Value.Fixed(1))
+        ObjectFilter.OwnedBy(PlayerFilter.Is(owner))))), min = Value.Fixed(1), max = Value.Fixed(1))
 
     /** A mutating creature spell (CR 702.140a): cast for its mutate cost, on the Stack. */
     fun mutating(o: GameObject): Boolean = o.zone == Zone.Stack && o.castOrNone.alternative?.keyword == Keyword.Mutate.Kind
+
+    /** cr 14: a copy of a mutating creature spell, which is one too (CR 707.10: it copies the alternative cost and the target). */
+    fun mutatingCopy(item: StackItem): Boolean = item.kind is StackItemKind.SpellCopy && item.cast?.alternative?.keyword == Keyword.Mutate.Kind
 
     /**
      * CR 702.140b, c: as the mutating creature spell [card] resolves, if its target is legal it merges with it (its [controller] as it resolves

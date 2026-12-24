@@ -46,9 +46,7 @@ internal object Legality {
     fun cantPlayLand(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int = 0): String? {
         val o = snap.state.obj(card) ?: return "no such card"
         if (face != 0 && (o.definition.layout != Layout.ModalDoubleFaced || face !in o.definition.faces.indices)) return "no face $face to play"
-        // woe: a card exiled face down has no characteristics, but it's turned face up as it's played (CR 406.3a): its card's types
-        val types = if (face == 0 && !(o.faceDown && o.zone == Zone.Exile)) snap.view[card]?.characteristics?.types.orEmpty() else o.definition.faces[face].types
-        if (CardType.Land !in types) return "not a land"
+        if (!isLandAsPlayed(snap, o, face)) return "not a land"
         if (o.zone != Zone.Hand || o.owner != player) {
             if (permissions(snap, player, card, PlayKind.Play).isEmpty()) return "no permission to play it from ${o.zone}"
         }
@@ -57,6 +55,22 @@ internal object Legality {
         if (!sorceryTiming(snap, player)) return "lands are played in your main phase with an empty Stack (CR 305.1)"
         if (snap.state.turn.landsPlayed[player] ?: 0 >= landPlays(snap, player)) return "no land plays left this turn (CR 305.2)"
         return null
+    }
+
+    /** Whether [o] played as its [face] is a land. woe: a card exiled face down has no characteristics, but it's turned face up as it's played (CR 406.3a):
+     * its card's types. */
+    private fun isLandAsPlayed(snap: Snapshot, o: GameObject, face: Int): Boolean = CardType.Land in
+        if (face == 0 && !(o.faceDown && o.zone == Zone.Exile)) snap.view[o.id]?.characteristics?.types.orEmpty() else o.definition.faces[face].types
+
+    // cr 42
+    /** The faces [card] can be played as as a land while a spell or ability resolves (CR 608.2g): either face of a modal double-faced card (CR 712.9), any other
+     * card as it is (an Adventure's land, CR 716.3), each a land. None on another player's turn or with no land play left (CR 305.2b, 305.3), or when an
+     * effect says [player] can't play that land (CR 101.2). */
+    fun landFacesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): List<Int> {
+        val o = snap.state.obj(card) ?: return emptyList()
+        val turn = snap.state.turn
+        if (turn.active != player || (turn.landsPlayed[player] ?: 0) >= landPlays(snap, player) || cantPlayLandBy(snap, player, card)) return emptyList()
+        return (if (o.definition.layout == Layout.ModalDoubleFaced) o.definition.faces.indices.toList() else listOf(0)).filter { isLandAsPlayed(snap, o, it) }
     }
 
     /** Lands [player] may play this turn: one plus extra land plays (CR 305.2); [Int.MAX_VALUE] for any number. */

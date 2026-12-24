@@ -26,4 +26,13 @@ object LastKnown {
         val known = Inspect.lastKnown(state, id) ?: return false
         return known.zone in PUBLIC && known.characteristics?.name != null
     }
+
+    /** Whether [id], an object the step waiting for an answer made before it asked, is public: a creature sacrificed for a spell's
+     * cost, offered as the card it now is in the graveyard (CR 400.7, 608.2g). The step is redone with the answer, so [state] holds
+     * that card as it was before the step, where everyone saw it face up. False while [id] exists. */
+    fun publicBefore(state: GameState, id: ObjectId): Boolean {
+        if (id !is ObjectId.Card || state.obj(id) != null) return false
+        val before = state.objects.values.firstOrNull { it.card == id.card } ?: return false
+        return before.zone in PUBLIC && !before.faceDown
+    }
 }

@@ -107,7 +107,14 @@ internal data class PlannedMove(
     // cr 04
     /** A meld card melding (CR 701.42a, 713.6): its back face up, as part of the melded permanent; not transformed (CR 713.1c). */
     val melding: Boolean = false,
-)
+    // cr 42
+    /** The player who put the permanent spell on the Stack, when another gained control of it: its controller by default (CR 110.2b), while it enters under
+     * [controller], the spell's controller, by the effect that goes on applying to it (CR 608.3a, 400.7a). */
+    val defaultController: PlayerId? = null,
+) {
+    /** Entering under [player]'s control instead. */
+    fun under(player: PlayerId): PlannedMove = copy(controller = player, defaultController = null)
+}
 
 /** cr 04: what [Actions.move] moved: old id → new id of each object, and the other cards a merged or melded permanent became ([parts], by the
  * permanent's old id). An effect that finds the new object finds [all] of them (CR 713.8c, 731.3c). */
@@ -464,7 +471,7 @@ internal object Actions {
                 act, Bindings.EMPTY.with(COPIED, NamedValue.Objects(listOf(of))), copied = arcanum.engine.view.Copiable(scratch).forCopyEffect(of)) })
         }
         if (m.form.isNotEmpty()) scratch.apply(Changes.effect(scratch) { ts -> formEffect("E$ts", m.form, next, m.controller, ts, act) })
-        val zc = Changes.move(scratch, listOf(m.id), Zone.Battlefield, controller = m.controller, faceDown = m.faceDown, meanings = m.meanings)
+        val zc = Changes.move(scratch, listOf(m.id), Zone.Battlefield, controller = m.defaultController ?: m.controller, faceDown = m.faceDown, meanings = m.meanings)
         val moved = zc.moves.single().let { mv ->
             if (backUp(o, m))
                 mv.copy(after = mv.after.copy(face = 1)) else mv
@@ -530,12 +537,11 @@ internal object Actions {
                     to = mod.to.zone,
                     position = mod.to.libraryPosition?.let { libraryPosition(it) },
                     tapped = move.tapped || mod.to.tapped, faceDown = mod.to.faceDown, transformed = mod.to.transformed,
-                    controller = mod.to.controller?.let { e.players(it).firstOrNull() } ?: move.controller,
                     // ecl: "exile that card with a dream counter on it" (CR 122.1)
                     counters = move.counters + mod.to.counters.map { it.kind to e.value(it.amount) },
                     // mid chunk 10: "exile it instead" linked to "cards exiled with Gisa" (CR 607.2a)
                     rememberedBy = move.rememberedBy + listOfNotNull(mod.remember?.let { key -> r.source?.let { it to arcanum.engine.query.GrantedMemory.ownKey(r.names, key) } }),
-                )
+                ).let { there -> mod.to.controller?.let { e.players(it).firstOrNull() }?.let { there.under(it) } ?: there }
                 // CR 616.1e, 616.1f: "enters tapped" and "enters untapped" both apply, in the order the affected object's controller
                 // chose; the last one applied decides
                 Modification.EntersTapped -> if (move.to == Zone.Battlefield) move.copy(tapped = true) else move
@@ -544,7 +550,7 @@ internal object Actions {
                 // rna chunk 06b: "enters under the control of an opponent of your choice": a player an "as enters" choice of this replacement chose
                 // just before, kept on the move's memory (CR 614.12a)
                 is Modification.EntersUnderControlOf -> (if (move.memory == m.memory) e else e.with(e.ctx.copy(enteringMemory = move.memory)))
-                    .players(mod.players).firstOrNull()?.let { move.copy(controller = it) } ?: move
+                    .players(mod.players).firstOrNull()?.let { move.under(it) } ?: move
                 is Modification.EntersWithAbilities -> move.copy(abilities = move.abilities + mod.abilities)
                 // gtc chunk 12: "enters … as a Mutant in addition to its other types" (CR 614.12)
                 is Modification.EntersAs -> if (move.to == Zone.Battlefield) move.copy(entersAs = move.entersAs + mod.mechanics) else move
@@ -664,7 +670,7 @@ internal object Actions {
             val toBattlefield = m.to == Zone.Battlefield
             val zc = Changes.move(
                 scratch, listOf(m.id), m.to, position = m.position ?: if (m.to == Zone.Library) Changes.Position.Top else Changes.Position.Bottom,
-                controller = m.controller, tapped = m.tapped && toBattlefield, faceDown = m.faceDown, meanings = m.meanings,
+                controller = m.defaultController ?: m.controller, tapped = m.tapped && toBattlefield, faceDown = m.faceDown, meanings = m.meanings,
                 counters = if (toBattlefield || m.to == Zone.Exile) m.counters.filter { it.second > 0 } else emptyList(),
             )
             val moved = zc.moves.single().let { mv ->
@@ -1588,16 +1594,20 @@ internal object Actions {
      *
      * [withCounters]: counters each token enters with by the effect itself ("an Incubator token that enters with N +1/+1 counters on it",
      * CR 701.53a), put on it as it enters with any others, so replacements on putting counters see them (CR 122.6).
+     *
+     * [defaultController]: with [fromSpellCopy], the player who put the copy on the Stack, its owner, when another gained control of it
+     * ([PlannedMove.defaultController]).
      */
     fun createTokens(
         act: Act, cause: Cause, values: arcanum.engine.state.CopiableValues, count: Int, controller: PlayerId, tapped: Boolean = false,
         attachTo: TargetRef? = null, fromSpellCopy: arcanum.engine.state.CastFacts? = null, withCounters: List<Pair<CounterKind, Int>> = emptyList(),
-    ): List<ObjectId> = createTokensTogether(act, cause, listOf(TokenRequest(values, count, controller, tapped, attachTo, withCounters)), fromSpellCopy).single()
+        defaultController: PlayerId? = null,
+    ): List<ObjectId> = createTokensTogether(act, cause, listOf(TokenRequest(values, count, controller, tapped, attachTo, withCounters, defaultController)), fromSpellCopy).single()
 
     /** One creation of [count] tokens with [values] under [controller]'s control, for [createTokensTogether]. */
     class TokenRequest(
         val values: arcanum.engine.state.CopiableValues, val count: Int, val controller: PlayerId, val tapped: Boolean = false,
-        val attachTo: TargetRef? = null, val withCounters: List<Pair<CounterKind, Int>> = emptyList(),
+        val attachTo: TargetRef? = null, val withCounters: List<Pair<CounterKind, Int>> = emptyList(), val defaultController: PlayerId? = null,
     )
 
     /** The tokens of one [TokenRequest] as they will be created, replacements applied. */
@@ -1618,7 +1628,8 @@ internal object Actions {
         var skip = 0
         val prepared = requests.map { r ->
             // reaudit cr 16, CR 800.4b, d: no token is created under the control of a player who has left the game
-            if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip)
+            if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip,
+                owner = r.defaultController ?: r.controller)
                 ?.also { p -> skip = (p.tokens.maxOf { it.timestamp } - act.state.nextTimestamp() + 1).toInt() }
         }
         val all = stampedInTurnOrder(act, prepared.flatMap { it?.tokens.orEmpty() })
@@ -1636,7 +1647,11 @@ internal object Actions {
                 act.record(Change.EffectUpdated(e, e.copy(locked = e.locked.orEmpty() + token)))
             }
         }
-        act.record(Change.Created(all.mapIndexed { i, o -> Placed(o, start + i) },
+        // cr 42, CR 110.2b: a copy another player gained control of entered under that player by the effect that goes on applying to it; by default it is
+        // under who put it on the Stack
+        val byDefault = requests.singleOrNull()?.let { r -> r.defaultController?.let { p -> all.map { t ->
+            if (t.controller == r.controller) t.copy(controller = p, controlSince = ControlSince(p, act.state.turn.number)) else t } } } ?: all
+        act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
         prepared.forEach { p ->
             p ?: return@forEach
@@ -1681,14 +1696,14 @@ internal object Actions {
     /** [createTokens] up to recording the event; [skip] timestamps are left for tokens prepared before these in the same event. */
     private fun prepareTokens(
         act: Act, cause: Cause, values: arcanum.engine.state.CopiableValues, count: Int, controller: PlayerId, tapped: Boolean,
-        attachTo: TargetRef?, withCounters: List<Pair<CounterKind, Int>>, fromSpellCopy: arcanum.engine.state.CastFacts?, skip: Int,
+        attachTo: TargetRef?, withCounters: List<Pair<CounterKind, Int>>, fromSpellCopy: arcanum.engine.state.CastFacts?, skip: Int, owner: PlayerId,
     ): PreparedTokens? {
         if (count <= 0) return null
         val linked = mutableListOf<WaitingTrigger>()
         // D35: from the timestamp, not the cause's key
         val creator = TokenIds.created("token", act.state.nextTimestamp() + skip)
         fun made(f: arcanum.engine.state.CopiableValues, id: ObjectId.Card, timestamp: Long) = GameObject(
-            id = id, owner = controller, controller = controller,
+            id = id, owner = owner, controller = controller,
             zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = tapped,
             timestamp = timestamp, controlSince = ControlSince(controller, act.state.turn.number), attachedTo = attachTo,
             cast = arcanum.engine.state.castFacts(fromSpellCopy),

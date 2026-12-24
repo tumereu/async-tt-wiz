@@ -1094,13 +1094,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         if (choices.divided.any { it.slot == slot.key }) null else arcanum.engine.state.DividedShare(slot.key, chosen, eval.value(divided))
     }
 
-    private fun labels(part: CostPart.OneOf): List<String> {
-        val texts = part.options.map { o -> o.parts.joinToString(", ") { label(it) } }
-        return texts.mapIndexed { i, t -> if (texts.count { it == t } > 1) "$t (${i + 1})" else t }
-    }
+    /** The ways to pay [part] as their buttons say them: what each takes, with its objects and amount ("Sacrifice a creature", "Pay 5 life"), or
+     * its parts' names where there are no words for it. */
+    private fun labels(part: CostPart.OneOf): List<String> = arcanum.engine.decision.Texts.toldApart(part.options.map { way ->
+        arcanum.engine.decision.CostWords.of(way) { eval.value(it) } ?: way.parts.joinToString(", ") { label(it) } })
 
-    /** aer chunk 01: a cost part as an option's button says it: [Costs.describe], but the counters a cost removes named with their number ("Remove
-     * a loyalty counter"), and a total to tap for ("Tap creatures", crew) said of what is tapped. */
+    /** aer chunk 01: the name of a cost part [arcanum.engine.decision.CostWords] has no words for: [Costs.describe], but the counters a cost removes
+     * named with their number ("Remove a loyalty counter"), and a total to tap for ("Tap creatures", crew) said of what is tapped. */
     private fun label(part: CostPart): String = when {
         part is CostPart.RemoveCounters && part.kind != null -> {
             val kind = arcanum.engine.resolution.Effects.counterLabel(part.kind!!)
@@ -1149,7 +1149,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             if (choices.names[OBJECTS + key] != null) return@forEach
             val choice = step.choice as arcanum.api.Choice.Objects
             val options = eval.inZonesOf(choice.filter).filter { snap.state.obj(it) != null && eval.matches(choice.filter, it) }
-            return Question.Objects(key, Costs.ObjectChoice(options, eval.value(choice.min), choice.max?.let { eval.value(it) }, "Choose", null))
+            return Question.Objects(key, Costs.ObjectChoice(options, eval.value(choice.min), choice.max?.let { eval.value(it) },
+                arcanum.engine.decision.ChoiceQuestion.of(a, emptyList(), step), null))
         }
         return null
     }
@@ -1243,8 +1244,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         }
         // eoe: objects chosen with the costs ("choose a creature you control or a warped creature card you own in exile", CR 601.2f)
         is Question.CostChoice -> (q.part.choice as? arcanum.api.Choice.Objects)?.let { choice ->
-            Decision.ChooseObjects(id, player, sourceId, costChoiceObjects(choice), eval.value(choice.min), choice.max?.let { eval.value(it) }, "Choose",
-                cost = total.parts.firstOrNull { it.key == q.key }?.at)
+            val at = total.parts.firstOrNull { it.key == q.key }?.at
+            val printed = at?.ability?.let { origin -> snap.view[itemId]?.characteristics?.abilities?.firstOrNull { it.origin == origin }?.ability } ?: ability
+            Decision.ChooseObjects(id, player, sourceId, costChoiceObjects(choice), eval.value(choice.min), choice.max?.let { eval.value(it) },
+                arcanum.engine.decision.Texts.sentence(printed, "choose", "Choose"), cost = at)
         } ?: Decision.ChooseSubtype(id, player, sourceId, (q.part.choice as? arcanum.api.Choice.CreatureTypeAmong)?.among)
         is Question.Pay -> if (cantSpendMana) {
             Decision.ManaPayment(id, player, sourceId, q.cost, Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom)

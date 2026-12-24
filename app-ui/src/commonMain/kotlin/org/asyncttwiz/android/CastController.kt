@@ -598,6 +598,41 @@ class CastController(
     }
 
     /**
+     * STK-139: Cast with other numbers written for choices already made ([numbers]: each step with its answer now, such as an X
+     * changed while the payment is open): they are answered first, one step at a time, then it goes on as Cast does. Where it can't
+     * any more (the picks don't pay the new X, STK-163; another choice opened), the panel stays, showing the new numbers.
+     */
+    fun castWith(numbers: List<Pair<Int, Answer>>): Boolean {
+        if (flow == null || busy) return false
+        notice = null
+        castAfter = numbers
+        castNext()
+        return true
+    }
+
+    /** What is still to be answered before the cast goes on ([castWith]); null: nothing waits. */
+    private var castAfter: List<Pair<Int, Answer>>? = null
+
+    /** The next step of [castWith], once the last is worked out. */
+    private fun castNext() {
+        val left = castAfter ?: return
+        if (busy) return
+        val f = flow
+        // The last number was refused (the panel says why), or the cast is gone
+        if (f == null || notice != null) { castAfter = null; return }
+        if (left.isNotEmpty()) {
+            castAfter = left.drop(1)
+            left.first().let { (index, answer) -> change(index, answer) }
+            return
+        }
+        castAfter = null
+        val ready = paid && (f.complete || f.pending is Decision.ManaPayment)
+        AppLog.info("cast", "Cast after the numbers written: ${if (ready) "goes on" else "stays open (${f.pending?.kind ?: "complete"}, " +
+            "${if (paid) "paid" else "not paid"})"}")
+        if (ready) cast()
+    }
+
+    /**
      * Drops the cast with [message]: one saying the card can't be cast, played or paid for now, or that the table changed
      * under it, shakes the card instead of a message (UI review round 2 #4, I-D46 b: Inspect says why); genuine failures
      * (offline, can't be worked out or sent) keep their message.
@@ -621,6 +656,7 @@ class CastController(
         generation++
         if (queuedTaps.isNotEmpty()) AppLog.info("cast", "Payment: ${queuedTaps.size} taps waiting dropped with the cast ($how)")
         queuedTaps.clear()
+        castAfter = null
         busy = false; starting = null
         flow = null; ways = emptyList(); mana = emptyList(); paid = false; picked = emptyList(); hidden = false; abilityText = null
         payment = null; fieldSources = emptySet(); custom = false; hand = null; choosing = false
@@ -747,6 +783,7 @@ class CastController(
             busy = false
             result = apply(answer, play, base)
             nextTap()
+            castNext()
         }
         return result
     }

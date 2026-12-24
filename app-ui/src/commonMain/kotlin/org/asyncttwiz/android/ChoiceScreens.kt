@@ -115,9 +115,18 @@ data class ObjectsShape(
                     "$tap the cards to discard ($count).", "Hand", "Discard")
                 text.startsWith("Put ") && text.endsWith("on the bottom of your library") -> ObjectsShape(Shape.Places, "Mulligan",
                     "$tap the cards to put on the bottom ($count).", "Keep", "Bottom")
-                text.startsWith("Order") -> ObjectsShape(Shape.Order, "Order",
-                    "Drag the cards into order, or ${tap.lowercase()} them in order: 1 goes on top.",
-                    if ("on the bottom" in text) "Bottom" else "Top")
+                text.startsWith("Order") -> {
+                    // Where the first of them goes, as the engine's question says: on top, nearest the top of those put on the bottom
+                    // (CR 401.4), or first of several cast or copied one after another (CR 608.2g, 707.10d: the lowest on the Stack)
+                    // (owner, 2026-12-24: those keep 1 as the first, the title and the hint saying what comes of it)
+                    val (title, area, one) = when {
+                        "on the bottom" in text -> Triple("Order", "Bottom", "is nearest the top")
+                        "cast first" in text -> Triple("Order to cast", "Order", "is cast first, so it resolves last")
+                        "on the Stack first" in text -> Triple("Order the copies", "Order", "goes on the Stack first, so it resolves last")
+                        else -> Triple("Order", "Top", "goes on top")
+                    }
+                    ObjectsShape(Shape.Order, title, "Drag the cards into order, or ${tap.lowercase()} them in order: 1 $one.", area)
+                }
                 // STK-056: a search is titled by what is searched, up to the sentence's first comma ("Search your
                 // library for a basic land card"), an activated ability's cost left out
                 SEARCH.find(text) != null -> ObjectsShape(Shape.Pick,
@@ -328,7 +337,9 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                 KeptInput("cards placed of ${decision.id.value}", "${state.first} | ${state.second}")
                 val places = shape.shape == ObjectsShape.Shape.Places
                 TwoAreaChoice(state, cards, ChoiceArea(shape.first, areaIcon(shape.first), ordered = !places || shape.orderFirst),
-                    shape.second?.takeIf { places }?.let { ChoiceArea(it, areaIcon(it), ordered = shape.orderSecond) }, inspector)
+                    shape.second?.takeIf { places }?.let { ChoiceArea(it, areaIcon(it), ordered = shape.orderSecond) }, inspector,
+                    // STK-231: exactly one card asked for ("discard a card"): a tap on another takes it instead
+                    one = !shape.chosenFirst && decision.min == 1 && decision.max == 1)
                 if (among.isNotEmpty()) OtherCards(among.map { choiceCardOf(flow, play, viewer, it) }.sortedBy { it.name }, inspector)
                 val chosen = (if (!places || shape.chosenFirst) state.first else state.second).let { objectsOf(ids, it) }
                 val fits = chosen.size >= decision.min && decision.max.let { it == null || chosen.size <= it }

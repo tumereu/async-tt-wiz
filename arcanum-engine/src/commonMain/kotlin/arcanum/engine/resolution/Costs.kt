@@ -272,7 +272,7 @@ internal object Costs {
                 val chosen = choose(scope, payer, part.what, part.from, "put on the bottom of your library")
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 // CR 401.4: cards put on the bottom at once are arranged by their owner (first: topmost of them)
-                val ordered = if (chosen.size > 1) act.order(payer, scope.self, chosen, "Order, first on top") else chosen
+                val ordered = if (chosen.size > 1) act.order(payer, scope.self, chosen, "Order on the bottom, first on top") else chosen
                 scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, ordered, Zone.Library, position = Changes.Position.Bottom).values.toList()))
             }
             is CostPart.ReturnToHand -> {
@@ -318,9 +318,15 @@ internal object Costs {
             is CostPart.OneOf -> {
                 val payable = part.options.filter { canPay(scope, payer, it) }
                 // blb: the question says what foraging is (CR 701.61a), so its two ways read as a choice of how to forage
-                val text = if (part == arcanum.engine.casting.Costs.forage) FORAGE_TEXT else null
-                val chosen = act.chooseOption(payer, scope.self, payable.map { describe(it) }, text = text)
-                payable.firstOrNull { describe(it) == chosen }?.let { pay(scope, payer, it) }
+                val forage = part == arcanum.engine.casting.Costs.forage
+                // CR 118.12: each way says what it takes ("sacrifice a creature", "pay 5 life"), and ways that read alike are told apart, so the
+                // one chosen is the one paid
+                val ways = arcanum.engine.decision.Texts.toldApart(payable.map { way ->
+                    val words = if (forage) null else arcanum.engine.decision.CostWords.of(way) { scope.value(it) }
+                    words?.replaceFirstChar { it.lowercase() } ?: describe(way)
+                })
+                val chosen = act.chooseOption(payer, scope.self, ways, text = if (forage) FORAGE_TEXT else null)
+                ways.indexOf(chosen).takeIf { it >= 0 }?.let { pay(scope, payer, payable[it]) }
             }
             is CostPart.Action -> {
                 // mkm sweep: what a keyword action as a cost exiles is kept as this object's memory too, as the casting path keeps it

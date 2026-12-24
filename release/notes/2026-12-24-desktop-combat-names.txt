@@ -1,0 +1,1 @@
+2: In a browser, the names and life totals in the combat area are now twice as large, so they can be read beside the cards.

@@ -341,16 +341,23 @@ class SharedFlowController(
     }
 
     /** A tap on a table item while the open decision is picked on the table (I-D5: players by their life squares; D1:
-     * battlefield permanents chosen as targets are). */
+     * battlefield permanents chosen as targets are). False: nothing is picked (not one of its options, or the last answer is still
+     * worked out, [busy]); a pick whose answer is refused says so itself. */
     fun tapTarget(item: TableItem): Boolean {
         val pick = pick ?: return false
         val flow = view ?: return false
+        // TBL-118, TBL-212 (independent review, 2026-12-24): while the last answer is worked out nothing is picked: the pick would be lost,
+        // or made for the question before. The table shakes it saying so ([busy])
+        if (busy) {
+            AppLog.info("decision", "Target tap on ${item.id} not taken: the last answer to ${pick.decision.kind} ${pick.decision.id.value} is still worked out, ${picked.size} picked")
+            return false
+        }
         // UI review round 2 #4 (I-D46 b): not a legal target: false, the table shakes it
         val target = targetOf(flow, pick.options, item) ?: return false
         fail(null)
-        if (pick.max == 1 && pick.min <= 1) return answer(pick.answer(listOf(target)))
+        if (pick.max == 1 && pick.min <= 1) { answer(pick.answer(listOf(target))); return true }
         picked = if (target in picked) picked - target else picked + target
-        if (pick.max?.let { picked.size >= it } == true) return confirmTargets()
+        if (pick.max?.let { picked.size >= it } == true) confirmTargets()
         return true
     }
 

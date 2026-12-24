@@ -972,7 +972,7 @@ internal object Effects {
             // each move goes to the bottom below the last, or to the top above it
             ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
                 val cards = objects.flatMap { listOf(it) + components(it) }
-                val order = act.order(owner, scope.self, cards, "Order, first on top")
+                val order = act.order(owner, scope.self, cards, if (dest.libraryPosition!! < 0) "Order on the bottom, first on top" else "Order, first on top")
                 if (cards.size > objects.size) arranged += order
                 val chosen = order.filter { it in objects }
                 if (dest.libraryPosition!! < 0) chosen else chosen.reversed()

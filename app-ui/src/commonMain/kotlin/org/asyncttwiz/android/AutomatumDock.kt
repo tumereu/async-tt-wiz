@@ -180,14 +180,19 @@ private fun DockButtonRow(hidden: Boolean, shown: Float, toggleHidden: () -> Uni
 
 /** A slim Automatum bar docked above the hand ([AboveHand]): one line of [content] (a prompt, then its buttons), in the
  * dock's look. A choice's bar ([eye], the target bars) has the eye at its left (STK-044, owner playtest 2026-11-04 #4:
- * every choice can be hidden to look at the board, and shown again); hidden, only the eye stays, at the same spot. */
+ * every choice can be hidden to look at the board, and shown again); hidden, only the eye stays, at the same spot. [of]: the choice
+ * it is for: the next choice's bar opens shown (STK-176). Its go-on is put on the main button beside the bar, not in [content], so it
+ * stays there while the bar is hidden (TRN-114). */
 @Composable
-fun AutomatumDockBar(description: String, eye: Boolean = false, content: @Composable RowScope.() -> Unit) {
+fun AutomatumDockBar(description: String, eye: Boolean = false, of: Any? = null, content: @Composable RowScope.() -> Unit) {
     // STK-262: stepping aside too while a card a tap on it asked for blinks on the battlefield, its content kept (a pick bar's Done on
     // the main button with it)
     val peeking = LocalBoardLocate.current?.peeking == true
     val aside = asideShown("$description aside")
+    // WEB-019, WEB-081: hidden on the desktop table, its strip's go-on in the corner goes with it
+    val dim = LocalPromptDim.current
     if (!eye) {
+        if (dim != null) SideEffect { dim.shown = 1f }
         Row(Modifier.steppedAside(aside).fillMaxWidth().heightIn(min = 52.dp).pointerInput(Unit) {}.semantics { contentDescription = description }
             .drawBehind {
                 drawRect(Color.White)
@@ -195,10 +200,9 @@ fun AutomatumDockBar(description: String, eye: Boolean = false, content: @Compos
             }.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, content = content)
         return
     }
-    var hiddenByEye by remember(description) { mutableStateOf(false) }
+    var hiddenByEye by remember(description, of) { mutableStateOf(false) }
     val hidden = hiddenByEye || peeking
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = description)
-    val dim = LocalPromptDim.current
     if (dim != null) SideEffect { dim.shown = shown }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
         .then(if (hidden) Modifier else Modifier.pointerInput(Unit) {}.semantics { contentDescription = description })
@@ -214,7 +218,7 @@ fun AutomatumDockBar(description: String, eye: Boolean = false, content: @Compos
                 HoldTip(if (hidden) "Show the bar" else "Hide the bar") { EyeButton(hidden = hidden, { hiddenByEye = !hiddenByEye }, "bar") }
             }
         }
-        EyeHiddenContent(hiddenByEye, "bar", Modifier.weight(1f), expand = false) {
+        EyeHiddenContent(hiddenByEye, "bar", Modifier.weight(1f), expand = false, of = of) {
             Row(Modifier.steppedAside(aside).fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
         }
     }
@@ -246,19 +250,25 @@ fun KeptInput(what: String, value: Any?) {
  * with [expand], folds down towards the eye's row). What the player has done in it is kept by its saveable state
  * ([rememberSaveable], keyed by its decision): a trigger order being arranged, an X set, a division made, the cards picked come
  * back exactly as they were; it starts afresh only when its decision changes or is answered. Each hide and show is logged with
- * what the content kept.
+ * what the content kept; one shown because its choice changed ([of]) as that.
  */
 @Composable
-fun EyeHiddenContent(hidden: Boolean, what: String, modifier: Modifier = Modifier, expand: Boolean = true, content: @Composable () -> Unit) {
+fun EyeHiddenContent(hidden: Boolean, what: String, modifier: Modifier = Modifier, expand: Boolean = true, of: Any? = null, content: @Composable () -> Unit) {
     val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val kept = remember { PanelKept() }
     val last = remember { booleanArrayOf(hidden) }
-    androidx.compose.runtime.LaunchedEffect(hidden) {
+    val about = remember { arrayOf(of) }
+    androidx.compose.runtime.LaunchedEffect(hidden, of) {
+        val another = about[0] != of
+        about[0] = of
         if (last[0] == hidden) return@LaunchedEffect
         last[0] = hidden
         // Hidden, it is still composed while it folds away; shown, composed again from its saved state: what it holds is here
-        AppLog.debug("panels", if (hidden) "The $what hidden with its eye, its content kept: ${kept.said()}"
-            else "The $what shown again with its eye, restored: ${kept.said()}")
+        AppLog.debug("panels", when {
+            hidden -> "The $what hidden with its eye, its content kept: ${kept.said()}"
+            another -> "The $what, hidden with its eye, opens shown for the next choice"
+            else -> "The $what shown again with its eye, restored: ${kept.said()}"
+        })
     }
     AnimatedVisibility(!hidden, modifier,
         enter = if (expand) fadeIn(tween(180)) + expandVertically(tween(180), expandFrom = Alignment.Bottom) else fadeIn(tween(180)),
@@ -294,14 +304,15 @@ fun DockButtons(content: @Composable RowScope.() -> Unit) {
 
 /** A target bar's title ("Choose any target") over the sentence it asks about ([line], STK-047), in the bar's room; [count]: how
  * many are picked of how many (owner playtest 2026-11-09), beside the title. STK-178 (owner 2026-11-21, E12): [source] names
- * what the choice comes from, between the title and the sentence. */
+ * what the choice comes from, between the title and the sentence. The title is cut after two lines, unless it is a question naming
+ * another player ([whole], STK-260: "… they (Bob) control." is shown whole however long). */
 @Composable
 fun RowScope.TargetBarTitle(title: String, line: String?, count: String? = null, pieces: List<PickPiece>? = null, source: String? = null,
-    asked: AskedSpan? = null) {
+    asked: AskedSpan? = null, whole: Boolean = false) {
     Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CardText(title, Modifier.weight(1f, fill = false).semantics { heading() }, style = androidx.compose.ui.text.TextStyle(fontSize = 13.sp,
-                fontWeight = FontWeight.Medium), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                fontWeight = FontWeight.Medium), maxLines = if (whole) Int.MAX_VALUE else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (count != null) Text(count, Modifier.semantics { contentDescription = "Picked: $count" }, fontSize = 12.sp,
                 fontWeight = FontWeight.Medium, color = AutomatumViolet, maxLines = 1)
         }

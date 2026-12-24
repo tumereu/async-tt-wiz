@@ -67,7 +67,7 @@ val LifeGainGreen = Color(0xff237d68)
  * What the combat area shows over the table's drawing (I-D32): the arrow of every block (CMB-031, both modes); with
  * Automatum on also the active target lane of the attacker's staging (CMB-028, its headers tappable), the selection and
  * what it fights (CMB-032), the attackers a picked blocker may block (CMB-034), the damage preview with the eye (CMB-029),
- * keyword badges and the chips of real cards in combat (CMB-035), the attacker's choices and the costs of combat on the
+ * keyword badges on the creatures (CMB-064), the attacker's choices and the costs of combat on the
  * staged attackers and drafted blockers (CMB-036–CMB-038). Drawn only: taps reach the table beneath, except the headers
  * while staging, the attacking player's own staging chips, held chips and the eye.
  */
@@ -198,13 +198,14 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
     val outsideCombat = scene.appearance.badgesOutsideCombat
     val inCombatStyle = scene.appearance.badgesInCombat
     val combatNow = KeywordBadges.inCombat(play.board.turn)
+    // CMB-107 (owner, 2026-12-24): who must attack or block and isn't declared to yet
+    val must = KeywordBadges.must(shown, if (staging) staged else blocks.map { it.first.sourceId }.toSet())
     for (item in scene.items) {
         if (item.kind != TableItemKind.CARD || item.visible.isEmpty()) continue
         val card = item.sourceId ?: continue
         val copy = item.viewport == "combat"
         val real = !copy && item.zone == PlayZone.BATTLEFIELD && !item.projection
         if (!copy && !real) continue
-        val chips = mutableListOf<Triple<String, Color, String>>()
         val actions = mutableListOf<StagingChip>()
         val attackerCopy = copy && area?.pairs?.any { p -> p.attackers.any { it.id == item.cardId } } == true
         if (attackerCopy && staging) actions += stagingChips(play, combat, choices, attackChoices, bands, picking, card, choosing, computed)
@@ -216,31 +217,21 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
         // CMB-064, CMB-104 (owner, 2026-12-23): every creature on both battlefields, tapped ones too, shows the same badges on its
         // battlefield card in combat in the "In combat" style, outside it in the "Outside combat" one (none with Off); a closed
         // group's on its top card only. Not on a closing band's fading copy of the table, which would draw them twice
+        val group = if (!real || leaving) null else scene.groupOf(card)?.takeIf { it.key != scene.expandedGroup && it.members.size > 1 }
         val fieldStyle = if (!real || leaving) null else KeywordBadges.onBattlefield(outsideCombat, inCombatStyle, combatNow,
-            computed.cards[card]?.cardTypes?.any { it.equals("Creature", ignoreCase = true) } == true,
-            scene.groupOf(card)?.takeIf { it.key != scene.expandedGroup && it.members.size > 1 }?.let { it.top == card } != false)
+            computed.cards[card]?.cardTypes?.any { it.equals("Creature", ignoreCase = true) } == true, group == null || group.top == card)
         // CMB-103: the keywords Automatum works out for it now; CMB-105: as word badges (icon and words), or as a row of icons,
-        // an attacker's copy in the "In combat" style
-        val badges = if (attackerCopy || fieldStyle != null) KeywordBadges.of(computed.cards[card]) else emptyList()
+        // an attacker's copy in the "In combat" style; CMB-107: then that it must attack or block (a closed group's top card: that one of
+        // its cards must)
+        val owed = if (fieldStyle == null) null else must[card] ?: group?.members?.firstNotNullOfOrNull { must[it] }
+        val badges = if (attackerCopy || fieldStyle != null) KeywordBadges.of(computed.cards[card]) + listOfNotNull(owed) else emptyList()
         val iconBadges = (if (attackerCopy) inCombatStyle else fieldStyle) == BadgeStyle.Icons
-        // CMB-035 (owner notes 2026-11-14): no chip saying whom it attacks or deals damage to: its lane shows it
-        // CMB-036: a creature a staged attacker enlists
-        if (real) enlistedBy[card]?.let { by -> chips += Triple("enlisted", AutomatumViolet, "Enlisted by ${combatName(play, by)}") }
-        if (real && card in inCombat) {
-            // [inCombat] is the copies' sources, each in a pair of [area]; a copy missing from them shows no combat chip
-            val occurrence = CombatStackRules.occurrences(area).firstOrNull { it.sourceId == card }
-            val pair = occurrence?.let { o -> area?.pairs?.firstOrNull { p -> (p.attackers + p.blockers).any { it.id == o.id } } }
-            if (occurrence == null || pair == null) Faults.report("CombatAreaOverlay", "combat copy without its pair",
-                mapOf("card" to card, "occurrence" to occurrence?.id.toString(), "pairs" to area?.pairs?.size.toString()))
-            val attacker = occurrence != null && pair != null && pair.attackers.any { it.id == occurrence.id }
-            // CMB-035 (owner playtest 2026-11-07): a staged attacker carries no chip, its lane already names its target.
-            // Owner notes 2026-11-14: on any card, however small: its text scales down with the card (CombatChip)
-            if (pair != null && !(staging && attacker))
-                (if (attacker) "attacking" else "blocking").let { chips += Triple(it, ArrowColor, it) }
-        }
+        // CMB-036: a creature a staged attacker enlists. CMB-035 (owner, 2026-12-24; owner notes 2026-11-14): no chip says that a card
+        // attacks or blocks, nor whom it attacks or deals damage to: the band shows it
+        val enlister = if (real) enlistedBy[card] else null
         val dealt = if (copy || card !in inCombat) damage[card] else null
         val dying = (copy || card !in inCombat) && card in dies
-        if (chips.isEmpty() && badges.isEmpty() && actions.isEmpty() && dealt == null && !dying) continue
+        if (enlister == null && badges.isEmpty() && actions.isEmpty() && dealt == null && !dying) continue
         // Read only for a card that shows something here: where each card is drawn changes every frame of a play or a pan, and
         // reading it for every card recomposed this overlay with each (web frame rate, 2026-11-15)
         val b = bounds(item)
@@ -248,11 +239,10 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
         // stacked one per line no wider than the card, so neighbours' chips never run into each other (combat review #2)
         val below = attackerCopy && port != null && b.center.y > port.center.y
         // CMB-065 (owner, 2026-12-15): keyword badges sized by the card's own (untapped) width, the same on a tapped card lying
-        // sideways; from its laid-out size, so a tap's turn doesn't change them on the way either. Owner, 2026-12-17: the
-        // "attacking", "blocking" and "enlisted" chips too
+        // sideways; from its laid-out size, so a tap's turn doesn't change them on the way either; the "enlisted" chip too
         val own = KeywordBadgeSize.cardWidth(item.bounds.width, item.bounds.height)
         Box(Modifier.offset { IntOffset(b.x.dp.roundToPx(), b.y.dp.roundToPx()) }.size(b.width.dp, b.height.dp)) {
-            if (chips.isNotEmpty() || badges.isNotEmpty() || actions.isNotEmpty()) Box(Modifier.align(if (below) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().height(0.dp)) {
+            if (enlister != null || badges.isNotEmpty() || actions.isNotEmpty()) Box(Modifier.align(if (below) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().height(0.dp)) {
                 // TBL-240: the chips' room on the table (3 dp over the card's edge), for the touches that fall through them to the card
                 if (chipAreas != null) DisposableEffect(chipAreas, item.id) { onDispose { chipAreas.remove(item.id) } }
                 val local = LocalDensity.current.density
@@ -269,7 +259,7 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
                     // or icon badges in a row (or more). TBL-240 (owner 2026-11-25): a keyword badge takes no touch: a tap or a hold
                     // on it is the card's (holding inspects it)
                     if (below) KeywordBadgesView(badges, iconBadges, b.width, own, nearestFirst = true)
-                    for ((text, color, description) in (if (below) chips else chips.asReversed())) CombatChip(text, color, own, description)
+                    if (enlister != null) EnlistedChip(own, "Enlisted by ${combatName(play, enlister)}")
                     if (!below) KeywordBadgesView(badges, iconBadges, b.width, own, nearestFirst = false)
                     if (!below) for (chip in actions.asReversed()) StagingChipView(chip, b.width)
                 }
@@ -289,7 +279,9 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
         }
     }
     for ((player, change) in preview?.life.orEmpty()) {
-        if (change == 0) continue
+        // (owner, 2026-12-24) life a player would lose is said by their chip on the band ("20 → 14", CMB-061), not on their life square too;
+        // a loss of the attacking player, who has no chip there (an attack trigger's), and life gained still are
+        if (change == 0 || (change < 0 && scene.combatLabels.any { it.cardId == null && it.accountId == player })) continue
         val item = scene.items.firstOrNull { it.id == "life/$player" } ?: continue
         val b = bounds(item)
         Box(Modifier.offset { IntOffset(b.x.dp.roundToPx(), b.y.dp.roundToPx()) }.size(b.width.dp, b.height.dp)) {
@@ -680,7 +672,7 @@ private fun stagingChips(play: TableBoard, combat: CombatController?, choices: o
 @Composable
 private fun StagingChipView(chip: StagingChip, width: Float) {
     val color = if (chip.cost) AutotapAmber else AutomatumViolet
-    // CMB-035 (owner notes 2026-11-14): readable at any zoom: below a full-size card everything scales with the card, the text
+    // CMB-065 (owner notes 2026-11-14): readable at any zoom: below a full-size card everything scales with the card, the text
     // shrinking further (then clipped) only when it still doesn't fit
     val z = chipScale(width)
     val shape = RoundedCornerShape((6f * z).dp)
@@ -710,42 +702,34 @@ private fun StagingChipView(chip: StagingChip, width: Float) {
     }
 }
 
-/** A tag of a combatant (CMB-029, CMB-035): one line, no wider than its card's own width ([width] dp, untapped: the same size on
- * a tapped card lying sideways, CMB-065, owner 2026-12-17), its text made smaller to fit. Drawn only, so taps reach the card beneath. */
+/** The "enlisted" chip of a creature a staged attacker enlists (CMB-036): one line, no wider than its card's own width ([width] dp,
+ * CMB-065), its text made smaller to fit. Drawn only, so taps reach the card beneath. */
 @Composable
-private fun CombatChip(text: String, color: Color, width: Float, description: String) {
-    // CMB-035 (owner notes 2026-11-14): readable at any zoom: below a full-size card the chip scales with the card, its text
-    // shrinking further (then clipped) only when it still doesn't fit; never left out
+private fun EnlistedChip(width: Float, description: String) {
+    // CMB-065 (owner notes 2026-11-14): readable at any zoom: below a full-size card the chip scales with the card, its text
+    // shrinking further (then clipped) only when it still doesn't fit; never left out. Its line is 2 sp taller than its text
     val z = chipScale(width)
-    val size = combatChipText(text, width)
+    val natural = CombatStackPresentation.laneTextWidth(ENLISTED, 9f)
+    val room = (width - 8f * z).coerceAtLeast(1f)
+    val size = if (natural * z <= room) 9f * z else maxOf(MIN_CHIP_TEXT, 9f * room / natural)
     val shape = RoundedCornerShape((6f * z).dp)
     Box(Modifier.widthIn(max = width.dp).semantics { contentDescription = description }
-        .background(color, shape).border((1.5f * z).dp, color, shape)) {
-        // CMB-103: a ward badge's mana cost as symbols ("ward {2}", TBL-159)
-        if ('{' in text) CardText(text, Modifier.padding(horizontal = (3f * z).dp), style = androidx.compose.ui.text.TextStyle(
-            color = Color.White, fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size + 2f).sp), maxLines = 1)
-        else Text(text, Modifier.padding(horizontal = (3f * z).dp), color = Color.White, fontSize = size.sp,
+        .background(AutomatumViolet, shape).border((1.5f * z).dp, AutomatumViolet, shape)) {
+        Text(ENLISTED, Modifier.padding(horizontal = (3f * z).dp), color = Color.White, fontSize = size.sp,
             fontWeight = FontWeight.Bold, lineHeight = (size + 2f).sp, maxLines = 1, softWrap = false,
             overflow = androidx.compose.ui.text.style.TextOverflow.Clip)
     }
 }
 
-/** CMB-035, CMB-065: the text size (sp) of a combatant's chip saying [text] on a card [width] dp wide (its own width, untapped):
- * scaled with the card, smaller still where it doesn't fit, never below [MIN_CHIP_TEXT] (then clipped); its line is 2 sp taller. */
-fun combatChipText(text: String, width: Float): Float {
-    val z = chipScale(width)
-    val room = (width - 8f * z).coerceAtLeast(1f)
-    val natural = CombatStackPresentation.laneTextWidth(text, 9f)
-    return if (natural * z <= room) 9f * z else maxOf(MIN_CHIP_TEXT, 9f * room / natural)
-}
+private const val ENLISTED = "enlisted"
 
-/** CMB-035 (owner notes 2026-11-14): the card width (dp) from which a combatant's chips show at their full size. */
+/** CMB-065 (owner notes 2026-11-14): the card width (dp) from which a combatant's chips show at their full size. */
 private const val FULL_CHIP_CARD = 44f
 
-/** CMB-035: the smallest text (sp) a combatant's chip shrinks to before it is clipped. */
+/** CMB-065: the smallest text (sp) a combatant's chip shrinks to before it is clipped. */
 private const val MIN_CHIP_TEXT = 3f
 
-/** CMB-035: how much a combatant's chips scale on a card [width] dp wide: 1 on a full-size card, smaller with the card. */
+/** CMB-065: how much a combatant's chips scale on a card [width] dp wide: 1 on a full-size card, smaller with the card. */
 private fun chipScale(width: Float): Float = (width / FULL_CHIP_CARD).coerceIn(.25f, 1f)
 
 /** An arrow from [start] to [end] (px) with its head at [end]. */

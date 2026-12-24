@@ -599,6 +599,13 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             val placingBlocks = assumingBlocks || LocalEngineRoutes.current?.mayAct() != false
             val attackGlow = if (runtime.reviewing || !writable) emptySet() else toolkit?.combat?.let {
                 it.attackable(play, accountId) + if (placingBlocks) it.blockable(play, accountId, assumingBlocks) else emptySet() }.orEmpty()
+            // CMB-034, CMB-040: the creature picked as the blocker to place (their own, or the defender's to assume it) is framed in violet
+            val blocker = if (runtime.reviewing || !writable || !placingBlocks) null else toolkit?.combat?.let { c ->
+                c.selected?.takeIf { it in c.blockable(play, accountId, assumingBlocks) } }
+            LaunchedEffect(blocker) {
+                if (blocker != null) AppLog.info("combat", "The blocker to place on ${accountId.take(8)}'s table is framed: $blocker" +
+                    if (assumingBlocks) " (to assume)" else "")
+            }
             // CMB-095, CMB-096 (owner playtest 2026-11-21): while the viewer declares attackers or blockers a chip says so, the
             // combat band glows orange (owner 2026-11-21, E13) and what can't take part is dimmed: the cards on their battlefield
             // that can't, the other player's permanents and their hand (owner 2026-11-22, F2)
@@ -619,14 +626,19 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 tween(DeclaringLook.FADE_MILLIS), label = "Declaring")
             // CMB-097 (E13): the orange band and its waves, under the table, which lets them through its band
             DeclaringBand(declaringLevel) { rendered.value.scene }
-            val shakeOffset = remember(shaking) { androidx.compose.animation.core.Animatable(0f) }
-            LaunchedEffect(shaking) { if (shaking != null) shakeOffset.animateTo(0f, shakeKeyframes()) }
+            val shakeOffset = remember(shaking?.serial) { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(shaking?.serial) { if (shaking != null) shakeOffset.animateTo(0f, shakeKeyframes()) }
             // TBL-118 (owner 2026-11-19): the shake's reason rises from the item it shook (in the middle when the table doesn't
             // draw it)
             val refusalBubbles = LocalRefusalBubbles.current
             val canvasOrigin = remember { arrayOf(androidx.compose.ui.geometry.Offset.Zero) }
+            val saidShake = remember { arrayOf<TableToolkitController.Shake?>(null) }
             LaunchedEffect(shaking) {
                 val s = shaking ?: return@LaunchedEffect
+                val said = saidShake[0]
+                saidShake[0] = s
+                // TBL-212: the engine's reason for the same refusal, worked out a moment after it: the bubble's words change
+                if (said?.serial == s.serial) { refusalBubbles?.reword(said.reason, s.reason); return@LaunchedEffect }
                 val item = rendered.value.scene.items.firstOrNull { it.id == s.id || it.cardId == s.id }
                 val anchor = item?.bounds?.let { b -> androidx.compose.ui.geometry.Rect(canvasOrigin[0].x + b.x * density,
                     canvasOrigin[0].y + b.y * density, canvasOrigin[0].x + b.right * density, canvasOrigin[0].y + b.bottom * density) }
@@ -682,7 +694,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     attackable = glows.attack, expandGlow = glows.expand, mana = glows.mana, pressed = pressGlow.value, picked = glows.picked, pileBadges = false,
                     // WEB-140: what the mouse is over on the desktop table (not while it is on a hand card's chips above it)
                     hovered = mouse.hovered?.takeIf { desktopFrame != null && !desktopHover.overChips && it.kind != TableItemKind.HAND }?.id,
-                    declaring = declaringLevel.value)
+                    declaring = declaringLevel.value, blocker = blocker)
             }
             // STK-047 (owner, 2026-11-12): a pile holding a card the viewer may target or choose glows over its whole face,
             // pulsing, in a layer of its own

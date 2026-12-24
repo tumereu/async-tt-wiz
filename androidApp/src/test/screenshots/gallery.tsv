@@ -260,7 +260,7 @@ number	item	screenshot	catalog	decisions	sequence
 273	Payment with a source that taps other creatures: no chip naming cards, "Still owed {U}: produce the mana on the board."	cast-panel/payment-on-the-board.png	STK-024	ManaPayment
 274	A pile of sources paying a cast: one chip with all the mana it produces	cast-panel/payment-pile-chip.png	STK-024 TBL-053	ManaPayment
 275	Your hand dimmed under an open cast panel, taking no taps	hand/dimmed-under-cast-panel.png	ZON-095
-276	Combat chips zoomed all the way out: "attacking" scaled down with the card, no chip naming the target	combat-band/chips-zoomed-out.png	CMB-035
+276	Cards attacking and blocking carry no chip saying so on the battlefields: the band shows it (zoomed all the way out)	combat-band/chips-zoomed-out.png	CMB-035
 277	Picking on the table: a stack a tap spreads open glows as a pile holding choices; spread, each member has the targeting glow	table-pick/sacrifice-spread.png	TBL-117 TBL-130 STK-047
 278	An uncrewed Vehicle: "Crew 2" before its P/T in its bottom text	battlefield/vehicle-crew.png	TBL-137
 279	Desktop draft pick in the owner's 1920 × 919 window: keep and burn marks and the trays' count chips half as large again, no ⋯ (owner 2026-12-04)	desktop/draft-pick-marks-1920.png	WEB-044 DRF-061 DRF-065
@@ -678,3 +678,10 @@ number	item	screenshot	catalog	decisions	sequence
 1070	Question: order triggers, each row showing what its trigger is about	questions/trigger-order-about.png	STK-183	OrderTriggers	Trigger order: what each is about
 1071	A tap on a row's card: the panel steps aside and the card blinks on the battlefield	questions/trigger-order-flash.png	STK-262		Trigger order: what each is about
 1072	Revealing a miracle card as it is drawn: a yes or no about that card, the drawn card at the panel's right, No and Yes	engine/reveal-as-drawn.png	STK-265 STK-030	May
+1081	"You may cast", card by card: the question once above the cards, a yes or no on each	per-object/cast-each.png	STK-259 STK-254	May
+1082	Your own division of combat damage given early, in a panel on the combat band, while the other player divides theirs	combat-band/early-division.png	STK-034 CMB-094 CMB-093
+1083	Question: several spells to cast, put in order: 1 is cast first, so it resolves last	questions/order-to-cast.png	STK-054	ChooseObjects	Order of casts and copies
+1084	Question: several copies for the Stack, put in order: 1 goes there first, so it resolves last	questions/order-copies.png	STK-054	ChooseObjects	Order of casts and copies
+1085	Declaring attackers: creatures that must attack and aren't staged yet carry the badge "must attack"	keyword-badges/must-attack.png	CMB-107 CMB-103 CMB-106		Must attack, must block
+1086	Declaring blockers: a creature that must block and doesn't yet carries "must block" (here with "In combat" Icons)	keyword-badges/must-block.png	CMB-107 CMB-103 CMB-106		Must attack, must block
+1087	Question: a cost with several ways to pay it, each button saying what its way takes	questions/ways-to-pay.png	STK-182	ChooseOption

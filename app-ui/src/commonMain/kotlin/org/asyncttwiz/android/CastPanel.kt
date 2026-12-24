@@ -169,8 +169,12 @@ class CastOk(
 ) {
     var decision by mutableStateOf<arcanum.engine.decision.DecisionId?>(null); private set
     var answer by mutableStateOf<(() -> Unit)?>(null); private set
-    fun set(decision: arcanum.engine.decision.DecisionId, answer: (() -> Unit)?) { this.decision = decision; this.answer = answer }
-    fun clear(decision: arcanum.engine.decision.DecisionId) { if (this.decision == decision) { this.decision = null; answer = null } }
+    /** Why the choice isn't complete, in its own words ("At most 3.", STK-139); null: [CHOICE_INCOMPLETE]. */
+    var refusal by mutableStateOf<String?>(null); private set
+    fun set(decision: arcanum.engine.decision.DecisionId, answer: (() -> Unit)?, refusal: String? = null) {
+        this.decision = decision; this.answer = answer; this.refusal = refusal
+    }
+    fun clear(decision: arcanum.engine.decision.DecisionId) { if (this.decision == decision) { this.decision = null; answer = null; refusal = null } }
 }
 
 /** TRN-063: why a choice's OK on the main button is greyed. */
@@ -182,13 +186,13 @@ val LocalCastOk = compositionLocalOf<CastOk?> { null }
 /**
  * A choice's OK: on the table the main button (TRN-063, owner playtest 2026-11-09: [MainButtonAction], greyed with why while not
  * [enabled]), elsewhere its own button, answering with [answer]; in the cast panel ([LocalCastOk]) no button: the panel's Cast
- * answers it (STK-023). [label]: what it says ("OK", "Keep").
+ * answers it (STK-023). [label]: what it says ("OK", "Keep"). [refusal]: why it isn't [enabled], null for [CHOICE_INCOMPLETE].
  */
 @Composable
-fun ChoiceOk(decision: Decision, enabled: Boolean, label: String = "OK", answer: () -> Unit) {
+fun ChoiceOk(decision: Decision, enabled: Boolean, label: String = "OK", refusal: String? = null, answer: () -> Unit) {
     val ok = LocalCastOk.current
     if (ok == null) {
-        val main = MainButtonAction(MainAction(label, Icons.Outlined.Check, refusal = CHOICE_INCOMPLETE.takeIf { !enabled },
+        val main = MainButtonAction(MainAction(label, Icons.Outlined.Check, refusal = (refusal ?: CHOICE_INCOMPLETE).takeIf { !enabled },
             tooltip = "$label: answer ${choiceWhat(decision).replaceFirstChar { it.lowercase() }}") {
             AppLog.info("decision", "$label on the main button for ${decision.id.value} (${decision.kind})")
             answer()
@@ -196,7 +200,7 @@ fun ChoiceOk(decision: Decision, enabled: Boolean, label: String = "OK", answer:
         if (!main) ChoiceButton(label, Icons.Outlined.Check, enabled = enabled, primary = true, onClick = answer)
         return
     }
-    SideEffect { ok.set(decision.id, answer.takeIf { enabled }) }
+    SideEffect { ok.set(decision.id, answer.takeIf { enabled }, refusal) }
     DisposableEffect(ok, decision.id) { onDispose { ok.clear(decision.id) } }
 }
 
@@ -257,7 +261,8 @@ fun TablePickBar(pick: TablePick, line: String?, pieces: List<PickPiece>?, picke
     // STK-047 (owner rule, 2026-12-04): the title in the card's own words for the phrase picked now; STK-260: a question naming another
     // player whole ("… they (Bob) control.")
     val names = LocalPlayerNames.current.orEmpty()
-    val title = (decision as? Decision.ChooseObjects)?.takeIf { it.they.isNotEmpty() }?.let { questionText(it, names) } ?: pick.title(now)
+    val named = (decision as? Decision.ChooseObjects)?.takeIf { it.they.isNotEmpty() }?.let { questionText(it, names) }
+    val title = named ?: pick.title(now)
     // STK-230 (problem report PKSNR3: the other player's modal spell asked with nothing highlighted): with no phrase picked now,
     // the clause the question asks shines in the whole text (a chosen mode's line)
     val asked = if (pieces.isNullOrEmpty()) line?.let { AskedPart.clauses(it, askedWords(decision)) } else null
@@ -266,22 +271,21 @@ fun TablePickBar(pick: TablePick, line: String?, pieces: List<PickPiece>?, picke
         AppLog.info(log, "Pick bar \"${title}\" for ${decision.id.value}: ${if (pieces.isNullOrEmpty()) "plain sentence (${line?.take(80)}), " +
             askedLog(line, askedWords(decision), asked) else "phrase now ${now?.let { "\"$it\"" } ?: "none"}, ${pieces.size} pieces"}, $picked picked")
     }
+    // TRN-063 (owner playtest 2026-11-09): Done (None) is the main button; STK-176, STK-145 (independent review, 2026-12-24): beside the
+    // bar, so it stays there while the eye hides the bar to pick on the board
+    val none = picked == 0
+    val goOn = if (pick.max == 1 && pick.min != 0) null else MainAction(if (none) "None" else "Done",
+        if (none) Icons.Outlined.Block else Icons.Outlined.Check, refusal = PICK_INCOMPLETE.takeIf { !done }, tooltip = title) {
+        AppLog.info(log, "${if (none) "None" else "Done"} on the main button: $picked picked for ${title} (${decision.id.value})")
+        confirm()
+    }
+    val onMain = goOn != null && MainButtonAction(goOn)
     // UI review #4, #9: docked above the hand like every Automatum panel, never over it; STK-044: the title says only the
     // choice, the card it is for sits at the right. D1: a cost of battlefield permanents (a sacrifice) is picked the same way
-    AutomatumDockBar(pick.description, eye = true) {
+    AutomatumDockBar(pick.description, eye = true, of = decision) {
         // STK-047 (owner playtest 2026-11-06): the sentence the targets are for, under the title
-        TargetBarTitle(title, line, pickCount(pick, picked), pieces, ChoiceSourceWords.of(source, copy)?.name, asked)
-        // TRN-063 (owner playtest 2026-11-09): Done (None) is the main button
-        if (pick.max != 1 || pick.min == 0) {
-            val none = picked == 0
-            val onMain = MainButtonAction(MainAction(if (none) "None" else "Done", if (none) Icons.Outlined.Block else Icons.Outlined.Check,
-                refusal = PICK_INCOMPLETE.takeIf { !done }, tooltip = title) {
-                AppLog.info(log, "${if (none) "None" else "Done"} on the main button: $picked picked for ${title} (${decision.id.value})")
-                confirm()
-            })
-            if (!onMain) BarButton(if (none) "None" else "Done", if (none) Icons.Outlined.Block else Icons.Outlined.Check,
-                enabled = done, onClick = confirm)
-        }
+        TargetBarTitle(title, line, pickCount(pick, picked), pieces, ChoiceSourceWords.of(source, copy)?.name, asked, whole = named != null)
+        if (goOn != null && !onMain) BarButton(goOn.label, goOn.icon, enabled = done, onClick = confirm)
         if (source != null) ChoiceSource(source, inspector, Modifier.padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp))
         ChoiceInspection(inspector, play, LocalChoiceFrame.current.viewer)
     }
@@ -329,6 +333,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
     val ok = remember(flow.activation, flow.begin is Input.PlayLand) { CastOk(actionLabel(flow)) }
     // STK-262: stepping aside too while a card a tap in it asked for blinks on the battlefield, as its eye hides it, its content kept
     val hidden = cast.hidden || LocalBoardLocate.current?.peeking == true
+    TellPanelHidden(hidden)
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = "Cast panel")
     val aside = asideShown("Cast panel aside")
     // WEB-019: hidden, a centred overlay's dimming goes with it
@@ -337,17 +342,34 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
     // STK-023, STK-052 (owner playtest 2026-11-05 evening): no Cancel (Undo and Back drop the cast); Cast also answers a choice built
     // up in place (X) and goes on. TRN-063 (owner playtest 2026-11-09): it is the main button, the panel has no button of its own
     val answering = ok.answer.takeIf { ok.decision != null && ok.decision == flow.pending?.id }
+    // STK-139: a number already chosen above, its input open again: what is written there is what is cast
+    val texts = rememberNumberTexts("chosen in the cast of ${flow.cardId}")
+    val numbers = flow.steps.mapIndexedNotNull { index, (decision, answer) -> answeredNumber(cast, index, decision, answer) }
+    val written = numbers.mapNotNull { n -> texts.number(n.key, n.value, n.min, n.max).takeIf { it != n.value }?.let { n to it } }
     // STK-024 (owner 2026-11-07): greyed while the chosen mana doesn't pay (the payment line says why)
     val refusal = when {
         cast.busy -> CAST_WORKING
-        !cast.paid -> CAST_UNPAID
-        answering != null || flow.complete || flow.pending is Decision.ManaPayment || (cast.choosing && cast.pick != null) -> null
-        else -> CHOICE_INCOMPLETE
+        else -> numbers.firstNotNullOfOrNull { texts.problem(it.key, it.min, it.max) } ?: when {
+            !cast.paid -> CAST_UNPAID
+            answering != null || flow.complete || flow.pending is Decision.ManaPayment || (cast.choosing && cast.pick != null) -> null
+            else -> ok.refusal?.takeIf { ok.decision == flow.pending?.id } ?: CHOICE_INCOMPLETE
+        }
     }
     val label = actionLabel(flow)
     val go = {
-        AppLog.info("cast", "$label pressed in the cast panel of ${flow.cardId}: ${if (answering != null) "answers ${flow.pending?.kind}" else "casts"}")
-        cast.press(answering)
+        AppLog.info("cast", "$label pressed in the cast panel of ${flow.cardId}: ${when {
+            written.isNotEmpty() -> "takes ${written.joinToString { (n, to) -> "${n.key} written $to (was ${n.value})" }} first"
+            answering != null -> "answers ${flow.pending?.kind}"
+            else -> "casts"
+        }}")
+        when {
+            written.isNotEmpty() -> {
+                written.forEach { (n, _) -> texts[n.key] = null }
+                cast.castWith(written.map { (n, to) -> n.index to Answer.Number(to) })
+            }
+            else -> cast.press(answering)
+        }
+        Unit
     }
     val onMain = MainButtonAction(MainAction(label, if (flow.activation) Icons.Outlined.Bolt else Icons.Outlined.AutoAwesome, refusal,
         "$label ${source.name}", run = go))
@@ -396,7 +418,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
                                 label = { CardText(wayLabel(play, flow, way), style = TextStyle(fontSize = 12.sp)) })
                         }
                     }
-                    flow.steps.forEachIndexed { index, (decision, answer) -> AnsweredSection(cast, flow, play, names, index, decision, answer) }
+                    flow.steps.forEachIndexed { index, (decision, answer) -> AnsweredSection(cast, play, names, index, decision, answer, texts) }
                     when (val open = flow.pending) {
                         null -> Text(if (flow.activation) "Ready." else "Ready to cast.", fontSize = 12.sp)
                         // STK-024 (owner 2026-11-07): the payment is the line below
@@ -461,12 +483,25 @@ fun Section(title: String, hint: String? = null, content: @Composable ColumnScop
     }
 }
 
-/** A choice already made: changed in place (a toggle, a stepper), or opened again ("Change") when it is made on the
- * table. */
+/** A number already chosen in the cast panel (an X, a number of the ability's), changed in place: the step it answers, and its range now. */
+private class AnsweredNumber(val index: Int, decision: Decision, val value: Int, val min: Int, val max: Int?) { val key = decision.id.value }
+
+private fun answeredNumber(cast: CastController, index: Int, decision: Decision, answer: Answer): AnsweredNumber? {
+    val value = (answer as? Answer.Number)?.value ?: return null
+    return when (decision) {
+        is Decision.Announce -> AnsweredNumber(index, decision, value, decision.min, cast.most(decision)?.coerceAtLeast(value))
+        is Decision.ChooseNumber -> AnsweredNumber(index, decision, value, decision.min, cast.most(decision))
+        else -> null
+    }
+}
+
+/** A choice already made: changed in place (a toggle, a stepper, what is written in it kept in [texts]), or opened again
+ * ("Change") when it is made on the table. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AnsweredSection(cast: CastController, flow: CastShown, play: TableBoard, names: Map<String, String>,
-    index: Int, decision: Decision, answer: Answer) {
+private fun AnsweredSection(cast: CastController, play: TableBoard, names: Map<String, String>,
+    index: Int, decision: Decision, answer: Answer, texts: NumberTexts) {
+    val number = answeredNumber(cast, index, decision, answer)
     when {
         decision is Decision.May && answer is Answer.YesNo -> Section(mayTitle(decision)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -477,11 +512,8 @@ private fun AnsweredSection(cast: CastController, flow: CastShown, play: TableBo
                 Switch(answer.yes, { cast.change(index, Answer.YesNo(it)) }, Modifier.semantics { contentDescription = decision.text })
             }
         }
-        decision is Decision.Announce && answer is Answer.Number -> Section(decision.name) {
-            Stepper(answer.value, decision.min, cast.most(decision)?.coerceAtLeast(answer.value)) { cast.change(index, Answer.Number(it)) }
-        }
-        decision is Decision.ChooseNumber && answer is Answer.Number -> Section("Number") {
-            Stepper(answer.value, decision.min, cast.most(decision)) { cast.change(index, Answer.Number(it)) }
+        number != null -> Section((decision as? Decision.Announce)?.name ?: "Number") {
+            Stepper(number.value, number.min, number.max, texts, number.key) { cast.change(index, Answer.Number(it)) }
         }
         decision is Decision.Modes && answer is Answer.Modes && decision.max == 1 -> Section("Mode") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -534,13 +566,22 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // STK-176: saved, so hiding the panel with the eye keeps it
             val asked = cast.asked(decision)
             var value by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "number/${asked.value}") { mutableStateOf(min) }
-            KeptInput("${(decision as? Decision.Announce)?.name ?: "number"} of ${decision.id.value}", value)
-            // STK-052: a value in a gap of what can be paid greys Cast too; STK-055: so does one set before a new board left less to pay with
-            val payable = value >= min && (max == null || value <= max) && cast.payable(decision, value)
+            // STK-139, STK-186: OK (Cast) takes the number as written in the numeric input, its check pressed or not
+            val texts = rememberNumberTexts(asked.value)
+            val most = max?.coerceAtLeast(min)
+            val number = texts.number(NUMBER, value, min, most)
+            val problem = texts.problem(NUMBER, min, most)
+            val name = "${(decision as? Decision.Announce)?.name ?: "number"} of ${decision.id.value}"
+            KeptInput(name, texts[NUMBER]?.let { "$value, \"$it\" being written" } ?: value)
+            // STK-052: a value in a gap of what can be paid greys Cast too
+            val payable = number >= min && (max == null || number <= max) && cast.payable(decision, number)
             Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
-                Stepper(value, min, max?.coerceAtLeast(min)) { value = it; cast.preview(decision, it) }
+                Stepper(value, min, most, texts, NUMBER, writing = { cast.preview(decision, it) }) { value = it; cast.preview(decision, it) }
                 if (!payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
-                OkRow(decision, payable) { cast.answer(Answer.Number(value)) }
+                OkRow(decision, payable && problem == null, refusal = problem) {
+                    texts[NUMBER]?.let { AppLog.info("decision", "The $name is taken as written: $number (set to $value)") }
+                    cast.answer(Answer.Number(number))
+                }
             }
         }
         is Decision.Modes -> ModesSection(cast, decision)
@@ -551,12 +592,18 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // 9HBW6Y: what the buttons show (an option's cost drawn in mana symbols, TBL-159), so a report of them explains itself
             LaunchedEffect(decision.id) {
                 AppLog.info("decision", "Option choice ${decision.id.value} shown: ${decision.options.joinToString(" | ") { option ->
-                    option + if (parseCardText(option).any { it is CardTextPart.Symbol }) " (in symbols)" else "" }.take(400)}")
+                    optionPlayer(flow, option)?.let { "$it as ${optionText(flow, names, option)}" }
+                        ?: (option + if (parseCardText(option).any { it is CardTextPart.Symbol }) " (in symbols)" else "") }.take(400)}")
             }
             NumberedOptions(decision.options.map { option -> { cast.answer(Answer.Option(option)) } })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (option in decision.options) ChoiceButton(option.replaceFirstChar { it.uppercase() }, Icons.Outlined.RadioButtonUnchecked) {
-                    cast.answer(Answer.Option(option))
+                for (option in decision.options) {
+                    // STK-186: a player among the options (assist, CR 702.132a: "you may choose another player") as any player to choose
+                    val player = optionPlayer(flow, option)
+                    if (player != null) PlayerChoiceButton(player, optionText(flow, names, option)) { cast.answer(Answer.Option(option)) }
+                    // STK-182: a way to pay says all it takes ("Tap an untapped artifact you control")
+                    else ChoiceButton(option.replaceFirstChar { it.uppercase() }, Icons.Outlined.RadioButtonUnchecked, whole = true) {
+                        cast.answer(Answer.Option(option)) }
                 }
             }
         } }
@@ -584,18 +631,25 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             var amounts by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "divide/${asked.value}") {
                 mutableStateOf(decision.among.map { suggested[it] ?: decision.minEach }) }
             val shares = decision.among.zip(amounts).toMap()
-            KeptInput("division of ${decision.id.value}", shares)
+            // STK-139: OK divides as written in the shares' numeric inputs, their checks pressed or not
+            val texts = rememberNumberTexts(asked.value)
+            fun key(target: TargetRef) = "${decision.among.indexOf(target)}"
+            val division = shares.mapValues { (target, share) -> texts.number(key(target), share, decision.minEach, decision.amount) }
+            val problem = decision.among.firstNotNullOfOrNull { texts.problem(key(it), decision.minEach, decision.amount) }
+            KeptInput("division of ${decision.id.value}", if (decision.among.all { texts[key(it)] == null }) shares
+                else "$shares, being written ${decision.among.mapNotNull { t -> texts[key(t)]?.let { "$t \"$it\"" } }}")
             val lethal = decision.lethal.associate { it.target to it.amount }
             Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
                 for (target in decision.among) CardRow(card((target as? TargetRef.Object)?.id), inspector) {
                     if (target is TargetRef.Player) Icon(Icons.Outlined.Person, null, Modifier.size(24.dp), tint = MenuInk)
                     Text(targetName(flow, play, names, target) + (lethal[target]?.let { " (lethal $it)" } ?: ""),
                         Modifier.weight(1f), fontSize = 12.sp)
-                    Stepper(shares[target] ?: decision.minEach, decision.minEach, decision.amount) {
+                    Stepper(shares[target] ?: decision.minEach, decision.minEach, decision.amount, texts, key(target)) {
                         amounts = decision.among.map { t -> if (t == target) it else shares[t] ?: decision.minEach } }
                 }
-                OkRow(decision, shares.values.sum() == decision.amount) {
-                    cast.answer(Answer.Division(shares.map { arcanum.engine.decision.Share(it.key, it.value) }))
+                OkRow(decision, problem == null && division.values.sum() == decision.amount, refusal = problem) {
+                    if (division != shares) AppLog.info("decision", "The division of ${decision.id.value} is taken as written: $division (set to $shares)")
+                    cast.answer(Answer.Division(division.map { arcanum.engine.decision.Share(it.key, it.value) }))
                 }
             }
         }
@@ -627,11 +681,14 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
     ChoiceInspection(inspector, play, viewer)
 }
 
+/** The one number of a choice, in its [NumberTexts]. */
+private const val NUMBER = "number"
+
 /** A choice's OK alone ([ChoiceOk]): in a row of buttons of its own, or in the cast panel none (its Cast answers it). */
 @Composable
-fun OkRow(decision: Decision, enabled: Boolean, label: String = "OK", answer: () -> Unit) {
-    if (LocalCastOk.current != null || LocalMainSlot.current != null) ChoiceOk(decision, enabled, label, answer)
-    else DockButtons { ChoiceOk(decision, enabled, label, answer) }
+fun OkRow(decision: Decision, enabled: Boolean, label: String = "OK", refusal: String? = null, answer: () -> Unit) {
+    if (LocalCastOk.current != null || LocalMainSlot.current != null) ChoiceOk(decision, enabled, label, refusal, answer)
+    else DockButtons { ChoiceOk(decision, enabled, label, refusal, answer) }
 }
 
 /** Choices the panel has no control of its own for: the engine's listed answers (a card type, a basic land type). */
@@ -1068,7 +1125,7 @@ internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<Strin
         ?: Faults.placeholder("CastPanel", "chosen mode without its text", "Mode ${i + 1}", mapOf("decision" to decision.id.value, "mode" to "$i")) }
     is Answer.Number -> answer.value.toString()
     is Answer.YesNo -> if (answer.yes) "Yes" else "No"
-    is Answer.Option -> answer.chosen
+    is Answer.Option -> optionText(flow, names, answer.chosen)
     is Answer.ColorChoice -> colorName(answer.color.symbol)
     is Answer.Colors -> answer.chosen.joinToString { colorName(it.symbol) }
     is Answer.Player -> org.asyncttwiz.automatum.PlayerNames.of(names, answer.player.value, "A player", "CastPanel")
@@ -1084,6 +1141,13 @@ internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<Strin
     else -> Faults.placeholder("CastPanel", "answer without a label", answer::class.simpleName ?: "Answer",
         mapOf("decision" to decision.id.value, "answer" to answer.toString().take(200)))
 }
+
+/** The player [option] stands for, by account id: an option may be one (assist's, CR 702.132a); null for any other option. */
+private fun optionPlayer(flow: FlowQuestions, option: String): String? = flow.engine?.players?.firstOrNull { it.id.value == option }?.id?.value
+
+/** An option's words: a player by their name (STK-186), never their account id; else the option itself. */
+private fun optionText(flow: FlowQuestions, names: Map<String, String>, option: String): String =
+    optionPlayer(flow, option)?.let { org.asyncttwiz.automatum.PlayerNames.of(names, it, "A player", "CastPanel") } ?: option
 
 fun targetName(flow: FlowQuestions, play: TableBoard, names: Map<String, String>, target: TargetRef): String = when (target) {
     is TargetRef.Player -> org.asyncttwiz.automatum.PlayerNames.of(names, target.id.value, "A player", "CastPanel")

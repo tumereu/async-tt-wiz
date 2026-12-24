@@ -405,7 +405,8 @@ class MkmChunk10EffectsAndTriggersScenariosTest {
         }
     }
 
-    // CR 701.23: one card of each name from the graveyard and the library onto the battlefield; the library is shuffled
+    // CR 701.23, 701.23a: the graveyard and the library are the zones chosen to search ("and/or"); one card of each name from them onto the
+    // battlefield; the library is shuffled
     @Test
     fun bureauQuartermasterFindsBothNamedCards() = scenario {
         alice.battlefield("Island", "Island", "Island", "Island", "Island", "Island")
@@ -415,6 +416,7 @@ class MkmChunk10EffectsAndTriggersScenariosTest {
         alice.casts(quartermaster)
         resolveAll()
         if (pending is Decision.May) answer(Answer.YesNo(true))
+        answer(Answer.Option("graveyard and library"))
         alice.chooses(lens, cap)
         playOut()
         expect {

@@ -66,6 +66,14 @@ object DesktopTable {
      * texts, icons and squares alike, in a window [width] wide: 1.3× where it has room (from about 1300 wide), less down to 1×
      * in the narrowest desktop window, so its phase track always fits. */
     fun topRowScale(width: Float): Float = (width / 1000f).coerceIn(1f, UI_SCALE)
+    /** WEB-083: a phase track square's width and the gap between its phases (at 1×): the longest step names ("Attackers", "1st strike")
+     * show whole. */
+    const val TRACK_STEP = 44f
+    const val TRACK_GAP = 5f
+    /** WEB-083: the squares' width of a phase track of [steps] steps in [phases] phases with [room] for it: [TRACK_STEP], or what the room
+     * leaves each: with the first-strike damage step (TRN-056) and timeline mode's buttons in the narrowest window 41, still whole names. */
+    fun trackStep(room: Float, steps: Int, phases: Int): Float =
+        kotlin.math.floor((room - 4 * phases - TRACK_GAP * (phases - 1) - 2 * (steps - phases)) / steps).coerceAtMost(TRACK_STEP)
     /** The top row's height in a window [width] wide. */
     fun topRow(width: Float): Float = TOP_ROW * topRowScale(width)
     /** WEB-018, WEB-020 (owner, desktop playtest 2026-11-14: "Others up to agent, perhaps 30%"): how much larger than the
@@ -76,6 +84,9 @@ object DesktopTable {
      * phone's, then as small as the 2× ones before were at the phone's least zoom, so the six battlefield rows fit a 1440 × 900
      * or 1920 × 1080 window (the opening view, TBL-121, and Fit table, TBL-012, zoom out as far as they need). */
     const val MIN_ZOOM = TablePresentation.MIN_ZOOM / 2
+    /** WEB-084 (owner, 2026-12-24: at the phone's size beside the larger cards they couldn't be read): how much larger than the phone's
+     * the combat band's target chips are, as the Stack and the panels. */
+    const val CHIPS = 2f
     /** The right dock's width (WEB-017). */
     const val DOCK = 320f
     /** The action area's width at the bottom right (WEB-018), under the dock, whether the dock is open or not. */
@@ -188,11 +199,11 @@ sealed interface PromptPlace {
     data object Choice : PromptPlace
 }
 
-/** WEB-019: how visible the table's dimming under a centred overlay is (0 to 1): a panel hidden with its eye (STK-044) takes
- * it away, so the board shows. */
-class PromptDim { var shown by mutableFloatStateOf(1f) }
+/** WEB-019: how visible the panel in a desktop place is (0 to 1): one hidden with its eye (STK-044) takes a [centred] overlay's
+ * dimming of the table with it, so the board shows, and its go-on in the corner ([PanelWithGoOn], WEB-081). */
+class PromptDim(val centred: Boolean = true) { var shown by mutableFloatStateOf(1f) }
 
-/** The dimming of the centred overlay a panel is drawn in; null elsewhere. */
+/** How visible the panel in the centred overlay or the strip it is drawn in is; null elsewhere (the phone). */
 val LocalPromptDim = compositionLocalOf<PromptDim?> { null }
 
 /** How dark the table is under a centred overlay (WEB-019). */
@@ -245,21 +256,24 @@ private fun PanelWithGoOn(content: @Composable () -> Unit) {
  */
 @Composable
 fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, lit: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
-    val docked = dockedPanelReporter()
+    val docked = rememberDockedPanel()
     if (place == PromptPlace.Board) {
-        Layout(content = { DesktopFittedScale(DesktopTable.UI_SCALE) { PanelWithGoOn(content) } }, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
+        val strip = remember { PromptDim(centred = false) }
+        Layout(content = { CompositionLocalProvider(LocalPromptDim provides strip, LocalDockedPanel provides docked) {
+            DesktopFittedScale(DesktopTable.UI_SCALE) { PanelWithGoOn(content) } } }, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
             val bottom = geometry.seatTop.dp.roundToPx().coerceIn(0, constraints.maxHeight)
             val tableRight = geometry.tableRight.dp.roundToPx().coerceAtMost(constraints.maxWidth)
             val width = minOf(DesktopTable.PROMPT_WIDTH.dp.roundToPx(), tableRight - 16.dp.roundToPx()).coerceAtLeast(0)
             val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom))
-            docked((placeable?.height ?: 0).toDp().value)
+            val height = placeable?.height ?: 0
+            docked.stands(TableBounds(((tableRight - width) / 2).toDp().value, (bottom - height).toDp().value, width.toDp().value, height.toDp().value))
             layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place((tableRight - width) / 2, bottom - placeable.height) }
         }
         return
     }
     val dim = remember { PromptDim() }
-    SideEffect { docked(0f) }
     val blocking = dim.shown > .5f
+    SideEffect { docked.overlay(blocking) }
     // WEB-144 (owner, 2026-12-24): the cards that can pay stay bright and take their clicks through the dimming, wherever they are drawn now
     // (read while drawing and placing: a pan or a moving card recomposes nothing)
     val table = LocalPromptOpenings.current
@@ -385,7 +399,7 @@ fun DesktopTopRow(game: GameSummary, play: TableBoard, viewer: String, toolkit: 
                         overflow = TextOverflow.Ellipsis, fontWeight = if (attention.own) FontWeight.Bold else FontWeight.Normal)
                 }, onClick = { if (!reviewing) toolkit?.submit(PlayAction.PassAttention) })
         }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { DesktopPhaseTrack(play, viewer, changes) }
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { DesktopPhaseTrack(play, viewer, changes, maxWidth.value) }
         // HIS-272: timeline mode's (and a replay's) Jump to a turn
         if (reviewing && jumpToTurn != null) ActionSquare(JUMP_TO_TURN, "", true, Modifier.width(48.dp).testTag("jump-to-turn"),
             icon = { Icon(Icons.Outlined.FormatListNumbered, null) }, onClick = jumpToTurn)
@@ -496,17 +510,22 @@ private fun androidx.compose.ui.layout.Placeable?.scaledHeight(scale: Float, con
 /**
  * WEB-020: the phase track: the phase dialog's (TRN-008) phase labels over their step squares in the phases' colours, the
  * current step outlined in the turn player's colour, flashing on a step change (TRN-007). View-only, as the dialog is
- * (TRN-009): the game moves on only with the main button.
+ * (TRN-009): the game moves on only with the main button. WEB-083: its squares are as wide as the step names need, in the [room] it has
+ * (dp, [DesktopTable.trackStep]).
  */
 @Composable
-fun DesktopPhaseTrack(play: TableBoard, viewer: String, changes: TableChanges?) {
+fun DesktopPhaseTrack(play: TableBoard, viewer: String, changes: TableChanges?, room: Float) {
     val turn = play.board.turn
     val turnColor = if (turn.accountId == viewer) OwnTableColor else OpponentTableColor
     val current = TurnPosition.of(turn)
+    val phases = pickerSteps(play.board).groupBy { it.phase }
+    val count = phases.values.sumOf { it.size }
+    val side = DesktopTable.trackStep(room, count, phases.size)
+    LaunchedEffect(count, side) { AppLog.info("table", "Desktop phase track: $count steps in $room dp, each square $side dp wide") }
     Row(Modifier.testTag("phase-track").semantics(mergeDescendants = true) {
         contentDescription = "Turn ${turn.number}, ${turnStepName(turn)}"
-    }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-        for ((phase, steps) in pickerSteps(play.board).groupBy { it.phase }) {
+    }, horizontalArrangement = Arrangement.spacedBy(DesktopTable.TRACK_GAP.dp), verticalAlignment = Alignment.Bottom) {
+        for ((phase, steps) in phases) {
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(desktopPhaseLabel(phase), fontSize = 8.sp, lineHeight = 9.sp, color = MenuInk.copy(alpha = .7f), maxLines = 1,
                     softWrap = false)
@@ -514,11 +533,11 @@ fun DesktopPhaseTrack(play: TableBoard, viewer: String, changes: TableChanges?) 
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     for (step in steps) {
                         val now = step == current
-                        Box(Modifier.size(width = 40.dp, height = 36.dp)
+                        Box(Modifier.size(width = side.dp, height = 36.dp)
                             .then(if (now) Modifier.tableChangeFlash(changes, TableChangeKey("turn", TableChangeKind.STEP))
                                 .background(Color.White.copy(alpha = .7f)).border(2.dp, turnColor) else Modifier.border(1.dp, MenuBorder))
                             .semantics { selected = now }, contentAlignment = Alignment.Center) {
-                            CompositionLocalProvider(LocalContentColor provides if (now) turnColor else MenuInk) { StepIcon(step) }
+                            CompositionLocalProvider(LocalContentColor provides if (now) turnColor else MenuInk) { StepIcon(step, side = 0.dp) }
                         }
                     }
                 }

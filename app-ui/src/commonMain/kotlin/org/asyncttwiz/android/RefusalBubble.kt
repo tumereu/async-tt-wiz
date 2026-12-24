@@ -69,6 +69,14 @@ class RefusalBubbles {
         bubble = Bubble(text, anchor, ++serial)
     }
 
+    /** The bubble saying [said], if it still shows, says [why] instead (the reason, worked out a moment after the refusal): it stays where it
+     * is, its time starting over so the reason can be read. */
+    fun reword(said: String, why: String) {
+        val b = bubble?.takeIf { it.text == said }
+        AppLog.info("table", "Refusal bubble \"$said\" " + if (b == null) "is gone, its reason not shown: \"$why\"" else "now says \"$why\"")
+        if (b != null) bubble = Bubble(why, b.anchor, b.serial)
+    }
+
     /** The bubble [serial] is done (its time is up). */
     fun expire(serial: Long) { if (bubble?.serial == serial) bubble = null }
 }
@@ -87,7 +95,7 @@ fun rememberRefusalBubbles(): RefusalBubbles = remember { RefusalBubbles() }
 @Composable
 fun RefusalBubbleOverlay(bubbles: RefusalBubbles, modifier: Modifier = Modifier) {
     val bubble = bubbles.bubble
-    LaunchedEffect(bubble?.serial) {
+    LaunchedEffect(bubble) {
         val b = bubble ?: return@LaunchedEffect
         delay(REFUSAL_BUBBLE_MILLIS)
         bubbles.expire(b.serial)

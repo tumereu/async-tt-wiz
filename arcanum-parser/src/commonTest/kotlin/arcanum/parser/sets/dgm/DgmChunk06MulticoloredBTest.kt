@@ -400,7 +400,7 @@ class DgmChunk06MulticoloredBTest {
                     Step.Do(Effect.Search(opponent, ObjectFilter.SameNameAs(Objects.Bound("exiled")),
                         max = Value.Count(Objects.Each(ObjectFilter.And(listOf(owned, ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.InZone(Zone.Hand),
                             ObjectFilter.InZone(Zone.Library))))))),
-                        zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+                        zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
                     Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
                     Step.Do(Effect.Shuffle(opponent)),
                 ),

@@ -247,7 +247,7 @@ class EclBlightAndBeholdScenariosTest {
         alice.battlefield("Swamp", "Swamp", "Swamp", "Swamp")
         alice.hand(paragonOfTheUncanny, goblin)
         bob.battlefield(ogre)
-        alice.casts(paragonOfTheUncanny, option = "Exile from Hand", choosing = listOf(goblin))
+        alice.casts(paragonOfTheUncanny, option = "Exile a Goblin card from your hand", choosing = listOf(goblin))
         resolveAll()
         expect { alice.exile has goblin }
         alice.activates(paragonOfTheUncanny, target = "bob", choosing = listOf(paragonOfTheUncanny))
@@ -482,7 +482,7 @@ class EclBlightAndBeholdScenariosTest {
         alice.battlefield("Island", "Island", "Island", "Island")
         alice.hand(exemplarsOfTheReef, merfolk)
         bob.battlefield(ogre)
-        alice.casts(exemplarsOfTheReef, option = "Exile from Hand", choosing = listOf(merfolk))
+        alice.casts(exemplarsOfTheReef, option = "Exile a Merfolk card from your hand", choosing = listOf(merfolk))
         resolveAll()
         if (pending is Decision.Targets) alice.answers(Answer.Targets(listOf(target(ogre))))
         resolveAll()

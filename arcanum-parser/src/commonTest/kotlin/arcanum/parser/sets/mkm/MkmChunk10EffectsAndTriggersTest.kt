@@ -325,7 +325,7 @@ class MkmChunk10EffectsAndTriggersTest {
             entersSelf,
             Step.May(listOf(
                 doing(Effect.Search(Players.You, or(ObjectFilter.Named("Lens of Clues"), ObjectFilter.Named("Sleuth's Cap")), max = n(2),
-                    zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), differentNames = true, bind = "found", searcher = Players.You)),
+                    zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), differentNames = true, bind = "found", searcher = Players.You, min = n(1), zonesChosen = true)),
                 move(Objects.Bound("found"), Zone.Battlefield),
                 ifThen(Condition.Searched("found", Zone.Library), shuffle),
             ), player = Players.You),

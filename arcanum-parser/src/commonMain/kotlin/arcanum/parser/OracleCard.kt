@@ -43,9 +43,25 @@ object TypeLine {
                 else -> return null
             }
         }
-        val subtypes = right?.split(' ')?.filter { it.isNotEmpty() }?.map(::Subtype).orEmpty()
-        return Parsed(supertypes, types, subtypes)
+        return Parsed(supertypes, types, right?.let(::subtypes).orEmpty())
     }
+
+    /** The subtypes [text], the part of a type line after the dash, lists: single words, but for those the rules write in several (cr 21: the
+     * creature type Time Lord, CR 205.3b, 205.3m). */
+    fun subtypes(text: String): List<Subtype> {
+        val words = text.split(WHITESPACE).filter { it.isNotEmpty() }
+        return buildList {
+            var i = 0
+            while (i < words.size) {
+                val long = SEVERAL_WORDS.firstOrNull { it == words.subList(i, minOf(i + it.size, words.size)) }
+                add(Subtype(long?.joinToString(" ") ?: words[i]))
+                i += long?.size ?: 1
+            }
+        }
+    }
+
+    private val WHITESPACE = Regex("\\s+")
+    private val SEVERAL_WORDS: List<List<String>> = RulesWords.subtypes.filter { ' ' in it }.map { it.split(' ') }
 
     fun render(face: FaceDefinition): String {
         val left = (face.supertypes.map { s -> SUPERTYPES.entries.first { it.value == s }.key } +

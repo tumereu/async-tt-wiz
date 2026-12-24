@@ -239,7 +239,7 @@ class TlaChunk13BlueTest {
         Keyword.Vigilance,
         triggered(entersSelf, counters(Objects.Self, Value.CastX(of = Objects.Self)),
             doing(Effect.Draw(Players.You, Value.Half(Value.CastX(of = Objects.Self), roundUp = false)))),
-        triggered(on(EventPattern.Search(PlayerFilter.Opponent)), counters(Objects.Self), draw(1)),
+        triggered(on(EventPattern.Search(PlayerFilter.Opponent, ownLibrary = true)), counters(Objects.Self), draw(1)),
     )
 
     // CR 601.2f (an activation cost reduced)

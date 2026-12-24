@@ -273,7 +273,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         // reads them (CR 601.2h, 106.6); only on this provisional item (a spell's card holds its cast facts once cast)
         cast = if (!isSpell) null else plain.view[itemId]?.characteristics?.abilities.orEmpty().flatMap { inst ->
             (inst.ability as? Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.AdditionalCost>().filter { it.optional }.mapNotNull { m ->
-                optionalTimes(inst)?.takeIf { it > 0 }?.let { arcanum.engine.state.PaidCost(m.keyword, it) }
+                optionalTimes(inst)?.takeIf { it > 0 }?.let { paidCost(inst, m, it) }
             }
         }.takeIf { it.isNotEmpty() }?.let { arcanum.engine.state.CastFacts(paid = it) },
         // neo fixes: the keyword this ability expands, as the source has it now (CR 702.122e, 113.7a)
@@ -321,7 +321,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     private fun provisionalPaid(): List<arcanum.engine.state.PaidCost> = if (!isSpell) emptyList() else snap0Abilities().flatMap { inst ->
         (inst.ability as? Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.AdditionalCost>().filter { it.optional }.mapNotNull { m ->
             optionalTimes(inst)?.takeIf { it > 0 }?.let { times ->
-                arcanum.engine.state.PaidCost(m.keyword, times, costIndex = if (m.keyword == Keyword.Kicker.Kind) (inst.origin as? AbilityOrigin.Expansion)?.index else null)
+                paidCost(inst, m, times)
             }
         }
     }
@@ -540,7 +540,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     /** hob: the alternative activation costs the player has for this ability ([Mechanic.AbilityAlternativeCost]), each within its
      * "first … each turn" (the abilities matching it activated earlier this turn, by the keyword they stand for). */
-    private fun alternativeCosts(): List<Cost> = snap.view.players[player]?.mechanics.orEmpty().mapNotNull { applied ->
+    internal fun alternativeCosts(): List<Cost> = snap.view.players[player]?.mechanics.orEmpty().mapNotNull { applied ->
         val m = applied.mechanic as? Mechanic.AbilityAlternativeCost ?: return@mapNotNull null
         val e = snap.evaluator(applied.controller, self = applied.source, names = applied.names)
         if (!e.matches(m.abilities, itemId)) return@mapNotNull null
@@ -574,6 +574,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         val reductions = mutableListOf<Pair<ManaCost, Int>>()
         val coloredOnlyReductions = mutableListOf<ManaCost>()
         val chosen = chosenCostObjects()
+        // afr chunk 10: "This effect reduces only the amount of colored mana you pay" (no generic mana for a missing colour, unlike CR 118.7b, c)
+        fun change(m: Mechanic.CostChange, mana: ManaCost) {
+            if (m.change is CostChange.More) increases += mana else if (m.coloredOnly) coloredOnlyReductions += mana else reductions += mana to m.minimum
+        }
         // woe chunk 04: the spell's own reductions on a condition about its optional costs ("This spell costs {2} less to cast if it's bargained"),
         // read from the choices made (CR 601.2b comes before 601.2f); the game's view can't know them before the spell is cast
         val ownOnChoices = if (!isSpell) emptyList() else withGrantedAsSpell().filter { inst ->
@@ -582,10 +586,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             val static = inst.ability as Ability.Static
             if (!holdsAsCast(static.condition!!)) return@forEach
             val e = snap.evaluator(player, self = itemId, names = chosen)
-            static.mechanics.filterIsInstance<Mechanic.CostChange>().filter { e.matches(it.what, itemId) }.forEach { m ->
-                val mana = Costs.expand(m.change, e)
-                if (m.change is CostChange.More) increases += mana else reductions += mana to m.minimum
-            }
+            static.mechanics.filterIsInstance<Mechanic.CostChange>().filter { e.matches(it.what, itemId) }.forEach { change(it, Costs.expand(it.change, e)) }
         }
         snap.view.game.rules.forEach { applied: AppliedMechanic ->
             val m = applied.mechanic as? Mechanic.CostChange ?: return@forEach
@@ -597,19 +598,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // "The next spell …" (CR 611.2f): only a spell it is still waiting for
             if (!NextSpells.appliesTo(snap.state, applied.effect, e, itemId)) return@forEach
             // rvr chunk 04: the count may be about the spell itself ("for each of the chosen colors it is")
-            val mana = Costs.expand(m.change, e.with(e.ctx.copy(tested = itemId)))
-            // afr chunk 10: "This effect reduces only the amount of colored mana you pay" (no generic mana for a missing colour, unlike CR 118.7b, c)
-            if (m.change is CostChange.More) increases += mana else if (m.coloredOnly) coloredOnlyReductions += mana else reductions += mana to m.minimum
+            change(m, Costs.expand(m.change, e.with(e.ctx.copy(tested = itemId))))
         }
         // tmt backfill: "the next noncreature spell you cast this turn has affinity for artifacts": a keyword an effect
         // grants the next spells whose meaning changes the spell's cost applies as that spell is cast (CR 601.2f, 611.2f)
         val own = snap.evaluator(player, self = itemId)
         grantedByNextSpells().filterIsInstance<Ability.Static>().flatMap { it.mechanics }.filterIsInstance<Mechanic.CostChange>()
             .filter { own.matches(it.what, itemId) }
-            .forEach { cc ->
-                val mana = Costs.expand(cc.change, own)
-                if (cc.change is CostChange.More) increases += mana else reductions += mana to cc.minimum
-            }
+            .forEach { change(it, Costs.expand(it.change, own)) }
         // eoe: "Each spell cast this way costs {1} more to cast" (the permission it is cast with, CR 601.2f)
         permission?.first?.costChange?.let { ch ->
             val mana = Costs.expand(ch, eval)
@@ -1097,13 +1093,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         if (choices.divided.any { it.slot == slot.key }) null else arcanum.engine.state.DividedShare(slot.key, chosen, eval.value(divided))
     }
 
-    private fun labels(part: CostPart.OneOf): List<String> {
-        val texts = part.options.map { o -> o.parts.joinToString(", ") { label(it) } }
-        return texts.mapIndexed { i, t -> if (texts.count { it == t } > 1) "$t (${i + 1})" else t }
-    }
+    /** The ways to pay [part] as their buttons say them: what each takes, with its objects and amount ("Sacrifice a creature", "Pay 5 life"), or
+     * its parts' names where there are no words for it. */
+    private fun labels(part: CostPart.OneOf): List<String> = arcanum.engine.decision.Texts.toldApart(part.options.map { way ->
+        arcanum.engine.decision.CostWords.of(way) { eval.value(it) } ?: way.parts.joinToString(", ") { label(it) } })
 
-    /** aer chunk 01: a cost part as an option's button says it: [Costs.describe], but the counters a cost removes named with their number ("Remove
-     * a loyalty counter"), and a total to tap for ("Tap creatures", crew) said of what is tapped. */
+    /** aer chunk 01: the name of a cost part [arcanum.engine.decision.CostWords] has no words for: [Costs.describe], but the counters a cost removes
+     * named with their number ("Remove a loyalty counter"), and a total to tap for ("Tap creatures", crew) said of what is tapped. */
     private fun label(part: CostPart): String = when {
         part is CostPart.RemoveCounters && part.kind != null -> {
             val kind = arcanum.engine.resolution.Effects.counterLabel(part.kind!!)
@@ -1152,7 +1148,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             if (choices.names[OBJECTS + key] != null) return@forEach
             val choice = step.choice as arcanum.api.Choice.Objects
             val options = eval.inZonesOf(choice.filter).filter { snap.state.obj(it) != null && eval.matches(choice.filter, it) }
-            return Question.Objects(key, Costs.ObjectChoice(options, eval.value(choice.min), choice.max?.let { eval.value(it) }, "Choose", null))
+            return Question.Objects(key, Costs.ObjectChoice(options, eval.value(choice.min), choice.max?.let { eval.value(it) },
+                arcanum.engine.decision.ChoiceQuestion.of(a, emptyList(), step), null))
         }
         return null
     }
@@ -1246,8 +1243,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         }
         // eoe: objects chosen with the costs ("choose a creature you control or a warped creature card you own in exile", CR 601.2f)
         is Question.CostChoice -> (q.part.choice as? arcanum.api.Choice.Objects)?.let { choice ->
-            Decision.ChooseObjects(id, player, sourceId, costChoiceObjects(choice), eval.value(choice.min), choice.max?.let { eval.value(it) }, "Choose",
-                cost = total.parts.firstOrNull { it.key == q.key }?.at)
+            val at = total.parts.firstOrNull { it.key == q.key }?.at
+            val printed = at?.ability?.let { origin -> snap.view[itemId]?.characteristics?.abilities?.firstOrNull { it.origin == origin }?.ability } ?: ability
+            Decision.ChooseObjects(id, player, sourceId, costChoiceObjects(choice), eval.value(choice.min), choice.max?.let { eval.value(it) },
+                arcanum.engine.decision.Texts.sentence(printed, "choose", "Choose"), cost = at)
         } ?: Decision.ChooseSubtype(id, player, sourceId, (q.part.choice as? arcanum.api.Choice.CreatureTypeAmong)?.among)
         is Question.Pay -> if (cantSpendMana) {
             Decision.ManaPayment(id, player, sourceId, q.cost, Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom)
@@ -1325,4 +1324,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             return arcanum.engine.view.KeywordMeanings.expand(keyword).getOrNull(expansion.index)
         }
     }
+}
+
+/** The keywords whose trigger counts the payments made for its own instance of the keyword only (CR 702.56b, 702.157b, 702.153b, 702.78b, 702.175b). */
+private val COUNTED_PER_INSTANCE = setOf<arcanum.api.KeywordKind>(Keyword.Replicate.Kind, Keyword.Squad.Kind, Keyword.Casualty.Kind, Keyword.Conspire, Keyword.Offspring.Kind)
+
+/** cr 18: the additional cost [m] of ability [inst], paid [times] times, as the spell remembers it. */
+internal fun paidCost(inst: AbilityInstance, m: Mechanic.AdditionalCost, times: Int): arcanum.engine.state.PaidCost {
+    val origin = inst.origin as? AbilityOrigin.Expansion
+    return arcanum.engine.state.PaidCost(m.keyword, times, costIndex = origin?.index?.takeIf { m.keyword == Keyword.Kicker.Kind },
+        instance = origin?.keyword?.key?.takeIf { m.keyword in COUNTED_PER_INSTANCE })
 }

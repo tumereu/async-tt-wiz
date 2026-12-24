@@ -1,0 +1,1 @@
+3: The panel for exerting attackers now says how to choose without calling it a cost to pay.

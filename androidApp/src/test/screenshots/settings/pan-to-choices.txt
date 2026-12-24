@@ -1,0 +1,1 @@
+Settings → Table: the "Pan to show choices" switch (off by default), turned on, with a line saying what it does.

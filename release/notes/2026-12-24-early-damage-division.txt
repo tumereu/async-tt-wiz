@@ -1,0 +1,1 @@
+2: While the other player divides combat damage, you can now divide yours that comes after it, without waiting for them.

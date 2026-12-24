@@ -124,7 +124,7 @@ internal object Resolution {
             val item = c.left ?: recorder.state.stackItems[c.item] ?: return Progress.Done
             val steps = stepsOf(item)
             val mark = recorder.changes.size
-            val act = Act(recorder, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item }
+            val act = Act(recorder, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item; it.searches = c.searches }
             try {
                 // dsk gaps: "Do this only once each turn" (CR 603.2h): once its action was taken this turn, it does nothing
                 val once = (item.ability as? Ability.Triggered)?.takeIf { it.actionOncePerTurn } != null
@@ -142,7 +142,7 @@ internal object Resolution {
                     c = c.copy(shown = arcanum.engine.action.Knowledge.shownSoFar(recorder, mark, c.shown))
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
                     val left = c.left ?: item.takeIf { it.id !in recorder.state.stackItems }
-                    c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left)
+                    c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left, searches = act.searches)
                 } else {
                     if (c.left == null) finish(act, item, fizzled = false)
                     return Progress.Done

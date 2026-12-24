@@ -372,19 +372,22 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   permissions, modal double-faced lands); casting (CR 601.2) and activating (CR 602, 606) as a
   continuation: modes, optional costs, X, targets with hexproof/shroud/protection, division,
   "A or B" costs, objects for costs, mana payment with a suggested tapping (§7.8; convoke and delve when mana alone doesn't pay), cancel; the
-  events of paying (sacrifice, discard, exile, return, mill, counters put, delve's exile) go through
+  events of paying (sacrifice, discard, exile, return, mill, counters put, delve's exile; what one
+  instruction of a cost sacrifices or exiles together is one event, CR 608.2f) go through
   the event pipeline, so replacements apply (unearth, madness, counter replacements), and a
   replacement decision while paying waits (`Choices.paying`, D29);
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather
   than pay"), bestow (an Aura spell and permanent while bestowed, a creature once it stops being, CR 702.103b, e, f),
   splice (CR 702.47: cards in hand offered as the spell is cast, their text added after its own, their costs added, a
   card whose target names clash with the spell's not offered), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
-  CR 611.2f), Phyrexian, hybrid, snow, restricted mana;
+  CR 611.2f; all coloured mana reduced comes off together, from as many of the cost's symbols as can be, CR 601.2f, 118.13a), Phyrexian, hybrid, snow,
+  restricted mana; an ability activated for an alternative cost when its own can't be paid (CR 118.9, 602.2b);
   mana abilities without the Stack (their other effects at once, what they ask stopping the activation, which is redone with
   the answers, D29; "in any combination of colors" asks a colour per mana, "of different colors" all of its colours at once), triggered mana abilities at
   once (CR 605.4a); special actions (CR 116: `casting/SpecialActions` lists what the rules give an object: unlocking a door, turning a manifested or cloaked card or a face-down card's own way up, foretelling; those of keywords are its abilities; any of them pays its cost and runs its steps through the step runner without the Stack, and every way of turning face up is one `Effect.TurnFaceUp`, which ends what `MarkClear.TurnedFaceUp` says); combat:
   declarations with their restrictions and as many requirements as they allow (CR 508.1d, 509.1c; goaded creatures
-  attack, a player other than the goader if able, until the goader's next turn, CR 701.15),
+  attack, a player other than the goader if able, until the goader's next turn, CR 701.15; each "must be blocked (by an Eldrazi) if
+  able" is a requirement of its own, and the blockers offered show every way to obey them, `CombatRules.blockDeclarations`),
   the last blockers declaration making attackers blocked or unblocked in the same change (CR 509.1h),
   removal from combat checked after every event (CR 506.4; an attacked planeswalker or battle that leaves or stops being
   one leaves its attackers attacking nothing, CR 506.4c), first/double strike steps, trample,
@@ -406,13 +409,16 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   order when it matters, prevention effects among them (CR 616.1: not asked when one prevents all
   and the others only change the amount, or when only prevention is left: shields last; identical effects, two copies of
   one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event; "instead", modifications, optional ones, linked
-  "when applied" triggers, one-use shields and regeneration (D26); a shield two or more sources would deal more damage to at once
-  asks its player a source at a time (CR 615.7), damage a redirection moved keeps the replacements already applied (CR 614.5), and
+  "when applied" triggers (not when a later replacement put the card elsewhere: a madness card on top of the library isn't cast, CR 603.11), one-use shields and
+  regeneration (D26); a shield several sources deal damage to at once prevents what the effects before it leave of all their damage,
+  its player asked, a source at a time, only when it matters which (CR 615.7, 616.1f), a shield counter all of it (CR 122.1c); damage a
+  redirection moved keeps the replacements already applied (CR 614.5) and stays combat damage if it was (CR 614.9), and
   damage that can't be prevented uses up no prevention effect nor triggers "when damage is prevented this way" (CR 615.12, 615.13);
-  an entering object is judged by others' replacements as it will exist (controller, face down, a copy, back face, CR 614.12), a
+  an entering object, a token too, is judged by replacements as it will exist (controller, face down, a copy, back face, what the
+  instruction makes it, its own static abilities, counters and choices so far, CR 614.12, 611.2e), a
   move that can't happen takes only self-replacements (CR 614.17c), and a move's objects are left out of choices and of cards taken
   from a library while its replacements apply (CR 614.13a, b); a token enters under another's control or as a copy first (CR
-  616.1b, c). Resolution (CR 608): target
+  616.1b, c), then as its other replacements have it, in its controller's order where that matters (CR 616.1e). Resolution (CR 608): target
   re-check and fizzling (the card leaving through `Events.run`, so a replacement's order waits), partial
   legality, every `Step` and every `Effect` (keyword actions
   without a table entry are done directly or by hand), effect objects with locked sets (CR
@@ -425,7 +431,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   effect (CR 608.2g) with the casting flow's own plan (face, modes, optional costs, X, targets, cost objects, mana;
   without paying its mana cost with X 0, for another cost such as madness, or for its own or an alternative cost the
   card has or another object gives it, within its limit each turn, the player choosing which (CR 601.2b, 118.9; none
-  when the effect's terms are one, CR 118.9a, and none face down); not cast without legal targets), the card going to the graveyard/exile/battlefield (an
+  when the effect's terms are one, CR 118.9a, none face down, no warp or sneak cost, CR 702.185a, 702.190a, none of another face, and no way that has no
+  legal target or too few objects to pay with; bestowed it is judged as the Aura spell, CR 702.103d); not cast without legal targets, nor with an X that
+  makes it a spell its player can't cast, CR 601.2e), the card going to the graveyard/exile/battlefield (an
   Adventure to exile, castable from there as the creature, CR 716.4); mana paid on resolution as a
   `ManaPayment` decision, asked only when a payment is found (CR 118.3); an X nothing defines chosen by the payer as they pay, up
   to the most they may pay, and read as X by the rest (CR 107.3f); "its mana cost" the source's (X as 0 unless it is a spell, CR

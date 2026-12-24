@@ -4596,6 +4596,7 @@ internal class Sentences(
         // lci chunk 01: X is [itNumber] of what "it" names in the sentence using X
         var itX: Value? = null
         val context = Context()
+        context.selfNames = self // m19 fixes
         context.targets += seedTargets
         // soi chunk 01: "that player" in a later paragraph of a spell ("Delirium — If …, instead that player sacrifices …") is its one target player,
         // named in an earlier paragraph (CR 608.2c)
@@ -4637,6 +4638,7 @@ internal class Sentences(
         if (seedIt != null) context.it = seedIt
         // blb gaps: the zone "it" is in, when the caller knows it ("you may exile it" about a permanent)
         context.itZone = itZone
+        context.itAtStart = context.it // m19 fixes
         val steps = mutableListOf<Step>()
         // dsk chunk 12: an X that "where X is" defines is read as that value, not as the X its permanent was cast with
         val outerX = announcedX
@@ -4652,6 +4654,7 @@ internal class Sentences(
                     // blb chunk 02: where the sentence's targets and steps begin ("If the gift was promised, instead …" replaces them)
                     val targetsFrom = context.targets.size
                     val stepsFrom = steps.size
+                    context.sentenceBefore = context.sentence // m19 fixes
                     context.sentence = sentence
                     context.sentenceTargetsFrom = targetsFrom
                     val itBefore = context.it
@@ -10823,7 +10826,42 @@ internal class Sentences(
          * trigger about another object, [itsOfTheTriggerObject] puts the trigger's object in its place, CR 603.10a). */
         fun its(): Objects = lastKnown?.takeIf { it.first == this.it }?.second
             // khm chunk 03: after "tap enchanted creature" "it" is the enchanted creature, so "its power" is its (CR 608.2c)
-            ?: this.it?.takeIf { it == Objects.AttachedTo(Objects.Self) } ?: Objects.Self
+            ?: this.it?.takeIf { it == Objects.AttachedTo(Objects.Self) }
+            // m19 fixes: an object an earlier sentence named, which "it" names now ("reveal the top card of your library. If it's a creature
+            // card, you draw cards equal to its power": the revealed card, CR 608.2h), unless this sentence names this object before "its"
+            // ("This creature deals damage equal to its power …")
+            ?: namedIt()?.takeIf { !namesSelfBefore(" its ") }
+            ?: Objects.Self
+
+        /** m19 fixes: this object's names ([Sentences]' self), for [namesSelfBefore]. */
+        var selfNames: Set<String> = emptySet()
+
+        /** m19 fixes: what "it" was as these instructions began (the trigger's object, this object at a step, what the caller gave). */
+        var itAtStart: Objects? = null
+
+        /** m19 fixes: the object "it" names when these instructions (or the ability around them) named it: one chosen, revealed, found,
+         * moved or created object, a target "it" follows, the enchanted creature; null while "it" is this object or the triggering event's. */
+        fun namedIt(): Objects? = it?.takeIf { o -> o is Objects.Bound || o is Objects.Target || o == Objects.AttachedTo(Objects.Self) }
+
+        /** m19 fixes: the last object target named so far (by earlier sentences or an earlier part of this one), when it is one object
+         * ("target creature you control"); null: none, or a target of several objects. */
+        fun targetBefore(): Objects? = targets.lastOrNull { t -> t.what is TargetKind.Objects }?.takeIf { t -> t.max == Value.Fixed(1) }
+            ?.let { t -> Objects.Target(t.name) }
+
+        /** m19 fixes: whether the sentence being read names this object before [word] ("This creature deals damage equal to its power"). */
+        fun namesSelfBefore(word: String): Boolean {
+            val before = sentence?.substringBefore(word, "")?.takeIf { it.isNotEmpty() } ?: return false
+            return selfNames.any { name -> Regex("(?<!\\w)" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(before) }
+        }
+
+        /** m19 fixes: the sentence of these instructions before [sentence]. */
+        var sentenceBefore: String? = null
+
+        /** m19 fixes: whether [sentenceBefore] begins with this object as its subject ("Cinder Strike deals 2 damage to target creature."). */
+        fun subjectBeforeIsSelf(): Boolean {
+            val before = sentenceBefore?.removePrefix("Then ") ?: return false
+            return selfNames.any { name -> before.length > name.length && before.startsWith(name, ignoreCase = true) && before[name.length] == ' ' }
+        }
 
         /** afr chunk 09: "the difference" of the intervening if's comparison ([Sentences.conditionDifference]). */
         var difference: Value? = null
@@ -11482,7 +11520,10 @@ internal class Sentences(
         // dsk chunk 11: "It deals 3 damage to up to one target creature." (this object)
         SELF_DEALS_TO_UP_TO_ONE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) || (it.groupValues[1] == "It" && context.targets.isEmpty()) }?.let { m ->
             val noun = m.groupValues[4]
-            // dmu chunk 06: "up to one other target creature or planeswalker" (not this object)
+            // m19 fixes: "It" read as everywhere ([itSubject]: "Choose a creature you control. It deals 3 damage …" is the chosen creature's
+            // damage); a trigger's object is put in this object's place later ([itsOfTheTriggerObject])
+            val source = if (m.groupValues[1] == "It") itSubject(context).takeIf { it !is Objects.EventObject } ?: Objects.Self else Objects.Self
+            // dmu chunk 06: "up to one other target creature or planeswalker" (not this object; m19 fixes: not the object dealing the damage)
             val other = m.groupValues[3].isNotEmpty()
             // inr chunk 09: "It deals X damage to up to one target creature or planeswalker, where X is …" (X as "where X is" defines it)
             val amount = if (m.groupValues[2] == "X") Value.Announced(name = "X") else Value.Fixed(m.groupValues[2].toInt())
@@ -11491,13 +11532,13 @@ internal class Sentences(
                 val players = if (p.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any
                 if (other) return null
                 context.targets += TargetSlot(noun, TargetKind.Either(ObjectFilter.Type(CardType.Planeswalker), players), min = Value.Fixed(0), max = Value.Fixed(1))
-                return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(target = noun), amount, source = Objects.Self)))
+                return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(target = noun), amount, source = source)))
             }
             val name = Filters.slotName(noun)
             val filter = Filters.noun(noun) ?: return null
-            context.targets += TargetSlot(name, TargetKind.Objects(if (other) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), filter) else filter),
+            context.targets += TargetSlot(name, TargetKind.Objects(if (other) Filters.all(ObjectFilter.Not(ObjectFilter.Is(source)), filter) else filter),
                 min = Value.Fixed(0), max = Value.Fixed(1))
-            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Target(name)), amount, source = Objects.Self)))
+            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Target(name)), amount, source = source)))
         }
         // dsk chunk 11: "Target creature you control deals damage equal to its power to each other creature." (the target deals it)
         TARGET_DEALS_POWER_TO_EACH_OTHER.matchEntire(sentence)?.let { m ->
@@ -13012,7 +13053,10 @@ internal class Sentences(
             return listOf(Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.WonFlip("flip")), then = then))
         }
         SELF_DEALS_DAMAGE_TO_YOU.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) || it.groupValues[1] == "It" }?.let { m ->
-            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.You), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)))
+            // m19 fixes: "It" read as everywhere ([itSubject]: after creating one token, the token, as "It deals X damage to you", CR 608.2c);
+            // a trigger's object is put in this object's place later ([itsOfTheTriggerObject])
+            val source = if (m.groupValues[1] == "It") itSubject(context).takeIf { it !is Objects.EventObject } ?: Objects.Self else Objects.Self
+            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.You), Value.Fixed(m.groupValues[2].toInt()), source = source)))
         }
         YOU_MAY_PAY_IF_YOU_DO.matchEntire(sentence)?.let { m ->
             val cost = ManaCost.parse(m.groupValues[1]) ?: return@let // mh3 chunk 02: not mana ("{E}{E}"): a cost part, below
@@ -13099,7 +13143,8 @@ internal class Sentences(
         DEALS_DAMAGE_EQUAL_TO_ITS_POWER.matchEntire(sentence)?.let { m ->
             val source = when {
                 // mom sweep, rvr sweep: "it" in a trigger on another object is that object ("Whenever a creature you control enters, it deals …", CR 608.2h)
-                m.groupValues[1].equals("it", ignoreCase = true) -> otherEventObject(context) ?: Objects.Self
+                // m19 fixes: else what the instructions named before ("Target creature you control gets +2/+0 until end of turn. It deals …")
+                m.groupValues[1].equals("it", ignoreCase = true) -> itSubject(context)
                 isSelf(m.groupValues[1]) -> Objects.Self
                 m.groupValues[1] == "That creature" -> context.that ?: return@let null
                 else -> return@let null
@@ -13447,7 +13492,17 @@ internal class Sentences(
             return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.AsCouldProduce(lands, amount = Value.Fixed(1))), players = Players.You)))
         }
         // chunk 20: "It deals 2 damage to any target." before any target is named: "it" is the source itself.
-        if (sentence.startsWith("It deals ") && context.targets.isEmpty()) effect("This card" + sentence.removePrefix("It"), context)?.let { return it }
+        // m19 fixes: or the object "it" names, the instructions' own ("Choose a Giant creature you control. It deals damage equal to its power
+        // to target creature.": the chosen creature deals it, CR 608.2c, 608.2h); a trigger's object is put in this object's place later
+        // ([itsOfTheTriggerObject])
+        if (sentence.startsWith("It deals ") && context.targets.isEmpty()) {
+            val subject = itSubject(context).takeIf { it != Objects.Self && it !is Objects.EventObject }
+            effect("This card" + sentence.removePrefix("It"), context)?.let { read ->
+                if (subject == null) return read
+                otherThanTheSource(context, 0, subject) // the target slots the sentence added (none before it)
+                return read.map { replaceObjects(it, Objects.Self, subject) }
+            }
+        }
         // chunk 20: "Attach this Equipment to target creature you control." (CR 701.3)
         // dsk chunk 13: "attach it to …" in this object's enters trigger
         ATTACH_SELF_TO_TARGET.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) ||
@@ -14979,6 +15034,7 @@ internal class Sentences(
             }
             val targets = context.targets.size
             val to = gtcRecipients(m.groupValues[3], context) ?: run { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return@let }
+            otherThanTheSource(context, targets, source)
             return listOf(Step.Do(Effect.DealDamage(to, amount, source = source)))
         }
         // gtc chunk 09: "Massive Raid deals damage to any target equal to the number of creatures you control."
@@ -14987,6 +15043,7 @@ internal class Sentences(
             val amount = gtcValue(m.groupValues[3], context) ?: return@let
             val targets = context.targets.size
             val to = gtcRecipients(m.groupValues[2], context) ?: run { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return@let }
+            otherThanTheSource(context, targets, source)
             // war fixes: "Typhoon deals damage to each opponent equal to the number of Islands that player controls.": "that player" is each of
             // those players in turn (the phrase table read an event's player: none in a spell, another player in a trigger), all of the damage
             // dealt at once (CR 608.2c, 608.2e)
@@ -15992,12 +16049,11 @@ internal class Sentences(
     /** gtc: the source a "deals damage" sentence names: this object ("It" in an activated ability or about this object). */
     private fun gtcSource(text: String, context: Context): Objects? = when {
         // mom chunk 02: "Whenever a Dragon you control attacks, it deals 2 damage to any target.": the attacking creature
-        (text == "It" || text == "it") && otherEventObject(context) != null -> otherEventObject(context)
         // khm chunk 03: "It deals damage to you equal to its power" after "tap enchanted creature": the enchanted creature (CR 608.2c, 120.3)
-        (text == "It" || text == "it") && context.it == Objects.AttachedTo(Objects.Self) -> context.it
         // dom chunk 06: "It deals X damage to you." after creating one token: the token (CR 608.2c, 120.1)
-        (text == "It" || text == "it") && context.it == Objects.Bound(CREATED_TOKEN) -> context.it
-        isSelf(text) || text == "It" || text == "it" -> Objects.Self
+        // m19 fixes: every "it" read one way ([itSubject]: also a chosen creature or the target before, CR 608.2c), else this object
+        text == "It" || text == "it" -> itSubject(context)
+        isSelf(text) -> Objects.Self
         // afr chunk 08: "that spell deals damage ..." in a cast trigger: the spell cast (a spell can deal damage, CR 120.1, 603.2)
         (text == "that spell" || text == "That spell") && context.event is EventPattern.Cast -> Objects.EventObject(EventRole.Object)
         // inr chunk 05: "Blazing Torch deals 2 damage to any target." in an ability the Equipment gives: the Equipment is the source,
@@ -16038,6 +16094,33 @@ internal class Sentences(
 
     private fun isSelfFilter(filter: ObjectFilter): Boolean =
         filter == ObjectFilter.Is(Objects.Self) || (filter as? ObjectFilter.And)?.all?.firstOrNull() == ObjectFilter.Is(Objects.Self)
+
+    /**
+     * m19 fixes: the one reading of "it" as the subject of an instruction ("It deals damage equal to its power to …", "it deals 2 damage to
+     * any target"), so also of that sentence's "its": the trigger's other object ([otherEventObject]); else this object when the same
+     * sentence names it before "it" ("sacrifice this creature and it deals …") or an earlier sentence made "it" this object ("Put two +1/+1
+     * counters on this creature. It deals …"); else the object the instructions named before, which "it" now names ("Choose a Giant creature
+     * you control.", a revealed card, a created token: [Context.namedIt]); else the last one-object target named so far ("Put X +1/+1
+     * counters on target creature you control. It deals …": [Context.targetBefore]); else this object (CR 608.2c, 608.2h). A rule asks
+     * before it adds its own target slots.
+     */
+    private fun itSubject(context: Context): Objects {
+        otherEventObject(context)?.let { return it }
+        if (context.namesSelfBefore(" it ") || context.it == Objects.Self && context.itAtStart != Objects.Self) return Objects.Self
+        // "Cinder Strike deals 2 damage to target creature. It deals 4 damage …": the sentence before has this object as its subject
+        if (context.subjectBeforeIsSelf()) return Objects.Self
+        return context.namedIt() ?: context.targetBefore() ?: Objects.Self
+    }
+
+    /**
+     * m19 fixes: when [source], the object dealing the damage, is one the instructions named ([itSubject]), "other" in the target slots
+     * from index [from] on is other than it, not this object ("Choose a creature you control. It deals 1 damage to up to one other target
+     * creature": not the chosen creature, CR 608.2c); a trigger's object is put in this object's place later ([itsOfTheTriggerObject]).
+     */
+    private fun otherThanTheSource(context: Context, from: Int, source: Objects) {
+        if (source == Objects.Self || source is Objects.EventObject) return
+        for (i in from until context.targets.size) context.targets[i] = replaceObjects(context.targets[i], Objects.Self, source)
+    }
 
     /** gtc: who is dealt damage: "any target", "target player or planeswalker", "target creature", "that player". */
     private fun gtcRecipients(text: String, context: Context): Recipients? = when (text) {
@@ -17796,9 +17879,14 @@ internal class Sentences(
         }
         // blb chunk 10: "It deals damage equal to its power to target creature you don't control." (the target named before)
         Blb.IT_DEALS_POWER_TO_TARGET.matchEntire(sentence)?.let { m ->
-            val first = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
+            // m19 fixes: what "it" names ([itSubject]: the chosen creature, the target before, …); this object's and a trigger's object's wordings
+            // are the other rules'
+            val first = itSubject(context).takeIf { it != Objects.Self && it !is Objects.EventObject } ?: return null
             val phrase = m.groupValues[1]
-            val name = Filters.slotName(phrase).let { if (context.targets.any { t -> t.name == it }) phrase else it }
+            // m19 fixes: a phrase that is already a slot's name ("target creature" after "target creature you control" named "creature") is
+            // "second creature", not that slot again (which [renameRepeatedTargets] would rename in "it" too, CR 115.3)
+            val taken = context.targets.map { it.name }
+            val name = Filters.slotName(phrase).let { if (it !in taken) it else if (phrase !in taken) phrase else nextTargetName(it, taken) }
             context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(phrase) ?: return null), min = Value.Fixed(1), max = Value.Fixed(1))
             return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Target(name)),
                 Value.Of(arcanum.api.NumericProperty.Power, first, arcanum.api.Combine.Single), source = first)))
@@ -19256,10 +19344,10 @@ internal class Sentences(
         // rtr chunk 05: "It deals damage equal to its power to target player or planeswalker." (after sacrificing it: as it last
         // existed, CR 608.2h)
         Rtr.IT_DEALS_DAMAGE_EQUAL_TO_ITS_POWER.matchEntire(sentence)?.let { m ->
-            val to = rtrTarget(m.groupValues[1], context) ?: return null
             // mom sweep: in a trigger on another object, that object (CR 608.2h); rvr chunk 13: "Whenever another creature you control dies, it deals
-            // damage equal to its power to …"
-            val source = otherEventObject(context) ?: Objects.Self
+            // damage equal to its power to …"; m19 fixes: else the object the instructions named before ([itSubject], read before this target)
+            val source = itSubject(context)
+            val to = rtrTarget(m.groupValues[1], context) ?: return null
             return listOf(Step.Do(Effect.DealDamage(to, Value.Of(arcanum.api.NumericProperty.Power, source, arcanum.api.Combine.Single), source)))
         }
         // rtr chunk 08: "This creature deals 1 damage to target creature and each other creature with the same name as that creature."
@@ -23358,8 +23446,11 @@ internal class Sentences(
         // hob chunk 10: "he deals damage equal to the number of Treasures you control to any target."
         Hob.DEALS_DAMAGE_EQUAL_NUMBER_ANY.matchEntire(sentence)?.takeIf { it.groupValues[1].isEmpty() || isSelf(it.groupValues[1]) }?.let { m ->
             val amount = context.value(m.groupValues[2]) ?: return null
+            // m19 fixes: "It" read as everywhere ([itSubject]; a trigger's object is put in this object's place later, [itsOfTheTriggerObject]);
+            // "He"/"She" is this legendary object
+            val source = itSubject(context).takeIf { sentence.startsWith("It ") && it !is Objects.EventObject } ?: Objects.Self
             context.anyTarget()
-            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(target = "any"), amount, Objects.Self)))
+            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(target = "any"), amount, source)))
         }
         // hob chunk 10: "Reveal the top thirteen cards of your library. Put a random creature card from among them onto the battlefield.
         // Put the rest on the bottom of your library in a random order." (CR 701.20)
@@ -34856,8 +34947,10 @@ internal class Sentences(
                 val of = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return@let null
                 Value.Of(Dmr.property(p.groupValues[1]), of, arcanum.api.Combine.Single)
             } ?: return@let
+            // m19 fixes: "It" read as everywhere ([itSubject]: this object unless the instructions named another one before), before this target
+            val source = if (m.groupValues[1] == "It") itSubject(context) else Objects.Self
             val target = context.target(Filters.slotName(m.groupValues[3]), Filters.noun(m.groupValues[3]) ?: return null)
-            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = target), amount, Objects.Self)))
+            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = target), amount, source)))
         }
         sosCopyGains(sentence, context)?.let { return it }
         // sos chunk 01: "That creature enters with X additional +1/+1 counters on it." after a creature spell is cast (CR 400.7d)
@@ -36964,7 +37057,8 @@ internal class Sentences(
         }
         // ecl chunk 14: "It deals damage equal to its power to up to one target creature an opponent controls." (the creature named before)
         Ecl.IT_DEALS_POWER_TO_UP_TO_ONE.matchEntire(sentence)?.let { m ->
-            val it = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
+            // m19 fixes: what "it" names ([itSubject]); this object's and a trigger's object's wordings are the other rules'
+            val it = itSubject(context).takeIf { o -> o != Objects.Self && o !is Objects.EventObject } ?: return null
             val name = eclNewSlotName(context, Filters.slotName(m.groupValues[1]))
             context.targets += eclSlot(name, Filters.noun(m.groupValues[1]) ?: return null, min = 0)
             return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target(name)), Value.Of(arcanum.api.NumericProperty.Power, it, arcanum.api.Combine.Single), it)))
@@ -37743,12 +37837,8 @@ internal class Sentences(
             return steps.dropLast(1) + Step.Do(create.copy(bind = bind)) + Step.If(arcanum.api.Condition.CastFrom(Zone.Graveyard, Objects.Self),
                 then = listOf(Step.Do(Effect.PutCounters(Objects.Bound(bind), kind, Value.Fixed(n)))))
         }
-        // fin chunk 16: "Choose target creature you control. It deals damage equal to its power to each other creature." ("it" is the chosen target)
-        if (sentence == "It deals damage equal to its power to each other creature." && steps.isEmpty() && context.targets.size == 1 && isSpell) {
-            val target = Objects.Target(context.targets.single().name)
-            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(Filters.all(ObjectFilter.Not(ObjectFilter.Is(target)),
-                ObjectFilter.Type(arcanum.api.CardType.Creature)))), Value.Of(arcanum.api.NumericProperty.Power, target, arcanum.api.Combine.Single), target)))
-        }
+        // fin chunk 16: "Choose target creature you control. It deals damage equal to its power to each other creature." ("it" is the chosen target):
+        // m19 fixes: read by the "it deals damage equal to its power to each" rule, as every "it" is ([itSubject])
         // fin chunk 17: "Create a 1/1 colorless Hero creature token. Put a +1/+1 counter on it for each land you control." ("it" is the token)
         Fin.COUNTER_ON_IT_FOR_EACH.matchEntire(sentence)?.let { m ->
             val last = steps.lastOrNull() as? Step.Do ?: return null
@@ -39542,10 +39632,16 @@ internal class Sentences(
             // war chunk 01: a named source ("the Army you amassed deals damage equal to its power to each non-Army creature": that Army's
             // power, CR 701.47c), read by the damage sources' table; a name it doesn't know falls through
             val named = m.groups[1]?.value
-            val source = if (named == null) otherEventObject(context) ?: Objects.Self // mom sweep: in a trigger on another object, that object (CR 608.2h)
+            // mom sweep: in a trigger on another object, that object (CR 608.2h); m19 fixes: else what the instructions named before ("Put X +1/+1
+            // counters on target creature you control. It deals damage equal to its power to each other creature.": the target, [itSubject])
+            val source = if (named == null) itSubject(context)
                 else gtcSource(named, context) ?: return@let
             val each = Filters.noun(m.groupValues[3]) ?: if (named == null) return null else return@let
-            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(each)), Value.Of(property, source, arcanum.api.Combine.Single), source)))
+            val step = Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(each)), Value.Of(property, source, arcanum.api.Combine.Single), source))
+            // m19 fixes: "each other creature" is each creature other than "it", the object dealing the damage (a trigger's object is put in this
+            // object's place later, [itsOfTheTriggerObject])
+            if (named == null && source != Objects.Self && source !is Objects.EventObject) return listOf(replaceObjects(step, Objects.Self, source))
+            return listOf(step)
         }
         // "each opponent exiles a card from their hand and may play that card for as long as it remains exiled. Each spell cast this way costs
         // {1} more to cast. Each land played this way enters tapped." (each card's owner may play it, CR 601.2f, 614.1c)
@@ -43050,9 +43146,10 @@ internal class Sentences(
         // ltr chunk 09: "Haldir deals damage equal to its power to up to one target creature."
         // xln chunk 04: "This creature deals damage equal to its toughness to target …" (its own toughness as the damage resolves, CR 208.1)
         Ltr.DEALS_DAMAGE_EQUAL_TO_ITS_POWER_TO.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            // otj sweep: "Whenever equipped creature attacks, it deals damage equal to its power …": the attacking creature deals it; m19 fixes:
+            // "it" read as everywhere ([itSubject]), before this sentence's own target
+            val source = if (m.groupValues[1].equals("it", ignoreCase = true)) itSubject(context) else Objects.Self
             val objects = ltrObjects(m.groupValues[3], context) ?: return@let
-            // otj sweep: "Whenever equipped creature attacks, it deals damage equal to its power …": the attacking creature deals it
-            val source = if (m.groupValues[1].equals("it", ignoreCase = true)) otherEventObject(context) ?: Objects.Self else Objects.Self
             val property = if (m.groupValues[2] == "toughness") arcanum.api.NumericProperty.Toughness else arcanum.api.NumericProperty.Power
             return listOf(Step.Do(Effect.DealDamage(Recipients(objects = objects), Value.Of(property, source, arcanum.api.Combine.Single), source)))
         }
@@ -43505,7 +43602,12 @@ internal fun delayedEventReferences(steps: List<Step>, targets: List<TargetSlot>
 }
 
 /** [step] with every [from] in it replaced by [to] (the JSON form, as [renameTargetSlot] walks it). */
-internal fun replaceObjects(step: Step, from: Objects, to: Objects): Step {
+internal fun replaceObjects(step: Step, from: Objects, to: Objects): Step = replaceObjectsIn(step, Step.serializer(), from, to)
+
+/** m19 fixes: [replaceObjects] in a target slot's kind ("up to one other target creature" said of the chosen creature: other than it). */
+internal fun replaceObjects(slot: TargetSlot, from: Objects, to: Objects): TargetSlot = replaceObjectsIn(slot, TargetSlot.serializer(), from, to)
+
+private fun <T> replaceObjectsIn(value: T, serializer: kotlinx.serialization.KSerializer<T>, from: Objects, to: Objects): T {
     val json = kotlinx.serialization.json.Json
     val old = json.encodeToJsonElement(Objects.serializer(), from)
     val new = json.encodeToJsonElement(Objects.serializer(), to)
@@ -43515,8 +43617,9 @@ internal fun replaceObjects(step: Step, from: Objects, to: Objects): Step {
         e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { walk(it) })
         else -> e
     }
-    val walked = walk(json.encodeToJsonElement(Step.serializer(), step))
-    return if (walked == json.encodeToJsonElement(Step.serializer(), step)) step else json.decodeFromJsonElement(Step.serializer(), walked)
+    val before = json.encodeToJsonElement(serializer, value)
+    val walked = walk(before)
+    return if (walked == before) value else json.decodeFromJsonElement(serializer, walked)
 }
 
 internal fun renameTargetSlot(step: Step, from: String, to: String): Step {

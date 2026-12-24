@@ -79,7 +79,8 @@ object Host {
     /**
      * The objects whose identity [player] may know now (spec §7.0 "Hidden information"): public cards, their own
      * hand and cards outside the game, face-down cards they control, and cards an ability lets them look at any time
-     * ("you may look at the top card of your library any time", CR 401.5), and the cards the step waiting on [GameState.pending]
+     * ("you may look at the top card of your library any time", CR 401.5; a library's new top card only once the spell or ability
+     * whose casting or activation changed it has been cast or activated), and the cards the step waiting on [GameState.pending]
      * revealed on its way to it ([Pending.reveals], CR 701.20a), and a card whose reveal triggered an ability until that ability leaves
      * the Stack (CR 701.20a: "Whenever you reveal …", miracle). A host shows a player what [state] knows
      * of these and nothing of the rest: of the others' cards, of [GameState.pending] decisions of other players over

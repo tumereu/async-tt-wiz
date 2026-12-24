@@ -1,0 +1,1 @@
+3: Cards that return themselves from your graveyard no longer reach into other graveyards or exile, and cards that use what you just milled find it even when it was exiled instead.

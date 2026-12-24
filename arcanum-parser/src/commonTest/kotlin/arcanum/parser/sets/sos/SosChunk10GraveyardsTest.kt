@@ -45,6 +45,9 @@ class SosChunk10GraveyardsTest {
         from = Zone.Graveyard), atLeast = 1, measure = Measure.Events)
     private val exileUpToOneFromAGraveyard = triggered(beginningOfCombatOnYourTurn, move(target("card"), Zone.Exile, postBind = "exiled"),
         targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard)), min = 0)))
+    // "You may play that card this turn.": the milled card where it went, also in exile when a replacement put it there (CR 701.17c)
+    private val mayPlayMilled = doing(Effect.ApplyMechanics(listOf(Zone.Graveyard, Zone.Exile).map { Mechanic.MayPlay(it, PlayKind.Play, holder = PlayerFilter.You) },
+        Affected.Objects(Objects.Bound("milled")), Duration.EndOfTurn))
 
     @Test
     fun owlfolkChronicler() = card(
@@ -119,8 +122,7 @@ class SosChunk10GraveyardsTest {
         """,
     ) parsesTo abilities(
         triggered(leaveYourGraveyard, damage(1, eachOpponent), gainLife(1)),
-        activated(cost(tap), mill(1, postBind = "milled"), doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
-            Affected.Objects(Objects.Bound("milled")), Duration.EndOfTurn))),
+        activated(cost(tap), mill(1, postBind = "milled"), mayPlayMilled),
     )
 
     @Test
@@ -387,8 +389,7 @@ class SosChunk10GraveyardsTest {
             {T}: Add {R}{R}. Spend this mana only to cast instant and sorcery spells.
         """,
     ) parsesTo abilities(
-        triggered(entersSelf, mill(1, postBind = "milled"), doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
-            Affected.Objects(Objects.Bound("milled")), Duration.EndOfTurn))),
+        triggered(entersSelf, mill(1, postBind = "milled"), mayPlayMilled),
         activated(cost(tap), doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}")!!)), Players.You))),
         activated(cost(tap), doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}{R}")!!), restriction = and(spellFilter, instantOrSorcery)), Players.You))),
     )

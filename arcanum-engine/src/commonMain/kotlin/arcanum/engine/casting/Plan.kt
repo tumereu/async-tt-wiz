@@ -521,23 +521,37 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             }
         } else {
             when (val a = ability) {
-                // hob: "you may pay {0} rather than pay the equip cost" (CR 118.9, 602.2b): a free alternative is never worse, so it is used
-                is Ability.Activated -> add(freeAlternative()?.let { Costs.Contribution("base", it) } ?: Costs.Contribution("base", a.cost, printed = Costs.Printed(null)))
+                is Ability.Activated -> add(activationCost(a.cost))
                 // CR 118.9: so for a special action ("the first card you foretell each turn costs {0} to foretell")
-                is Ability.SpecialAction -> add(freeAlternative()?.let { Costs.Contribution("base", it) } ?: Costs.Contribution("base", a.cost, printed = Costs.Printed(null)))
+                is Ability.SpecialAction -> add(activationCost(a.cost))
                 else -> Unit
             }
         }
     }
 
-    /** hob: a free alternative activation cost the player has for this ability ([Mechanic.AbilityAlternativeCost]), within its
+    /**
+     * What this activation (or special action) is paid with: its [own] cost or an alternative one (CR 118.9, 602.2b). hob: a free alternative
+     * ("you may pay {0} rather than pay the equip cost") is never worse, so it is used. aer chunk 01: with any other ("you may remove a loyalty
+     * counter from a planeswalker you control rather than pay ~'s crew cost") the player announces which one they pay (CR 601.2b): one part
+     * offering them all ([ALTERNATIVE]) until it is chosen, then the chosen cost alone.
+     */
+    private fun activationCost(own: Cost): Costs.Contribution {
+        val printed = Costs.Contribution("base", own, printed = Costs.Printed(null))
+        val others = alternativeCosts()
+        others.firstOrNull { c -> c.parts.all { p -> p is CostPart.Mana && p.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } } }
+            ?.let { return Costs.Contribution("base", it) }
+        if (others.isEmpty()) return printed
+        val chosen = (choices.names["$ONE_OF$ALTERNATIVE.0.0"] as? NamedValue.Number)?.value
+            ?: return Costs.Contribution(ALTERNATIVE, Cost(listOf(CostPart.OneOf(listOf(own) + others))))
+        return others.getOrNull(chosen - 1)?.let { Costs.Contribution("base", it) } ?: printed
+    }
+
+    /** hob: the alternative activation costs the player has for this ability ([Mechanic.AbilityAlternativeCost]), each within its
      * "first … each turn" (the abilities matching it activated earlier this turn, by the keyword they stand for). */
-    private fun freeAlternative(): Cost? = snap.view.players[player]?.mechanics.orEmpty().firstNotNullOfOrNull { applied ->
-        val m = applied.mechanic as? Mechanic.AbilityAlternativeCost ?: return@firstNotNullOfOrNull null
-        val free = m.cost.parts.all { p -> p is CostPart.Mana && p.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } }
-        if (!free) return@firstNotNullOfOrNull null
+    private fun alternativeCosts(): List<Cost> = snap.view.players[player]?.mechanics.orEmpty().mapNotNull { applied ->
+        val m = applied.mechanic as? Mechanic.AbilityAlternativeCost ?: return@mapNotNull null
         val e = snap.evaluator(applied.controller, self = applied.source, names = applied.names)
-        if (!e.matches(m.abilities, itemId)) return@firstNotNullOfOrNull null
+        if (!e.matches(m.abilities, itemId)) return@mapNotNull null
         if (m.firstEachTurn) {
             val keyword = (m.abilities as? ObjectFilter.AbilityOf)?.keyword?.id
             val earlier = snap.state.eventsOf(snap.state.turn.number).count { c ->
@@ -548,7 +562,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                     else -> false
                 }
             }
-            if (earlier > 0) return@firstNotNullOfOrNull null
+            if (earlier > 0) return@mapNotNull null
         }
         m.cost
     }
@@ -868,6 +882,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         additionalCosts.forEach { (inst, m) -> if (m.optional && optionalTimes(inst) == null) return Question.OptionalCost(optionalKey(inst), m) }
         if (!modesFirst) instructions.modes?.let { modes -> if (choices.names[MODES_ASKED] == null) return modesChooserQuestion(modes) ?: Question.Modes(modes) }
         spliceable.forEach { if (choices.costs[spliceKey(it.card)] == null) return Question.Splice(spliceKey(it.card), it) }
+        // aer chunk 01: which of an ability's alternative costs is paid ([activationCost]), before X and the targets (CR 601.2b, 602.2b)
+        total.parts.forEach { kp -> if (kp.key.startsWith(ALTERNATIVE)) (kp.part as? CostPart.OneOf)?.let { return Question.OneOf(kp.key, it, labels(it)) } }
         val announce = (instructions.announced + (if (Costs.mentionsX(contributions)) listOf("X") else emptyList())).distinct()
         announce.forEach { name -> if (name !in choices.announced) return Question.Announce(name, if (name == "X") xMinimum() else 0) }
         // grn fixes: choices the targets depend on, announced before them ("X target creatures of the creature type of your choice", CR 601.2c)
@@ -993,26 +1009,30 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             val unannounced = instructions.announced.any { it !in choices.announced } &&
                 kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part).contains("\"announced\"")
             if (choices.names[OBJECTS + kp.key] == null && !unannounced) {
-                Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }?.let { choice ->
-                    if (choice.options.size < choice.min) {
-                        return "Not enough to ${choice.text.lowercase()}: ${choice.options.size} of ${choice.min}"
-                    }
-                    // mh3 fixes: "with four or more card types among them": all the options together must have them
-                    choice.distinct?.let { d ->
-                        if (eval.distinct(d.quality, choice.options) < d.atLeast) return "Not ${d.atLeast} different ${d.quality} among them"
-                    }
-                    choice.total?.let { t ->
-                        val most = choice.options.sumOf { eval.property(t.property, it).coerceAtLeast(0) }
-                        if (most < eval.value(t.atLeast)) return "Their total ${t.property} can't reach ${eval.value(t.atLeast)}"
-                        // lci chunk 09: "with total mana value X": some of them must add up to exactly X
-                        if (t.exactly && Costs.exactSubset(choice.options, choice.min, eval.value(t.atLeast)) { eval.property(t.property, it) } == null)
-                            return "No choice adds up to a total ${t.property} of exactly ${eval.value(t.atLeast)}"
-                    }
-                }
+                Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }
+                    ?.let(::shortfall)?.let { return it }
             }
             if (!unannounced && !Answers.payable(this, listOf(part))) return "Can't pay ${Costs.describe(part)}"
         }
         if (!distinctObjectsSuffice()) return "No object can pay two parts of the cost (CR 601.2h)"
+        return null
+    }
+
+    /** Why no pick among the objects [choice] offers can pay its cost part (CR 118.3, 601.2h): too few of them, or all together don't have what
+     * it asks of the picked ones (different qualities, a total); null when one can. */
+    fun shortfall(choice: Costs.ObjectChoice): String? {
+        if (choice.options.size < choice.min) return "Not enough to ${choice.text.lowercase()}: ${choice.options.size} of ${choice.min}"
+        // mh3 fixes: "with four or more card types among them": all the options together must have them
+        choice.distinct?.let { d ->
+            if (eval.distinct(d.quality, choice.options) < d.atLeast) return "Not ${d.atLeast} different ${d.quality} among them"
+        }
+        choice.total?.let { t ->
+            val most = choice.options.sumOf { eval.property(t.property, it).coerceAtLeast(0) }
+            if (most < eval.value(t.atLeast)) return "Their total ${arcanum.engine.decision.Texts.property(t.property)} can't reach ${eval.value(t.atLeast)}"
+            // lci chunk 09: "with total mana value X": some of them must add up to exactly X
+            if (t.exactly && Costs.exactSubset(choice.options, choice.min, eval.value(t.atLeast)) { eval.property(t.property, it) } == null)
+                return "No choice adds up to a total ${arcanum.engine.decision.Texts.property(t.property)} of exactly ${eval.value(t.atLeast)}"
+        }
         return null
     }
 
@@ -1083,8 +1103,20 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     }
 
     private fun labels(part: CostPart.OneOf): List<String> {
-        val texts = part.options.map { o -> o.parts.joinToString(", ") { Costs.describe(it) } }
+        val texts = part.options.map { o -> o.parts.joinToString(", ") { label(it) } }
         return texts.mapIndexed { i, t -> if (texts.count { it == t } > 1) "$t (${i + 1})" else t }
+    }
+
+    /** aer chunk 01: a cost part as an option's button says it: [Costs.describe], but the counters a cost removes named with their number ("Remove
+     * a loyalty counter"), and a total to tap for ("Tap creatures", crew) said of what is tapped. */
+    private fun label(part: CostPart): String = when {
+        part is CostPart.RemoveCounters && part.kind != null -> {
+            val kind = arcanum.engine.resolution.Effects.counterLabel(part.kind!!)
+            val n = eval.value(part.amount)
+            if (n == 1) "Remove ${if (kind.first() in "aeiou") "an" else "a"} $kind counter" else "Remove $n $kind counters"
+        }
+        part is CostPart.TapObjects && (part.what as? arcanum.api.CostObjects.Choose)?.total != null -> "Tap creatures"
+        else -> Costs.describe(part)
     }
 
     /** reaudit cr 10: the player each target of a per-player slot was chosen for ([StackItem.targetPlayers]), in the order they were asked. */
@@ -1245,6 +1277,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         // Keys in [arcanum.engine.decision.Choices.names] the casting flow keeps for itself; [publicNames] drops them.
         const val MODES_ASKED = "\$modes"
         const val ONE_OF = "\$oneof:"
+        /** aer chunk 01: the key of the part offering an ability's own cost and its alternative costs ([activationCost]). */
+        const val ALTERNATIVE = "alternative"
         /** blb: the player chosen for a [CostPart.ChoosePlayer] cost, by its key. */
         const val PLAYER = "\$player:"
         const val OBJECTS = "\$objects:"

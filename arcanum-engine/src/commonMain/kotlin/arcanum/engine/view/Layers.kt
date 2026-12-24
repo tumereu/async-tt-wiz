@@ -662,7 +662,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 else evaluator(board, e).objects(a.objects)
             else -> emptyList()
         }
-        return ids.filter { it in board.work && state.obj(it)?.phasedOut != true }.toSet()
+        // reaudit cr 13: a followed spell's card applies only as the permanent it became
+        return ids.filter { it in board.work && state.obj(it)?.phasedOut != true && !arcanum.engine.resolution.Effects.followedElsewhere(state, e.locked, it) }
+            .toSet()
     }
 
     private fun resolve(board: WorkBoard, e: ContinuousEffect, layer: Layer): Resolved {
@@ -857,7 +859,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             when {
                 // fra: an effect on a spell and the permanent it becomes ("the next spell you cast this turn can't be countered",
                 // CR 400.7d) applies to the objects it locked
-                !Layers.isRule(mechanic) && affects == null && e.locked != null -> e.locked!!.filter { it in board.work }
+                !Layers.isRule(mechanic) && affects == null && e.locked != null -> e.locked!!
+                    .filter { it in board.work && !arcanum.engine.resolution.Effects.followedElsewhere(state, e.locked, it) }
                     .forEach { objectMechanics.getOrPut(it) { mutableListOf() } += applied }
                 Layers.isRule(mechanic) || affects == null || affects is Affected.NextSpells -> rules += applied
                 affects is Affected.Players -> (lockedPlayers ?: evaluator(board, e).players(affects.players)).forEach { p ->

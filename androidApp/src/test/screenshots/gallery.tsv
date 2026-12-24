@@ -677,3 +677,4 @@ number	item	screenshot	catalog	decisions	sequence
 1069	Deleting a game back in its lobby after a match: its finished matches stay in the stats	non-gameplay/delete-lobby-portrait.png	LOB-026
 1070	Question: order triggers, each row showing what its trigger is about	questions/trigger-order-about.png	STK-183	OrderTriggers	Trigger order: what each is about
 1071	A tap on a row's card: the panel steps aside and the card blinks on the battlefield	questions/trigger-order-flash.png	STK-262		Trigger order: what each is about
+1072	Revealing a miracle card as it is drawn: a yes or no about that card, the drawn card at the panel's right, No and Yes	engine/reveal-as-drawn.png	STK-265 STK-030	May

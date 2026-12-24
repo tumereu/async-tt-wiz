@@ -182,8 +182,9 @@ class AutoplayFlowTest : E2e() {
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 
-    // STK-261, STK-237, SYS-025 (problem report 6NTXY5): Alice plays a Mountain with her Ember Waymark out and orders its two landfall
-    // triggers with Remember on. On her next turn her land play's order is hers by Autoplay, folded into the land play's own event:
+    // STK-261, STK-237, SYS-025, STK-185 (problem report 6NTXY5): Alice plays a Mountain with her Ember Waymark out and orders its three
+    // landfall triggers (their order matters, so Quick asks) with Remember on. On her next turn her land play's order is hers by
+    // Autoplay, folded into the land play's own event:
     // her table draws the land play's own board (SYS-025; held there here, as on a busy phone, until her table has judged it) without
     // her order panel opening (it flashed open for 30–81 ms), and the log says why
     @Test fun aRememberedOrderOpensNoPanelOnHerOwnLandPlaysBoard() {

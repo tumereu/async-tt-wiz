@@ -684,9 +684,10 @@ object TestCards {
      * Quick too: which card that player draws and which they mill depends on it, STK-185). */
     val sentinel = card("Ember Sentinel", "Enchantment", "{0}", "Whenever an opponent casts a spell, you gain 1 life.\n" +
         "Whenever an opponent casts a spell, each opponent draws a card.\nWhenever an opponent casts a spell, each opponent mills a card.")
-    /** Problem report 6NTXY5: a free enchantment with two landfall triggers, their order asked in its player's own land play's event. */
+    /** Problem report 6NTXY5: a free enchantment with landfall triggers, their order asked in its player's own land play's event (in
+     * Quick too: which card that player draws and which they mill depends on it, STK-185). */
     val waymark = card("Ember Waymark", "Enchantment", "{0}", "Landfall — Whenever a land you control enters, you gain 1 life.\n" +
-        "Whenever a land you control enters, each opponent loses 1 life.")
+        "Whenever a land you control enters, draw a card.\nWhenever a land you control enters, mill a card.")
     /** Autoplay: a free creature with two different enter triggers to order (in Quick too: which card is drawn and which milled depends
      * on it, STK-185). */
     val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, draw a card.\nWhen this creature enters, mill a card.", "1", "1")

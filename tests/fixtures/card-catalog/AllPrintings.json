@@ -5721,7 +5721,7 @@
       "scryfallOracleId": "07153a73-de12-3e62-b989-32c1f6db2f69"
      },
      "manaCost": "{0}",
-     "text": "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you control enters, each opponent loses 1 life."
+     "text": "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you control enters, draw a card.\nWhenever a land you control enters, mill a card."
     },
     {
      "uuid": "463889f1-c3bb-3a7e-b030-2a07c62582e7",

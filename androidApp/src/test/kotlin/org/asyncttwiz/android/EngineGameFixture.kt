@@ -263,8 +263,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
          * card" and "each opponent mills a card": their order is asked in that player's event (in Quick too: which card is drawn and which
          * milled depends on it, STK-185), and Autoplay may remember it. */
         const val SENTINEL = "Ember Sentinel"
-        /** Problem report 6NTXY5: a free enchantment with two landfall triggers, "you gain 1 life" and "each opponent loses 1 life":
-         * their order is asked in the player's own land play's event, and Autoplay may remember it. */
+        /** Problem report 6NTXY5: a free enchantment with landfall triggers, "you gain 1 life", "draw a card" and "mill a card": their
+         * order is asked in the player's own land play's event (in Quick too: which card is drawn and which milled depends on it,
+         * STK-185), and Autoplay may remember it. */
         const val WAYMARK = "Ember Waymark"
         /** Problem report 9RSRF5: a free 1/1 with multikicker {R} (ZON-082: its extra counts "×N" in the cast panel). */
         const val HATCHLING = "Ember Hatchling"
@@ -425,7 +426,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             "you cast this spell.)\nThis creature enters with a +1/+1 counter on it for each time it was kicked.", "1", "1"),
         free("pairling", Choices.PAIRLING, "Creature — Elemental", "Kicker {R} (You may pay an additional {R} as you cast this spell.)\n" +
             "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)", "1", "1"),
-        free("waymark", Choices.WAYMARK, "Enchantment", "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you control enters, each opponent loses 1 life."),
+        free("waymark", Choices.WAYMARK, "Enchantment", "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you " +
+            "control enters, draw a card.\nWhenever a land you control enters, mill a card."),
         Invented(DefinitionFace("epiphany", Choices.EPIPHANY, typeLine = "Instant", manaCost = "{3}{R}", rulesText = EPIPHANY_TEXT),
             OracleCard(Choices.EPIPHANY, "{3}{R}", "Instant", EPIPHANY_TEXT)),
         free("priest", Choices.PRIEST, "Creature — Human Cleric", PRIEST_TEXT, "1", "3"),

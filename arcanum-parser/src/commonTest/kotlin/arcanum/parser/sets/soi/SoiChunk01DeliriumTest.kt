@@ -42,7 +42,7 @@ class SoiChunk01DeliriumTest {
     private fun exilesNamesakes(player: Players, named: Objects): List<Step> = listOf(
         doing(Effect.Search(player, ObjectFilter.SameNameAs(named),
             max = count(and(ownedBy(player), or(inZone(Zone.Graveyard), inZone(Zone.Hand), inZone(Zone.Library)))),
-            zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+            zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
         move(Objects.Bound("found"), Zone.Exile))
     private fun shuffles(player: Players): Step = doing(Effect.Shuffle(player))
 

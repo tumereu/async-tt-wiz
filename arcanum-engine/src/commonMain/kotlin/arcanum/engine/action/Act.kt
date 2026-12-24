@@ -101,6 +101,21 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * CR 118.11, 118.12). */
     var damageBegun: Int = 0
 
+    // reaudit7 cr 23
+    /** The searches of libraries that go on: those the instructions made since that library was last shuffled. More of them of the same
+     * library are the same search (CR 701.23h). Kept between the steps of a resolution ([arcanum.engine.decision.Continuation.Resolving.searches]). */
+    var searches: List<arcanum.engine.decision.LibrarySearch> = emptyList()
+
+    /** Cards being put on top of their library at the same time as what is happening now: a shuffle leaves them there (CR 701.24g). */
+    var keptOnTop: List<ObjectId> = emptyList()
+        private set
+
+    fun <T> keepingOnTop(cards: List<ObjectId>, block: () -> T): T {
+        val outer = keptOnTop
+        keptOnTop = outer + cards
+        try { return block() } finally { keptOnTop = outer }
+    }
+
     private var viewSize = -1
     private var viewLast: Change? = null
     private var cached: View? = null

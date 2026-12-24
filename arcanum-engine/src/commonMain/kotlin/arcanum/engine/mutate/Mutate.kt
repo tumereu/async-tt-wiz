@@ -50,14 +50,15 @@ internal object Mutate {
     fun mutating(o: GameObject): Boolean = o.zone == Zone.Stack && o.castOrNone.alternative?.keyword == Keyword.Mutate.Kind
 
     /**
-     * CR 702.140b, c: as the mutating creature spell [card] resolves, if its target is legal it merges with it (its controller choosing
-     * on top or under) rather than entering; returns false when the target is illegal and it resolves as a creature spell.
+     * CR 702.140b, c: as the mutating creature spell [card] resolves, if its target is legal it merges with it (its [controller] as it resolves
+     * choosing on top or under, reaudit cr 13, CR 112.2) rather than entering; returns false when the target is illegal and it resolves as a
+     * creature spell.
      */
-    fun resolve(act: Act, item: StackItem, card: GameObject): Boolean {
+    fun resolve(act: Act, item: StackItem, card: GameObject, controller: arcanum.engine.state.PlayerId): Boolean {
         val ref = item.targets[SLOT]?.singleOrNull() as? TargetRef.Object ?: return false
-        if (!Targeting.legal(act, slot, ref, item.controller, item.id, item.names, item)) return false
+        if (!Targeting.legal(act, slot, ref, controller, item.id, item.names, item)) return false
         val target = act.state.obj(ref.id)?.takeIf { it.zone == Zone.Battlefield } ?: return false
-        val onTop = act.chooseOption(item.controller, item.id, listOf(ON_TOP, UNDER)) == ON_TOP
+        val onTop = act.chooseOption(controller, item.id, listOf(ON_TOP, UNDER)) == ON_TOP
         // CR 731.2e: merged on top of a face-down permanent, it is face up (not turned face up): its own card is seen, as its
         // abilities now count
         if (onTop && target.faceDown) act.show(target.owner, listOf(target.id), public = true)

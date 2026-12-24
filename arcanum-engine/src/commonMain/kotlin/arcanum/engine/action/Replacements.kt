@@ -90,8 +90,10 @@ internal object Replacements {
             var names = item.names
             item.targets.forEach { (slot, refs) -> names = names.with(slot, arcanum.engine.state.NamedValue.Targets(refs)) }
             item.announced.forEach { (n, v) -> names = names.with(n, arcanum.engine.state.NamedValue.Number(v)) }
+            // reaudit cr 13, CR 112.2: the resolving spell's, as its controller now
+            val controller = arcanum.engine.resolution.Resolution.controllerOf(act, item)
             instructionsOf(item.ability)?.replacements.orEmpty().mapIndexed { i, r ->
-                Replacement(r, item.controller, item.source, names, null, own = true, key = "own:${item.id}:$i",
+                Replacement(r, controller, item.source, names, null, own = true, key = "own:${item.id}:$i",
                     text = arcanum.engine.decision.Texts.of(item.ability))
             }
         }.orEmpty()

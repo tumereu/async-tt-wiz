@@ -26,8 +26,8 @@ internal object Gtc {
     val DRAW_CARDS_EQUAL_TO = Regex("""Draw cards equal to (.+)\.""")
     val TAP_X_TARGETS = Regex("""Tap X target (.+)\.""")
     // vow chunk 08: also "Target creature doesn't untap during its controller's next untap step."
-    // akh chunk 03: also "Up to three target lands don't untap during their controller's next untap step."
-    val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?|Up to (\w+) target ([a-z]+(?: [a-z]+)*?)) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
+    // akh chunk 03: also "Up to three target lands don't untap during their controller's next untap step."; aer chunk 02, emn chunk 03: "That land"
+    val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|That land|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?|Up to (\w+) target ([a-z]+(?: [a-z]+)*?)) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
     val CONTROLLER_CREATES = Regex("""(?:That creature's|Its) controller creates (.+)\.""")
     val MOVE_COUNTER = Regex("""Move (a|an|one|two|all) (?:(\S+) )?counters? from (.+) onto (.+)\.""") // mh3 chunk 11: "a counter" (any kind); iko chunk 05b: "all counters"
     val PUT_ON_TOP = Regex("""Put ((?:up to one )?target .+) on top of its owner's library\.""") // rna chunk 07a: up to one
@@ -157,7 +157,7 @@ internal object Gtc {
     val CREATE_TOKENS_LIST = Regex("""Create (an? .+ token(?: with [a-z ]+)?(?:,? (?:and )?an? .+ token(?: with [a-z ]+)?)+)\.""")
     val DOUBLE_COUNTERS_ON_TARGET = Regex("""Double the number of each kind of counter on target (.+)\.""")
     val ALL_ABLE_TO_BLOCK_DO_SO = Regex("""All creatures able to block (?:target (.+?)|(it)) this turn do so\.""") // m19 chunk 01: it
-    val EACH_PLAYER_SACRIFICES_LIST = Regex("""Each player sacrifices (.+?) of their choice\.""")
+    val EACH_PLAYER_SACRIFICES_LIST = Regex("""Each (player|opponent) sacrifices (.+?) of their choice\.""") // aer chunk 02: each opponent
     val PUT_X_COUNTERS_POWER_OF_EXILED = Regex("""Put X (\S+) counters on target (.+?), where X is the power of the card you exiled\.""")
     // grn chunk 03: also "… to target player." (Gravitic Punch; a player, opponent, or player-or-planeswalker/battle target as [gtcRecipients] reads it)
     val TARGET_DEALS_DAMAGE_EQUAL_POWER = Regex("""Target (.+?) deals damage equal to its power to (any (?:other )?target|target (?:player|opponent)(?: or (?:planeswalker|battle))?)\.""")

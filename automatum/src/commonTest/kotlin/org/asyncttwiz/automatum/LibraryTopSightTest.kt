@@ -8,6 +8,7 @@ import arcanum.engine.state.PlayerId
 import org.asyncttwiz.protocol.PlayZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -79,8 +80,8 @@ class LibraryTopSightTest {
     }
 
     // ZON-143, CR 401.5, 601.2i: Alice casts the Bird on top of her library under the Strider's permission: while its cost is
-    // being paid (the spell being cast) her board doesn't show the new top card and the log says it's withheld; once the spell
-    // has become cast it shows
+    // being paid (the spell being cast) the engine doesn't let her look at the new top card, her board doesn't show it and her log
+    // says it's withheld (Bob's says only that it's hidden: he can't look at it anyway); once the spell has become cast it shows
     @Test fun theNewTopCardStaysHiddenWhileTheSpellFromTheTopIsBeingCast() {
         val table = EngineTable()
         table.put(table.alice, Zone.Battlefield, "Sight Strider", "Mountain")
@@ -93,10 +94,12 @@ class LibraryTopSightTest {
         val payment = kotlin.test.assertIs<arcanum.engine.decision.Decision.ManaPayment>(state.pending?.decision,
             "the Finch's cost is being paid: ${state.pending}")
         assertEquals(spark, OffZoneCards.atw(state.players.first { it.id.value == table.alice }.library.first()), "the Spark on top now")
-        assertTrue(Host.visible(state, PlayerId(table.alice)).any { OffZoneCards.atw(it) == spark }, "the engine lets her look at it")
+        assertFalse(Host.visible(state, PlayerId(table.alice)).any { OffZoneCards.atw(it) == spark }, "the engine doesn't let her look at it")
         assertNull(table.seenTop(table.alice, table.alice, state), "hidden while the Finch is being cast")
         val line = LibraryTopSight.describe(state, Engine.view(state), Host.visible(state, PlayerId(table.alice)), table.alice)
         assertTrue("alice's top card Storm Spark ($spark) withheld from alice" in line, line)
+        val forBob = LibraryTopSight.describe(state, Engine.view(state), Host.visible(state, PlayerId(table.bob)), table.bob)
+        assertTrue("alice's top card hidden from bob; look-at abilities: Sight Strider of alice" in forBob, forBob)
         perform(arcanum.engine.input.Input.Answer(payment.id, arcanum.engine.decision.Answer.ManaPayment(payment.suggestion)))
         assertTrue(state.pending?.continuation !is arcanum.engine.decision.Continuation.Announcing, "the Finch is cast: ${state.pending}")
         assertEquals(spark, table.seenTop(table.alice, table.alice, state), "shown once the Finch has become cast")

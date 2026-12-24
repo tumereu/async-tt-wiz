@@ -110,6 +110,7 @@ internal object Restrictions {
         }
         is Mechanic.MustBlock -> "Blocks each combat if able"
         Mechanic.MustBeBlocked -> "Must be blocked if able"
+        is Mechanic.MustBeBlockedBy -> "Must be blocked by ${creature(mechanic.blockers)} if able" // emn
         // CR 510.1: combat damage
         Mechanic.AssignsDamageByToughness -> "Deals combat damage equal to its toughness"
         Mechanic.AssignsDamageAsThoughUnblocked -> "May deal its combat damage as though it weren't blocked"
@@ -166,10 +167,16 @@ internal object Restrictions {
     /** The creatures [filter] means, in a few plain words; "some creatures" for a filter too rare to have words here. */
     private fun creatures(filter: ObjectFilter): String = words(filter)?.phrase() ?: "some creatures"
 
-    /** A filter on creatures in parts: the words before "creatures" and after them. */
-    private class Words(val before: List<String> = emptyList(), val noun: String = "creatures", val after: List<String> = emptyList()) {
-        fun phrase() = (before + noun).joinToString(" ") + if (after.isEmpty()) "" else " " + after.joinToString(" and ")
-        operator fun plus(other: Words) = Words(before + other.before, if (other.noun != "creatures") other.noun else noun, after + other.after)
+    // emn
+    /** One creature [filter] means ("an Eldrazi", "a creature with flying"); "a certain creature" for a filter too rare to have words here. */
+    fun creature(filter: ObjectFilter): String = words(filter)?.one() ?: "a certain creature"
+
+    /** A filter on creatures in parts: the words before "creatures" ([kind], "creature", said of several) and after them. */
+    private class Words(val before: List<String> = emptyList(), val kind: String = "creature", val after: List<String> = emptyList()) {
+        private fun words(noun: String) = (before + noun).joinToString(" ") + if (after.isEmpty()) "" else " " + after.joinToString(" and ")
+        fun phrase() = words(kind + "s")
+        fun one() = words(kind).let { (if (it.first().lowercaseChar() in "aeio") "an " else "a ") + it }
+        operator fun plus(other: Words) = Words(before + other.before, if (other.kind != "creature") other.kind else kind, after + other.after)
     }
 
     private fun words(filter: ObjectFilter): Words? = when (filter) {
@@ -193,7 +200,7 @@ internal object Restrictions {
             }
             else -> null
         }
-        is ObjectFilter.Sub -> (filter.subtype as? SubtypeRef.Literal)?.let { Words(noun = it.subtype.name + "s") }
+        is ObjectFilter.Sub -> (filter.subtype as? SubtypeRef.Literal)?.let { Words(kind = it.subtype.name) }
         is ObjectFilter.OfColor -> (filter.color as? ColorRef.Literal)?.let { Words(before = listOf(colorName(it.color))) }
         is ObjectFilter.HasKeyword -> Words(after = listOf("with ${filter.keyword.id.replace('-', ' ')}"))
         is ObjectFilter.HasStatus -> (filter.status == Status.Tapped).takeIf { it }?.let { Words(before = listOf("tapped")) }

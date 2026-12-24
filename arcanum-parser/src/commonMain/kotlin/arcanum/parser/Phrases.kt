@@ -660,8 +660,11 @@ internal object Filters {
         GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
             // eld chunk 04c: "its" in the number is the object the filter tests ("… less than or equal to the number of cards in its controller's
             // graveyard")
-            val value = (if (m.groupValues[4] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[4], its = Objects.Tested)) ?: return null
-            val comparison = if (m.groupValues[3].isEmpty()) Comparison.Less else Comparison.AtMost
+            val value = (if (m.groupValues[5] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[5], its = Objects.Tested)) ?: return null
+            val comparison = when {
+                m.groupValues[3] == "less" -> if (m.groupValues[4].isEmpty()) Comparison.Less else Comparison.AtMost
+                else -> if (m.groupValues[4].isEmpty()) Comparison.Greater else Comparison.AtLeast
+            }
             return all(noun(m.groupValues[1]) ?: return null, when (m.groupValues[2]) {
                 "power" -> ObjectFilter.Power(comparison, value)
                 "toughness" -> ObjectFilter.Toughness(comparison, value)
@@ -687,7 +690,8 @@ internal object Filters {
     private val GTC_WITH_NO_COUNTERS = Regex("""(.+) with no (\S+) counters on (?:them|it)""")
     private val GTC_WITH_POWER_X = Regex("""(.+) with (power|toughness) X or less""")
     // dmu chunk 02: also "with toughness less than the number of basic land types among lands you control"
-    private val GTC_WITH_POWER_AT_MOST_VALUE = Regex("""(.+) with (power|toughness|mana value) less than (or equal to )?(.+)""")
+    // rix chunk 03: also "greater than or equal to" (Blazing Hope, "creature with power greater than or equal to your life total")
+    private val GTC_WITH_POWER_AT_MOST_VALUE = Regex("""(.+) with (power|toughness|mana value) (less|greater) than (or equal to )?(.+)""")
     private val GTC_DEALT_DAMAGE_THIS_TURN = Regex("""(.+) that dealt damage this turn""")
     // afr chunk 08: also "Dragon card not named Tiamat" (a subtype's cards)
     private val AFR_NOT_NAMED = Regex("""((?:an? )?(?:other )?(?:[A-Z]\w+ )?(?:creatures?|permanents?|cards?)) not named ((?:(?! that ).)+)""")
@@ -931,7 +935,8 @@ internal object Filters {
     private val OWN_IN_EXILE_AND_GRAVEYARD = Regex("""(.+) you own in exile and in your graveyard""")
     private val OWN_IN_EXILE = Regex("""(.+) you own in exile""") // stx chunk 07
     // blb chunk 08
-    private val WITHOUT_KEYWORD = Regex("""(.+) without ([a-z ]+(?:, [a-z ]+)*(?:,? or [a-z ]+)?)""")
+    // rix chunk 03: also "creature that doesn't have first strike, double strike, vigilance, or haste" (Path of Mettle)
+    private val WITHOUT_KEYWORD = Regex("""(.+) (?:without|that (?:doesn't|don't) have) ([a-z ]+(?:, [a-z ]+)*(?:,? or [a-z ]+)?)""")
     private val WITHOUT_KEYWORD_LIST = Regex(""",? or |, """)
     private val ENTERED_THIS_TURN = Regex("""(.+) that entered the battlefield this turn""")
     // rtr chunk 05
@@ -951,6 +956,7 @@ internal object Filters {
     private val KEYWORDS_NAMED_WITHOUT_COST: Map<String, arcanum.api.KeywordKind> = mapOf("disguise" to arcanum.api.Keyword.Disguise.Kind,
         "disturb" to arcanum.api.Keyword.Disturb.Kind, "flashback" to arcanum.api.Keyword.Flashback.Kind,
         "foretell" to arcanum.api.Keyword.Foretell.Kind, // khm chunk 10: "card with foretell" (CR 702.143a)
+        "emerge" to arcanum.api.Keyword.Emerge.Kind, // emn chunk 03: "a spell with emerge" (CR 702.119a)
         "kicker" to arcanum.api.Keyword.Kicker.Kind, // znr chunk 01: "card with a kicker ability" (CR 702.33a)
         "cycling" to arcanum.api.Keyword.Cycling.Kind) // iko chunk 01: "card with a cycling ability" (typecycling too, CR 702.29f)
     private val OTHER_THAN_ATTACHED = Regex("""(.+) other than (?:enchanted|equipped) creature""")
@@ -963,7 +969,8 @@ internal object Filters {
     private val OR_AN_ALTERNATIVE = Regex(" or an? | card or ")
     private val OR_LIST_NOT_COMPARISON = Regex(""",? or (?!less\b|greater\b|more\b|fewer\b)|, """)
     // vow chunk 01: also "with flying, deathtouch, or lifelink"
-    private val WITH_KEYWORDS = Regex("""(.+?) with ([a-z ]+(?:(?:,| or|, or) [a-z ]+)+|[a-z]+)""")
+    // rix chunk 03: also "creatures that have first strike, double strike, vigilance, and/or haste" (Path of Mettle)
+    private val WITH_KEYWORDS = Regex("""(.+?) (?:with|that have|that has) ([a-z ]+(?:(?:,| or|, or) [a-z ]+)+|[a-z]+)""")
     // chunk 47
     private val WITH_KEYWORD = Regex("""(.+) with (\w+|first strike|double strike)""") // dom chunk 04: two-word keywords
     // mid chunk 10
@@ -1120,6 +1127,7 @@ internal object Events {
         Dmu.event(text, self)?.let { return it } // dmu
         LciPhrases.event(text, self)?.let { return it } // lci
         DomPhrases.event(text)?.let { return it } // dom
+        AerPhrases.event(text)?.let { return it } // aer
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
             "you" -> PlayerFilter.You
@@ -1232,6 +1240,10 @@ internal object Events {
         YOU_TURN_FACE_UP.matchEntire(text)?.let { m ->
             return EventPattern.TurnedFaceUp(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You)))
         }
+        // emn chunk 03: Foul Emissary, "you sacrifice this creature while casting a spell with emerge" (CR 601.2, 702.119)
+        YOU_SACRIFICE_SELF_WHILE_CASTING.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { m ->
+            return EventPattern.Sacrifice(ObjectFilter.Is(Objects.Self), whileCasting = Filters.noun(m.groupValues[2]) ?: return null)
+        }
         YOU_SACRIFICE_SELF.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { return EventPattern.Sacrifice(ObjectFilter.Is(Objects.Self)) }
         // dsk chunk 05: "you manifest dread" (CR 701.62b); "the beginning of each opponent's upkeep"
         if (text == "you manifest dread") return EventPattern.ManifestDread(PlayerFilter.You)
@@ -1289,6 +1301,11 @@ internal object Events {
             // bro chunk 07: also "is put into exile from the battlefield" (a leaves-the-battlefield trigger, CR 603.10a)
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield,
                 to = if (m.groupValues[2] == "exile") Zone.Exile else Zone.Graveyard)
+        }
+        // aer chunk 01: "enchanted artifact is put into a graveyard": without "from the battlefield", as what an Aura or Equipment is attached to is
+        // on it (CR 303.4b, 301.5a, 603.6e)
+        ATTACHED_PUT_INTO_GRAVEYARD.matchEntire(text)?.let { m ->
+            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard)
         }
         // chunk 12
         // "you cast a creature spell": the event's object is always a spell, so the filter names only its kind.
@@ -1585,7 +1602,8 @@ internal object Events {
     private fun subject(text: String, self: Set<String>): ObjectFilter? {
         if (text in self || text.replaceFirstChar { it.lowercase() } in self) return ObjectFilter.Is(Objects.Self)
         // chunk 20
-        if (text == "equipped creature" || text == "enchanted creature") return ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))
+        // aer chunk 01: also "enchanted artifact" (an Aura with "Enchant artifact")
+        if (text == "equipped creature" || text == "enchanted creature" || text == "enchanted artifact") return ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))
         // CR 701.54e
         if (text == "your Ring-bearer" || text == "Your Ring-bearer") return MechanicWordings.yourRingBearer
         // eld chunk 06b: "Whenever your commander enters or attacks" (CR 903.3)
@@ -1664,6 +1682,7 @@ internal object Events {
     private val IS_TURNED_FACE_UP = Regex("""(.+) is turned face up""")
     private val YOU_TURN_FACE_UP = Regex("""you turn an? (.+) face up""")
     private val YOU_SACRIFICE_SELF = Regex("""you sacrifice (.+)""")
+    private val YOU_SACRIFICE_SELF_WHILE_CASTING = Regex("""you sacrifice (.+?) while casting an? (.+)""") // emn chunk 03
     // dsk chunk 02
     private val ATTACKS_ALONE = Regex("""(.+) attacks alone""")
     // blb chunk 04: "your second main phase"
@@ -1677,6 +1696,7 @@ internal object Events {
     // mom chunk 10: "one or more artifacts and/or creatures you control are put into a graveyard from the battlefield" (a batch); bro chunk 07:
     // also "into exile"
     private val PUT_INTO_GRAVEYARD_FROM_BATTLEFIELD = Regex("""(.+) (?:is|are) put into (a graveyard|exile) from the battlefield""")
+    private val ATTACHED_PUT_INTO_GRAVEYARD = Regex("""((?:enchanted|equipped) \w+) is put into a graveyard""") // aer chunk 01
     private val SELF_OR_ANOTHER = Regex("""(.+) or another (.+)""")
     private val SELF_OR_A = Regex("""(.+?) or an? (.+)""")
     private val SELF_OR_ATTACHED = Regex("""(.+) or (?:equipped|enchanted) creature""")
@@ -1805,9 +1825,13 @@ internal object Conditions {
         ZnrPhrases.condition(text)?.let { return it } // znr
         // m21 chunk 04b: "you control two or more nonland, nontoken permanents with the same name as one another": one of them shares a name with
         // another (CR 201.2, 201.2a: an object doesn't share a name with itself)
-        M21.CONTROL_TWO_WITH_SAME_NAME.matchEntire(text)?.let { m ->
-            val yours = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
-            return Condition.Exists(Filters.all(yours, ObjectFilter.SameNameAs(arcanum.api.Objects.Each(yours), other = true)), atLeast = 1)
+        // aer chunk 01: Mechanized Production, "you control eight or more artifacts with the same name as one another": more than two, the most of
+        // them that share one name (CR 201.2a)
+        M21.CONTROL_WITH_SAME_NAME.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val yours = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
+            return if (n == 2) Condition.Exists(Filters.all(yours, ObjectFilter.SameNameAs(arcanum.api.Objects.Each(yours), other = true)), atLeast = 1)
+                else Condition.Compare(Value.MostSharing(Objects.Each(yours), SharedQuality.Name), Comparison.AtLeast, Value.Fixed(n))
         }
         TdmPhrases.condition(text)?.let { return it } // tdm
         EoePhrases.condition(text, self)?.let { return it } // eoe
@@ -1998,6 +2022,12 @@ internal object Conditions {
             return Condition.Compare(Value.Count(Objects.Where(Objects.Remembered(EXILED_WITH), ObjectFilter.InZone(Zone.Exile))), Comparison.AtLeast,
                 Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))
         }
+        // rix chunk 03: Azor's Gateway, "cards with five or more different mana values are exiled with Azor's Gateway": its card memory still in
+        // exile, each mana value once (a land's 0 too, CR 202.3, 607.2a)
+        Rix.DIFFERENT_MANA_VALUES_EXILED_WITH.matchEntire(text)?.takeIf { it.groupValues[2] in self }?.let { m ->
+            return Condition.Compare(Value.CountDistinct(Objects.Where(Objects.Remembered(EXILED_WITH), ObjectFilter.InZone(Zone.Exile)),
+                SharedQuality.Number(arcanum.api.NumericProperty.ManaValue)), Comparison.AtLeast, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))
+        }
         // dsk chunk 03: "there are two or more unlocked doors among Rooms you control" (CR 709.5c)
         UNLOCKED_DOORS_AT_LEAST.matchEntire(text)?.let { m ->
             return Condition.Compare(Values.value("the number of unlocked doors among " + m.groupValues[2]) ?: return null, Comparison.AtLeast,
@@ -2089,8 +2119,10 @@ internal object Conditions {
             return Condition.ObjectMatches(Objects.Bound(SACRIFICED), filter)
         }
         // mkm chunk 10: "Tolsimir attacked this combat" (declared as an attacker, even if removed from combat since, CR 506.4)
+        // aer chunk 01: "this Vehicle attacked or blocked this combat" (or declared as a blocker, CR 509.1g; as "… this turn" in [LtrPhrases])
         Mkm.ATTACKED_THIS_COMBAT.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
-            return Condition.ObjectMatches(Objects.Self, ObjectFilter.AttackedThisCombat)
+            return Condition.ObjectMatches(Objects.Self, if (it.groupValues[2].isEmpty()) ObjectFilter.AttackedThisCombat else ObjectFilter.Or(listOf(
+                ObjectFilter.AttackedThisCombat, ObjectFilter.ThisCombat(EventPattern.Block(ObjectFilter.Is(Objects.Self), ObjectFilter.Any), role = arcanum.api.EventRole.Object))))
         }
         SELF_IS_TAPPED.matchEntire(text)?.let { tappedSubject(it.groupValues[1], self) }?.let {
             return Condition.ObjectMatches(it, ObjectFilter.HasStatus(arcanum.api.Status.Tapped))
@@ -2137,8 +2169,12 @@ internal object Conditions {
         EXILED_WITH_SELF.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
             return Condition.ObjectMatches(Objects.Remembered(EXILED_WITH), ObjectFilter.InZone(Zone.Exile))
         }
-        // chunk 45: "you attacked this turn" (raid)
-        if (text == "you attacked this turn") return Condition.HappenedThisTurn(EventPattern.Attack(ObjectFilter.ControlledBy(PlayerFilter.You)), atLeast = 1, measure = Measure.Events)
+        // chunk 45: "you attacked this turn" (raid); rix chunk 02: "you didn't attack with a creature this turn" (Curious Obsession, See Red:
+        // its opposite, as only creatures attack, CR 508.1a)
+        YOU_ATTACKED_THIS_TURN.matchEntire(text)?.let { m ->
+            val attacked = Condition.HappenedThisTurn(EventPattern.Attack(ObjectFilter.ControlledBy(PlayerFilter.You)), atLeast = 1, measure = Measure.Events)
+            return if (m.groupValues[1] == "attacked") attacked else Condition.Not(attacked)
+        }
         // chunk 45: "this card is suspended": in exile, with suspend and a time counter (CR 702.62b)
         IS_SUSPENDED.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
             return Condition.ObjectMatches(Objects.Self, Filters.all(ObjectFilter.InZone(Zone.Exile),
@@ -2212,8 +2248,11 @@ internal object Conditions {
         // "an opponent lost life this turn" (CR 119.9, 119.10)
         LIFE_THIS_TURN.matchEntire(text)?.let { m ->
             val who = if (m.groupValues[1] == "an opponent") PlayerFilter.Opponent else PlayerFilter.You
-            fun happened(word: String) = Condition.HappenedThisTurn(if (word == "gained") EventPattern.GainLife(who) else EventPattern.LoseLife(who),
-                atLeast = 1, measure = Measure.Events)
+            fun happened(word: String): Condition {
+                val event = if (word == "gained") EventPattern.GainLife(who) else EventPattern.LoseLife(who)
+                return if (m.groupValues[5] == "last") Condition.HappenedLastTurn(event, atLeast = 1, measure = Measure.Events)
+                else Condition.HappenedThisTurn(event, atLeast = 1, measure = Measure.Events)
+            }
             val first = happened(m.groupValues[2])
             val second = m.groupValues[4].takeIf { it.isNotEmpty() }?.let { happened(it) } ?: return first
             return if (m.groupValues[3] == "or") Condition.Or(listOf(first, second)) else Condition.And(listOf(first, second))
@@ -2408,6 +2447,7 @@ internal object Conditions {
     // chunk 45
     private val IS_SUSPENDED = Regex("""(.+) is suspended""")
     private val DIED_THIS_TURN = Regex("""(\w+) or more (.+) died this turn""")
+    private val YOU_ATTACKED_THIS_TURN = Regex("""you (attacked|didn't attack with a creature) this turn""")
     private val OPPONENT_LIFE_AT_MOST = Regex("""an opponent has (\d+) or less life""")
     // chunk 47
     private val CONTROL_NONE = Regex("""(you|your opponents) control no (.+)""")
@@ -2429,7 +2469,8 @@ internal object Conditions {
     // blb chunk 08
     private val DONT_CONTROL_A = Regex("""you don't control an? (.+)""")
     // blb chunk 07
-    private val LIFE_THIS_TURN = Regex("""(you|you've|an opponent) (gained|lost)(?: (or|and) (gained|lost))? life this turn""")
+    // rix chunk 03: also "last turn" (Paladin of Atonement, "if you lost life last turn": during the previous turn, whoever's it was)
+    private val LIFE_THIS_TURN = Regex("""(you|you've|an opponent) (gained|lost)(?: (or|and) (gained|lost))? life (this|last) turn""")
     // blb chunk 05
     // eld chunk 05a: also "defending player has two or fewer cards in hand"
     private val THAT_PLAYER_HAS_CARDS = Regex("""(that|defending) player has (?:(\w+) or fewer|(no)) cards in hand""")
@@ -2606,6 +2647,7 @@ internal object Values {
         // neo chunk 07: "the sacrificed permanent's mana value" (the cost's permanent as it last existed, CR 608.2h)
         Neo.SACRIFICED_NUMBER.matchEntire(text)?.let { m -> return Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound(SACRIFICED), arcanum.api.Combine.Single) }
         OnePhrases.value(text, exiled)?.let { return it } // one
+        AerPhrases.value(text, exiled)?.let { return it } // aer
         LciPhrases.value(text)?.let { return it } // lci
         IsdPhrases.value(text)?.let { return it } // isd
         // inr chunk 08: "twice the number of Blood tokens you control"
@@ -2712,8 +2754,15 @@ internal object Values {
         if (text == "the total life lost by your opponents this turn")
             return Value.EventsThisTurn(EventPattern.LoseLife(PlayerFilter.Opponent), arcanum.api.Measure.Amount)
         // One exiled card, but card memory may hold several: read as their total (DefinitionChecks).
-        if (text == "the mana value of the exiled card")
-            return Value.Of(arcanum.api.NumericProperty.ManaValue, exiled ?: return null, Combine.Total)
+        // rix chunk 03: also its power or toughness (Bishop of Binding, "where X is the power of the exiled card")
+        Rix.THE_POWER_OF_THE_EXILED_CARD.matchEntire(text)?.let { m ->
+            val property = when (m.groupValues[1]) {
+                "power" -> arcanum.api.NumericProperty.Power
+                "toughness" -> arcanum.api.NumericProperty.Toughness
+                else -> arcanum.api.NumericProperty.ManaValue
+            }
+            return Value.Of(property, exiled ?: return null, Combine.Total)
+        }
         NUMBER_OF.matchEntire(text)?.let { m -> return Value.Count(Filters.objects(m.groupValues[1]) ?: return null) }
         // blb chunk 09: "the greatest mana value among cards in your graveyard"
         GREATEST_AMONG.matchEntire(text)?.let { m ->

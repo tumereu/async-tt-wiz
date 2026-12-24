@@ -95,11 +95,30 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** Draws begun so far, each one a card was drawn for, a replacement replaced, or an empty library left undone: the player drew
      * as far as "if you do" asks (CR 118.11, 118.12, 121.3). */
     var drawsBegun: Int = 0
+    // emn
+    /** While a spell's total cost is paid (CR 601.2g, h), who is casting it and the spell: what that player sacrifices, for a cost of it or of a mana
+     * ability, is marked [arcanum.engine.change.Meaning.WhileCasting]. */
+    var casting: Pair<arcanum.engine.state.PlayerId, ObjectId>? = null
     // grn fixes
     /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too: the source
      * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",
      * CR 118.11, 118.12). */
     var damageBegun: Int = 0
+
+    // reaudit7 cr 23
+    /** The searches of libraries that go on: those the instructions made since that library was last shuffled. More of them of the same
+     * library are the same search (CR 701.23h). Kept between the steps of a resolution ([arcanum.engine.decision.Continuation.Resolving.searches]). */
+    var searches: List<arcanum.engine.decision.LibrarySearch> = emptyList()
+
+    /** Cards being put on top of their library at the same time as what is happening now: a shuffle leaves them there (CR 701.24g). */
+    var keptOnTop: List<ObjectId> = emptyList()
+        private set
+
+    fun <T> keepingOnTop(cards: List<ObjectId>, block: () -> T): T {
+        val outer = keptOnTop
+        keptOnTop = outer + cards
+        try { return block() } finally { keptOnTop = outer }
+    }
 
     private var viewSize = -1
     private var viewLast: Change? = null
@@ -211,8 +230,8 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         }
     }
 
-    fun yesNo(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost? = null): Boolean =
-        (ask { Decision.May(it, player, source, text, cost) } as Answer.YesNo).yes
+    fun yesNo(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost? = null, about: List<ObjectId> = emptyList()): Boolean =
+        (ask { Decision.May(it, player, source, text, cost, about = about) } as Answer.YesNo).yes
 
     /** I-D18: [player] is asked a decision the rules leave them no choice in when they turned "Skip when I have no
      * choice" off and the skip depends on cards only they may see ([hiddenDecides]). */

@@ -112,9 +112,11 @@ sealed interface Mechanic {
         override val layer: Layer get() = Layer.Ability
         override val stacking: Stacking get() = Stacking.Independent
     }
-    /** Lose all abilities, or the keyword [keyword] ("loses flying"). */
+    /** Lose all abilities, or the keyword [keyword] ("loses flying"). rix chunk 03: [exceptMana], "lose all abilities except mana
+     * abilities": the mana abilities stay (CR 605.1a, 605.1b, 613.1f). */
     @Serializable @SerialName("lose-abilities") data class LoseAbilities(
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
+        val exceptMana: Boolean = false,
     ) : Mechanic {
         override val layer: Layer get() = Layer.Ability
         override val stacking: Stacking get() = Stacking.Independent
@@ -254,6 +256,10 @@ sealed interface Mechanic {
     @Serializable @SerialName("must-block") data class MustBlock(val attackers: ObjectFilter) : Mechanic
     /** "Must be blocked if able": a requirement that at least one creature blocks it, when one can (CR 509.1c). */
     @Serializable @SerialName("must-be-blocked") data object MustBeBlocked : Mechanic
+    // emn
+    /** "Must be blocked by an Eldrazi if able": a requirement that at least one creature matching [blockers] blocks it, when one can (CR
+     * 509.1c); other creatures may block it too, or instead when none matching can. */
+    @Serializable @SerialName("must-be-blocked-by") data class MustBeBlockedBy(val blockers: ObjectFilter) : Mechanic
     /** Assigns combat damage equal to its toughness rather than its power (CR 510.1). */
     @Serializable @SerialName("damage-by-toughness") data object AssignsDamageByToughness : Mechanic
     /** Lethal damage dealt to it is determined by its power rather than its toughness: it is destroyed once the damage marked on
@@ -762,8 +768,9 @@ sealed interface Mechanic {
      * applied again before triggers are checked (702.195c). */
     @Serializable @SerialName("gets-designation") data class GetsDesignation(val designation: Designation) : Mechanic
     /** The affected players may pay [cost] rather than pay the activation cost of abilities matching [abilities]
-     * ([ObjectFilter.AbilityOf]) they activate (CR 118.9, 602.2b); [firstEachTurn]: only for the first such ability each of them
-     * activates each turn ("the first equip ability you activate each turn"). */
+     * ([ObjectFilter.AbilityOf]; with its source, one object's: "rather than pay ~'s crew cost") they activate (CR 118.9, 602.2b),
+     * chosen as each is activated (CR 601.2b); [firstEachTurn]: only for the first such ability each of them activates each turn
+     * ("the first equip ability you activate each turn"). */
     @Serializable @SerialName("ability-alternative-cost") data class AbilityAlternativeCost(
         val abilities: ObjectFilter, val cost: Cost, val firstEachTurn: Boolean = false,
     ) : Mechanic
@@ -905,6 +912,10 @@ sealed interface Modification {
          * creature an opponent controls would die, exile it instead." with "creature cards exiled with Gisa": linked abilities, CR
          * 607.2a, 400.7). */
         val remember: String? = null,
+        // emn
+        /** Its owner reveals the card as it goes there ("reveal that card and put it on top of your library", CR 701.20a): every player sees it,
+         * so a discarded card put into a hidden zone keeps its characteristics (CR 701.9c). */
+        val reveal: Boolean = false,
     ) : Modification
     @Serializable @SerialName("enters-tapped") data object EntersTapped : Modification
     @Serializable @SerialName("enters-with-counters") data class EntersWithCounters(

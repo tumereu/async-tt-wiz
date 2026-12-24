@@ -242,7 +242,7 @@ class FinChunk04DominantsTest {
             """,
         ) to abilities(
             triggered(entersSelf, mill(5, postBind = "milled"),
-                Step.Choose(arcanum.api.Choice.Objects(and(enchantment, inZone(Zone.Graveyard)), n(0), n(1), from = Objects.Bound("milled")), bind = "chosen",
+                Step.Choose(arcanum.api.Choice.Objects(enchantment, n(0), n(1), from = Objects.Bound("milled")), bind = "chosen",
                     chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Hand)),
             transformAbility("{4}{R}{G}").copy(abilityWord = "Trance"),

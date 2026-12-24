@@ -677,3 +677,13 @@ number	item	screenshot	catalog	decisions	sequence
 1069	Deleting a game back in its lobby after a match: its finished matches stay in the stats	non-gameplay/delete-lobby-portrait.png	LOB-026
 1070	Question: order triggers, each row showing what its trigger is about	questions/trigger-order-about.png	STK-183	OrderTriggers	Trigger order: what each is about
 1071	A tap on a row's card: the panel steps aside and the card blinks on the battlefield	questions/trigger-order-flash.png	STK-262		Trigger order: what each is about
+1072	Revealing a miracle card as it is drawn: a yes or no about that card, the drawn card at the panel's right, No and Yes	engine/reveal-as-drawn.png	STK-265 STK-030	May
+1101	Cards to pick under the cast panel: its top edge glows violet with how many of the lands she could tap it covers	hidden-choices/under-the-panel.png	TBL-250 TBL-251		Cards to pick out of view
+1102	The panel hidden with its eye, the table zoomed in: the battlefields' own borders glow, below and at the right	hidden-choices/panel-hidden.png	TBL-250 TBL-251		Cards to pick out of view
+1103	Targets left of a zoomed-in view: its left border glows	hidden-choices/targets-to-the-left.png	TBL-250		Cards to pick out of view
+1104	Targets above the view: its top border glows (choice: a card counts as out of view while less than half of it shows)	hidden-choices/targets-above.png	TBL-250 TBL-251		Cards to pick out of view
+1105	In landscape the cast panel is narrower than the table: only its own top edge glows	hidden-choices/landscape.png	TBL-250 TBL-251		Cards to pick out of view
+1106	On the desktop table the cast panel's strip glows at its top edge	desktop/hidden-choices.png	TBL-250 TBL-251 WEB-019		Cards to pick out of view
+1107	"Pan to show choices" on, before a cast: her lands at the bottom left	hidden-choices/pan-before.png	SYS-212		Cards to pick out of view
+1108	"Pan to show choices" on, the cast panel open: the table panned up by itself until her lands stand above it	hidden-choices/pan-after.png	SYS-212 SYS-213		Cards to pick out of view
+1109	Settings → Table: the "Pan to show choices" switch (off by default), turned on (choice: the line under it)	settings/pan-to-choices.png	SYS-212		Cards to pick out of view

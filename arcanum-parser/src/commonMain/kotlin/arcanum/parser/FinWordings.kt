@@ -86,6 +86,8 @@ internal object FinPhrases {
     }
 
     fun value(text: String): Value? {
+        // emn chunk 03: Nahiri's Wrath: the cards discarded to pay the spell's cost, as they last existed (CR 608.2h)
+        if (text == "the total mana value of the discarded cards") return Value.Of(NumericProperty.ManaValue, Objects.Bound("discarded"), Combine.Total)
         TOTAL_MANA_VALUE_OF.matchEntire(text)?.let { m ->
             return Value.Of(NumericProperty.ManaValue, Objects.Each(Filters.noun(m.groupValues[1]) ?: return null), Combine.Total)
         }
@@ -175,8 +177,8 @@ internal object Fin {
     val UNTIL_EOT_WHENEVER = Regex("""Until end of turn, whenever (.+)""")
     val COUNTER_ON_EACH_OF_THEM = Regex("""Put an? (\S+) counter on each of them\.""")
     val WHEN_YOU_NEXT_CAST = Regex("""When you next cast an? (.+?) this turn, (.+)""")
-    val THAT_CREATURE_ENTERS_WITH_ADDITIONAL = Regex("""That creature enters with an additional (\S+) counter on it(?: for each (.+?))?\.""")
-    val DEALS_DAMAGE_EQUAL_TOTAL = Regex("""(.+?) deals damage equal to (the total mana value of .+?) to (each opponent|any target|target .+)\.""")
+    val THAT_CREATURE_ENTERS_WITH_ADDITIONAL = Regex("""That (?:creature|planeswalker|permanent|artifact|enchantment) enters with an additional (\S+) counter on it(?: for each (.+?))?\.""") // aer chunk 02: any permanent spell
+    val DEALS_DAMAGE_EQUAL_TOTAL = Regex("""(.+?) deals damage equal to (the total mana value of .+?) to (each opponent|any target|target .+|each of up to X target .+)\.""") // emn chunk 03: "each of up to X target …"
     // fin chunk 04
     val TAP_ALL = Regex("""Tap all (.+)\.""")
     val EXILE_SELF_THEN_RETURN = Regex("""[Ee]xile (.+?), then (?:return it to|put it onto) the battlefield( transformed)?( under its owner's control)?(?: with an? (\S+) counter on it)?\.""")
@@ -185,7 +187,8 @@ internal object Fin {
     val RETURN_ANY_NUMBER_TOTAL = Regex("""[Rr]eturn any number of target (.+?) with total (mana value|power) (\d+) or less from your graveyard to the battlefield\.""")
     val PUT_UP_TO_ONE_MILLED = Regex("""Put up to one (.+?) milled this way into your hand\.""")
     val DURING_YOUR_TURN_SELF_AND_OTHERS_HAVE = Regex("""During your turn, (.+?) and other (.+?) have (.+)\.""")
-    val PUT_IT_ON_LIBRARY = Regex("""Put (it|that permanent|that creature) on the (top|bottom) of its owner's library\.""")
+    // rix chunk 01: also "on top of" without "the" (Expel from Orazca, "put that permanent on top of its owner's library instead")
+    val PUT_IT_ON_LIBRARY = Regex("""Put (it|that permanent|that creature) on (?:the )?(top|bottom) of its owner's library\.""")
     val UNTIL_NEXT_TURN_IT_GAINS = Regex("""Until your next turn, it gains (.+)\.""")
     val IF_THAT_CREATURE_IS = Regex("""If that creature is (\w+), (.+)\.""")
     val ADD_MANA_LIST = Regex("""Add ((?:\{[WUBRGC]\})+(?:, (?:and )?(?:\{[WUBRGC]\})+)+)\.""")
@@ -235,7 +238,8 @@ internal object Fin {
     // fin chunk 11
     val RETURN_TARGET_WITH_ADDITIONAL_COUNTERS = Regex("""Return target (.+?) from your graveyard to the battlefield with (\w+) additional (\S+) counters? on it\.""")
     val EACH_OPPONENT_DISCARDS_LOSES_EXILES = Regex("""Each opponent discards a card, loses (\d+) life, and exiles the top (\w+) cards of their library\.""")
-    val EACH_PLAYER_SACRIFICES_HALF = Regex("""Each player sacrifices half the (.+?) they control of their choice, rounded (down|up)\.""")
+    // rix chunk 01: also "Each opponent sacrifices half …" (Vona's Hunger, each opponent their own half)
+    val EACH_PLAYER_SACRIFICES_HALF = Regex("""Each (player|opponent) sacrifices half the (.+?) they control of their choice, rounded (down|up)\.""")
     val EXILE_CARD_COPY_EXCEPT_DEMON = Regex("""Exile up to one target (.+?) from a graveyard\. If you exiled a card this way, create a token that's a copy of that card, except it's a (\d+)/(\d+) (black|white|blue|red|green) ([A-Z][a-z]+)\.""")
     val CREATE_INSTEAD_IF_CAST_FROM_GRAVEYARD = Regex("""(Create .+? tokens?)\. If this spell was cast from a graveyard, instead create X of those tokens\.""")
     val COUNTER_THEN_BECOMES_ARTIFACT_CREATURE = Regex("""Put a \+1/\+1 counter on (.+?)\. It becomes an? ([A-Z][a-z]+) artifact creature in addition to its other types until end of turn\.""")

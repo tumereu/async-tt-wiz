@@ -1608,7 +1608,7 @@ internal class Sentences(
             // rvr chunk 01: "Addendum — If …, it deals 5 damage instead.": the same damage to the same recipients, another amount
             SELF_DEALS_N.matchEntire(s.groupValues[3])?.takeIf { it.groupValues[1] == "it" || isSelf(it.groupValues[1]) }?.let { d ->
                 val steps = spell.instructions.steps
-                val usual = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+                val usual = steps.lastOrNull().singleDamage() ?: return null
                 return spell.copy(abilityWord = s.groupValues[1].ifEmpty { null }, instructions = spell.instructions.copy(steps = steps.dropLast(1) +
                     Step.If(condition, then = listOf(Step.Do(usual.copy(amount = Value.Fixed(d.groupValues[2].toInt())))), otherwise = listOf(steps.last()))))
             }
@@ -1631,7 +1631,7 @@ internal class Sentences(
         val payment = unpaid != null && (steps.getOrNull(steps.size - 2) as? Step.Pay)?.bind == unpaid.name
         // "[This] deals 4 damage instead": the same damage to the same recipients, another amount.
         val damage = SELF_DEALS_N.matchEntire(m.groupValues[2])?.takeIf { isSelf(it.groupValues[1]) }?.let { d ->
-            val previous = ((last as? Step.Do)?.effect as? Effect.DealDamage) ?: return null
+            val previous = last.singleDamage() ?: return null
             listOf(Step.Do(previous.copy(amount = Value.Fixed(d.groupValues[2].toInt()))))
         }
         // one chunk 03: "Exile that creature instead", "Counter that spell instead": the spell's one object target
@@ -2919,7 +2919,7 @@ internal class Sentences(
             // a copy of "it" is one object a time: repeated
             is Effect.CreateToken -> if (e.token is arcanum.api.TokenSpec.CopyOf) null else scale(e.count)?.let { e.copy(count = it) }
             is Effect.Draw -> scale(e.count)?.let { e.copy(count = it) }
-            is Effect.DealDamage -> scale(e.amount)?.let { e.copy(amount = it) }
+            is Effect.DealDamage -> scale(e.amount)?.let { first -> e.copy(amount = first, also = e.also.map { it.copy(amount = scale(it.amount) ?: return@let null) }) }
             is Effect.GainLife -> scale(e.amount)?.let { e.copy(amount = it) }
             is Effect.LoseLife -> scale(e.amount)?.let { e.copy(amount = it) }
             is Effect.Mill -> scale(e.count)?.let { e.copy(count = it) }
@@ -4934,7 +4934,7 @@ internal class Sentences(
         // mid chunk 08: "If a player is dealt damage this way, scry 1." after damage to one target: only if that target is a player and the
         // damage was dealt, not all prevented (CR 120.1, 615.1a, 608.2c)
         Mid.IF_A_PLAYER_IS_DEALT_DAMAGE_THIS_WAY.matchEntire(sentence)?.let { m ->
-            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+            val damage = steps.lastOrNull().singleDamage() ?: return null
             // mid chunk 09: also damage to "target creature" (its objects the one target)
             val slot = damage.to.target?.takeIf { damage.to.objects == null && damage.to.players == null }
                 ?: (damage.to.objects as? Objects.Target)?.slot?.takeIf { damage.to.target == null && damage.to.players == null }
@@ -5770,7 +5770,7 @@ internal class Sentences(
         // znr chunk 06: Shatterskull Smashing: "If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead."
         // after a divided damage: the amount divided as it is cast is twice X then (X is known then, CR 601.2d, 107.3a)
         Znr.IF_DEALS_TWICE_DIVIDED_AMONG_THEM_INSTEAD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val deal = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
+            val deal = steps.lastOrNull().singleDamage() ?: return@let
             if (deal.amount != Value.DividedShare) return@let
             val slot = context.targets.lastOrNull()?.takeIf { it.divided != null && deal.to.objects == Objects.Target(it.name) } ?: return@let
             val condition = Conditions.condition(m.groupValues[1], self) ?: return@let
@@ -8466,7 +8466,7 @@ internal class Sentences(
         // thb chunk 08a: Wrap in Flames: "[deals 1 damage to each of up to three target creatures.] Those creatures can't block this turn." (the
         // targets still legal as it resolves, CR 608.2b)
         Thb.THOSE_CREATURES_THIS_TURN.matchEntire(sentence)?.let { m ->
-            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
+            val damage = steps.lastOrNull().singleDamage() ?: return@let
             val targets = damage.to.objects as? Objects.Target ?: return@let
             if (damage.to.players != null || damage.to.target != null) return@let
             val mechanics = predicates(m.groupValues[1]) ?: return@let
@@ -9894,7 +9894,7 @@ internal class Sentences(
         // khm chunk 11: Surtland Flinger, "If the sacrificed creature was a Giant, this creature deals twice that much damage instead." (the same damage
         // to the same recipients, doubled; the sacrificed creature as it last existed, CR 608.2h)
         Khm.IF_SACRIFICED_WAS_DEALS_TWICE_INSTEAD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
+            val damage = steps.lastOrNull().singleDamage() ?: return@let
             if (damage.source != Objects.Self) return@let
             val filter = Filters.noun(m.groupValues[1].removeArticle()) ?: return@let
             return steps.dropLast(1) + Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound(SACRIFICED), filter),
@@ -11003,7 +11003,7 @@ internal class Sentences(
             if (outer == null) context.thatMuch = when (val e = (iff.then.singleOrNull() as? Step.Do)?.effect) {
                 is Effect.LoseLife -> e.amount
                 is Effect.GainLife -> e.amount
-                is Effect.DealDamage -> e.amount
+                is Effect.DealDamage -> if (e.also.isEmpty()) e.amount else null
                 else -> null
             }
             val otherwise = try { effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) } finally { context.thatMuch = outer } ?: return null
@@ -11175,7 +11175,7 @@ internal class Sentences(
             return steps.dropLast(1) + Step.Do(effect.copy(postBind = RETURNED)) +
                 Step.Do(Effect.Draw(Players.You, Value.Count(Objects.Where(Objects.Bound(RETURNED), filter))))
         }
-        if (effect is Effect.DealDamage) {
+        if (effect is Effect.DealDamage && effect.also.isEmpty()) {
             KICKED_DEALS_INSTEAD.matchEntire(sentence)?.let { m ->
                 return steps.dropLast(1) + Step.If(arcanum.api.Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = 1, of = Objects.Self),
                     then = listOf(Step.Do(effect.copy(amount = Value.Fixed(m.groupValues[1].toInt())))), otherwise = listOf(last))
@@ -16207,8 +16207,7 @@ internal class Sentences(
             fun undo() { while (context.targets.size > from) context.targets.removeAt(context.targets.lastIndex) }
             val first = gtcRecipients(m.groupValues[3], context) ?: return@let undo()
             val second = gtcRecipients(m.groupValues[5], context) ?: return@let undo()
-            return listOf(Step.Do(Effect.DealDamage(first, Value.Fixed(m.groupValues[2].toInt()), source = source)),
-                Step.Do(Effect.DealDamage(second, Value.Fixed(m.groupValues[4].toInt()), source = source)))
+            return damageAtOnce(source, first to Value.Fixed(m.groupValues[2].toInt()), second to Value.Fixed(m.groupValues[4].toInt()))
         }
         // dgm: "Target creature you control with a +1/+1 counter on it fights target creature an opponent controls."
         // mid chunk 02: "Another target Wolf or Werewolf you control fights target creature you don't control." (another: not this object, CR 115.3)
@@ -18446,9 +18445,8 @@ internal class Sentences(
             // otj chunk 11: "up to one other target creature token": not the first target (CR 115.3)
             context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(m.groupValues[6]) ?: return null), min = Value.Fixed(0), max = Value.Fixed(1),
                 distinctFrom = listOfNotNull((first as? Objects.Target)?.slot?.takeIf { m.groupValues[5].isNotEmpty() }))
-            return listOf(
-                Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = first), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)),
-                Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Target(name)), Value.Fixed(m.groupValues[4].toInt()), source = Objects.Self)))
+            return damageAtOnce(Objects.Self, Recipients(objects = first) to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(objects = Objects.Target(name)) to Value.Fixed(m.groupValues[4].toInt()))
         }
         // blb chunk 10: "It deals damage equal to its power to target creature you don't control." (the target named before)
         Blb.IT_DEALS_POWER_TO_TARGET.matchEntire(sentence)?.let { m ->
@@ -19129,9 +19127,8 @@ internal class Sentences(
         Blb.DEALS_TO_ANY_AND_EACH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val each = Filters.noun(m.groupValues[4]) ?: return null
             context.anyTarget()
-            return listOf(
-                Step.Do(Effect.DealDamage(arcanum.api.Recipients(target = "any"), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)),
-                Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Each(each)), Value.Fixed(m.groupValues[3].toInt()), source = Objects.Self)))
+            return damageAtOnce(Objects.Self, Recipients(target = "any") to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(objects = Objects.Each(each)) to Value.Fixed(m.groupValues[3].toInt()))
         }
         // blb chunk 02: "Blossom Burst deals 3 damage to that creature's controller."
         Blb.DEALS_TO_THAT_CREATURES_CONTROLLER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -20206,7 +20203,7 @@ internal class Sentences(
         }
         // rtr chunk 05: "Those players each discard two cards at random." after damage to players
         Rtr.THOSE_PLAYERS_EACH_DISCARD.matchEntire(sentence)?.let { m ->
-            val players = (last as? Effect.DealDamage)?.to?.players ?: return null
+            val players = (last as? Effect.DealDamage)?.takeIf { it.also.isEmpty() }?.to?.players ?: return null
             return steps + Step.Do(Effect.Discard(players, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), ObjectFilter.Any,
                 random = m.groupValues[2].isNotEmpty()))
         }
@@ -20678,7 +20675,7 @@ internal class Sentences(
         }
         // fra chunk 02: "If excess damage was dealt to that permanent this way, empower Jace X, where X is that excess damage."
         if (sentence == "If excess damage was dealt to that permanent this way, empower Jace X, where X is that excess damage.") {
-            val damage = ((last as? Step.Do)?.effect as? Effect.DealDamage) ?: return null
+            val damage = last.singleDamage() ?: return null
             val excess = Value.Excess("damage")
             return steps.dropLast(1) + Step.Do(damage.copy(bind = "damage")) + Step.If(arcanum.api.Condition.Compare(excess, arcanum.api.Comparison.Greater, Value.Fixed(0)),
                 then = listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.EmpowerJace(excess)))))
@@ -20695,7 +20692,7 @@ internal class Sentences(
         // target: whether it is one as the spell resolves (CR 608.2h)
         Fra.IF_THAT_PERMANENT_WAS.matchEntire(sentence)?.let { m ->
             val objects = if (m.groupValues[1] == "was") ((last as? Step.Do)?.effect as? Effect.Destroy)?.objects ?: return@let
-                else ((last as? Step.Do)?.effect as? Effect.DealDamage)?.to?.objects?.takeIf { it is Objects.Target } ?: return@let
+                else last.singleDamage()?.to?.objects?.takeIf { it is Objects.Target } ?: return@let
             val filter = Filters.noun(m.groupValues[2]) ?: return null
             // hou chunk 05: Liliana's Defeat, "If that permanent was a Liliana planeswalker, her controller loses 3 life." ("her": that permanent)
             val rest = m.groupValues[3].replaceFirst(Hou.HER_OR_HIS_AT_START, "its ")
@@ -21565,8 +21562,8 @@ internal class Sentences(
             val name = Filters.slotName(noun)
             context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Fixed(0), max = Value.Fixed(1))
             val player = context.targetPlayer()
-            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target(name)), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)),
-                Step.Do(Effect.DealDamage(Recipients(players = player), Value.Fixed(m.groupValues[4].toInt()), source = Objects.Self)))
+            return damageAtOnce(Objects.Self, Recipients(objects = Objects.Target(name)) to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(players = player) to Value.Fixed(m.groupValues[4].toInt()))
         }
         // fra chunk 09: "search your library for up to X basic land cards with different names, reveal them, put them into your hand,
         // then shuffle." (X as it was cast, CR 107.3m)
@@ -23441,7 +23438,10 @@ internal class Sentences(
             is Effect.PutCounters -> other(effect.objects)?.let { effect.copy(objects = it) }
             is Effect.ApplyMechanics -> other((effect.affects as? arcanum.api.Affected.Objects)?.objects)?.let { effect.copy(affects = arcanum.api.Affected.Objects(it)) }
             is Effect.Destroy -> other(effect.objects)?.let { effect.copy(objects = it) }
-            is Effect.DealDamage -> other(effect.to.objects)?.let { effect.copy(to = effect.to.copy(objects = it)) }
+            is Effect.DealDamage -> {
+                fun read(to: Recipients) = other(to.objects)?.let { to.copy(objects = it) } ?: to
+                effect.copy(to = read(effect.to), also = effect.also.map { it.copy(to = read(it.to)) }).takeIf { it != effect }
+            }
             is Effect.Tap -> other(effect.objects)?.let { effect.copy(objects = it) }
             is Effect.Untap -> other(effect.objects)?.let { effect.copy(objects = it) }
             is Effect.Move -> other(effect.objects)?.let { effect.copy(objects = it) }
@@ -24322,7 +24322,7 @@ internal class Sentences(
     private fun tlaModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         // tla chunk 03: "If this spell was kicked, it deals 5 damage to that creature instead." (CR 702.33d)
         Tla.KICKED_DEALS_INSTEAD.matchEntire(sentence)?.let { m ->
-            val deal = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
+            val deal = steps.lastOrNull().singleDamage() ?: return@let
             return steps.dropLast(1) + Step.If(arcanum.api.Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = 1, of = Objects.Self),
                 then = listOf(Step.Do(deal.copy(amount = Value.Fixed(m.groupValues[1].toInt())))), otherwise = listOf(steps.last()))
         }
@@ -26049,8 +26049,8 @@ internal class Sentences(
         Tmt.DEALS_TO_ANY_AND_TO_YOU.matchEntire(sentence)?.let { m ->
             if (!tmtSelfName(m.groupValues[1]) && m.groupValues[1] != "It" && m.groupValues[1] != "it") return null
             context.anyTarget()
-            return listOf(Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.Fixed(m.groupValues[2].toInt()), Objects.Self)),
-                Step.Do(Effect.DealDamage(Recipients(players = Players.You), Value.Fixed(m.groupValues[3].toInt()), Objects.Self)))
+            return damageAtOnce(Objects.Self, Recipients(target = "any") to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(players = Players.You) to Value.Fixed(m.groupValues[3].toInt()))
         }
         // tmt chunk 04: "Until end of turn, you may play a card exiled with Raphael." (one card, CR 607.2a)
         Tmt.UNTIL_EOT_MAY_PLAY_EXILED_WITH.matchEntire(sentence.replaceFirstChar { it.lowercase() })?.takeIf { tmtSelfName(it.groupValues[1]) }?.let {
@@ -26603,7 +26603,7 @@ internal class Sentences(
         }
         // msh chunk 01: "If this spell was cast using teamwork, it deals 4 damage to that creature instead."
         Msh.TEAMWORK_IT_DEALS_INSTEAD.matchEntire(sentence)?.let { m ->
-            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+            val damage = steps.lastOrNull().singleDamage() ?: return null
             return steps.dropLast(1) + Step.If(teamwork, then = listOf(Step.Do(damage.copy(amount = Value.Fixed(m.groupValues[1].toInt())))),
                 otherwise = listOf(steps.last()))
         }
@@ -27521,7 +27521,7 @@ internal class Sentences(
         // amount of excess damage dealt to that creature this way." (CR 120.4a)
         Fdn.DEALS_DAMAGE_CREATE_EXCESS.matchEntire(text)?.let { m ->
             val damage = effect(m.groupValues[1], context) ?: return@let
-            val deal = (damage.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
+            val deal = damage.singleOrNull().singleDamage() ?: return@let
             if (deal.bind != null) return@let
             // otj chunk 07: "Create a number of tapped Treasure tokens equal to …"
             val tapped = m.groupValues[2].startsWith("tapped ")
@@ -27633,8 +27633,8 @@ internal class Sentences(
                 else -> context.targetPlayer()
             }
             val theirs = Objects.Each(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.Is(player))))
-            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = player), Value.Fixed(m.groupValues[2].toInt()), Objects.Self)),
-                Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = theirs), Value.Fixed(m.groupValues[4].toInt()), Objects.Self)))
+            return damageAtOnce(Objects.Self, Recipients(players = player) to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(objects = theirs) to Value.Fixed(m.groupValues[4].toInt()))
         }
         // bro chunk 08: Gix, "its controller may pay 1 life." in "Whenever a creature deals combat damage to one of your opponents" (the
         // creature that dealt it, as it last existed, CR 608.2h); "If they do, they draw a card." follows
@@ -28607,7 +28607,7 @@ internal class Sentences(
         // mkm chunk 02: "Torch the Witness deals twice X damage to target creature. If excess damage was dealt to that creature this way,
         // investigate." (the damage over lethal, CR 120.4a)
         Mkm.IF_EXCESS_DAMAGE_THIS_WAY.matchEntire(sentence)?.let { m ->
-            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+            val damage = steps.lastOrNull().singleDamage() ?: return null
             val targets = context.targets.size
             val then = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context)?.takeIf { context.targets.size == targets } ?: return null
             val bind = damage.bind ?: "damage"
@@ -31568,7 +31568,7 @@ internal class Sentences(
             val text = m.groupValues[2].ifEmpty { m.groupValues[3] }
             // "[This] deals 4 damage to that creature": the same damage to the same creature, another amount
             val damage = One.SELF_DEALS_N_TO_IT.matchEntire(text)?.takeIf { d -> isSelf(d.groupValues[1]) }?.let { d ->
-                val dealt = (previous.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let null
+                val dealt = previous.singleOrNull().singleDamage() ?: return@let null
                 if (dealt.to != arcanum.api.Recipients(objects = condition.objects) && dealt.to.target?.let { t -> Objects.Target(t) } != condition.objects) return@let null
                 listOf(Step.Do(dealt.copy(amount = Value.Fixed(d.groupValues[2].toInt()))))
             }
@@ -31830,8 +31830,8 @@ internal class Sentences(
                 if (m.groupValues[5] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any), min = Value.Fixed(1), max = Value.Fixed(1))
             val second = context.name(Filters.slotName(m.groupValues[7]))
             context.targets += TargetSlot(second, TargetKind.Objects(Filters.noun(m.groupValues[7]) ?: return null), min = Value.Fixed(0), max = Value.Fixed(1))
-            return listOf(Step.Do(Effect.DealDamage(Recipients(target = first), Value.Fixed(m.groupValues[2].toInt()), source)),
-                Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target(second)), Value.Fixed(m.groupValues[6].toInt()), source)))
+            return damageAtOnce(source, Recipients(target = first) to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(objects = Objects.Target(second)) to Value.Fixed(m.groupValues[6].toInt()))
         }
         // mom chunk 09: the card discarded to pay for the ability is a new object in your graveyard (CR 400.7); not there, it isn't shuffled in
         Mom.SHUFFLE_THIS_CARD_FROM_YOUR_GRAVEYARD.matchEntire(sentence)?.let {
@@ -32301,8 +32301,8 @@ internal class Sentences(
             val controller = PlayerFilter.Or(listOf(PlayerFilter.Is(Players.Target(name)), PlayerFilter.Is(Players.ControllerOf(Objects.Target(name)))))
             context.targets += TargetSlot("creature", TargetKind.Objects(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(controller))),
                 min = Value.Fixed(0), max = Value.Fixed(1))
-            return listOf(Step.Do(Effect.DealDamage(first, Value.Fixed(m.groupValues[2].toInt()), Objects.Self)),
-                Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Target("creature")), Value.Fixed(m.groupValues[4].toInt()), Objects.Self)))
+            return damageAtOnce(Objects.Self, first to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(objects = Objects.Target("creature")) to Value.Fixed(m.groupValues[4].toInt()))
         }
         return null
     }
@@ -32346,7 +32346,7 @@ internal class Sentences(
         // woe chunk 04: "If this spell was bargained, destroy that creature instead.", "…, it deals twice X damage to that permanent instead.",
         // "…, instead it deals 3 damage to that permanent and you scry 1.": the damage before happens only if the condition is false
         Woe.IF_INSTEAD_OF_DAMAGE.matchEntire(sentence)?.let { m ->
-            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
+            val damage = steps.lastOrNull().singleDamage() ?: return@let
             val damaged = damage.to.target?.let { Objects.Target(it) } ?: damage.to.objects?.takeIf { it is Objects.Target } ?: return@let
             val condition = Conditions.condition(m.groupValues[1], self) ?: return@let
             val body = m.groupValues[2].ifEmpty { m.groupValues[3] }
@@ -33381,10 +33381,9 @@ internal class Sentences(
             // "It" in an ability of this object with no other object named: this object (as it last existed, sacrificed to pay for it, CR 608.2h)
             val part = if (m.groupValues[1].startsWith("It ") && gtcSource("It", context) == Objects.Self && context.it == null && self.isNotEmpty())
                 self.first() + m.groupValues[1].removePrefix("It") else m.groupValues[1]
-            val first = effect("$part.", context)?.singleOrNull() as? Step.Do ?: return null
-            val deal = first.effect as? Effect.DealDamage ?: return null
+            val deal = effect("$part.", context)?.singleOrNull().singleDamage() ?: return null
             val second = gtcRecipients(m.groupValues[2], context) ?: return null
-            return listOf(first, Step.Do(deal.copy(to = second)))
+            return damageAtOnce(deal.source, deal.to to deal.amount, second to deal.amount)
         }
         // neo chunk 09: "Seismic Wave deals 2 damage to any target and 1 damage to each nonartifact creature target opponent controls." (the same
         // source dealing both amounts at once, CR 120.2)
@@ -33392,8 +33391,7 @@ internal class Sentences(
             val source = gtcSource(m.groupValues[1], context) ?: return null
             val first = gtcRecipients(m.groupValues[3], context) ?: return null
             val second = gtcRecipients(m.groupValues[5], context) ?: return null
-            return listOf(Step.Do(Effect.DealDamage(first, neoAmount(m.groupValues[2], context) ?: return null, source = source)),
-                Step.Do(Effect.DealDamage(second, neoAmount(m.groupValues[4], context) ?: return null, source = source)))
+            return damageAtOnce(source, first to (neoAmount(m.groupValues[2], context) ?: return null), second to (neoAmount(m.groupValues[4], context) ?: return null))
         }
         // neo chunk 07: "… any number of target nonland permanents with total mana value 6 or less …": the sentence without the limit, the limit on
         // the targets it chose (checked as they're chosen and on resolution, CR 601.2c, 608.2b)
@@ -36275,7 +36273,7 @@ internal class Sentences(
         // or enchantment an opponent controls with mana value less than or equal to that amount of excess damage." (CR 120.4a; a reflexive
         // trigger, CR 603.12, its target chosen as it is put on the Stack, knowing the excess)
         Snc.WHEN_IT_DEALS_EXCESS_DESTROY.matchEntire(sentence)?.let { m ->
-            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+            val damage = steps.lastOrNull().singleDamage() ?: return null
             if (damage.bind != null || damage.source != Objects.Self) return null
             val excess = Value.Excess("damage")
             val filter = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, excess))
@@ -36713,8 +36711,8 @@ internal class Sentences(
             val name = spmNewSlotName(context, Filters.slotName(m.groupValues[3]))
             context.targets += spmSlot(name, Filters.noun(m.groupValues[3]) ?: return null)
             val t = Objects.Target(name)
-            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = t), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)),
-                Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.ControllerOf(t)), Value.Fixed(m.groupValues[4].toInt()), source = Objects.Self)))
+            return damageAtOnce(Objects.Self, Recipients(objects = t) to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(players = Players.ControllerOf(t)) to Value.Fixed(m.groupValues[4].toInt()))
         }
         // spm chunk 06: "Exile any number of target players' graveyards." (CR 115.1)
         if (Spm.EXILE_ANY_NUMBER_TARGET_GRAVEYARDS.matches(sentence)) {
@@ -37152,7 +37150,7 @@ internal class Sentences(
     private fun eclModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         // ecl chunk 01: "It deals 4 damage to that creature instead if this spell's additional cost was paid." (the damage before, another amount)
         Ecl.IT_DEALS_INSTEAD_IF.matchEntire(sentence)?.takeIf { it.groupValues[1] == "It" || isSelf(it.groupValues[1]) }?.let { m ->
-            val previous = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+            val previous = steps.lastOrNull().singleDamage() ?: return null
             val condition = Conditions.condition(m.groupValues[3], self) ?: return null
             return steps.dropLast(1) + Step.If(condition, then = listOf(Step.Do(previous.copy(amount = Value.Fixed(m.groupValues[2].toInt())))),
                 otherwise = listOf(steps.last()))
@@ -37160,7 +37158,7 @@ internal class Sentences(
         // mkm chunk 09: "If you've drawn two or more cards this turn, Galvanize deals 5 damage to that creature instead." (the same damage before it)
         // stx chunk 06: Rowan: "If you've drawn three or more cards this turn, she deals 3 damage to each opponent instead." (the same recipients)
         Mkm.IF_DEALS_DAMAGE_INSTEAD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) || it.groupValues[2] in setOf("it", "he", "she") }?.let { m ->
-            val previous = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+            val previous = steps.lastOrNull().singleDamage() ?: return null
             if (m.groupValues[0].contains("to each opponent") != (previous.to == Recipients(players = Players.Each(PlayerFilter.Opponent)))) return null
             if (previous.source != Objects.Self) return null
             val condition = Conditions.condition(m.groupValues[1], self) ?: return null
@@ -37647,8 +37645,8 @@ internal class Sentences(
             // fdn chunk 09: "… and 3 damage to each of up to two other targets" (CR 115.3: each target is a different one)
             val upTo = m.groupValues[4].takeIf { it.isNotEmpty() }?.let { Numbers.count(it) ?: return null }
             context.targets += TargetSlot("other", TargetKind.Either(any, PlayerFilter.Any), min = Value.Fixed(if (upTo == null) 1 else 0), max = Value.Fixed(upTo ?: 1), distinctFrom = listOf("any"))
-            return listOf(Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.Fixed(m.groupValues[2].toInt()), Objects.Self)),
-                Step.Do(Effect.DealDamage(Recipients(target = "other"), Value.Fixed(m.groupValues[3].toInt()), Objects.Self)))
+            return damageAtOnce(Objects.Self, Recipients(target = "any") to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(target = "other") to Value.Fixed(m.groupValues[3].toInt()))
         }
         // ecl chunk 13: "Soul Immolation deals X damage to each opponent and each creature they control."
         // lci chunk 10: also a fixed amount ("Tectonic Hazard deals 1 damage to each opponent and each creature they control.")
@@ -38821,7 +38819,7 @@ internal class Sentences(
             context.targets[context.targets.lastIndex] = context.targets.last().copy(distinctFrom = listOf("creature"))
             // "where X is its power": the target creature's
             val x = Value.Of(arcanum.api.NumericProperty.Power, creature, arcanum.api.Combine.Single)
-            return listOf(Step.Do(Effect.DealDamage(Recipients(target = "any"), x, creature)), Step.Do(Effect.DealDamage(Recipients(objects = creature), x, creature)))
+            return damageAtOnce(creature, Recipients(target = "any") to x, Recipients(objects = creature) to x)
         }
         // fin chunk 12: "Return target instant or sorcery card from your graveyard or exiled card with flashback you own to your hand." (CR 702.34a)
         if (sentence == "Return target instant or sorcery card from your graveyard or exiled card with flashback you own to your hand.") {
@@ -38836,8 +38834,8 @@ internal class Sentences(
             val target = context.target("creature", ObjectFilter.Type(arcanum.api.CardType.Creature))
             // inr chunk 08: "and 1 damage to its controller"
             val second = if (m.groupValues[3] == "X") Value.Announced("X") else Value.Fixed(m.groupValues[3].toInt())
-            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = target), Value.Fixed(m.groupValues[2].toInt()), Objects.Self)),
-                Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(target)), second, Objects.Self)))
+            return damageAtOnce(Objects.Self, Recipients(objects = target) to Value.Fixed(m.groupValues[2].toInt()),
+                Recipients(players = Players.ControllerOf(target)) to second)
         }
         // fin chunk 12: "Attach up to one target Equipment you control to target attacking creature." (CR 701.3)
         Fin.ATTACH_UP_TO_ONE_TARGET_TO_TARGET.matchEntire(sentence)?.let { m ->
@@ -39122,7 +39120,7 @@ internal class Sentences(
             context.anyTarget()
             context.targets[context.targets.lastIndex] = context.targets.last().copy(distinctFrom = listOf("creature"))
             val x = Value.Announced("X")
-            return listOf(Step.Do(Effect.DealDamage(Recipients(target = "any"), x, creature)), Step.Do(Effect.DealDamage(Recipients(objects = creature), x, creature)))
+            return damageAtOnce(creature, Recipients(target = "any") to x, Recipients(objects = creature) to x)
         }
         // fin chunk 12: "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. You may attach an
         // Equipment you control to that creature. If you do, unattach it at the beginning of the next end step."
@@ -43274,10 +43272,9 @@ internal class Sentences(
                 val amount = if (m.groupValues[2] == "X") Value.Announced(name = "X") else Value.Fixed(Numbers.count(m.groupValues[2]) ?: return@let)
                 val target = Objects.Target(name)
                 return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DamageCantBePrevented(EventPattern.Damage(ObjectFilter.Any, RecipientFilter()))),
-                    null, arcanum.api.Duration.EndOfTurn)),
-                    Step.Do(Effect.DealDamage(Recipients(objects = target), amount, Objects.Self)),
-                    Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.Not(ObjectFilter.Is(target)),
-                        ObjectFilter.ControlledBy(PlayerFilter.Is(Players.ControllerOf(target)))))), Value.Fixed(Numbers.count(m.groupValues[3]) ?: return@let), Objects.Self)))
+                    null, arcanum.api.Duration.EndOfTurn))) + damageAtOnce(Objects.Self, Recipients(objects = target) to amount,
+                    Recipients(objects = Objects.Each(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.Not(ObjectFilter.Is(target)),
+                        ObjectFilter.ControlledBy(PlayerFilter.Is(Players.ControllerOf(target)))))) to Value.Fixed(Numbers.count(m.groupValues[3]) ?: return@let))
             }
         // ltr chunk 07: "Copy any number of target instant and/or sorcery spells. You may choose new targets for the copies." (CR 707.10)
         Ltr.COPY_ANY_NUMBER_OF_TARGET_SPELLS.matchEntire(body)?.let { m ->
@@ -44129,6 +44126,14 @@ internal fun followTargetsToBattlefield(steps: List<Step>): List<Step> {
     }
     return result
 }
+
+/** One [source] dealing several amounts in one instruction, "N damage to [first] and M damage to [more]": one damage event (CR 608.2f). */
+internal fun damageAtOnce(source: Objects, first: Pair<Recipients, Value>, vararg more: Pair<Recipients, Value>): List<Step> =
+    listOf(Step.Do(Effect.DealDamage(first.first, first.second, source, also = more.map { (to, amount) -> arcanum.api.DamageTo(to, amount) })))
+
+/** This step's damage when it deals one amount: what a later sentence about it changes or asks ("it deals N damage instead", "if excess damage
+ * was dealt this way") is then plain; null for another step or several amounts dealt at once. */
+private fun Step?.singleDamage(): Effect.DealDamage? = ((this as? Step.Do)?.effect as? Effect.DealDamage)?.takeIf { it.also.isEmpty() }
 
 /** dmu sweep: [steps] without the names [nameTargetPutOntoBattlefield] gave a permanent as it entered ("put chosen") when nothing reads them
  * after all (a later "it" read another way). */

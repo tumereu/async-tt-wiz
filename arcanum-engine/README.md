@@ -400,7 +400,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   with new ids, last known information and "as enters" steps, counters a permanent or token enters
   with put on it through counter replacements (CR 122.6, one entry per kind), damage with
   protection, prevention effects and shields (amounts left, "can't be prevented"), infect, wither,
-  deathtouch, lifelink, toxic and excess; life (paying life is losing it, through life-loss replacements, CR 119.4), counters, tapping, tokens (D35 ids), draws,
+  deathtouch, lifelink, toxic and excess, all that one instruction deals being one event, a recipient of two of its amounts dealt their
+  sum (CR 608.2f, 614.5); life (paying life is losing it, through life-loss replacements, CR 119.4), counters, tapping, tokens (D35 ids), draws,
   mills, discards (cards put into one library position together in their owner's order, CR
   401.4), host-ordered shuffles (D25; the random decision names the whole library as it is shuffled, `RandomKind.Objects.library`); mana costs paid while resolving
   ("unless … pays", ward) with a payment decision, not asked when they can't be paid (CR

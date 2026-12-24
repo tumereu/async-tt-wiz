@@ -608,7 +608,9 @@ internal object Mana {
             when (val effect = (step as? Step.Do)?.effect) {
                 is Effect.AddMana -> Unit
                 // CR 120: to the player who activates it, whichever way the definition says "you"
-                is Effect.DealDamage -> if (effect.to.players == arcanum.api.Players.You && effect.to.objects == null && effect.to.target == null) damage += eval.value(effect.amount) else unknown = true
+                is Effect.DealDamage -> effect.parts.forEach { (to, amount) ->
+                    if (to.players == arcanum.api.Players.You && to.objects == null && to.target == null) damage += eval.value(amount) else unknown = true
+                }
                 is Effect.LoseLife -> if (effect.players == arcanum.api.Players.You) damage += eval.value(effect.amount)
                 // mh3 fixes: revealing what a choice chose changes nothing a payment reads
                 is Effect.Reveal -> if (effect.objects !is arcanum.api.Objects.Bound) unknown = true

@@ -260,7 +260,9 @@ The definition model (overview in `Definitions.kt`):
   tails; the engine's `GameEvent.CoinFlipped.called` says the same, CR 705.2).
 - Guilds of Ravnica (set `grn`): `ObjectFilter.CouldBeTargetedBy` ("other creatures that spell could target": a legal target for
   each of its targets, CR 707.10d) and `Instructions.announcedChoices` with `AnnouncedChoice` ("X target creatures of the creature
-  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c).
+  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c); the grn sweep added
+  `DefinitionChecks.eventRoles` (the roles an event pattern gives its objects), and the role check asks a trigger on several events for
+  a role every one of them has (CR 603.2).
 - Comprehensive Rules fixes: `EventPattern.ZoneChange.asPut` (the object as it is in the zone it was put into: descend's "a
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a).
 

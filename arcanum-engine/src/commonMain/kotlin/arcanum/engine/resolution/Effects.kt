@@ -1694,7 +1694,7 @@ internal object Effects {
         scope.event?.objects?.forEach { r -> names = names.with(arcanum.engine.query.Evaluator.eventObjects(r.role), NamedValue.Objects(r.ids)) }
         // gtc backfill: a copy of the object an event names ("become a copy of that card", the card put into a graveyard) is
         // found now and kept by name (D37): the event is gone when the copy effect is applied later (CR 707.2)
-        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.map { m ->
+        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.map { abilitiesAsResolved(e, it) }.map { m ->
             if (m !is Mechanic.CopyOf || !m.objects.toString().contains("EventObject")) return@map m
             val of = e.objects(m.objects).firstOrNull() ?: return@map m
             names = names.with(COPY_OF, NamedValue.Objects(listOf(of)))
@@ -1773,6 +1773,17 @@ internal object Effects {
         return zone != Zone.Battlefield && zone != Zone.Stack
     }
 
+
+    /** hou chunk 06: a [Mechanic.GainAbilitiesOf] fixed as the effect is created ([Mechanic.GainAbilitiesOf.asResolved]): the keyword abilities of
+     * its kinds its objects have now, each instance as it is ("hexproof from white" stays that, CR 702.11d), kept for the effect's duration
+     * whatever later happens to those objects (CR 608.2h, 611.2c). */
+    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic): Mechanic {
+        if (m !is Mechanic.GainAbilitiesOf || !m.asResolved) return m
+        val kinds = m.onlyKeywords.orEmpty()
+        return Mechanic.GainAbilities(e.objects(m.objects).flatMap { id ->
+            e.characteristics(id)?.abilities.orEmpty().mapNotNull { (it.ability as? arcanum.api.Keyword)?.takeIf { k -> k.kind in kinds } }
+        }.distinct())
+    }
 
     /** Fixes a mechanic's numbers when they don't depend on each affected object (CR 608.2h, 611.2c). */
     private fun fix(e: Evaluator, mechanic: Mechanic): Mechanic = fixOwn(e, fixAsResolved(e, mechanic))

@@ -130,6 +130,7 @@ internal object Filters {
         NeoPhrases.noun(phrase)?.let { return it } // neo
         KhmPhrases.noun(phrase)?.let { return it } // khm
         IkoPhrases.noun(phrase)?.let { return it } // iko
+        HouPhrases.noun(phrase)?.let { return it } // hou
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))
@@ -713,7 +714,7 @@ internal object Filters {
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09
             .substringBefore(" from graveyards").substringBefore(" blocking or blocked by ").substringBefore(" controlled by a player who ") // xln chunk 04
-            .substringBefore(" that's blocking ") /* snc chunk 05 */.substringBefore(" that has an Adventure").substringBefore(" you own in exile").substringBefore(" you don't own in exile") // woe chunk 08
+            .substringBefore(" that's blocking ") /* snc chunk 05 */.replace(Hou.THATS_STATUS_SUFFIX, "") /* hou chunk 06 */.substringBefore(" that has an Adventure").substringBefore(" you own in exile").substringBefore(" you don't own in exile") // woe chunk 08
         // chunk 31: "instant or sorcery card" is a card, "instant or sorcery spell" a spell
         if ((core.contains(" or ") || core.contains(", ")) && core.split(' ').last() in setOf("card", "spell")) return core.split(' ').last()
         // rvr chunk 04, lci chunk 10: "activated or triggered ability" (abilities on the Stack)

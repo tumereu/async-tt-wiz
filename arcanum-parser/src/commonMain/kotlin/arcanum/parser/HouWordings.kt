@@ -11,6 +11,21 @@ import arcanum.api.Value
 
 /** HOU (Hour of Devastation) wordings, read by the hou rules in [Sentences] and [HouPhrases]. */
 internal object Hou {
+    // hou chunk 06: Solemnity, "Players can't get counters." / "Counters can't be put on artifacts, creatures, enchantments, or lands."
+    val PLAYERS_CANT_GET_COUNTERS = Regex("""Players can't get counters\.""")
+    val COUNTERS_CANT_BE_PUT_ON = Regex("""Counters can't be put on (.+)\.""")
+    // hou chunk 06: Hazoret's Undying Fury, "Shuffle your library, then exile the top four cards." (the top cards of that library)
+    val SHUFFLE_THEN_TOP_CARDS = Regex("""(Shuffle your library, then \w+ the top (?:\w+ cards|card))\.""")
+    // hou chunk 06: Hazoret's Undying Fury, "Lands you control don't untap during your next untap step."
+    val YOU_CONTROL_DONT_UNTAP_DURING_YOUR_NEXT = Regex("""(.+?) you control (?:don't|doesn't) untap during your next untap step\.""")
+    // hou chunk 06: Endless Sands, "Return each creature card exiled with this land to the battlefield under its owner's control."
+    val RETURN_EACH_EXILED_WITH_UNDER_OWNERS = Regex("""Return each (.+?) exiled with (.+?) to the battlefield under its owner's control\.""")
+    // hou chunk 06: Torment of Hailfire, "Repeat the following process X times. Each opponent loses 3 life unless …"
+    val REPEAT_THE_FOLLOWING_PROCESS = Regex("""Repeat the following process (X|\w+) times\. ([^.]+\.)""")
+    // hou chunk 06: Hour of Eternity, "For each card exiled this way, create a token that's a copy of that card, …" (each card in turn)
+    val THAT_CARD = Regex("""\bthat card\b""")
+    // hou chunk 06: Gideon's Defeat, "white creature that's attacking or blocking": not part of the target's name
+    val THATS_STATUS_SUFFIX = Regex(""" that's (?:attacking or blocking|attacking|blocking|tapped|untapped)$""")
     // hou chunk 01: Hollow One, "the number of cards you've cycled or discarded this turn" (also without "cycled or")
     val CARDS_DISCARDED_THIS_TURN = Regex("""the number of cards you've (?:cycled or )?discarded this turn""")
     // hou chunk 01: Imaginary Threats, "creatures target opponent controls" (a noun with its player target)
@@ -38,6 +53,18 @@ internal object Hou {
 }
 
 internal object HouPhrases {
+    // hou chunk 06: Gideon's Defeat, "white creature that's attacking or blocking"; Abandoned Sarcophagus, "spells that have a cycling ability"
+    private val THATS_STATUS = Regex("""(.+?) that's (attacking or blocking|attacking|blocking|tapped|untapped)""")
+    private val THAT_HAS_A_KEYWORD_ABILITY = Regex("""(.+?) that (?:has|have) an? ([a-z]+) ability""")
+
+    fun noun(phrase: String): ObjectFilter? {
+        // hou chunk 06: the status read as it is before the noun ("attacking or blocking white creature", CR 508.1k, 509.1g)
+        THATS_STATUS.matchEntire(phrase)?.let { m -> Filters.noun("${m.groupValues[2]} ${m.groupValues[1]}")?.let { return it } }
+        // hou chunk 06: a keyword ability the object has, as "with a cycling ability" (it exists in every zone, CR 702.29b)
+        THAT_HAS_A_KEYWORD_ABILITY.matchEntire(phrase)?.let { m -> Filters.noun("${m.groupValues[1]} with a ${m.groupValues[2]} ability")?.let { return it } }
+        return null
+    }
+
     fun value(text: String): Value? {
         // hou chunk 01: Hollow One, "the number of cards you've cycled or discarded this turn": cycling a card discards it (CR 702.29a, 702.29c),
         // so these are the cards you've discarded this turn, a cycled card once (CR 702.29d)

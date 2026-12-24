@@ -549,6 +549,9 @@ internal object Payment {
             is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(player), part.kind, eval.value(part.amount), listOf(Meaning.Paid))
             is CostPart.PutCounters -> {
                 val n = eval.value(part.amount)
+                // hou chunk 06: a cost that puts counters where they can't be put can't be paid ("Counters can't be put on artifacts, creatures,
+                // enchantments, or lands", CR 118.3, 122.1)
+                objects(part.on).forEach { id -> if (n > 0 && !Actions.canPutCounters(act, cause, TargetRef.Object(id), part.kind)) refuse("Counters can't be put on $id") }
                 // CR 122.6, 614.1a: counters put as a cost are put on it: replacements that change counters being put apply
                 objects(part.on).forEach { id -> Actions.putCounters(act, cause, TargetRef.Object(id), part.kind, n, listOf(Meaning.Paid)) }
             }

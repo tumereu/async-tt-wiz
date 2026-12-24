@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
@@ -178,11 +179,15 @@ fun gameNames(state: GameState, viewer: String, decision: Decision.ChooseCardNam
     return library.map { NameSuggestion(it, NameSource.Library) } + seen.map { NameSuggestion(it, NameSource.Seen) }
 }
 
+/** A finished search of the card records for [typed]: it gave its names, or [failure]. */
+private class NameSearch(val typed: String, val failure: Throwable?)
+
 /**
  * "Name a card" (STK-041, CR 201.4; owner gallery review, 2026-11-06): a search field autocompleting card names, never
  * free text: the names of your own library first (a card-stack icon), then of cards seen this game (an eye icon), then
  * every card of the device's card records, each passing the effect's restriction ("a nonland card name"). A tap on a name
- * chooses it (written in the field); OK names it.
+ * chooses it (written in the field); OK names it. That no card's name has what is written is said only once the records were searched
+ * for it; records that couldn't be searched say so, with Retry (independent review, 2026-12-24).
  */
 @Composable
 fun CardNameSection(cast: FlowQuestions, decision: Decision.ChooseCardName) {
@@ -198,12 +203,17 @@ fun CardNameSection(cast: FlowQuestions, decision: Decision.ChooseCardName) {
     val game = remember(decision.id, typed) {
         runCatching { cast.engine?.let { gameNames(it, viewer, decision, typed) }.orEmpty() }.getOrDefault(emptyList())
     }
-    LaunchedEffect(decision.id, typed) {
+    var searched by remember(decision.id) { mutableStateOf<NameSearch?>(null) }
+    var tries by remember(decision.id) { mutableIntStateOf(0) }
+    LaunchedEffect(decision.id, typed, tries) {
+        searched = null
         if (typed.length < 2) { catalog = emptyList(); return@LaunchedEffect }
-        catalog = withContext(ioDispatcher) {
-            runCatching { source.names(typed, decision.filter) }.getOrDefault(emptyList())
-        }
+        val found = withContext(ioDispatcher) { runCatching { source.names(typed, decision.filter) } }
+        catalog = found.getOrDefault(emptyList())
+        searched = NameSearch(typed, found.exceptionOrNull())
+        found.exceptionOrNull()?.let { AppLog.warn("decision", "Naming a card: the card records couldn't be searched for \"$typed\" (try ${tries + 1}): $it") }
     }
+    val result = searched?.takeIf { it.typed == typed }
     val known = game.map { it.name.lowercase() }.toSet()
     val suggestions = game + catalog.filter { it.lowercase() !in known }.distinct().map { NameSuggestion(it, NameSource.Catalog) }
     // What is written names a card when it is one of the names offered
@@ -213,12 +223,22 @@ fun CardNameSection(cast: FlowQuestions, decision: Decision.ChooseCardName) {
         OutlinedTextField(text, { text = it; chosen = null }, Modifier.fillMaxWidth().semantics { contentDescription = "Card name" },
             singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
             placeholder = { Text("Find a card", fontSize = 12.sp) }, textStyle = LocalTextStyle.current.copy(fontSize = 13.sp))
-        if (suggestions.isEmpty()) Text(if (typed.length < 2) "Write at least two letters of its name." else "No card's name has that in it.",
-            fontSize = 11.sp, color = Color(0xff4b5a5f))
-        else Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
+        if (suggestions.isEmpty() && result?.failure == null) Text(when {
+            typed.length < 2 -> "Write at least two letters of its name."
+            // Still searching: nothing is said yet, its line kept so the panel doesn't jump
+            result == null -> ""
+            else -> "No card's name has that in it."
+        }, fontSize = 11.sp, color = Color(0xff4b5a5f))
+        if (suggestions.isNotEmpty()) Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
             for (suggestion in suggestions.take(40)) NameRow(suggestion, suggestion.name == named) {
                 // The choice is made: the keyboard goes, leaving the panel's OK in sight (and no cursor left inside the name)
                 chosen = suggestion.name; text = suggestion.name; focus.clearFocus()
+            }
+        }
+        result?.failure?.let { failure ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(cardRecordsFailure(failure), Modifier.weight(1f), fontSize = 11.sp, color = Color(0xff4b5a5f))
+                ChoiceButton("Retry", Icons.Outlined.Refresh) { tries++ }
             }
         }
         OkRow(decision, named != null) { named?.let { cast.answer(Answer.CardName(it)) } }

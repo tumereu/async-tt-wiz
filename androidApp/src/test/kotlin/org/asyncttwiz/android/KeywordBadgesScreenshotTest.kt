@@ -38,7 +38,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * CMB-103 to CMB-106, CMB-064 (owner, 2026-12-14, 2026-12-23): the "Keyword badges" settings: outside combat every creature on both
+ * CMB-103 to CMB-107, CMB-064 (owner, 2026-12-14, 2026-12-23): the "Keyword badges" settings: outside combat every creature on both
  * battlefields shows its keyword badges at all times in the "Outside combat" style (none with Off, the default), in combat in the
  * "In combat" style (Icons and words by default), as words or as icons. Boards made by hand of invented creatures (each keyword's
  * reminder-free oracle wording), with the engine state of the same cards ([EngineFixture]).
@@ -152,9 +152,11 @@ class KeywordBadgesScreenshotTest {
         return play.board.cards.first { it.definition == digest && it.owner == owner && it.placement != null }
     }
 
-    /** [viewer]'s table of [play], in the phone's portrait layout or ([desktop]) the desktop layout's, as the app draws it. */
-    private fun render(play: PlayState, viewer: String = a, desktop: Boolean = false, zoomedIn: Boolean = false) {
+    /** [viewer]'s table of [play], in the phone's portrait layout or ([desktop]) the desktop layout's, as the app draws it; with [combat] what
+     * the engine allows in it worked out too, as the app does beside the table. */
+    private fun render(play: PlayState, viewer: String = a, desktop: Boolean = false, zoomedIn: Boolean = false, combat: Boolean = false) {
         val toolkit = TableToolkitController(viewer, { engineTableBoard(play, viewer) }, { true }, { _, _ -> true })
+        if (combat) engineTableBoard(play, viewer).let { toolkit.combat.show(it, AutomatumBoards.combat(it)) }
         // Zoomed in as far as a pinch goes (TBL-010), centred on the battlefields' creatures, so the badges are at their full size
         if (zoomedIn) TablePresentation.scene(game, engineTableBoard(play, viewer), viewer, 412f, 892f, false).let { scene ->
             val cards = scene.items.filter { it.kind == TableItemKind.CARD && it.zone == PlayZone.BATTLEFIELD && !it.projection }.map { it.bounds }
@@ -278,6 +280,49 @@ class KeywordBadgesScreenshotTest {
             compose.onAllNodesWithText(words, useUnmergedTree = true).assertCountEquals(0)
         captureShot("$SCREENSHOTS/keyword-badges/in-combat-icons.png",
             "With \"In combat\" Icons (and \"Outside combat\" Icons and words), Bob declares blockers against Alice's attacking Thorn Brute: every creature on both battlefields, tapped ones too, shows its keywords as small violet icons above it, and the Brute's copy in the combat band its reach and trample icons too; no word badges anywhere.")
+    }
+
+    /** CMB-107: creatures that must attack or block beside others: Alice's Rampaging Minotaur, two Reckless Hounds alike and Charging Boar must
+     * attack, Bob's Eager Sentry must block. */
+    private val mustBoard by lazy { board(
+        bf(a, forest, 4) + bf(a, creature("Rampaging Minotaur", "Menace\nThis creature attacks each combat if able.", "3/3")) +
+        bf(a, creature("Reckless Hound", "This creature attacks each combat if able.", "2/1"), 2) + bf(a, cub) +
+        bf(a, creature("Charging Boar", "This creature attacks each combat if able.", "3/2")) + bf(b, mountain, 4) + bf(b, ironWall) +
+        bf(b, creature("Eager Sentry", "First strike\nThis creature attacks or blocks each combat if able.", "1/3")) + bf(b, cub)) }
+
+    /** The band with [attackers], each attacking the player. */
+    private fun band(attackers: List<PlayCard>) = CombatArea(TableStatesFixture.id("keyword-badges/combat"), attackers.map { card ->
+        CombatPair(TableStatesFixture.id("keyword-badges/pair/${card.id}"),
+            attackers = listOf(CombatOccurrence(TableStatesFixture.id("keyword-badges/attacker/${card.id}"), card.id))) })
+
+    // CMB-107, CMB-103, CMB-106 (owner, 2026-12-24: creatures that must attack or block weren't marked): as Alice declares attackers with her
+    // Charging Boar staged, her other creatures that must attack say so after their keywords (two alike on the group's top card), the staged
+    // one no more and Bob's Sentry, which must block, not yet
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xxhdpi") fun creaturesThatMustAttackSaySo() {
+        val play = mustBoard.let { inCombat(it, "DECLARE_ATTACKERS", band(listOf(card(it, "Charging Boar", a)))) }
+        render(play, combat = true)
+        badges("must attack").assertCountEquals(2)
+        compose.onAllNodesWithText("must attack", useUnmergedTree = true).assertCountEquals(2)
+        badges("must block").assertCountEquals(0)
+        val menace = badges("menace").fetchSemanticsNodes().single().boundsInRoot
+        // Of the two, the Minotaur's is the one nearest its menace
+        val must = badges("must attack").fetchSemanticsNodes().map { it.boundsInRoot }.minBy { (it.center - menace.center).getDistance() }
+        assertTrue(must.left < menace.right && menace.left < must.right && must.bottom <= menace.top + 1f, "above the Minotaur's menace: $must, $menace")
+        captureShot("$SCREENSHOTS/keyword-badges/must-attack.png",
+            "Alice declares attackers, her Charging Boar already staged in the combat band: her Rampaging Minotaur and the top one of her two Reckless Hounds, which attack each combat if able, show the badge \"must attack\" (an arrow up with an exclamation mark, then the words), the Minotaur's above its \"menace\"; the staged Boar, which must attack too, and her Ember Cub show none.")
+    }
+
+    // CMB-107, CMB-106 (owner, 2026-12-24): as Bob declares blockers his Sentry, which must block, says so, here with "In combat" Icons; on
+    // Alice's table too
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xxhdpi") fun creaturesThatMustBlockSaySo() {
+        settings(AppLayout.Phone).badgesInCombat(BadgeStyle.Icons)
+        val attacking = listOf("Rampaging Minotaur", "Charging Boar").map { card(mustBoard, it, a) }
+        val tapped = mustBoard.copy(board = mustBoard.board.copy(cards = mustBoard.board.cards.map { c -> if (attacking.any { it.id == c.id }) c.copy(tapped = true) else c }))
+        render(inCombat(tapped, "DECLARE_BLOCKERS", band(attacking)), viewer = b, combat = true)
+        badges("must block").assertCountEquals(1)
+        badges("must attack").assertCountEquals(0)
+        captureShot("$SCREENSHOTS/keyword-badges/must-block.png",
+            "With \"In combat\" Icons, Bob declares blockers against Alice's Rampaging Minotaur and Charging Boar: his Eager Sentry, which attacks or blocks each combat if able, shows the icon of \"must block\" (a solid shield with an exclamation mark) after its first strike's sword; his Iron Wall and Ember Cub, which needn't block, don't.")
     }
 
     // CMB-104 (owner, 2026-12-23): Settings → Table → "Keyword badges", with its one-line explanation, and its two choices under it,

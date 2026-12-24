@@ -500,7 +500,7 @@ internal object Payment {
                 val ids = objects(part.what)
                 check(ids, part.from)
                 // CR 401.4: cards put on the bottom at once are arranged by their owner (first: topmost of them)
-                val ordered = if (ids.size > 1) act.order(player, plan.sourceId, ids, "Order, first on top") else ids
+                val ordered = if (ids.size > 1) act.order(player, plan.sourceId, ids, "Order on the bottom, first on top") else ids
                 move(ordered, Zone.Library, emptyList(), part.preBind, part.postBind, Changes.Position.Bottom)
             }
             is CostPart.ReturnToHand -> {

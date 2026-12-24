@@ -114,6 +114,14 @@ internal object Answers {
                 val before = (c.names[q.key] as? NamedValue.Colors)?.colors.orEmpty()
                 c.copy(names = c.names.with(q.key, NamedValue.Colors(before + color)))
             }
+            // war chunk 04: CR 106.1a: each mana a different colour
+            is Question.ManaColors -> {
+                val colors = (answer as? Answer.Colors)?.chosen ?: refuse("Expected colours")
+                colors.firstOrNull { it !in q.among }?.let { refuse("It can't make $it") }
+                if (colors.distinct().size != colors.size) refuse("The colours must be different: $colors")
+                if (colors.size != q.count) refuse("Choose ${q.count} colours, not ${colors.size}")
+                c.copy(names = c.names.with(q.key, NamedValue.Colors(colors)))
+            }
             is Question.Pay -> refuse("Mana is paid when the cast finishes")
             // CR 702.132a: assist
             is Question.Assist -> {
@@ -171,6 +179,8 @@ internal object Answers {
         is Question.Announce -> if (q.name == "X" && q.min == 0 && plan.xOnlyZero()) Answer.Number(0) else null
         // assist: nobody to choose
         is Question.Assist -> if (q.among.isEmpty()) Answer.Option(Plan.NOBODY) else null
+        // CR 106.1a: as many colours offered as mana made: each of them
+        is Question.ManaColors -> if (q.among.size <= q.count) Answer.Colors(q.among) else null
         else -> null
     }
 

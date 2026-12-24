@@ -153,8 +153,7 @@ class RvrChunk04EffectsScenariosTest {
         alice.library("Plains")
         alice.castsWithoutCosts(sigil)
         resolve()
-        answer(Answer.ColorChoice(Color.White))
-        answer(Answer.ColorChoice(Color.Blue))
+        answer(Answer.Colors(listOf(Color.White, Color.Blue)))
         alice.casts(concordEdict)
         expect { stack has concordEdict }
         resolveAll()

@@ -26,6 +26,13 @@ class CoinFlipChipsTest {
         } finally { EngineTableProbe.coins = null }
     }
 
+    // TBL-249, CR 705.2: a flip nobody calls (heads or tails only) is neither won nor lost: its chip says the side it came up, as the
+    // game log does (HIS-283)
+    @Test fun aFlipNobodyCallsShowsItsSide() {
+        assertEquals("Alice flipped heads", coinChipText(CoinFlip("alice", true, called = false), "bob", names))
+        assertEquals("You flipped tails", coinChipText(CoinFlip("alice", false, called = false), "alice", names))
+    }
+
     // TBL-249 (problem report FGB6Z9 follow-up, merge gate 2026-12-12): boards arriving between two frames (the flipper's own
     // tentative flip, then a board corrected after their move lost a race) leave each flip in the feed: the one the table never
     // drew still begins its chip, and one taken before never begins again (a recomposition, the same board again)

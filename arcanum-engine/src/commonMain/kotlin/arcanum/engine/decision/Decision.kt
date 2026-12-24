@@ -57,6 +57,7 @@ sealed interface Decision {
         is ChooseObjects -> "ChooseObjects"
         is ChooseOption -> "ChooseOption"
         is ChooseColor -> "ChooseColor"
+        is ChooseColors -> "ChooseColors"
         is ChooseSubtype -> "ChooseSubtype"
         is ChooseCardType -> "ChooseCardType"
         is ChooseCardName -> "ChooseCardName"
@@ -76,7 +77,16 @@ sealed interface Decision {
     data class Targets(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val slot: String, val options: List<TargetRef>, val min: Int, val max: Int?,
-    ) : Decision
+    ) : Decision {
+        companion object {
+            /**
+             * The [slot] of the choice of which target "change a target of target spell or ability to this creature" changes (CR
+             * 115.7b), asked when it could change several: [source] is the spell or ability whose target changes, [options] its targets
+             * that may change, and the new target the source of the ability resolving.
+             */
+            const val CHANGED_TARGET = "to change"
+        }
+    }
 
     /** Choose modes (CR 700.2, 601.2b): [min] to [max] of [options], by index; the same one again if [repeatable]. */
     @Serializable @SerialName("modes")
@@ -182,6 +192,17 @@ sealed interface Decision {
     data class ChooseColor(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val among: List<Color>,
+    ) : Decision
+
+    /**
+     * Choose [min] to [max] different colours among [among] at once, answered with [Answer.Colors]: "two mana of different colors"
+     * (CR 106.1a, [max] = [min], the number of mana), "choose two colors", "the color or colors of your choice" (CR 105.1, 105.3: one
+     * to five). Asked only when there is a choice: with no more colours offered than must be chosen, all of them are taken.
+     */
+    @Serializable @SerialName("colors")
+    data class ChooseColors(
+        override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
+        val among: List<Color>, val min: Int, val max: Int,
     ) : Decision
 
     /** Choose a subtype: a creature type when [among] is null (CR 205.3e), else one of [among] (basic land types). */

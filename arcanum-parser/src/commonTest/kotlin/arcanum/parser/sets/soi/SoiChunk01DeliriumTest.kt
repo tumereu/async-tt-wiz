@@ -46,9 +46,9 @@ class SoiChunk01DeliriumTest {
         move(Objects.Bound("found"), Zone.Exile))
     private fun shuffles(player: Players): Step = doing(Effect.Shuffle(player))
 
-    /** [player] chooses and sacrifices one [filter]. */
-    private fun sacrificesOne(player: Players, filter: ObjectFilter): List<Step> = listOf(
-        Step.Choose(Choice.Objects(and(filter, controlledBy(player)), n(1), n(1)), bind = "sacrificed", chooser = player),
+    /** [player] chooses and sacrifices [count] [filter]. */
+    private fun sacrifices(player: Players, filter: ObjectFilter, count: Int = 1): List<Step> = listOf(
+        Step.Choose(Choice.Objects(and(filter, controlledBy(player)), n(count), n(count)), bind = "sacrificed", chooser = player),
         doing(Effect.Sacrifice(Objects.Bound("sacrificed"))))
     /** [player] sacrifices one of each of [filters], different permanents, as many as they can (CR 701.21a, 609.3). */
     private fun sacrificesOneOfEach(player: Players, vararg filters: ObjectFilter): List<Step> = listOf(
@@ -58,6 +58,7 @@ class SoiChunk01DeliriumTest {
 
     private val planeswalker: ObjectFilter = ObjectFilter.Type(arcanum.api.CardType.Planeswalker)
     private val eachOpponentsUpkeep = stepBegins(TurnStep.Upkeep, PlayerFilter.Opponent)
+    private val threeArtifacts = arcanum.api.Condition.Exists(and(artifact, you), atLeast = 3)
 
     // CR 608.2c, 608.2h: the spell and its controller as it last existed; 701.23a: "the graveyard, hand, and library of that spell's controller"
     @Test
@@ -111,8 +112,75 @@ class SoiChunk01DeliriumTest {
         Ability.Spell(
             Instructions(targets = listOf(targetPlayer), steps = listOf(Step.If(delirium,
                 then = sacrificesOneOfEach(Players.Target("player"), creature, planeswalker),
-                otherwise = sacrificesOne(Players.Target("player"), or(creature, planeswalker))))),
+                otherwise = sacrifices(Players.Target("player"), or(creature, planeswalker))))),
             abilityWord = DELIRIUM,
+        ),
+    )
+
+    // CR 608.2c: what happens instead replaces the whole instruction, the choice of what to sacrifice too: with three artifacts they choose two
+    // creatures, and aren't first asked for the one they'd otherwise sacrifice
+    @Test
+    fun thinTheAssault() = card(
+        name = "Thin the Assault",
+        cost = "{1}{W}{W}",
+        type = "Instant",
+        text = """
+            Target player sacrifices an attacking creature of their choice.
+            Metalcraft — That player sacrifices two attacking creatures of their choice instead if you control three or more artifacts.
+        """,
+    ) parsesTo abilities(
+        Ability.Spell(
+            Instructions(targets = listOf(targetPlayer), steps = listOf(Step.If(threeArtifacts,
+                then = sacrifices(Players.Target("player"), and(attacking, creature), 2),
+                otherwise = sacrifices(Players.Target("player"), and(attacking, creature))))),
+            abilityWord = "Metalcraft",
+        ),
+    )
+
+    // CR 608.2c: the same in one paragraph, in each word order
+    @Test
+    fun heavierLevy() {
+        for ((instead, condition) in listOf(
+            "That player sacrifices two creatures of their choice instead if you control three or more artifacts." to threeArtifacts,
+            "If you control three or more artifacts, that player sacrifices two creatures of their choice instead." to threeArtifacts,
+            "If this spell's mayhem cost was paid, that player sacrifices two creatures of their choice instead." to
+                arcanum.api.Condition.Paid(Keyword.Mayhem.Kind, times = 1, of = Objects.Self),
+        )) card(
+            name = "Heavier Levy",
+            cost = "{2}{B}",
+            type = "Sorcery",
+            text = "Target player sacrifices a creature of their choice. $instead",
+        ) parsesTo abilities(
+            spell(ifThen(condition, *sacrifices(Players.Target("player"), creature, 2).toTypedArray(),
+                otherwise = sacrifices(Players.Target("player"), creature)), targets = listOf(targetPlayer)),
+        )
+    }
+
+    // CR 608.2c: the same for any instruction on a chosen object: the creature is chosen once, for the counters it gets
+    @Test
+    fun foundryRegimen() {
+        fun trained(count: Int): List<Step> = listOf(
+            Step.Choose(Choice.Objects(creatureYouControl, n(1), n(1)), bind = "chosen", chooser = Players.You),
+            doing(Effect.PutCounters(Objects.Bound("chosen"), arcanum.api.CounterKind.PowerToughness(1, 1), n(count))))
+        card(
+            name = "Foundry Regimen",
+            cost = "{G}",
+            type = "Sorcery",
+            text = "Put a +1/+1 counter on a creature you control. If you control three or more artifacts, put two +1/+1 counters on a creature you control instead.",
+        ) parsesTo abilities(spell(ifThen(threeArtifacts, *trained(2).toTypedArray(), otherwise = trained(1))))
+    }
+
+    // CR 608.2c: only where the card goes is replaced: it is chosen before either happens, and both act on it
+    @Test
+    fun ditchdiggersFavor() = card(
+        name = "Ditchdigger's Favor",
+        cost = "{2}{B}",
+        type = "Sorcery",
+        text = "Return a creature card from your graveyard to your hand. Return that card to the battlefield instead if you control three or more artifacts.",
+    ) parsesTo abilities(
+        spell(
+            Step.Choose(Choice.Objects(inYourGraveyard(creature), n(1), n(1)), bind = "chosen", chooser = Players.You),
+            ifThen(threeArtifacts, move(Objects.Bound("chosen"), Zone.Battlefield), otherwise = listOf(move(Objects.Bound("chosen"), Zone.Hand))),
         ),
     )
 

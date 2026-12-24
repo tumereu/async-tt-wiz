@@ -1626,7 +1626,7 @@ internal class Sentences(
         // one chunk 03: "Counter target spell unless its controller pays {2}." is two steps, the payment and what happens if it wasn't made: the
         // whole of it is replaced (no payment is offered when the other happens instead, CR 608.2c)
         val unpaid = ((last as? Step.If)?.condition as? arcanum.api.Condition.Not)?.condition as? arcanum.api.Condition.Did
-        val lastSteps = if (unpaid != null && (steps.getOrNull(steps.size - 2) as? Step.Pay)?.bind == unpaid.name) steps.takeLast(2) else listOf(last)
+        val payment = unpaid != null && (steps.getOrNull(steps.size - 2) as? Step.Pay)?.bind == unpaid.name
         // "[This] deals 4 damage instead": the same damage to the same recipients, another amount.
         val damage = SELF_DEALS_N.matchEntire(m.groupValues[2])?.takeIf { isSelf(it.groupValues[1]) }?.let { d ->
             val previous = ((last as? Step.Do)?.effect as? Effect.DealDamage) ?: return null
@@ -1636,6 +1636,7 @@ internal class Sentences(
         val that = spell.instructions.targets.singleOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
         val replacement = damage ?: instructions(m.groupValues[2] + ".", spell.instructions.targets, that = that)?.takeIf { it.targets == spell.instructions.targets }?.steps
             ?: return null
+        val lastSteps = if (payment) steps.takeLast(2) else replacedSteps(steps, replacement)
         return spell.copy(
             abilityWord = m.groupValues[1].ifEmpty { null },
             instructions = spell.instructions.copy(steps = steps.dropLast(lastSteps.size) + Step.If(condition, then = replacement, otherwise = lastSteps)),
@@ -3930,6 +3931,16 @@ internal class Sentences(
             steps = then))).toSet()
         for (i in from until before) if (context.targets[i].name in notInThen) context.targets[i] = context.targets[i].copy(onlyIf = arcanum.api.Condition.Not(condition))
         for (i in before until context.targets.size) context.targets[i] = context.targets[i].copy(onlyIf = condition)
+    }
+
+    /** soi fixes: the last steps of [steps], which [instead] replaces: the last one and, when it acts on what a player chooses for it ("target player
+     * sacrifices a creature of their choice", "return up to two creature cards …"), that choice before it: nothing is chosen for an instruction that
+     * doesn't happen (CR 608.2c). The choice stays when [instead] acts on the chosen object too ("put that card onto the battlefield instead"). */
+    private fun replacedSteps(steps: List<Step>, instead: List<Step>): List<Step> {
+        val chose = (steps.getOrNull(steps.size - 2) as? Step.Choose)?.takeIf { it.choice is arcanum.api.Choice.Objects } ?: return steps.takeLast(1)
+        val chosenFor = Instructions(steps = steps.takeLast(1)).usesBound(chose.bind)
+        val stillActedOn = Instructions(steps = instead).usesBound(chose.bind) && "bind=${chose.bind}" !in instead.toString()
+        return steps.takeLast(if (chosenFor && !stillActedOn) 2 else 1)
     }
 
     /** eld chunk 01a: [c] with the mana spent to cast the event's object ([Value.ManaSpent] of [EventRole.Object]) read of [it] instead. */
@@ -11132,13 +11143,9 @@ internal class Sentences(
             val targetsFrom = context.previous?.first
             if (condition is arcanum.api.Condition.Paid && targetsFrom != null && before < context.targets.size)
                 insteadTargets(context, targetsFrom, before, then, condition)
-            // khm chunk 01: "Return up to two creature cards … If this spell was foretold, return all … instead.": the choice the replaced move
-            // needs is replaced with it (nothing is chosen for an instruction that doesn't happen, CR 608.2c)
-            val chose = steps.getOrNull(steps.size - 2) as? Step.Choose
-            val moved = (last.effect as? Effect.Move)?.objects as? Objects.Bound
-            if (chose != null && moved != null && chose.bind == moved.name && chose.choice is arcanum.api.Choice.Objects)
-                return steps.dropLast(2) + Step.If(condition, then = then, otherwise = listOf(chose, last))
-            return steps.dropLast(1) + Step.If(condition, then = then, otherwise = listOf(last))
+            // khm chunk 01: "Return up to two creature cards … If this spell was foretold, return all … instead."
+            val replaced = replacedSteps(steps, then)
+            return steps.dropLast(replaced.size) + Step.If(condition, then = then, otherwise = replaced)
         }
         // otj chunk 12: "It gets -4/-0 until end of turn instead if you control an outlaw.", "Put a +1/+1 counter on it instead if it's a Mount.",
         // "Return that card to the battlefield instead if you control a Mount.": the step before it, replaced while the condition holds as the
@@ -11152,7 +11159,8 @@ internal class Sentences(
                 listOf(Step.Do(move.copy(to = Destination(zone, tapped = r.groupValues[2].isNotEmpty()))))
             }
             val then = moved ?: effect(m.groupValues[1] + ".", context) ?: return null
-            return steps.dropLast(1) + Step.If(condition, then = then, otherwise = listOf(last))
+            val replaced = replacedSteps(steps, then)
+            return steps.dropLast(replaced.size) + Step.If(condition, then = then, otherwise = replaced)
         }
         // mkm chunk 05: "Return target creature card from your graveyard to the battlefield. Suspect it.": "it" after a target is put onto the
         // battlefield is the permanent it became (CR 400.7j), not the card in the graveyard
@@ -36104,9 +36112,10 @@ internal class Sentences(
         // spm chunk 01: "If this spell's mayhem cost was paid, creatures your opponents control get -2/-2 until end of turn instead." (CR 607.2i)
         Spm.IF_COST_PAID_INSTEAD.matchEntire(sentence)?.let { m ->
             val kind = arcanum.api.KeywordKind.all.firstOrNull { it.text.lowercase() == m.groupValues[1] } ?: return null
-            val last = steps.lastOrNull() ?: return null
+            if (steps.isEmpty()) return null
             val instead = effect(spmCap(m.groupValues[2]) + ".", context) ?: return null
-            return steps.dropLast(1) + Step.If(arcanum.api.Condition.Paid(kind, times = 1, of = Objects.Self), then = instead, otherwise = listOf(last))
+            val replaced = replacedSteps(steps, instead)
+            return steps.dropLast(replaced.size) + Step.If(arcanum.api.Condition.Paid(kind, times = 1, of = Objects.Self), then = instead, otherwise = replaced)
         }
         // spm chunk 07: "When excess damage is dealt to the creature an opponent controls this way, destroy up to one target noncreature artifact
         // with mana value 3 or less." (after a fight: the damage dealt to the second creature, CR 120.4a; a reflexive trigger, CR 603.12)

@@ -1120,6 +1120,7 @@ internal object Events {
         Dmu.event(text, self)?.let { return it } // dmu
         LciPhrases.event(text, self)?.let { return it } // lci
         DomPhrases.event(text)?.let { return it } // dom
+        AerPhrases.event(text)?.let { return it } // aer
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
             "you" -> PlayerFilter.You
@@ -1293,6 +1294,11 @@ internal object Events {
         // kld chunk 04: Aetherworks Marvel, "a permanent you control is put into a graveyard": with no zone named, still from the battlefield (only
         // a permanent is one, CR 110.1; a token too, CR 111.7), judged as it last existed there (CR 603.10a)
         Kld.PUT_INTO_A_GRAVEYARD.matchEntire(text)?.takeIf { Kld.ONLY_A_PERMANENT.containsMatchIn(it.groupValues[1]) }?.let { m ->
+            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard)
+        }
+        // aer chunk 01: "enchanted artifact is put into a graveyard": without "from the battlefield", as what an Aura or Equipment is attached to is
+        // on it (CR 303.4b, 301.5a, 603.6e)
+        ATTACHED_PUT_INTO_GRAVEYARD.matchEntire(text)?.let { m ->
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard)
         }
         // chunk 12
@@ -1590,7 +1596,8 @@ internal object Events {
     private fun subject(text: String, self: Set<String>): ObjectFilter? {
         if (text in self || text.replaceFirstChar { it.lowercase() } in self) return ObjectFilter.Is(Objects.Self)
         // chunk 20
-        if (text == "equipped creature" || text == "enchanted creature") return ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))
+        // aer chunk 01: also "enchanted artifact" (an Aura with "Enchant artifact")
+        if (text == "equipped creature" || text == "enchanted creature" || text == "enchanted artifact") return ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))
         // CR 701.54e
         if (text == "your Ring-bearer" || text == "Your Ring-bearer") return MechanicWordings.yourRingBearer
         // eld chunk 06b: "Whenever your commander enters or attacks" (CR 903.3)
@@ -1682,6 +1689,7 @@ internal object Events {
     // mom chunk 10: "one or more artifacts and/or creatures you control are put into a graveyard from the battlefield" (a batch); bro chunk 07:
     // also "into exile"
     private val PUT_INTO_GRAVEYARD_FROM_BATTLEFIELD = Regex("""(.+) (?:is|are) put into (a graveyard|exile) from the battlefield""")
+    private val ATTACHED_PUT_INTO_GRAVEYARD = Regex("""((?:enchanted|equipped) \w+) is put into a graveyard""") // aer chunk 01
     private val SELF_OR_ANOTHER = Regex("""(.+) or another (.+)""")
     private val SELF_OR_A = Regex("""(.+?) or an? (.+)""")
     private val SELF_OR_ATTACHED = Regex("""(.+) or (?:equipped|enchanted) creature""")
@@ -1810,9 +1818,13 @@ internal object Conditions {
         ZnrPhrases.condition(text)?.let { return it } // znr
         // m21 chunk 04b: "you control two or more nonland, nontoken permanents with the same name as one another": one of them shares a name with
         // another (CR 201.2, 201.2a: an object doesn't share a name with itself)
-        M21.CONTROL_TWO_WITH_SAME_NAME.matchEntire(text)?.let { m ->
-            val yours = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
-            return Condition.Exists(Filters.all(yours, ObjectFilter.SameNameAs(arcanum.api.Objects.Each(yours), other = true)), atLeast = 1)
+        // aer chunk 01: Mechanized Production, "you control eight or more artifacts with the same name as one another": more than two, the most of
+        // them that share one name (CR 201.2a)
+        M21.CONTROL_WITH_SAME_NAME.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val yours = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
+            return if (n == 2) Condition.Exists(Filters.all(yours, ObjectFilter.SameNameAs(arcanum.api.Objects.Each(yours), other = true)), atLeast = 1)
+                else Condition.Compare(Value.MostSharing(Objects.Each(yours), SharedQuality.Name), Comparison.AtLeast, Value.Fixed(n))
         }
         TdmPhrases.condition(text)?.let { return it } // tdm
         EoePhrases.condition(text, self)?.let { return it } // eoe
@@ -2094,8 +2106,10 @@ internal object Conditions {
             return Condition.ObjectMatches(Objects.Bound(SACRIFICED), filter)
         }
         // mkm chunk 10: "Tolsimir attacked this combat" (declared as an attacker, even if removed from combat since, CR 506.4)
+        // aer chunk 01: "this Vehicle attacked or blocked this combat" (or declared as a blocker, CR 509.1g; as "… this turn" in [LtrPhrases])
         Mkm.ATTACKED_THIS_COMBAT.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
-            return Condition.ObjectMatches(Objects.Self, ObjectFilter.AttackedThisCombat)
+            return Condition.ObjectMatches(Objects.Self, if (it.groupValues[2].isEmpty()) ObjectFilter.AttackedThisCombat else ObjectFilter.Or(listOf(
+                ObjectFilter.AttackedThisCombat, ObjectFilter.ThisCombat(EventPattern.Block(ObjectFilter.Is(Objects.Self), ObjectFilter.Any), role = arcanum.api.EventRole.Object))))
         }
         SELF_IS_TAPPED.matchEntire(text)?.let { tappedSubject(it.groupValues[1], self) }?.let {
             return Condition.ObjectMatches(it, ObjectFilter.HasStatus(arcanum.api.Status.Tapped))
@@ -2611,6 +2625,7 @@ internal object Values {
         // neo chunk 07: "the sacrificed permanent's mana value" (the cost's permanent as it last existed, CR 608.2h)
         Neo.SACRIFICED_NUMBER.matchEntire(text)?.let { m -> return Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound(SACRIFICED), arcanum.api.Combine.Single) }
         OnePhrases.value(text, exiled)?.let { return it } // one
+        AerPhrases.value(text, exiled)?.let { return it } // aer
         LciPhrases.value(text)?.let { return it } // lci
         IsdPhrases.value(text)?.let { return it } // isd
         // inr chunk 08: "twice the number of Blood tokens you control"

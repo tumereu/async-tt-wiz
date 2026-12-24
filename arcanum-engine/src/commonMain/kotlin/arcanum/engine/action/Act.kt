@@ -211,8 +211,8 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         }
     }
 
-    fun yesNo(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost? = null): Boolean =
-        (ask { Decision.May(it, player, source, text, cost) } as Answer.YesNo).yes
+    fun yesNo(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost? = null, about: List<ObjectId> = emptyList()): Boolean =
+        (ask { Decision.May(it, player, source, text, cost, about = about) } as Answer.YesNo).yes
 
     /** I-D18: [player] is asked a decision the rules leave them no choice in when they turned "Skip when I have no
      * choice" off and the skip depends on cards only they may see ([hiddenDecides]). */

@@ -228,7 +228,9 @@ sealed interface EventPattern {
     @Serializable @SerialName("create-token") data class CreateToken(val tokens: ObjectFilter) : EventPattern
     @Serializable @SerialName("transform") data class Transform(val objects: ObjectFilter) : EventPattern
     // fin
-    /** A player matching [players] loses the game (CR 104.3; "When the chosen player loses the game, you win the game"). */
+    /** A player matching [players] loses the game (CR 104.3; "When the chosen player loses the game, you win the game"). aer: as the event of a
+     * [Mechanic.Replacement], "If you would lose the game, instead …" (CR 614.1a): one replacement for every reason the player would lose at
+     * once (CR 704.7), by a state-based action or an effect; not for conceding (CR 104.3a) or for another player winning (CR 104.2b). */
     @Serializable @SerialName("lose-game") data class LoseGame(val players: PlayerFilter) : EventPattern
     /** Control of a permanent matching [objects] passes from a player matching [from] to one matching [to] (null: any; CR 613.1b): "Whenever an
      * opponent gains control of a permanent from you", "When you lose control of that Equipment". */
@@ -243,7 +245,14 @@ sealed interface EventPattern {
      * ("Whenever you reveal an instant or sorcery card this way", miracle's "When you reveal this card this way": a static ability and the
      * triggered abilities printed with it in one paragraph are linked, CR 603.11, 607.2h). */
     @Serializable @SerialName("reveal") data class Reveal(val cards: ObjectFilter, val players: PlayerFilter, val thisWay: Boolean = false) : EventPattern
-    @Serializable @SerialName("countered") data class Countered(val objects: ObjectFilter) : EventPattern
+    /** A spell or ability matching [objects] is countered (CR 701.6a). Role object: the spell or ability. */
+    @Serializable @SerialName("countered") data class Countered(
+        val objects: ObjectFilter,
+        // aer
+        /** Only countered by a spell or ability matching this ("Whenever a spell or ability you control counters a spell"); null: whatever
+         * counters it. */
+        val causedBy: ObjectFilter? = null,
+    ) : EventPattern
     @Serializable @SerialName("destroyed") data class Destroyed(val objects: ObjectFilter) : EventPattern
     /** A step begins ("at the beginning of your upkeep"); [whose] is relative to the ability's controller. */
     @Serializable @SerialName("step-begins") data class StepBegins(val step: TurnStep, val whose: PlayerFilter) : EventPattern

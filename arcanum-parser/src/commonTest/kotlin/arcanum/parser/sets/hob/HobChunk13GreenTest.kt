@@ -87,7 +87,7 @@ class HobChunk13GreenTest {
         pt = "4/3",
     ) parsesTo abilities(
         Keyword.Affinity(sub("Elf"), "Elves"),
-        triggered(entersSelf, mill(4, postBind = "milled"), move(Objects.Where(Objects.Bound("milled"), and(sub("Elf"), inZone(Zone.Graveyard))), Zone.Hand)),
+        triggered(entersSelf, mill(4, postBind = "milled"), move(Objects.Where(Objects.Bound("milled"), sub("Elf")), Zone.Hand)),
     )
 
     // CR 608.2h: this creature's power and toughness as the ability resolves; layer 7b

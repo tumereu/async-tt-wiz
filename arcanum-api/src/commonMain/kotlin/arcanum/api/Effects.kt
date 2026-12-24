@@ -31,6 +31,11 @@ sealed interface Effect {
         /** Names the objects this damage was actually dealt to, after prevention and replacement ("a creature dealt damage this way can't
          * block this turn": not one whose damage was all prevented, CR 120.1, 615.1a). */
         val postBind: String? = null,
+        // rna chunk 09
+        /** Names the amount [source] is told to deal, [amount] as this damage determines it, before prevention and replacement, for a later
+         * "that much" ("deals damage to target player equal to the number of cards that player owns in exile and you gain that much life":
+         * that number, even if more or less damage is dealt, CR 608.2h, 615, 614.1a). [bind] names the damage actually dealt instead. */
+        val amountBind: String? = null,
     ) : Effect
     /** [first] and [second] each deal damage equal to their power to the other (CR 701.14). */
     @Serializable @SerialName("fight") data class Fight(

@@ -177,7 +177,7 @@ internal object Fin {
     val UNTIL_EOT_WHENEVER = Regex("""Until end of turn, whenever (.+)""")
     val COUNTER_ON_EACH_OF_THEM = Regex("""Put an? (\S+) counter on each of them\.""")
     val WHEN_YOU_NEXT_CAST = Regex("""When you next cast an? (.+?) this turn, (.+)""")
-    val THAT_CREATURE_ENTERS_WITH_ADDITIONAL = Regex("""That creature enters with an additional (\S+) counter on it(?: for each (.+?))?\.""")
+    val THAT_CREATURE_ENTERS_WITH_ADDITIONAL = Regex("""That (?:creature|planeswalker|permanent|artifact|enchantment) enters with an additional (\S+) counter on it(?: for each (.+?))?\.""") // aer chunk 02: any permanent spell
     val DEALS_DAMAGE_EQUAL_TOTAL = Regex("""(.+?) deals damage equal to (the total mana value of .+?) to (each opponent|any target|target .+|each of up to X target .+)\.""") // emn chunk 03: "each of up to X target …"
     // fin chunk 04
     val TAP_ALL = Regex("""Tap all (.+)\.""")

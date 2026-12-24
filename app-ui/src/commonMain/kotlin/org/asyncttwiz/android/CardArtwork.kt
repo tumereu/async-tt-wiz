@@ -150,8 +150,10 @@ fun CardArtwork(reference: ArtworkReference?, fallback: String, width: Int, heig
     Box(modifier, contentAlignment = Alignment.Center) {
         val loaded = result?.takeIf { it.first == request }?.second ?: cachedPreview ?:
             preview?.takeIf { it.first == previewRequest }?.second
+        // SYS-072: a picture whose upside-down half this face is reads upright turned 180° more
+        val turn = if ((reference ?: previewReference)?.turned == true) 180 else 0
         if (loaded == null) { if (placeholder != null) placeholder() else Text(fallback) }
-        else Image(loaded.asPainter(context), contentDescription = fallback, modifier = Modifier.fillMaxSize().turned(degrees),
+        else Image(loaded.asPainter(context), contentDescription = fallback, modifier = Modifier.fillMaxSize().turned(degrees + turn),
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
     }
 }

@@ -65,6 +65,27 @@ class TableArtworkTest {
             .count { it.size == "art_crop" })
     }
 
+    // SYS-072 (problem report YGBZ39, owner 2026-12-23): a token drawn with the upside-down half of a flip-layout token printing (the
+    // Young Hero Role on the bottom of a two-Role token; its card data's "turned") is turned 180° on the table and in Inspect; a flip
+    // card's own flipped half is not turned by its picture (Inspect turns it as the card's, TBL-106)
+    @Test fun aTokenOnTheUpsideDownHalfOfItsPrintingIsTurnedWhereverDrawn() {
+        val role = DefinitionFace("young-hero", "Young Hero", scryfallId = printing,
+            sourceData = """{"name":"Cursed // Young Hero","faceName":"Young Hero","layout":"flip","side":"b","turned":true}""")
+        val definition = CardDefinition("Young Hero", listOf(role), token = true)
+        assertTrue(assertNotNull(role.tableArtwork(0)).forTable().turned, "on the table")
+        assertTrue(assertNotNull(InspectedCard.retained(definition).artwork.single()).turned, "in Inspect")
+        assertEquals(1, assertNotNull(role.artwork(0)).face, "the printing's second half")
+        val submitted = SubmittedDefinition(DeckJson.digest(definition), DeckJson.normalized(definition))
+        val initial = TableFixture.play(board = 1, hand = 0)
+        val play = initial.copy(definitions = listOf(submitted), board = initial.board.copy(cards = initial.board.cards.map {
+            it.copy(definition = submitted.digest, faceId = "young-hero")
+        }))
+        assertTrue(TableFixture.scene(play).items.filter { it.cardId != null }.all { it.artwork?.turned == true }, "drawn on the table")
+        val flipped = DefinitionFace("flipped", "Flipped", scryfallId = printing, sourceData = """{"layout":"flip","side":"b"}""")
+        assertFalse(assertNotNull(flipped.artwork(1)).turned)
+        assertEquals(full.key, full.copy(turned = true).key, "the same picture")
+    }
+
     // TBL-019
     @Test fun unavailableImagesKeepTheTypeIconFallback() {
         for (reference in listOf(full.forTable(), custom.forTable(), null)) {

@@ -1647,8 +1647,9 @@ internal class Sentences(
     /** mh3: the amount a spell's earlier paragraph paid, for "that much" in a later one read by [continuation]. */
     private var seedThatMuch: Value? = null
 
-    fun continuation(line: String, previous: Instructions): Instructions? {
-        val text = ABILITY_WORD.matchEntire(line)?.takeIf { RulesWords.isAbilityOrFlavorWord(it.groupValues[1]) }?.groupValues?.get(2) ?: line
+    // soi chunk 01: [before], the earlier paragraphs' text: a later one that names what they did ("the exiled card") is read after them, as one text
+    fun continuation(line: String, previous: Instructions, before: List<String>): Instructions? {
+        val text = modeBody(line)
         // rvr chunk 01: "If …, put a +1/+1 counter on each of those creatures and they gain vigilance until end of turn." (the objects the
         // paragraph before affected)
         Rvr.IF_COUNTER_ON_EACH_OF_THOSE_AND_THEY_GAIN.matchEntire(text)?.let { m ->
@@ -1663,9 +1664,18 @@ internal class Sentences(
         // mh3 chunk 02: "that much", "paid this way" in a later paragraph is what the paragraph before paid ("you may pay any amount of {E}")
         seedThatMuch = (previous.steps.lastOrNull() as? Step.Pay)?.takeIf { it.mandatory }?.cost?.parts?.singleOrNull()
             ?.let { p -> ((p as? CostPart.PayEnergy)?.amount ?: (p as? CostPart.PayLife)?.amount) as? Value.Bound }
-        val read = try { instructions(text, seedTargets = previous.targets) } finally { seedThatMuch = null } ?: return null
+        val read = try { instructions(text, seedTargets = previous.targets) } finally { seedThatMuch = null } ?: return afterParagraphs(text, before)
         return previous.copy(targets = read.targets, steps = previous.steps + read.steps, replacements = previous.replacements + read.replacements,
             announced = (previous.announced + read.announced).distinct(), announcedChoices = (previous.announcedChoices + read.announcedChoices).distinct())
+    }
+
+    /** soi chunk 01: [text], a paragraph of an instant or sorcery, read together with the paragraphs [before] it as one text: the instructions are
+     * followed in the order written (CR 608.2c), so it may name what an earlier one did. "The exiled card" there is the card those instructions
+     * exiled, not one a linked ability keeps (CR 607.2a). Null when that can't be read. */
+    private fun afterParagraphs(text: String, before: List<String>): Instructions? {
+        val linked = exiledCard
+        exiledCard = null
+        return try { instructions((before.map(::modeBody) + text).joinToString(" ")) } finally { exiledCard = linked }
     }
 
     /** dsk chunk 07: "Delirium — If [condition], instead [instructions].": the whole spell is replaced when it holds. */
@@ -1680,6 +1690,10 @@ internal class Sentences(
             // spell's object targets, the same targets (CR 115.3)
             ?: slots.takeIf { it.size >= 2 }?.let { s -> instructions(body, seedTargets = spell.instructions.targets,
                 them = Objects.Union(s.map { Objects.Target(it.name) }))?.takeIf { it.targets == spell.instructions.targets } }
+            // soi chunk 01: To the Slaughter, "instead that player sacrifices a creature and a planeswalker of their choice": the spell's target
+            // player, the same target (CR 115.3, 608.2c)
+            ?: spell.instructions.targets.takeIf { t -> t.any { it.what is TargetKind.Players } }?.let { t ->
+                instructions(body, seedTargets = t)?.takeIf { it.targets == t } }
             ?: return null
         return spell.copy(abilityWord = m.groupValues[1].ifEmpty { null }, instructions = spell.instructions.copy(
             steps = listOf(Step.If(condition, then = replacement.steps, otherwise = spell.instructions.steps))))
@@ -4583,6 +4597,9 @@ internal class Sentences(
         var itX: Value? = null
         val context = Context()
         context.targets += seedTargets
+        // soi chunk 01: "that player" in a later paragraph of a spell ("Delirium — If …, instead that player sacrifices …") is its one target player,
+        // named in an earlier paragraph (CR 608.2c)
+        if (event == null) seedTargets.singleOrNull { it.what is TargetKind.Players }?.let { context.lastPlayer = Players.Target(it.name) }
         context.thatMuch = seedThatMuch // mh3
         context.difference = conditionDifference // afr
         // chunk 25
@@ -5059,7 +5076,47 @@ internal class Sentences(
         attempt(context) { aerEffect(sentence, context) }?.let { return it } // aer
         attempt(context) { akhEffect(sentence, context) }?.let { return it } // akh
         attempt(context) { kldEffect(sentence, context) }?.let { return it } // kld
+        attempt(context) { soiEffect(sentence, context) }?.let { return it } // soi
         return null
+    }
+
+    /** soi: single-sentence effects; regexes in [Soi]. */
+    private fun soiEffect(sentence: String, context: Context): List<Step>? {
+        // soi chunk 01: a search of a player's graveyard, hand and library for the cards with the name of the object named before, exiled (CR 701.23a,
+        // 201.2a); that object and its controller as they last existed (a countered spell, CR 608.2h)
+        Soi.SEARCH_ZONES_FOR_SAME_NAME_EXILE.matchEntire(sentence)?.let { m ->
+            val (whose, ofWhom, name, shuffles) = m.destructured
+            val named = soiNamedBefore(name, context) ?: return@let
+            val player = when {
+                whose == "that player" -> playersIn(whose, context) ?: return@let
+                // "that spell's controller": of the same object
+                ofWhom.isNotEmpty() && !ofWhom.startsWith("$name's ") -> return@let
+                whose.endsWith("owner") || ofWhom.endsWith("owner") -> Players.OwnerOf(named)
+                // a card in exile has no controller (CR 108.4)
+                else -> Players.ControllerOf(named.takeIf { it !is Objects.Bound } ?: return@let)
+            }
+            context.lastPlayer = player
+            return exileSameNamed(player, named) + (if (shuffles.isEmpty()) emptyList() else listOf(Step.Do(Effect.Shuffle(player))))
+        }
+        return null
+    }
+
+    /** soi chunk 01: what [text] names: "the exiled card" these instructions exiled; "that spell" a target spell; "that card", "that land" the last
+     * object target, else what "it" is. Null when an object target and a card chosen since could both be meant. */
+    private fun soiNamedBefore(text: String, context: Context): Objects? {
+        if (text == "the exiled card") return context.it.takeIf { it == Objects.Bound("exiled") }
+        if (context.it == Objects.Bound("chosen") && context.targets.any { it.what is TargetKind.Objects }) return null
+        return itReferent(text.removePrefix("that "), emptyList(), context)
+    }
+
+    /** soi chunk 01: you search [player]'s graveyard, hand and library for any number of cards with the same name as [named] and exile them (CR
+     * 701.23a, 201.2a): found nothing when [named] is no object (CR 701.23c). */
+    private fun exileSameNamed(player: Players, named: Objects): List<Step> {
+        val zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library)
+        val all = Value.Count(Objects.Each(Filters.all(ObjectFilter.OwnedBy(PlayerFilter.Is(player)), ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))))
+        return listOf(
+            Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(named), max = all, zones = zones, bind = "found", searcher = Players.You)),
+            Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))))
     }
 
     /** kld: single-sentence effects; regexes in [Kld]. */
@@ -14785,14 +14842,16 @@ internal class Sentences(
         // gtc chunk 08: "Target player sacrifices a creature of their choice, then gains life equal to that creature's toughness."
         // / "Target player sacrifices an artifact and a land of their choice." (one sacrifice event, CR 701.21a)
         // (an artifact land is the artifact or the land, not both: different permanents, as many as can be, CR 701.21a, 609.3)
+        // soi chunk 01: also "Target opponent …" and "That player …", the player named before or the event's player
         Gtc.TARGET_PLAYER_SACRIFICES.matchEntire(sentence)?.let { m ->
-            val player = context.targetPlayer()
-            val nouns = m.groupValues[1].split(" and ").map { it.removeArticle() }
+            val nouns = m.groupValues[2].split(" and ").map { it.removeArticle() }
+            if (nouns.any { Filters.noun(it) == null }) return@let
+            val player = playersIn(m.groupValues[1], context) ?: return@let
             val chooses = if (nouns.size == 1) listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(nouns[0]) ?: return null,
                 ObjectFilter.ControlledBy(PlayerFilter.Is(player))), Value.Fixed(1), Value.Fixed(1)), bind = "sacrificed", chooser = player))
                 else listOf(gtcOneOfEach(nouns, player, "sacrificed") ?: return null)
             val all = Objects.Bound("sacrificed")
-            val then = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { gain ->
+            val then = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { gain ->
                 if (gain != "toughness" || nouns.size > 1) return null
                 listOf(Step.Do(Effect.GainLife(player, Value.Of(arcanum.api.NumericProperty.Toughness, Objects.Bound("sacrificed"), arcanum.api.Combine.Single))))
             }.orEmpty()
@@ -15684,12 +15743,7 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")))
         }
         if (sentence == "For each card exiled this way, search that player's graveyard, hand, and library for any number of cards with the same name as that card and exile them.") {
-            val player = context.lastPlayer ?: return null
-            return listOf(
-                Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(Objects.Bound("exiled")), max = Value.Count(Objects.Each(Filters.all(
-                    ObjectFilter.OwnedBy(PlayerFilter.Is(player)), ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.InZone(Zone.Hand),
-                    ObjectFilter.InZone(Zone.Library)))))), zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))))
+            return exileSameNamed(context.lastPlayer ?: return null, Objects.Bound("exiled"))
         }
         if (sentence == "Then that player shuffles." || sentence == "That player shuffles.")
             return listOf(Step.Do(Effect.Shuffle(context.lastPlayer ?: return null)))

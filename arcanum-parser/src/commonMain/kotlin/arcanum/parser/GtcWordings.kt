@@ -34,7 +34,7 @@ internal object Gtc {
     val REVEAL_UNTIL_INTO_GRAVEYARD = Regex("""(Target player|target player|Each opponent|each opponent|That player|that player) reveals cards from the top of their library until they reveal (a|an|X|two|three|four|five) (.+?) cards?, then puts (?:those cards|all cards revealed this way) into their graveyard\.""")
     val ITS_CONTROLLER_LOSES = Regex("""Its controller loses (\d+) life\.""")
     val ADD_ADDITIONAL = Regex("""Add an additional (\{.\})\.""")
-    val TARGET_PLAYER_SACRIFICES = Regex("""Target player sacrifices (?!all )(.+?)(?: of their choice)?(?:, then gains life equal to that creature's (toughness))?\.""") // inr chunk 09: the player chooses either way, CR 701.21a
+    val TARGET_PLAYER_SACRIFICES = Regex("""(Target player|Target opponent|That player) sacrifices (?!all )(.+?)(?: of their choice)?(?:, then gains life equal to that creature's (toughness))?\.""") // inr chunk 09: the player chooses either way, CR 701.21a
     val ITS_CONTROLLER_MILLS_EQUAL = Regex("""Its controller mills cards equal to that creature's (power|toughness)\.""")
     val EXILE_TOP_THEN_PUT_ONTO_BATTLEFIELD = Regex("""Exile the top (\w+) cards of (that player's|your) library, then put an? (.+?) card from among them onto the battlefield under your control\.""")
     val REMOVE_A_COUNTER_FROM = Regex("""Remove a counter from (target .+)\.""")

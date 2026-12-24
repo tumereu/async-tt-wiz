@@ -403,6 +403,11 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
 
     override fun proposedZone(id: ObjectId): arcanum.api.Zone? = extra[id]?.zone ?: base.proposedZone(id)
 
+    override fun castFacts(id: ObjectId): arcanum.engine.state.CastFacts? = extra[id]?.cast ?: base.castFacts(id)
+
+    override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? =
+        extra[id]?.let { it.definition.faces.getOrNull(it.face)?.types } ?: base.enteringTypes(id)
+
     override fun createdBy(id: ObjectId): ObjectId? = extra[id]?.statuses?.filterIsInstance<arcanum.engine.state.ObjectStatus.CreatedBy>()?.firstOrNull()?.source
         ?: base.createdBy(id)
 
@@ -415,7 +420,11 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
  */
 internal class EnteringBoard(
     private val base: Board, private val id: ObjectId, private val characteristics: Characteristics?, private val controller: PlayerId?,
+    /** cr 14: its types there before type-changing effects ([Board.enteringTypes]). */
+    private val types: List<arcanum.api.CardType>? = null,
 ) : Board by base {
+    override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? = if (id == this.id && types != null) types else base.enteringTypes(id)
+
     override fun characteristics(id: ObjectId): Characteristics? =
         if (id == this.id && characteristics != null) characteristics else base.characteristics(id)
 

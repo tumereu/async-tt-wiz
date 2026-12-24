@@ -247,11 +247,13 @@ internal class ContinuousEffect(
     /** reaudit cr 10, CR 613.7a: among the abilities of one object with the same timestamp (it got a new one): its own before those granted to it,
      * these in the order they were granted (the grant's timestamp; -1: its own). */
     val granted: Long = -1,
+    /** cr 19: the origin of the ability it gives, when it is a static ability's grant that goes on ([EffectObject.grantedAs]). */
+    val keeps: AbilityOrigin? = null,
 ) {
     fun mechanicsIn(layer: Layer) = mechanics.withIndex().filter { Layers.layerOf(it.value, cda) == layer }
 
     /** Everything it is made of, for [Layers.checkShortcuts]'s comparisons. */
-    fun parts() = listOf(key, timestamp, cda, mechanics, you, self, names, affects, locked, condition, holder, instance, effect, granted)
+    fun parts() = listOf(key, timestamp, cda, mechanics, you, self, names, affects, locked, condition, holder, instance, effect, granted, keeps)
 }
 
 /** What applying an effect would do in one layer: whether it exists, what it applies to, and to each what. */
@@ -585,7 +587,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             ContinuousEffect(
                 key = "e:${e.id.value}", timestamp = e.timestamp, cda = false, mechanics = e.mechanics, you = e.controller,
                 self = e.source, names = e.names, affects = e.affects, locked = e.locked, condition = null,
-                holder = null, instance = null, effect = e.id,
+                holder = null, instance = null, effect = e.id, keeps = e.grantedAs,
             )
         }
 
@@ -659,7 +661,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 else evaluator(board, e).objects(a.objects)
             else -> emptyList()
         }
-        return ids.filter { it in board.work && state.obj(it)?.phasedOut != true }.toSet()
+        return ids.filter { it in board.work && state.obj(it)?.phasedOut != true }
+            // cr 19, CR 400.7b: a grant goes on only on the spell and the permanent it becomes, not on its card anywhere else
+            .filter { id -> e.keeps == null || state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack } }.toSet()
     }
 
     private fun resolve(board: WorkBoard, e: ContinuousEffect, layer: Layer): Resolved {
@@ -721,6 +725,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     }
 
     private fun grantOrigin(e: ContinuousEffect, mechanic: Int, index: Int): AbilityOrigin = when {
+        e.keeps != null -> e.keeps
         e.effect != null -> AbilityOrigin.FromEffect(e.effect, mechanic, index)
         e.instance?.origin is AbilityOrigin.FromCounter -> e.instance.origin
         e.holder != null && e.instance != null -> AbilityOrigin.FromAbility(e.holder, e.instance.origin, mechanic, index)
@@ -728,6 +733,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         e.instance?.origin is AbilityOrigin.Rule && e.self != null -> AbilityOrigin.FromAbility(e.self, e.instance.origin, mechanic, index)
         else -> AbilityOrigin.FromEffect(EffectId(e.key), mechanic, index)
     }
+
+    /** cr 19: whether an effect object goes on giving what a static ability gave ([EffectObject.grantedAs]). */
+    private val keepsGrants: Boolean = state.effects.values.any { it.grantedAs != null }
 
     private fun apply(board: WorkBoard, resolved: Resolved) {
         resolved.ops.forEach { (id, ops) ->
@@ -765,7 +773,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             Op.LoseAllCreatureTypes -> p.copy(chars = c.copy(allCreatureTypes = false, subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Creature }))
             Op.LoseAllLandTypes -> p.copy(chars = c.copy(subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Land }))
             is Op.Colors -> p.copy(chars = c.copy(colors = Color.all.filter { it in op.colors || (op.add && it in c.colors) }))
-            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) }))
+            // cr 19, CR 400.7b: a grant that goes on applying and the static ability it came from give the same ability once
+            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) ||
+                keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
             is Op.Lose -> p.copy(chars = c.copy(abilities = if (op.keyword == null) emptyList() else c.abilities.without(op.keyword)))
             is Op.CantHave -> p.copy(chars = c.copy(abilities = c.abilities.without(op.keyword)), cantHave = p.cantHave + op.keyword)
             is Op.SetPT -> p.copy(chars = c.copy(power = op.power ?: c.power, toughness = op.toughness ?: c.toughness))

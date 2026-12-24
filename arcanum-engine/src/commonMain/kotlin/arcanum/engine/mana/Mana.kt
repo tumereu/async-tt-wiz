@@ -82,13 +82,15 @@ internal object Mana {
         val unknown: Boolean = false,
         /** Only some of the objects its cost could use were tried: a search that doesn't find a way can't deny. */
         val partial: Boolean = false,
+        /** cr 19: the label of an ability used up that may be activated only as though it hadn't been (CR 702.177b): one in a payment. */
+        val again: arcanum.api.AbilityLabel? = null,
     ) {
         val colors: Set<Color?> get() = yields.flatMap { it.colors }.toSet()
         val amount: Int get() = yields.sumOf { it.amount } + bonus.sumOf { it.amount }
         /** Interchangeable with [other] in a search: only one of two such needs trying first. */
         fun alike(other: Source) = exclusive && other.exclusive && ownCost == other.ownCost && life == other.life && damage == other.damage &&
             taps.isEmpty() && other.taps.isEmpty() && answers.isEmpty() && other.answers.isEmpty() && (leaves - id).isEmpty() && (other.leaves - other.id).isEmpty() &&
-            leaves.isEmpty() == other.leaves.isEmpty() && penalty == other.penalty && limit == other.limit &&
+            leaves.isEmpty() == other.leaves.isEmpty() && penalty == other.penalty && limit == other.limit && again == other.again &&
             yields.map { it.colors to it.amount } == other.yields.map { it.colors to it.amount } && bonus.map { it.colors to it.amount } == other.bonus.map { it.colors to it.amount } &&
             yields.map { it.snow } == other.yields.map { it.snow } && yields.map { it.production } == other.yields.map { it.production }
     }
@@ -525,6 +527,7 @@ internal object Mana {
         var own: ManaCost? = null
         var life = 0
         var limit = Legality.manaUsesLeft(snap, id, inst)
+        val again = ability.label?.takeIf { Legality.manaUsedAgain(snap, id, inst) }
         var exclusive = false
         var tier = 0
         val leaves = mutableSetOf<ObjectId>()
@@ -653,7 +656,7 @@ internal object Mana {
             if (ys.isEmpty() && !cantRead) return@mapNotNull null
             Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = own, life = life, damage = damage, tier = tier, taps = taps, leaves = away,
                 answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, limit = if (exclusive) 1 else limit,
-                bonus = if (tapsSelf) triggeredMana(snap, id, ys, triggers) else emptyList(), unknown = cantRead, partial = partial)
+                bonus = if (tapsSelf) triggeredMana(snap, id, ys, triggers) else emptyList(), unknown = cantRead, partial = partial, again = again)
         }
     }
 
@@ -1358,6 +1361,7 @@ internal object Mana {
         private fun fits(s: Source, life: Int, damage: Int): Boolean {
             if (s.exclusive && chosen.any { it.source.exclusive && it.source.id == s.id }) return false
             if (chosen.count { it.source.id == s.id && it.source.origin == s.origin } >= s.limit) return false
+            if (s.again != null && chosen.any { it.source.again == s.again }) return false
             if (s.leaves.isNotEmpty() && chosen.any { c -> c.source.leaves.any { it in s.leaves } }) return false
             if (s.taps.isNotEmpty() && chosen.any { c -> c.source.taps.any { it in s.taps } || (c.source.id in s.taps && c.source.exclusive) }) return false
             if (s.exclusive && chosen.any { s.id in it.source.taps }) return false

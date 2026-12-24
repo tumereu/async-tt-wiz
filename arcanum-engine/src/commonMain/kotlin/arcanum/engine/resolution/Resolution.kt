@@ -27,6 +27,7 @@ import arcanum.engine.query.Context
 import arcanum.engine.query.Evaluator
 import arcanum.engine.state.Bindings
 import arcanum.engine.state.NamedValue
+import arcanum.engine.state.ObjectId
 import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
@@ -75,10 +76,11 @@ internal object Resolution {
     fun resumeEvent(recorder: Recorder, continuation: Continuation.Event, answer: Answer): Progress =
         Events.resume(recorder, continuation, answer)
 
-    /** The steps of [item]: the chosen modes' steps in printed order (CR 700.2d, 608.2c), then the common ones (CR 700.2). */
+    /** The steps of [item]: those before its modes (a gift, CR 702.174j), the chosen modes' steps in printed order (CR 700.2d, 608.2c),
+     * then the common ones (CR 700.2). */
     fun stepsOf(item: StackItem): List<Step> {
         val instructions = Replacements.instructionsOf(item.ability) ?: return emptyList()
-        return item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } + instructions.steps
+        return instructions.stepsBeforeModes + item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } + instructions.steps
     }
 
     fun causeOf(item: StackItem) = Cause(item.controller, selfOf(item), item, item.id.toString())
@@ -92,7 +94,7 @@ internal object Resolution {
     private fun modeNames(item: StackItem, step: Int, names: Bindings): Bindings {
         val instructions = Replacements.instructionsOf(item.ability) ?: return names
         val options = instructions.modes?.options ?: return names
-        var start = 0
+        var start = instructions.stepsBeforeModes.size
         item.modes.forEachIndexed { position, index ->
             val mode = options.getOrNull(index) ?: return names
             if (step == start && mode.instructions.steps.isNotEmpty()) {
@@ -257,12 +259,9 @@ internal object Resolution {
             val facts = item.cast ?: act.state.obj(item.id)?.cast ?: return false
             return facts.paid.any { it.keyword == arcanum.api.Keyword.Gift.Kind && it.times > 0 }
         }
-        val origin = item.origin as? arcanum.engine.view.AbilityOrigin.Expansion ?: return false
-        if (item.ability !is arcanum.api.Ability.Triggered) return false
-        val printed = origin.keyword as? arcanum.engine.view.AbilityOrigin.Printed ?: return false
-        val card = (item.source as? arcanum.engine.state.ObjectId.Card)?.card ?: return false
-        val definition = act.state.objects.values.firstOrNull { it.card == card }?.definition ?: return false
-        return definition.faces.getOrNull(printed.face)?.abilities?.getOrNull(printed.index) is arcanum.api.Keyword.Gift
+        // cr 19: known by the gift trigger's own intervening if, wherever its source is by now: a token that has ceased to exist too (CR 704.5d, 608.2h)
+        val paid = (item.ability as? arcanum.api.Ability.Triggered)?.interveningIf as? arcanum.api.Condition.Paid ?: return false
+        return item.origin is arcanum.engine.view.AbilityOrigin.Expansion && paid.keyword == arcanum.api.Keyword.Gift.Kind
     }
 
     /** tla: whether [item] is the triggered ability of a firebending keyword's expansion (CR 702.189a), printed or granted. */
@@ -331,6 +330,7 @@ internal object Resolution {
             val values = arcanum.engine.view.Copiable(act.state).forToken(item.id)?.takeIf { it.faces.isNotEmpty() }
             if (c != null && values != null && PERMANENT_TYPES.any { c.isType(it) }) {
                 val attachTo = if (c.subtypes.any { it.name == "Aura" }) item.targets.values.flatten().firstOrNull() else null
+                arcanum.engine.casting.KeptGrants.asItResolves(act.recorder, item.id, becomes = item.id, item.controller)
                 act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(meaning)))
                 Actions.createTokens(act, causeOf(item), values, 1, item.controller, attachTo = attachTo,
                     fromSpellCopy = item.cast)
@@ -343,6 +343,8 @@ internal object Resolution {
         }
         val c = act.view()[item.id]?.characteristics
         val permanent = c != null && PERMANENT_TYPES.any { c.isType(it) }
+        if (permanent && !fizzled) (item.id as? ObjectId.Card)?.let {
+            arcanum.engine.casting.KeptGrants.asItResolves(act.recorder, it, becomes = it.next(), item.controller) }
         act.record(Change.StackItemRemoved(item, null, listOf(meaning)))
         if (permanent && !fizzled) {
             // CR 702.140c: a mutating creature spell with a legal target merges with it instead of entering

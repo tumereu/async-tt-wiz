@@ -120,7 +120,8 @@ internal object Fra {
     val DEALS_DAMAGE_TO_THAT_CREATURES_CONTROLLER = Regex("""(.+?) deals (\d+) damage to that (creature|permanent|spell)'s controller\.""") // rvr chunk 04: permanent; eld chunk 05a: spell
     val DEALS_DAMAGE_TO_UP_TO_ONE_AND_PLAYER = Regex("""(.+?) deals (\d+) damage to up to one target (.+?) and (\d+) damage to target player\.""")
     // afr chunk 08: also a number, and "up to five Dragon cards not named Tiamat that each have different names"
-    val SEARCH_UP_TO_X_DIFFERENT_NAMES = Regex("""[Ss]earch your library for up to (X|\w+) (.+?) (?:with|that each have) different names, reveal them, put them into your hand, then shuffle\.""")
+    // hou chunk 07: also "… with different names that each have mana value X, reveal them, …" (a quality of each found card)
+    val SEARCH_UP_TO_X_DIFFERENT_NAMES = Regex("""[Ss]earch your library for up to (X|\w+) (.+?) (?:with|that each have) different names(?: that each have (.+?))?, reveal them, put them into your hand, then shuffle\.""")
     val UNTAP_UP_TO = Regex("""Untap up to (\w+) target (.+)\.""")
     val UNTAP_ALL = Regex("""Untap all (.+)\.""")
     val UNTIL_NEXT_TURN_WHENEVER_ATTACK_OPPONENT = Regex("""Until your next turn, whenever one or more creatures attack one of your opponents, those creatures get \+(\d+)/\+(\d+) and gain (\w+) until end of turn\.""")

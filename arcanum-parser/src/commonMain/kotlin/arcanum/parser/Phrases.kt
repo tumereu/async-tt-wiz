@@ -961,7 +961,9 @@ internal object Filters {
         "foretell" to arcanum.api.Keyword.Foretell.Kind, // khm chunk 10: "card with foretell" (CR 702.143a)
         "emerge" to arcanum.api.Keyword.Emerge.Kind, // emn chunk 03: "a spell with emerge" (CR 702.119a)
         "kicker" to arcanum.api.Keyword.Kicker.Kind, // znr chunk 01: "card with a kicker ability" (CR 702.33a)
-        "cycling" to arcanum.api.Keyword.Cycling.Kind) // iko chunk 01: "card with a cycling ability" (typecycling too, CR 702.29f)
+        "cycling" to arcanum.api.Keyword.Cycling.Kind, // iko chunk 01: "card with a cycling ability" (typecycling too, CR 702.29f)
+        // hou chunk 07: Vizier of the Anointed, "a creature card with eternalize or embalm" (CR 702.128a, 702.129a)
+        "eternalize" to arcanum.api.Keyword.Eternalize.Kind, "embalm" to arcanum.api.Keyword.Embalm.Kind)
     private val OTHER_THAN_ATTACHED = Regex("""(.+) other than (?:enchanted|equipped) creature""")
     // chunk 42
     private val QUALIFIED_PERMANENT_CARD = Regex("""(.+) permanent cards?""")
@@ -1132,6 +1134,7 @@ internal object Events {
         DomPhrases.event(text)?.let { return it } // dom
         AerPhrases.event(text)?.let { return it } // aer
         SoiPhrases.event(text, self)?.let { return it } // soi
+        HouPhrases.event(text, self)?.let { return it } // hou
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
             "you" -> PlayerFilter.You
@@ -1348,10 +1351,12 @@ internal object Events {
         if (text == "you play a land") return EventPattern.PlayLand(players = PlayerFilter.You, lands = ObjectFilter.Any)
         // chunk 14: "a player casts an instant or sorcery spell", "a player taps an Island for mana", "an opponent gains life"
         // neo chunk 10: "you activate a ninjutsu ability" (an ability of that keyword's expansion, granted ones too, CR 702.49a)
+        // hou chunk 07: Vizier of the Anointed, "you activate an eternalize or embalm ability" (an ability of either keyword's expansion)
         ACTIVATES_KEYWORD_ABILITY.matchEntire(text)?.let { m ->
-            val kind = arcanum.api.KeywordKind.byId(m.groupValues[2]) ?: return@let
+            val abilities = listOf(m.groupValues[2], m.groupValues[3]).filter { it.isNotEmpty() }
+                .map { ObjectFilter.AbilityOf(keyword = arcanum.api.KeywordKind.byId(it) ?: return@let) }
             return EventPattern.Activate(ObjectFilter.Any, if (m.groupValues[1] == "you") PlayerFilter.You else PlayerFilter.Opponent,
-                ability = ObjectFilter.AbilityOf(keyword = kind))
+                ability = abilities.singleOrNull() ?: ObjectFilter.Or(abilities))
         }
         PLAYER_CASTS.matchEntire(text)?.let { m ->
             val kind = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.spellKind(it) ?: return null } ?: ObjectFilter.Any
@@ -1722,7 +1727,7 @@ internal object Events {
     private val DEALS_COMBAT_DAMAGE_TO_A_PLAYER = Regex("""(.+) deals combat damage to (a player|enchanted player)""")
     // chunk 14
     private val PLAYER_CASTS = Regex("""a player casts an? (?:(.+) )?spell""")
-    private val ACTIVATES_KEYWORD_ABILITY = Regex("""(you|an opponent) activates? an? ([a-z]+) ability""")
+    private val ACTIVATES_KEYWORD_ABILITY = Regex("""(you|an opponent) activates? an? ([a-z]+)(?: or ([a-z]+))? ability""")
     private val PLAYER_TAPS_FOR_MANA = Regex("""a player taps (.+) for mana""")
     // chunk 20
     private val BECOMES_UNATTACHED = Regex("""(.+) becomes unattached from an? (.+)""")

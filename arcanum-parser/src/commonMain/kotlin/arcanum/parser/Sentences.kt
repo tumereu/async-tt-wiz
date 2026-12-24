@@ -306,6 +306,16 @@ internal class Sentences(
         }
     }
 
+    /** hou chunk 07: the mana value of the spell a cast trigger's event fixes it as ("a spell with mana value equal to the number of doom counters
+     * on this enchantment"): what its "that much" is, the spell's mana value (as it last existed on the Stack, CR 608.2h); null for other
+     * triggers. */
+    private fun castManaValue(events: List<EventPattern>): Value? {
+        val spell = (events.singleOrNull() as? EventPattern.Cast)?.spell ?: return null
+        val parts = (spell as? ObjectFilter.And)?.all ?: listOf(spell)
+        if (parts.none { it is ObjectFilter.ManaValue && it.comparison == arcanum.api.Comparison.Equal }) return null
+        return Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.EventObject(EventRole.Object), arcanum.api.Combine.Single)
+    }
+
     private fun amountOf(condition: arcanum.api.Condition): Value? = when (condition) {
         is arcanum.api.Condition.HappenedThisTurn -> Value.EventsThisTurn(condition.event, condition.measure)
         is arcanum.api.Condition.Prime -> condition.value
@@ -3546,7 +3556,9 @@ internal class Sentences(
             ?: trigger.events.takeIf { events -> events.size > 1 && events.all { selfEntersOrAttacks(it) } }?.firstOrNull { it is EventPattern.Attack }
             ?: trigger.events.first()
         // dsk chunk 13: "that much"/"that many" after an intervening if: the amount the condition counts
-        conditionAmount = interveningIf?.let(::amountOf)
+        // hou chunk 07: Imminent Doom, "Whenever you cast a spell with mana value equal to …, … that much damage …": the number the trigger compared,
+        // the spell's mana value as it was cast (CR 603.2, 608.2h), not a number counted again as the ability resolves
+        conditionAmount = interveningIf?.let(::amountOf) ?: castManaValue(trigger.events)
         conditionDifference = interveningIf?.let(::differenceOf)
         tmtLastIf = interveningIf // tmt
         var instructions = try {
@@ -8128,6 +8140,18 @@ internal class Sentences(
         Hou.REPEAT_THE_FOLLOWING_PROCESS.matchEntire(text)?.let { m ->
             val times = if (m.groupValues[1] == "X") Value.Announced("X") else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
             return listOf(Step.Repeat(times, effect(m.groupValues[2], context) ?: return null))
+        }
+        // hou chunk 07: Nissa's Encouragement, "Search your library and graveyard for a card named A, a card named B, and a card named C. Reveal those
+        // cards, put them into your hand, then shuffle.": one search for one card of each name (a name with a comma is one name, CR 201.2) in both
+        // zones (CR 701.23a); one of them in the graveyard must be found, from either zone, those only in the library needn't be (CR 701.23b, the
+        // engine's must-find)
+        Hou.SEARCH_FOR_NAMED_CARDS_REVEAL_HAND.matchEntire(text)?.let { m ->
+            val names = m.groupValues[2].removePrefix("a card named ").split(Hou.A_CARD_NAMED_SEPARATOR)
+            if (names.size < 2 || names.any { it.isBlank() || "and/or" in it }) return null
+            val zones = if (m.groupValues[1].isEmpty()) listOf(Zone.Library) else listOf(Zone.Library, Zone.Graveyard)
+            return listOf(Step.Do(Effect.Search(Players.You, ObjectFilter.Or(names.map { ObjectFilter.Named(it) }), max = Value.Fixed(names.size), reveal = true,
+                    zones = zones, differentNames = true, bind = "found", searcher = Players.You)),
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Hand))), Step.Do(Effect.Shuffle(Players.You)))
         }
         return null
     }
@@ -21571,17 +21595,27 @@ internal class Sentences(
         // fra chunk 09: "search your library for up to X basic land cards with different names, reveal them, put them into your hand,
         // then shuffle." (X as it was cast, CR 107.3m)
         Fra.SEARCH_UP_TO_X_DIFFERENT_NAMES.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[2].replaceFirst(LazyRegexes.PLURAL_FIRST_WORD, "$1").let { if (it.endsWith("s")) it.removeSuffix("s") else it }.replaceFirst(" cards ", " card ")) ?: return null
-            val max = if (m.groupValues[1] == "X") Value.CastX(Objects.Self) else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
+            val noun = m.groupValues[2].replaceFirst(LazyRegexes.PLURAL_FIRST_WORD, "$1").let { if (it.endsWith("s")) it.removeSuffix("s") else it }.replaceFirst(" cards ", " card ")
+            // hou chunk 07: Uncage the Menagerie, "… with different names that each have mana value X" (each found card has it, CR 701.23a)
+            val filter = Filters.noun(if (m.groupValues[3].isEmpty()) noun else "$noun with ${m.groupValues[3]}") ?: return null
+            // hou chunk 07: X announced as a spell is cast (CR 107.3a); in an enters trigger the X the permanent was cast with (`withX`, CR 107.3m)
+            val max = if (m.groupValues[1] == "X") Value.Announced("X") else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = max, reveal = true, zones = listOf(Zone.Library), differentNames = true,
                 bind = "found", searcher = Players.You)), Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Hand))), Step.Do(Effect.Shuffle(Players.You)))
         }
         // fra chunk 09: "Untap up to two target lands.", "untap all tokens you control."
         Fra.UNTAP_UP_TO.matchEntire(sentence)?.let { m ->
-            val noun = m.groupValues[2].removeSuffix("s")
-            val name = Filters.slotName(noun)
-            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Fixed(0), max = Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))
-            return listOf(Step.Do(Effect.Untap(Objects.Target(name))))
+            // hou chunk 07: Nissa, Genesis Mage, "Untap up to two target creatures and up to two target lands.": a slot for each "target", one
+            // object may be chosen for both (a creature land, CR 115.3)
+            val groups = Hou.AND_UP_TO_N_TARGET.matchEntire(m.groupValues[2])?.let { g -> listOf(m.groupValues[1] to g.groupValues[1], g.groupValues[2] to g.groupValues[3]) }
+                ?: listOf(m.groupValues[1] to m.groupValues[2])
+            val slots = groups.map { (count, nouns) ->
+                val noun = nouns.removeSuffix("s")
+                TargetSlot(Filters.slotName(noun), TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Fixed(0), max = Value.Fixed(Numbers.count(count) ?: return null))
+            }
+            if (slots.map { it.name }.distinct().size < slots.size) return null
+            context.targets += slots
+            return listOf(Step.Do(Effect.Untap(slots.map { Objects.Target(it.name) }.let { it.singleOrNull() ?: Objects.Union(it) })))
         }
         Fra.UNTAP_ALL.matchEntire(sentence)?.let { m ->
             val noun = m.groupValues[1]

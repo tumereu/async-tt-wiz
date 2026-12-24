@@ -1,9 +1,12 @@
 package arcanum.parser
 
 import arcanum.api.Combine
+import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.EventPattern
 import arcanum.api.Measure
+import arcanum.api.NumericProperty
+import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
@@ -50,12 +53,35 @@ internal object Hou {
     // hou chunk 05: Hour of Glory, "If that creature was a God, its controller reveals their hand and exiles all cards from it with the same name as
     // that creature." after an exile of a target
     val IF_WAS_CONTROLLER_REVEALS_EXILES_SAME_NAME = Regex("""If that (creature|permanent) was an? (.+?), its controller reveals their hand and exiles all cards from it with the same name as that \1\.""")
+    // hou chunk 07: Nissa's Encouragement, "Search your library and graveyard for a card named Forest, a card named Brambleweft Behemoth, and a card
+    // named Nissa, Genesis Mage. Reveal those cards, put them into your hand, then shuffle."; the names split at ", a card named" / ", and a card
+    // named" (a name may hold a comma: "Nissa, Genesis Mage")
+    val SEARCH_FOR_NAMED_CARDS_REVEAL_HAND = Regex("""Search your library( and graveyard)? for (a card named .+?)\. Reveal those cards, put them into your hand, then shuffle\.""")
+    val A_CARD_NAMED_SEPARATOR = Regex(""",? (?:and )?a card named """)
+    // hou chunk 07: Nissa, Genesis Mage, "Untap up to two target creatures and up to two target lands." (the part after the first "target")
+    val AND_UP_TO_N_TARGET = Regex("""(.+?) and up to (\w+) target (.+)""")
 }
 
 internal object HouPhrases {
     // hou chunk 06: Gideon's Defeat, "white creature that's attacking or blocking"; Abandoned Sarcophagus, "spells that have a cycling ability"
     private val THATS_STATUS = Regex("""(.+?) that's (attacking or blocking|attacking|blocking|tapped|untapped)""")
     private val THAT_HAS_A_KEYWORD_ABILITY = Regex("""(.+?) that (?:has|have) an? ([a-z]+) ability""")
+    // hou chunk 07: Imminent Doom, "you cast a spell with mana value equal to the number of doom counters on this enchantment"; Chalice of the
+    // Void, "a player casts a spell with mana value equal to the number of charge counters on this artifact"
+    private val CASTS_WITH_MANA_VALUE_EQUAL_TO_COUNTERS =
+        Regex("""(you|a player|an opponent) casts? an? (?:(.+?) )?spell with mana value equal to the number of (\S+) counters on (.+)""")
+
+    /** hou chunk 07: a cast of a spell whose mana value equals the number of counters of a kind on this object as it is cast (CR 601.2i, 603.2; X
+     * counted on the Stack, CR 202.3e); [self]: this object's names. Null when [text] isn't such an event. */
+    fun event(text: String, self: Set<String>): EventPattern? {
+        CASTS_WITH_MANA_VALUE_EQUAL_TO_COUNTERS.matchEntire(text)?.takeIf { it.groupValues[4] in self }?.let { m ->
+            val kind = Counters.kind(m.groupValues[3]) ?: return null
+            val spell = if (m.groupValues[2].isEmpty()) ObjectFilter.Category(ObjectCategory.Spell) else Filters.spellKind(m.groupValues[2]) ?: return null
+            val by = when (m.groupValues[1]) { "you" -> PlayerFilter.You; "an opponent" -> PlayerFilter.Opponent; else -> PlayerFilter.Any }
+            return EventPattern.Cast(Filters.all(spell, ObjectFilter.ManaValue(Comparison.Equal, Value.Of(NumericProperty.Counters(kind), Objects.Self, Combine.Single))), by)
+        }
+        return null
+    }
 
     fun noun(phrase: String): ObjectFilter? {
         // hou chunk 06: the status read as it is before the noun ("attacking or blocking white creature", CR 508.1k, 509.1g)

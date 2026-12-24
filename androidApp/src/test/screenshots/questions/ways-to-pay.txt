@@ -1,0 +1,1 @@
+A cost that can be paid in three ways: each button says what its way takes ("Sacrifice an artifact or creature", "Pay 5 life"), the longest on two lines.

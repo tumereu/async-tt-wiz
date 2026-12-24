@@ -192,7 +192,8 @@ class AerChunk01CrewAndEnchantScenariosTest {
         alice.battlefield(pride, grinder, ox)
         alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
         alice.activates(pride)
-        assertEquals(listOf("Tap creatures", "Remove a loyalty counter"), decision<Decision.ChooseOption>().options)
+        assertEquals(listOf("Tap any number of other untapped creatures you control with total power 3 or more",
+            "Remove a loyalty counter from a planeswalker you control"), decision<Decision.ChooseOption>().options)
         option("Remove a loyalty counter")
         expect {
             hearthWarden.counters(loyalty) shouldBe 2
@@ -228,7 +229,7 @@ class AerChunk01CrewAndEnchantScenariosTest {
     fun prideCrewedWithTheOxCostsNoLoyalty() = scenario {
         alice.battlefield(pride, ox)
         alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
-        alice.activates(pride, option = "Tap creatures", choosing = listOf(ox))
+        alice.activates(pride, option = "Tap any number", choosing = listOf(ox))
         resolveAll()
         expect {
             pride.types shouldBe artifactCreature
@@ -267,7 +268,8 @@ class AerChunk01CrewAndEnchantScenariosTest {
         bob.battlefield(rivalWarden, counters = listOf(loyalty to 4))
         assertTrue(Engine.options(state, alice.id).filterIsInstance<Input.Activate>().none { it.source == card(pride) }, "crew isn't offered")
         val neither = assertFailsWith<IllegalArgumentException> { alice.activates(pride) }
-        assertEquals("None of [Tap creatures, Remove a loyalty counter] can be paid", neither.message)
+        assertEquals("None of [Tap any number of other untapped creatures you control with total power 3 or more, " +
+            "Remove a loyalty counter from a planeswalker you control] can be paid", neither.message)
         val tooWeak = assertFailsWith<IllegalArgumentException> { alice.activates(grinder) }
         assertEquals("Their total power can't reach 3", tooWeak.message)
     }

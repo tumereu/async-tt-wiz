@@ -533,7 +533,8 @@ internal object Effects {
             // fin: CR 725.1a, b: waiting triggers cease to exist and every other object on the Stack is exiled; the resolving one is exiled as it
             // leaves ([Resolution.finish]) and the turn goes on from its cleanup step ([arcanum.engine.turn.Steps.endTheTurn])
             Effect.EndTurn -> {
-                act.state.triggered.toList().let { waiting -> if (waiting.isNotEmpty()) act.record(Change.TriggersWaiting(waiting, emptyList())) }
+                // CR 725.1a; an "until" return still waiting (CR 610.3) is no triggered ability
+                act.state.triggered.toList().let { waiting -> if (waiting.any { !it.oneShot }) act.record(Change.TriggersWaiting(waiting, waiting.filter { it.oneShot })) }
                 act.state.stack.filter { it != scope.cause.item?.id }.forEach { id ->
                     val item = act.state.stackItems[id] ?: return@forEach
                     if (act.state.obj(id) != null && item.kind == arcanum.engine.state.StackItemKind.Spell) {
@@ -677,9 +678,8 @@ internal object Effects {
                 scope.players(effect.players).forEach { p ->
                     val control = arcanum.engine.state.PlayerControl(p, controller, combatOnly = effect.combatPhase, thenExtraTurn = effect.thenExtraTurn)
                     val turn = act.state.turn
-                    // tla: only their next combat phase (CR 724.2): this turn's when it is theirs and its combat is still to come
-                    val now = effect.combatPhase && turn.active == p && turn.step in BEFORE_COMBAT
-                    act.record(Changes.step(act.state, if (now) turn.copy(controlled = control, controlledBefore = turn.controlledBefore + listOfNotNull(turn.controlled)) else turn.copy(controlNext = turn.controlNext + control)))
+                    // tla: only their next combat phase (CR 724.2), this turn's too: it waits until one begins (turn/Steps)
+                    act.record(Changes.step(act.state, turn.copy(controlNext = turn.controlNext + control)))
                 }
             }
             // CR 702.179c: speed increases (from none to the amount), at most 4
@@ -976,7 +976,7 @@ internal object Effects {
             // each move goes to the bottom below the last, or to the top above it
             ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
                 val cards = objects.flatMap { listOf(it) + components(it) }
-                val order = act.order(owner, scope.self, cards, "Order, first on top")
+                val order = act.order(owner, scope.self, cards, if (dest.libraryPosition!! < 0) "Order on the bottom, first on top" else "Order, first on top")
                 if (cards.size > objects.size) arranged += order
                 val chosen = order.filter { it in objects }
                 if (dest.libraryPosition!! < 0) chosen else chosen.reversed()
@@ -1732,7 +1732,7 @@ internal object Effects {
         scope.event?.objects?.forEach { r -> names = names.with(arcanum.engine.query.Evaluator.eventObjects(r.role), NamedValue.Objects(r.ids)) }
         // gtc backfill: a copy of the object an event names ("become a copy of that card", the card put into a graveyard) is
         // found now and kept by name (D37): the event is gone when the copy effect is applied later (CR 707.2)
-        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.map { m ->
+        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.map { abilitiesAsResolved(e, it) }.map { m ->
             if (m !is Mechanic.CopyOf || !m.objects.toString().contains("EventObject")) return@map m
             val of = e.objects(m.objects).firstOrNull() ?: return@map m
             names = names.with(COPY_OF, NamedValue.Objects(listOf(of)))
@@ -1811,6 +1811,17 @@ internal object Effects {
         return zone != Zone.Battlefield && zone != Zone.Stack
     }
 
+
+    /** hou chunk 06: a [Mechanic.GainAbilitiesOf] fixed as the effect is created ([Mechanic.GainAbilitiesOf.asResolved]): the keyword abilities of
+     * its kinds its objects have now, each instance as it is ("hexproof from white" stays that, CR 702.11d), kept for the effect's duration
+     * whatever later happens to those objects (CR 608.2h, 611.2c). */
+    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic): Mechanic {
+        if (m !is Mechanic.GainAbilitiesOf || !m.asResolved) return m
+        val kinds = m.onlyKeywords.orEmpty()
+        return Mechanic.GainAbilities(e.objects(m.objects).flatMap { id ->
+            e.characteristics(id)?.abilities.orEmpty().mapNotNull { (it.ability as? arcanum.api.Keyword)?.takeIf { k -> k.kind in kinds } }
+        }.distinct())
+    }
 
     /** Fixes a mechanic's numbers when they don't depend on each affected object (CR 608.2h, 611.2c). */
     private fun fix(e: Evaluator, mechanic: Mechanic): Mechanic = fixOwn(e, fixAsResolved(e, mechanic))
@@ -2189,9 +2200,12 @@ internal object Effects {
     /** CR 726.1, 727.1: one monarch, one player with the initiative. */
     private fun designate(scope: Scope, player: PlayerId, designation: Designation) {
         val act = scope.act
-        act.state.players.filter { it.id != player && designation in it.designations }.forEach {
-            act.record(arcanum.engine.change.Changes.designation(it.id, designation, false))
-        }
+        // CR 726.3, 727.3: only one player is the monarch or has the initiative; cr 20, CR 702.131c, 702.195b: any number have the city's blessing
+        // or an enduring story, each for the rest of the game
+        if (designation == Designation.Monarch || designation == Designation.Initiative)
+            act.state.players.filter { it.id != player && designation in it.designations }.forEach {
+                act.record(arcanum.engine.change.Changes.designation(it.id, designation, false))
+            }
         if (designation !in act.state.player(player).designations) act.record(arcanum.engine.change.Changes.designation(player, designation, true))
         // CR 727.2, 727.5: taking the initiative triggers, also for the player who has it
         if (designation == Designation.Initiative) act.record(Change.Happened(GameEvent.TookInitiative(player)))
@@ -2286,6 +2300,12 @@ internal object Effects {
     private fun keywordAction(scope: Scope, action: KeywordAction, bind: String?) {
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
         if (action is KeywordAction.Connive) return connive(scope, action)
+        // soi chunk 03: investigating twice is investigating, then investigating again (CR 701.16a): each Clue is created by itself, so "whenever one or more
+        // tokens you control enter" triggers for each of them and what replaces creating tokens applies to each; how often is worked out first
+        if (action is KeywordAction.Investigate && action.count != Value.Fixed(1)) {
+            repeat(scope.value(action.count)) { keywordAction(scope, KeywordAction.Investigate(Value.Fixed(1)), bind) }
+            return
+        }
         // afr: a player who can't do it ("can't venture into the dungeon more than once each turn") doesn't, and it isn't done (CR 101.2)
         if (scope.act.view().players[scope.actor]?.mechanics.orEmpty().any { (it.mechanic as? arcanum.api.Mechanic.CantDoKeywordAction)?.action == action.kind }) return
         val done = when (action) {
@@ -2320,8 +2340,6 @@ internal object Effects {
 
     /** One [GameEvent.KeywordActionDone] each: who does [action], and to or with what. */
     private fun doers(scope: Scope, action: KeywordAction): List<Pair<PlayerId, List<ObjectId>>> = when (action) {
-        // CR 701.16a: investigating twice is investigating, then investigating again
-        is KeywordAction.Investigate -> List(scope.value(action.count).coerceAtLeast(0)) { scope.actor to emptyList() }
         // CR 701.50e: conniving 0 is no event; CR 701.50b: one that has left connives as it last existed
         is KeywordAction.Connive -> if (scope.value(action.count) <= 0) emptyList() else scope.objects(action.objects).distinct().mapNotNull(lastControlled(scope))
         // CR 701.63b: enduring 0 is nothing
@@ -2682,8 +2700,6 @@ internal object Effects {
         act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Airbend, scope.actor, exiled)))
     }
 
-    private val BEFORE_COMBAT = setOf(arcanum.api.TurnStep.Untap, arcanum.api.TurnStep.Upkeep, arcanum.api.TurnStep.Draw,
-        arcanum.api.TurnStep.PrecombatMain)
     private const val POPULATED = "\$populated"
     private const val EXERTED = "\$exerted"
 }

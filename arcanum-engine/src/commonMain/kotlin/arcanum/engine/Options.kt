@@ -562,7 +562,8 @@ internal object Options {
                 val targets = CombatRules.attackTargets(snap, player)
                 // CR 508.1d: from the least that obeys the requirements (none without any), one more attacker, another
                 // target, another attacker in place of one, or another target with another creature taking over the attack left
-                val base = CombatRules.requiredAttack(snap, player)
+                val required = CombatRules.requiredAttack(snap, player)
+                val base = required.least
                 val retargeted = base.flatMap { a ->
                     targets.filter { it != a.target && CombatRules.canAttack(snap, player, a.attacker, it) }
                         .map { t -> base.map { if (it.attacker == a.attacker) Attack(a.attacker, t) else it } }
@@ -572,7 +573,7 @@ internal object Options {
                 }
                 // Another creature instead of one that must attack (when a restriction lets only some of them)
                 val swapped = base.flatMap { a -> others.map { o -> base - a + o } }
-                fun legal(d: List<Attack>) = CombatRules.illegalAttack(snap, player, d) == null && Banding.illegal(snap, d) == null &&
+                fun legal(d: List<Attack>) = CombatRules.illegalAttack(snap, player, d, required) == null && Banding.illegal(snap, d) == null &&
                     // rtr chunk 07: a declaration whose cost to attack can't be paid isn't made (CR 508.1d)
                     CombatRules.canPayToAttack(snap, player, d)
                 // xln: an attacker sent elsewhere while another creature takes over the attack it left, when that attack is what a
@@ -585,7 +586,11 @@ internal object Options {
                             .map { id -> moved.filter { it.attacker != id } + Attack(id, a.target) }.firstOrNull { legal(it) }
                     }
                 }
-                val plain = (listOf(base) + retargeted + others.map { base + it } + swapped + mended).distinct().filter { legal(it) }
+                // CR 508.1c: a creature that can't attack alone attacks with the first other one that may join it
+                val joined = if (base.isNotEmpty()) emptyList() else others.filter { CombatRules.cantAttackAlone(snap, it.attacker) }.mapNotNull { a ->
+                    others.filter { it.attacker != a.attacker }.map { listOf(a, it) }.firstOrNull { legal(it) }
+                }
+                val plain = (listOf(base) + retargeted + others.map { base + it } + swapped + mended + joined).distinct().filter { legal(it) }
                 // The choices made with a declaration, each on one of them: optional costs to attack paid (CR 508.1g), creatures
                 // enlisted (CR 702.154a), an attacking band (CR 702.22c)
                 val extras = plain.flatMap { d -> listOfNotNull(paying(snap, d), enlisting(snap, player, d), banded(snap, d)) }

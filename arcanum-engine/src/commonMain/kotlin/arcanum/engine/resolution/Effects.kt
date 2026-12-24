@@ -365,7 +365,8 @@ internal object Effects {
             is Effect.RemoveFromCombat -> removeFromCombat(scope, onBattlefield(scope, effect.objects))
             is Effect.RemoveAllDamage -> onBattlefield(scope, effect.objects).forEach { id ->
                 val o = act.state.objOrThrow(id)
-                if (o.damage > 0 || o.deathtouchDamage) act.record(Change.DamageMarked(id, o.damage, 0, o.deathtouchDamage, false))
+                // cr 25: the marked damage only: what a source with deathtouch dealt still counts at the next check (CR 701.69a, 704.5h)
+                if (o.damage > 0) act.record(Change.DamageMarked(id, o.damage, 0, o.deathtouchDamage, o.deathtouchDamage))
             }
             is Effect.CreateDelayedTrigger -> createDelayed(scope, effect.trigger, effect.instructions, effect.duration, effect.repeats, laterTurn = effect.laterTurn,
                 inTurn = effect.inTurn?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return },
@@ -1563,8 +1564,25 @@ internal object Effects {
         if (slot != arcanum.api.Keyword.Enchant.SLOT) return null
         if (act.state.obj(id)?.bestowed == true)
             return arcanum.api.TargetSlot(slot, arcanum.api.TargetKind.Objects(arcanum.api.ObjectFilter.Type(CardType.Creature)), Value.Fixed(1), Value.Fixed(1))
-        val enchant = act.view()[id]?.characteristics?.keywords?.filterIsInstance<arcanum.api.Keyword.Enchant>()?.firstOrNull() ?: return null
-        return arcanum.api.TargetSlot(slot, enchant.what, Value.Fixed(1), Value.Fixed(1))
+        val enchant = act.view()[id]?.characteristics?.keywords?.let(::enchants) ?: return null
+        return arcanum.api.TargetSlot(slot, enchant, Value.Fixed(1), Value.Fixed(1))
+    }
+
+    // cr 25
+    /** What an Aura spell with [keywords] may target: what all its enchant abilities allow (CR 702.5c); null without one. */
+    internal fun enchants(keywords: List<arcanum.api.Keyword>): arcanum.api.TargetKind? {
+        val all = keywords.filterIsInstance<arcanum.api.Keyword.Enchant>().map { it.what }.distinct()
+        if (all.size <= 1) return all.singleOrNull()
+        val objects = all.map { when (it) { is arcanum.api.TargetKind.Objects -> it.filter; is arcanum.api.TargetKind.Either -> it.objects; is arcanum.api.TargetKind.Players -> null } }
+        val players = all.map { when (it) { is arcanum.api.TargetKind.Players -> it.filter; is arcanum.api.TargetKind.Either -> it.players; is arcanum.api.TargetKind.Objects -> null } }
+        val objectFilter = if (null in objects) null else arcanum.api.ObjectFilter.And(objects.filterNotNull())
+        val playerFilter = if (null in players) null else arcanum.api.PlayerFilter.And(players.filterNotNull())
+        return when {
+            objectFilter != null && playerFilter != null -> arcanum.api.TargetKind.Either(objectFilter, playerFilter)
+            playerFilter != null -> arcanum.api.TargetKind.Players(playerFilter)
+            // no object and no player meets them all
+            else -> arcanum.api.TargetKind.Objects(objectFilter ?: arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Any))
+        }
     }
 
     /** Puts the copy [copyId] of [original] (the spell or ability [id]) with [targets] onto the Stack. */
@@ -2275,11 +2293,13 @@ internal object Effects {
     private fun replacedGuard(applied: arcanum.engine.view.AppliedMechanic, verb: String) = "\$$verb-replaced:${applied.source}:${applied.origin?.key}"
     private const val CONNIVER = "\$conniver"
 
-    /** ecl: the creatures [player] could blight (CR 701.68a): creatures they control. */
-    fun blightable(scope: Scope, player: arcanum.engine.state.PlayerId): List<ObjectId> {
+    /** ecl: the creatures [player] could blight (CR 701.68a): creatures they control that -1/-1 counters can be put on (cr 25, CR 701.68b). */
+    fun blightable(scope: Scope, player: arcanum.engine.state.PlayerId): List<ObjectId> =
+        creaturesOf(scope, player).filter { Actions.canPutCounters(scope.act, scope.cause.copy(controller = player), TargetRef.Object(it), CounterKind.PowerToughness(-1, -1)) }
+
+    private fun creaturesOf(scope: Scope, player: arcanum.engine.state.PlayerId): List<ObjectId> {
         val e = scope.eval()
-        return scope.act.state.battlefield.filter { e.controllerOf(it) == player && e.characteristics(it)?.isType(arcanum.api.CardType.Creature) == true &&
-            scope.act.state.obj(it)?.phasedOut != true }
+        return scope.act.state.phasedIn.filter { e.controllerOf(it) == player && e.characteristics(it)?.isType(arcanum.api.CardType.Creature) == true }
     }
 
     /** fra: what [player] can behold (CR 701.4a): matching cards in their hand and permanents they control. */
@@ -2560,10 +2580,12 @@ internal object Effects {
             is KeywordAction.Blight -> {
                 val n = scope.value(action.count)
                 val blighted = scope.players(action.players).flatMap { p ->
-                    val options = blightable(scope, p)
+                    // cr 25: told to blight, a player whose creatures all can't get the counters still does, with nothing put (CR 701.68d)
+                    val options = blightable(scope, p).ifEmpty { creaturesOf(scope, p) }
                     if (options.isEmpty() || n <= 0) return@flatMap emptyList<ObjectId>()
                     val chosen = act.chooseObjects(p, scope.self, options, 1, 1, "Blight $n").firstOrNull() ?: return@flatMap emptyList<ObjectId>()
-                    Actions.putCounters(act, cause, TargetRef.Object(chosen), CounterKind.PowerToughness(-1, -1), n)
+                    // cr 25: the player who blights puts the counters ("if you would put", CR 701.68a), not the one whose ability says so
+                    Actions.putCounters(act, cause.copy(controller = p), TargetRef.Object(chosen), CounterKind.PowerToughness(-1, -1), n)
                     act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Blight, p, listOf(chosen))))
                     listOf(chosen)
                 }

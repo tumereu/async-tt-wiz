@@ -360,6 +360,17 @@ internal object Costs {
         return bars.any { eval.matches(it.permanents, id) }
     }
 
+    // cr 25
+    /** Whether counters of a kind can't be put on an object by [player] paying a cost of [source] ("… can't have counters put on them", CR 614.17b). */
+    fun countersBarred(snap: Snapshot, player: PlayerId, source: ObjectId?): (ObjectId, arcanum.api.CounterKind) -> Boolean {
+        // worked out on a board of its own only when some effect keeps counters off something
+        if (snap.view.game.rules.none { r -> (r.mechanic as? Mechanic.Replacement)?.let { it.event is arcanum.api.EventPattern.CountersPut && arcanum.api.Modification.Skip in it.modify } == true })
+            return { _, _ -> false }
+        val act = arcanum.engine.action.Act(arcanum.engine.change.Recorder(snap.state.deepCopy(), snap.view, snap.prefs), arcanum.engine.action.Asker.NONE)
+        val cause = arcanum.engine.action.Cause(player, source, key = "cost")
+        return { id, kind -> !arcanum.engine.action.Actions.canPutCounters(act, cause, arcanum.engine.state.TargetRef.Object(id), kind) }
+    }
+
     /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred]. */
     fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
                      castOrActivate: Boolean = true, manaAbility: Boolean = false): ObjectChoice? {
@@ -405,6 +416,7 @@ internal object Costs {
             }
             else -> emptyList()
         }
+        val counters by lazy { countersBarred(snap, player, self) } // cr 25
         val options = candidates.filter { id ->
             // CR 602.2b, 701.26a: the {T} of the same cost has tapped the source first, so "Tap an untapped creature" can't be the source
             id != self && !(part is CostPart.TapObjects && id == tappedByCost) && eval.matches(choose.filter, id) && when (part) {
@@ -414,6 +426,9 @@ internal object Costs {
                 is CostPart.UntapObjects -> s.obj(id)?.tapped == true && !cantUntap(snap, id) // cr 08
                 is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) // znr chunk 07b
                 is CostPart.RemoveCounters -> (part.kind?.let { k -> s.obj(id)?.counters(k) ?: 0 } ?: s.obj(id)?.counters?.sumOf { it.count } ?: 0) > 0
+                // cr 25: nor what the counters can't be put on (CR 701.68b, 614.17b)
+                is CostPart.PutCounters -> !counters(id, part.kind)
+                is CostPart.Action -> part.action !is arcanum.api.KeywordAction.Blight || !counters(id, arcanum.api.CounterKind.PowerToughness(-1, -1))
                 else -> true
             }
         }

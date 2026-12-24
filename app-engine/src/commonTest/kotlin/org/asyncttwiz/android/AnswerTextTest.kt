@@ -126,6 +126,10 @@ class AnswerTextTest {
         assertEquals("Bob chose trample", one(Decision.ChooseOption(d, bob, wave, listOf("reach", "trample")), Answer.Option("trample")))
         assertEquals("Bob chose 3", one(Decision.ChooseNumber(d, bob, wave, 0, 5), Answer.Number(3)))
         assertEquals("Bob chose blue", one(Decision.ChooseColor(d, bob, wave, Color.all), Answer.ColorChoice(Color.Blue)))
+        // STK-263: several colours chosen at once, each named
+        assertEquals("Bob chose red and green", one(Decision.ChooseColors(d, bob, wave, Color.all, 2, 2), Answer.Colors(listOf(Color.Red, Color.Green))))
+        assertEquals("Bob chose white, blue, black, red and green",
+            one(Decision.ChooseColors(d, bob, wave, Color.all, 1, 5), Answer.Colors(Color.all)))
         assertEquals("Bob chose you", one(Decision.ChoosePlayer(d, bob, wave, listOf(alice, bob)), Answer.Player(alice)))
         assertEquals("Bob chose Bob's Ember Cub", one(Decision.ChooseObjects(d, bob, wave, listOf(cub), 1, 1, "Choose a creature"), Answer.Objects(listOf(cub))))
         val order = Decision.OrderTriggers(d, bob, null, emptyList())

@@ -50,6 +50,13 @@ internal object AnswerCheck {
             }
             is Decision.ChooseOption -> among(listOf(expect<Answer.Option>(decision, answer).chosen), decision.options, "an option offered")
             is Decision.ChooseColor -> among(listOf(expect<Answer.ColorChoice>(decision, answer).color), decision.among, "a colour offered")
+            is Decision.ChooseColors -> {
+                val chosen = expect<Answer.Colors>(decision, answer).chosen
+                // CR 106.1a, 105.1: different colours
+                distinct(chosen, "colour")
+                among(chosen, decision.among, "a colour offered")
+                count(chosen.size, decision.min, decision.max, "colours")
+            }
             is Decision.ChooseSubtype -> {
                 val subtype = expect<Answer.SubtypeChoice>(decision, answer).subtype
                 decision.among?.let { among(listOf(subtype), it, "a subtype offered") }

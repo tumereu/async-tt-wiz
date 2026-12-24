@@ -19,7 +19,6 @@ import arcanum.engine.sets.ltr.permitted
 import arcanum.engine.sets.ltr.tokens
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** War of the Spark chunk 04 in play: two mana of different colours (chosen by hand and by a payment), a card exiled face down cast only as a
@@ -92,17 +91,22 @@ class WarChunk04ManaCostsAndChoicesScenariosTest {
     /** Mana the pool holds, by colour. */
     private fun colorsOf(pool: List<arcanum.engine.state.ManaUnit>): List<Color?> = pool.map { it.color }
 
-    // CR 106.1a, 605.3b: each mana a colour of its own, the second chosen among the other four
+    // CR 106.1a, 605.3b: each mana a colour of its own: (owner, 2026-12-23) both colours chosen at once among the five, never one twice
+    // nor only one
     @Test
     fun urnAddsTwoManaOfDifferentColors() = scenario {
         alice.battlefield(urn)
         alice.activates(urn)
-        assertEquals(5, decision<Decision.ChooseColor>().among.size)
-        answer(Answer.ColorChoice(Color.Red))
-        val second = decision<Decision.ChooseColor>()
-        assertFalse(Color.Red in second.among, "a colour already chosen isn't offered again")
-        assertEquals(4, second.among.size)
-        answer(Answer.ColorChoice(Color.Green))
+        val asked = decision<Decision.ChooseColors>()
+        assertEquals(5, asked.among.size)
+        assertEquals(2 to 2, asked.min to asked.max, "exactly two colours")
+        // Every answer listed: the ten pairs of different colours
+        val listed = Engine.options(state, alice.id).filterIsInstance<Input.Answer>().map { (it.answer as Answer.Colors).chosen.toSet() }
+        assertEquals(10, listed.toSet().size)
+        assertTrue(listed.all { it.size == 2 }, "two different colours each: $listed")
+        kotlin.test.assertFailsWith<IllegalArgumentException>("one colour twice") { answer(Answer.Colors(listOf(Color.Red, Color.Red))) }
+        kotlin.test.assertFailsWith<IllegalArgumentException>("one colour only") { answer(Answer.Colors(listOf(Color.Red))) }
+        answer(Answer.Colors(listOf(Color.Red, Color.Green)))
         expect { colorsOf(alice.pool).toSet() shouldBe setOf<Color?>(Color.Red, Color.Green) }
     }
 

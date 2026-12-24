@@ -675,7 +675,7 @@ internal object Effects {
                     val turn = act.state.turn
                     // tla: only their next combat phase (CR 724.2): this turn's when it is theirs and its combat is still to come
                     val now = effect.combatPhase && turn.active == p && turn.step in BEFORE_COMBAT
-                    act.record(Changes.step(act.state, if (now) turn.copy(controlled = control) else turn.copy(controlNext = turn.controlNext + control)))
+                    act.record(Changes.step(act.state, if (now) turn.copy(controlled = control, controlledBefore = turn.controlledBefore + listOfNotNull(turn.controlled)) else turn.copy(controlNext = turn.controlNext + control)))
                 }
             }
             // CR 702.179c: speed increases (from none to the amount), at most 4
@@ -903,6 +903,8 @@ internal object Effects {
         val act = scope.act
         val name = (scope.names[effect.name] as? NamedValue.Name)?.name ?: return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val owner = scope.players(effect.owner).firstOrNull() ?: scope.actor
+        // reaudit cr 16, CR 800.4d
+        if (act.state.hasLeft(owner)) return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val definition = (act.ask { Decision.NamedCard(it, owner, scope.self, name) } as Answer.NamedCard).definition
         val creator = TokenIds.created("named-copy", act.state.nextTimestamp())
         val copy = GameObject(id = ObjectId.Card(TokenIds.token(creator, 0), 0), owner = owner, zone = Zone.Exile, definition = definition,
@@ -914,6 +916,8 @@ internal object Effects {
     private fun copyCards(scope: Scope, effect: Effect.CopyCard) {
         val act = scope.act
         val owner = scope.players(effect.owner).firstOrNull() ?: scope.actor
+        // reaudit cr 16, CR 800.4d: nothing is created that a player who has left the game would own
+        if (act.state.hasLeft(owner)) return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val creator = TokenIds.created("copy", act.state.nextTimestamp())
         val first = act.state.nextTimestamp()
         // trk: "Copy that card X times": X copies of each card
@@ -1439,6 +1443,8 @@ internal object Effects {
     private fun copySpell(scope: Scope, effect: Effect.CopySpell) {
         val act = scope.act
         val controller = scope.players(effect.controller).firstOrNull() ?: scope.you
+        // reaudit cr 16, CR 800.4b: no copy goes on the Stack under a player who has left the game
+        if (act.state.hasLeft(controller)) return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val copies = mutableListOf<ObjectId>()
         scope.objects(effect.objects).forEach { id ->
             // epic: a spell that has left the Stack, as it last was there (CR 702.50a)
@@ -1573,6 +1579,7 @@ internal object Effects {
 
     private fun createEmblem(scope: Scope, player: PlayerId, abilities: List<arcanum.api.Ability>) {
         val act = scope.act
+        if (act.state.hasLeft(player)) return // reaudit cr 16, CR 800.4d
         val ts = act.state.nextTimestamp()
         val o = GameObject(
             id = ObjectId.Card(TokenIds.token(TokenIds.created("emblem", ts), 0), 0), owner = player, controller = player,
@@ -1615,9 +1622,8 @@ internal object Effects {
             is ManaKind.Choose -> {
                 val among = kind.colors?.flatMap { e.colors(it) }?.distinct()?.ifEmpty { null } ?: Color.all
                 val amount = e.value(kind.amount)
-                // war chunk 04: "two mana of different colors": each chosen among the colours not chosen yet (CR 106.1a)
-                if (kind.combination && kind.different) mutableListOf<Color>().also { chosen ->
-                    repeat(minOf(amount, among.size)) { chosen += act.chooseColor(player, scope.self, among - chosen.toSet()) } }
+                // war chunk 04: "two mana of different colors": a colour each, all different (CR 106.1a); (owner, 2026-12-23) chosen at once
+                if (kind.combination && kind.different) minOf(amount, among.size).coerceAtLeast(0).let { n -> act.chooseColors(player, scope.self, among, n, n) }
                 else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
                 else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
             }
@@ -2003,7 +2009,7 @@ internal object Effects {
     }
 
     /** The pseudo slot of the choice of which target "change a target … to" changes (CR 115.7b). */
-    const val CHANGED_TARGET_SLOT = "to change"
+    const val CHANGED_TARGET_SLOT = arcanum.engine.decision.Decision.Targets.CHANGED_TARGET
 
     /** cr 05: "Change a target of target spell or ability to [fixed]" (CR 115.7b): one target, the [chooser]'s choice among those [fixed]
      * may take (a legal target there, not already one, the final set legal, CR 115.7a, e); unchanged when none. */

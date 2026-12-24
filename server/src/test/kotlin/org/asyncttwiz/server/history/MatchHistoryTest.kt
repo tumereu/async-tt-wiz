@@ -177,6 +177,29 @@ class MatchHistoryTest {
         assertEquals("History pod", w.records(a).single().podName)
     }
 
+    // LOB-026, LOB-126 (owner, 2026-12-23): a game says once a match of it has ended (matchesPlayed: removing it from its lobby is
+    // Delete game), in its head and in the Games list; removed from its lobby then, it leaves both players' lists, and its
+    // finished match stays in both players' records, which Stats show
+    @Test fun `a game removed from its lobby after a match keeps the match's record`() = HistoryWorld.run { w ->
+        val a = w.account("LobbyDelAlice"); val b = w.account("LobbyDelBob")
+        val m = w.Match(a, b, "Lobby Spark")
+        fun listed(viewer: AccountService.Principal) =
+            GameWire.json.decodeFromString<GameList>(w.lobby.list(viewer, null, invitations = false).body).games.filter { it.id == m.game.id }
+        assertFalse(m.summary().matchesPlayed, "unstarted")
+        m.start()
+        assertFalse(m.summary().matchesPlayed, "its first match still in play")
+        m.concede()
+        // TRN-065: Bob conceded, so Alice's OK on the result is the one owed
+        m.alice.accepted(GameAction.AcknowledgeResult)
+        assertEquals(GameLifecycle.LOBBY, m.summary().lifecycle)
+        assertTrue(m.summary().matchesPlayed, "back in its lobby after the match")
+        assertTrue(listed(b).single().matchesPlayed, "in Bob's Games list too")
+        m.alice.accepted(GameAction.CancelSetup)
+        assertTrue(listed(a).isEmpty() && listed(b).isEmpty(), "off both players' lists")
+        assertEquals(1, w.records(a).size)
+        assertEquals(MatchEnding.Conceded(b.account.accountId), w.records(b).single().ending)
+    }
+
     // LOB-126 (game history §1.5): history starts empty; a match that ended is recorded once, and the record outlives its game
     @Test fun `records outlive their game`() = HistoryWorld.run { w ->
         val a = w.account("KeepAlice"); val b = w.account("KeepBob")

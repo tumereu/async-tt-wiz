@@ -29,7 +29,8 @@ import kotlin.test.assertEquals
 
 /**
  * HIS-283 (problem report FGB6Z9, owner 2026-12-12): the engine flipped a coin and nothing in the app said how it came out. An
- * event's text, and so its game log line, says after what was done who flipped and whether they won or lost the flip.
+ * event's text, and so its game log line, says after what was done who flipped and whether they won or lost the flip; (owner,
+ * 2026-12-23) a flip nobody calls, whether it came up heads or tails.
  */
 class CoinFlipTextTest {
     private val alice = PlayerId("alice")
@@ -43,9 +44,9 @@ class CoinFlipTextTest {
     private val trigger = StackItem(ObjectId.StackItem("stack:trigger:9"), StackItemKind.Triggered, alice, reliquary, null,
         AbilityOrigin.Printed(0, 0), timestamp = 2)
 
-    /** Bob's pass resolving Alice's Reliquary's upkeep trigger, its coins flipped as [flips] (Alice's). */
-    private fun resolved(vararg flips: Boolean) = GameEvent("e", "p", "bob", EnginePart(0, listOf(EngineStep(Input.PassPriority(bob),
-        listOf(Change.StackItemRemoved(trigger, 0)) + flips.map { Change.Happened(arcanum.engine.change.GameEvent.CoinFlipped(alice, it)) }))))
+    /** Bob's pass resolving Alice's Reliquary's upkeep trigger, its coins flipped as [flips] (Alice's; not [called]: heads or tails). */
+    private fun resolved(vararg flips: Boolean, called: Boolean = true) = GameEvent("e", "p", "bob", EnginePart(0, listOf(EngineStep(Input.PassPriority(bob),
+        listOf(Change.StackItemRemoved(trigger, 0)) + flips.map { Change.Happened(arcanum.engine.change.GameEvent.CoinFlipped(alice, it, called)) }))))
 
     // HIS-283: a lost flip, read by both players: the other player by name, the flipper as "You"
     @Test fun aLostFlipIsSaidToBoth() {
@@ -59,6 +60,16 @@ class CoinFlipTextTest {
         assertEquals("Ember Reliquary's ability resolved · You won the flip · You lost the flip",
             EngineEventText.of(resolved(true, false), state, "alice", names, Departed.NONE))
         assertEquals(listOf(CoinFlip("alice", true), CoinFlip("alice", false)), EngineChanges.coinFlips(resolved(true, false)))
+    }
+
+    // HIS-283 (owner, 2026-12-23), CR 705.2: a flip that only asks heads or tails (nobody calls it, "for each coin that comes up heads")
+    // is neither won nor lost: the text says how it came up, to both players
+    @Test fun aFlipNobodyCallsSaysHowItCameUp() {
+        assertEquals("Ember Reliquary's ability resolved · Alice flipped a coin: heads · Alice flipped a coin: tails",
+            EngineEventText.of(resolved(true, false, called = false), state, "bob", names, Departed.NONE))
+        assertEquals("Ember Reliquary's ability resolved · You flipped a coin: tails",
+            EngineEventText.of(resolved(false, called = false), state, "alice", names, Departed.NONE))
+        assertEquals(listOf(CoinFlip("alice", true, called = false)), EngineChanges.coinFlips(resolved(true, called = false)))
     }
 
     // HIS-283, HIS-240: in the game log the flipper's name shows in their colour

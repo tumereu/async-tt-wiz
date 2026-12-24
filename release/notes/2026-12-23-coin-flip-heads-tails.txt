@@ -1,0 +1,1 @@
+3: A coin flip that only asks heads or tails now says in the game log whether it came up heads or tails, instead of a win or a loss.

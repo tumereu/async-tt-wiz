@@ -373,18 +373,21 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
                 deckName = joined[ownDeckName], concessionAccepted = concessionAccepted, lobbyWaiting = lobbyWaiting))
     }
 
-    /** The waiting reminders (LOB-075) of [owner] that [condition] chooses, newest first, while their stretch is unanswered. */
+    /** The waiting reminders (LOB-075) of [owner] that [condition] chooses, newest first, while their stretch is unanswered: of a
+     * game in play, or of a wait in a game's lobby while it holds (LOB-290, [lobbyWaits]: no point to resume at). */
     private fun reminders(sql: DSLContext, owner: UUID, condition: org.jooq.Condition): List<ActivityHint> =
-        sql.select(SUMMARY.fields().toList() + GAME.GAME_NAME + ACCOUNT.USERNAME + ENGINE_SEAT.RESUME_AT + ownDeckName).from(SUMMARY)
+        sql.select(SUMMARY.fields().toList() + GAME.GAME_NAME + GAME.LIFECYCLE + ACCOUNT.USERNAME + ENGINE_SEAT.RESUME_AT + ownDeckName).from(SUMMARY)
             .join(GAME).on(GAME.ID.eq(SUMMARY.GAME_ID)).join(ACCOUNT).on(ACCOUNT.ID.eq(SUMMARY.AUTHOR_ID))
             .leftJoin(ENGINE_SEAT).on(ENGINE_SEAT.PLAY_ID.eq(GAME.CURRENT_PLAY)).and(ENGINE_SEAT.ACCOUNT_ID.eq(owner))
             .leftJoin(PLAYER_PREPARATION).on(PLAYER_PREPARATION.GAME_ID.eq(GAME.ID)).and(PLAYER_PREPARATION.ACCOUNT_ID.eq(owner))
             .where(SUMMARY.ACCOUNT_ID.eq(owner)).and(SUMMARY.KIND.eq("GAME")).and(condition)
-            .and(GAME.LIFECYCLE.eq("ACTIVE")).andNot(answered()).orderBy(SUMMARY.REMINDER_ACTIVITY_ID.desc()).limit(50).fetch().map { row ->
+            .and(GAME.LIFECYCLE.eq("ACTIVE").or(lobbyWaits())).andNot(answered()).orderBy(SUMMARY.REMINDER_ACTIVITY_ID.desc()).limit(50).fetch().map { row ->
+                val lobby = row[GAME.LIFECYCLE] == "LOBBY"
                 ActivityHint(row[SUMMARY.REMINDER_ACTIVITY_ID].toString(), ActivityKind.GAME, row[SUMMARY.GAME_ID].toString(),
                     row[SUMMARY.IDENTITY].toString(), row[SUMMARY.AUTHOR_ID].toString(), GameNoticeContent(row[GAME.GAME_NAME]!!,
-                        row[ACCOUNT.USERNAME]!!, row[SUMMARY.REMINDER_MOVE_AT].toString(), row[SUMMARY.YOUR_MOVE]!!, reminder = true,
-                        resumeAt = resumePoint(row[ENGINE_SEAT.RESUME_AT]), deckName = row[ownDeckName]))
+                        row[ACCOUNT.USERNAME]!!, row[SUMMARY.REMINDER_MOVE_AT].toString(), lobby || row[SUMMARY.YOUR_MOVE]!!, reminder = true,
+                        resumeAt = if (lobby) null else resumePoint(row[ENGINE_SEAT.RESUME_AT]), deckName = row[ownDeckName],
+                        lobbyWaiting = lobby))
             }
 
     /**
@@ -455,8 +458,8 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
             log.info("Account {} has Reminders off: no waiting games or pods listed for the app's own reminders", owner)
             return@transaction WaitingGames(emptyList())
         }
-        val waiting = (games + engineWaiting(sql, owner, time)).sortedByDescending { OffsetDateTime.parse(it.notice!!.lastEventAt) }
-            .take(50) + waitingPods(sql, owner)
+        val waiting = (games + engineWaiting(sql, owner, time) + lobbyWaiting(sql, owner, time))
+            .sortedByDescending { OffsetDateTime.parse(it.notice!!.lastEventAt) }.take(50) + waitingPods(sql, owner)
         // LOB-078: the app may post these (LOB-076); remembered until nothing waits for them
         ActivityNotices.shown(sql, owner, waiting.map { ActivityNotices.key(it) }, time)
         WaitingGames(waiting)
@@ -484,6 +487,28 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
                 (row[ENGINE_SEAT.NEXT_STOP] ?: row[GAME.ID]).toString(), row[ACCOUNT.ID].toString(), GameNoticeContent(row[GAME.GAME_NAME]!!,
                     row[ACCOUNT.USERNAME]!!, row[ENGINE_SEAT.NEXT_STOP_AT].toString(), true, row[SUMMARY.NEW_MESSAGE] == true, reminder = true,
                     resumeAt = resumePoint(row[ENGINE_SEAT.RESUME_AT]), deckName = row[ownDeckName]))
+        }
+    }
+
+    /** LOB-290, LOB-076 (owner, 2026-12-23): the games whose other player waits for [owner] in their lobby ([lobbyWaits]), timed
+     * from that player's Ready with them idle by the push rule, as a move is; the notice names the opponent and [owner]'s deck. */
+    private fun lobbyWaiting(sql: DSLContext, owner: UUID, time: OffsetDateTime): List<ActivityHint> {
+        val rows = sql.select(SUMMARY.fields().toList() + GAME.GAME_NAME + ACCOUNT.USERNAME + ownDeckName).from(SUMMARY)
+            .join(GAME).on(GAME.ID.eq(SUMMARY.GAME_ID)).join(INVITATION).on(INVITATION.ID.eq(GAME.CURRENT_INVITATION))
+            .join(ACCOUNT).on(ACCOUNT.ID.eq(SUMMARY.AUTHOR_ID))
+            .leftJoin(PLAYER_PREPARATION).on(PLAYER_PREPARATION.GAME_ID.eq(GAME.ID)).and(PLAYER_PREPARATION.ACCOUNT_ID.eq(owner))
+            .where(SUMMARY.ACCOUNT_ID.eq(owner)).and(SUMMARY.KIND.eq("GAME")).and(lobbyWaits())
+            .and(visible(owner, SUMMARY.KIND, SUMMARY.IDENTITY)).orderBy(SUMMARY.LAST_EVENT_AT.desc()).limit(50).fetch()
+        return rows.filter { row ->
+            ActivityTiming.due(ActivityTiming.leases(sql, row[SUMMARY.GAME_ID]!!, row[SUMMARY.AUTHOR_ID]!!),
+                ActivityTiming.leases(sql, row[SUMMARY.GAME_ID]!!, owner), row[SUMMARY.LAST_EVENT_AT]!!, true, time)
+        }.map { row ->
+            log.info("Account {} waited for in the lobby of game {} by {}: listed for the app's own reminders", owner,
+                row[SUMMARY.GAME_ID], row[SUMMARY.AUTHOR_ID])
+            ActivityHint(row[SUMMARY.ACTIVITY_ID].toString(), ActivityKind.GAME, row[SUMMARY.GAME_ID].toString(),
+                row[SUMMARY.IDENTITY].toString(), row[SUMMARY.AUTHOR_ID].toString(), GameNoticeContent(row[GAME.GAME_NAME]!!,
+                    row[ACCOUNT.USERNAME]!!, row[SUMMARY.LAST_EVENT_AT].toString(), true, row[SUMMARY.NEW_MESSAGE]!!, reminder = true,
+                    deckName = row[ownDeckName], lobbyWaiting = true))
         }
     }
 
@@ -554,8 +579,8 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
 
         /** Call inside the accepting transaction. Gameplay integration supplies the real group ID.
          * Only an opponent's activity is recorded; publication never waits for a delivery window.
-         * [move]: a gameplay move by [author] (not chat or a play start). It (re)arms [owner]'s
-         * waiting reminder; the same column on the author's own row is then that author's latest move, which
+         * [move]: a gameplay move by [author] (not chat or a play start), or their Ready in the lobby that waits for [owner]
+         * (LOB-290). It (re)arms [owner]'s waiting reminder; the same column on the author's own row is then that author's latest move, which
          * is how [answered] sees a stretch end without another statement per move. [opponentReady] (LOB-114): after this
          * activity [author] is Ready while [owner] is still in the opening "Mulliganing" status. */
         fun record(sql: DSLContext, owner: UUID, kind: ActivityKind, game: UUID, identity: UUID,
@@ -667,9 +692,21 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
         }
 
         /**
+         * LOB-290: [author] got Ready in [game]'s lobby while [owner], who has joined the game, isn't: [owner]'s "your move" notice
+         * that they are waited for there ([identity]: the Ready's request), its reminder armed as a move's (LOB-075, LOB-076;
+         * owner, 2026-12-23). The wait is a stretch of its own: nothing of the last play's stretches is left to keep its
+         * reminder from coming.
+         */
+        fun lobbyWaitStarted(sql: DSLContext, owner: UUID, game: UUID, identity: UUID, author: UUID,
+            time: OffsetDateTime = OffsetDateTime.now(ZoneOffset.UTC)) {
+            resetReminders(sql, game)
+            record(sql, owner, ActivityKind.GAME, game, identity, author, time, yourMove = true, opponentReady = true, move = true)
+        }
+
+        /**
          * LOB-290: [owner]'s notice that the other player waits for them in [game]'s lobby no longer holds ([why]: that player
          * is no longer Ready, or [owner]'s own Ready started the game): it is withdrawn as [waitWithdrawn] withdraws a wait.
-         * Nothing changes when [owner]'s game notice isn't such a wait.
+         * Its reminder (LOB-075) goes with it. Nothing changes when [owner]'s game notice isn't such a wait.
          */
         fun lobbyWaitEnded(sql: DSLContext, owner: UUID, game: UUID, why: String) {
             val waiting = sql.fetchExists(SUMMARY, SUMMARY.ACCOUNT_ID.eq(owner).and(SUMMARY.GAME_ID.eq(game))
@@ -681,6 +718,20 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
 
         const val REMINDER_SECONDS = 300L
 
+        /**
+         * LOB-290: [SUMMARY]'s game row (with [GAME] joined) is a wait in the game's lobby that still holds: its author, the other
+         * player, got Ready while the row's account wasn't ([GameNoticeContent.lobbyWaiting]), and still is, while the account still
+         * isn't. Its reminders are a move's (LOB-075, LOB-076).
+         */
+        internal fun lobbyWaits(): org.jooq.Condition {
+            val author = PLAYER_PREPARATION.`as`("waiting_author"); val waited = PLAYER_PREPARATION.`as`("waited_for")
+            return GAME.LIFECYCLE.eq("LOBBY").and(SUMMARY.OPPONENT_READY.isTrue)
+                .andExists(DSL.selectOne().from(author).where(author.GAME_ID.eq(SUMMARY.GAME_ID))
+                    .and(author.ACCOUNT_ID.eq(SUMMARY.AUTHOR_ID)).and(author.READY.isTrue))
+                .andNotExists(DSL.selectOne().from(waited).where(waited.GAME_ID.eq(SUMMARY.GAME_ID))
+                    .and(waited.ACCOUNT_ID.eq(SUMMARY.ACCOUNT_ID)).and(waited.READY.isTrue))
+        }
+
         /** The row's recipient moved after the opponent's latest move in its stretch: the other player's row of
          * the same game holds the recipient's own latest move time (two-player games). */
         internal fun answered(): org.jooq.Condition {
@@ -689,14 +740,15 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
                 .and(other.ACCOUNT_ID.ne(SUMMARY.ACCOUNT_ID)).and(other.REMINDER_MOVE_AT.gt(SUMMARY.REMINDER_MOVE_AT)))
         }
 
-        /** Sends the one waiting reminder of each unanswered stretch: the opponent moved, the recipient has not
-         * moved since, and the opponent's last move or input is [REMINDER_SECONDS] old. A recipient in the game at
-         * that mark (opening without moving doesn't count as an answer) delays it until that long after leaving. */
+        /** Sends the one waiting reminder of each unanswered stretch: the opponent moved (or got Ready in the lobby while the
+         * recipient isn't, LOB-290), the recipient has not moved since (in the lobby: the wait still holds, [lobbyWaits]),
+         * and the opponent's last move or input is [REMINDER_SECONDS] old. A recipient in the game at that mark (opening
+         * without moving doesn't count as an answer) delays it until that long after leaving. */
         fun remindDue(sql: DSLContext, now: OffsetDateTime) {
             val rows = sql.select(SUMMARY.ACCOUNT_ID, SUMMARY.GAME_ID, SUMMARY.IDENTITY, SUMMARY.REMINDER_MOVE_AT,
-                GAME.INVITER_ID, GAME.RECIPIENT_ID).from(SUMMARY).join(GAME).on(GAME.ID.eq(SUMMARY.GAME_ID))
+                GAME.INVITER_ID, GAME.RECIPIENT_ID, GAME.LIFECYCLE).from(SUMMARY).join(GAME).on(GAME.ID.eq(SUMMARY.GAME_ID))
                 .where(SUMMARY.KIND.eq("GAME")).and(SUMMARY.REMINDER_MOVE_AT.le(now.minusSeconds(REMINDER_SECONDS)))
-                .and(SUMMARY.REMINDER_ACTIVITY_ID.isNull).and(GAME.LIFECYCLE.eq("ACTIVE")).andNot(answered())
+                .and(SUMMARY.REMINDER_ACTIVITY_ID.isNull).and(GAME.LIFECYCLE.eq("ACTIVE").or(lobbyWaits())).andNot(answered())
                 .orderBy(SUMMARY.REMINDER_MOVE_AT).limit(100).fetch()
             for (row in rows) {
                 val owner = row[SUMMARY.ACCOUNT_ID]!!; val game = row[SUMMARY.GAME_ID]!!
@@ -714,8 +766,11 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
                 val id = nextActivityIds(sql, owner, 1)
                 if (sql.update(SUMMARY).set(SUMMARY.REMINDER_ACTIVITY_ID, id).where(SUMMARY.ACCOUNT_ID.eq(owner))
                     .and(SUMMARY.GAME_ID.eq(game)).and(SUMMARY.KIND.eq("GAME")).and(SUMMARY.REMINDER_ACTIVITY_ID.isNull)
-                    .and(SUMMARY.REMINDER_MOVE_AT.eq(row[SUMMARY.REMINDER_MOVE_AT])).andNot(answered()).execute() == 1)
+                    .and(SUMMARY.REMINDER_MOVE_AT.eq(row[SUMMARY.REMINDER_MOVE_AT])).andNot(answered()).execute() == 1) {
                     queuePush(sql, owner, ActivityKind.GAME, game, listOf(id to row[SUMMARY.IDENTITY]!!), now)
+                    log.info("Waiting reminder {} for account {} in game {} ({}), its stretch from {}", id, owner, game,
+                        if (row[GAME.LIFECYCLE] == "LOBBY") "waited for in the lobby" else "a move", moved)
+                }
             }
         }
 

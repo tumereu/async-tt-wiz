@@ -100,6 +100,21 @@ class ReauditCr05ScenariosTest {
         }
     }
 
+    // CR 115.7b: the choice of which target changes is the slot a host knows it by (Decision.Targets.CHANGED_TARGET), asked about the
+    // spell whose target changes while the Mite's ability resolves, so a host names what the target changes to (STK-264)
+    @Test
+    fun theChoiceOfWhichTargetChangesSaysWhatItChangesTo() = scenario(players = 3) {
+        alice.battlefield(elf, bear, lureMite, "Island")
+        bobCasts(twinDoom, elf, bear)
+        alice.activates(lureMite, target = twinDoom)
+        playOut()
+        val asked = decision<Decision.Targets>()
+        assertEquals(Decision.Targets.CHANGED_TARGET, asked.slot)
+        assertEquals((target(twinDoom) as arcanum.engine.state.TargetRef.Object).id, asked.source, "asked about the spell whose target changes")
+        val resolving = (state.pending?.continuation as? arcanum.engine.decision.Continuation.Resolving)?.let { state.stackItems[it.item] ?: it.left }
+        assertEquals((target(lureMite) as arcanum.engine.state.TargetRef.Object).id, resolving?.source, "while the Mite's ability resolves")
+    }
+
     // CR 115.7b: of a fight's two targets only the one Alice chooses becomes the Mite: the Ogre fights the Mite, the Wolf is left out
     @Test
     fun changeATargetOfAFightChangesOneSlot() = scenario {

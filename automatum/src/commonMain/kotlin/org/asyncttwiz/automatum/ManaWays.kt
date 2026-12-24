@@ -67,8 +67,14 @@ object ManaWays {
     /** The colours of mana [use] makes as far as its payment says: the colour it chooses, or each colour of a combination it
      * chooses; none for colourless mana, life and the ways that spend no mana (convoke, improvise, delve). */
     fun colorsOf(use: ManaUse): Set<Color> = when (use) {
-        is ManaUse.Ability -> (listOfNotNull(use.color) + use.answers.filterIsInstance<Answer.ColorChoice>().map { it.color }).toSet()
+        is ManaUse.Ability -> (listOfNotNull(use.color) + chosenColors(use)).toSet()
         else -> emptySet()
+    }
+
+    /** The colours [use]'s answers choose, in order: each colour of a combination, and the colours of "two mana of different colors"
+     * chosen at once. */
+    private fun chosenColors(use: ManaUse.Ability): List<Color> = use.answers.flatMap { a ->
+        when (a) { is Answer.ColorChoice -> listOf(a.color); is Answer.Colors -> a.chosen; else -> emptyList() }
     }
 
     /** Whether [use] serves [care] beside the colours [spent] by the rest of the payment. */
@@ -110,7 +116,7 @@ object ManaWays {
      * payment doesn't name), "Convoke", "Improvise" and the like for the ways that spend no mana, "2 life", "Pool mana". */
     fun label(use: ManaUse): String = when (use) {
         is ManaUse.Ability -> colorsOf(use).takeIf { it.isNotEmpty() }?.let { colors ->
-            val combination = use.answers.filterIsInstance<Answer.ColorChoice>().map { it.color }
+            val combination = chosenColors(use)
             (combination.ifEmpty { colors.toList() }).joinToString("") { "{${it.symbol}}" }
         } ?: "{C}"
         is ManaUse.Special -> wayName(use.way)

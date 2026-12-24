@@ -21,7 +21,8 @@ import kotlin.test.assertNull
 /**
  * EMN fixes in play. A cost an opponent's spell or ability contains can't be paid by a sacrifice or discard it can't cause (CR 614.17b, 118.1): ward and a cost to
  * attack, beside the "unless" of [arcanum.engine.sets.znr.ZnrSweepScenariosTest]. Two tokens that differ in nothing but when they came to be are alike, whatever
- * abilities they have, so the order of one ability's triggers about them isn't asked (CR 603.3b), unless it reads what each attacks.
+ * abilities they have, so the order of one ability's triggers about them isn't asked (CR 603.3b), unless it reads what each attacks. A question nothing can be chosen
+ * for ("up to 0 targets", "discard 0 cards") isn't asked (owner, 2026-12-24).
  */
 class EmnFixesScenariosTest {
     private val squire = Cards.invent("Plain Squire F01", "{1}{W}", "Creature — Human Soldier", "", "2/2")
@@ -195,5 +196,88 @@ class EmnFixesScenariosTest {
         assertEquals(2, state.stack.size)
         resolveAll()
         expect { carol.life shouldBe 18 }
+    }
+
+    // ---- 3. Questions nothing can be chosen for (owner, 2026-12-24: skipped)
+
+    private val gale = Cards.invent("Lifting Gale F01", "{X}{U}", "Instant", "X target creatures gain flying until end of turn.")
+    private val warden = Cards.invent("Lifting Warden F01", "{1}{U}", "Creature — Human Wizard", "{X}: X target creatures gain flying until end of turn.", "1/3")
+    private val seer = Cards.invent("Counting Seer F01", "{1}{U}", "Creature — Human Wizard",
+        "Whenever you scry, put a +1/+1 counter on each of up to X target creatures, where X is the number of cards looked at while scrying this way.", "1/3")
+    private val glimpse = Cards.invent("Short Glimpse F01", "{U}", "Sorcery", "Scry 1.")
+    private val scholar = Cards.invent("Lesson Scholar F01", "{1}{G}", "Creature — Human Scholar", """
+        When this creature enters, choose up to X, where X is the number of Lesson cards in your graveyard —
+        • You gain 3 life.
+        • Put a +1/+1 counter on this creature.
+    """.trimIndent(), "2/2")
+    private val lesson = Cards.invent("Plain Lesson F01", "{W}", "Sorcery — Lesson", "You gain 1 life.")
+    private val fury = Cards.invent("Rooted Fury F01", "{X}{R}", "Sorcery",
+        "Rooted Fury F01 deals X damage to any target. Put up to X land cards from your hand and/or graveyard onto the battlefield tapped.")
+
+    // CR 601.2c, 115.6: "X target creatures" with X = 0 has no target to choose: the next question is the payment
+    @Test
+    fun aSpellForZeroAsksForNoTargets() = scenario(players = 3) {
+        alice.battlefield("Island")
+        alice.hand(gale)
+        bob.battlefield(squire)
+        perform(Input.Cast(alice.id, card(gale)))
+        answer(Answer.Number(0))
+        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+        assertEquals(1, state.stack.size)
+        resolveAll()
+        expect { alice.graveyard has gale }
+    }
+
+    // CR 602.2b: the same for an activated ability's targets; with X = 1 they are asked
+    @Test
+    fun anAbilityForZeroAsksForNoTargets() = scenario(players = 3) {
+        alice.battlefield(warden, "Island")
+        bob.battlefield(squire)
+        alice.activates(warden, x = 0)
+        assertNull(pending)
+        assertEquals(1, state.stack.size)
+        resolveAll()
+        alice.activates(warden, x = 1)
+        assertEquals(1, decision<Decision.Targets>().max)
+    }
+
+    // CR 603.3d, 701.22d: scrying with no library looks at no card: "up to X target creatures" has none to choose
+    @Test
+    fun aTriggerForZeroAsksForNoTargets() = scenario {
+        alice.battlefield(seer)
+        alice.hand(glimpse)
+        alice.castsWithoutCosts(glimpse)
+        resolveAll()
+        assertNull(pending)
+        assertEquals(0, state.objOrThrow(card(seer)).counters.sumOf { it.count })
+    }
+
+    // CR 700.2, 603.3c: no Lesson card, so no mode can be chosen and the ability is removed from the Stack; with one, choosing none is a real choice, asked
+    @Test
+    fun upToNoModesAsksForNone() = scenario {
+        alice.hand(scholar, scholar)
+        alice.castsWithoutCosts(scholar)
+        resolve()
+        assertNull(pending)
+        assertEquals(0, state.stack.size)
+        alice.graveyard(lesson)
+        alice.castsWithoutCosts(scholar)
+        resolve()
+        val d = decision<Decision.Modes>()
+        assertEquals(0 to 1, d.min to d.max)
+    }
+
+    // I-D18, CR 609.3: "up to X land cards from your hand" with X = 0 is no choice whatever the hand holds: not asked even by a player who doesn't skip choices of
+    // one answer, since the number is no secret; with X = 1 such a player is still asked, so the hand isn't told by the skipping
+    @Test
+    fun choosingUpToZeroHiddenCardsIsNotAsked() = scenario {
+        alice.skipWhenNoChoice = false
+        alice.hand(fury, fury, squire)
+        alice.castsWithoutCosts(fury, target = "bob", x = 0)
+        resolve()
+        assertNull(pending)
+        alice.castsWithoutCosts(fury, target = "bob", x = 1)
+        resolve()
+        assertIs<Decision.ChooseObjects>(pending)
     }
 }

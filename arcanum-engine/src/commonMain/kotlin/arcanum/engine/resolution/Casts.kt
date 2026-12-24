@@ -233,14 +233,16 @@ internal object Casts {
             val max = m.maxCount?.let { minOf(printed, maxOf(m.min, ev.value(it))) } ?: printed
             // reaudit fixes 02: "choose any number instead" may be none (CR 107.1c)
             val min = if (raised && m.minIfCount != null) m.minIfCount!! else if (raised && m.min == m.max && !m.upToMaxIf) max else m.min
+            // emn fixes: with no mode to choose ("choose up to X", X = 0) nobody is asked
+            val none = max <= 0 || min <= 0 && options.none { it.available }
             // CR 700.2e: another player may choose the modes ("an opponent chooses one —"); of several who could, the controller picks one
-            val chooser = if (m.chooser == arcanum.api.Players.You) controller else ev.players(m.chooser).let { among ->
+            val chooser = if (none || m.chooser == arcanum.api.Players.You) controller else ev.players(m.chooser).let { among ->
                 if (among.size > 1) (act.ask { Decision.ChoosePlayer(it, controller, source, among) } as Answer.Player).player.also { p ->
                     require(p in among) { "Not a player to choose the modes: $p" }
                 } else among.singleOrNull() ?: controller
             }
             if (chooser != controller) modesChosenBy?.invoke(chooser)
-            val chosen = if (used.isEmpty() && min == max && max == m.options.size && !m.repeatable) options.map { it.index }
+            val chosen = if (none) emptyList() else if (used.isEmpty() && min == max && max == m.options.size && !m.repeatable) options.map { it.index }
                 else (act.ask { Decision.Modes(it, chooser, source, options, min, max, m.repeatable, m.pawprintLimit) } as Answer.Modes).chosen
             require(chosen.size <= max) { "At most $max modes" }
             require(chosen.none { it in used }) { "Mode already chosen: $chosen" }
@@ -297,8 +299,9 @@ internal object Casts {
             // CR 603.3d: too few legal targets, or no group of them within the slot's limits on each other (CR 601.2c), or a divided
             // amount too small to give each of the fewest targets one (CR 601.2d)
             if ((!Targeting.possible(slot, options, min, e) || (max != null && min > max)) && required) return null
-            // P5: no decision when every legal target must be chosen
+            // P5: no decision when every legal target must be chosen, nor when none can be ("up to X", X = 0)
             val chosen = when {
+                max != null && max <= 0 -> emptyList()
                 options.size <= min -> options
                 // dgm: "target … chosen at random": the host picks one (a die with a side for each legal target)
                 slot.atRandom -> listOfNotNull(options.getOrNull((act.random(controller, source,

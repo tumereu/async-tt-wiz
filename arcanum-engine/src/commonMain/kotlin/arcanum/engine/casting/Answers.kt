@@ -162,26 +162,39 @@ internal object Answers {
     }
 
     /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid, objects that
-     * must all be used. Targets, modes and payments are always asked. */
+     * must all be used, choosing nothing where nothing can be chosen ("up to X targets", "discard X cards" with X = 0). Other targets and modes, and
+     * payments, are always asked. */
     fun automatic(plan: Plan, q: Question): Answer? = when (q) {
         is Question.OneOf -> {
             val payable = q.part.options.indices.filter { i -> payable(plan, q.part.options[i].parts) }
             if (payable.size == 1) Answer.Option(q.labels[payable.single()]) else null
         }
+        is Question.Modes -> if (noModes(plan, q.modes)) Answer.Modes(emptyList()) else null
         is Question.Objects -> {
             val ch = q.choice
-            if (ch.total == null && ch.shared == null && ch.distinct == null && ch.max != null && ch.min == ch.max && ch.options.size == ch.min) Answer.Objects(ch.options) else null
+            if (ch.max == 0 || ch.options.isEmpty() && ch.min == 0 && ch.total == null && !plan.choosesFromHand(q.key)) Answer.Objects(emptyList())
+            else if (ch.total == null && ch.shared == null && ch.distinct == null && ch.max != null && ch.min == ch.max && ch.options.size == ch.min) Answer.Objects(ch.options) else null
         }
-        is Question.Target -> if (q.options.isEmpty() && q.min == 0) Answer.Targets(emptyList()) else null
+        is Question.Target -> if (q.min == 0 && (q.max == 0 || q.options.isEmpty())) Answer.Targets(emptyList()) else null
+        is Question.CostChoice -> (q.part.choice as? arcanum.api.Choice.Objects)?.let { choice ->
+            if (choice.max?.let { plan.eval.value(it) } == 0) Answer.Objects(emptyList()) else null
+        }
         // blb: the only opponent there is (CR 702.174a, two players)
         is Question.Player -> q.among.singleOrNull()?.let { Answer.Player(it) }
-        // stx chunk 03: X can only be 0 (CR 107.3b)
-        is Question.Announce -> if (q.name == "X" && q.min == 0 && plan.xOnlyZero()) Answer.Number(0) else null
+        // stx chunk 03: X can only be 0 (CR 107.3b); emn fixes: "X can't be greater than …" with nothing to count (CR 107.3a)
+        is Question.Announce -> if (q.name == "X" && q.min == 0 && plan.xMaximum() == 0) Answer.Number(0) else null
         // assist: nobody to choose
         is Question.Assist -> if (q.among.isEmpty()) Answer.Option(Plan.NOBODY) else null
         // CR 106.1a: as many colours offered as mana made: each of them
-        is Question.ManaColors -> if (q.among.size <= q.count) Answer.Colors(q.among) else null
+        is Question.ManaColors -> if (q.count <= 0) Answer.Colors(emptyList()) else if (q.among.size <= q.count) Answer.Colors(q.among) else null
         else -> null
+    }
+
+    /** emn fixes: whether none of [modes] can be chosen and none need be ("choose up to X", X = 0; CR 700.2). */
+    fun noModes(plan: Plan, modes: arcanum.api.Modes): Boolean {
+        if (modes.min > 0 && modes.minIfCount != 0) return false
+        val d = plan.decision(Question.Modes(modes), arcanum.engine.decision.DecisionId("none")) as arcanum.engine.decision.Decision.Modes
+        return d.min <= 0 && (d.max <= 0 || d.options.none { it.available })
     }
 
     /** Whether the optional additional cost [parts] could be paid now ([payable]), as far as it is known before its own choices: a cost

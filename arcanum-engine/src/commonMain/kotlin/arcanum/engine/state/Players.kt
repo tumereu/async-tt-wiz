@@ -117,8 +117,8 @@ data class TurnState(
     /** Control of players waiting for their next turn (or combat phase), oldest first (CR 724.1, 724.1a, b): each waits until
      * that player actually takes a turn. */
     val controlNext: List<PlayerControl> = emptyList(),
-    /** The player controlled during this turn (CR 724.1: the whole turn, until the next one begins) or its combat phase
-     * (724.2), and by whom. */
+    /** The player controlled during this turn (CR 724.1: the whole turn, until the next one begins) or its next combat phase
+     * (724.2: until that phase ends), and by whom. */
     val controlled: PlayerControl? = null,
     // reaudit cr 16
     /** Controls of the same player during this turn created before [controlled], oldest first (CR 724.1a: the last one works): one of them
@@ -144,6 +144,12 @@ data class TurnState(
     /** This turn with its [step] begun: an upkeep step is counted. */
     internal fun begun(step: TurnStep): TurnState =
         copy(step = step, upkeeps = if (step == TurnStep.Upkeep) upkeeps + (active to (upkeeps[active] ?: 0) + 1) else upkeeps)
+
+    // cr 20
+    /** Every control of a player during this turn, oldest first: [controlledBefore], then [controlled]. */
+    val controls: List<PlayerControl> get() = controlledBefore + listOfNotNull(controlled)
+
+    fun withControls(controls: List<PlayerControl>): TurnState = copy(controlled = controls.lastOrNull(), controlledBefore = controls.dropLast(1))
 
     /** [added] phases put directly after the phase under way, before those added earlier (CR 500.8), named by [keys]. */
     fun withExtraPhases(added: List<TurnStep>, keys: List<String?> = emptyList()): TurnState {

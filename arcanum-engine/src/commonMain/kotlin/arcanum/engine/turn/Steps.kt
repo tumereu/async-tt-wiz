@@ -238,6 +238,10 @@ internal object Steps {
             // CR 511.2: "until end of combat" effects end; CR 511.3: everything is removed from combat
             endEffects(recorder) { d, _ -> d == Duration.EndOfCombat }
             if (recorder.state.combat != null) recorder.record(Change.Combat(recorder.state.combat, null, listOf(Meaning.CombatEnded)))
+            // cr 20, CR 724.2: a control of the player during their next combat phase was for this one, not an additional one later (CR 500.8)
+            val turn = recorder.state.turn
+            val controls = turn.controls
+            if (controls.any { it.combatOnly }) recorder.record(Changes.step(recorder.state, turn.withControls(controls.filterNot { it.combatOnly })))
         }
     }
 
@@ -249,7 +253,11 @@ internal object Steps {
         val s = recorder.state
         // reaudit cr 17, CR 702.30a: control that changed during the untap step changed before the upkeep began
         if (step == TurnStep.Upkeep) arcanum.engine.sba.ControlChanges.notice(recorder)
-        recorder.record(Changes.step(s, s.turn.begun(step), listOf(Meaning.StepBegan)))
+        // cr 20, CR 724.2: as a combat phase begins, the controls of the active player for their next one made during this turn apply
+        val combatBegins = step in COMBAT && (s.turn.step !in COMBAT || s.turn.step == TurnStep.EndOfCombat)
+        val (forCombat, waiting) = s.turn.controlNext.partition { combatBegins && it.combatOnly && it.player == s.turn.active }
+        val turn = if (forCombat.isEmpty()) s.turn else s.turn.withControls(s.turn.controls + forCombat).copy(controlNext = waiting)
+        recorder.record(Changes.step(s, turn.begun(step), listOf(Meaning.StepBegan)))
         // CR 500.4: effects that last until this step end as it begins
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == step && untilStepMatches(recorder.state, d, you) }
     }
@@ -284,7 +292,8 @@ internal object Steps {
         val number = s.turn.number + 1
         // CR 724.1, 724.1a, b: control of the player whose turn actually begins applies to it, the last created winning; the
         // control of the turn before ends as this one begins
-        val (taken, waiting) = s.turn.controlNext.partition { it.player == next }
+        // cr 20, CR 724.2: one for the last turn's combat phase that had none goes on waiting
+        val (taken, waiting) = (s.turn.controls.filter { it.combatOnly } + s.turn.controlNext).partition { it.player == next }
         // reaudit cr 01: a player who skips their untap step begins the turn with the first step they don't skip (CR 500.11, 614.10;
         // 702.26m: no phasing)
         // rna chunk 07b: the steps passed over are skipped, using up skips of only that player's next such step once the turn has begun (CR 614.10a)

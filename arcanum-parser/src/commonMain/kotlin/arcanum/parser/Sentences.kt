@@ -3555,7 +3555,7 @@ internal class Sentences(
             instructions(conditional?.groupValues?.get(2) ?: rest, event = event,
                 them = about?.objects?.takeIf { it != Objects.Self }, that = about?.objects?.takeIf { it is Objects.AttachedTo } ?: that(trigger),
                 // afr chunk 06: "When this Aura enters, if enchanted creature is red, tap it.": "it" is that creature too
-                it = Objects.Self.takeIf { itIsSelf } ?: about?.objects?.takeIf { it is Objects.AttachedTo })
+                it = Objects.Self.takeIf { itIsSelf } ?: about?.objects?.takeIf { it is Objects.AttachedTo } ?: sharedIt(trigger))
         } finally { conditionAmount = null; conditionDifference = null }
         triggerIt = null
         // mh1 sweep: not when the condition names this object ("if this artifact is tapped, it deals 1 damage to you": this artifact's damage)
@@ -3973,9 +3973,8 @@ internal class Sentences(
 
     private fun that(trigger: arcanum.api.Trigger.On): Objects = when (val event = trigger.events.first()) {
         // grn chunk 04: "Whenever another creature you control enters or dies, … that creature …": the object each move tests, the creature that
-        // entered or the one that died as it last existed (CR 603.6a, 603.10a)
-        is EventPattern.ZoneChange -> if (enteringAndLeaving(trigger)) Objects.EventObject(EventRole.Object)
-            else Objects.EventObject(if (event.to == Zone.Battlefield) arcanum.api.EventRole.After else arcanum.api.EventRole.Before)
+        // entered or the one that died as it last existed (CR 603.6a, 603.10a); grn sweep: also with another kind of event ([sharedRole])
+        is EventPattern.ZoneChange -> Objects.EventObject(sharedRole(trigger, if (event.to == Zone.Battlefield) EventRole.After else EventRole.Before))
         is EventPattern.Discard -> Objects.EventObject(arcanum.api.EventRole.After)
         is EventPattern.Unattach -> Objects.EventObject(arcanum.api.EventRole.From)
         is EventPattern.Attach -> Objects.EventObject(arcanum.api.EventRole.To) // otj
@@ -3992,6 +3991,30 @@ internal class Sentences(
     /** grn chunk 04: a trigger on moves both onto the battlefield and off it ("enters or dies"). */
     private fun enteringAndLeaving(trigger: arcanum.api.Trigger.On): Boolean = trigger.events.size > 1 &&
         trigger.events.all { it is EventPattern.ZoneChange } && trigger.events.map { (it as EventPattern.ZoneChange).to == Zone.Battlefield }.toSet().size == 2
+
+    /**
+     * grn sweep: the role "it" and "that creature" name in a trigger on several events, where [role] is the first event's own: the object each
+     * event tests ([EventRole.Object]) when the moves go both onto the battlefield and off it ("enters or dies", CR 603.6a, 603.10a) or when
+     * another event doesn't have [role] ("Whenever a Detective you control enters or is turned face up, put a +1/+1 counter on it": turning
+     * face up makes no new object, CR 603.2, 708.8); else [role].
+     */
+    private fun sharedRole(trigger: arcanum.api.Trigger.On, role: EventRole): EventRole = when {
+        trigger.events.size < 2 -> role
+        enteringAndLeaving(trigger) -> EventRole.Object
+        trigger.events.all { role in arcanum.api.DefinitionChecks.eventRoles(it) } -> role
+        trigger.events.all { EventRole.Object in arcanum.api.DefinitionChecks.eventRoles(it) } -> EventRole.Object
+        else -> role
+    }
+
+    /** grn sweep: "it" in a trigger on several events, each about another object, when the first event's own "it" isn't one they all have
+     * ([sharedRole]); null otherwise: with one of this object's own events ("Whenever this creature enters or attacks, put a blight counter on
+     * it") or one without an object ("When this enchantment enters and whenever you expend 4, put a stash counter on it"), "it" is this
+     * permanent (blb chunk 04, blb gaps). */
+    private fun sharedIt(trigger: arcanum.api.Trigger.On): Objects? {
+        if (!trigger.events.all { triggerAboutOther(it) }) return null
+        val own = if (trigger.events.first() is EventPattern.ZoneChange) EventRole.After else EventRole.Object
+        return sharedRole(trigger, own).takeIf { it != own }?.let { Objects.EventObject(it) }
+    }
 
     /**
      * otj sweep: in a triggered ability whose effect never names this object, "its power", "its toughness" and "its mana value" can't be
@@ -4022,7 +4045,9 @@ internal class Sentences(
         // a creature, so "other" is other than the creature the trigger names, here the blocking creature dealt damage (CR 608.2c)
         val attachmentOther = Iko.ATTACHMENT_THEN_OTHER_CREATURE.containsMatchIn(effect)
         if ('"' in effect || !(itDeals || defendingOf != null || blockingIt || itOther || attachmentOther || Otj.ITS_PROPERTY.containsMatchIn(effect))) return read
-        if (trigger.events.size != 1 || !triggerAboutOther(event)) return read
+        // grn sweep: also a trigger on several events each about another object ("Whenever another creature you control enters or dies, you gain
+        // life equal to its power": that creature's, the one [that] names for every event, CR 603.6a, 603.10a; read before as this object's)
+        if (trigger.events.isEmpty() || !trigger.events.all { triggerAboutOther(it) }) return read
         // with this object named in the effect, its "its" and "it" are this object's; "defending player" and an attachment's "other" still
         // aren't about this object
         val selfNamed = self.any { name -> Regex("(?<!\\w)" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(effect) }
@@ -4078,6 +4103,8 @@ internal class Sentences(
             is EventPattern.BecomesTarget -> other(event.objects)
             is EventPattern.Cast -> other(event.spell)
             is EventPattern.Discard -> other(event.cards)
+            // grn sweep: "Whenever a Detective you control enters or is turned face up" (CR 708.8)
+            is EventPattern.TurnedFaceUp -> other(event.objects)
             // "Whenever this creature is dealt damage, it deals …": "it" is this creature, the one dealt the damage
             is EventPattern.Damage -> other(event.source) && !(event.to.objects?.let { !other(it) } == true && damageThatRole(event) == EventRole.Object)
             else -> false
@@ -42545,7 +42572,8 @@ internal class Sentences(
         // announced (CR 601.2c)
         Mh2.RETURN_N_TARGETS_TO_OWNERS_HANDS.matchEntire(sentence)?.let { m ->
             val count = thbCount(m.groupValues[1], context) ?: return@let
-            val singular = m.groupValues[2].substringBefore(' ').removeSuffix("s") + m.groupValues[2].removePrefix(m.groupValues[2].substringBefore(' '))
+            // grn sweep: each plural noun made singular, not only the first word ("nonland permanents": a slot named "permanents", was "permanentss")
+            val singular = m.groupValues[2].split(' ').joinToString(" ") { Filters.singular(it) }
             val noun = Filters.noun(singular) ?: return@let
             val name = mh2NewSlotName(context, Filters.slotName(singular) + "s")
             context.targets += TargetSlot(name, TargetKind.Objects(noun), min = count, max = count)

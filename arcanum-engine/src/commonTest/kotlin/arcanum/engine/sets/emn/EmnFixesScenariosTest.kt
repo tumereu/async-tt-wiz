@@ -214,7 +214,7 @@ class EmnFixesScenariosTest {
 
     // ---- 3. Questions nothing can be chosen for (owner, 2026-12-24: skipped)
 
-    private val gale = Cards.invent("Lifting Gale F01", "{X}{U}", "Instant", "X target creatures gain flying until end of turn.")
+    private val gale = Cards.invent("Stilling Gale F01", "{X}{U}", "Instant", "Tap X target nonland permanents.")
     private val warden = Cards.invent("Lifting Warden F01", "{1}{U}", "Creature — Human Wizard", "{X}: X target creatures gain flying until end of turn.", "1/3")
     private val seer = Cards.invent("Counting Seer F01", "{1}{U}", "Creature — Human Wizard",
         "Whenever you scry, put a +1/+1 counter on each of up to X target creatures, where X is the number of cards looked at while scrying this way.", "1/3")
@@ -238,7 +238,7 @@ class EmnFixesScenariosTest {
     private val fury = Cards.invent("Rooted Fury F01", "{X}{R}", "Sorcery",
         "Rooted Fury F01 deals X damage to any target. Put up to X land cards from your hand and/or graveyard onto the battlefield tapped.")
 
-    // CR 601.2c, 115.6: "X target creatures" with X = 0 has no target to choose: the next question is the payment
+    // CR 601.2c, 115.6: "X target permanents" with X = 0 has no target to choose: the next question is the payment
     @Test
     fun aSpellForZeroAsksForNoTargets() = scenario(players = 3) {
         alice.battlefield("Island")

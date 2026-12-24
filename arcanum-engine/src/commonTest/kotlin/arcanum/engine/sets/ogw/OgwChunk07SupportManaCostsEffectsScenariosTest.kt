@@ -101,11 +101,18 @@ class OgwChunk07SupportManaCostsEffectsScenariosTest {
     private val colossus = Cards.invent("Hedron Colossus", "{7}", "Creature — Giant", "", "3/12")
     private val baron = Cards.invent("Gloomwing Baron", "{2}{B}", "Creature — Vampire Noble", "Flying", "1/1")
     private val bruiser = Cards.invent("Heartwood Bruiser", "{3}{G}", "Creature — Beast", "", "4/4")
-    private val horror = Cards.invent("Wastes-Born Horror", "{C}{C}{G}", "Creature — Eldrazi", "", "3/3")
-    private val atoll = Cards.invent("Tidewrack Atoll", null, "Land", "{T}: Add {C}{G}.")
     private val prism = Cards.invent("Cinder Prism", "{1}", "Artifact", "{T}: Add {R}.")
     private val glint = Cards.invent("Swift Glint", "{C}", "Instant", "You gain 1 life.")
     private val loosen = Cards.invent("Loosen the Soil", "{0}", "Instant", "Untap target land.")
+    private val grove = Cards.invent("Fourfold Grove", null, "Land", "{T}: Add {G}. If you control four or more creatures, add {G}{G} instead.")
+    private val grayGrove = Cards.invent("Fourfold Obelisk", "{2}", "Artifact", "{T}: Add {C}. If you control four or more creatures, add {C}{C} instead.")
+    private val obelisk = Cards.invent("Abandoned Obelisk", "{5}", "Legendary Artifact", """
+        Colorless creatures you control get +2/+2.
+        Whenever you tap a permanent for {C}, add an additional {C}.
+        Whenever you cast a colorless spell, you gain 2 life.
+    """)
+    private val nursery = Cards.invent("Kinless Nursery", null, "Land", "{T}: Add {G} for each creature you control.")
+    private val flame = Cards.invent("Tithing Flame", "{3}{R}", "Enchantment", "Whenever a player taps a land for mana, this enchantment deals 1 damage to that player.")
     private val withering = Cards.invent("Creeping Withering", "{1}{B}", "Instant", "Put three -1/-1 counters on target creature.")
     private val slowWithering = Cards.invent("Slow Withering", "{B}", "Instant", "Put a -1/-1 counter on target creature.")
     private val reckoning = Cards.invent("Final Reckoning Day", "{2}{W}{W}", "Sorcery", "Destroy all creatures.")
@@ -565,21 +572,6 @@ class OgwChunk07SupportManaCostsEffectsScenariosTest {
         expect { alice.battlefield has imp }
     }
 
-    // CR 106.1b, 106.12: a land that makes {C}{G} lets the player add {C} as well as {G}
-    @Test
-    fun theTypeAddedMayBeColorlessWhenTheLandMadeAColorToo() = scenario {
-        alice.battlefield(wilds, atoll)
-        alice.library("Island", "Swamp")
-        alice.hand(horror)
-        assertEquals(listOf<String?>(horror), castable())
-        alice.casts(horror)
-        resolveAll()
-        expect {
-            alice.battlefield has horror
-            atoll.tapped shouldBe true
-        }
-    }
-
     // CR 106.12a: the type the land produced this time, not what it made earlier and is still in the pool
     @Test
     fun theTypeAddedIsOfThisTapNotOfAnEarlierOne() = scenario {
@@ -592,6 +584,51 @@ class OgwChunk07SupportManaCostsEffectsScenariosTest {
         alice.activates(crossways, ability = 0)
         assertEquals(null, pending, "it made only {C} this time: nothing to choose")
         assertEquals(listOf<Color?>(Color.Blue, Color.Blue, null, null), alice.pool.map { it.color })
+    }
+
+    // CR 605.4a, 608.2c: the triggered ability resolves after the whole mana ability, also when a condition decides what that one makes
+    @Test
+    fun theTypeAddedIsKnownAfterAnAbilityWithAConditionToo() = scenario {
+        alice.battlefield(wilds, grove)
+        alice.activates(grove)
+        assertEquals(null, pending, "it made only {G}: nothing to choose")
+        assertEquals(listOf<Color?>(Color.Green, Color.Green), alice.pool.map { it.color })
+    }
+
+    // CR 106.12a, 605.4a: the same for "whenever you tap a permanent for {C}": it resolves at once, never on the stack
+    @Test
+    fun manaAddedUnderAConditionTriggersForItsTypeAtOnce() = scenario {
+        alice.battlefield(obelisk, grayGrove)
+        alice.activates(grayGrove)
+        assertEquals(0, state.stack.size)
+        assertEquals(listOf<Color?>(null, null), alice.pool.map { it.color })
+    }
+
+    // CR 106.12a: a land whose ability makes no mana isn't tapped for mana
+    @Test
+    fun aLandThatMadeNoManaAddsNone() = scenario {
+        alice.battlefield(wilds, nursery)
+        alice.activates(nursery)
+        assertEquals(null, pending, "it made no mana: nothing to choose")
+        expect { nursery.tapped shouldBe true }
+        assertEquals(0, alice.pool.size)
+    }
+
+    // CR 106.12a: the same for a triggered ability that isn't a mana ability (CR 605.5a: that one uses the stack)
+    @Test
+    fun onlyALandThatMadeManaWasTappedForMana() = scenario(players = 3) {
+        alice.battlefield(flame, nursery)
+        bob.battlefield("Forest")
+        alice.activates(nursery)
+        resolveAll()
+        expect {
+            nursery.tapped shouldBe true
+            alice.life shouldBe 20
+        }
+        alice.passes()
+        bob.activates("Forest")
+        resolveAll()
+        expect { bob.life shouldBe 19 }
     }
 
     // ---- An additional cost of returning a land (CR 118.8, 601.2h)

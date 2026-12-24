@@ -342,6 +342,20 @@ class OgwChunk09StaticsLifeMovesAndCountersTest {
             targets = listOf(slot("creature", creature))),
     )
 
+    // CR 608.2c, 608.2d: the same choice when the creature's type decides
+    @Test
+    fun aCreatureOfATypeMayGoOnTheBottomInstead() = card(
+        name = "Humbling Undertow",
+        cost = "{1}{U}",
+        type = "Instant",
+        text = "Return target creature to its owner's hand. If that creature is an Eldrazi, you may put it on the bottom of its owner's library instead.",
+    ) parsesTo abilities(
+        spell(mayInstead(Condition.ObjectMatches(target("creature"), ObjectFilter.Sub(Subtype("Eldrazi"))),
+            usual = move(target("creature"), Zone.Hand),
+            other = move(target("creature"), Zone.Library, position = -1)),
+            targets = listOf(slot("creature", creature))),
+    )
+
     // CR 700.2, 208.1 (power or toughness), 701.6a, 111.4
     @Test
     fun exilesASmallCreatureCountersASorceryOrMakesAScion() = card(

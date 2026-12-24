@@ -1668,15 +1668,19 @@ internal object Effects {
                 else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
                 else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
             }
-            is ManaKind.SameAsProduced, is ManaKind.AsCouldProduce -> {
-                val amount = e.value(if (kind is ManaKind.SameAsProduced) kind.amount else (kind as ManaKind.AsCouldProduce).amount)
-                // dgm: "one mana of any type that land produced" (CR 106.7): the types the tapped permanent just added
+            is ManaKind.SameAsProduced -> {
+                val amount = e.value(kind.amount)
+                // dgm: "one mana of any type that land produced": the types the mana ability that tapped the permanent made; ogw chunk 07: that one's
+                // only, not those of mana an earlier one left in the pool (CR 106.12a), and none when it made none
                 val tapped = scope.event?.objects?.firstOrNull { it.role == arcanum.api.EventRole.Object }?.ids?.firstOrNull()
-                val produced = if (kind is ManaKind.SameAsProduced && tapped != null)
-                    act.state.player(player).manaPool.filter { it.source == tapped }.map { it.color }.distinct() else emptyList()
-                if (produced.size == 1) List(amount) { produced.single() }
-                else act.chooseColor(player, scope.self, produced.filterNotNull().ifEmpty { Color.all }).let { c -> List(amount) { c } }
+                val produced = tapped?.let { act.madeByTapping(it) }.orEmpty().map { it.color }.distinct()
+                when (produced.size) {
+                    0 -> emptyList()
+                    1 -> List(amount) { produced.single() }
+                    else -> act.chooseColor(player, scope.self, produced.filterNotNull()).let { c -> List(amount) { c } }
+                }
             }
+            is ManaKind.AsCouldProduce -> e.value(kind.amount).let { amount -> act.chooseColor(player, scope.self, Color.all).let { c -> List(amount) { c } } }
             // ecl: CR 105.4, 106.1: one mana of each colour among the objects
             is ManaKind.EachColorAmong -> e.objects(kind.objects).flatMap { e.characteristics(it)?.colors.orEmpty() }.distinct()
         }

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 322
+    const val VERSION: Int = 323
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -197,6 +197,7 @@ object OracleParser {
         // abilities, CR 607.2a): hideaway's card, or the cards an exile instruction keeps as card memory.
         // dsk chunk 11: "the discarded card" is the card discarded to pay the additional cost
         sentences.discardedCard = text.contains("the discarded card")
+        sentences.discardedCards = text.contains("the discarded cards") // emn chunk 03
         // mh3 chunk 11: tokens defined only by reminder text
         sentences.reminderTokens = Mh3.REMINDER_TOKEN_IN_TEXT.findAll(text).associate { it.groupValues[1] to it.groupValues[2] }
         // tla chunk 02: an Aura's spell targets through its enchant slot (CR 303.4a)

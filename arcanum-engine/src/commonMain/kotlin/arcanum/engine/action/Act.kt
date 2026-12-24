@@ -95,6 +95,10 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** Draws begun so far, each one a card was drawn for, a replacement replaced, or an empty library left undone: the player drew
      * as far as "if you do" asks (CR 118.11, 118.12, 121.3). */
     var drawsBegun: Int = 0
+    // emn
+    /** While a spell's total cost is paid (CR 601.2g, h), who is casting it and the spell: what that player sacrifices, for a cost of it or of a mana
+     * ability, is marked [arcanum.engine.change.Meaning.WhileCasting]. */
+    var casting: Pair<arcanum.engine.state.PlayerId, ObjectId>? = null
     // grn fixes
     /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too: the source
      * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",

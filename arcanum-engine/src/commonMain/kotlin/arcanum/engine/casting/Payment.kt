@@ -93,6 +93,8 @@ internal object Payment {
     private fun pay(act: Act, c: Continuation.Announcing, uses: List<ManaUse>, nested: Boolean = false, triggered: List<Color> = emptyList()): Progress {
         val recorder = act.recorder
         val plan = Plan(recorder.state, c)
+        // emn: what the caster sacrifices from here on, for a cost of the spell or a mana ability, they sacrifice while casting it (CR 601.2g, h)
+        if (plan.isSpell && !nested) act.casting = plan.player to plan.itemId
         val total = plan.total
         val bound = mutableMapOf<String, NamedValue>()
         val snapshots = mutableListOf<ObjectSnapshot>()
@@ -111,7 +113,7 @@ internal object Payment {
             paidWith = paid.second
         } else if (uses.isNotEmpty()) refuse("Nothing to pay with mana")
         // mkm fix: a secret choice is revealed first, while its source is still there to keep it (costs are paid in any order, CR 601.2h)
-        total.parts.sortedBy { it.part !is CostPart.RevealChoice }.forEach { payPart(act, plan, it, bound, snapshots) }
+        Costs.events(total.parts.sortedBy { it.part !is CostPart.RevealChoice }) { it.part }.forEach { payParts(act, plan, it, bound, snapshots) }
         // tla: paying a waterbend cost is waterbending, however it was paid (CR 701.67c)
         if (total.waterbends) recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Waterbend, plan.player)))
         // blb: each forage paid (its parts' keys carry it, Costs.total) is a forage (CR 701.61a)
@@ -367,7 +369,12 @@ internal object Payment {
     /** Who pays a cost (D19): the player, with the spell's or ability's source; no Stack item, so no own replacements. */
     private fun costCause(plan: Plan) = Cause(plan.player, plan.sourceId, key = "cost:${plan.itemId}")
 
-    private fun payPart(act: Act, plan: Plan, kp: KeyedPart, bound: MutableMap<String, NamedValue>, snapshots: MutableList<ObjectSnapshot>) {
+    /** emn: what one part of an event of the payment moves, and the names it binds them by. */
+    private class Moving(val ids: List<ObjectId>, val preBind: String?, val postBind: String?)
+
+    /** Pays [parts], which are one event ([Costs.events]): one part, or several sacrifices or exiles one instruction names together. */
+    private fun payParts(act: Act, plan: Plan, parts: List<KeyedPart>, bound: MutableMap<String, NamedValue>, snapshots: MutableList<ObjectSnapshot>) {
+        val kp = parts.first()
         val recorder = act.recorder
         val cause = costCause(plan)
         val player = plan.player
@@ -377,26 +384,32 @@ internal object Payment {
         val eval = snap.evaluator(player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
             if (plan.isSpell) e.with(e.ctx.copy(affected = plan.itemId)) else e
         }
-        fun objects(what: CostObjects): List<ObjectId> = when (what) {
+        fun objects(what: CostObjects, of: KeyedPart = kp): List<ObjectId> = when (what) {
             CostObjects.Self -> listOf(plan.sourceId)
             is CostObjects.These -> eval.objects(what.objects)
-            is CostObjects.Choose -> (plan.choices.names[Plan.OBJECTS + kp.key] as? NamedValue.Objects)?.ids
-                ?: refuse("Nothing chosen for ${Costs.describe(kp.part)}")
+            is CostObjects.Choose -> (plan.choices.names[Plan.OBJECTS + of.key] as? NamedValue.Objects)?.ids
+                ?: refuse("Nothing chosen for ${Costs.describe(of.part)}")
         }
         fun check(ids: List<ObjectId>, zone: Zone?) = ids.forEach { id ->
             val o = s.obj(id) ?: refuse("$id is gone")
             if (zone != null && o.zone != zone) refuse("$id isn't in $zone")
         }
-        fun move(ids: List<ObjectId>, to: Zone, meanings: List<Meaning>, preBind: String?, postBind: String?, position: Changes.Position? = null): List<ObjectId> {
+        fun moveAll(moving: List<Moving>, to: Zone, meanings: List<Meaning>, position: Changes.Position? = null): List<List<ObjectId>> {
+            val ids = moving.flatMap { it.ids }
+            if (moving.size > 1 && ids.toSet().size < ids.size) refuse("One object can't pay for two parts of the cost (CR 601.2h)")
             ids.forEach { snap.snapshot(it)?.let { lki -> snapshots += lki } }
             // One event through the pipeline (CR 614): where each goes may be replaced (unearth's exile, madness); each
             // keeps what was seen of it as it left (CR 608.2h)
             val moved = Actions.move(act, cause, ids.map { PlannedMove(it, to, position, meanings = meanings) })
-            preBind?.let { bound[it] = NamedValue.Objects(ids) }
-            val after = ids.flatMap { moved.all(it) }
-            postBind?.let { bound[it] = NamedValue.Objects(after) }
+            val after = moving.map { m -> m.ids.flatMap { moved.all(it) } }
+            moving.forEachIndexed { i, m ->
+                m.preBind?.let { bound[it] = NamedValue.Objects(m.ids) }
+                m.postBind?.let { bound[it] = NamedValue.Objects(after[i]) }
+            }
             return after
         }
+        fun move(ids: List<ObjectId>, to: Zone, meanings: List<Meaning>, preBind: String?, postBind: String?, position: Changes.Position? = null): List<ObjectId> =
+            moveAll(listOf(Moving(ids, preBind, postBind)), to, meanings, position).single()
         when (val part = kp.part) {
             // tla: a waterbend cost is paid with the mana (Costs.total)
             is CostPart.Waterbend -> Unit
@@ -429,18 +442,19 @@ internal object Payment {
                 ids.forEach { if (recorder.state.obj(it)?.tapped != true) refuse("$it isn't tapped"); payUntap(act, it) }
             }
             is CostPart.Sacrifice -> {
-                val ids = objects(part.what)
+                val moving = parts.map { p -> (p.part as CostPart.Sacrifice).let { Moving(objects(it.what, p), it.preBind, it.postBind) } }
+                val ids = moving.flatMap { it.ids }
                 check(ids, Zone.Battlefield)
                 // trk chunk 08: CR 701.21a, 118.3: a permanent that can't be sacrificed can't pay the cost
                 // znr chunk 07b: nor one an effect bars from this cost (CR 601.2h, 602.2b)
                 ids.firstOrNull { id -> Costs.sacrificeBarred(snap, player, id, !plan.isSpecialAction, plan.isManaAbility) }?.let { refuse("$it can't be sacrificed") }
-                move(ids, Zone.Graveyard, listOf(Meaning.Sacrificed), part.preBind, part.postBind)
+                moveAll(moving, Zone.Graveyard, listOf(Meaning.Sacrificed))
             }
             is CostPart.Discard -> {
                 // bro sweep: "Discard a card at random" (CR 701.9b): the host picks among the cards in the hand the cost could discard
                 val ids = if (!part.random) objects(part.what) else {
                     val choose = part.what as? CostObjects.Choose ?: refuse("A random discard picks among cards")
-                    val among = s.player(player).hand.filter { eval.matches(choose.filter, it) }
+                    val among = s.cardsIn(Zone.Hand, player).filter { eval.matches(choose.filter, it) }
                     val n = choose.count?.let { eval.value(it) } ?: among.size
                     if (among.size < n) refuse("Not enough cards in hand to discard $n at random")
                     act.randomObjects(player, plan.sourceId, among, n)
@@ -460,14 +474,16 @@ internal object Payment {
                 }
             }
             is CostPart.Exile -> {
-                val ids = objects(part.what)
-                // lci: craft's materials come from the battlefield and/or the graveyard (CR 702.167a)
-                if (part.alsoFrom.isEmpty()) check(ids, part.from)
-                else ids.forEach { id -> if ((s.obj(id) ?: refuse("$id is gone")).zone !in part.alsoFrom + part.from) refuse("$id isn't in ${part.from}") }
+                val moving = parts.map { p -> (p.part as CostPart.Exile).let { exile ->
+                    val ids = objects(exile.what, p)
+                    // lci: craft's materials come from the battlefield and/or the graveyard (CR 702.167a)
+                    if (exile.alsoFrom.isEmpty()) check(ids, exile.from)
+                    else ids.forEach { id -> if ((s.obj(id) ?: refuse("$id is gone")).zone !in exile.alsoFrom + exile.from) refuse("$id isn't in ${exile.from}") }
+                    Moving(ids, exile.preBind, exile.postBind)
+                } }
                 // lci: exiled to pay a craft ability's cost ("exiled … while you're activating a craft ability", CR 702.167a)
                 val paidFor = listOfNotNull(plan.keyword()?.takeIf { it is Keyword.Craft }?.let { Meaning.PaidFor(it.kind, source = plan.sourceId) })
-                val after = move(ids, Zone.Exile, paidFor, part.preBind, part.postBind)
-                part.remember?.let {
+                moveAll(moving, Zone.Exile, paidFor).forEachIndexed { i, after -> (parts[i].part as CostPart.Exile).remember?.let {
                     // lci: several exile parts kept under one key add up ("a Dinosaur, a Merfolk, …" of craft)
                     val kept = NamedValue.Objects((bound[it] as? NamedValue.Objects)?.ids.orEmpty() + after)
                     bound[it] = kept
@@ -481,7 +497,7 @@ internal object Payment {
                         val linked = NamedValue.Objects(((before as? NamedValue.Objects)?.ids.orEmpty() + after).distinct())
                         if (linked != before) recorder.record(Change.Memory(plan.sourceId, own, before, linked))
                     }
-                }
+                } }
             }
             is CostPart.PutOnBottomOfLibrary -> {
                 val ids = objects(part.what)
@@ -569,7 +585,7 @@ internal object Payment {
             }
             is CostPart.Mill -> {
                 val n = eval.value(part.count)
-                val ids = s.player(player).library.take(n)
+                val ids = s.cardsIn(Zone.Library, player).take(n)
                 if (ids.size < n) refuse("Not enough cards to mill")
                 move(ids, Zone.Graveyard, listOf(Meaning.Milled), null, null)
             }

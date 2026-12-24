@@ -956,6 +956,7 @@ internal object Filters {
     private val KEYWORDS_NAMED_WITHOUT_COST: Map<String, arcanum.api.KeywordKind> = mapOf("disguise" to arcanum.api.Keyword.Disguise.Kind,
         "disturb" to arcanum.api.Keyword.Disturb.Kind, "flashback" to arcanum.api.Keyword.Flashback.Kind,
         "foretell" to arcanum.api.Keyword.Foretell.Kind, // khm chunk 10: "card with foretell" (CR 702.143a)
+        "emerge" to arcanum.api.Keyword.Emerge.Kind, // emn chunk 03: "a spell with emerge" (CR 702.119a)
         "kicker" to arcanum.api.Keyword.Kicker.Kind, // znr chunk 01: "card with a kicker ability" (CR 702.33a)
         "cycling" to arcanum.api.Keyword.Cycling.Kind) // iko chunk 01: "card with a cycling ability" (typecycling too, CR 702.29f)
     private val OTHER_THAN_ATTACHED = Regex("""(.+) other than (?:enchanted|equipped) creature""")
@@ -1238,6 +1239,10 @@ internal object Events {
         IS_TURNED_FACE_UP.matchEntire(text)?.let { m -> return EventPattern.TurnedFaceUp(subject(m.groupValues[1], self) ?: return null) }
         YOU_TURN_FACE_UP.matchEntire(text)?.let { m ->
             return EventPattern.TurnedFaceUp(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You)))
+        }
+        // emn chunk 03: Foul Emissary, "you sacrifice this creature while casting a spell with emerge" (CR 601.2, 702.119)
+        YOU_SACRIFICE_SELF_WHILE_CASTING.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { m ->
+            return EventPattern.Sacrifice(ObjectFilter.Is(Objects.Self), whileCasting = Filters.noun(m.groupValues[2]) ?: return null)
         }
         YOU_SACRIFICE_SELF.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { return EventPattern.Sacrifice(ObjectFilter.Is(Objects.Self)) }
         // dsk chunk 05: "you manifest dread" (CR 701.62b); "the beginning of each opponent's upkeep"
@@ -1677,6 +1682,7 @@ internal object Events {
     private val IS_TURNED_FACE_UP = Regex("""(.+) is turned face up""")
     private val YOU_TURN_FACE_UP = Regex("""you turn an? (.+) face up""")
     private val YOU_SACRIFICE_SELF = Regex("""you sacrifice (.+)""")
+    private val YOU_SACRIFICE_SELF_WHILE_CASTING = Regex("""you sacrifice (.+?) while casting an? (.+)""") // emn chunk 03
     // dsk chunk 02
     private val ATTACKS_ALONE = Regex("""(.+) attacks alone""")
     // blb chunk 04: "your second main phase"

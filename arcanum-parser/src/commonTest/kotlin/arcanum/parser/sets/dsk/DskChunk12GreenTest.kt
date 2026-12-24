@@ -293,7 +293,7 @@ class DskChunk12GreenTest {
             cost = Cost(listOf(
                 CostPart.Exile(CostObjects.Self, from = Zone.Graveyard),
                 CostPart.Exile(CostObjects.Choose(ObjectFilter.And(listOf(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), ObjectFilter.Named("Utter Its Name"))),
-                    count = Value.Fixed(2)), from = Zone.Graveyard),
+                    count = Value.Fixed(2)), from = Zone.Graveyard, together = true), // CR 118.1, 608.2f: one instruction, so all are exiled at once
             )),
             instructions = Instructions(steps = listOf(
                 Step.Do(Effect.Search(Players.You, ObjectFilter.Named("Altanor, the Thrice-Summoned"), max = Value.Fixed(1),

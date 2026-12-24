@@ -1,0 +1,1 @@
+2: A card whose own ability transforms it no longer turns back when that ability happens twice at once, such as when you activate it again in response or two spells in a row trigger it.

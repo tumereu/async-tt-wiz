@@ -976,7 +976,7 @@ internal object Mana {
                 ManaPaymentWay.TapArtifacts -> untapped(snap, player, CardType.Artifact).filter { it !in exclude }.map { id ->
                     Payer(emptySet(), snow = false, use = ManaUse.Special(way, listOf(id)))
                 }
-                ManaPaymentWay.ExileFromGraveyard -> snap.state.player(player).graveyard.filter { it !in exclude }.map { id ->
+                ManaPaymentWay.ExileFromGraveyard -> snap.state.cardsIn(Zone.Graveyard, player).filter { it !in exclude }.map { id ->
                     Payer(emptySet(), snow = false, use = ManaUse.Special(way, listOf(id)))
                 }
             }

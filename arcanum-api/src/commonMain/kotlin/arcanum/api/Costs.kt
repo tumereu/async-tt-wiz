@@ -214,6 +214,11 @@ data class ManaProduction(
     /** "This mana can't be spent to pay generic mana costs" (CR 106.6): it pays only symbols of a type or colour, never generic mana
      * ({2}, {X}, the generic half of {2/W}; CR 107.4b). */
     val notForGeneric: Boolean = false,
+    // ogw chunk 01
+    /** Besides what [restriction] allows, it may "pay a cost that contains {C}" (CR 106.6): any part of a total cost with the colorless mana
+     * symbol in it (CR 107.4c, 601.2f), a spell's or an ability's whatever its color, also one paid as a spell or ability resolves (CR
+     * 118.12). {C/W} is a colored hybrid symbol (CR 107.4e), not {C}. */
+    val alsoCostsWithColorless: Boolean = false,
     /** Words for players: the printed sentence of each of its riders ([restriction], [onlyCostsWithX], [spellGets], [keptUntil],
      * [whenSpent]) as the text that made it says them ("Spend this mana only to cast creature spells.", "Until end of turn, you don't
      * lose this mana as steps and phases end."), in printed order; empty when it has none or they aren't known. An engine carries

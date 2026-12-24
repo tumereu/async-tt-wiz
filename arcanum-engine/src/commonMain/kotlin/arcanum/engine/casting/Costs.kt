@@ -36,6 +36,8 @@ internal data class TotalCost(
 ) {
     val manaValue: Int get() = mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 1 }
     val hasMana: Boolean get() = mana.symbols.any { !(it is ManaSymbol.Generic && it.amount == 0) }
+    /** ogw chunk 01: "a cost that contains {C}" (CR 106.6, 107.4c); {C/W} is another symbol (CR 107.4e). */
+    val hasColorless: Boolean get() = ManaSymbol.Colorless in mana.symbols
 }
 
 /** Builds total costs from their contributions and applies cost changes (CR 601.2f, 118.7). */

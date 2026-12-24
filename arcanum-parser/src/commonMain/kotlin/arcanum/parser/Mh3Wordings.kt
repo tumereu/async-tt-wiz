@@ -75,8 +75,8 @@ internal object Mh3 {
     val SELF_POWER = Regex("""(.+)'s power""")
     /** "Enchantment spells you cast have affinity for Auras." (CR 702.41a) */
     val SPELLS_HAVE_AFFINITY = Regex("""(.+? spells you cast) have affinity for (\w+)\.""")
-    /** "Target opponent exiles the top three cards of their library." */
-    val TARGET_OPPONENT_EXILES_TOP = Regex("""Target opponent exiles the top (\w+) cards? of their library\.""")
+    /** "Target opponent exiles the top three cards of their library."; ogw chunk 01: also "the top card". */
+    val TARGET_OPPONENT_EXILES_TOP = Regex("""Target opponent exiles the top (?:card|(\w+) cards?) of their library\.""")
     /** "… you may play those cards. If you cast a spell this way, mana of any type can be spent to cast it." (CR 609.4b) */
     val IF_CAST_THIS_WAY_ANY_TYPE = Regex("""(.+\.) If you cast a spell this way, mana of any type can be spent to cast it\.""")
     // mh3 chunk 06: "you may pay {1}{G} if this permanent is attached to a creature you control. If you do, create a token that's a copy of

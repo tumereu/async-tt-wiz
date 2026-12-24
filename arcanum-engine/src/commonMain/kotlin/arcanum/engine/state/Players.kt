@@ -64,6 +64,9 @@ data class ManaUnit(
     val onlyCostsWithX: Boolean = false,
     /** iko chunk 03: never pays generic mana ([arcanum.api.ManaProduction.notForGeneric], CR 106.6, 107.4b). */
     val notForGeneric: Boolean = false,
+    /** ogw chunk 01: beside what [restriction] allows, spent on any cost that contains {C} ([arcanum.api.ManaProduction.alsoCostsWithColorless],
+     * CR 106.6, 107.4c). */
+    val alsoCostsWithColorless: Boolean = false,
     /** The printed words of its riders, from the ability that made it ([arcanum.api.ManaProduction.words]): what hosts show players
      * ("Spend this mana only to cast creature spells."); empty when it has none or the definition doesn't say them. */
     val words: List<String> = emptyList(),

@@ -11037,8 +11037,7 @@ internal class Sentences(
             if (more == null && m.groupValues[2].startsWith("you may ")) {
                 val chosen = try { effect(m.groupValues[2].removePrefix("you may ").replaceFirstChar { it.uppercase() } + ".", context) }
                     finally { context.it = outerIt } ?: return null
-                return steps.dropLast(1) + Step.If(condition, then = listOf(Step.Pay(steps = chosen, payer = Players.You, bind = "paid"),
-                    Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = listOf(last))), otherwise = listOf(last))
+                return steps.dropLast(1) + mayInstead(condition, chosen, listOf(last))
             }
             val before = context.targets.size
             val then = try { more ?: effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.it = outerIt } ?: return null
@@ -31283,6 +31282,13 @@ internal class Sentences(
         return null
     }
 
+    // ogw chunk 09
+    /** "[usual]. If [condition], you may [chosen] instead.": while the condition holds you choose, and declining leaves [usual] as written, never
+     * nothing (CR 608.2c, 608.2d). */
+    private fun mayInstead(condition: arcanum.api.Condition, chosen: List<Step>, usual: List<Step>): Step = Step.If(condition,
+        then = listOf(Step.Pay(steps = chosen, payer = Players.You, bind = "paid"), Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = usual)),
+        otherwise = usual)
+
     /** one: sentences that change the steps before them, tried after the other sets' in [modify]. */
     private fun oneModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         // one chunk 09: Geth, 'Return target creature card from your graveyard to the battlefield. It gains "If this creature would leave the
@@ -31317,10 +31323,13 @@ internal class Sentences(
                 if (dealt.to != arcanum.api.Recipients(objects = condition.objects) && dealt.to.target?.let { t -> Objects.Target(t) } != condition.objects) return@let null
                 listOf(Step.Do(dealt.copy(amount = Value.Fixed(d.groupValues[2].toInt()))))
             }
+            // ogw chunk 09: Sweep Away, "If that creature is attacking, you may put it on top of its owner's library instead."
+            val may = m.groupValues[3].startsWith("you may ")
             val it = context.it
             context.it = condition.objects
-            val then = damage ?: effect(tmtSentence(text), context)
+            val then = damage ?: effect(tmtSentence(if (may) text.removePrefix("you may ") else text), context)
             context.it = it
+            if (may) return steps.take(stepsFrom) + mayInstead(condition, then ?: return@let, previous)
             return steps.take(stepsFrom) + Step.If(condition, then = then ?: return@let, otherwise = previous)
         }
         // one chunk 01 (from tmt chunk 07): "If that permanent's mana value was 3 or less, proliferate.", "If that permanent had mana value 3 or
@@ -43388,8 +43397,11 @@ internal class Sentences(
             }
             val previous = steps.drop(stepsFrom)
             if (previous.isEmpty()) return@let
-            val instead = effect("${m.groupValues[3].replaceFirstChar { it.uppercase() }}.", context.also { it.it = target }) ?: return@let
-            return steps.take(stepsFrom) + Step.If(arcanum.api.Condition.ObjectMatches(target, filter), then = instead, otherwise = previous)
+            // ogw chunk 09: also "you may put it on top of its owner's library instead"
+            val instead = effect("${m.groupValues[3].removePrefix("you may ").replaceFirstChar { it.uppercase() }}.", context.also { it.it = target }) ?: return@let
+            val condition = arcanum.api.Condition.ObjectMatches(target, filter)
+            if (m.groupValues[3].startsWith("you may ")) return steps.take(stepsFrom) + mayInstead(condition, instead, previous)
+            return steps.take(stepsFrom) + Step.If(condition, then = instead, otherwise = previous)
         }
         return null
     }

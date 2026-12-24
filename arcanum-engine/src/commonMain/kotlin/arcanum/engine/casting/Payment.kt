@@ -90,7 +90,7 @@ internal object Payment {
     }
 
     /** [nested]: a mana ability activated while another payment is made (CR 605.3a): it resolves at once and its asks go on [act]. */
-    private fun pay(act: Act, c: Continuation.Announcing, uses: List<ManaUse>, nested: Boolean = false, triggered: List<Color> = emptyList()): Progress {
+    private fun pay(act: Act, c: Continuation.Announcing, uses: List<ManaUse>, nested: Boolean = false, triggered: List<Color?> = emptyList()): Progress {
         val recorder = act.recorder
         val plan = Plan(recorder.state, c)
         // emn: what the caster sacrifices from here on, for a cost of the spell or a mana ability, they sacrifice while casting it (CR 601.2g, h)
@@ -283,6 +283,8 @@ internal object Payment {
             plan.blocker(q)?.let { refuse(it) }
             if (q is Question.Pay) return if (Mana.assign(Mana.needs(q.cost), Mana.poolPayers(plan.snap, player, plan.itemId, funds, plan.manaAsAnyColor, xCost = plan.total.hasX, manaFrom = plan.manaFrom)) != null) Readied(c, q.cost) else null
             val answer = next(queue, q) ?: Answers.automatic(plan, q) ?: (q as? Question.ManaColor)?.let { _ -> use.color?.let { Answer.ColorChoice(it) } }
+                // ogw fixes: no colour said where colorless is offered: colorless (CR 106.1b)
+                ?: Answer.Colorless.takeIf { (q as? Question.ManaColor)?.colorless == true }
                 ?: refuse("Say what ${use.source}'s mana ability asks: ${q.kind}")
             c = c.copy(choices = Answers.apply(plan, q, answer))
         }
@@ -294,7 +296,7 @@ internal object Payment {
         val fits = when (q) {
             is Question.Objects -> head is Answer.Objects
             is Question.Announce -> head is Answer.Number
-            is Question.ManaColor -> head is Answer.ColorChoice
+            is Question.ManaColor -> head is Answer.ColorChoice || head == Answer.Colorless
             is Question.ManaColors -> head is Answer.Colors
             is Question.Modes -> head is Answer.Modes
             is Question.OneOf -> head is Answer.Option
@@ -329,7 +331,7 @@ internal object Payment {
         val inst = Legality.instance(snap, use.source, use.ability) ?: refuse("${use.source} has no ability ${use.ability.key}")
         val ability = inst.ability as Ability.Activated
         val yields = Mana.yields(snap, player, use.source, ability, arcanum.engine.query.GrantedMemory.names(snap.state, use.source, inst.origin))
-        yields.filter { it.choice }.forEach { y -> if (use.color == null || use.color !in y.colors) refuse("Choose a colour it can make") }
+        yields.filter { it.choice }.forEach { y -> if (use.color !in y.colors) refuse("Choose a colour it can make") }
         ability.cost.parts.forEach { part ->
             when (part) {
                 CostPart.TapSelf -> recorder.record(Changes.tap(recorder.state, use.source, meanings = listOf(Meaning.ManaAdded)))
@@ -938,9 +940,9 @@ internal object Payment {
     /**
      * CR 605.3b: a mana ability resolves at once. What else it does ("Each opponent gains 1 life", "you may …", mana added only
      * if something holds) happens right after its mana is added, as resolution steps would (CR 608.2c); what that asks stops the
-     * activation, which is redone with the answers so far (D29).
+     * activation, which is redone with the answers so far (D29). The triggered mana abilities follow all of it (CR 605.4a).
      */
-    private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color>): Progress {
+    private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color?>): Progress {
         val recorder = outer.recorder
         val ability = plan.ability as Ability.Activated
         val snap = recorder.snapshot()
@@ -972,7 +974,6 @@ internal object Payment {
         recorder.record(Change.Happened(GameEvent.Activated(plan.player, plan.sourceId, plan.origin!!.key, manaAbility = true,
             label = (plan.ability as? Ability.Activated)?.label)))
         countActivation(recorder, plan.sourceId, plan.origin, loyalty = false)
-        arcanum.engine.trigger.Triggers.resolveManaTriggers(outer, triggered)
         if (!nested) Casting.keepPriority(recorder, plan.player)
         // ecl: "Add one mana of any color. This creature becomes that color": the colour chosen for the mana is what its
         // choice step binds, so that step isn't asked again (CR 605.3b: the ability resolves as a whole)
@@ -992,10 +993,12 @@ internal object Payment {
             (it is Step.Do && it.effect is Effect.AddMana) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
                 (it is Step.Choose && it in chosenSteps)
         }
-        if (rest.isEmpty()) return Progress.Done
-        // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)
-        val cause = arcanum.engine.action.Cause(plan.player, plan.sourceId, key = "mana:${plan.sourceId}:${recorder.state.nextTimestamp()}")
-        arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(outer, cause, names, null), rest)
+        if (rest.isNotEmpty()) {
+            // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)
+            val cause = arcanum.engine.action.Cause(plan.player, plan.sourceId, key = "mana:${plan.sourceId}:${recorder.state.nextTimestamp()}")
+            arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(outer, cause, names, null), rest)
+        }
+        arcanum.engine.trigger.Triggers.resolveManaTriggers(outer, triggered)
         return Progress.Done
     }
 

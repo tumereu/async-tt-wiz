@@ -557,16 +557,18 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             }
         } }
         is Decision.ChooseColor -> Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
-            NumberedOptions(decision.among.map { color -> { cast.answer(Answer.ColorChoice(color)) } })
+            // STK-166: colourless is one more button, only where a type of mana is chosen (CR 106.1b), never a colour (CR 105.4)
+            val offered = decision.among.map { it.symbol to Answer.ColorChoice(it) } + listOfNotNull(('C' to Answer.Colorless).takeIf { decision.colorless })
+            NumberedOptions(offered.map { (_, answer) -> { cast.answer(answer) } })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (color in decision.among) OutlinedButton({ cast.answer(Answer.ColorChoice(color)) },
+                for ((symbol, answer) in offered) OutlinedButton({ cast.answer(answer) },
                     contentPadding = PaddingValues(start = 10.dp, end = 14.dp)) {
                     Canvas(Modifier.size(16.dp)) {
-                        drawCircle(colorSwatch(color.symbol))
+                        drawCircle(colorSwatch(symbol))
                         drawCircle(Color(0x66000000), style = Stroke(1f * density))
                     }
                     Spacer(Modifier.width(6.dp))
-                    Text(colorName(color.symbol))
+                    Text(colorName(symbol))
                 }
             }
         }
@@ -1052,6 +1054,7 @@ internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<Strin
     is Answer.YesNo -> if (answer.yes) "Yes" else "No"
     is Answer.Option -> answer.chosen
     is Answer.ColorChoice -> colorName(answer.color.symbol)
+    Answer.Colorless -> colorName('C')
     is Answer.Colors -> answer.chosen.joinToString { colorName(it.symbol) }
     is Answer.Player -> org.asyncttwiz.automatum.PlayerNames.of(names, answer.player.value, "A player", "CastPanel")
     is Answer.Division -> answer.shares.joinToString { "${it.amount} to ${targetName(flow, play, names, it.target)}" }

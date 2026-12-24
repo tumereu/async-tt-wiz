@@ -311,13 +311,36 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return chosen
     }
 
-    /** Colours already said for the choices coming (a payment's triggered mana abilities, CR 605.4a). */
-    var colorsAhead: MutableList<Color>? = null
+    // ogw chunk 07
+    /**
+     * The mana made by the ability that last tapped [id] for mana (CR 106.12), in any player's pool and also if spent since: not what an earlier
+     * one made and is still in a pool. Null when [id] wasn't tapped for mana in this call (triggered mana abilities resolve in the same one).
+     */
+    fun madeByTapping(id: ObjectId): List<arcanum.engine.state.ManaUnit>? {
+        val added = arcanum.engine.change.Meaning.ManaAdded
+        val tapped = recorder.changes.indexOfLast { it is Change.Status && it.id == id && it.flag == arcanum.engine.state.StatusFlag.Tapped && it.after && added in it.meanings }
+        if (tapped < 0) return null
+        return recorder.changes.drop(tapped + 1).filterIsInstance<Change.ManaPool>().filter { added in it.meanings }
+            .flatMap { it.after.drop(it.before.size) }.filter { it.source == id }
+    }
 
-    fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color {
+    /** Colours (null: colorless) already said for the choices coming (a payment's triggered mana abilities, CR 605.4a). */
+    var colorsAhead: MutableList<Color?>? = null
+
+    fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color =
+        checkNotNull(chooseManaType(player, source, among)) { "Colorless isn't a colour (CR 105.4)" }
+
+    // ogw fixes
+    /** Chooses a type of mana among [among], null for colorless (CR 106.1b): for an effect that says "type", never "color" (CR 105.4). */
+    fun chooseManaType(player: PlayerId, source: ObjectId?, among: List<Color?>): Color? {
         if (among.size == 1) return among.single()
-        colorsAhead?.firstOrNull { it in among }?.let { said -> colorsAhead?.remove(said); return said }
-        return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
+        colorsAhead?.let { ahead ->
+            // Colorless said ahead goes first: only a choice of a type can take it, a colour any choice
+            val said = if (null in among && null in ahead) ahead.indexOf(null) else ahead.indexOfFirst { it in among }
+            if (said >= 0) return ahead.removeAt(said)
+        }
+        val answer = ask { Decision.ChooseColor(it, player, source, among.filterNotNull(), colorless = null in among) }
+        return if (answer == Answer.Colorless) null else (answer as Answer.ColorChoice).color
     }
 
     /**
@@ -330,7 +353,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         val most = minOf(max, offered.size)
         val least = minOf(min, most)
         val said = mutableListOf<Color>()
-        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
+        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (c != null && said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
         if (said.isNotEmpty() && said.size >= least) return said
         val rest = offered - said.toSet()
         if (rest.size <= least - said.size) return said + rest

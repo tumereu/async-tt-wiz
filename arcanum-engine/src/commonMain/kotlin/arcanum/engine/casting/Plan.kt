@@ -85,7 +85,8 @@ internal sealed interface Question {
     data class Divide(val key: String, val amount: Int, val among: List<TargetRef>) : Question { override val stage get() = AnnounceStage.Divide }
     data class OneOf(val key: String, val part: CostPart.OneOf, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Objects(val key: String, val choice: Costs.ObjectChoice) : Question { override val stage get() = AnnounceStage.Costs }
-    data class ManaColor(val key: String, val among: List<Color>) : Question { override val stage get() = AnnounceStage.Costs }
+    /** [colorless]: a type of mana is chosen and colorless is one offered ([Decision.ChooseColor.colorless], CR 106.1b). */
+    data class ManaColor(val key: String, val among: List<Color>, val colorless: Boolean = false) : Question { override val stage get() = AnnounceStage.Costs }
     /** war chunk 04: the [count] different colours of "two mana of different colors" among [among], chosen at once (CR 106.1a). */
     data class ManaColors(val key: String, val among: List<Color>, val count: Int) : Question { override val stage get() = AnnounceStage.Costs }
     /** blb: a player chosen as a cost ("you may choose an opponent", gift, CR 702.174a). */
@@ -1171,9 +1172,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
             val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))),
                 manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
+            // ogw fixes: "any type that a land … could produce": colorless is one of the types (CR 106.1b, 106.7)
+            val colorless = yields.any { it.choice && null in it.colors }
             // CR 106.1a: as many different colours as it makes mana (no more mana than colours to choose from, Mana.yields)
             if (different) { if (offered.size > 1) return Question.ManaColors(key, offered, yields.sumOf { it.amount }) }
-            else if (offered.size > 1) return Question.ManaColor(key, offered)
+            else if (offered.size > 1 || colorless) return Question.ManaColor(key, offered, colorless)
         }
         return null
     }
@@ -1231,7 +1234,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         is Question.Objects -> Decision.ChooseObjects(id, player, sourceId, q.choice.options, q.choice.min, q.choice.max, q.choice.text,
             q.choice.total?.let { arcanum.api.Total(it.property, arcanum.api.Value.Fixed(eval.value(it.atLeast)), it.exactly) },
             cost = total.parts.firstOrNull { it.key == q.key }?.at)
-        is Question.ManaColor -> Decision.ChooseColor(id, player, sourceId, q.among)
+        is Question.ManaColor -> Decision.ChooseColor(id, player, sourceId, q.among, q.colorless)
         is Question.ManaColors -> Decision.ChooseColors(id, player, sourceId, q.among, q.count, q.count)
         is Question.Player -> Decision.ChoosePlayer(id, player, sourceId, q.among)
         is Question.Assist -> Decision.ChooseOption(id, player, sourceId, listOf(NOBODY) + q.among.map { it.value }, "Choose a player to assist")

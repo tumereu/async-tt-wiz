@@ -1,0 +1,1 @@
+Choosing a type of mana as a land that makes colorless and green mana at once was tapped: the panel is titled "Choose a colour" with the ability under it, "Tap one.", a button for Green and beside it one for Colorless with a grey swatch.

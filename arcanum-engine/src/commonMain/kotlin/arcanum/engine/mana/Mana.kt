@@ -362,7 +362,7 @@ internal object Mana {
      * of their mana abilities would make, read as its controller's, with the replacements that would apply to it; through another such
      * "could produce" ability among them too (a sacrificed Reflecting Pool: what the other lands could produce; an opponent's Exotic
      * Orchard: what your lands could), each object read once, so a loop of them adds nothing. */
-    private fun couldProduce(snap: Snapshot, eval: Evaluator, filter: ObjectFilter): List<Color?> {
+    fun couldProduce(snap: Snapshot, eval: Evaluator, filter: ObjectFilter): List<Color?> {
         val types = LinkedHashSet<Color?>()
         val read = HashSet<ObjectId>()
         val queue = ArrayDeque(eval.each(filter))
@@ -417,10 +417,10 @@ internal object Mana {
                 .map { Yield(listOf(it), 1, choice = false, production, snow) }
         }
 
-    /** The mana units [yield] adds, all of [color] when it is a choice, from [source]; [sourceThen]: what the source is as it
-     * produces them ([ManaUnit.sourceThen], [sourceThen]). */
+    /** The mana units [yield] adds, all of [color] when it is a choice (null: colorless where that is one of its types, CR 106.1b, else the
+     * first), from [source]; [sourceThen]: what the source is as it produces them ([ManaUnit.sourceThen], [sourceThen]). */
     fun units(yield: Yield, color: Color?, source: ObjectId, sourceThen: Characteristics? = null): List<ManaUnit> {
-        val c = if (yield.choice || yield.colors.size > 1) color ?: yield.colors.first() else yield.colors.first()
+        val c = if ((yield.choice || yield.colors.size > 1) && (color != null || null in yield.colors)) color else yield.colors.first()
         return List(yield.amount) {
             ManaUnit(c, source = source, snow = yield.snow, sourceThen = sourceThen, restriction = yield.production.restriction,
                 spellGets = yield.production.spellGets, keptUntil = yield.production.keptUntil, whenSpent = yield.production.whenSpent,
@@ -1080,24 +1080,36 @@ internal object Mana {
         xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null,
     ): Boolean = verdict(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, xCost, lifeBarred, manaFrom) != Verdict.None
 
-    /** One activation of a source as a search tries it, with the colours it makes. */
-    private class Pick(val source: Source, val color: Color?, val combination: List<Color> = emptyList(), val triggered: List<Color> = emptyList())
+    /** One activation of a source as a search tries it, with the colours it makes (null: colorless); [triggered]: those chosen for what its
+     * triggered mana abilities add ([freeBonus] of [source], in its order). */
+    private class Pick(val source: Source, val color: Color?, val combination: List<Color> = emptyList(), val triggered: List<Color?> = emptyList())
 
     /** The colours to try for [s]: none to choose, each colour of a choice, or each way of a combination (CR 106.1). */
     private fun picks(s: Source): List<Pick> {
         val own = ownPicks(s)
-        // CR 605.4a: what its triggered mana abilities let be chosen: each colour too
-        val free = freeBonus(s)
-        if (free.isEmpty()) return own
-        var ways: List<List<Color>> = listOf(emptyList())
-        free.forEach { y -> ways = ways.flatMap { w -> y.colors.filterNotNull().map { w + it } } }
-        return own.flatMap { p -> ways.map { Pick(s, p.color, p.combination, it) } }
+        if (s.bonus.none { it.choice }) return own
+        // CR 605.4a: what its triggered mana abilities let be chosen: each colour too, and colorless last where they ask a type (CR 106.1b)
+        return own.flatMap { p ->
+            val made = madeWith(p)
+            var ways: List<List<Color?>> = listOf(emptyList())
+            freeBonus(made).forEach { y -> ways = ways.flatMap { w -> y.colors.sortedBy { it == null }.map { w + it } } }
+            ways.map { Pick(made, p.color, p.combination, it) }
+        }
+    }
+
+    // ogw fixes
+    /** The source of [p] with what a triggered mana ability adds as "one mana of any type that land produced" narrowed to the types this
+     * activation makes, the ones picked and what it adds beside them (CR 106.12a): with one type nothing is chosen. */
+    private fun madeWith(p: Pick): Source {
+        val types = p.source.yields.flatMap { y -> if (!y.choice) y.colors else p.combination.ifEmpty { listOf(p.color) } }.distinct()
+        return p.source.copy(bonus = p.source.bonus.map { y ->
+            if (y.choice && y.production.kind is ManaKind.SameAsProduced) y.copy(colors = types, choice = types.size > 1) else y })
     }
 
     private fun ownPicks(s: Source): List<Pick> {
         val choosing = s.yields.filter { it.choice }
         if (choosing.isEmpty()) return listOf(Pick(s, null))
-        val colors = choosing.flatMap { it.colors }.distinct()
+        val colors = choosing.flatMap { it.colors }.distinct().sortedBy { it == null }
         val combination = choosing.firstOrNull { it.combination } ?: return colors.map { Pick(s, it) }
         val each = combination.colors.filterNotNull()
         var ways: List<List<Color>> = listOf(emptyList())
@@ -1107,9 +1119,9 @@ internal object Mana {
         return ways.map { Pick(s, it.first(), it) }
     }
 
-    /** The mana a source's triggered mana abilities add whose colour is chosen as they resolve: not "any type that land produced" when the
-     * source itself made just the one colour picked (CR 106.7). */
-    private fun freeBonus(s: Source): List<Yield> = s.bonus.filter { y -> y.choice && !(y.production.kind is ManaKind.SameAsProduced && s.yields.any { it.choice }) }
+    /** The mana a source's triggered mana abilities add whose colour is chosen as they resolve (of a [Pick]'s source, [madeWith]: not "any
+     * type that land produced" when it made just one type). */
+    private fun freeBonus(s: Source): List<Yield> = s.bonus.filter { it.choice }
 
     private fun use(p: Pick): ManaUse.Ability {
         val s = p.source

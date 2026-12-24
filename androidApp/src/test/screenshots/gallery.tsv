@@ -687,3 +687,4 @@ number	item	screenshot	catalog	decisions	sequence
 1107	"Pan to show choices" on, before a cast: her lands at the bottom left	hidden-choices/pan-before.png	SYS-212		Cards to pick out of view
 1108	"Pan to show choices" on, the cast panel open: the table panned up by itself until her lands stand above it	hidden-choices/pan-after.png	SYS-212 SYS-213		Cards to pick out of view
 1109	Settings → Table: the "Pan to show choices" switch (off by default), turned on (choice: the line under it)	settings/pan-to-choices.png	SYS-212		Cards to pick out of view
+1120	Question: a type of mana, colorless one more button beside the colours	questions/color-or-colorless.png	STK-166 STK-030	ChooseColor

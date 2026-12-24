@@ -70,4 +70,49 @@ class CostPerTargetWordingsTest {
     ) parsesTo abilities(self(Mechanic.CostChange(
         ObjectFilter.And(listOf(ObjectFilter.Category(ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self))),
         CostChange.More(ManaCost.parse("{2}")!!, Value.Fixed(1)))))
+
+    // CR 601.2f, 115.9b: the same for your own spells, and as a reduction
+    @Test
+    fun yourSpellsTargetingThisCostLess() = card(
+        name = "Harrowby Warhorse",
+        cost = "{3}{G}",
+        type = "Creature — Horse",
+        pt = "4/4",
+        text = "Spells you cast that target this creature cost {2} less to cast.\nSpells your opponents cast that target this creature cost {1} less to cast.",
+    ) parsesTo abilities(
+        self(Mechanic.CostChange(
+            ObjectFilter.And(listOf(ObjectFilter.Category(ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.You), ObjectFilter.Targets(objects = Objects.Self))),
+            CostChange.Less(ManaCost.parse("{2}")!!, Value.Fixed(1)))),
+        self(Mechanic.CostChange(
+            ObjectFilter.And(listOf(ObjectFilter.Category(ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self))),
+            CostChange.Less(ManaCost.parse("{1}")!!, Value.Fixed(1)))),
+    )
+
+    // CR 601.2f, 303.4b: one kind of spell; what this Aura is attached to
+    @Test
+    fun auraSpellsTargetingTheEnchantedCreatureCostLess() = card(
+        name = "Girded Spine",
+        cost = "{2}{G}",
+        type = "Enchantment — Aura",
+        text = "Enchant creature\nAura spells you cast that target enchanted creature cost {3} less to cast.",
+    ) parsesTo abilities(
+        arcanum.api.Keyword.Enchant(TargetKind.Objects(ObjectFilter.Type(CardType.Creature))),
+        self(Mechanic.CostChange(
+            ObjectFilter.And(listOf(ObjectFilter.Sub(arcanum.api.Subtype("Aura")), ObjectFilter.Category(ObjectCategory.Spell),
+                ObjectFilter.ControlledBy(PlayerFilter.You), ObjectFilter.Targets(objects = Objects.AttachedTo(Objects.Self)))),
+            CostChange.Less(ManaCost.parse("{3}")!!, Value.Fixed(1)))),
+    )
+
+    // CR 601.2f, 115.9b: a player or any such permanent among the targets
+    @Test
+    fun opponentsSpellsTargetingYouOrYourPermanentsCostMore() = card(
+        name = "Warden of the Causeway",
+        cost = "{2}{U}",
+        type = "Enchantment",
+        text = "Spells your opponents cast that target you or a permanent you control cost {2} more to cast.",
+    ) parsesTo abilities(self(Mechanic.CostChange(
+        ObjectFilter.And(listOf(ObjectFilter.Category(ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(
+            objects = Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Category(ObjectCategory.Permanent), ObjectFilter.ControlledBy(PlayerFilter.You)))),
+            players = arcanum.api.Players.You))),
+        CostChange.More(ManaCost.parse("{2}")!!, Value.Fixed(1)))))
 }

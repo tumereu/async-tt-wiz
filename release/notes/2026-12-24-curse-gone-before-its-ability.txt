@@ -1,0 +1,1 @@
+3: If a Curse leaves the battlefield before its own ability happens, the ability now still works for the player the Curse was on, as with Curse of Surveillance and Sinner's Judgment.

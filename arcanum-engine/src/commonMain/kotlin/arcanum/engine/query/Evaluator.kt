@@ -476,7 +476,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         Players.Holder -> listOfNotNull(ctx.holder)
         Players.Tested -> listOfNotNull(ctx.testedPlayer)
         Players.SlotPlayer -> listOfNotNull(ctx.slotPlayer)
-        is Players.AttachedTo -> objects(players.of).mapNotNull { (state.obj(it)?.attachedTo as? TargetRef.Player)?.id }
+        // soi chunk 05: as for objects, a Curse that has left the battlefield still names the player it enchanted (CR 113.7a, 608.2h)
+        is Players.AttachedTo -> objects(players.of).mapNotNull { ((state.obj(it)?.attachedTo ?: lki(it)?.attachedTo) as? TargetRef.Player)?.id }
         Players.Affected -> listOfNotNull(ctx.affectedPlayer)
         is Players.Each -> state.apnap().filter { matches(players.filter, it) }
     }

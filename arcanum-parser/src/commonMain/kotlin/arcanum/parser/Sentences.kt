@@ -5076,11 +5076,14 @@ internal class Sentences(
         }
         // mid chunk 05: Vengeful Strangler: "When this creature dies, return it to the battlefield transformed under your control attached to target
         // creature or planeswalker an opponent controls." (the new object, CR 400.7; the Aura it becomes enchants that permanent, CR 303.4f, 712.14a)
+        // soi chunk 05: Accursed Witch, "… attached to target opponent." (the Curse it becomes enchants that player, CR 303.4b)
         Mid.RETURN_IT_TRANSFORMED_ATTACHED_TO_TARGET.matchEntire(sentence)?.takeIf { (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self) }?.let { m ->
-            val noun = Filters.noun(m.groupValues[1]) ?: return null
-            val target = context.target(Filters.slotName(m.groupValues[1]), noun)
-            return listOf(Step.Do(Effect.Move(Objects.SelfAfter, Destination(Zone.Battlefield, controller = Players.You,
-                attachedTo = Recipients(objects = target), transformed = true))))
+            val host = when (val what = m.groupValues[1]) {
+                "player" -> Recipients(players = context.targetPlayer())
+                "opponent" -> Recipients(players = context.targetOpponent())
+                else -> Recipients(objects = context.target(Filters.slotName(what), Filters.noun(what) ?: return null))
+            }
+            return listOf(Step.Do(Effect.Move(Objects.SelfAfter, Destination(Zone.Battlefield, controller = Players.You, attachedTo = host, transformed = true))))
         }
         // mid chunk 05: Strangling Grasp: "enchanted permanent's controller sacrifices a nonland permanent of their choice, then that player loses 1 life."
         // (the player fixed before the sacrifice: the Aura may leave with the permanent; they sacrifice only what they control, CR 701.21a)
@@ -40689,6 +40692,17 @@ internal class Sentences(
         return null
     }
 
+    /** soi chunk 05: what makes a spell one "that target[s] [text]", any one of its targets (CR 115.9b): this object, what it is attached to
+     * ("enchanted player", CR 303.4b), you, you or such a permanent, or any object so described ("a creature you control"). Null for any other text. */
+    private fun targeting(text: String): ObjectFilter.Targets? = when {
+        isSelf(text) -> ObjectFilter.Targets(objects = Objects.Self)
+        text == "enchanted player" -> ObjectFilter.Targets(players = Players.AttachedTo(Objects.Self))
+        text == "you" -> ObjectFilter.Targets(players = Players.You)
+        text.startsWith("you or ") -> targeting(text.removePrefix("you or "))?.takeIf { it.objects != null && it.players == null }?.copy(players = Players.You)
+        text.startsWith("a ") || text.startsWith("an ") -> Filters.noun(text.removeArticle())?.let { ObjectFilter.Targets(objects = Objects.Each(it)) }
+        else -> attachedSubject(text)?.let { ObjectFilter.Targets(objects = it) }
+    }
+
     /** tdm: static abilities. */
     private fun tdmStatic(line: String): Ability? {
         // tdm chunk 05: "This spell costs {2} more to cast if it targets a Dragon." (CR 601.2f: its targets are chosen first)
@@ -40712,11 +40726,15 @@ internal class Sentences(
         }
         // war chunk 04: Kasmina, Enigmatic Mentor: "… that target a creature or planeswalker you control …" (any of its targets, CR 115.1, 601.2f)
         // xln chunk 03: Kopala, "… that target a Merfolk you control …" (any one such permanent, once however many it targets)
-        CostPerTargetWordings.OPPONENTS_SPELLS_TARGETING_THIS_COST_MORE.matchEntire(line)?.let { m ->
-            val targeted = if (isSelf(m.groupValues[1])) Objects.Self
-                else Objects.Each(m.groupValues[1].takeIf { it.startsWith("a ") || it.startsWith("an ") }?.let { Filters.noun(it.removeArticle()) } ?: return@let)
-            val what = ObjectFilter.And(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = targeted)))
-            return Ability.Static(listOf(Mechanic.CostChange(what, arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Fixed(1)))),
+        // soi chunk 05: Accursed Witch, "Spells your opponents cast that target this creature cost {1} less to cast."; Infectious Curse, "Spells you cast
+        // that target enchanted player cost {1} less to cast."; also one kind of spell ("Aura spells you cast that target enchanted creature …")
+        CostPerTargetWordings.SPELLS_TARGETING_COST.matchEntire(line)?.let { m ->
+            val (kind, caster, targeted, mana, change) = m.destructured
+            val spells = Filters.noun(kind) ?: Filters.noun(kind.replaceFirstChar { it.lowercase() }) ?: return@let
+            val what = Filters.all(spells, ObjectFilter.ControlledBy(if (caster == "you") PlayerFilter.You else PlayerFilter.Opponent), targeting(targeted) ?: return@let)
+            val per = ManaCost.parse(mana) ?: return null
+            return Ability.Static(listOf(Mechanic.CostChange(what,
+                if (change == "more") arcanum.api.CostChange.More(per, Value.Fixed(1)) else arcanum.api.CostChange.Less(per, Value.Fixed(1)))),
                 affects = Affected.Objects(Objects.Self))
         }
         // otj chunk 05: "Spells your opponents cast that target this creature cost an additional 3 life to cast." (CR 601.2f, 119.4)

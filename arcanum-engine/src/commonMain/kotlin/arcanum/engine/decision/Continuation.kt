@@ -139,6 +139,9 @@ sealed interface Announced {
         /** The alternative cost [way] names as the card had it where it was cast from, before it moved to the Stack (CR 601.2a,
          * b): "creature cards in your graveyard have sneak" is used though the spell no longer has it. */
         val alternativeAsCast: arcanum.api.Mechanic.AlternativeCost? = null,
+        /** cr 14: the keyword of the card that gives the permission [permitted] (escape, flashback), its own or granted, as the card had it where it was
+         * cast from: one granted only to cards there is gone on the Stack (CR 601.2a, 702.138b). */
+        @Serializable(with = arcanum.api.KeywordKindSerializer::class) val permittedBy: arcanum.api.KeywordKind? = null,
     ) : Announced
     /** Ability [origin] of [source] (CR 602.2a), with a copy of the [ability] (D23). */
     @Serializable @SerialName("ability") data class Ability(

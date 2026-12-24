@@ -203,7 +203,7 @@ internal object Actions {
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
                     m.to == Zone.Battlefield && pm.id in cantEnter && !r.own || lost(r, m) },
                 extra = backOwn + shieldCounterReplacement(act, pm),
-                more = { m -> copiedOwn(act, o, m) + granted(m) },
+                more = { m -> copiedOwn(act, o, m, asEntering) + granted(m) },
                 eventUses = eventUses,
                 // cr 03, CR 614.12, 110.2: its own replacements of its entering are applied by the player it enters under (tribute's "choose an
                 // opponent", a Clone's "you may"), not by its owner where it is now
@@ -336,10 +336,12 @@ internal object Actions {
 
     /** mh3 sweep: entering as a copy, it is checked as it will exist (CR 614.12, 707.2): the copied object's own "enters with" replacements
      * (with the copy's exceptions) apply to it ("This creature enters with two +1/+1 counters on it"); not another copy effect. */
-    private fun copiedOwn(act: Act, o: GameObject, m: PlannedMove): List<Replacement> {
+    private fun copiedOwn(act: Act, o: GameObject, m: PlannedMove, board: (PlannedMove) -> arcanum.engine.query.Board): List<Replacement> {
         val except = m.copyOf?.second ?: return emptyList()
         val face = enteringFace(act, o, m)?.let { arcanum.engine.view.Copiable.exceptions(it, except) } ?: return emptyList()
-        return ownEntering(face).mapIndexed { i, r ->
+        return ownEntering(face) { condition ->
+            Evaluator(EnteringBoard(board(m), m.id, null, null, types = face.types), Context(you = m.controller ?: o.owner, self = m.id)).holds(condition)
+        }.mapIndexed { i, r ->
             Replacement(r, m.controller ?: o.owner, m.id, arcanum.engine.state.Bindings.EMPTY, null, own = false, key = "copy:${m.id}:$i/${r.hashCode()}")
         }
     }
@@ -439,13 +441,16 @@ internal object Actions {
         m.controller != null && m.controller != (act.controllerOf(m.id) ?: o.owner) || m.faceDown && !o.faceDown || m.copyOf != null || m.form.isNotEmpty() ||
             backUp(o, m) && o.face == 0
 
-    /** mh3 sweep: [face]'s own unconditional replacements of its entering the battlefield (CR 614.1c, 614.12), other than copy effects. */
-    private fun ownEntering(face: arcanum.api.FaceDefinition): List<Mechanic.Replacement> =
+    /** mh3 sweep: [face]'s own replacements of its entering the battlefield (CR 614.1c, 614.12), other than copy effects; cr 14: one with a condition
+     * (sunburst's "if it's entering as a creature", CR 702.44a; "if this creature was kicked") when that [holds] for the permanent entering. */
+    private fun ownEntering(face: arcanum.api.FaceDefinition, holds: (arcanum.api.Condition) -> Boolean): List<Mechanic.Replacement> =
         // cr 03: a keyword's too (tribute, CR 702.104a: a copy has it as it enters, CR 614.12, 707.2)
         face.abilities.flatMap { a -> if (a is Keyword) arcanum.api.KeywordExpansions.expand(a).orEmpty() else listOf(a) }
-            .filterIsInstance<arcanum.api.Ability.Static>().filter { it.condition == null }.flatMap { it.mechanics }
-            .filterIsInstance<Mechanic.Replacement>()
-            .filter { selfEntering(it.event) && it.instead == null && it.modify.none { mod -> mod is Modification.EntersAsCopy } }
+            .filterIsInstance<arcanum.api.Ability.Static>().filter { s -> s.mechanics.any(::isOwnEntering) && s.condition.let { it == null || holds(it) } }
+            .flatMap { it.mechanics }.filter(::isOwnEntering).map { it as Mechanic.Replacement }
+
+    private fun isOwnEntering(m: Mechanic): Boolean =
+        m is Mechanic.Replacement && selfEntering(m.event) && m.instead == null && m.modify.none { mod -> mod is Modification.EntersAsCopy }
 
     private fun selfEntering(event: arcanum.api.EventPattern) =
         event is arcanum.api.EventPattern.ZoneChange && event.objects == arcanum.api.ObjectFilter.Is(Objects.Self) && event.to == Zone.Battlefield
@@ -1713,7 +1718,8 @@ internal object Actions {
                 .map { (kind, ns) -> CounterEntry(kind, ns.sum(), t.timestamp) })
             // mh3 sweep: and the token's own "enters with" replacements, as it will exist (a copy of a creature with "This creature enters with
             // two +1/+1 counters on it", CR 614.12, 111.10)
-            val own = t.definition.faces.getOrNull(t.face)?.let { ownEntering(it) }.orEmpty().filter { !it.optional }.map { r ->
+            val own = t.definition.faces.getOrNull(t.face)?.let { face -> ownEntering(face) { condition ->
+                Evaluator(boardWith(t), Context(you = t.controller ?: controller, self = t.id)).holds(condition) } }.orEmpty().filter { !it.optional }.map { r ->
                 Replacement(r, t.controller ?: controller, t.id, arcanum.engine.state.Bindings.EMPTY, null, own = true, key = "token:${t.id}/${r.hashCode()}")
             }.let { own -> if (own.isEmpty() || !stripsEntering(act, t.definition)) own else existing(t).let { (view, id) -> own.filter { hasThere(view, id, it) } } } +
                 (if (granting) existing(t).let { (view, id) -> grantedThere(view, id, t.id) }.filter { !it.mechanic.optional } else emptyList())

@@ -811,7 +811,7 @@ internal object Payment {
     private fun paidCosts(plan: Plan): List<PaidCost> = plan.additionalCosts.mapNotNull { (inst, m) ->
         val times = when {
             m.optional -> plan.optionalTimes(inst) ?: 0
-            m.times != null -> plan.eval.value(m.times!!)
+            m.times != null -> plan.timesOf(m)
             else -> 1
         }
         if (times <= 0) null
@@ -822,18 +822,13 @@ internal object Payment {
     private fun alternativePaid(plan: Plan): PaidCost? {
         (plan.choices.names[Casting.FACE_DOWN] as? NamedValue.Option)?.let { return PaidCost(Casting.keywordKind(it.option), 1) }
         plan.alternative?.let { (_, m) -> return PaidCost(m.keyword, 1) }
-        val (permission, origin) = plan.permission ?: return null
+        val permission = plan.permission?.first ?: return null
         if (permission.cost == null && !permission.withoutPaying) return null
         // cr 02: cast by an effect for a keyword's cost (madness, CR 702.35a-b)
         if (plan.byEffect) permission.viaAlternative?.let { return PaidCost(it, 1) }
         // A permission from a keyword (flashback, escape) names that keyword
-        val root = (origin as? AbilityOrigin.Expansion)?.root
-        val keyword = root?.let { r -> recorderKeyword(plan, r) }
-        return PaidCost(keyword, 1)
+        return PaidCost(plan.permissionKeyword, 1)
     }
-
-    private fun recorderKeyword(plan: Plan, root: AbilityOrigin) =
-        plan.snap.view[plan.itemId]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.let { (it.ability as? Keyword)?.kind }
 
     /** mom: a spell cast with a permission limited to [total] spells in all uses one up; the effect that grants it keeps the count (and its
      * other mechanics). */

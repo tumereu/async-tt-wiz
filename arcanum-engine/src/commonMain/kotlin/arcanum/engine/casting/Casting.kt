@@ -124,7 +124,10 @@ internal object Casting {
         // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
         if (way.fused) names = names.with(Plan.MODES_ASKED, NamedValue.Number(1))
         val c = Continuation.Announcing(input.player, Announced.Spell(onStack, way, permitted?.second?.mechanic as? arcanum.api.Mechanic.MayPlay,
-            alternativeAsCast = alternative?.second), AnnounceStage.Modes,
+            alternativeAsCast = alternative?.second,
+            permittedBy = (permitted?.second?.origin as? arcanum.engine.view.AbilityOrigin.Expansion)?.root?.let { root ->
+                snap.view[input.card]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.ability as? arcanum.api.Keyword }?.kind),
+            AnnounceStage.Modes,
             Choices(names = names, modes = if (way.fused) listOf(0, 1) else emptyList(), from = o.zone))
         return advance(recorder, c, start)
     }

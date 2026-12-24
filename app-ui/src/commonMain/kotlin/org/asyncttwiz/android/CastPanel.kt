@@ -674,7 +674,7 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
             Text("Pawprints: $pawprints of $limit", fontSize = 11.sp, color = if (overLimit) Color(0xffb3261e) else Color(0xff4b5a5f))
         }
         if (decision.max != 1) {
-            val fits = chosen.size in decision.min..decision.max && !overLimit
+            val fits = decision.allows(chosen.size) && !overLimit
             if (decision.repeatable) DockButtons {
                 ChoiceButton("Clear", Icons.Outlined.ClearAll, enabled = chosen.isNotEmpty()) { chosen = emptyList() }
                 ChoiceOk(decision, fits) { cast.answer(Answer.Modes(chosen)) }

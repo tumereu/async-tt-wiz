@@ -165,7 +165,7 @@ internal object Options {
             val available = d.options.filter { it.available }.map { it.index }
             val worth = { modes: List<Int> -> d.pawprintLimit == null || modes.sumOf { i -> d.options.first { it.index == i }.pawprints } <= d.pawprintLimit }
             val repeated = if (d.repeatable && d.min > 1) available.map { m -> List(d.min) { m } } else emptyList()
-            (selections(available, d.min, d.max) + repeated).filter(worth).map { Answer.Modes(it) }
+            (selections(available, d.min, d.max) + repeated).filter { worth(it) && d.allows(it.size) }.map { Answer.Modes(it) }
         }
         else -> candidates(snap, pending).distinct().asSequence()
     }
@@ -429,7 +429,9 @@ internal object Options {
             val repeated = if (d.repeatable && available.isNotEmpty() && available.size < d.min) listOf(List(d.min) { available.first() }) else emptyList()
             // blb: within the pawprint limit (CR 700.2i)
             val worth = { modes: List<Int> -> d.pawprintLimit == null || modes.sumOf { i -> d.options.first { it.index == i }.pawprints } <= d.pawprintLimit }
-            (some(available, d.min, d.max) + repeated).filter(worth).map { Answer.Modes(it) }
+            // CR 702.42a: and all of them with entwine
+            val all = if (d.fewerThanAll != null && available.size == d.max) listOf(available) else emptyList()
+            (some(available, d.min, d.max) + all + repeated).filter(worth).map { Answer.Modes(it) }
         }
         is Decision.ChooseColor -> d.among.map { Answer.ColorChoice(it) }
         is Decision.ChooseOption -> d.options.map { Answer.Option(it) }

@@ -85,7 +85,12 @@ sealed interface Decision {
         val options: List<ModeOption>, val min: Int, val max: Int, val repeatable: Boolean = false,
         /** blb: the chosen modes' pawprints add up to at most this (CR 700.2i). */
         val pawprintLimit: Int? = null,
-    ) : Decision
+        /** cr 14: entwine (CR 702.42a): [min] to this many, or else all of them ([max]), no number between; null: any from [min] to [max]. */
+        val fewerThanAll: Int? = null,
+    ) : Decision {
+        /** Whether [count] modes may be chosen. */
+        fun allows(count: Int): Boolean = count in min..max && (fewerThanAll == null || count <= fewerThanAll || count == max)
+    }
 
     /** Announce the value of [name] ("X", CR 107.3a, 601.2b): at least [min], at most [max] when known. */
     @Serializable @SerialName("announce")

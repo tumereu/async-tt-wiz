@@ -1471,7 +1471,9 @@ internal object Effects {
                 // that player controls", CR 707.10c, 115.3, 601.2c)
                 val now = LinkedHashMap(targets)
                 for ((slot, chosen) in targets) {
-                    val s = slots.firstOrNull { it.name == slot } ?: enchantSlotOf(act, id, slot) ?: continue
+                    val s = slots.firstOrNull { it.name == slot } ?: enchantSlotOf(act, id, slot)
+                        // cr 14, CR 702.140a: a mutating creature spell's target
+                        ?: arcanum.engine.mutate.Mutate.slotOfNewCopy.takeIf { slot == it.name } ?: continue
                     val names = now.entries.filter { it.key != slot }.fold(original.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }
                     val legal = Targeting.options(act, s, controller, original.source, names, chosen = now, self = copyId)
                     val before = Targeting.options(act, s, controller, original.source,
@@ -1913,8 +1915,13 @@ internal object Effects {
         val chooser = scope.players(effect.chooser).firstOrNull() ?: scope.actor
         scope.objects(effect.objects).forEach { id ->
             val item = act.state.stackItems[id] ?: return@forEach
-            val instructions = arcanum.engine.action.Replacements.instructionsOf(item.ability) ?: return@forEach
-            val slots = instructions.targets + item.modes.flatMap { m -> instructions.modes?.options?.getOrNull(m)?.instructions?.targets.orEmpty() }
+            // cr 14: none for a permanent spell, whose only target is a keyword's
+            val instructions = arcanum.engine.action.Replacements.instructionsOf(item.ability)
+            val slots = (instructions?.targets.orEmpty() + item.modes.flatMap { m -> instructions?.modes?.options?.getOrNull(m)?.instructions?.targets.orEmpty() }).let { own ->
+                // cr 14: and the target a keyword gives the spell: an Aura spell's enchant (CR 303.4a), a mutating spell's creature (CR 702.140a)
+                own + item.targets.keys.filter { k -> own.none { it.name == k } }
+                    .mapNotNull { k -> enchantSlotOf(act, id, k) ?: arcanum.engine.mutate.Mutate.slot.takeIf { it.name == k } }
+            }
             val fixed = effect.to?.let { scope.objects(it).firstOrNull() }
             val e = act.evaluator(arcanum.engine.query.Context(item.controller, item.source, item.names, stackItem = item))
             // mh2: "The new targets can't be you or a permanent you control"

@@ -179,7 +179,8 @@ internal object Gtc {
     val ENTER_AS_COPY_EXCEPT_HAS_QUOTED = Regex("""You may have (.+?) enter as a copy of (?:any|an?) (.+?), except it has "(.+)"\.?""")
     // inr chunk 09: madness; otj fixes: plot, "The top card of your library has plot."; mh3 chunk 07: emerge
     val CARDS_HAVE_SCAVENGE = Regex("""(Each .+?|The top card of your library) has (scavenge|madness|plot|emerge)\. The \2 cost is equal to its mana cost\.""")
-    val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks a player and isn't blocked""")
+    // hou chunk 04: also "this creature attacks and isn't blocked" (whatever it attacks, CR 509.3g)
+    val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks( a player)? and isn't blocked""")
     val A_CREATURE_BLOCKS = Regex("""an? (.+) blocks""")
     val PLAYER_CASTS_FROM_HAND = Regex("""a player casts a spell from their hand""")
     // mid chunk 10: also "you cast a spell from your graveyard" (in "When this enchantment enters and whenever …")

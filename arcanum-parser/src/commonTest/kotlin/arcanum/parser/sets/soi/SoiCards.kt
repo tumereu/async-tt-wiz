@@ -243,3 +243,15 @@ val cardTypesInYourGraveyard: Value = Value.CountDistinct(Objects.Each(and(inZon
 /** "there are four or more card types among cards in your graveyard" */
 val delirium: Condition = Condition.Compare(cardTypesInYourGraveyard, arcanum.api.Comparison.AtLeast, n(4))
 const val DELIRIUM: String = "Delirium"
+
+// ---- Transforming double-faced cards (CR 701.27, 712)
+
+/** "When this creature transforms into [face]" (CR 701.27f) */
+fun transformsInto(face: String): Trigger = on(EventPattern.Transform(and(ObjectFilter.Is(Objects.Self), ObjectFilter.Named(face))))
+val eachUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.Any)
+/** "At the beginning of each upkeep, if no spells were cast last turn, transform this creature.": no player's (an intervening "if", CR 603.4). */
+val werewolfFront: Ability = triggered(eachUpkeep, transformSelf, interveningIf = Condition.Not(
+    Condition.HappenedLastTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.Any), atLeast = 1, measure = Measure.Events)))
+/** "At the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.": one player cast them all. */
+val werewolfBack: Ability = triggered(eachUpkeep, transformSelf, interveningIf = Condition.PlayerExists(PlayerFilter.Where(
+    Condition.HappenedLastTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.Is(Players.Tested)), atLeast = 2, measure = Measure.Events)), atLeast = 1))

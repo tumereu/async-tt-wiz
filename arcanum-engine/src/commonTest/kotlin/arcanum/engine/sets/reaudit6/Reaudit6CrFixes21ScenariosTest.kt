@@ -84,7 +84,7 @@ class Reaudit6CrFixes21ScenariosTest {
         assertEquals(listOf(3, 3), walkers.map { it.counters(CounterKind.Loyalty) })
     }
 
-    // CR 107.3m, 704.5i: not cast, its X is 0: it enters with no loyalty and goes back
+    // CR 107.3m, 704.5i: not cast, its X is 0: it enters with no loyalty and goes back (it did before too)
     @Test
     fun returnedFromTheGraveyardItsXIsZero() = scenario {
         alice.graveyard(sage)
@@ -126,7 +126,8 @@ class Reaudit6CrFixes21ScenariosTest {
         expect { alice.life shouldBe 20 }
     }
 
-    // CR 301.5b, c: while it's no creature it moves, and one that becomes a creature while attached becomes unattached (704.5p)
+    // CR 301.5b, c: while it's no creature it moves, and one that becomes a creature while attached becomes unattached (704.5p; it did
+    // before too)
     @Test
     fun anEquipmentThatBecomesACreatureFallsOff() = scenario {
         alice.library(*library)
@@ -269,7 +270,8 @@ class Reaudit6CrFixes21ScenariosTest {
         expect { alice.life shouldBe 21 }
     }
 
-    // CR 701.3d: a Curse whose player left became unattached from that player, not from a creature or permanent
+    // CR 701.3d: a Curse whose player left became unattached from that player, not from a creature or permanent (nothing
+    // triggered before either)
     @Test
     fun aCurseWhosePlayerLeavesWasOnNoPermanent() = scenario(players = 3) {
         alice.battlefield(curse, mourner, warden)

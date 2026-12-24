@@ -141,6 +141,14 @@ class CastController(
     /** ZON-080, ZON-082 (owner 2026-11-07): a hand card's cast panel's ways and extras (the way and extras chosen in it);
      * null for any other cast (a chip's, a card menu's). */
     var hand by mutableStateOf<org.asyncttwiz.automatum.HandCastOptions?>(null); private set
+    /** ZON-082, STK-140 (problem report 9RSRF5): [hand] as Automatum last worked it out; [hand] shows the extras' taps not worked
+     * out yet on top of it ([shownHand]), so an extra's box or count changes the moment it is tapped. */
+    private var handWorked: org.asyncttwiz.automatum.HandCastOptions? = null
+    /** The extra's tap whose step is being worked out, for the log: what it changes, when it was tapped and sent. */
+    private var extraStep: ExtraStep? = null
+    private class ExtraStep(val what: String, val tapped: Long, val sent: Long)
+    /** An extra's tap ([extraStep]) is being worked out: what the extras' chips say can be paid may change with it. */
+    private var extraWorking = false
     /** A hand card's cast panel opened before its first question while it has ways or extras to choose: its targets
      * wait for Cast (the panel isn't a target bar yet). */
     var choosing by mutableStateOf(false); private set
@@ -148,10 +156,12 @@ class CastController(
     var picked by mutableStateOf<List<TargetRef>>(emptyList()); private set
     /** The eye icon (I-D10): the panel is hidden so the board can be looked at. */
     var hidden by mutableStateOf(false); private set
-    /** The engine is working out the last step (SYS-025): the panel shows it and takes no input meanwhile. */
+    /** The engine is working out the last step (SYS-025): the panel shows it and takes no input meanwhile, but taps on the
+     * extras and the payment, which wait their turn ([queuedTaps], STK-140). */
     var busy by mutableStateOf(false); private set
     /** STK-024 (review 147a9c5af6): taps on the payment made while a step was worked out (the last tap, or the cast followed
-     * onto a new board), taken in order once it is done (before, such a tap did nothing). */
+     * onto a new board), taken in order once it is done (before, such a tap did nothing); STK-140 (problem report 9RSRF5): and
+     * taps on the extras, shown at once. */
     private val queuedTaps = ArrayDeque<PayTap>()
     /** Why the last step in the open panel was refused ("Not enough mana to pay {5}{R}."), shown inside the panel (UI
      * review round 2 #4: no message over the table); null when none. */
@@ -338,19 +348,146 @@ class CastController(
         if (index == o.way || o.ways.getOrNull(index)?.affordable != true) null else index to emptyList()
     }
 
-    /** ZON-082: a tap on extra chip [index] of a hand card's cast panel turns it on or off (a repeatable one counts up);
-     * one the player can't pay for now is never turned on. */
-    fun handExtra(index: Int): Boolean = handChoice { o ->
-        val chip = o.extras.getOrNull(index) ?: return@handChoice null
-        val now = o.times.getOrElse(index) { 0 }
-        val next = if (chip.repeatable) now + 1 else if (now > 0) 0 else 1
-        if (next > now && !chip.affordable) null else o.way to o.times.toMutableList().also { it[index] = next }
+    /** ZON-082, STK-140: a tap on extra chip [index] of a hand card's cast panel turns it on or off (a repeatable one counts up),
+     * shown at once ([extraTap]); one the player can't pay for now is never turned on. */
+    fun handExtra(index: Int): Boolean = extraTap(index, more = true)
+
+    /** ZON-082, STK-140: the small "−" of a repeatable extra in the cast panel: once fewer, shown at once ([extraTap]). */
+    fun handLess(index: Int): Boolean = extraTap(index, more = false)
+
+    /**
+     * ZON-082, STK-140 (problem report 9RSRF5: the box changed only once Automatum had worked the tap out, half a second later): a
+     * tap on extra chip [index]'s box or count ([more]) or on its "−". The panel shows it at once; Automatum works it out now, or
+     * once the step it is working out is done (the tap waits its turn, [nextTap], as a tap on the payment does). An extra the player
+     * can't pay for now is never turned on; a tap Automatum then refuses goes back, the panel saying why ([extraWorked], [takeExtra]).
+     */
+    private fun extraTap(index: Int, more: Boolean): Boolean {
+        flow ?: return false
+        val shown = hand ?: return false
+        val worked = handWorked ?: shown
+        val chip = shown.extras.getOrNull(index) ?: return false
+        val now = shown.times.getOrElse(index) { 0 }
+        val next = extraNext(chip, now, more) ?: return false
+        // Whether it can be paid is known for what Automatum worked out; a tap beyond that, or made while another extra's tap is
+        // still worked out or waiting (turning a kicker off may let an offspring be paid), is checked when it is worked out
+        val extrasPending = extraWorking || queuedTaps.any { it is PayTap.Extra }
+        if (next > now && !chip.affordable && !extrasPending && now == worked.times.getOrElse(index) { 0 }) {
+            AppLog.info("cast", "Cast panel: extra ${chip.name} tapped at ${extraCount(chip, now)}: not ${extraCount(chip, next)}, it can't be paid now")
+            return false
+        }
+        val play = if (busy) null else current() ?: return false
+        val tapped = org.asyncttwiz.appui.nanoTime()
+        val times = shown.times.toMutableList().also { it[index] = next }
+        hand = shown.copy(times = times)
+        val tap = PayTap.Extra(chip.key, more, chip.name, tapped)
+        val change = "${extraCount(chip, now)} → ${extraCount(chip, next)}"
+        if (play == null) {
+            AppLog.info("cast", "Cast panel: ${tap.what} tapped ($change), shown at once")
+            return queueTap(tap)
+        }
+        AppLog.info("cast", "Cast panel: ${tap.what} tapped ($change), shown at once; Automatum works it out now")
+        return stepExtra(shown.way, times, "${tap.what} ($change)", tapped, play)
     }
 
-    /** ZON-082: the small "−" of a repeatable extra in the cast panel: once fewer. */
-    fun handLess(index: Int): Boolean = handChoice { o ->
-        val now = o.times.getOrElse(index) { 0 }
-        if (now <= 0) null else o.way to o.times.toMutableList().also { it[index] = now - 1 }
+    /** An extra's count after a tap on [chip] at [now] ([more]: on its box or count, else on its "−"); null when it changes nothing. */
+    private fun extraNext(chip: org.asyncttwiz.automatum.CastExtraChip, now: Int, more: Boolean): Int? = when {
+        more -> if (chip.repeatable) now + 1 else if (now > 0) 0 else 1
+        now > 0 -> now - 1
+        else -> null
+    }
+
+    /** An extra's count in words, for the log. */
+    private fun extraCount(chip: org.asyncttwiz.automatum.CastExtraChip, times: Int): String =
+        if (chip.repeatable) "×$times" else if (times > 0) "on" else "off"
+
+    /** Automatum works out the hand card's way [way] with the extras paid [times] (the extra's tap [what], made at [tapped]) on [play]. */
+    private fun stepExtra(way: Int, times: List<Int>, what: String, tapped: Long, play: TableBoard): Boolean {
+        extraStep = ExtraStep(what, tapped, org.asyncttwiz.appui.nanoTime())
+        return step(CastOp.HandChoice(way, times, choices(), keys = handWorked?.extras?.map { it.key }), play)
+    }
+
+    /** ZON-082, STK-140: [worked] as the panel shows it: the extras' taps still waiting ([PayTap.Extra]) made on it, in order. */
+    private fun shownHand(worked: org.asyncttwiz.automatum.HandCastOptions): org.asyncttwiz.automatum.HandCastOptions {
+        var times = worked.times
+        for (tap in queuedTaps) {
+            if (tap !is PayTap.Extra) continue
+            val index = worked.extras.indexOfFirst { it.key == tap.key }.takeIf { it >= 0 } ?: continue
+            val next = extraNext(worked.extras[index], times.getOrElse(index) { 0 }, tap.more) ?: continue
+            times = times.toMutableList().also { it[index] = next }
+        }
+        return if (times == worked.times) worked else worked.copy(times = times)
+    }
+
+    /**
+     * ZON-082, STK-140 (problem report 9RSRF5): [tap], made while a step was worked out, worked out now on what Automatum worked out
+     * since. One that can't be paid there (a count beyond what the mana pays) isn't: the extras go back to what Automatum worked
+     * out, the extras' taps after it with them, and the panel says why.
+     */
+    private fun takeExtra(tap: PayTap.Extra) {
+        val worked = handWorked ?: return
+        val waited = (org.asyncttwiz.appui.nanoTime() - tap.at) / 1_000_000
+        // STK-140: its extra by the engine's name for it, wherever it is now (the extras before it may have changed meanwhile)
+        val index = worked.extras.indexOfFirst { it.key == tap.key }
+        if (index < 0) {
+            AppLog.info("cast", "Cast panel: ${tap.what} (${tap.key}) not taken after waiting $waited ms: that extra is no longer offered " +
+                "(the extras now ${worked.extras.map { it.key }}, ${worked.times})")
+            hand = shownHand(worked)
+            return
+        }
+        val chip = worked.extras[index]
+        val now = worked.times.getOrElse(index) { 0 }
+        val next = extraNext(chip, now, tap.more)
+        if (next == null) {
+            AppLog.info("cast", "Cast panel: ${tap.what} not taken after waiting $waited ms: it changes nothing on the extras worked out (${worked.times})")
+            hand = shownHand(worked)
+            return
+        }
+        val play = current()
+        val why = when {
+            // As the chip says it (ZON-082: "can't be paid now"), also for an extra that costs no mana
+            next > now && !chip.affordable -> "${chip.name}${chip.cost?.let { " $it" }.orEmpty()}${if (chip.repeatable) " ×$next" else ""} can't be paid now."
+            play == null -> CANT_ACT
+            else -> null
+        }
+        val change = "${extraCount(chip, now)} → ${extraCount(chip, next)}"
+        if (why != null || play == null) {
+            val dropped = dropExtraTaps()
+            hand = worked
+            notice = why
+            AppLog.info("cast", "Cast panel: ${tap.what} ($change) not taken after waiting $waited ms: $why; the extras back to ${worked.times}" +
+                if (dropped > 0) ", the $dropped extras' taps after it with it" else "")
+            return
+        }
+        val times = worked.times.toMutableList().also { it[index] = next }
+        hand = shownHand(worked.copy(times = times))
+        AppLog.info("cast", "Cast panel: ${tap.what} ($change) taken after waiting $waited ms; Automatum works it out now")
+        stepExtra(worked.way, times, "${tap.what} ($change)", tap.at, play)
+    }
+
+    /** ZON-082, STK-140 (problem report 9RSRF5): the extra's tap [step] worked out ([answer]), with how long it took: kept, or refused
+     * (the extras go back to what Automatum worked out before, the extras' taps made after it with them; the panel says why,
+     * [apply]). */
+    private fun extraWorked(step: ExtraStep, answer: CastAnswer) {
+        val at = org.asyncttwiz.appui.nanoTime()
+        val took = "${(at - step.sent) / 1_000_000} ms (${(at - step.tapped) / 1_000_000} ms after the tap)"
+        when (answer) {
+            is CastAnswer.Refuse -> {
+                val dropped = dropExtraTaps()
+                handWorked?.let { hand = it }
+                AppLog.info("cast", "Cast panel: ${step.what} refused in $took: ${answer.message}; the extras back to ${handWorked?.times}" +
+                    if (dropped > 0) ", the $dropped extras' taps after it with it" else "")
+            }
+            is CastAnswer.Show -> AppLog.info("cast", "Cast panel: ${step.what} worked out in $took: the extras ${handWorked?.times}" +
+                (hand?.times?.takeIf { it != handWorked?.times }?.let { ", shown $it with the taps waiting" } ?: ""))
+            else -> AppLog.info("cast", "Cast panel: ${step.what} answered in $took: ${answer::class.simpleName}")
+        }
+    }
+
+    /** Takes the extras' taps still waiting out of [queuedTaps]; how many there were. */
+    private fun dropExtraTaps(): Int {
+        val before = queuedTaps.size
+        queuedTaps.removeAll { it is PayTap.Extra }
+        return before - queuedTaps.size
     }
 
     private fun handChoice(choose: (org.asyncttwiz.automatum.HandCastOptions) -> Pair<Int, List<Int>>?): Boolean {
@@ -523,10 +660,11 @@ class CastController(
         return true
     }
 
-    /** STK-024 (review 147a9c5af6): [tap], made while a step is still worked out, waits for it and is taken then. */
+    /** STK-024 (review 147a9c5af6), STK-140: [tap], made while a step is still worked out, waits for it and is taken then. */
     private fun queueTap(tap: PayTap): Boolean {
         queuedTaps.addLast(tap)
-        AppLog.info("cast", "Payment: ${tap.what} tapped while a step is worked out: taken once it is done (${queuedTaps.size} waiting)")
+        AppLog.info("cast", "${if (tap is PayTap.Extra) "Cast panel" else "Payment"}: ${tap.what} tapped while a step is worked out: " +
+            "taken once it is done (${queuedTaps.size} waiting)")
         return true
     }
 
@@ -534,10 +672,12 @@ class CastController(
     private fun nextTap() {
         while (!busy) {
             val tap = queuedTaps.removeFirstOrNull() ?: return
+            if (tap is PayTap.Extra) { takeExtra(tap); continue }
             val taken = paying && when (tap) {
                 is PayTap.Source -> tapSource(tap.cardId)
                 is PayTap.Chip -> { toggleMana(tap.group); true }
                 is PayTap.Way -> waysOf(tap.cardId).contains(tap.way).also { if (it) chooseWay(tap.cardId, tap.way) }
+                is PayTap.Extra -> false
             }
             if (!taken) {
                 AppLog.info("cast", "Payment: ${tap.what} not taken: the payment shown has no such source now")
@@ -623,7 +763,7 @@ class CastController(
         queuedTaps.clear()
         busy = false; starting = null
         flow = null; ways = emptyList(); mana = emptyList(); paid = false; picked = emptyList(); hidden = false; abilityText = null
-        payment = null; fieldSources = emptySet(); custom = false; hand = null; choosing = false
+        payment = null; fieldSources = emptySet(); custom = false; hand = null; handWorked = null; extraStep = null; extraWorking = false; choosing = false
         taps = ManaTaps(); selection = null; selectionFor = emptyList(); selectionRun++; costPick = null
         announcedMost = emptyMap()
         listed = emptyList(); visible = emptySet()
@@ -716,7 +856,8 @@ class CastController(
         val play = current() ?: return
         if (f.gameId != play.gameId) return
         if (f.board === play.board) return
-        step(CastOp.Follow(choices(), hand?.let { HandChoiceWire(it.way, it.times) }), play)
+        // ZON-082, STK-140: with the extras Automatum worked out; the extras' taps still waiting are made after it ([nextTap])
+        step(CastOp.Follow(choices(), handWorked?.let { HandChoiceWire(it.way, it.times, it.extras.map { e -> e.key }) }), play)
     }
 
     /**
@@ -729,6 +870,8 @@ class CastController(
         busy = true
         var result = true
         val base = flow
+        val extra = extraStep.also { extraStep = null }
+        extraWorking = extra != null
         val opening = op is CastOp.Start || op is CastOp.FromHand || op is CastOp.Begin
         val request = CastRequest(session, if (opening) null else version, play?.values?.number, op)
         port.ask(request, play, { current()?.let(stacks) }) { answer ->
@@ -737,6 +880,7 @@ class CastController(
                 "on version ${request.version} (session $session, shown ${flow?.version}) ${if (answer is CastAnswer.Drop) "dropped the cast" else "refused"}: " +
                 ((answer as? CastAnswer.Refuse)?.message ?: (answer as CastAnswer.Drop).message) + if (run != generation) " (replaced meanwhile)" else "")
             if (run != generation) return@ask
+            extraWorking = false
             // Owner, 2026-11-23: "The table changed: cast it again." told of the player's own cast is a fault
             ((answer as? CastAnswer.Refuse)?.message ?: (answer as? CastAnswer.Drop)?.message)?.takeIf { it == TABLE_CHANGED }?.let {
                 Faults.report("CastController", "own cast refused: the table changed", mapOf("step" to (op::class.simpleName ?: "step"),
@@ -746,6 +890,7 @@ class CastController(
             }
             busy = false
             result = apply(answer, play, base)
+            extra?.let { extraWorked(it, answer) }
             nextTap()
         }
         return result
@@ -775,7 +920,7 @@ class CastController(
             if (!autotap && custom) taps.chosen.filter { it in p.mana }.let { kept ->
                 taps = ManaTaps(tapped = p.mana.filterNot { it in kept }, chosen = kept)
             }
-            p.hand?.let { hand = it }
+            p.hand?.let { handWorked = it; hand = shownHand(it) }
             p.choosing?.let { choosing = it }
             if (p.clear) fail(null)
             follow()

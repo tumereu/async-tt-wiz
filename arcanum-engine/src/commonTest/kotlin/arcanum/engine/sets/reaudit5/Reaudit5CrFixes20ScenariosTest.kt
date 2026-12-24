@@ -50,10 +50,26 @@ class Reaudit5CrFixes20ScenariosTest {
         alice.hand(insight)
         libraries()
         change(arcanum.engine.change.Changes.designation(bob.id, Designation.CitysBlessing, true))
-        alice.castsWithoutCosts(insight)
+        alice.casts(insight)
         playOut()
         assertEquals(3, state.player(alice.id).hand.size)
         assertEquals(listOf(true, true, false), players.map { Designation.CitysBlessing in state.player(it.id).designations })
+    }
+
+    // CR 702.131a: on a sorcery ascend is a spell ability: nothing while it is on the Stack, and nine permanents as it resolves are too few
+    @Test
+    fun ascendOnASorceryCountsAsItResolves() = scenario(players = 3) {
+        alice.battlefield(*Array(9) { "Island" })
+        alice.battlefield(bear)
+        alice.hand(insight)
+        bob.hand(slay)
+        libraries()
+        alice.casts(insight)
+        assertTrue(Designation.CitysBlessing !in state.player(alice.id).designations, "not while the spell is on the Stack")
+        bob.castsWithoutCosts(slay, target = bear)
+        playOut()
+        assertEquals(2, state.player(alice.id).hand.size)
+        assertTrue(Designation.CitysBlessing !in state.player(alice.id).designations)
     }
 
     private val claim = Cards.invent("Bold Claim C20", "{W}", "Instant", "You take the initiative.")

@@ -71,8 +71,8 @@ internal object Casts {
             if (options.isEmpty() && tried.isNotEmpty() && !act.asksAnyway(caster, hidden)) return emptyList()
             val others = if (!group) emptyList() else all.filter { id -> id is ObjectId.Card && id !in options &&
                 act.state.obj(id)?.let { o -> o.zone != Zone.Battlefield && o.zone != Zone.Stack && (!o.faceDown || id in seen) } == true }
-            return act.chooseObjects(caster, scope.self, options, 0, max,
-                arcanum.engine.decision.Texts.sentence(scope.cause.item, "may (?:cast|play)", "Choose a card to cast"), hidden, others, among = group)
+            return act.chooseObjects(caster, scope.self, options, 0, max, arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, effect), hidden, others,
+                among = group)
         }
         // reaudit fixes 12: "up to two … spells with total mana value 6 or less": one at a time, in the order the caster chooses (CR 608.2g),
         // each within what the spells cast before left of the total, judged as the spell it would be (CR 601.3e); cr 42: so is one spell from each of

@@ -160,4 +160,44 @@ class ChoiceQuestionWordsTest {
         alice.chooses(cards[1], cards[0])
         expect { alice.library.names shouldBe listOf("Forest", cards[1], cards[0]) }
     }
+
+    // STK-260, CR 608.2c, 608.2g: which of the exiled cards to cast is asked by the effect that lets her cast them: the choice before it isn't about that
+    @Test fun aChoiceBeforeACastAsksInItsOwnSentence() = scenario {
+        val rally = Cards.invent("Worded Test Rally", "{R}", "Sorcery", "Sacrifice any number of creatures, then exile the top X cards of your library, where X is " +
+            "their total power. You may cast any number of instant and/or sorcery spells from among the exiled cards without paying their mana costs.")
+        alice.battlefield("Mountain", elk, hare)
+        alice.hand(rally)
+        alice.library(cards[0], "Forest", cards[1], "Forest")
+        alice.casts(rally)
+        allPass()
+        assertEquals("Sacrifice any number of creatures, then exile the top X cards of your library, where X is their total power.", question())
+        alice.chooses(elk)
+        assertEquals("You may cast any number of instant and/or sorcery spells from among the exiled cards without paying their mana costs.", question())
+        alice.chooses(cards[1])
+        expect {
+            alice.graveyard has elk
+            alice.exile has cards[0]
+            alice.library.size shouldBe 1
+        }
+    }
+
+    // STK-260, CR 608.2c, 608.2g: nor is the one after it
+    @Test fun aChoiceAfterACastAsksInItsOwnSentence() = scenario {
+        val breach = Cards.invent("Worded Test Breach", "{G}", "Sorcery", "Exile cards from the top of your library until you exile two nonland cards with mana value 4 or less. " +
+            "You may cast one of those two cards without paying its mana cost. Put one of them into your hand. " +
+            "Then put the other cards exiled this way on the bottom of your library in a random order.")
+        alice.battlefield("Forest")
+        alice.hand(breach)
+        alice.library("Forest", cards[0], cards[1], "Island")
+        alice.casts(breach)
+        allPass()
+        assertEquals("You may cast one of those two cards without paying its mana cost.", question())
+        alice.chooses()
+        assertEquals("Put one of them into your hand.", question())
+        alice.chooses(cards[1])
+        expect {
+            alice.hand has cards[1]
+            alice.exile.size shouldBe 0
+        }
+    }
 }

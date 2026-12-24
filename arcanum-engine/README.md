@@ -372,7 +372,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   permissions, modal double-faced lands); casting (CR 601.2) and activating (CR 602, 606) as a
   continuation: modes, optional costs, X, targets with hexproof/shroud/protection, division,
   "A or B" costs, objects for costs, mana payment with a suggested tapping (§7.8; convoke and delve when mana alone doesn't pay), cancel; the
-  events of paying (sacrifice, discard, exile, return, mill, counters put, delve's exile) go through
+  events of paying (sacrifice, discard, exile, return, mill, counters put, delve's exile; what one
+  instruction of a cost sacrifices or exiles together is one event, CR 608.2f) go through
   the event pipeline, so replacements apply (unearth, madness, counter replacements), and a
   replacement decision while paying waits (`Choices.paying`, D29);
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather
@@ -384,7 +385,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   the answers, D29; "in any combination of colors" asks a colour per mana, "of different colors" all of its colours at once), triggered mana abilities at
   once (CR 605.4a); special actions (CR 116: `casting/SpecialActions` lists what the rules give an object: unlocking a door, turning a manifested or cloaked card or a face-down card's own way up, foretelling; those of keywords are its abilities; any of them pays its cost and runs its steps through the step runner without the Stack, and every way of turning face up is one `Effect.TurnFaceUp`, which ends what `MarkClear.TurnedFaceUp` says); combat:
   declarations with their restrictions and as many requirements as they allow (CR 508.1d, 509.1c; goaded creatures
-  attack, a player other than the goader if able, until the goader's next turn, CR 701.15),
+  attack, a player other than the goader if able, until the goader's next turn, CR 701.15; each "must be blocked (by an Eldrazi) if
+  able" is a requirement of its own, and the blockers offered show every way to obey them, `CombatRules.blockDeclarations`),
   the last blockers declaration making attackers blocked or unblocked in the same change (CR 509.1h),
   removal from combat checked after every event (CR 506.4; an attacked planeswalker or battle that leaves or stops being
   one leaves its attackers attacking nothing, CR 506.4c), first/double strike steps, trample,
@@ -406,7 +408,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   order when it matters, prevention effects among them (CR 616.1: not asked when one prevents all
   and the others only change the amount, or when only prevention is left: shields last; identical effects, two copies of
   one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event; "instead", modifications, optional ones, linked
-  "when applied" triggers, one-use shields and regeneration (D26); a shield two or more sources would deal more damage to at once
+  "when applied" triggers (not when a later replacement put the card elsewhere: a madness card on top of the library isn't cast, CR 603.11), one-use shields and
+  regeneration (D26); a shield two or more sources would deal more damage to at once
   asks its player a source at a time (CR 615.7), damage a redirection moved keeps the replacements already applied (CR 614.5), and
   damage that can't be prevented uses up no prevention effect nor triggers "when damage is prevented this way" (CR 615.12, 615.13);
   an entering object is judged by others' replacements as it will exist (controller, face down, a copy, back face, CR 614.12), a

@@ -256,6 +256,10 @@ sealed interface Mechanic {
     @Serializable @SerialName("must-block") data class MustBlock(val attackers: ObjectFilter) : Mechanic
     /** "Must be blocked if able": a requirement that at least one creature blocks it, when one can (CR 509.1c). */
     @Serializable @SerialName("must-be-blocked") data object MustBeBlocked : Mechanic
+    // emn
+    /** "Must be blocked by an Eldrazi if able": a requirement that at least one creature matching [blockers] blocks it, when one can (CR
+     * 509.1c); other creatures may block it too, or instead when none matching can. */
+    @Serializable @SerialName("must-be-blocked-by") data class MustBeBlockedBy(val blockers: ObjectFilter) : Mechanic
     /** Assigns combat damage equal to its toughness rather than its power (CR 510.1). */
     @Serializable @SerialName("damage-by-toughness") data object AssignsDamageByToughness : Mechanic
     /** Lethal damage dealt to it is determined by its power rather than its toughness: it is destroyed once the damage marked on
@@ -908,6 +912,10 @@ sealed interface Modification {
          * creature an opponent controls would die, exile it instead." with "creature cards exiled with Gisa": linked abilities, CR
          * 607.2a, 400.7). */
         val remember: String? = null,
+        // emn
+        /** Its owner reveals the card as it goes there ("reveal that card and put it on top of your library", CR 701.20a): every player sees it,
+         * so a discarded card put into a hidden zone keeps its characteristics (CR 701.9c). */
+        val reveal: Boolean = false,
     ) : Modification
     @Serializable @SerialName("enters-tapped") data object EntersTapped : Modification
     @Serializable @SerialName("enters-with-counters") data class EntersWithCounters(

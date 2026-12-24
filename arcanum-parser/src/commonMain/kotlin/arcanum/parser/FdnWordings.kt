@@ -17,7 +17,7 @@ internal object Fdn {
     val SELF_BECOMES_CREATURE_WITH_ALL_TYPES = Regex("""(This \w+) becomes an? (\d+)/(\d+) creature with (\w+) and all creature types( until end of turn)?\. It's still an? \w+\.""") // khm chunk 10: until end of turn
     // afr chunk 06: "that player loses 1 life and mills a card" (the player a trigger names)
     val PLAYER_SUBJECT = Regex("""^(?:Each opponent|Each player|Target opponent|Target player|Each other player|[Tt]hat player)""")
-    val VERB_PHRASE = Regex("""^(?:loses|gains|draws|discards|mills|sacrifices|exiles|gets) .+""") // one chunk 05: "gets a poison counter"
+    val VERB_PHRASE = Regex("""^(?:loses|gains|draws|discards|mills|sacrifices|exiles|gets|puts) .+""") // one chunk 05: "gets a poison counter"; emn chunk 03: "puts a card …"
     val CANT_LOSE_AND_OPPONENTS_CANT_WIN = Regex("""You can't lose the game( and your opponents can't win the game)?\.""") // dom: alone
     val PREVENT_COMBAT_TO_AND_BY_SELF = Regex("""Prevent all combat damage that would be dealt (to and dealt )?by (this \w+|enchanted creature|equipped creature)\.""")
     val YOU_LOSE_LIFE_EQUAL_TO_THAT = Regex("""You (lose|gain) life equal to that (permanent|creature|card)'s (mana value|power|toughness)\.""")

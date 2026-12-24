@@ -6,6 +6,7 @@ import arcanum.api.EventPattern
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.Trigger
+import arcanum.api.TurnStep
 import arcanum.engine.Engine
 import arcanum.engine.Host
 import arcanum.engine.cards.Cards
@@ -49,6 +50,10 @@ class LoopTest {
     private val revenant = Cards.invent("Restless Revenant", "{1}{B}", "Creature — Spirit",
         "When this creature enters, sacrifice a creature.\nWhen this creature dies, return it to the battlefield under its owner's control.",
         "1/1")
+
+    private val wisp = Cards.invent("Lanternfen Wisp", "{W}", "Creature — Spirit", "", "1/1")
+    private val unmooring = Cards.invent("Brief Unmooring", "{W}", "Instant",
+        "Exile target creature you control. Return that card to the battlefield under its owner's control at the beginning of the next end step.")
 
     private fun Scenario.waitingOnLoop(): Pair<Decision.ChooseOption, LoopStop> {
         val manual = decision<Decision.ChooseOption>()
@@ -160,5 +165,29 @@ class LoopTest {
         assertEquals(entered, Host.loopKey(state), "it returned as a new object: the same position")
         val poorer = state.deepCopy().also { s -> s._players[0] = s.players[0].copy(life = 19) }
         assertNotEquals(entered, Host.loopKey(poorer), "a life total is part of the game")
+    }
+
+    // CR 603.7a, 104.4b: a delayed triggered ability on the Stack keeps when it was created, and the id made of that time of the delayed trigger that is
+    // gone: timestamps too, so the same position reached at later ones has the same keys, also with this turn's log (a viewer's)
+    @Test
+    fun theKeyIgnoresWhenADelayedTriggerWasCreated() {
+        fun returning(later: Long): List<LoopKey> {
+            val keys = mutableListOf<LoopKey>()
+            scenario {
+                alice.battlefield(wisp, "Plains")
+                alice.hand(unmooring)
+                val plains = state.objOrThrow(card("Plains"))
+                change(Change.Restamped(plains.id, plains.timestamp, state.timestampCounter + later))
+                alice.casts(unmooring, target = wisp)
+                allPass()
+                advanceTo(TurnStep.End)
+                assertEquals(1, state.stack.size)
+                assertTrue(state.delayedTriggers.isEmpty())
+                keys += Host.loopKey(state)
+                keys += Host.loopKey(state, alice.id)
+            }
+            return keys
+        }
+        assertEquals(returning(1), returning(8))
     }
 }

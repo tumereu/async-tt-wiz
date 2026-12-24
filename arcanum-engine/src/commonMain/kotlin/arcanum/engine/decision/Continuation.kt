@@ -202,7 +202,8 @@ data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList
  * a copy of the ability (D23), its source's last known information and the event it triggered on; a delayed trigger's
  * [snapshots] of the objects it refers to (D21). [oneShot]: not a triggered ability but the second one-shot effect of an
  * "until" (CR 610.3), done right after the event without the Stack. [enteringCaused]: a permanent entering caused it to trigger (CR 603.2:
- * "a permanent entering causes a triggered ability to trigger"). */
+ * "a permanent entering causes a triggered ability to trigger"). [delayedSince]: when the delayed or reflexive triggered ability was created
+ * (CR 701.27g, 603.12). */
 @Serializable
 data class WaitingTrigger(
     val controller: PlayerId,
@@ -216,6 +217,7 @@ data class WaitingTrigger(
     val snapshots: List<ObjectSnapshot> = emptyList(),
     val oneShot: Boolean = false,
     val enteringCaused: Boolean = false,
+    val delayedSince: Long? = null,
 )
 
 /** reaudit7 cr 23: [searcher] is searching [library]'s library and has [found] these cards so far: until it is shuffled, further

@@ -13,6 +13,7 @@ import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.LoopStop
 import arcanum.engine.state.CardId
+import arcanum.engine.state.EffectId
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
@@ -157,8 +158,23 @@ internal object Loops {
         state.stackItems.keys.forEach { canon.known(id(it)) }
         state.effects.keys.forEach { canon.known(it.value) }
         state.delayedTriggers.keys.forEach { canon.known(it.value) }
+        ended(light).forEach { canon.known(it.value) }
         val text = canon.rewrite(json.encodeToJsonElement(GameState.serializer(), light)).toString()
         return LoopKey(hash(text))
+    }
+
+    /** emn: the ids (made of timestamps) of effects and delayed triggers that may be gone and are still named in [state]: by a delayed triggered
+     * ability, waiting or on the Stack, and by its log. */
+    private fun ended(state: GameState): List<EffectId> {
+        fun of(change: Change): List<EffectId> = when (change) {
+            is Change.Simultaneous -> change.parts.flatMap { of(it) }
+            is Change.EffectAdded -> listOf(change.effect.id)
+            is Change.EffectRemoved -> listOf(change.effect.id)
+            is Change.DelayedTriggerAdded -> listOf(change.trigger.id)
+            is Change.DelayedTriggerRemoved -> listOf(change.trigger.id)
+            else -> emptyList()
+        }
+        return state.stackItems.values.mapNotNull { it.delayedTrigger } + state.triggered.mapNotNull { it.delayedTrigger } + state.log.flatMap { of(it.change) }
     }
 
     /** Names ids by their place: those [known] first, in that order; ids of objects that have left (last known
@@ -192,7 +208,7 @@ internal object Loops {
 
         private fun rewriteObject(e: JsonObject): JsonElement {
             var renamed = false
-            var entries = e.entries.filter { it.key != "timestamp" }.map { (k, v) ->
+            var entries = e.entries.filter { it.key !in TIMES }.map { (k, v) ->
                 val key = if (isId(k)) name(k).also { renamed = true } else k
                 key to rewrite(v)
             }
@@ -209,6 +225,8 @@ internal object Loops {
 
         companion object {
             const val HIDDEN = "#h"
+            /** The names of what holds a timestamp ("delayedSince": [arcanum.engine.state.StackItem]). */
+            val TIMES = setOf("timestamp", "delayedSince")
         }
     }
 
@@ -277,6 +295,7 @@ internal object Loops {
         state.stackItems.keys.filter { it !in gone }.forEach { canon.known(id(it)) }
         state.effects.keys.forEach { canon.known(it.value) }
         state.delayedTriggers.keys.forEach { canon.known(it.value) }
+        ended(light).forEach { canon.known(it.value) }
         // The open decision's id counts the game's inputs: by its place, as the one open decision; so does the id an open
         // cast or activation keeps for its Stack item (a timestamp)
         state.pending?.decision?.id?.let { canon.known(it.value) }

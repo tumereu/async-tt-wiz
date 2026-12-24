@@ -55,7 +55,7 @@ class DmrChunk05ConditionsAndRestrictionsTest {
         pt = "3/3",
     ) parsesTo abilities(
         Ability.Static(listOf(Mechanic.Replacement(
-            EventPattern.Discard(isSelf, PlayerFilter.You, causedBy = opponentsCause),
+            EventPattern.Discard(isSelf, PlayerFilter.You, causedBy = opponentsCause, to = Zone.Graveyard),
             modify = listOf(Modification.ChangeDestination(Destination(Zone.Battlefield, counters = listOf(CountersToPut(p1p1, n(2)))))))),
             affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
     )

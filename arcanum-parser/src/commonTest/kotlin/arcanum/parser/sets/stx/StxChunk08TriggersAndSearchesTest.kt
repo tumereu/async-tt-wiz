@@ -60,7 +60,7 @@ class StxChunk08TriggersAndSearchesTest {
     ) parsesTo abilities(
         spell(
             Step.Do(Effect.Search(Players.You, and(creature, ObjectFilter.ManaValue(Comparison.AtMost, x)), max = n(4), reveal = true,
-                zones = listOf(Zone.Library, Zone.Graveyard), differentNames = true, bind = "found", searcher = Players.You)),
+                zones = listOf(Zone.Library, Zone.Graveyard), differentNames = true, bind = "found", searcher = Players.You, min = n(0))),
             Step.Choose(Choice.Objects(ObjectFilter.Any, n(2), n(2), from = Objects.Bound("found")), bind = "chosen", chooser = Players.Each(PlayerFilter.Opponent)),
             move(Objects.Except(Objects.Bound("found"), Objects.Bound("chosen")), Zone.Battlefield),
             move(Objects.Bound("chosen"), Zone.Library),
@@ -86,7 +86,7 @@ class StxChunk08TriggersAndSearchesTest {
             spell(
                 Step.Bind(target("spell"), "countered spell"),
                 Step.Do(Effect.Counter(target("spell"))),
-                Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(countered), max = all, zones = zones, bind = "found", searcher = Players.You)),
+                Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(countered), max = all, zones = zones, bind = "found", searcher = Players.You, min = n(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "from hand"),
                 move(Objects.Bound("found"), Zone.Exile),
                 Step.Do(Effect.Shuffle(player)),

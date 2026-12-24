@@ -814,7 +814,10 @@ internal object Effects {
 
     private fun dealDamage(scope: Scope, effect: Effect.DealDamage) {
         val act = scope.act
-        val parts = damageParts(scope, effect).let { parts -> effect.excessTo?.let { redirectExcess(scope, parts, it) } ?: parts }
+        val told = damageParts(scope, effect)
+        // rna chunk 09: the amount determined for the damage, before prevention and replacement, for a later "that much" (CR 608.2h)
+        scope.bind(effect.amountBind, NamedValue.Number(told.sumOf { it.amount }))
+        val parts = effect.excessTo?.let { redirectExcess(scope, told, it) } ?: told
         effect.postBind?.let { scope.bind(it, NamedValue.Objects(emptyList())) }
         if (parts.isEmpty() && scope.objects(effect.source).isEmpty()) return
         val result = Actions.damage(act, scope.cause, parts, effect.cantBePrevented)

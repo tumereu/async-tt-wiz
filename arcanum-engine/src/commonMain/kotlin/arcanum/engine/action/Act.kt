@@ -263,7 +263,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * Chooses [min]..[max] of [options]; with no more options than [min] all are chosen without asking (CR 609.3: the one
      * combination that is legal), and with none nothing is asked, unless [asksAnyway] for [hiddenDecides] (I-D18): then the forced
      * choice is asked with only that answer (all of them, or none). With a [max] of 0 ("discard X cards", X = 0) nothing is asked whatever is
-     * hidden: the number, not the cards, leaves no choice. Any other count leaves more than one combination ("up to",
+     * hidden: the number, not the cards, leaves no choice, so [max] is always the number asked for, never one worked out from [options]. Any other count leaves more than one combination ("up to",
      * a "you may", more options than are chosen) and is asked. [others]: the cards of the group chosen from that can't be chosen
      * ([Decision.ChooseObjects.others]); [among]: the choice is from among such a group ([Decision.ChooseObjects.among]), and one
      * made without asking is recorded as [GameEvent.ChosenWithoutAsking] for the hosts to show. [they]: the players [text]'s "they"

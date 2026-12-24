@@ -196,7 +196,7 @@ internal object Casting {
                 q is Question.OneOf && q.part.options.none { option -> Answers.payable(plan, option.parts) } ->
                     throw IllegalArgumentException("None of ${q.labels} can be paid")
             }
-            val auto = Answers.automatic(plan, q)
+            val auto = Answers.automatic(plan, q, recorder.prefs)
             if (auto != null) {
                 c = c.copy(choices = Answers.apply(plan, q, auto))
                 continue
@@ -285,7 +285,7 @@ internal object Casting {
                 Payment.finish(act.recorder, c, uses, mark)
                 return onStack
             }
-            val answer = Answers.automatic(plan, q) ?: forcedByEffect(plan, q) ?: act.ask { plan.decision(q, it) }.also { asked = true }
+            val answer = Answers.automatic(plan, q, act.recorder.prefs) ?: forcedByEffect(plan, q) ?: act.ask { plan.decision(q, it) }.also { asked = true }
             c = c.copy(choices = Answers.apply(plan, q, answer))
         }
         Payment.finish(act.recorder, c, emptyList(), mark)

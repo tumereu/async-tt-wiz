@@ -2073,10 +2073,11 @@ internal object Effects {
      * slot's legal targets with the other slots' targets as they were and as they are [now]: null when nothing can change there (no
      * question); no options when a target the change made illegal can't be replaced; else the legal targets, and in a slot of several
      * targets those that were illegal already, which may stay. A single target stays by declining; one the change made illegal
-     * ("another target" now the same, "that player" another) must change.
+     * ("another target" now the same, "that player" another) must change. A slot no target was chosen for has none to change.
      */
     private fun newTargets(s: arcanum.api.TargetSlot, chosen: List<TargetRef>, before: List<TargetRef>, after: List<TargetRef>,
                            now: Map<String, List<TargetRef>>, e: Evaluator): NewTargets? {
+        if (chosen.isEmpty()) return null
         val forced = chosen.any { it in before && it !in after }
         if (!forced && after.all { it in chosen }) return null
         val taken = s.distinctFrom.flatMap { now[it].orEmpty() }

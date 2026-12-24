@@ -1,6 +1,20 @@
 package arcanum.engine.sets.emn
 
+import arcanum.api.Ability
+import arcanum.api.Affected
+import arcanum.api.CardDefinition
+import arcanum.api.CardType
+import arcanum.api.Effect
+import arcanum.api.FaceDefinition
+import arcanum.api.Instructions
+import arcanum.api.Layout
+import arcanum.api.ManaCost
+import arcanum.api.Mechanic
+import arcanum.api.Objects
+import arcanum.api.Players
+import arcanum.api.Step
 import arcanum.api.TurnStep
+import arcanum.api.Value
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -210,6 +224,16 @@ class EmnFixesScenariosTest {
         • You gain 3 life.
         • Put a +1/+1 counter on this creature.
     """.trimIndent(), "2/2")
+    private val hush = Cards.invent("Quiet Hush F01", "{U}", "Instant", "Tap up to one target creature.")
+    private val reflection = Cards.invent("Plain Reflection F01", "{U}{U}", "Instant", "Copy target instant or sorcery spell. You may choose new targets for the copy.")
+    /** "X can't be greater than 0. You gain 3 life." ({X}{U} sorcery, written in the model: the parser reads such a limit only with blight.) */
+    private val measured = Cards.define("Measured Study F01", CardDefinition(Layout.Normal, listOf(FaceDefinition(
+        "Measured Study F01", ManaCost.parse("{X}{U}"), types = listOf(CardType.Sorcery),
+        abilities = listOf(
+            Ability.Static(listOf(Mechanic.XAtMost(Value.Fixed(0))), Affected.Objects(Objects.Self)),
+            Ability.Spell(Instructions(steps = listOf(Step.Do(Effect.GainLife(Players.You, Value.Fixed(3)))))),
+        ),
+    ))))
     private val lesson = Cards.invent("Plain Lesson F01", "{W}", "Sorcery — Lesson", "You gain 1 life.")
     private val fury = Cards.invent("Rooted Fury F01", "{X}{R}", "Sorcery",
         "Rooted Fury F01 deals X damage to any target. Put up to X land cards from your hand and/or graveyard onto the battlefield tapped.")
@@ -262,15 +286,42 @@ class EmnFixesScenariosTest {
         assertEquals(0, state.stack.size)
     }
 
-    // CR 700.2: with one Lesson card choosing none is a real choice: asked
+    // CR 700.2, 603.3c: with one Lesson card choosing none is a real choice: asked; with none chosen the ability is removed from the Stack
     @Test
-    fun upToOneModeIsAsked() = scenario {
+    fun upToOneModeIsAskedAndNoneRemovesTheAbility() = scenario {
         alice.graveyard(lesson)
         alice.hand(scholar)
         alice.castsWithoutCosts(scholar)
         resolve()
         val d = decision<Decision.Modes>()
         assertEquals(0 to 1, d.min to d.max)
+        answer(Answer.Modes(emptyList()))
+        assertNull(pending)
+        assertEquals(0, state.stack.size)
+    }
+
+    // CR 707.10c, 115.7d: a copy has as many targets as the spell it copies: of one with none there is no target to choose anew
+    @Test
+    fun aCopyOfASpellWithNoTargetsAsksForNoNewOnes() = scenario(players = 3) {
+        alice.battlefield("Island")
+        alice.hand(hush, reflection)
+        bob.battlefield(squire)
+        perform(Input.Cast(alice.id, card(hush)))
+        answer(Answer.Targets(emptyList()))
+        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+        alice.castsWithoutCosts(reflection, target = hush)
+        resolve()
+        assertNull(pending)
+        assertEquals(2, state.stack.size)
+    }
+
+    // CR 107.3a: where X can't be greater than 0 it isn't asked
+    @Test
+    fun anXThatCanOnlyBeZeroIsNotAsked() = scenario {
+        alice.battlefield("Island")
+        alice.hand(measured)
+        perform(Input.Cast(alice.id, card(measured)))
+        assertIs<Decision.ManaPayment>(pending)
     }
 
     // I-D18, CR 609.3: "up to X land cards from your hand" with X = 0 is no choice whatever the hand holds: not asked even by a player who doesn't skip choices of

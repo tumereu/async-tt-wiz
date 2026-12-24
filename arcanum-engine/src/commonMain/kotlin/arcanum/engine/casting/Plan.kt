@@ -1259,10 +1259,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     fun choosesFromHand(key: String): Boolean = snap.state.cardsIn(arcanum.api.Zone.Hand, player).isNotEmpty() &&
         when (val part = total.parts.firstOrNull { it.key == key }?.part) {
             is CostPart.Discard, is CostPart.Reveal, is CostPart.Action -> true
-            is CostPart.Exile -> part.from == arcanum.api.Zone.Hand
+            is CostPart.Exile -> part.from == arcanum.api.Zone.Hand || arcanum.api.Zone.Hand in part.alsoFrom
             is CostPart.PutOnBottomOfLibrary -> part.from == arcanum.api.Zone.Hand
             else -> false
         }
+
+    /** [choosesFromHand] of a choice made with the costs ([costChoiceObjects]). */
+    fun choosesFromHand(choice: arcanum.api.Choice.Objects): Boolean = eval.inZonesOf(choice.filter).any { snap.state.obj(it)?.zone == arcanum.api.Zone.Hand }
 
     /** eoe: the objects a [CostPart.Choose] of objects may choose, in the zones its filter names (the battlefield otherwise). */
     fun costChoiceObjects(choice: arcanum.api.Choice.Objects): List<ObjectId> =

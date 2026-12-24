@@ -163,8 +163,8 @@ internal object Answers {
 
     /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid, objects that
      * must all be used, choosing nothing where nothing can be chosen ("up to X targets", "discard X cards" with X = 0). Other targets and modes, and
-     * payments, are always asked. */
-    fun automatic(plan: Plan, q: Question): Answer? = when (q) {
+     * payments, are always asked. [prefs]: whether a player for whom only cards in their own hand leave nothing to choose is asked all the same (I-D18). */
+    fun automatic(plan: Plan, q: Question, prefs: arcanum.engine.Preferences): Answer? = when (q) {
         is Question.OneOf -> {
             val payable = q.part.options.indices.filter { i -> payable(plan, q.part.options[i].parts) }
             if (payable.size == 1) Answer.Option(q.labels[payable.single()]) else null
@@ -172,12 +172,14 @@ internal object Answers {
         is Question.Modes -> if (noModes(plan, q.modes)) Answer.Modes(emptyList()) else null
         is Question.Objects -> {
             val ch = q.choice
-            if (ch.max == 0 || ch.options.isEmpty() && ch.min == 0 && ch.total == null && !plan.choosesFromHand(q.key)) Answer.Objects(emptyList())
+            if (ch.max == 0 || ch.options.isEmpty() && ch.min == 0 && ch.total == null && ch.distinct == null &&
+                (prefs.skipsWhenNoChoice(plan.player) || !plan.choosesFromHand(q.key))) Answer.Objects(emptyList())
             else if (ch.total == null && ch.shared == null && ch.distinct == null && ch.max != null && ch.min == ch.max && ch.options.size == ch.min) Answer.Objects(ch.options) else null
         }
         is Question.Target -> if (q.min == 0 && (q.max == 0 || q.options.isEmpty())) Answer.Targets(emptyList()) else null
         is Question.CostChoice -> (q.part.choice as? arcanum.api.Choice.Objects)?.let { choice ->
-            if (choice.max?.let { plan.eval.value(it) } == 0) Answer.Objects(emptyList()) else null
+            if (choice.max?.let { plan.eval.value(it) } == 0 || plan.eval.value(choice.min) <= 0 && plan.costChoiceObjects(choice).isEmpty() &&
+                (prefs.skipsWhenNoChoice(plan.player) || !plan.choosesFromHand(choice))) Answer.Objects(emptyList()) else null
         }
         // blb: the only opponent there is (CR 702.174a, two players)
         is Question.Player -> q.among.singleOrNull()?.let { Answer.Player(it) }

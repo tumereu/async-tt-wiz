@@ -247,6 +247,8 @@ internal object Casts {
             require(chosen.size <= max) { "At most $max modes" }
             require(chosen.none { it in used }) { "Mode already chosen: $chosen" }
             require(chosen.none { it in illegal }) { "Mode without legal targets: $chosen" }
+            // emn fixes, CR 603.3c, 700.2b: with no mode chosen the ability is removed from the Stack
+            if (required && chosen.isEmpty()) return null
             if (o != null && (m.onlyUnchosen || m.onlyUnchosenThisTurn) && chosen.isNotEmpty()) {
                 arcanum.engine.change.Changes.cast(act.state, o.id, o.castOrNone.copy(modesChosen = (o.castOrNone.modesChosen + chosen).distinct()))?.let(act::record)
                 act.record(arcanum.engine.change.Changes.uses(act.state, o.id, o.uses.copy(

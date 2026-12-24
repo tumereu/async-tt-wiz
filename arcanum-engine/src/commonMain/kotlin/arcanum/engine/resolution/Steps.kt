@@ -442,7 +442,8 @@ internal object Steps {
                     (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) } + referred
                 // gtc, dgm: "an artifact and a land": one object for each, all different, as many as can be (CR 701.21a, 609.3)
                 val oneEach = choice.oneEach?.let { filters -> { ids: List<ObjectId> -> standingForOneEach(e2, filters, ids) } }
-                val most = oneEach?.invoke(options)
+                // emn fixes, I-D18: with nothing to choose from, the number asked for stands: that none fits may be the chooser's to know
+                val most = oneEach?.invoke(options)?.takeIf { it > 0 }
                 // "from among them": the group's cards it can't choose, shown to the chooser with the options (not permanents or
                 // spells, which the table shows where they are)
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options &&

@@ -1038,6 +1038,24 @@ internal object Mana {
             }
         }
 
+    /** aer chunk 04: each object in one way only: tapped once, an artifact creature pays for one mana though it could both convoke and improvise
+     * (CR 601.2h, 702.51a, 702.126a). The way kept is the player's own pick ([pinned]), else the one that pays the most kinds of mana, so
+     * nothing payable is lost. */
+    private fun oncePerObject(payers: List<Payer>, pinned: List<ManaUse>): List<Payer> {
+        val kept = payers.groupBy { (it.use as ManaUse.Special).objects }.values.map { same ->
+            same.firstOrNull { it.use in pinned } ?: same.minBy { reach((it.use as ManaUse.Special).way) }
+        }.toSet()
+        return payers.filter { it in kept }
+    }
+
+    /** Lower for a way that pays everything the ways after it pay: any mana, generic mana and a colour, generic mana, a waterbend cost's. */
+    private fun reach(way: ManaPaymentWay): Int = when (way) {
+        ManaPaymentWay.TapCreaturesForAnyMana -> 0
+        ManaPaymentWay.TapCreatures -> 1
+        ManaPaymentWay.TapArtifacts, ManaPaymentWay.ExileFromGraveyard -> 2
+        ManaPaymentWay.Waterbend -> 3
+    }
+
     /** tla: at most as many waterbend payers as the waterbend cost has generic mana (CR 701.67b). */
     private fun capped(payers: List<Payer>, ways: List<ManaPaymentWay>): List<Payer> {
         val (waterbend, others) = payers.partition { (it.use as? ManaUse.Special)?.way == ManaPaymentWay.Waterbend }
@@ -1229,8 +1247,8 @@ internal object Mana {
         private val phyrexian = lifeSymbols(snap, player, cost, lifeBarred)
         private val mustLife = pinned.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
         private val noLife = removed.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
-        /** Every other way it may be paid; how many of the waterbend ones a payment takes is counted once those used for mana are left out ([Search]). */
-        private val specials: List<Payer> = specialPayers(snap, player, ways, reserved.tapped).filter { p -> removed.none { it == p.use } }
+        /** Every other way it may be paid, each object in one way ([oncePerObject]); how many of the waterbend ones a payment takes is counted once those used for mana are left out ([Search]). */
+        private val specials: List<Payer> = oncePerObject(specialPayers(snap, player, ways, reserved.tapped).filter { p -> removed.none { it == p.use } }, pinned)
         /** Anything that may change what a source's damage does to its controller means its damage can't deny anything (CR 615, 616, 702.15,
          * 702.16e): a replacement of damage, prevention (static or an effect's, a shield too, CR 615.7), a player's protection, lifelink on a source. */
         val damageSure = snap.view.game.rules.none { it.mechanic is Mechanic.Prevention || (it.mechanic as? Mechanic.Replacement)?.event is arcanum.api.EventPattern.Damage } &&

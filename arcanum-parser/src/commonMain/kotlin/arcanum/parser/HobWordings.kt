@@ -85,7 +85,7 @@ internal object Hob {
     val IF_DWARF_MAY_ATTACH = Regex("""If it's an? (.+?), you may attach an? (.+?) you control to it\.""")
     val CHOOSE_TYPE_TREASURE_PER = Regex("""Choose a creature type\. Create a (\w+) token for each creature you control of that type\.""")
     val INSTANT_SORCERY_COST_X_LESS_EQUIPPED = Regex("""(.+? spells you cast) cost \{X\} less to cast, where X is equipped creature's power\.""")
-    val ATTACH_SELF_TO_TARGET_DWARF = Regex("""[Aa]ttach (?:it|this Equipment) to target (.+)\.""")
+    val ATTACH_SELF_TO_TARGET_DWARF = Regex("""[Aa]ttach (it|this Equipment) to target (.+)\.""")
 
     // hob chunk 07: drawing and landfall
     val OPPONENT_DRAWS_NTH = Regex("""an opponent draws their (\w+) card each turn""")

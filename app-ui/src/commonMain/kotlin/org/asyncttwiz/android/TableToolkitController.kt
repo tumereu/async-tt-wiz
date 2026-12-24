@@ -449,11 +449,10 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
      * casting or playing it in the card menu's words (TBL-123), else for its first ability's; none known is a reported fault.
      * Null when it shakes not at all: ZON-137 (owner, 2026-12-01: "Nobody holds priority now." confuses) a refusal because
      * nobody holds priority means the row should have been inert ([handInert]): a gap logged as an error and reported.
-     * TBL-212 (review 2026-12-24): a card whose [chips] are worked out, whether or not the card menu is yet, says why its regular way
-     * can't be done; only a spell the engine would begin that nothing pays for blames its cost.
+     * TBL-212 (review 2026-12-24): a card whose [chips] are worked out says what they found ([org.asyncttwiz.automatum.HandCastChips.refused]),
+     * whether or not the card menu is yet.
      */
     fun handRefusal(play: TableBoard, cardId: String, chips: org.asyncttwiz.automatum.HandCastChips? = null): String? {
-        if (chips != null && chips.refused == null) return CANT_PAY
         val plays = AutomatumBoards.cachedCardPlays(play, viewer)?.of(cardId).orEmpty()
         val first = chips?.refused ?: plays.firstOrNull { it.refusal != null && (it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Cast ||
             it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Play) } ?: plays.firstOrNull { it.refusal != null }

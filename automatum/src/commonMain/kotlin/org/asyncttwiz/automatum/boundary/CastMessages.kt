@@ -45,7 +45,8 @@ sealed interface CastOp {
         val autotap: Boolean = true) : CastOp
     /** What a card menu offers ([input]: a cast one way, a land play, an ability or special action), §3 I4. */
     @Serializable @SerialName("begin") data class Begin(val cardId: String, val input: Input, val autotap: Boolean = true) : CastOp
-    /** A hand card's panel's way [way] with the extras [times] (ZON-080, ZON-082), on the board named. */
+    /** A hand card's panel's way [way] with the extras [times] (ZON-080, ZON-082), on the board named; as it changes to another way, [times] are
+     * the open way's, and the extras the new one has too stay on while they can be paid (ZON-113). */
     @Serializable @SerialName("hand-choice") data class HandChoice(val way: Int, val times: List<Int>, val choices: CastChoices) : CastOp
     /** The open question answered, an earlier one changed or opened again, or another way ([CastChange]). [stops]: with only the payment
      * left the panel shows it and waits for Cast (STK-023: a tap in a raised hand card's panel), else the cast goes out. */

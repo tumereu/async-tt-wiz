@@ -218,6 +218,32 @@ class AnswerTextTest {
         val asked = event("bob", Answer.Objects(listOf(drake, bear)), Pending(order, resolving), Pending(may(1, alice), resolving))
         assertEquals("You chose your Sky Drake and your Stout Bear", EngineEventText.of(asked, waiting, "bob", names, Departed.NONE))
         assertEquals("You chose your Sky Drake and your Stout Bear", EngineEventText.of(asked, state, "bob", names, Departed.of(listOf(asked, ordered(drake, bear)))))
+        assertEquals("Bob ordered the cards", read(ordered(drake, bear), "alice"))
+        assertEquals("Bob ordered the cards", EngineEventText.of(asked, waiting, "alice", names, Departed.NONE))
+    }
+
+    // HIS-062, HIS-288 (owner, 2026-12-24), CR 401.4: the order Bob puts cards of his library in is his to know: Alice reads that he ordered them, the
+    // same whatever the order; he reads his cards in it
+    @Test fun theOrderOfALibrarysCardsIsOnlyTheirChoosersToRead() {
+        val bolt = id("bob.bolt")
+        val board = GameState.of(listOf(PlayerState(alice, 20), PlayerState(bob, 20, graveyard = listOf(cub, bolt))),
+            mapOf(cub to card(cub, bob, Zone.Graveyard, "Ember Cub", 2), bolt to card(bolt, bob, Zone.Graveyard, "Storm Bolt", 3)),
+            turn = TurnState(3, bob, TurnStep.PrecombatMain))
+        fun answered(text: String, order: List<ObjectId>, viewer: String, assumedBy: PlayerId? = null): String {
+            val asked = Pending(Decision.ChooseObjects(DecisionId("d"), bob, wave, listOf(cub, bolt), 2, 2, text), resolving)
+            val event = event(if (assumedBy == null) "bob" else "alice", Answer.Objects(order), asked, null, assumedBy = assumedBy)
+            return EngineEventText.of(event, board, viewer, names, Departed.NONE)
+        }
+        // "In any order" and costs; scry (CR 701.22a) and surveil (CR 701.25a)
+        for (text in listOf("Order, first on top", "Order on top, first on top", "Order on the bottom, first on top")) {
+            assertEquals("Bob ordered the cards", answered(text, listOf(cub, bolt), "alice"), text)
+            assertEquals("Bob ordered the cards", answered(text, listOf(bolt, cub), "alice"), text)
+            assertEquals("Bob ordered the cards (assumed)", answered(text, listOf(bolt, cub), "alice", alice), text)
+            assertEquals("You chose Storm Bolt in your graveyard and Ember Cub in your graveyard", answered(text, listOf(bolt, cub), "bob"), text)
+        }
+        // The orders everyone sees keep their cards
+        for (text in listOf("Order to cast, first cast first", "Order the copies: the first one chosen goes on the Stack first"))
+            assertEquals("Bob chose Storm Bolt in Bob's graveyard and Ember Cub in Bob's graveyard", answered(text, listOf(bolt, cub), "alice"), text)
     }
 
     // HIS-288 (owner, 2026-12-15), HIS-062: "its owner puts it on their choice of the top or bottom of their library" reads where the card went;

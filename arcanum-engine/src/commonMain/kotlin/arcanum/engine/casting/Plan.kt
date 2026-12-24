@@ -984,9 +984,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * checked here.
      */
     fun blocker(next: Question? = next()): String? {
-        if (next is Question.Target && next.options.size < next.min) {
-            return "Not enough legal targets for ${next.slot.key}: ${next.options.size} of ${next.min}"
-        }
+        if (next is Question.Target && next.options.size < next.min) return tooFewTargets(next)
         if (next is Question.Modes && !someModeWorks(next)) return "No mode can be chosen with what it needs (CR 700.2, 601.2c)"
         total.parts.forEach { kp ->
             val part = kp.part
@@ -1009,6 +1007,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         if (!distinctObjectsSuffice()) return "No object can pay two parts of the cost (CR 601.2h)"
         return null
     }
+
+    /** That [next] has too few legal targets (CR 601.2c), in the words a host reads; they say so when nothing at all is one: its only target
+     * slot finds none ([arcanum.engine.CastScreen.NOTHING_TO_TARGET]). */
+    fun tooFewTargets(next: Question.Target): String = "Not enough legal targets for ${next.slot.key}: ${next.options.size} of ${next.min}" +
+        if (next.options.isEmpty() && next.slot.slot.perPlayer == null && targetSlots().size == 1) ", ${arcanum.engine.CastScreen.NOTHING_TO_TARGET}" else ""
 
     /** Why no pick among the objects [choice] offers can pay its cost part (CR 118.3, 601.2h): too few of them, or all together don't have what
      * it asks of the picked ones (different qualities, a total); null when one can. */

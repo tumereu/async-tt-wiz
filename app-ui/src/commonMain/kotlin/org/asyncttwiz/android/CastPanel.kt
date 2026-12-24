@@ -92,7 +92,8 @@ fun CastPanelHost(toolkit: TableToolkitController, play: TableBoard, scene: Tabl
     // I-D48: the choices' cards know who looks at them (outlines, Inspect)
     // WEB-019: on the desktop table paying with permanents needs the board (a strip); ways, extras, X and modes don't (an overlay)
     // STK-135, STK-044 (owner, 2026-11-27): placed as every other Automatum panel, in landscape at most 420 dp from the left edge
-    AboveHand(handRow, if (flow.pending is Decision.ManaPayment) PromptPlace.Board else PromptPlace.Choice) {
+    // WEB-144 (owner, 2026-12-24): the sources of the payment it shows stay bright and clickable under the overlay
+    AboveHand(handRow, if (flow.pending is Decision.ManaPayment) PromptPlace.Board else PromptPlace.Choice, cast::manaSources) {
         CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(toolkit.viewer)) {
             CastPanel(cast, flow, play, names, source)
         }

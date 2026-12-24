@@ -201,8 +201,9 @@ object EngineEventText {
      * "Bob targeted your Ember Cub", "Bob kept Ember Cub", "Bob divided: 2 to your Ember Cub and 1 to you". A decision asked once
      * per object ([ObjectAnswers]) names each object with its answer: while its step still asks, those this event answered
      * ("Bob chose · Bob's Ember Cub: pay 4 life"); in the event that ends it, every object's ("You chose · Bob's Ember Cub: paid 4
-     * life · your Ember Sage: sacrificed"). A secret choice's answer is read only by its chooser (TBL-193), and so is a "you may" of a
-     * card the reader couldn't see, declined (HIS-062, [hiddenSource]); "<who> chose" without the decision in [step].
+     * life · your Ember Sage: sacrificed"). A secret choice's answer is read only by its chooser (TBL-193), and so are a "you may" of a
+     * card the reader couldn't see, declined (HIS-062, [hiddenSource]), and the order of a library's cards ("Bob ordered the cards",
+     * [hiddenOrder]); "<who> chose" without the decision in [step].
      */
     private fun answerText(event: GameEvent, input: Input.Answer, step: org.asyncttwiz.protocol.game.EngineStep?, state: GameState?,
         viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?, who: String, assumed: String): Answered {
@@ -227,6 +228,8 @@ object EngineEventText {
                 "for ${viewer.take(8)}: its card ${decision.source} is hidden from them")
             return Answered("$who chose$assumed", emptyList())
         }
+        // HIS-062, HIS-288 (owner, 2026-12-24), CR 401.4: the order of a library's cards only their chooser may know, in a replay too (HIS-263)
+        if (decision.player.value != viewer && hiddenOrder(decision)) return Answered("$who ordered the cards$assumed", emptyList())
         val secretly = if (before.secret) " (secret)" else ""
         val text = when (val a = input.answer) {
             is Answer.YesNo -> when {
@@ -256,6 +259,13 @@ object EngineEventText {
         }
         return Answered(text, named)
     }
+
+    /**
+     * HIS-062, HIS-288 (CR 401.4): whether [decision] puts cards in an order the other players may not know: every order the engine asks (cards
+     * going into a library or lying in one: scry, "in any order", a cost), but for the orders spells are cast and copies go on the Stack in.
+     */
+    private fun hiddenOrder(decision: Decision): Boolean = decision is Decision.ChooseObjects && decision.text.startsWith("Order") &&
+        !decision.text.startsWith("Order to cast") && !decision.text.startsWith("Order the copies")
 
     /**
      * HIS-288 (CR 731.3a, 713.8a; push review 2026-12-24): when [decision] offers the cards of one merged or melded permanent, as its owner

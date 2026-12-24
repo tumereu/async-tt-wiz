@@ -154,8 +154,8 @@ class EngineTableGesturesTest {
         kit.tap(kit.item(spark, PlayZone.HAND))
         assertNull(toolkit.hand.raised, "not raised")
         assertEquals(spark, toolkit.shaking?.id, "it shakes")
-        // TBL-212: saying why: its cast is there, but nothing pays for it
-        assertEquals(CANT_PAY, toolkit.shaking?.reason)
+        // TBL-212, TBL-252 (owner, 2026-12-24): saying why: its cast is there, but nothing pays for it
+        assertEquals("Not enough mana.", toolkit.shaking?.reason)
         assertTrue(toolkit.cardPlays(kit.alice.play())!!.of(spark).none { it.legal }, "Inspect lists why")
         val mountain = kit.playLand()
         kit.tap(kit.item(spark, PlayZone.HAND))

@@ -392,11 +392,12 @@ fun HoveredCardChips(toolkit: TableToolkitController, play: TableBoard, scene: T
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (options.more) faded(HandController.MORE) {
-                MoreChip(options.cheapest, options.affordable, { hand.hoverChipTap(HandController.MORE) }, {}, 0f)
+                MoreChip(options.cheapest, options.affordable, { hand.hoverChipTap(HandController.MORE) }, {}, 0f,
+                    { chipReason(options.refused, play, id, toolkit.playerNames) })
             } else options.chips.forEachIndexed { index, chip ->
                 faded(index) {
                     WayChip(CastWayChip(chip.input, chip.name, chip.shownCost, chip.text, chip.affordable), false,
-                        { hand.hoverChipTap(index) }, {})
+                        { hand.hoverChipTap(index) }, {}, refusal = { chipReason(chip.refused, play, id, toolkit.playerNames) })
                 }
             }
         }
@@ -424,10 +425,11 @@ private fun RaisedChipsRow(hand: HandController, play: TableBoard, raised: Strin
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (options.more) {
-                    MoreChip(options.cheapest, options.affordable, { hand.more() }, { hold -> hand.held = if (hold) HandController.MORE else null }, flash)
+                    MoreChip(options.cheapest, options.affordable, { hand.more() }, { hold -> hand.held = if (hold) HandController.MORE else null }, flash,
+                        { chipReason(options.refused, play, raised, names) })
                 } else options.chips.forEachIndexed { index, chip ->
                     WayChip(CastWayChip(chip.input, chip.name, chip.shownCost, chip.text, chip.affordable), false,
-                        { hand.chip(index) }, { hold -> hand.held = if (hold) index else null }, flash)
+                        { hand.chip(index) }, { hold -> hand.held = if (hold) index else null }, flash) { chipReason(chip.refused, play, raised, names) }
                 }
             }
         }
@@ -455,21 +457,34 @@ fun Modifier.chipGestures(tap: () -> Unit, hold: (Boolean) -> Unit) = pointerInp
     })
 }
 
-/** A way chip (ZON-080): its name and cost, violet-outlined (filled when [chosen], the cast panel's way), greyed when it
- * can't be paid now; [flash] (0-1) tints it violet for the raised card's flash. */
+/**
+ * ZON-112 (owner, 2026-12-24): what a chip above a hand card does when tapped, with its modifier: [tap], or, [greyed], only a shake with
+ * [refusal] rising from it, as a greyed ability chip's (TBL-124); without a [refusal] (the cast panel's chips) always [tap].
+ */
 @Composable
-fun WayChip(chip: CastWayChip, chosen: Boolean, tap: () -> Unit, hold: (Boolean) -> Unit, flash: Float = 0f) {
+private fun chipPress(greyed: Boolean, tap: () -> Unit, refusal: (() -> String)?): Pair<Modifier, () -> Unit> {
+    if (!greyed || refusal == null) return Modifier to tap
+    var shakes by remember { mutableIntStateOf(0) }
+    var said by remember { mutableStateOf<String?>(null) }
+    return Modifier.shaken(shakes, said, "hand chip") to { said = refusal(); shakes++ }
+}
+
+/** A way chip (ZON-080): its name and cost, violet-outlined (filled when [chosen], the cast panel's way), greyed when it
+ * can't be paid now; [flash] (0-1) tints it violet for the raised card's flash; [refusal] as [chipPress] has it. */
+@Composable
+fun WayChip(chip: CastWayChip, chosen: Boolean, tap: () -> Unit, hold: (Boolean) -> Unit, flash: Float = 0f, refusal: (() -> String)? = null) {
+    val (shaken, press) = chipPress(!chip.affordable, tap, refusal)
     val ink = if (chosen) Color.White else AutomatumViolet
     Surface(shape = RoundedCornerShape(14.dp), color = if (chosen) AutomatumViolet else
             androidx.compose.ui.graphics.lerp(Color.White, Color(0xffd9ccff), flash.coerceIn(0f, 1f)),
         border = BorderStroke(1.5.dp, if (chip.affordable || chosen) AutomatumViolet else Color(0xffb7bcbf)), shadowElevation = 2.dp,
-        modifier = Modifier.alpha(if (chip.affordable) 1f else .45f).semantics {
+        modifier = shaken.alpha(if (chip.affordable) 1f else .45f).semantics {
             contentDescription = "Way ${chip.name}${chip.cost?.let { " $it" }.orEmpty()}"
             stateDescription = listOfNotNull("chosen".takeIf { chosen }, "can't be paid now".takeIf { !chip.affordable }).joinToString()
             role = Role.Button
-            onClick { tap(); true }
+            onClick { press(); true }
             onLongClick { hold(true); true }
-        }.hoverLook(HoverLook.Tint(AutomatumViolet, ChipShape)).chipGestures(tap, hold)) {
+        }.hoverLook(HoverLook.Tint(AutomatumViolet, ChipShape)).chipGestures(press, hold)) {
         // Owner playtest 2026-11-05 evening: a long name wraps onto more rows instead of being cut
         Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val text = chip.text
@@ -486,18 +501,19 @@ fun WayChip(chip: CastWayChip, chosen: Boolean, tap: () -> Unit, hold: (Boolean)
     }
 }
 
-/** The "Cast…" chip (ZON-080): a card with more complete ways than chips; its cheapest [cost]; a tap opens the cast panel. */
+/** The "Cast…" chip (ZON-080): a card with more complete ways than chips; its cheapest [cost]; a tap opens the cast panel ([refusal]: [chipPress]). */
 @Composable
-private fun MoreChip(cost: String?, affordable: Boolean, tap: () -> Unit, hold: (Boolean) -> Unit, flash: Float) {
+private fun MoreChip(cost: String?, affordable: Boolean, tap: () -> Unit, hold: (Boolean) -> Unit, flash: Float, refusal: () -> String) {
+    val (shaken, press) = chipPress(!affordable, tap, refusal)
     Surface(shape = RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.lerp(Color.White, Color(0xffd9ccff), flash.coerceIn(0f, 1f)),
         border = BorderStroke(1.5.dp, if (affordable) AutomatumViolet else Color(0xffb7bcbf)), shadowElevation = 2.dp,
-        modifier = Modifier.alpha(if (affordable) 1f else .45f).semantics {
+        modifier = shaken.alpha(if (affordable) 1f else .45f).semantics {
             contentDescription = "Way $MORE_NAME${cost?.let { " $it" }.orEmpty()}"
             if (!affordable) stateDescription = "can't be paid now"
             role = Role.Button
-            onClick { tap(); true }
+            onClick { press(); true }
             onLongClick { hold(true); true }
-        }.hoverLook(HoverLook.Tint(AutomatumViolet, ChipShape)).chipGestures(tap, hold)) {
+        }.hoverLook(HoverLook.Tint(AutomatumViolet, ChipShape)).chipGestures(press, hold)) {
         Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(MORE_NAME, color = if (affordable) AutomatumViolet else Color(0xff59656a), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
             cost?.let { Spacer(Modifier.width(4.dp)); CardText(it, Modifier.widthIn(max = CHIP_COST_WIDTH), style = TextStyle(fontSize = 13.sp, lineHeight = 16.sp)) }
@@ -568,26 +584,23 @@ private fun ChipDetails(play: TableBoard, cardId: String, options: HandCastChips
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CardText(title, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold))
             text?.let { CardText(it, style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)) }
-            if (!affordable) Text(remember(chip, names) { chipReason(chip, CastController.cardName(play, cardId), names, cardId) },
+            if (!affordable) Text(remember(options, chip, names) { chipReason(if (chip != null) chip.refused else options.refused, play, cardId, names) },
                 fontSize = 12.sp, color = Color(0xffb3261e))
         }
     }
 }
 
-/** Why the greyed [chip] of the raised card [cardId], [name] (null: its "Cast…" chip), can't be used now: a land's play and an ability
- * as the card menu says it (TBL-123); a spell: the mana. */
-internal fun chipReason(chip: CastChip?, name: String, names: Map<String, String>, cardId: String): String {
-    val refused = chip?.refused ?: return CHIP_UNPAID
-    val refusal = refused.refusal ?: return CHIP_UNPAID
+/** Why a greyed chip above the hand card [cardId] can't be used now, in the card menu's words (TBL-123): [refused], its way's
+ * ([CastChip.refused]) or, for the "Cast…" chip, the card's ([HandCastChips.refused]). */
+internal fun chipReason(refused: org.asyncttwiz.automatum.CardPlay?, play: TableBoard, cardId: String, names: Map<String, String>): String {
+    val name = CastController.cardName(play, cardId)
+    val refusal = refused?.refusal ?: return refusalReason(null, "greyed chip of $name ($cardId)")
     return when (refused.kind) {
-        org.asyncttwiz.automatum.CardPlay.Kind.Cast -> CHIP_UNPAID
-        org.asyncttwiz.automatum.CardPlay.Kind.Play -> engineRefusal(refusal, refused.kind, name, names, cardId, refused.text)
+        org.asyncttwiz.automatum.CardPlay.Kind.Cast, org.asyncttwiz.automatum.CardPlay.Kind.Play ->
+            engineRefusal(refusal, refused.kind, name, names, cardId, refused.text)
         else -> chipRefusal(refusal, refused.kind, name, names, cardId, refused.text)
     }
 }
-
-/** What a greyed spell chip says when held. */
-private const val CHIP_UNPAID = "Your mana can't pay this now."
 
 /** The line of [cardId]'s printed rules text that begins with the keyword [name] ("Kicker {4} (You may pay …)"). */
 private fun printedLine(play: TableBoard, cardId: String, name: String): String? = cardText(play, cardId)?.lines()

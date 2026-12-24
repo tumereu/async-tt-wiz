@@ -223,8 +223,12 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
         fun handChoice(f: CastFlow, op: CastOp.HandChoice): Outcome {
             val play = board()
             val c = op.choices
-            val options = HandCasts.options(source(play), AutomatumBoards.definitions(play), viewer, f.cardId,
-                AutomatumBoards.handPlays(play, viewer).of(f.cardId), op.way, op.times, seeds()) ?: return Outcome.Refuse(NOT_ALLOWED)
+            val offered = AutomatumBoards.handPlays(play, viewer).of(f.cardId)
+            // ZON-113 (owner, 2026-12-24): another way keeps the extras it has too, as long as they can be paid
+            val times = HandCasts.keptExtras(source(play), viewer, offered, f, op.way, op.times, seeds())
+            if (times != op.times) AppLog.info("cast", "${f.cardId}: way ${op.way} chosen with its extras paid $times times (the way before: ${op.times})")
+            val options = HandCasts.options(source(play), AutomatumBoards.definitions(play), viewer, f.cardId, offered, op.way, times, seeds())
+                ?: return Outcome.Refuse(NOT_ALLOWED)
             val next = try { f.withChoice(options.chosen.input, options.times) } catch (_: IllegalArgumentException) {
                 return Outcome.Refuse(NOT_ALLOWED)
             }

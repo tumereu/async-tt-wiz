@@ -23,6 +23,8 @@ class RaisedCardPanelTest {
     private val charm = Card("Cinder Charm", "{R}", "Instant", "Choose one —\n• Cinder Charm deals 1 damage to any target.\n• You gain 2 life.")
     private val jolt = Card("Cinder Jolt", "{R}", "Instant", "Kicker {4}\nCinder Jolt deals 1 damage to any target.")
     private val burst = Card("Ember Burst", "{X}{R}", "Sorcery", "You gain X life.")
+    private val dasher = Card("Ember Dasher", "{R}", "Creature — Goblin", "Kicker {1}\nDash {1}{R}", "2", "1")
+    private val hydra = Card("Ember Hydra", "{R}", "Creature — Hydra", "Multikicker {1}\nDash {1}{R}", "1", "1")
     private val mountain = Card("Mountain", null, "Basic Land — Mountain")
     private val gain = Answer.Modes(listOf(1))
     private val damage = Answer.Modes(listOf(0))
@@ -85,6 +87,31 @@ class RaisedCardPanelTest {
         assertIs<Decision.Announce>(cast.pending())
         cast.press { cast.answer(Answer.Number(1)) }
         assertEquals(1, sent.size)
+    }
+
+    /** The raised [card]'s panel with [lands] Mountains, its extra paid [times] times, then changed to dash: how often it is paid now. */
+    private fun dashed(card: Card, lands: Int, times: Int): List<Int> {
+        val cast = cast(card, lands) { startFromHand(it) }
+        repeat(times) { assertTrue(cast.handExtra(0), "paid once more") }
+        assertEquals(listOf(times), cast.hand?.times)
+        val dash = assertNotNull(cast.hand).ways.indexOfFirst { it.name.startsWith("Dash") }
+        assertTrue(cast.handWay(dash))
+        assertEquals(dash, cast.hand?.way)
+        assertEquals(emptyList(), sent, "nothing goes out")
+        return assertNotNull(cast.hand).times
+    }
+
+    // ZON-113, STK-137 (owner, 2026-12-24: keep extras that still fit), CR 702.33a, 702.109a: a kicker turned on stays on as the way changes to dash, which
+    // three Mountains still pay with it; two don't, so it goes off
+    @Test fun anotherWayKeepsAnExtraThatCanStillBePaid() {
+        assertEquals(listOf(1), dashed(dasher, lands = 3, times = 1))
+        assertEquals(listOf(0), dashed(dasher, lands = 2, times = 1))
+    }
+
+    // ZON-113, CR 702.33c: of an extra paid several times only what can't be paid with the new way goes: four Mountains pay {R} with three multikicks, and dash's
+    // {1}{R} with two
+    @Test fun anotherWayKeepsAsManyTimesAsCanBePaid() {
+        assertEquals(listOf(2), dashed(hydra, lands = 4, times = 3))
     }
 
     // STK-023, ZON-111: from its chip the same tap still casts it at once

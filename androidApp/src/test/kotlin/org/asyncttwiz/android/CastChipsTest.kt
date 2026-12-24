@@ -52,6 +52,7 @@ class CastChipsTest {
     private val kit by lazy { EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = deck))) }
     private val toolkit get() = kit.toolkit
     private var version by mutableIntStateOf(0)
+    private val bubbles = RefusalBubbles()
 
     @After fun forget() = AutomatumBoards.reset()
 
@@ -59,12 +60,13 @@ class CastChipsTest {
         compose.setContent {
             MaterialTheme {
                 NoRipples {
-                    CompositionLocalProvider(LocalEngineRoutes provides kit.routes) {
+                    CompositionLocalProvider(LocalEngineRoutes provides kit.routes, LocalRefusalBubbles provides bubbles) {
                         Box(Modifier.fillMaxSize()) {
                             version
                             TableSurface(kit.f.game, kit.alice.play(), kit.f.a, false, Modifier.fillMaxSize(), connected = true,
                                 onIntent = toolkit::handle, toolkit = toolkit,
                                 runtime = TableRuntimeHooks(navigation = {}, chat = {}, undo = { kit.routes.undo() }, controlsConnected = true))
+                            RefusalBubbleOverlay(bubbles, Modifier.matchParentSize())
                         }
                     }
                 }
@@ -169,6 +171,35 @@ class CastChipsTest {
         toolkit.hand.held = 1
         refresh()
         compose.onNodeWithText("Not enough mana.").assertExists()
+    }
+
+    // ZON-112, TBL-252 (owner, 2026-12-24): a tap on a greyed chip shakes it, the reason rising from it; the card stays raised with its chips and
+    // nothing is sent: Shattered Reason's cycling with no land out
+    @Test fun aTappedGreyedChipShakesSayingWhy() {
+        deck = listOf(Choices.REASON, Choices.SHARD, "Mountain")
+        kit.opening()
+        val card = kit.atw(kit.hand(Choices.REASON).first())
+        render()
+        raise(card)
+        refresh()
+        val greyed = toolkit.hand.chips!!.chips.single { !it.affordable }
+        val tip = kit.alice.device.session.tip
+        assertNull(bubbles.bubble)
+        val chip = compose.onNodeWithContentDescription("Way ${greyed.name} ${greyed.shownCost}")
+        val at = chip.fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = false
+        chip.performTouchInput { click() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        val bubble = assertNotNull(bubbles.bubble, "a bubble")
+        assertEquals("Not enough mana.", bubble.text)
+        assertEquals(at.center.x, assertNotNull(bubble.anchor).center.x, 4f, "it rises from the chip")
+        assertEquals(card, toolkit.hand.raised, "still raised")
+        assertFalse(toolkit.cast.open)
+        assertEquals(tip, kit.alice.device.session.tip, "nothing sent")
+        captureShot("$SCREENSHOTS/chips/greyed-chip-says-why.png",
+            "Alice raised Shattered Reason in her hand with no land out and tapped its greyed Cycling {R} chip: the chip only shook, a small dark bubble rises from it saying \"Not enough mana.\" for about two seconds, and the card stays raised with its chips.")
     }
 
     // ZON-080, ZON-110 (owner 2026-11-07): the Broodraider's eight complete ways show as one "Cast…" chip with its cheapest cost the

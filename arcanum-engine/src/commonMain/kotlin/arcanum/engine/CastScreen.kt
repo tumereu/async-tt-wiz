@@ -92,8 +92,9 @@ object CastScreen {
     /**
      * Why [Engine.options] doesn't list [input], a cast or an activation (special actions included), for a host that greys it
      * out: [refusal]'s reason when it can't be begun; else, tried on a copy of [state] (blocking: as long as one trial cast
-     * of the options' search), what refuses it as it is begun, word for word (not enough legal targets, CR 601.2c; nothing
-     * to pay a cost with, CR 601.2h; an unpayable cost, CR 118.6), "Not enough mana: …" ([MANA_UNPAYABLE]) when no
+     * of the options' search, whose own reasons [Engine.options] hands out), what refuses it as it is begun, word for word (not enough legal
+     * targets, CR 601.2c, ending with [NOTHING_TO_TARGET] when nothing is; nothing to pay a cost with, CR 601.2h; an unpayable cost,
+     * CR 118.6), "Not enough mana: …" ([MANA_UNPAYABLE]; [MANA_BARRED] for a spell only some mana, or none, may be spent on) when no
      * payment may exist for its mana cost as it stands, or [NO_WAY] when none of its choices leads to its end. Null when
      * [Engine.options] would list it, and for any other input. [prefs] as for [Engine.options].
      */
@@ -103,6 +104,13 @@ object CastScreen {
     /** [leftOut]'s words when no payment may exist for the mana cost as it stands; they begin "Not enough mana". */
     const val MANA_UNPAYABLE: String = Options.MANA_UNPAYABLE
 
+    /** [leftOut]'s words when no payment may exist for the mana cost of a spell no mana, or only some, may be spent on: more mana needn't help. */
+    const val MANA_BARRED: String = Options.MANA_BARRED
+
     /** [leftOut]'s words when none of the choices of a cast or activation begun leads to its end. */
     const val NO_WAY: String = Options.NO_WAY
+
+    /** How [leftOut]'s "Not enough legal targets …" ends when its only target slot finds none, so nothing at all is a legal target (CR 601.2c);
+     * without it there may be some: too few of them, or for another of its targets. */
+    const val NOTHING_TO_TARGET: String = Options.NOTHING_TO_TARGET
 }

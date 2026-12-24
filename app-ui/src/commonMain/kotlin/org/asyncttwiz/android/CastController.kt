@@ -350,10 +350,11 @@ class CastController(
         return step(CastOp.FromHand(cardId, known, autotapOn), play)
     }
 
-    /** ZON-080 (owner 2026-11-07): a tap on way chip [index] of a hand card's cast panel: the cast goes on that way, its
-     * extras off, keeping the answers that still fit. A way the player can't pay for now does nothing. */
+    /** ZON-080, ZON-113 (owner 2026-11-07, 2026-12-24): a tap on way chip [index] of a hand card's cast panel: the cast goes on that way,
+     * keeping the extras it has too while they can be paid ([org.asyncttwiz.automatum.HandCasts.keptExtras]) and the answers that still
+     * fit. A way the player can't pay for now does nothing. */
     fun handWay(index: Int): Boolean = handChoice { o ->
-        if (index == o.way || o.ways.getOrNull(index)?.affordable != true) null else index to emptyList()
+        if (index == o.way || o.ways.getOrNull(index)?.affordable != true) null else index to o.times
     }
 
     /** ZON-082: a tap on extra chip [index] of a hand card's cast panel turns it on or off (a repeatable one counts up);
@@ -611,6 +612,13 @@ class CastController(
         return payment?.options.orEmpty().mapNotNull { tableCard(it) }.toSet()
     }
 
+    /** WEB-144 (owner, 2026-12-24): the table cards that can pay the open panel's cast with a mana ability they may use now (CR 605.1a: the
+     * payment lists no other ability that makes mana); not what only pays another way (convoke, improvise). */
+    fun manaSources(): Set<String> {
+        if (!paying) return emptySet()
+        return payment?.options.orEmpty().filterIsInstance<ManaUse.Ability>().mapNotNull(::tableCard).toSet()
+    }
+
     /** STK-140: the panel's Cast pressed: it gives the choice built up in the panel ([answering]: an X, several modes, a division), which goes
      * on, out too with only the payment left; without one it casts ([cast]). */
     fun press(answering: (() -> Unit)?) {
@@ -810,12 +818,12 @@ class CastController(
             val candidates = p.selection?.candidates.orEmpty()
             val kept = if (again) picked.filter { it in candidates } else emptyList()
             if (again) AppLog.info("cast", "Cast of ${shown.cardId} worked out again on a new board: the same question (${shown.pending?.id?.value}, asked " +
-                "as ${firstAsked ?: base?.pending?.id}); ${kept.size} of ${picked.size} picks kept" + (setting?.let { ", X set to $it" } ?: ""))
+                "as ${firstAsked ?: base.pending?.id}); ${kept.size} of ${picked.size} picks kept" + (setting?.let { ", X set to $it" } ?: ""))
             // STK-024: the payment with the X being set, on this board too
             if (again) previewDue = setting != null
             else if (shown.pending?.id != base?.pending?.id) { setting = null; previewDue = false }
             firstAsked = when {
-                again -> firstAsked ?: base?.pending?.id
+                again -> firstAsked ?: base.pending?.id
                 shown.pending?.id == base?.pending?.id -> firstAsked
                 else -> null
             }

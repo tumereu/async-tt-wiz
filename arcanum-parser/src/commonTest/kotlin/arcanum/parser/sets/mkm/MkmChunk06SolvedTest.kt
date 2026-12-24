@@ -159,7 +159,9 @@ class MkmChunk06SolvedTest {
         solved(yourLibraryTop(null, PlayKind.Cast, kind = or(creature, enchantment))),
     )
 
-    // CR 702.168d: turning face up isn't entering; CR 614.1a: the Clue is added to the tokens while solved
+    // CR 702.168d: turning face up isn't entering; CR 614.1a: the Clue is added to the tokens while solved; grn sweep: "it" is the object each
+    // event is about (EventRole.Object): turning face up makes no new object, so it has no "after" one (CR 603.2, 708.8; was After, which named
+    // nothing when a Detective was turned face up)
     @Test
     fun caseOfThePurloinedLedger() = card(
         name = "Case of the Purloined Ledger",
@@ -172,7 +174,7 @@ class MkmChunk06SolvedTest {
         """,
     ) parsesTo abilities(
         triggered(Trigger.On(listOf(EventPattern.ZoneChange(and(sub("Detective"), you), to = Zone.Battlefield),
-            EventPattern.TurnedFaceUp(and(sub("Detective"), you)))), counters(Objects.EventObject(EventRole.After))),
+            EventPattern.TurnedFaceUp(and(sub("Detective"), you)))), counters(Objects.EventObject(EventRole.Object))),
         toSolve(youControl(sub("Detective"), atLeast = 3)),
         solved(static(Mechanic.Replacement(EventPattern.CreateToken(you), modify = listOf(Modification.AlsoCreate(clue, n(1)))))),
     )

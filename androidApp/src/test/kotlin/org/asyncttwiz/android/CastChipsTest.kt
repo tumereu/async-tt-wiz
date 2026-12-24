@@ -202,6 +202,42 @@ class CastChipsTest {
             "Alice raised Shattered Reason in her hand with no land out and tapped its greyed Cycling {R} chip: the chip only shook, a small dark bubble rises from it saying \"Not enough mana.\" for about two seconds, and the card stays raised with its chips.")
     }
 
+    // ZON-080, ZON-112 (owner, 2026-12-24): a greyed chip held while the board changes (a Food of hers enters) stays held and lets go with the
+    // finger, its details closing; so does one the new board makes payable (a Mountain enters)
+    @Test fun aHeldGreyedChipLetsGoWithTheFingerOnANewBoard() {
+        deck = listOf(Choices.REASON, Choices.PIE, "Mountain")
+        kit.opening()
+        val card = kit.atw(kit.hand(Choices.REASON).first())
+        render()
+        raise(card)
+        refresh()
+        val chips = toolkit.hand.chips!!.chips
+        val greyed = chips.indexOfFirst { !it.affordable }
+        val chip = compose.onNodeWithContentDescription("Way ${chips[greyed].name} ${chips[greyed].shownCost}")
+        fun holdThrough(change: () -> Unit) {
+            chip.performTouchInput { down(center); advanceEventTime(1000); move() }
+            compose.waitForIdle()
+            assertEquals(greyed, toolkit.hand.held, "held")
+            val before = kit.alice.play()
+            change()
+            refresh()
+            assertTrue(before !== kit.alice.play(), "another board")
+            assertEquals(greyed, toolkit.hand.held, "still held on the new board")
+            chip.performTouchInput { up() }
+            compose.waitForIdle()
+            assertNull(toolkit.hand.held, "let go")
+            assertEquals(card, toolkit.hand.raised, "still raised")
+        }
+        holdThrough {
+            val pie = kit.atw(kit.hand(Choices.PIE).first())
+            assertTrue(toolkit.cast.start(pie), "the Food is cast: ${toolkit.error}")
+            kit.playOn("the Food on the battlefield") { pie in kit.field(Choices.PIE).map(kit::atw) && kit.aliceMain() }
+        }
+        assertFalse(toolkit.hand.chips!!.chips[greyed].affordable, "nothing pays it yet")
+        holdThrough { kit.playLand() }
+        assertTrue(toolkit.hand.chips!!.chips[greyed].affordable, "the Mountain pays it")
+    }
+
     // ZON-080, ZON-110 (owner 2026-11-07): the Broodraider's eight complete ways show as one "Cast…" chip with its cheapest cost the
     // mana pays (dash {R}); its tap opens the panel with both ways and both extras
     @Test fun moreThanFourWaysAreOneCastChip() {

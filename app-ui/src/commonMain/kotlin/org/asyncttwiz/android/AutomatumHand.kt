@@ -459,14 +459,22 @@ fun Modifier.chipGestures(tap: () -> Unit, hold: (Boolean) -> Unit) = pointerInp
 
 /**
  * ZON-112 (owner, 2026-12-24): what a chip above a hand card does when tapped, with its modifier: [tap], or, [greyed], only a shake with
- * [refusal] rising from it, as a greyed ability chip's (TBL-124); without a [refusal] (the cast panel's chips) always [tap].
+ * [refusal] rising from it, as a greyed ability chip's (TBL-124); without a [refusal] (the cast panel's chips) always [tap]. With one it stays
+ * the same function whatever the board brings: another one starts the chip's gestures again, and a chip held then misses its release.
  */
 @Composable
 private fun chipPress(greyed: Boolean, tap: () -> Unit, refusal: (() -> String)?): Pair<Modifier, () -> Unit> {
-    if (!greyed || refusal == null) return Modifier to tap
+    if (refusal == null) return Modifier to tap
     var shakes by remember { mutableIntStateOf(0) }
     var said by remember { mutableStateOf<String?>(null) }
-    return Modifier.shaken(shakes, said, "hand chip") to { said = refusal(); shakes++ }
+    val why by rememberUpdatedState(refusal.takeIf { greyed })
+    val press: () -> Unit = remember(tap) {
+        {
+            val reason = why
+            if (reason == null) tap() else { said = reason(); shakes++ }
+        }
+    }
+    return Modifier.shaken(shakes, said, "hand chip") to press
 }
 
 /** A way chip (ZON-080): its name and cost, violet-outlined (filled when [chosen], the cast panel's way), greyed when it

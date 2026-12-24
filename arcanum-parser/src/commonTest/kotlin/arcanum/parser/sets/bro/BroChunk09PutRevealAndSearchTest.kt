@@ -220,7 +220,7 @@ class BroChunk09PutRevealAndSearchTest {
             cost(mana("{2}"), tap, CostPart.Exile(arcanum.api.CostObjects.Self, Zone.Battlefield)),
             Step.Choose(Choice.CardName(ObjectFilter.Any), bind = "name", chooser = Players.You),
             doing(Effect.Search(Players.Target("opponent"), ObjectFilter.ChosenName("name"), max = n(4),
-                zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+                zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
             Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "exiled from hand"),
             move(Objects.Bound("found"), Zone.Exile),
             doing(Effect.Shuffle(Players.Target("opponent"))),

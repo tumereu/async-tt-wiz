@@ -215,7 +215,7 @@ class WoeChunk04BargainTest {
             Step.If(bargained, then = listOf(
                 lookAt(4),
                 Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), n(2), from = seen), bind = "kept", chooser = Players.You),
-                move(Objects.Except(seen, Objects.Bound("kept")), Zone.Graveyard),
+                doing(Effect.Move(Objects.Except(seen, Objects.Bound("kept")), Destination(Zone.Graveyard), keptOnTop = Objects.Bound("kept"))),
                 doing(Effect.Reorder(Objects.Bound("kept"), chooser = Players.You)))),
             draw(2),
             loseLife(2),

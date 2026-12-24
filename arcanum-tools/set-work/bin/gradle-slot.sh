@@ -77,7 +77,17 @@ while :; do
       ((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
       rm -f "$ticket"
       restart_bloated_kotlin_daemon
-      ./scripts/gradle.sh "$@"; rc=$?; flock -u 9; ((suite && !filtered)) && flock -u 8; exit $rc
+      # Stale Kotlin incremental caches ("Incremental compilation failed") say nothing about the change: the caches are
+      # cleared and the build runs once more in the same slot, as the merge gate does (workers lost hours to it, 2026-12-24).
+      out=$(mktemp "$L/gradle-out.XXXXXX")
+      ./scripts/gradle.sh "$@" 2>&1 | tee "$out"; rc=${PIPESTATUS[0]}
+      if [ "$rc" != 0 ] && grep -q 'Incremental compilation failed' "$out"; then
+        echo "gradle-slot: stale Kotlin build cache: clearing build/kotlin and running once more" >&2
+        find . -path '*/build/kotlin' -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
+        ./scripts/gradle.sh "$@"; rc=$?
+      fi
+      rm -f "$out"
+      flock -u 9; ((suite && !filtered)) && flock -u 8; exit $rc
     fi
   done
   ((SECONDS > end)) && { echo "No Gradle slot (or android-suite lock) free for 3 hours" >&2; exit 75; }

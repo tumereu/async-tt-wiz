@@ -64,12 +64,13 @@ internal object Mutate {
     fun mutatingCopy(item: StackItem): Boolean = item.kind is StackItemKind.SpellCopy && item.cast?.alternative?.keyword == Keyword.Mutate.Kind
 
     /**
-     * CR 702.140b, c: as the mutating creature spell [card] resolves, if its target is legal it merges with it (its controller choosing
-     * on top or under) rather than entering; returns false when the target is illegal and it resolves as a creature spell.
+     * CR 702.140b, c: as the mutating creature spell [card] resolves, if its target is legal it merges with it (its [controller] as it resolves
+     * choosing on top or under, reaudit cr 13, CR 112.2) rather than entering; returns false when the target is illegal and it resolves as a
+     * creature spell.
      */
-    fun resolve(act: Act, item: StackItem, card: GameObject): Boolean {
-        val target = target(act, item) ?: return false
-        val onTop = placed(act, item, target)
+    fun resolve(act: Act, item: StackItem, card: GameObject, controller: arcanum.engine.state.PlayerId): Boolean {
+        val target = target(act, item, controller) ?: return false
+        val onTop = placed(act, item, target, controller)
         val spell = act.state.objOrThrow(card.id)
         // CR 731.2a: the merge is a copy effect timestamped as the objects merge
         val part = MergedPart(spell.id, spell.owner, spell.definition, spell.face, spell.token, spell.copyOfCard, act.state.nextTimestamp())
@@ -81,9 +82,9 @@ internal object Mutate {
 
     /** cr 14: [resolve] for a copy of a mutating creature spell, still on the Stack, with the copiable [values] of the token it becomes: a component of the
      * merged permanent (CR 702.140c, 707.10f, 731.2d), owned by who put the copy on the Stack. */
-    fun resolveCopy(act: Act, item: StackItem, values: CopiableValues): Boolean {
-        val target = target(act, item) ?: return false
-        val onTop = placed(act, item, target)
+    fun resolveCopy(act: Act, item: StackItem, values: CopiableValues, controller: arcanum.engine.state.PlayerId): Boolean {
+        val target = target(act, item, controller) ?: return false
+        val onTop = placed(act, item, target, controller)
         val part = MergedPart(ObjectId.Card(TokenIds.token("merged:${item.id}", 0), 0), item.controller, values.definition, values.up, token = true,
             timestamp = act.state.nextTimestamp())
         act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(Meaning.Resolved, Meaning.Merged)))
@@ -92,15 +93,15 @@ internal object Mutate {
     }
 
     /** The creature [item] merges with, while it is a legal target (CR 702.140b, c). */
-    private fun target(act: Act, item: StackItem): GameObject? {
+    private fun target(act: Act, item: StackItem, controller: arcanum.engine.state.PlayerId): GameObject? {
         val ref = item.targets[SLOT]?.singleOrNull() as? TargetRef.Object ?: return null
-        if (!Targeting.legal(act, slot, ref, item.controller, item.id, item.names, item)) return null
+        if (!Targeting.legal(act, slot, ref, controller, item.id, item.names, item)) return null
         return act.state.obj(ref.id)?.takeIf { it.zone == Zone.Battlefield }
     }
 
-    /** Its controller's choice of on top or under. */
-    private fun placed(act: Act, item: StackItem, target: GameObject): Boolean {
-        val onTop = act.chooseOption(item.controller, item.id, listOf(ON_TOP, UNDER)) == ON_TOP
+    /** The [controller]'s choice, as it resolves, of on top or under. */
+    private fun placed(act: Act, item: StackItem, target: GameObject, controller: arcanum.engine.state.PlayerId): Boolean {
+        val onTop = act.chooseOption(controller, item.id, listOf(ON_TOP, UNDER)) == ON_TOP
         // CR 731.2e: merged on top of a face-down permanent, it is face up (not turned face up): its own card is seen, as its
         // abilities now count
         if (onTop && target.faceDown) act.show(target.owner, listOf(target.id), public = true)

@@ -498,6 +498,25 @@ class Reaudit2CrFixes14ScenariosTest {
         assertEquals(turtle, view()[card(turtle)]!!.characteristics!!.name)
     }
 
+    private val heist = Cards.invent("Coin of Thievery C14", "{U}{U}{R}", "Instant",
+        "Choose target spell, then flip a coin. If you win the flip, gain control of that spell and you may choose new targets for it. If you lose the flip, counter that spell.")
+
+    // CR 702.140c, f, 112.2: Bob gained control of the mutating spell: he chooses on top or under, and the control he gained refers to the mutated permanent
+    @Test
+    fun aStolenMutatingSpellMergesForItsNewController() = scenario(players = 3) {
+        alice.hand(leviathan)
+        bob.hand(heist)
+        leviathanOnTurtle()
+        bob.castsWithoutCosts(heist, target = leviathan)
+        random(Answer.CoinFlip(true))
+        playOut(may = false)
+        assertEquals(bob.id, decision<Decision.ChooseOption>().player)
+        option(Mutate.ON_TOP)
+        val merged = view()[card(turtle, zone = Zone.Battlefield)]!!
+        assertEquals(leviathan, merged.characteristics!!.name)
+        assertEquals(bob.id, merged.controller)
+    }
+
     // ---- Along the way: the target a keyword gives a spell can be changed too (CR 115.7a, 303.4a, 702.140a)
 
     private val twist = Cards.invent("Sudden Twist C14", "{1}{U}", "Instant", "Change the target of target spell or ability with a single target.")

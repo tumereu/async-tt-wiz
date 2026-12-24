@@ -2,9 +2,12 @@ package arcanum.engine.casting
 
 import arcanum.api.Ability
 import arcanum.api.Duration
+import arcanum.api.EventPattern
 import arcanum.api.Keyword
 import arcanum.api.KeywordExpansions
 import arcanum.api.Mechanic
+import arcanum.api.ObjectFilter
+import arcanum.api.Objects
 import arcanum.api.Zone
 import arcanum.engine.change.Change
 import arcanum.engine.change.Recorder
@@ -32,13 +35,14 @@ internal object KeptGrants {
 
     /** [spell] became cast for the alternative cost of [inst]: when another object's static ability gave it the keyword that let it be cast so
      * (evoke, warp), the keyword stays with the spell and the permanent it becomes until the end of the game (CR 611.3d), wherever the
-     * card had it and whatever becomes of that object. [cast]: the game as the cast was announced. False when nothing gave it so. */
+     * card had it and whatever becomes of that object. [cast]: the game as the cast was announced. False when nothing was kept. */
     fun asCast(recorder: Recorder, cast: Snapshot, spell: ObjectId, inst: AbilityInstance, controller: PlayerId): Boolean {
         val origin = (inst.origin as? AbilityOrigin.Expansion)?.keyword as? AbilityOrigin.FromAbility ?: return false
         if (!fromAnother(origin, spell)) return false
         val static = cast.view[origin.source]?.characteristics?.abilities?.firstOrNull { it.origin == origin.by }?.ability as? Ability.Static ?: return false
         val ability = (static.mechanics.getOrNull(origin.mechanic) as? Mechanic.GainAbilities)?.abilities?.getOrNull(origin.index) ?: return false
-        if (worksOnBattlefield(ability)) keep(recorder, listOfNotNull(spell, (spell as? ObjectId.Card)?.next()), AbilityInstance(ability, origin, inst.timestamp), controller)
+        if (!worksOnBattlefield(ability)) return false
+        keep(recorder, listOfNotNull(spell, (spell as? ObjectId.Card)?.next()), AbilityInstance(ability, origin, inst.timestamp), controller)
         return true
     }
 
@@ -60,7 +64,8 @@ internal object KeptGrants {
      * 702.185a); not one that only says how it can be cast. */
     private fun worksOnBattlefield(ability: Ability): Boolean = when (ability) {
         is Keyword -> KeywordExpansions.expand(ability)?.let { parts -> parts.isEmpty() || parts.any(::worksOnBattlefield) } ?: false
-        is Ability.Static -> ability.mechanics.any { it is Mechanic.DelayedTriggerAsEnters } || Zone.Battlefield in Functioning.zones(ability, instantOrSorcery = false) &&
+        is Ability.Static -> ability.mechanics.any { it is Mechanic.DelayedTriggerAsEnters || it is Mechanic.Replacement && it.event.let { e ->
+            e is EventPattern.ZoneChange && e.objects == ObjectFilter.Is(Objects.Self) && e.to == Zone.Battlefield } } || Zone.Battlefield in Functioning.zones(ability, instantOrSorcery = false) &&
             !ability.mechanics.all { it is Mechanic.MayPlay || it is Mechanic.CastRestriction || it == Mechanic.InstantSpeed }
         else -> Zone.Battlefield in Functioning.zones(ability, instantOrSorcery = false)
     }

@@ -40,7 +40,6 @@ class Reaudit4CrFixes19ScenariosTest {
         alice.hand(snare)
         alice.casts(snare, target = herald, kicked = 1)
         answer(Answer.Player(bob.id))
-        answer(Answer.Targets(listOf(target(herald))))
         answer(Answer.ManaPayment((pending as Decision.ManaPayment).suggestion))
         assertEquals(null, pending)
         perform(Input.Concede(bob.id))
@@ -87,6 +86,19 @@ class Reaudit4CrFixes19ScenariosTest {
         alice.casts(stout, kicked = 1)
         resolveAll()
         assertEquals(2, tokens(stout).size)
+    }
+
+    // CR 702.175b: only the granted one paid: one token
+    @Test
+    fun onlyTheGrantedOffspringPaidMakesOneToken() = scenario(players = 3) {
+        alice.battlefield(choir, *Array(7) { "Forest" })
+        alice.hand(stout)
+        alice.casts(stout)
+        answer(Answer.YesNo(false))
+        answer(Answer.YesNo(true))
+        (pending as? Decision.ManaPayment)?.let { answer(Answer.ManaPayment(it.suggestion)) }
+        resolveAll()
+        assertEquals(1, tokens(stout).size)
     }
 
     // CR 611.3d: the permanent keeps it once the enchantment has left, and the enchantment only gives it to spells
@@ -240,5 +252,23 @@ class Reaudit4CrFixes19ScenariosTest {
         resolveAll()
         assertEquals(2, state.player(bob.id).hand.size, "a card for each gift")
         assertEquals(2, state.player(alice.id).hand.size, "and one for each gift given")
+    }
+
+    // ---- 6. A copy of a spell cast for its impending cost (CR 702.176a, 707.10; fixed by CR fixes 18, Actions.ruled)
+
+    private val overlord = Cards.invent("Briar Overlord C19", "{4}{G}{G}", "Enchantment Creature — Avatar Horror",
+        "Impending 4—{1}{G}{G} (If you cast this spell for its impending cost, it enters with four time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)", "6/5")
+
+    @Test
+    fun aCopyOfAnImpendingSpellEntersWithTimeCounters() = scenario {
+        alice.battlefield("Forest", "Forest", "Forest")
+        alice.hand(overlord, twin)
+        alice.casts(overlord, way = alternativeOf(overlord, Keyword.Impending.Kind))
+        alice.castsWithoutCosts(twin, target = overlord)
+        resolve()
+        resolve()
+        val token = tokens(overlord).single()
+        assertEquals(4, state.objOrThrow(token).counters(arcanum.api.CounterKind.Time))
+        assertEquals(false, view()[token]!!.characteristics!!.types.contains(arcanum.api.CardType.Creature))
     }
 }

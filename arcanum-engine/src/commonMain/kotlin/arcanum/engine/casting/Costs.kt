@@ -360,9 +360,11 @@ internal object Costs {
         return bars.any { eval.matches(it.permanents, id) }
     }
 
-    /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred]. */
+    /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred]. [causedBy]: the controller of the
+     * ability asking a cost that isn't of [player]'s own cast or activation (a cost to attack or block, CR 508.1h, 509.1d): one including a sacrifice or
+     * discard that player's abilities can't cause can't be paid (emn fixes, CR 118.1, 614.17b). */
     fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
-                     castOrActivate: Boolean = true, manaAbility: Boolean = false): ObjectChoice? {
+                     castOrActivate: Boolean = true, manaAbility: Boolean = false, causedBy: PlayerId? = null): ObjectChoice? {
         val what: CostObjects = when (part) {
             is CostPart.Sacrifice -> part.what
             is CostPart.TapObjects -> part.what
@@ -412,7 +414,10 @@ internal object Costs {
                 is CostPart.TapObjects -> s.obj(id)?.tapped == false && (choose.total?.property as? arcanum.api.NumericProperty.PowerFor)
                     ?.let { p -> snap.view[id]?.has { it is Mechanic.CantTapFor && it.keyword == p.keyword } } != true
                 is CostPart.UntapObjects -> s.obj(id)?.tapped == true && !cantUntap(snap, id) // cr 08
-                is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) // znr chunk 07b
+                is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) && // znr chunk 07b
+                    (causedBy == null || !arcanum.engine.action.Actions.sacrificeShielded(snap.view[id]?.mechanics.orEmpty(), causedBy) { snap.evaluator(it) })
+                is CostPart.Discard -> causedBy == null ||
+                    !arcanum.engine.action.Actions.discardShielded(snap.view.players[player]?.mechanics.orEmpty(), causedBy) { snap.evaluator(it) }
                 is CostPart.RemoveCounters -> (part.kind?.let { k -> s.obj(id)?.counters(k) ?: 0 } ?: s.obj(id)?.counters?.sumOf { it.count } ?: 0) > 0
                 else -> true
             }

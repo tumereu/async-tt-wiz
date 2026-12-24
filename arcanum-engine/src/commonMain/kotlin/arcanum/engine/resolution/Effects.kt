@@ -1005,7 +1005,7 @@ internal object Effects {
             batch += Batched(scope, moves, effect.postBind, then = { after -> moved(scope, effect, from, after, arranged) })
             return
         }
-        val moved = Actions.move(act, scope.cause, moves)
+        val moved = act.keepingOnTop(effect.keptOnTop?.let { scope.objects(it) }.orEmpty()) { Actions.move(act, scope.cause, moves) }
         val after = moves.flatMap { moved.all(it.id) }
         scope.bind(effect.postBind, NamedValue.Objects(after))
         moved(scope, effect, from, after, arranged)

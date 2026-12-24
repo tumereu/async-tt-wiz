@@ -300,6 +300,26 @@ class Reaudit7CrFixes23ScenariosTest {
         }
     }
 
+    // CR 701.24g: the same when the instruction itself puts some on top and the rest into the graveyard
+    @Test
+    fun cardsPutBackOnTopStayThereThroughAShuffle() = scenario(seed = 5) {
+        val probe = Cards.invent("Shelfside Probe C23", "{U}", "Sorcery",
+            "Look at the top four cards of your library, then put up to two of them back on top of your library in any order and the rest into your graveyard.")
+        alice.library(titan, minnow, bear, "Mountain", "Forest", "Swamp", "Plains", "Swamp", "Island", "Forest", "Swamp", "Plains")
+        alice.hand(probe)
+        alice.castsWithoutCosts(probe)
+        resolveAll()
+        alice.chooses(minnow, bear)
+        alice.chooses(bear, minnow)
+        resolveAll()
+        expect {
+            alice.library.names.take(2) shouldBe listOf(bear, minnow)
+            alice.library has titan
+            alice.library.size shouldBe 11
+            alice.graveyard has "Mountain"
+        }
+    }
+
     // ---- 6. Players searching at once put their cards onto the battlefield at once (CR 701.23i, 101.4)
 
     // CR 701.23i, 608.2f: Bob's and Carol's lands enter together: one trigger; they decide in turn order before either searches

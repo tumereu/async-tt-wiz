@@ -65,6 +65,10 @@ sealed interface Effect {
         /** With [untilLeaves]: run right after the cards return, the returned objects bound as `returned` ("When an exiled card enters
          * under your control this way, put two +1/+1 counters on it": a reflexive trigger of the return, CR 603.12, 610.3). */
         val whenReturned: Instructions? = null,
+        // reaudit7 cr 23
+        /** Cards the same action puts on top of their library ("put up to two of them back on top of your library in any order and the rest into your
+         * graveyard"; their order is chosen by a following [Reorder]): a shuffle a replacement makes of this move leaves them there (CR 701.24g). */
+        val keptOnTop: Objects? = null,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,

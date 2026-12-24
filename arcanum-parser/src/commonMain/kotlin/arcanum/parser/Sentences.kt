@@ -32049,7 +32049,7 @@ internal class Sentences(
             val kept = Objects.Bound("kept")
             return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(0), Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), from = seen),
                 bind = "kept", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Except(seen, kept), Destination(Zone.Graveyard))),
+                Step.Do(Effect.Move(Objects.Except(seen, kept), Destination(Zone.Graveyard), keptOnTop = kept)),
                 Step.Do(Effect.Reorder(kept, chooser = Players.You)))
         }
         // woe chunk 04: "Put the revealed cards onto the battlefield." / "… into your hand."

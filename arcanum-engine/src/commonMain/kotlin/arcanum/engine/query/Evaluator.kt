@@ -1246,26 +1246,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         return (frontFaceCost(id)?.let { c.copy(manaCost = it) } ?: c).manaValue(x)
     }
 
-    /** CR 712.6b, d: a nonmodal double-faced permanent or spell with its back face up has its front face's mana value;
-     * one copying something (a back face included) has the copy's (0 for a back face, which has no mana cost). */
-    private fun frontFaceCost(id: ObjectId): arcanum.api.ManaCost? {
-        val o = state.obj(id) ?: return null
-        val definition = o.definition
-        // fin: CR 202.3c, 713.5c: a melded permanent's mana value is the total of its two front faces'
-        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(id) == true && e.mechanics.any { it is arcanum.api.Mechanic.CopyOf && !arcanum.engine.view.Copiable.isForm(it) } } }
-        // cr 04: unless it is a copy of something, whose mana cost it has then (0 for a melded permanent's, CR 202.3c)
-        if (definition.layout is arcanum.api.Layout.Meld && o.face == 1 && o.zone == Zone.Battlefield) return if (copying) null else arcanum.api.ManaCost(((definition.faces.first().manaCost?.symbols ?: emptyList()) +
-                o.mergedBelow.flatMap { it.definition.faces.firstOrNull()?.manaCost?.symbols.orEmpty() }))
-        if (definition.layout != arcanum.api.Layout.Transform || o.face == 0 || o.faceDown) return null
-        if (o.zone != Zone.Battlefield && o.zone != Zone.Stack) return null
-        if (copying) return null
-        // CR 707.8a, 709.5: a double-faced token whose front face is a Room: that Room's mana cost, of the halves it has unlocked
-        o.faceParts.firstOrNull()?.takeIf { it.layout == arcanum.api.Layout.Split }?.let { front ->
-            return arcanum.api.ManaCost(front.faces.filterIndexed { i, _ -> arcanum.engine.room.Rooms.unlocked(o, arcanum.engine.room.Rooms.door(i)) }
-                .flatMap { it.manaCost?.symbols.orEmpty() })
-        }
-        return definition.faces.first().manaCost ?: arcanum.api.ManaCost(emptyList())
-    }
+    /** The mana cost the mana value of [id] comes from when that isn't its own ([FrontFaces.cost]), as it last existed once it has left
+     * (CR 608.2h: "the sacrificed creature's mana value" of a transformed or melded one). */
+    private fun frontFaceCost(id: ObjectId): arcanum.api.ManaCost? = state.obj(id)?.let { FrontFaces.cost(state, it) } ?: lki(id)?.frontFaceCost
 
     private fun combine(how: Combine, values: List<Int>): Int = when (how) {
         Combine.Single -> values.firstOrNull() ?: 0

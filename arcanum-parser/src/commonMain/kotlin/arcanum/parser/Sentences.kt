@@ -12377,7 +12377,7 @@ internal class Sentences(
         // otj chunk 07: "When this creature dies, create a number of tapped Treasure tokens equal to its power." (in a dies trigger: its last
         // power, CR 608.2h)
         CREATE_A_NUMBER_EQUAL_TO.matchEntire(sentence)?.let { m ->
-            val (_, token) = Tokens.spec("a " + m.groupValues[2]) ?: return null
+            val (_, token) = Tokens.spec("a " + m.groupValues[2]) ?: return@let
             // lci chunk 10: "equal to its power": of what "it" names (this creature in its own enters-or-attacks trigger); otj chunk 07: in its
             // dies trigger, this creature as it last existed (CR 608.2h)
             val dies = (context.event as? EventPattern.ZoneChange)?.takeIf { it.objects == ObjectFilter.Is(Objects.Self) && it.from == Zone.Battlefield && it.to == Zone.Graveyard }
@@ -22387,7 +22387,8 @@ internal class Sentences(
         val ACTIVATE_ONLY_IF_AND_AS_SORCERY = Regex("""Activate only (?:if (.+?) and only as a sorcery|as a sorcery and only if (.+?))\.""")
         // khm chunk 09: also "the difference" an earlier condition defines ([Context.difference])
         // war chunk 04: also "equal to Krenko's power" (this object named)
-        val CREATE_A_NUMBER_EQUAL_TO = Regex("""[Cc]reate a number of (tapped )?(.+? tokens?(?: with .+?)?) equal to ((?:\w+ plus )?the number of .+|its power|its toughness|the difference|[^.]+?'s (?:power|toughness))\.""") // rna chunk 06a: "two plus the number of …"
+        // rna chunk 06a: "two plus the number of …"; soi chunk 06: any number that reads: "the highest life total among all players"
+        val CREATE_A_NUMBER_EQUAL_TO = Regex("""[Cc]reate a number of (tapped )?(.+? tokens?(?: with .+?)?) equal to (.+)\.""")
         val ITS_PROPERTY = Regex("""its (power|toughness)""")
         val DEALS_THAT_AMOUNT_TO_TARGET = Regex("""(.+?) deals that (?:amount of|much) damage to target (.+)\.""")
         val IF_ITS_A_YOU_MAY_PUT_ONTO_BATTLEFIELD = Regex("""(?:If it's an? (.+?), you may put it onto the battlefield|You may put it onto the battlefield if it's an? (.+?))\.""") // hou chunk 03: the condition last

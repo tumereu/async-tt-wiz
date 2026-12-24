@@ -308,8 +308,8 @@ class SoiChunk06MillAndDamageScenariosTest {
         resolveAll()
         assertEquals(listOf(20, 20), lives())
         may(true)
-        assertNull(state.obj(namesake))
         payIfAsked()
+        assertNull(state.obj(namesake))
         resolveAll()
         assertEquals(listOf(19, 19), lives())
         expect {

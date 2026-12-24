@@ -1,0 +1,1 @@
+3: When you choose one card to discard, or one to put on the bottom after a mulligan, tapping another card now swaps your choice instead of adding a second card.

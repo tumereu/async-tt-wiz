@@ -809,6 +809,36 @@ class DesktopTableScreenshotTest {
         } finally { setting.enabled = false }
     }
 
+    // STK-176, TRN-114, WEB-019, WEB-081 (independent review, 2026-12-24: Pay left the main button with the hidden strip): a payment's strip
+    // hidden with its eye takes the Pay in its corner with it, while the main button keeps Pay; shown again both are there
+    @Test fun aHiddenStripKeepsItsGoOnOnTheMainButtonOnly() {
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(Choices.TOLLKEEPER, "Mountain"))))
+        kit.opening()
+        kit.playLand()
+        val keeper = kit.atw(kit.hand(Choices.TOLLKEEPER).first())
+        assertTrue(kit.toolkit.cast.start(keeper), "the Tollkeeper is cast: ${kit.toolkit.error}")
+        kit.playOn("the Tollkeeper's question", rounds = 40) {
+            val s = kit.state()
+            if (s.stack.isNotEmpty() && s.priority.holder == kit.me && s.pending == null)
+                (kit.alice.device.status as? org.asyncttwiz.protocol.game.GameDevice.Status.Stopped)?.let { kit.alice.act(it.assumed) } ?: kit.alice.pass()
+            kit.state().pending?.decision is arcanum.engine.decision.Decision.May
+        }
+        kit.settle()
+        render(kit)
+        fun pay() = compose.onNode(hasTestTag("main-button") and hasContentDescription("Pay", substring = true))
+        compose.onNodeWithTag(PANEL_GO_ON_TAG).assert(hasContentDescription("Pay", substring = true))
+        pay().assertIsEnabled()
+        compose.onNodeWithContentDescription("Hide bar").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithTag(PANEL_GO_ON_TAG).assertDoesNotExist()
+        pay().assertIsEnabled()
+        compose.onNodeWithContentDescription("Show bar").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithTag(PANEL_GO_ON_TAG).assertExists()
+    }
+
     // WEB-019, WEB-080, WEB-081, STK-023, STK-052 (D3b): a choice that doesn't need the board is a centred overlay over the battlefields with the
     // table and the dock dimmed; its go-on (Cast) is the main button in the undimmed action area
     @Test fun aChoiceThatDoesntNeedTheBoardIsACentredOverlay() {

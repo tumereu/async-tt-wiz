@@ -131,7 +131,8 @@ internal object Hob {
     val CHOOSE_ODD_OR_EVEN = Regex("""As (.+?) enters, choose (\w+) or (\w+)\.""")
     val OPPONENT_CASTS_CHOSEN_QUALITY = Regex("""an opponent casts a spell with mana value of the chosen quality""")
     val PLAY_EXILED_TOP_X_PAY_LIFE = Regex("""Exile the top X cards of target opponent's library\. You may play those cards this turn\. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\.""")
-    val THAT_PLAYER_MILLS_THAT_MANY = Regex("""That player mills that many cards\.""")
+    // hou chunk 05: also "That player discards that many cards."
+    val THAT_PLAYER_MILLS_THAT_MANY = Regex("""That player (mills|discards) that many cards\.""")
     val YOU_DRAW_AND_LOSE = Regex("""You draw (a|\w+) cards? and lose (\d+) life\.""")
     val MAY_SACRIFICE_COUNTERS_EQUAL_POWER = Regex("""You may sacrifice (another .+?)\. If you do, put a number of \+1/\+1 counters on (.+?) equal to the sacrificed creature's power\.""")
     val SUPPER = Regex("""Put onto the battlefield under your control all (.+?) in your opponents' graveyards that were put there from the battlefield this turn\. They are (\w+) artifacts with "(.+)"""")

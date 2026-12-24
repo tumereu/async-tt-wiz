@@ -1,0 +1,1 @@
+2: When you put cards in order by tapping them, the first card you tap is now number 1, the next one number 2, and so on, as the panel says. Before, each card you tapped went to the end.

@@ -75,22 +75,25 @@ class QuestionPanelsTest {
 
     private fun spark(): ObjectId = kit.hand("Storm Spark").first()
 
-    /** Shows [decision]'s panel above an empty table, its source the Storm Spark, the sentence [line] under its title. */
+    /** Shows [decision]'s panel above an empty table, its source the Storm Spark, the sentence [line] under its title; [slot]: the main
+     * button's, which then holds its OK (TRN-114); [perObject]: the rows of a question asked once per object (STK-254). */
     private fun show(decision: Decision, line: String?, listed: List<Answer> = emptyList(), withSource: Boolean = true,
-        payment: Decision.ManaPayment? = null, catalog: CardNameSuggestions? = null): Questions {
+        payment: Decision.ManaPayment? = null, catalog: CardNameSuggestions? = null, slot: MainSlot? = null,
+        perObject: PerObjectChooser? = null): Questions {
         val questions = Questions(kit.state(), listed, payment)
         val play = kit.alice.play()
         val source = if (withSource) choiceCardOf(questions, play, kit.f.a, spark()) else null
         compose.setContent {
             MaterialTheme {
                 NoRipples {
-                    CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(kit.f.a),
+                    CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(kit.f.a), LocalMainSlot provides slot,
                         LocalPlayerAccounts provides mapOf(kit.f.a to AccountIdentity(kit.f.a, "Alice"), kit.f.b to AccountIdentity(kit.f.b, "Bob")),
                         LocalCardNameSuggestions provides (catalog ?: CardNameSuggestions { _, _ -> emptyList() })) {
                         // STK-044: in landscape a panel is at most 420 dp wide from the table's left edge
                         BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xffe6ece9)), contentAlignment = Alignment.BottomStart) {
                             Box(Modifier.width(if (maxWidth > maxHeight) 420.dp else maxWidth)) {
-                                DecisionPanelContent(questions, false, {}, play, mapOf(kit.f.a to "Alice", kit.f.b to "Bob"), decision, source, line)
+                                DecisionPanelContent(questions, false, {}, play, mapOf(kit.f.a to "Alice", kit.f.b to "Bob"), decision, source, line,
+                                    perObject = perObject)
                             }
                         }
                     }
@@ -142,6 +145,38 @@ class QuestionPanelsTest {
         compose.waitForIdle()
         compose.onNodeWithText("Pay").performClick()
         assertEquals(1, q.answers.size)
+    }
+
+    // STK-259, STK-254 (independent review, 2026-12-24: No and Yes stood under no question): "you may cast the copy" of each card exiled, asked
+    // card by card: the question naming the card asked about now stands once above the rows, which keep one height; Yes answers it
+    @Test fun aYesOrNoPerCardShowsItsQuestion() {
+        kit.opening()
+        val sparks = kit.hand("Storm Spark").let { listOf(it[0], it.getOrNull(1) ?: it[0]) }
+        val question = "Cast Storm Spark without paying its mana cost?"
+        val q = show(Decision.May(id("cast-copy"), kit.me, spark(), question),
+            "Exile each instant and sorcery card from your graveyard. For each card exiled this way, copy it, and you may cast the copy without paying its mana cost.",
+            perObject = PerObjectChooser(listOf(PerObjectRow(listOf(sparks[0]), PerObjectRow.Step.Answered("don't cast it")),
+                PerObjectRow(listOf(sparks[1]), PerObjectRow.Step.Current))))
+        compose.onAllNodesWithContentDescription("Question: $question").assertCountEquals(1)
+        // STK-254 (owner, 2026-12-24): these cards aren't on the battlefield, so the hint doesn't send her there
+        compose.onNodeWithText("Answer for each card in turn. Tap a card to find it on the table.").assertExists()
+        val asked = compose.onNodeWithContentDescription("Question: $question").fetchSemanticsNode().boundsInRoot
+        val rows = (0..1).map { compose.onNodeWithTag(perObjectRowTag(it), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+        assertTrue(asked.bottom <= rows[0].top + 1f, "above the rows: $asked, ${rows[0]}")
+        assertEquals(rows[0].height, rows[1].height, "one height for every row")
+        compose.onRoot().captureShot("$SCREENSHOTS/per-object/cast-each.png",
+            "A spell lets Alice cast a copy of each card it exiled, asked card by card: the question \"$question\" stands above the rows, the first card answered, the second highlighted with No and Yes.")
+        compose.onNodeWithText("Yes").performClick()
+        assertEquals(listOf<Answer>(Answer.YesNo(true)), q.answers)
+    }
+
+    // STK-181, STK-259: a question that only repeats a clause of the text above it isn't shown again
+    @Test fun aYesOrNoPerCardInTheTextIsntRepeated() {
+        kit.opening()
+        val question = "You may pay 2 life."
+        show(Decision.May(id("pay-each"), kit.me, spark(), question), "For each creature you control, draw a card. You may pay 2 life.",
+            perObject = PerObjectChooser(listOf(PerObjectRow(listOf(spark()), PerObjectRow.Step.Current))))
+        compose.onNodeWithContentDescription("Question: $question").assertDoesNotExist()
     }
 
     // STK-030, STK-181: choosing a colour: the sentence, then a swatch button per colour
@@ -267,6 +302,39 @@ class QuestionPanelsTest {
         compose.onNodeWithText("OK").assertIsEnabled()
     }
 
+    // STK-041 (independent review, 2026-12-24: "No card's name has that in it." also stood there while the card records were searched and when
+    // they couldn't be): nothing is said while they are searched; a search that fails says why, with Retry; an empty one says that no name has it
+    @Test fun aNameSearchSaysWhatBecameOfIt() {
+        kit.opening()
+        val none = "No card's name has that in it."
+        val unread = "Card records could not be read. Try again."
+        val gate = java.util.concurrent.CountDownLatch(1)
+        var broken = true
+        show(Decision.ChooseCardName(id("card-name"), kit.me, spark(), arcanum.api.ObjectFilter.Any), null, catalog = CardNameSuggestions { text, _ ->
+            when {
+                text == "slowly" -> gate.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                text == "broken" && broken -> error("the records' file is damaged")
+                text == "missing" -> throw org.asyncttwiz.storage.CatalogNotInstalledException()
+            }
+            emptyList()
+        })
+        fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        compose.onNodeWithContentDescription("Card name").performTextInput("slowly")
+        compose.waitForIdle()
+        assertTrue(!shown(none), "still searching: nothing is said")
+        gate.countDown()
+        compose.waitUntil(5_000) { shown(none) }
+        compose.onNodeWithContentDescription("Card name").performTextReplacement("missing")
+        compose.waitUntil(5_000) { shown("Card records are not installed. Download card records, then search.") }
+        compose.onNodeWithContentDescription("Card name").performTextReplacement("broken")
+        compose.waitUntil(5_000) { shown(unread) }
+        assertTrue(!shown(none))
+        broken = false
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(5_000) { shown(none) }
+        assertTrue(!shown(unread), "searched again")
+    }
+
     // STK-041 (owner gallery review, 2026-11-06): the name search while typing, in landscape (the panel 420 dp wide at the
     // table's left): Alice's own library's names first, then every card's
     @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun aCardNameInLandscape() {
@@ -325,6 +393,43 @@ class QuestionPanelsTest {
         assertEquals("0 or more", numberRange(0, null))
     }
 
+    // STK-139, STK-186, TRN-114 (independent review, 2026-12-24: OK dropped a number written in the numeric input unless its check was
+    // pressed first): OK takes the number as written; one that can't be taken greys OK with the input's own words
+    @Test fun okTakesTheNumberAsWritten() {
+        kit.opening()
+        val slot = MainSlot()
+        val q = show(Decision.ChooseNumber(id("number"), kit.me, spark(), 0, 5), "Choose a number from 0 to 5. Each player mills that many cards.", slot = slot)
+        compose.onNodeWithContentDescription("Value 0").performClick()
+        fun write(text: String) { compose.onNodeWithContentDescription("Number").performTextReplacement(text); compose.waitForIdle() }
+        write("7")
+        assertEquals("At most 5.", slot.action!!.refusal)
+        write("")
+        assertEquals("Write a number.", slot.action!!.refusal)
+        write("4")
+        assertEquals(null, slot.action!!.refusal)
+        compose.runOnIdle { slot.action!!.run() }
+        assertEquals(listOf<Answer>(Answer.Number(4)), q.answers)
+    }
+
+    // STK-139, TRN-114, CR 601.2d (independent review, 2026-12-24): the shares of a division as written, once they add up
+    @Test fun okDividesAsWritten() {
+        kit.opening()
+        val slot = MainSlot()
+        val (bob, alice) = TargetRef.Player(kit.other) to TargetRef.Player(kit.me)
+        val q = show(Decision.Divide(id("divide"), kit.me, spark(), 3, listOf(bob, alice), 1, suggested = listOf(Share(bob, 2), Share(alice, 1))),
+            "Storm Spark deals 3 damage divided as you choose among one or two targets.", slot = slot)
+        compose.onNodeWithContentDescription("Value 2").performClick()
+        compose.onNodeWithContentDescription("Number").performTextReplacement("1")
+        compose.waitForIdle()
+        assertEquals(CHOICE_INCOMPLETE, slot.action!!.refusal, "1 and 1 of 3")
+        compose.onNodeWithContentDescription("Value 1").performClick()
+        compose.onAllNodesWithContentDescription("Number")[1].performTextReplacement("2")
+        compose.waitForIdle()
+        assertEquals(null, slot.action!!.refusal)
+        compose.runOnIdle { slot.action!!.run() }
+        assertEquals(listOf<Answer>(Answer.Division(listOf(Share(bob, 1), Share(alice, 2)))), q.answers)
+    }
+
     // STK-030, STK-186: a player: the sentence, a button per player with their avatar
     @Test fun aPlayer() {
         kit.opening()
@@ -337,6 +442,18 @@ class QuestionPanelsTest {
             "Choosing a player: the panel is titled \"Choose a player\" with the sentence under it and a button for Alice and one for Bob, each with their round avatar.")
         compose.onNodeWithText("Bob").performClick()
         assertEquals(listOf<Answer>(Answer.Player(kit.other)), q.answers)
+    }
+
+    // STK-186, CR 702.132a (independent review, 2026-12-24): the players a spell with assist asks about are buttons with their avatar and name
+    // beside Nobody; their account ids aren't shown
+    @Test fun aPlayerToAssistIsShownByName() {
+        kit.opening()
+        val q = show(Decision.ChooseOption(id("assist"), kit.me, spark(), listOf("nobody", kit.other.value), "Choose a player to assist"), null)
+        compose.onNodeWithText("Nobody").assertExists()
+        compose.onNodeWithContentDescription("Bob's avatar", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText(kit.other.value, substring = true, ignoreCase = true).assertCountEquals(0)
+        compose.onNodeWithText("Bob").performClick()
+        assertEquals(listOf<Answer>(Answer.Option(kit.other.value)), q.answers)
     }
 
     // STK-030, CR 601.2d: dividing a spell's damage among its targets: the sentence, a row per target with − share +
@@ -397,6 +514,55 @@ class QuestionPanelsTest {
         compose.onAllNodesWithContentDescription("Mountain").assertCountEquals(2)
         compose.onRoot().captureShot("$SCREENSHOTS/questions/legend-rule.png",
             "The legend rule: the panel is titled \"Legend rule\", says \"Tap the Mountain to keep; the others go to the graveyard.\", shows the two cards and Keep.")
+    }
+
+    /** Three spells of Alice's library, a Storm Spark and two Ember Cubs, to be put in order by the engine's [question]; [line]: the sentence that asks. */
+    private fun showOrder(question: String, line: String): Pair<Questions, List<ObjectId>> {
+        kit.opening()
+        val library = kit.state().player(kit.me).library
+        val cards = kit.scenario.cards(kit.state(), kit.me, library, "Storm Spark").take(1) + kit.scenario.cards(kit.state(), kit.me, library, "Ember Cub").take(2)
+        assertEquals(3, cards.size)
+        return show(Decision.ChooseObjects(id("order"), kit.me, spark(), cards, 3, 3, question), line) to cards
+    }
+
+    // STK-054, CR 608.2g (owner, 2026-12-24): several spells to cast one after another: the title says what is put in order and the hint that 1 is
+    // cast first, so it resolves last; OK answers them from 1 on
+    @Test fun anOrderOfSpellsToCast() {
+        val (q, cards) = showOrder("Order to cast, first cast first", "You may cast any number of spells from among them without paying their mana costs.")
+        compose.onNode(hasText("Order to cast") and isHeading()).assertExists()
+        compose.onNodeWithText("Drag the cards into order, or tap them in order: 1 is cast first, so it resolves last.").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/order-to-cast.png",
+            "Several spells to cast one after another as something resolves: the panel is titled \"Order to cast\", its hint says \"1 is cast first, so it resolves last.\", the three cards numbered from 1 below.")
+        compose.onNodeWithText("OK").performClick()
+        assertEquals(listOf<Answer>(Answer.Objects(cards)), q.answers)
+    }
+
+    // STK-054, CR 707.10d (owner, 2026-12-24): several copies to put on the Stack, 1 the first there, so it resolves last
+    @Test fun anOrderOfCopies() {
+        showOrder("Order the copies: the first one chosen goes on the Stack first", "Copy target instant or sorcery spell for each other target it could have.")
+        compose.onNode(hasText("Order the copies") and isHeading()).assertExists()
+        compose.onNodeWithText("Drag the cards into order, or tap them in order: 1 goes on the Stack first, so it resolves last.").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/order-copies.png",
+            "Several copies to put on the Stack: the panel is titled \"Order the copies\", its hint says \"1 goes on the Stack first, so it resolves last.\", the three cards numbered from 1 below.")
+    }
+
+    // STK-182, CR 118.12 (owner, 2026-12-24): the ways to pay a cost say on their buttons what each takes, on as many lines as that needs (a button's
+    // text was cut to one line); a tap on one answers it
+    @Test fun theWaysToPayACostAreSaidWhole() {
+        val ways = listOf("sacrifice an artifact or creature", "return two other untapped creatures you control to their owner's hand", "pay 5 life")
+        val q = show(Decision.ChooseOption(id("ways"), kit.me, spark(), ways), "You may ${ways[0]}, ${ways[1]}, or ${ways[2]}. If you do, draw a card.")
+        val lines = ways.map { way ->
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(way.replaceFirstChar { it.uppercase() }, useUnmergedTree = true).fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            assertTrue(!layouts.single().hasVisualOverflow && layouts.single().let { !it.isLineEllipsized(it.lineCount - 1) }, "\"$way\" is cut off")
+            layouts.single().lineCount
+        }
+        assertEquals(listOf(1, 2, 1), lines)
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/ways-to-pay.png",
+            "A cost that can be paid in three ways: each button says what its way takes (\"Sacrifice an artifact or creature\", \"Pay 5 life\"), the longest on two lines.")
+        compose.onNodeWithText("Pay 5 life").performClick()
+        assertEquals(listOf<Answer>(Answer.Option("pay 5 life")), q.answers)
     }
 
     // STK-030, STK-181, STK-023, STK-136, STK-047, STK-142 (owner gallery review 2026-11-25: every choice shows its ability's whole

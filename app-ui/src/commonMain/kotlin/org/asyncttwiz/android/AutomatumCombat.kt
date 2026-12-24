@@ -47,13 +47,16 @@ class CombatController(
     private val submit: (PlayAction) -> Boolean,
     /** Where the engine's reasons for refused drafts are worked out (SYS-025): off the main thread in the app. */
     private val work: AutomatumWork = AutomatumWork.Inline,
-    /** The message shown now, and showing another (an engine reason worked out after the refusal). */
-    private val error: () -> String? = { null },
-    private val fail: (String?) -> Unit = {},
+    /** The engine's reason for a refusal, worked out after it: it takes the place of the words said meanwhile (TBL-212). */
+    private val explain: (said: String, why: String) -> Unit = { _, _ -> },
     /** The board shown now (also while the viewer can't act), which the viewer's selection belongs to. */
     private val board: () -> TableBoard? = current,
     /** The game played (its device in the browser's engine worker: combat's engine work is asked of it). */
     private val game: () -> EngineGame? = { null },
+    /** STK-034: sends an early answer, which goes out while the game waits for the other player ([submit] doesn't then). */
+    private val submitEarly: (PlayAction) -> Boolean = submit,
+    /** TBL-212: the engine's reason with the players it names called by name ([combatWords]). */
+    private val named: (String) -> String = { it },
 ) {
     /** The board whose combat [view] shows. State, so what read [ready] before its combat was worked out (the quick actions,
      * the band's lanes) is drawn again once it is ([show]), not only when something else happens to recompose it (web frame
@@ -309,25 +312,30 @@ class CombatController(
      * draft change is worked out, CMB-036–CMB-038); null when neither. */
     fun readyOrLast(play: TableBoard): CombatShown? = ready(play) ?: shownBoard?.takeIf { sameDeclaration(it, play.board) }?.let { view }
 
-    /** The early answer (I-D33) to [division]: [shares] by target. One ordinary event, undoable. */
+    /** The early answer (I-D33, STK-034) to [division]: [shares] by target, given while the other player divides. One ordinary event,
+     * undoable. */
     fun giveEarly(division: DamageDivision, shares: Map<MtgRef, Int>): Boolean {
-        val play = current() ?: return false
+        val play = board() ?: return false
         val card = play.board.cards.singleOrNull { it.id == division.source } ?: return false
         // Keyed to that division: this turn's, in its damage step (#3, CR 510.4)
         val answer = PreAnswer.Division(division.player, MtgRef.Card(card.id, card.zoneChanges),
             shares.map { (target, amount) -> PreShare(target, amount) }, play.board.turn.number.toIntOrNull(), division.firstStrike)
         AutomatumLog.preEvent(play.gameId, "given", answer.toString())
-        return submit(PreAnswers.set(play.board, answer))
+        return submitEarly(PreAnswers.set(play.board, answer)).also { if (!it) AppLog.warn("combat", "Early division of ${card.id} not taken") }
     }
 
     /** Withdraws the early answer to [division]. */
     fun withdrawEarly(division: DamageDivision): Boolean {
-        val play = current() ?: return false
+        val play = board() ?: return false
         val card = play.board.cards.singleOrNull { it.id == division.source } ?: return false
         AutomatumLog.preEvent(play.gameId, "withdrawn", "division of ${card.id}")
-        return submit(PreAnswers.withdraw(play.board, PreAnswer.divisionKey(MtgRef.Card(card.id, card.zoneChanges), division.firstStrike))
-            ?: return false)
+        return submitEarly(PreAnswers.withdraw(play.board, PreAnswer.divisionKey(MtgRef.Card(card.id, card.zoneChanges), division.firstStrike))
+            ?: return false).also { if (!it) AppLog.warn("combat", "Early division of ${card.id} not withdrawn") }
     }
+
+    /** STK-034: the division [viewer] may give early on [play]'s board while [divider] divides ([earlyDivision]), once worked out. */
+    fun earlyFor(play: TableBoard, viewer: String, divider: String?, newest: Boolean): DamageDivision? =
+        earlyDivision(viewer, divider, newest, ready(play)?.early.orEmpty()) { early(play, it) != null }
 
     /** The early answer given on [play]'s board for [division], if any. */
     fun early(play: TableBoard, division: DamageDivision): PreAnswer.Division? {
@@ -355,8 +363,9 @@ class CombatController(
             val target = pair?.attackTarget ?: attackTarget
             for (source in sources) {
                 if (target in choices.attacks[source].orEmpty()) continue
-                return refused(play, "${name(source)} can't attack ${if (target == null) "the player" else name(target)} now.",
-                    attacks = listOf(LaneAttack(source, target)))
+                val whom = if (target != null) name(target)
+                    else play.board.players.firstOrNull { it.accountId != choices.declaring }?.let { CombatFlow.playerMark(it.accountId) } ?: "the other player"
+                return refused(play, named("${name(source)} can't attack $whom now."), attacks = listOf(LaneAttack(source, target)))
             }
             return null
         }
@@ -371,6 +380,16 @@ class CombatController(
         return null
     }
 
+    /** CMB-034, TBL-212: why [creature], picked to place its blocks on [play], can't block any attacker: the engine's reason when there is one
+     * attacker or it is tapped; with several attackers each may have its own, told as it is dragged there. */
+    fun noBlockRefusal(play: TableBoard, creature: String): String {
+        val said = "${combatName(play, creature)} can't block now."
+        val attackers = play.board.combat?.pairs.orEmpty().flatMap { it.attackers }.map { it.sourceId }.distinct()
+        val tapped = play.board.cards.any { it.id == creature && it.tapped }
+        if (attackers.isEmpty() || attackers.size > 1 && !tapped) return said
+        return refused(play, said, blocks = listOf(LaneBlock(creature, attackers.first())))
+    }
+
     /**
      * A refusal with the engine's reason for refusing [attacks] (or [blocks]) when it gives one, else [fallback]. The reason
      * is worked out on [work] (#12, SYS-025; in the browser's engine worker when the game's device is
@@ -379,11 +398,11 @@ class CombatController(
     private fun refused(play: TableBoard, fallback: String, attacks: List<LaneAttack>? = null, blocks: List<LaneBlock>? = null): String {
         val remote = game()?.takeIf { it.inWorker && play.values?.workerBoard == true }
         if (remote != null) {
-            remote.combatRefusal(play, attacks, blocks) { why -> if (why != null && error() == fallback) fail(why) }
+            remote.combatRefusal(play, attacks, blocks) { why -> if (why != null) explain(fallback, named(why)) }
             return fallback
         }
-        if (work === AutomatumWork.Inline) return reason(play, attacks, blocks) ?: fallback
-        work.run({ reason(play, attacks, blocks) }) { why -> if (why != null && error() == fallback) fail(why) }
+        if (work === AutomatumWork.Inline) return reason(play, attacks, blocks)?.let(named) ?: fallback
+        work.run({ reason(play, attacks, blocks) }) { why -> if (why != null) explain(fallback, named(why)) }
         return fallback
     }
 
@@ -489,6 +508,13 @@ fun automatumCombatQuickActions(play: TableBoard, context: QuickContext, scope: 
         }
     }
 }
+
+/** TBL-212: the refusal [text] of a declaration on [play] with the players it names ([CombatFlow.playersNamed]) as [viewer] reads them: "you",
+ * the other player [other]. */
+fun combatWords(text: String, play: TableBoard, viewer: String?, other: String?): String =
+    CombatFlow.playersNamed(text, play.board.players.map { it.accountId }) {
+        if (it == viewer) "you" else if (other == null || other == "The other player") "the other player" else other
+    }
 
 /** A card in combat as everyone may see it named in combat's messages (I-D27, combat review #6): a face-down card stays
  * hidden. */

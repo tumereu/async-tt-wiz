@@ -230,6 +230,7 @@ fun QuickActionStrip(play: TableBoard, context: QuickContext, controller: TableA
             // TRN-017, STK-029 (owner 2026-11-07): holding Resolve is the Resolve chain
             val resolveChain: (() -> Unit)? = engine?.let { routes -> { own { routes.holdResolve() } } }
             val blocked = stepBlocked(board, context.castOpen, context.automatumCombat.takeIf { board.nodeId == play.nodeId }, context.revealOpen)
+                ?.let { combatWords(it, board, context.viewer, engine?.opponentName) }
             // TRN-165: what a press waiting for its skip's board makes there, as the button holds it now (a panel's go-on never waits)
             val target = when {
                 main != null -> null

@@ -2,7 +2,6 @@ package arcanum.parser.sets.m20
 
 import arcanum.api.Choice
 import arcanum.api.Color
-import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.CostObjects
 import arcanum.api.CostPart
@@ -24,6 +23,7 @@ import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.ifDealtDamage
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -161,9 +161,8 @@ class M20Chunk02aMillProtectionTest {
     ) parsesTo abilities(
         static(Mechanic.CostChange(and(creature, spellFilter, you), arcanum.api.CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
         triggered(enters(and(another, creatureYouControl)),
-            doing(Effect.DealDamage(toObjects(enteredOne), n(2), Objects.Self, bind = "dealt")),
-            ifThen(Condition.And(listOf(Condition.Compare(Value.Bound("dealt"), Comparison.AtLeast, n(1)), Condition.ObjectMatches(enteredOne, sub("Dinosaur")))),
-                pump(Objects.Self, 2, 0))),
+            doing(Effect.DealDamage(toObjects(enteredOne), n(2), Objects.Self, postBind = "damaged")),
+            ifDealtDamage(sub("Dinosaur"), pump(Objects.Self, 2, 0))),
     )
 
     // CR 603.6c, 603.10a (a dies trigger), 400.7 ("another target card": not this card, a new object in the graveyard), 608.2c (the card is put on

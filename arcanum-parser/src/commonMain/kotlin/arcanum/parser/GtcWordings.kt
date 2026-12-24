@@ -117,7 +117,6 @@ internal object Gtc {
     val IF_ITS_A_MAY_PUT_AND_RETURN_SELF = Regex("""If it's an? (.+?), you may put it onto the battlefield and return (.+?) to its owner's hand\.""")
     val HAVE_BASE_PT_UNTIL_EOT = Regex("""(.+) have base power and toughness (X|\d+)/(X|\d+) until end of turn\.""")
     val DEALS_THAT_MUCH_DAMAGE = Regex("""(.+?) deals that much damage to (.+)\.""")
-    val DRAW_FOR_EACH_MILLED = Regex("""You draw a card for each (.+?) card put into their graveyard this way\.""")
     val EXCEPT_NAME_IS = Regex("""its name is (.+?), (?=it's|and it has|it has)""")
     val EXCEPT_IT_HAS = Regex("""(?:and )?it has (.+)$""")
 

@@ -31,8 +31,6 @@ internal object Rix {
     val IF_NAMING_SELF_TRANSFORM_IT = Regex("""(?:Then )?[Ii]f (.+?), transform it\.""")
     // rix chunk 03: Metzali, Tower of Triumph, "Choose a creature at random that attacked this turn."
     val CHOOSE_AT_RANDOM_THAT = Regex("""Choose an? (\w+) at random (that .+)\.""")
-    // rix chunk 03: Charging Tuskodon, "If this creature would deal combat damage to a player, it deals double that damage to that player instead."
-    val SELF_WOULD_DEAL_COMBAT_DAMAGE_TO_PLAYER_DOUBLE = Regex("""If (.+?) would deal combat damage to a player, it deals double that damage to that player instead\.""")
     // rix chunk 03: Angrath, the Flame-Chained, "Sacrifice it at the beginning of the next end step if it has mana value 3 or less."
     val TRAILING_IF_IT_HAS = Regex("""([A-Z].+?) if it has (power|toughness|mana value) (\d+) or (less|greater)\.""")
     // rix chunk 03: Angrath, the Flame-Chained, "Each opponent loses life equal to the number of cards in their graveyard." (each their own)

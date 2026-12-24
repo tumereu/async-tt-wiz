@@ -31,7 +31,7 @@ internal object SoiPhrases {
     // soi chunk 03: "this creature deals damage to one or more creatures" (Briarbridge Patrol), "one or more creatures you control deal combat damage to one
     // or more players"
     private val DEALS_DAMAGE_TO_ONE_OR_MORE = Regex("""(.+?) deals? (combat |noncombat )?damage to one or more (.+)""")
-    private val A_SOURCE = Regex("""an? (?:(.+) )?source (you control|an opponent controls)""")
+    private val A_SOURCE = Regex("""(?:an?|any) (?:(.+) )?source(?: (you control|an opponent controls))?(?: (.+))?""")
     // soi chunk 03: "you sacrificed three or more Clues this turn" (Briarbridge Patrol), "you've sacrificed two or more permanents this turn"
     private val YOU_SACRIFICED_N_OR_MORE = Regex("""you(?:'ve)? sacrificed (\w+) or more (.+) this turn""")
 
@@ -48,11 +48,15 @@ internal object SoiPhrases {
         return null
     }
 
-    /** "a source you control", "a red source you control" (any object, a spell too, CR 120.7), or an object described another way. */
-    private fun damageSource(text: String, self: Set<String>): ObjectFilter? {
-        val m = A_SOURCE.matchEntire(text) ?: return Events.subjectOf(text, self)
-        val controlled = ObjectFilter.ControlledBy(if (m.groupValues[2] == "you control") PlayerFilter.You else PlayerFilter.Opponent)
-        return if (m.groupValues[1].isEmpty()) controlled else Filters.all(Filters.noun(m.groupValues[1]) ?: return null, controlled)
+    /** "a source you control", "a red source you control", "a source", "a source you control with an odd mana value" (any object, a spell too, CR 120.7), or
+     * an object described another way. */
+    fun damageSource(text: String, self: Set<String>): ObjectFilter? {
+        val (kind, controller, quality) = (A_SOURCE.matchEntire(text) ?: return Events.subjectOf(text, self)).destructured
+        val parts = mutableListOf<ObjectFilter>()
+        if (kind.isNotEmpty()) parts += Filters.noun(kind) ?: return null
+        if (quality.isNotEmpty()) parts += Filters.noun("source $quality") ?: return null
+        if (controller.isNotEmpty()) parts += ObjectFilter.ControlledBy(if (controller == "you control") PlayerFilter.You else PlayerFilter.Opponent)
+        return if (parts.isEmpty()) ObjectFilter.Any else parts.singleOrNull() ?: Filters.all(*parts.toTypedArray())
     }
 
     /** Those dealt damage: "creatures", "players", "of your opponents", "permanents and/or players". */

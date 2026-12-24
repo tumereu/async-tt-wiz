@@ -3,7 +3,6 @@ package arcanum.parser.sets.hob
 import arcanum.api.Ability
 import arcanum.api.Affected
 import arcanum.api.Choice
-import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.CostChange
 import arcanum.api.CostPart
@@ -24,11 +23,12 @@ import arcanum.api.RecipientFilter
 import arcanum.api.Recipients
 import arcanum.api.Step
 import arcanum.api.SubtypeRef
-import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.eachDealtDamage
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.theDamagedOne
 import kotlin.test.Test
 
 /**
@@ -232,9 +232,8 @@ class HobChunk06EquipmentTest {
     ) parsesTo abilities(
         Keyword.Flash,
         triggered(entersSelf,
-            Step.Do(Effect.DealDamage(toAny, n(1), Objects.Self, bind = "damage")),
-            Step.If(Condition.And(listOf(Condition.Compare(Value.Bound("damage"), Comparison.Greater, n(0)), Condition.ObjectMatches(target("any"), sub("Dragon")))),
-                then = listOf(destroy(target("any")))),
+            Step.Do(Effect.DealDamage(toAny, n(1), Objects.Self, postBind = "damaged")),
+            eachDealtDamage(sub("Dragon"), destroy(theDamagedOne)),
             targets = listOf(anyTarget)),
         static(pt(1, 1), has(Keyword.Reach), affects = Objects.AttachedTo(Objects.Self)),
         Keyword.Equip(manaCost("{1}")),

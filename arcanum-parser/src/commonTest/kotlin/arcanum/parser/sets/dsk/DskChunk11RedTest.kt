@@ -44,6 +44,7 @@ import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.ifPlayerDealtDamage
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisEnters
@@ -320,10 +321,8 @@ class DskChunk11RedTest {
                         ObjectFilter.Or(listOf(creature, ObjectFilter.Type(CardType.Planeswalker), ObjectFilter.Type(CardType.Battle))))),
                     PlayerFilter.Any), min = Value.Fixed(1), max = Value.Fixed(1))),
                 steps = listOf(
-                    Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.EventAmount, source = Objects.Self, bind = "dealt")),
-                    Step.If(Condition.Compare(Value.Bound("dealt"), Comparison.AtLeast, Value.Fixed(1)), then = listOf(
-                        Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantGainLife), Affected.Players(Players.Target("any")), Duration.Indefinitely)),
-                    )),
+                    Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.EventAmount, source = Objects.Self, bind = "dealt", postBind = "damaged")),
+                    ifPlayerDealtDamage(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantGainLife), Affected.Players(Players.Bound("damaged")), Duration.Indefinitely))),
                 ),
             ),
         ),

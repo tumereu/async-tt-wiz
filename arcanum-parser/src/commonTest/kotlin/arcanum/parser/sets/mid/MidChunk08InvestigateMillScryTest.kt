@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.ifPlayerDealtDamage
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -231,9 +232,8 @@ class MidChunk08InvestigateMillScryTest {
         text = "Toy with Flames deals 2 damage to any target. If a player is dealt damage this way, scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
     ) parsesTo abilities(
         spell(
-            doing(Effect.DealDamage(toAny, n(2), Objects.Self, bind = "dealt")),
-            Step.If(Condition.And(listOf(Condition.Compare(Value.Bound("dealt"), Comparison.AtLeast, n(1)),
-                Condition.PlayerMatches(Players.Target("any"), PlayerFilter.Any))), then = listOf(scry(1))),
+            doing(Effect.DealDamage(toAny, n(2), Objects.Self, postBind = "damaged")),
+            ifPlayerDealtDamage(scry(1)),
             targets = listOf(anyTarget),
         ),
     )

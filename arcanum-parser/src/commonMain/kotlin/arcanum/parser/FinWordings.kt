@@ -182,7 +182,8 @@ internal object Fin {
     // fin chunk 04
     val TAP_ALL = Regex("""Tap all (.+)\.""")
     val EXILE_SELF_THEN_RETURN = Regex("""[Ee]xile (.+?), then (?:return it to|put it onto) the battlefield( transformed)?( under its owner's control)?(?: with an? (\S+) counter on it)?\.""")
-    val RETURN_SELF_TRANSFORMED = Regex("""Return (this card) from your graveyard to the battlefield transformed\.""")
+    // soi chunk 06: also "Put this card from your graveyard onto the battlefield transformed." (Startled Awake)
+    val RETURN_SELF_TRANSFORMED = Regex("""(?:Return|Put) (this card) from your graveyard (?:to|onto) the battlefield transformed\.""")
     // iko chunk 02: also "with total power 10 or less" (Nethroi, Apex of Death)
     val RETURN_ANY_NUMBER_TOTAL = Regex("""[Rr]eturn any number of target (.+?) with total (mana value|power) (\d+) or less from your graveyard to the battlefield\.""")
     val PUT_UP_TO_ONE_MILLED = Regex("""Put up to one (.+?) milled this way into your hand\.""")
@@ -203,7 +204,6 @@ internal object Fin {
     val RETURN_IT_TO_BATTLEFIELD = Regex("""Return it to the battlefield( tapped)?\.""")
     val TRANSFORM_THEN_ATTACH = Regex("""Transform (.+?), then attach it to an? (.+)\.""")
     val CREATURES_OTHER_THAN_SELF_AND_CHOSEN_GET = Regex("""Until end of turn, creatures other than (.+?) and the chosen creature get ([+-]\d+)/([+-]\d+)\.""")
-    val WOULD_DEAL_DAMAGE_DOUBLE = Regex("""If an? (.+?) would deal damage to a permanent or player, it deals double that damage(?: to that permanent or player)? instead\.""")
     val AS_TRANSFORMS_CHOOSE_OPPONENT = Regex("""As (.+?) transforms into (.+), choose an opponent\.""")
     val AS_TRANSFORMS_INTO = Regex("""As (.+?) transforms into (.+)""")
     val WHEN_CHOSEN_LEAVES = Regex("""When the chosen creature leaves the battlefield, (.+)""")

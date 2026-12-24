@@ -38,6 +38,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.anyMilled
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
@@ -71,8 +72,8 @@ class Mh2Chunk12MulticoloredTest {
         activated(cost(CostPart.Loyalty(n(1))), Step.RepeatWhile(listOf(
             create(creatureToken("Insect", listOf(Color.Black, Color.Green), 1, 1)),
             mill(1, postBind = "milled"),
-            Step.If(Condition.ObjectMatches(Objects.Bound("milled"), sub("Insect")), then = listOf(counters(Objects.Self, 1, CounterKind.Loyalty))),
-        ), Condition.ObjectMatches(Objects.Bound("milled"), sub("Insect")))),
+            Step.If(anyMilled(sub("Insect")), then = listOf(counters(Objects.Self, 1, CounterKind.Loyalty))),
+        ), anyMilled(sub("Insect")))),
         activated(cost(CostPart.Loyalty(n(-2))),
             Step.Pay(Cost(listOf(CostPart.Sacrifice(CostObjects.Choose(creature, count = n(1))))), payer = Players.You, bind = "paid"),
             Step.If(Condition.Did("paid"), then = listOf(reflexive(destroy(target("permanent")), targets = listOf(slot("permanent", or(creature, planeswalker))))))),

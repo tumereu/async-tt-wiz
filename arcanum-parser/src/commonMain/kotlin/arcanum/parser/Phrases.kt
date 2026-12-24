@@ -1990,6 +1990,7 @@ internal object Conditions {
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = if (m.groupValues[2].isEmpty()) 1 else Numbers.count(m.groupValues[2]) ?: return null))
         }
         SoiPhrases.condition(text)?.let { return it } // soi
+        Soi06.condition(text, self)?.let { return it } // soi chunk 06
         // dsk chunk 13: "a land entered the battlefield under your control this turn"; afr chunk 01: "you had a land enter the battlefield under
         // your control this turn"
         ENTERED_UNDER_YOUR_CONTROL_THIS_TURN.matchEntire(text)?.let { m ->
@@ -2266,11 +2267,12 @@ internal object Conditions {
         // blb chunk 05: "that player has one or fewer cards in hand" (the event's player)
         THAT_PLAYER_HAS_CARDS.matchEntire(text)?.let { m ->
             // inr chunk 05: "that player has no cards in hand"
-            val most = if (m.groupValues[3].isNotEmpty()) 0 else Numbers.count(m.groupValues[2]) ?: return null
+            val number = if (m.groupValues[4].isNotEmpty()) 0 else Numbers.count(m.groupValues[2]) ?: return null
             // eld chunk 05a: Reaper of Night: "Whenever this creature attacks, if defending player has two or fewer cards in hand" (the player
             // this creature attacks, CR 508.5)
             val player = if (m.groupValues[1] == "defending") Players.DefendingPlayerOf(Objects.Self) else Players.EventPlayer
-            return Condition.Compare(Value.HandSize(player), Comparison.AtMost, Value.Fixed(most))
+            // soi chunk 06: Fevered Visions, "… four or more cards in hand"
+            return Condition.Compare(Value.HandSize(player), if (m.groupValues[3] == "more") Comparison.AtLeast else Comparison.AtMost, Value.Fixed(number))
         }
         // eld chunk 05a: Robber of the Rich: "if defending player has more cards in hand than you" (CR 508.5)
         if (text == "defending player has more cards in hand than you")
@@ -2481,7 +2483,7 @@ internal object Conditions {
     private val LIFE_THIS_TURN = Regex("""(you|you've|an opponent) (gained|lost)(?: (or|and) (gained|lost))? life (this|last) turn""")
     // blb chunk 05
     // eld chunk 05a: also "defending player has two or fewer cards in hand"
-    private val THAT_PLAYER_HAS_CARDS = Regex("""(that|defending) player has (?:(\w+) or fewer|(no)) cards in hand""")
+    private val THAT_PLAYER_HAS_CARDS = Regex("""(that|defending) player has (?:(\w+) or (fewer|more)|(no)) cards in hand""")
     private val BLB_CONTROL_A_PHRASE = Regex("""you control an? (.+)""")
     private val CONTROL_A_OTHER_THAN_NAME = Regex("""you control an? (.+?) other than (.+)""")
     // blb chunk 03
@@ -2734,6 +2736,7 @@ internal object Values {
             val owner = if (m.groupValues[1] == "your") PlayerFilter.You else PlayerFilter.Is(Players.ControllerOf(its))
             return Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(owner))))
         }
+        Soi06.value(text)?.let { return it } // soi chunk 06: "the highest life total among all players"
         // soi chunk 02: "the total number of cards in all players' hands", "the number of cards in all graveyards": every player's (CR 402.1, 404.1)
         Soi.CARDS_IN_EVERY_ZONE.matchEntire(text)?.let { m ->
             return Value.Count(Objects.Each(ObjectFilter.InZone(when (m.groupValues[1]) { "libraries" -> Zone.Library; "hands" -> Zone.Hand; else -> Zone.Graveyard })))

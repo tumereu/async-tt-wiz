@@ -18,6 +18,7 @@ import arcanum.api.Step
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.anyMilled
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -148,7 +149,7 @@ class TlaChunk10LessonMattersTest {
         activated(cost(tap), mill(1, postBind = "milled"),
             Step.Choose(Choice.Objects(land, n(0), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Hand),
-            Step.If(Condition.ObjectMatches(Objects.Bound("milled"), lesson), then = listOf(gainLife(2)))),
+            Step.If(anyMilled(lesson), then = listOf(gainLife(2)))),
     )
 
     // CR 603.4

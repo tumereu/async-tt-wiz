@@ -3,7 +3,9 @@ package arcanum.parser.sets.khm
 import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.eachDealtDamage
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.theDamagedOne
 import kotlin.test.Test
 
 /** Kaldheim chunk 15: can't be countered, cost changes, token creation, damage, destroy. Invented names, the real cards' oracle text. */
@@ -193,9 +195,8 @@ class KhmChunk15CostsTokensDamageTest {
         text = "This spell deals 3 damage to any target. If a creature is dealt damage this way, it gets +5/+0 until end of turn.",
     ) parsesTo abilities(
         spell(
-            Step.Do(Effect.DealDamage(toAny, n(3), Objects.Self, bind = "dealt")),
-            ifThen(Condition.And(listOf(Condition.Compare(Value.Bound("dealt"), Comparison.AtLeast, n(1)), Condition.ObjectMatches(target("any"), creature))),
-                pump(target("any"), 5, 0)),
+            Step.Do(Effect.DealDamage(toAny, n(3), Objects.Self, postBind = "damaged")),
+            eachDealtDamage(creature, pump(theDamagedOne, 5, 0)),
             targets = listOf(anyTarget)),
     )
 

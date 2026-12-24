@@ -1,0 +1,1 @@
+3: Cards that say "if a creature is dealt damage this way" or "if a player is dealt damage this way" now go by what the damage was really dealt to: when another card moves the damage to a different creature, that creature counts and the one aimed at doesn't.

@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.ifPlayerDealtDamage
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -441,12 +442,9 @@ class TdmChunk05DragonstormsAndEldersTest {
                     ),
                 ),
                 steps = listOf(
-                    doing(Effect.DealDamage(to = Recipients(target = "any"), amount = n(2), source = Objects.Self, bind = "dealt")),
+                    doing(Effect.DealDamage(to = Recipients(target = "any"), amount = n(2), source = Objects.Self, postBind = "damaged")),
                     doing(Effect.GainLife(players = Players.You, amount = n(2))),
-                    Step.If(
-                        condition = Condition.Compare(left = Value.Bound(name = "dealt"), comparison = Comparison.AtLeast, right = n(1)),
-                        then = listOf(doing(Effect.Discard(players = Players.Target(slot = "any"), count = n(1), filter = ObjectFilter.Any))),
-                    ),
+                    ifPlayerDealtDamage(doing(Effect.Discard(players = Players.Bound("damaged"), count = n(1), filter = ObjectFilter.Any))),
                 ),
             ),
         ),

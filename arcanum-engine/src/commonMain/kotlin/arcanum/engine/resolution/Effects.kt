@@ -829,8 +829,11 @@ internal object Effects {
         effect.postBind?.let { scope.bind(it, NamedValue.Objects(emptyList())) }
         if (parts.isEmpty() && scope.objects(effect.source).isEmpty()) return
         val result = Actions.damage(act, scope.cause, parts, effect.cantBePrevented)
-        // vow fixes: the objects actually dealt damage, after prevention and replacement (CR 120.1, 615.1a)
-        effect.postBind?.let { bind -> scope.bind(bind, NamedValue.Objects(result.dealt.mapNotNull { (it.recipient as? TargetRef.Object)?.id }.distinct())) }
+        // vow fixes: the objects actually dealt damage, after prevention and replacement (CR 120.1, 615.1a); soi chunk 06: and the players
+        effect.postBind?.let { bind ->
+            val dealt = result.dealt.map { it.recipient }.distinct()
+            scope.bind(bind, if (dealt.any { it is TargetRef.Player }) NamedValue.Targets(dealt) else NamedValue.Objects(dealt.mapNotNull { (it as? TargetRef.Object)?.id }))
+        }
         effect.bind?.let { bind ->
             scope.bind(bind, NamedValue.Number(result.total))
             scope.bind(Evaluator.EXCESS_PREFIX + bind, NamedValue.Number(result.excess))
@@ -1661,10 +1664,12 @@ internal object Effects {
                 List(times) { one }.flatten()
             }
             is ManaKind.Choose -> {
-                val among = kind.colors?.flatMap { e.colors(it) }?.distinct()?.ifEmpty { null } ?: Color.all
+                val among = kind.colors?.flatMap { e.colors(it) }?.distinct() ?: Color.all
                 val amount = e.value(kind.amount)
+                // soi chunk 06: no colour to choose ("a color of a card in your graveyard", every card there colourless): mana of an undefined type, none (CR 106.5)
+                if (among.isEmpty()) emptyList()
                 // war chunk 04: "two mana of different colors": a colour each, all different (CR 106.1a); (owner, 2026-12-23) chosen at once
-                if (kind.combination && kind.different) minOf(amount, among.size).coerceAtLeast(0).let { n -> act.chooseColors(player, scope.self, among, n, n) }
+                else if (kind.combination && kind.different) minOf(amount, among.size).coerceAtLeast(0).let { n -> act.chooseColors(player, scope.self, among, n, n) }
                 else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
                 else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
             }

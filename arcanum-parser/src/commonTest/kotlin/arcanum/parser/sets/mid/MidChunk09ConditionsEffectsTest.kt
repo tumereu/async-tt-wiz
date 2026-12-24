@@ -3,7 +3,9 @@ package arcanum.parser.sets.mid
 import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.eachDealtDamage
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.theDamagedOne
 import kotlin.test.Test
 
 /** MID chunk 09: conditions and effects the parser hadn't read (prevention from spells, noted life totals, cards with disturb, granted mana of
@@ -91,9 +93,8 @@ class MidChunk09ConditionsEffectsTest {
         text = "{3}, {T}, Sacrifice this artifact: It deals 3 damage to target creature. If a Werewolf is dealt damage this way, destroy it.",
     ) parsesTo abilities(
         activated(cost(mana("{3}"), tap, sacrificeSelf),
-            Step.Do(Effect.DealDamage(toObjects(target("creature")), n(3), Objects.Self, bind = "dealt")),
-            ifThen(Condition.And(listOf(Condition.Compare(Value.Bound("dealt"), Comparison.AtLeast, n(1)),
-                Condition.ObjectMatches(target("creature"), sub("Werewolf")))), destroy(target("creature"))),
+            Step.Do(Effect.DealDamage(toObjects(target("creature")), n(3), Objects.Self, postBind = "damaged")),
+            eachDealtDamage(sub("Werewolf"), destroy(theDamagedOne)),
             targets = listOf(slot("creature", creature))),
     )
 

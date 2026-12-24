@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.ifDealtDamage
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -185,9 +186,8 @@ class EldChunk14CountersTokensDamageDestroyTest {
         text = "Goblin Skirmish deals 4 damage to target creature or planeswalker. If a nonred permanent is dealt damage this way, you sacrifice a land.",
     ) parsesTo abilities(
         spell(
-            Step.Do(Effect.DealDamage(Recipients(objects = target("permanent")), n(4), Objects.Self, bind = "dealt")),
-            ifThen(Condition.And(listOf(Condition.Compare(Value.Bound("dealt"), Comparison.AtLeast, n(1)),
-                Condition.ObjectMatches(target("permanent"), and(not(ObjectFilter.OfColor(Color.Red)), permanentFilter)))),
+            Step.Do(Effect.DealDamage(Recipients(objects = target("permanent")), n(4), Objects.Self, postBind = "damaged")),
+            ifDealtDamage(and(not(ObjectFilter.OfColor(Color.Red)), permanentFilter),
                 Step.Choose(Choice.Objects(and(land, you), n(1), n(1)), bind = "sacrificed", chooser = Players.You),
                     doing(Effect.Sacrifice(Objects.Bound("sacrificed")))),
             targets = listOf(creatureOrPlaneswalkerSlot),

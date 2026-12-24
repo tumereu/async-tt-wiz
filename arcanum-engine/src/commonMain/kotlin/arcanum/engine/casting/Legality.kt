@@ -54,9 +54,24 @@ internal object Legality {
         }
         // rvr: "Your opponents can't play land cards from graveyards" (CR 101.2)
         if (cantPlayLandBy(snap, player, card)) return "an effect says this player can't play that land (CR 101.2)"
-        if (!sorceryTiming(snap, player)) return "lands are played in your main phase with an empty Stack (CR 305.1)"
+        // cr 25, CR 702.8a: with flash, any time its player could cast an instant, on their own turn only (CR 305.3)
+        if (!sorceryTiming(snap, player) && !(snap.state.turn.active == player && hasPriority(snap, player) && landHasFlash(snap, player, card, face)))
+            return "lands are played in your main phase with an empty Stack (CR 305.1)"
         if (snap.state.turn.landsPlayed[player] ?: 0 >= landPlays(snap, player)) return "no land plays left this turn (CR 305.2)"
         return null
+    }
+
+    /** Whether the land [card], played with its [face] up, has flash there (CR 702.8a, 712.8c). */
+    private fun landHasFlash(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int): Boolean {
+        val o = snap.state.obj(card) ?: return false
+        val asItIs = face == o.face && !o.faceDown
+        // the provisional board is only worked out when something could give that face flash
+        if (!asItIs && o.definition.faces[face].abilities.none(::givesFlash) && snap.state.effects.values.none { e -> e.mechanics.any(::grantsFlash) } &&
+            snap.state.objects.keys.none { id -> snap.view[id]?.characteristics?.abilities.orEmpty().any { (it.ability as? Ability.Static)?.mechanics.orEmpty().any(::grantsFlash) } })
+            return false
+        val (board, id) = (if (asItIs) null else asCast(snap.state, player, card, face, faceDown = false, alternative = null)
+            ?.let { (state, spell) -> Snapshot(state) to spell }) ?: (snap to card)
+        return board.view[id]?.characteristics?.hasKeyword(Keyword.Flash) == true
     }
 
     /** Lands [player] may play this turn: one plus extra land plays (CR 305.2); [Int.MAX_VALUE] for any number. */
@@ -368,6 +383,8 @@ internal object Legality {
                 (applied.source != card || (applied.origin?.root as? AbilityOrigin.Printed)?.face == face)
         }
     }
+
+    private fun grantsFlash(m: Mechanic): Boolean = m is Mechanic.GainAbilities && Keyword.Flash in m.abilities
 
     private fun givesFlash(ability: Ability): Boolean = ability == Keyword.Flash || ability is Ability.Static && ability.mechanics.any { m ->
         m == Mechanic.InstantSpeed || m is Mechanic.AdditionalCost && m.flash || m is Mechanic.GainAbilities && Keyword.Flash in m.abilities }

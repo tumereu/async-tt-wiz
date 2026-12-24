@@ -121,7 +121,8 @@ internal object Sos {
     // sos chunk 12: modes and multi-target spells
     val CHOOSE_UP_TO_SAME_MODE = Regex("""Choose up to (\w+)\. You may choose the same mode more than once\.""")
     val ONE_OR_TWO_TARGET_EACH_GET = Regex("""One or two target (.+?) each get ([+-]\d+)/([+-]\d+) until end of turn\.""")
-    val DEALS_DAMAGE_TO_EACH_OF_ONE_OR_TWO = Regex("""(.+?) deals (\d+) damage to each of one or two targets\.""")
+    // kld chunk 04: also "… to each of two targets." (exactly two)
+    val DEALS_DAMAGE_TO_EACH_OF_ONE_OR_TWO = Regex("""(.+?) deals (\d+) damage to each of (one or two|two) targets\.""")
     val ANY_NUMBER_TARGET_EACH_GET_AND_GAIN = Regex("""Until end of turn, any number of target (.+?) each get ([+-]\d+)/([+-]\d+) and gain "(.+)"\.?""")
     val GROUP_GETS_GAINS_KEYWORD_AND_QUOTED = Regex("""Until end of turn, (.+?) get ([+-]\d+)/([+-]\d+) and gain (\w+) and "(.+)"\.?""")
     val DISCARDS_ANY_THEN_DRAWS_THAT_MANY = Regex("""Target player discards any number of cards, then draws that many cards\.""")

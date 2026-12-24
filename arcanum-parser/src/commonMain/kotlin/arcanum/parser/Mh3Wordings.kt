@@ -22,7 +22,8 @@ internal object Mh3 {
     /** "Pay {E}{E}", "Pay X {E}": paying energy counters (CR 107.14). */
     val PAY_ENERGY = Regex("""Pay ((?:\{E\})+|X \{E\}|\w+ \{E\})""") // mh3 chunk 08: "Pay six {E}"
     /** "you get {E}{E}", "you get X {E}", "you get an amount of {E} equal to …": energy counters for you (CR 122.1). */
-    val GET_ENERGY = Regex("""(?:[Yy]ou )?[Gg]et ((?:\{E\})+|X \{E\}|an amount of \{E\} equal to (.+?))\.""")
+    // kld chunk 04: also "you get that many {E}" (the number named before, or the event's)
+    val GET_ENERGY = Regex("""(?:[Yy]ou )?[Gg]et ((?:\{E\})+|X \{E\}|that many \{E\}|an amount of \{E\} equal to (.+?))\.""")
     /** "you may pay any amount of {E}": any number from 0 up to the energy you have (CR 107.1b, 107.14). */
     val PAY_ANY_AMOUNT_OF_ENERGY = Regex("""(?:You may p|P)ay any amount of \{E\}\.""")
     /** What "paid this way" counts, read as the amount just paid. */

@@ -1290,6 +1290,11 @@ internal object Events {
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield,
                 to = if (m.groupValues[2] == "exile") Zone.Exile else Zone.Graveyard)
         }
+        // kld chunk 04: Aetherworks Marvel, "a permanent you control is put into a graveyard": with no zone named, still from the battlefield (only
+        // a permanent is one, CR 110.1; a token too, CR 111.7), judged as it last existed there (CR 603.10a)
+        Kld.PUT_INTO_A_GRAVEYARD.matchEntire(text)?.takeIf { Kld.ONLY_A_PERMANENT.containsMatchIn(it.groupValues[1]) }?.let { m ->
+            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard)
+        }
         // chunk 12
         // "you cast a creature spell": the event's object is always a spell, so the filter names only its kind.
         // fdn chunk 11c: "you cast a spell of the chosen color" (the color an as-enters choice remembered)

@@ -86,7 +86,8 @@ internal object Lci {
     val THAT_ARE_EITHER = Regex("""(.+?) that are (\w+) and/or (\w+)""")
     val ITS_A_PT_CREATURE_IN_ADDITION = Regex("""It's an? (\d+)/(\d+) ((?:[A-Z]\w+ )+)creature(?: with ([a-z ,]+))? in addition to its other types\.""")
     val TARGET_DEALS_POWER_TO_ANOTHER_TARGET = Regex("""[Tt]arget (.+?) deals damage equal to its power to another target (.+)\.""")
-    val REVEAL_PUT_ANY_NUMBER_ONTO_BATTLEFIELD = Regex("""([Rr]eveal|[Ll]ook at) (?:the top (\w+) cards|(that many) cards from the top) of your library\. Put any number of (.+?) from among them onto the battlefield and the rest (on the bottom of your library in a random order|into your hand)\.""")
+    // kld chunk 04: also "Put all …"
+    val REVEAL_PUT_ANY_NUMBER_ONTO_BATTLEFIELD = Regex("""([Rr]eveal|[Ll]ook at) (?:the top (\w+) cards|(that many) cards from the top) of your library\. Put (any number of|all) (.+?) from among them onto the battlefield and the rest (on the bottom of your library in a random order|into your hand)\.""")
     val YOU_MAY_IF_YOU_DO_OR_IF = Regex("""You may (.+?)\. If you do or if (.+?), (.+)""")
     val MAY_HAVE_BASE_POWER_BECOME_THAT_CREATURES = Regex("""[Yy]ou may have (.+?)'s base power become equal to that creature's power until end of turn\.""")
     val ATTACKS_THE_PLAYER_WITH_MOST_LIFE = Regex("""(.+) attacks the player with the most life or tied for most life""")

@@ -119,7 +119,8 @@ internal object Ecl {
     // and each creature that player controls."
     // trk chunk 10: "… to each opponent and each creature your opponents control."; neo chunk 02: "… and each planeswalker they control."; vow chunk
     // 08: "… and each creature and planeswalker they control."
-    val DEALS_X_TO_EACH_OPPONENT_AND_THEIR_CREATURES = Regex("""(.+?) deals (X|\d+) damage to (each opponent|target opponent|target player) and each (creature and planeswalker|creature|planeswalker) (they|your opponents|that player) controls?\.""")
+    // kld chunk 04: also "… to target player or planeswalker and each creature that player or that planeswalker's controller controls."
+    val DEALS_X_TO_EACH_OPPONENT_AND_THEIR_CREATURES = Regex("""(.+?) deals (X|\d+) damage to (each opponent|target opponent|target player|target player or planeswalker|target opponent or planeswalker) and each (creature and planeswalker|creature|planeswalker) (they|your opponents|that player|that player or that planeswalker's controller) controls?\.""")
     val IT_DEALS_POWER_TO_UP_TO_ONE = Regex("""It deals damage equal to its power to up to one target (.+?)\.""")
     val GAIN_LIFE_EQUAL_TO = Regex("""[Yy]ou (gain|lose) life equal to (.+)\.""") // eld chunk 05b: also "lose"
     val ENCHANTED_FIGHTS_UP_TO_ONE = Regex("""[Ee]nchanted creature fights up to one target (.+?)\.""")

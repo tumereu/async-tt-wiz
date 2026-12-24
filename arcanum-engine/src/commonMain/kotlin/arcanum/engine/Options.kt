@@ -183,16 +183,20 @@ internal object Options {
 
     /** Whether a payment may exist for the mana the plan's caster pays as it stands ([Mana.verdict]; what an assisting player pays
      * is theirs, CR 702.132a), with its other ways to pay too (convoke, delve, CR 702.51, 702.66). */
-    private fun manaFound(plan: Plan): Boolean =
-        !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() ||
-            Mana.mayPay(plan.snap, plan.player, plan.manaToPay, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)
+    private fun manaFound(plan: Plan): Boolean = !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() || mayPay(plan, plan.manaToPay)
+
+    /** [Mana.mayPay] of [cost], the plan's or what it may fall to. ogw chunk 01: mana only for costs that contain {X} or {C} counts while a choice
+     * still to come may bring one in (a kicker of {X}, CR 601.2b, 601.2f, 106.6). */
+    private fun mayPay(plan: Plan, cost: arcanum.api.ManaCost): Boolean =
+        Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved,
+            xCost = plan.mayHaveX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.mayHaveColorless)
 
     /** [manaFound], or a choice still to come may lower the cost ([Plan.costMayFall]) by enough: a cost that doesn't pay even at the most it
      * can fall ([Plan.mostFall]) is proof without trying every choice. */
     private fun payableYet(plan: Plan): Boolean = manaFound(plan) || (plan.costMayFall && paysAtTheMostItCanFall(plan))
 
     private fun paysAtTheMostItCanFall(plan: Plan): Boolean = plan.mostFall.let { most ->
-        most == null || Mana.mayPay(plan.snap, plan.player, arcanum.engine.casting.Costs.reduce(plan.manaToPay, most), plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)
+        most == null || mayPay(plan, arcanum.engine.casting.Costs.reduce(plan.manaToPay, most))
     }
 
     /**

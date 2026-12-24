@@ -46,7 +46,7 @@ class NeoChunk10EffectsAndTriggersTest {
         triggered(entersSelf,
             move(target("card"), Zone.Exile, postBind = "exiled"),
             doing(Effect.Search(player, ObjectFilter.SameNameAs(exiled), Value.Count(Objects.Each(and(ObjectFilter.OwnedBy(PlayerFilter.Is(player)),
-                or(*zones.map { inZone(it) }.toTypedArray())))), zones = zones, bind = "found", searcher = Players.You)),
+                or(*zones.map { inZone(it) }.toTypedArray())))), zones = zones, bind = "found", searcher = Players.You, min = n(0))),
             move(Objects.Bound("found"), Zone.Exile, postBind = "found exiled"),
             doing(Effect.Shuffle(player)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You, total = 1, manaAsAnyColorOnly = true)),

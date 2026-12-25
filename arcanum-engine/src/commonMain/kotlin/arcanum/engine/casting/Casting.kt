@@ -196,7 +196,7 @@ internal object Casting {
                 q is Question.OneOf && q.part.options.none { option -> Answers.payable(plan, option.parts) } ->
                     throw IllegalArgumentException("None of ${q.labels} can be paid")
             }
-            val auto = Answers.automatic(plan, q)?.takeIf { !Answers.askedAnyway(plan, q) }
+            val auto = Answers.automatic(plan, q, recorder.prefs)?.takeIf { !Answers.askedAnyway(plan, q) }
             if (auto != null) {
                 c = c.copy(choices = Answers.apply(plan, q, auto))
                 continue
@@ -257,7 +257,7 @@ internal object Casting {
         val open = if (ways.size == 1) ways else ways.filter { offered ->
             val looking = Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs)
             val c = begin(looking, offered)
-            val none = look(looking.state, c) as? Ways.None
+            val none = look(looking.state, looking.prefs, c) as? Ways.None
             // For a host's log: they aren't told of a way that isn't offered
             if (none != null) act.recorder.notes += "${offered.name} isn't offered for \"${offered.cost}\": it can't be cast that way (${none.why})"
             none == null
@@ -298,7 +298,7 @@ internal object Casting {
                 Payment.finishWithin(act, c, uses)
                 return onStack
             }
-            val only = Answers.automatic(plan, q) ?: forcedByEffect(plan, q)
+            val only = Answers.automatic(plan, q, act.recorder.prefs) ?: forcedByEffect(plan, q)
             if (only != null && !Answers.askedAnyway(plan, q)) {
                 // The only targets there are may not go together (CR 601.2c)
                 c = c.copy(choices = try { Answers.apply(plan, q, only) } catch (refused: IllegalArgumentException) { return blocked(refused.message ?: NO_ANSWER) })
@@ -306,12 +306,12 @@ internal object Casting {
             }
             val here = c
             // Nothing is asked for a spell that can't be cast whatever they answer. Seen again each time this is redone with more answers (D29): those may be to what the effect asks after it
-            val ahead = look(act.state, here)
+            val ahead = look(act.state, act.recorder.prefs, here)
             if (ahead is Ways.None) return blocked(ahead.why)
             val answer = act.ask { id ->
                 val d = plan.decision(q, id)
                 // An optional cost whose mana isn't there can only be declined, as one with too few objects ([Decision.May.payable], CR 601.2b, 601.2h); a splice cost too (CR 702.47a)
-                if (d is Decision.May && (q is Question.OptionalCost || q is Question.Splice) && d.payable && look(act.state, here.copy(choices = Answers.apply(plan, q, Answer.YesNo(true)))) is Ways.None)
+                if (d is Decision.May && (q is Question.OptionalCost || q is Question.Splice) && d.payable && look(act.state, act.recorder.prefs, here.copy(choices = Answers.apply(plan, q, Answer.YesNo(true)))) is Ways.None)
                     d.copy(payable = false) else d
             }
             another = { ahead == Ways.Known }
@@ -338,7 +338,7 @@ internal object Casting {
      * Whether the spell an effect casts can still be cast from [start] on (CR 601.2c, 601.2h, 118.3): with [Answers.tries] of each question still to come, in every combination, until
      * one gets to the end; the others end blocked ([Plan.blocker], [Plan.slotWithoutTargets]), prohibited (CR 601.2e) or at mana that can't be paid. At most [MAX_LOOKS] are tried.
      */
-    private fun look(state: arcanum.engine.state.GameState, start: Continuation.Announcing): Ways {
+    private fun look(state: arcanum.engine.state.GameState, prefs: arcanum.engine.Preferences, start: Continuation.Announcing): Ways {
         var looks = 0
         fun from(plan: Plan): Ways {
             looks++
@@ -348,7 +348,7 @@ internal object Casting {
             if (q is Question.Pay) return if (mayPay(plan, q)) Ways.Known else Ways.None(NO_MANA, mana = true)
             // No target or object is tried where the mana isn't there whatever is still chosen (CR 601.2h), as for a cast with priority
             if (!arcanum.engine.Options.payableYet(plan)) return Ways.None(NO_MANA, mana = true)
-            val tries = (Answers.automatic(plan, q) ?: forcedByEffect(plan, q))?.let { Answers.Tries(sequenceOf(it)) } ?: Answers.tries(plan, q)
+            val tries = (Answers.automatic(plan, q, prefs) ?: forcedByEffect(plan, q))?.let { Answers.Tries(sequenceOf(it)) } ?: Answers.tries(plan, q)
             var why = NO_ANSWER
             var mana = false
             var unsure = false

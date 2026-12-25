@@ -932,7 +932,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /** ecl: the greatest X may be ("X can't be greater than the greatest toughness among creatures you control", CR 107.3a). */
     fun xMaximum(): Int? = if (xOnlyZero()) 0 else snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
-        .filterIsInstance<Mechanic.XAtMost>().minOfOrNull { eval.value(it.max) }
+        .filterIsInstance<Mechanic.XAtMost>().minOfOrNull { maxOf(0, eval.value(it.max)) } // CR 107.1b
 
     /** stx chunk 03: a spell with {X} in its mana cost cast while paying neither that mana cost nor a cost that includes X (an alternative cost
      * without X, or without paying its mana cost): the only legal choice for X is 0 (CR 107.3b). */
@@ -958,7 +958,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     private fun modesChooserQuestion(modes: arcanum.api.Modes): Question? {
         if (modes.chooser == arcanum.api.Players.You || choices.names[PLAYER + CHOOSER + MODES_ASKED] != null) return null
         val among = eval.players(modes.chooser)
-        return if (among.size > 1) Question.Player(CHOOSER + MODES_ASKED, among, AnnounceStage.Modes) else null
+        return if (among.size > 1 && !Answers.noModes(this, modes)) Question.Player(CHOOSER + MODES_ASKED, among, AnnounceStage.Modes) else null
     }
 
     /** Who chooses the modes (CR 700.2a, 700.2e): the controller unless the modes name another player. */
@@ -991,7 +991,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             val forPlayers = slot.slot.perPlayer?.let { f -> snap.state.playersFrom(player).filter { eval.matches(f, it) } }
             if (forPlayers == null) {
                 // rvr fixes: a target of an opponent's choice: the controller first picks which opponent chooses it (CR 601.2c; 801.5a's example)
-                val chosenBy = slot.slot.chosenBy
+                val chosenBy = slot.slot.chosenBy?.takeIf { arcanum.engine.action.Targeting.maxTargets(slot.slot, eval) != 0 }
                 if (chosenBy != null && slot.key !in choices.targets && choices.names[PLAYER + CHOOSER + slot.key] == null) {
                     val among = snap.state.playersFrom(player).filter { eval.matches(chosenBy, it) }
                     if (among.isNotEmpty()) return Question.Player(CHOOSER + slot.key, among, AnnounceStage.Targets)
@@ -1436,6 +1436,18 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
         }
     }
+
+    /** emn fixes, I-D18: whether [key]'s cost chooses cards of the payer's hand while there are any: that none of them fits is for the payer to say. */
+    fun choosesFromHand(key: String): Boolean = snap.state.cardsIn(arcanum.api.Zone.Hand, player).isNotEmpty() &&
+        when (val part = total.parts.firstOrNull { it.key == key }?.part) {
+            is CostPart.Discard, is CostPart.Reveal, is CostPart.Action -> true
+            is CostPart.Exile -> part.from == arcanum.api.Zone.Hand || arcanum.api.Zone.Hand in part.alsoFrom
+            is CostPart.PutOnBottomOfLibrary -> part.from == arcanum.api.Zone.Hand
+            else -> false
+        }
+
+    /** [choosesFromHand] of a choice made with the costs ([costChoiceObjects]). */
+    fun choosesFromHand(choice: arcanum.api.Choice.Objects): Boolean = eval.inZonesOf(choice.filter).any { snap.state.obj(it)?.zone == arcanum.api.Zone.Hand }
 
     /** eoe: the objects a [CostPart.Choose] of objects may choose, in the zones its filter names (the battlefield otherwise). */
     fun costChoiceObjects(choice: arcanum.api.Choice.Objects): List<ObjectId> =

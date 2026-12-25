@@ -1102,7 +1102,7 @@ internal object Actions {
     }
 
     /** Sacrifices [ids] (CR 701.21): only permanents, and not those that can't be sacrificed; [by] is the controller of the spell or ability
-     * causing it (null: none, as for a cost its payer chose to pay, CR 118.12). */
+     * causing it, a cost it contains included (CR 118.1); null: none. */
     fun sacrifice(act: Act, cause: Cause?, ids: List<ObjectId>, by: PlayerId? = cause?.controller): Map<ObjectId, ObjectId> {
         val ok = ids.distinct().filter { act.obj(it)?.zone == Zone.Battlefield && !cantBeSacrificed(act, it, by) }
         return moveTo(act, cause, ok, Zone.Graveyard, listOf(Meaning.Sacrificed))
@@ -1113,22 +1113,22 @@ internal object Actions {
     fun cantBeSacrificed(act: Act, id: ObjectId, by: PlayerId?): Boolean {
         val view = act.view()[id] ?: return false
         if (view.has { it == Mechanic.CantBeSacrificed }) return true
-        if (by == null) return false
-        return view.mechanics.any { applied ->
-            val m = applied.mechanic as? Mechanic.CantBeSacrificedBy ?: return@any false
-            act.evaluator(Context(you = applied.controller)).matches(m.controllers, by)
-        }
+        return by != null && sacrificeShielded(view.mechanics, by) { act.evaluator(Context(you = it)) }
     }
 
+    /** emn fixes: whether a permanent with [mechanics] can't be sacrificed because of a spell or ability [by] controls ([Mechanic.CantBeSacrificedBy], its players seen
+     * from the controller of the ability giving it, [seenBy]). */
+    fun sacrificeShielded(mechanics: List<arcanum.engine.view.AppliedMechanic>, by: PlayerId, seenBy: (PlayerId) -> arcanum.engine.query.Evaluator): Boolean =
+        mechanics.any { a -> (a.mechanic as? Mechanic.CantBeSacrificedBy)?.let { seenBy(a.controller).matches(it.controllers, by) } == true }
+
+    /** emn fixes: [sacrificeShielded] of a player with [mechanics] and their discarding ([Mechanic.CantBeMadeToDiscardBy]). */
+    fun discardShielded(mechanics: List<arcanum.engine.view.AppliedMechanic>, by: PlayerId, seenBy: (PlayerId) -> arcanum.engine.query.Evaluator): Boolean =
+        mechanics.any { a -> (a.mechanic as? Mechanic.CantBeMadeToDiscardBy)?.let { seenBy(a.controller).matches(it.controllers, by) } == true }
+
     /** war chunk 05: whether [player] can't be made to discard cards by a spell or ability [by] controls ([Mechanic.CantBeMadeToDiscardBy], its
-     * players seen from the controller of the ability giving it, CR 701.9a, 101.2); null [by]: nothing causes it (CR 118.12). */
-    fun cantBeMadeToDiscard(act: Act, player: PlayerId, by: PlayerId?): Boolean {
-        if (by == null) return false
-        return act.view().players[player]?.mechanics.orEmpty().any { applied ->
-            val m = applied.mechanic as? Mechanic.CantBeMadeToDiscardBy ?: return@any false
-            act.evaluator(Context(you = applied.controller)).matches(m.controllers, by)
-        }
-    }
+     * players seen from the controller of the ability giving it, CR 701.9a, 101.2), for a cost it contains either (CR 118.1, 614.17b). */
+    fun cantBeMadeToDiscard(act: Act, player: PlayerId, by: PlayerId): Boolean =
+        discardShielded(act.view().players[player]?.mechanics.orEmpty(), by) { act.evaluator(Context(you = it)) }
 
     /** Moves [ids] to their owners' [to] (CR 400.3). */
     fun moveTo(

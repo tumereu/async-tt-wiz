@@ -162,6 +162,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             copiable = v?.copiable?.takeIf { it != arcanum.engine.view.Copiable.plain(o) },
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
                 else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
+            frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
         )
     }
 
@@ -265,8 +266,9 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /**
      * Chooses [min]..[max] of [options]; with no more options than [min] all are chosen without asking (CR 609.3: the one
      * combination that is legal), and with none nothing is asked, unless [asksAnyway] for [hiddenDecides] (I-D18): then the forced
-     * choice is asked with only that answer (all of them, or none); a player who [asksEvery] is asked it too where there is something to
-     * choose. Any other count leaves more than one combination ("up to", a "you may", more options than are chosen) and is asked. [others]: the cards of the group chosen from that can't be chosen
+     * choice is asked with only that answer (all of them, or none). With a [max] of 0 ("discard X cards", X = 0) nothing is asked whatever is
+     * hidden: the number, not the cards, leaves no choice, so [max] is always the number asked for, never one worked out from [options].
+     * A player who [asksEvery] is asked a forced choice too where there is something to choose. Any other count leaves more than one combination ("up to", a "you may", more options than are chosen) and is asked. [others]: the cards of the group chosen from that can't be chosen
      * ([Decision.ChooseObjects.others]); [among]: the choice is from among such a group ([Decision.ChooseObjects.among]), and one
      * made without asking is recorded as [GameEvent.ChosenWithoutAsking] for the hosts to show. [they]: the players [text]'s "they"
      * means ([Decision.ChooseObjects.they]).
@@ -282,7 +284,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             else -> null
         }
         if (forced != null) {
-            if (!asksAnyway(player, hiddenDecides) && !(forced.isNotEmpty() && asksEvery(player))) {
+            if (max != null && max <= 0 || !asksAnyway(player, hiddenDecides) && !(forced.isNotEmpty() && asksEvery(player))) {
                 if (among) record(Change.Happened(GameEvent.ChosenWithoutAsking(player, forced, options, others, text)))
                 return forced
             }
@@ -327,12 +329,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /**
      * [min] to [max] different colours among [among], chosen at once ([Decision.ChooseColors]; CR 105.1, 106.1a): those [colorsAhead]
      * says first (a payment's triggered mana abilities, CR 605.4a), the rest asked; all that are offered without asking when no more
-     * are offered than must be chosen.
+     * are offered than must be chosen, and none when none can be.
      */
     fun chooseColors(player: PlayerId, source: ObjectId?, among: List<Color>, min: Int, max: Int): List<Color> {
         val offered = among.distinct()
         val most = minOf(max, offered.size)
         val least = minOf(min, most)
+        if (most <= 0) return emptyList()
         val said = mutableListOf<Color>()
         colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
         if (said.isNotEmpty() && said.size >= least) return said
@@ -369,8 +372,9 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     fun chooseCardName(player: PlayerId, source: ObjectId?, filter: ObjectFilter): String =
         (ask { Decision.ChooseCardName(it, player, source, filter) } as Answer.CardName).name
 
+    /** [min] to [max] of the legal targets [options] (CR 601.2c); not asked when there is none or none can be chosen ("up to X", X = 0). */
     fun chooseTargets(player: PlayerId, source: ObjectId?, slot: String, options: List<TargetRef>, min: Int, max: Int?): List<TargetRef> {
-        if (options.isEmpty()) return emptyList()
+        if (options.isEmpty() || max != null && max <= 0) return emptyList()
         val chosen = (ask { Decision.Targets(it, player, source, slot, options, min, max) } as Answer.Targets).chosen
         require(chosen.all { it in options }) { "Not a legal target: $chosen" }
         return chosen

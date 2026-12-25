@@ -328,7 +328,7 @@ internal object Payment {
             plan.blocker(q)?.let { refuse(it) }
             if (q is Question.Pay) return Mana.assignments(Mana.needs(q.cost), Mana.poolPayers(plan.snap, player, plan.itemId, funds, plan.manaAsAnyColor, xCost = plan.total.hasX, manaFrom = plan.manaFrom))
                 .takeIf { it.isNotEmpty() }?.let { ways -> Readied(c, ways.map { way -> way.map { (it.use as ManaUse.Pool).index } }) }
-            val answer = next(queue, q) ?: Answers.automatic(plan, q) ?: (q as? Question.ManaColor)?.let { _ -> use.color?.let { Answer.ColorChoice(it) } }
+            val answer = next(queue, q) ?: Answers.automatic(plan, q, recorder.prefs) ?: (q as? Question.ManaColor)?.let { _ -> use.color?.let { Answer.ColorChoice(it) } }
                 ?: refuse("Say what ${use.source}'s mana ability asks: ${q.kind}")
             c = c.copy(choices = Answers.apply(plan, q, answer))
         }

@@ -119,7 +119,7 @@ internal object Effects {
                 val by = effect.by?.let { scope.players(it).toSet() }
                 val ids = onBattlefield(scope, effect.objects).filter { by == null || act.controllerOf(it) in by }
                 scope.bind(effect.preBind, NamedValue.Objects(ids))
-                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.sacrificeCausedBy) }
+                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.causedBy) }
                     .map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
             }
             is Effect.Move -> move(scope, effect)
@@ -960,14 +960,18 @@ internal object Effects {
         val act = scope.act
         val e = scope.eval()
         val dest = effect.to
-        val ids = scope.objects(effect.objects).filter { act.state.obj(it) != null }.distinct()
+        val named = scope.objects(effect.objects).distinct()
+        val ids = named.filter { act.state.obj(it) != null }
+        // emn chunk 07, CR 707.10a, 704.5e: a copy of a spell (no card) returned, exiled or put into a library ceases to exist; one that moves itself as
+        // it resolves does so once it has resolved
+        val spellCopies = named.filter { act.state.obj(it) == null && act.state.stackItems[it]?.kind is StackItemKind.SpellCopy && it != scope.cause.item?.id }
         if (effect.untilLeaves != null && scope.objects(effect.untilLeaves!!).none { act.state.obj(it)?.zone == Zone.Battlefield }) {
             // CR 610.3a, 610.3b: if the object has already left the battlefield, nothing is exiled
             return
         }
         // vcube: the same for "until an opponent becomes the monarch"
         if (effect.untilEvent != null && happenedSinceTriggered(scope, effect.untilEvent!!)) return
-        scope.bind(effect.preBind, NamedValue.Objects(ids))
+        scope.bind(effect.preBind, NamedValue.Objects(ids + spellCopies))
         val from = ids.firstOrNull()?.let { act.state.obj(it)?.zone }
         val controller = dest.controller?.let { e.players(it).firstOrNull() } ?: scope.actor
         val attachTo = dest.attachedTo?.let { recipients(scope, it).firstOrNull() }
@@ -1011,7 +1015,7 @@ internal object Effects {
                 memory = if (dest.zone != Zone.Battlefield) arcanum.engine.state.Bindings.EMPTY
                     else arcanum.engine.state.Bindings(dest.keeps.mapNotNull { k -> scope.names[k]?.let { k to it } }.toMap()),
             )
-        }
+        } + spellCopies.map { PlannedMove(it, dest.zone) }
         val batch = scope.batch
         if (batch != null) {
             // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile
@@ -1133,9 +1137,8 @@ internal object Effects {
     private fun discard(scope: Scope, effect: Effect.Discard) {
         val act = scope.act
         val discarded = mutableListOf<ObjectId>()
-        // war chunk 05: a player a spell or ability of this controller can't make discard keeps their cards (CR 701.9a, 101.2); an optional cost
-        // its payer chose to pay isn't caused by it (CR 118.12)
-        val shielded = { p: PlayerId -> Actions.cantBeMadeToDiscard(act, p, scope.sacrificeCausedBy) }
+        // war chunk 05: a player a spell or ability of this controller can't make discard keeps their cards (CR 701.9a, 101.2)
+        val shielded = { p: PlayerId -> Actions.cantBeMadeToDiscard(act, p, scope.causedBy) }
         if (effect.objects != null) {
             discarded += scope.objects(effect.objects!!).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Hand && !shielded(o.owner) } == true }
         } else scope.players(effect.players).filterNot(shielded).forEach { p ->
@@ -1376,6 +1379,8 @@ internal object Effects {
         if (effect.distributed && divided.isEmpty() && ids.size > 1) {
             // CR 608.2d: distributed as the controller chooses, at least one each
             val total = scope.value(effect.amount)
+            // emn fixes: none to distribute, so none is put and nothing is asked
+            if (total <= 0) return scope.bind(effect.postBind, NamedValue.Objects(emptyList()))
             val shares = (act.ask { id ->
                 arcanum.engine.decision.Decision.Divide(id, scope.you, scope.self, total, ids.map { TargetRef.Object(it) }, 1)
             } as Answer.Division).shares
@@ -2105,10 +2110,11 @@ internal object Effects {
      * slot's legal targets with the other slots' targets as they were and as they are [now]: null when nothing can change there (no
      * question); no options when a target the change made illegal can't be replaced; else the legal targets, and in a slot of several
      * targets those that were illegal already, which may stay. A single target stays by declining; one the change made illegal
-     * ("another target" now the same, "that player" another) must change.
+     * ("another target" now the same, "that player" another) must change. A slot no target was chosen for has none to change.
      */
     private fun newTargets(s: arcanum.api.TargetSlot, chosen: List<TargetRef>, before: List<TargetRef>, after: List<TargetRef>,
                            now: Map<String, List<TargetRef>>, e: Evaluator): NewTargets? {
+        if (chosen.isEmpty()) return null
         val forced = chosen.any { it in before && it !in after }
         if (!forced && after.all { it in chosen }) return null
         val taken = s.distinctFrom.flatMap { now[it].orEmpty() }

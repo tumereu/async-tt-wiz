@@ -72,6 +72,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val BURST = "Ember Burst"
         /** {X}, convoke: returns a permanent of mana value X (STK-138: the values of X that leave nothing to target; STK-024: its payment is never made by itself). */
         const val REWIND = "Ember Rewind"
+        /** {X}: X damage divided among any number of targets (STK-241: with X = 0 no target can be chosen). */
+        const val SCATTER = "Ember Scatter"
         /** A fetch-style land: its ability searches its controller's library for a basic land card. */
         const val TRAIL = "Cinder Trail"
         /** Offspring {R} and "When this creature enters, you may forage. If you do, put two +1/+1 counters on it." (owner
@@ -310,6 +312,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     private fun free(id: String, name: String, typeLine: String, text: String, power: String = "", toughness: String = "", loyalty: String = "") =
         Invented(DefinitionFace(id, name, typeLine = typeLine, manaCost = "{0}", rulesText = text, power = power, toughness = toughness, loyalty = loyalty),
             OracleCard(name, "{0}", typeLine, text, power.ifEmpty { null }, toughness.ifEmpty { null }, loyalty.ifEmpty { null }))
+    private val SCATTER_TEXT = "Ember Scatter deals X damage divided as you choose among any number of targets."
     private val choiceCards = listOf(
         free("divination", Choices.DIVINATION, "Sorcery", "Scry 2."),
         free("charm", Choices.CHARM, "Instant", "Choose one —\n• Cinder Charm deals 1 damage to any target.\n• You gain 2 life."),
@@ -320,6 +323,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             OracleCard(Choices.BURST, "{X}", "Sorcery", "Ember Burst deals X damage to any target.")),
         Invented(DefinitionFace("rewind", Choices.REWIND, typeLine = "Sorcery", manaCost = "{X}", rulesText = REWIND_TEXT),
             OracleCard(Choices.REWIND, "{X}", "Sorcery", REWIND_TEXT)),
+        Invented(DefinitionFace("scatter", Choices.SCATTER, typeLine = "Sorcery", manaCost = "{X}", rulesText = SCATTER_TEXT),
+            OracleCard(Choices.SCATTER, "{X}", "Sorcery", SCATTER_TEXT)),
         Invented(DefinitionFace("trail", Choices.TRAIL, typeLine = "Land", rulesText = TRAIL_TEXT),
             OracleCard(Choices.TRAIL, null, "Land", TRAIL_TEXT)),
         free("sentry", Choices.SENTRY, "Creature — Squirrel Warrior", SENTRY_TEXT, "2", "2"),

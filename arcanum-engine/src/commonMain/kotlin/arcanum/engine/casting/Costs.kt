@@ -478,9 +478,11 @@ internal object Costs {
         else -> false
     }
 
-    /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred]. */
+    /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred].
+     * [causedBy]: the controller of the ability asking a cost that isn't of [player]'s own cast or activation (a cost to attack or block, CR 508.1h, 509.1d): one
+     * including a sacrifice or discard that player's abilities can't cause can't be paid (emn fixes, CR 118.1, 614.17b). */
     fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
-                     castOrActivate: Boolean = true, manaAbility: Boolean = false): ObjectChoice? {
+                     castOrActivate: Boolean = true, manaAbility: Boolean = false, causedBy: PlayerId? = null): ObjectChoice? {
         val what: CostObjects = named(part) ?: return null
         val choose = what as? CostObjects.Choose ?: return null
         if (part is CostPart.Discard && part.random) return null
@@ -515,7 +517,10 @@ internal object Costs {
                 is CostPart.TapObjects -> s.obj(id)?.tapped == false && (choose.total?.property as? arcanum.api.NumericProperty.PowerFor)
                     ?.let { p -> snap.view[id]?.has { it is Mechanic.CantTapFor && it.keyword == p.keyword } } != true
                 is CostPart.UntapObjects -> s.obj(id)?.tapped == true && !cantUntap(snap, id) // cr 08
-                is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) // znr chunk 07b
+                is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) && // znr chunk 07b
+                    (causedBy == null || !arcanum.engine.action.Actions.sacrificeShielded(snap.view[id]?.mechanics.orEmpty(), causedBy) { snap.evaluator(it) })
+                is CostPart.Discard -> causedBy == null ||
+                    !arcanum.engine.action.Actions.discardShielded(snap.view.players[player]?.mechanics.orEmpty(), causedBy) { snap.evaluator(it) }
                 is CostPart.RemoveCounters -> eval.property(arcanum.api.NumericProperty.Counters(part.kind), id) >= if (part.distributed) 1 else removed
                 // cr 25: nor what the counters can't be put on (CR 701.68b, 614.17b)
                 is CostPart.PutCounters -> eval.value(part.amount) <= 0 || !barred(id, part.kind)

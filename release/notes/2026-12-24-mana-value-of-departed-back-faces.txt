@@ -1,0 +1,1 @@
+2: An effect that asks for the mana value of a transformed or melded creature that has left the battlefield, such as one you sacrificed, now counts its front face's mana value instead of 0.

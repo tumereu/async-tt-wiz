@@ -59,7 +59,7 @@ internal object Costs {
     }
 
     private fun hiddenDecides(scope: Scope, payer: PlayerId, part: CostPart): Boolean = when (part) {
-        is CostPart.Discard -> !part.random && poolDecides(scope, payer, part.what, Zone.Hand)
+        is CostPart.Discard -> !part.random && !Actions.cantBeMadeToDiscard(scope.act, payer, scope.causedBy) && poolDecides(scope, payer, part.what, Zone.Hand)
         is CostPart.Exile -> poolDecides(scope, payer, part.what, part.from)
         is CostPart.Reveal -> poolDecides(scope, payer, part.what, Zone.Hand)
         // Each option is looked at, so every unknown card is filled in
@@ -159,7 +159,7 @@ internal object Costs {
             is CostPart.UntapObjects -> of(part.what, Zone.Battlefield) { untappable(scope, it) }
             // znr sweep: not a permanent that can't be sacrificed, which the sacrifice would leave (CR 701.21a, 118.3)
             is CostPart.Sacrifice -> of(part.what, Zone.Battlefield, sacrificable(scope))
-            is CostPart.Discard -> of(part.what, Zone.Hand)
+            is CostPart.Discard -> of(part.what, Zone.Hand, discardable(scope, payer))
             is CostPart.Exile -> of(part.what, part.from)
             is CostPart.ReturnToHand -> of(part.what, Zone.Battlefield)
             is CostPart.PutOnBottomOfLibrary -> of(part.what, part.from)
@@ -437,7 +437,7 @@ internal object Costs {
         parts.forEachIndexed { i, part ->
             scope.bind((part as? CostPart.Sacrifice)?.preBind ?: (part as? CostPart.Exile)?.preBind, NamedValue.Objects(chosen[i]))
         }
-        val moved = if (parts.first() is CostPart.Sacrifice) Actions.sacrifice(act, scope.cause, chosen.flatten(), scope.sacrificeCausedBy)
+        val moved = if (parts.first() is CostPart.Sacrifice) Actions.sacrifice(act, scope.cause, chosen.flatten(), scope.causedBy)
             else Actions.moveTo(act, scope.cause, chosen.flatten(), Zone.Exile, listOf(Meaning.Paid))
         parts.forEachIndexed { i, part ->
             val after = chosen[i].mapNotNull { moved[it] }
@@ -474,7 +474,7 @@ internal object Costs {
             is CostPart.Sacrifice -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", later, extra = sacrificable(scope))
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                val moved = Actions.sacrifice(act, cause, chosen, scope.sacrificeCausedBy)
+                val moved = Actions.sacrifice(act, cause, chosen, scope.causedBy)
                 scope.bind(part.postBind, NamedValue.Objects(moved.values.toList()))
             }
             is CostPart.Discard -> {
@@ -648,9 +648,13 @@ internal object Costs {
 
     /** The objects [payer] could use for [what] in [zone]: their own permanents, or cards they own there. */
     /** znr sweep: whether a permanent can be sacrificed by this cost: not one that can't be ([Actions.cantBeSacrificed], CR 701.21a), so an
-     * "unless you sacrifice" or "you may sacrifice … If you do" can't be paid with it (CR 118.3). znr fixes: a cost the payer chose to pay
-     * isn't caused by the spell or ability ([Scope.sacrificeCausedBy], CR 118.12), so "can't cause you to sacrifice" doesn't bar it. */
-    private fun sacrificable(scope: Scope): (ObjectId) -> Boolean = { id -> !Actions.cantBeSacrificed(scope.act, id, scope.sacrificeCausedBy) }
+     * "unless you sacrifice" or "you may sacrifice … If you do" can't be paid with it (CR 118.3), nor one the spell or ability containing the cost can't
+     * cause its payer to sacrifice ([Scope.causedBy], CR 614.17b). */
+    private fun sacrificable(scope: Scope): (ObjectId) -> Boolean = { id -> !Actions.cantBeSacrificed(scope.act, id, scope.causedBy) }
+
+    /** emn fixes: whether [payer] can discard a card for this cost: not one the spell or ability containing it can't cause them to discard (CR 614.17b). */
+    private fun discardable(scope: Scope, payer: PlayerId): (ObjectId) -> Boolean =
+        Actions.cantBeMadeToDiscard(scope.act, payer, scope.causedBy).let { shielded -> { !shielded } }
 
     /** cr 08: whether [id] can be untapped by this cost: a tapped permanent that can become untapped (CR 118.3). */
     private fun untappable(scope: Scope, id: ObjectId): Boolean = scope.act.state.obj(id)?.tapped == true &&

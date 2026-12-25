@@ -100,7 +100,7 @@ internal object Combat {
             val rest = arcanum.api.Cost(c.cost.parts.filter { it !is arcanum.api.CostPart.Mana })
             if (rest.parts.isEmpty()) return@forEachIndexed
             val cause = arcanum.engine.action.Cause(player, c.creature, key = "combat-cost:${c.creature}:$i")
-            val scope = arcanum.engine.resolution.Scope(act, cause, c.names, null)
+            val scope = arcanum.engine.resolution.Scope(act, cause, c.names, null).also { it.causedBy = c.ability.controller }
             require(arcanum.engine.resolution.Costs.canPay(scope, player, rest)) {
                 "The cost to attack or block with ${c.creature} can't be paid in full (CR 508.1j, 509.1f: no partial payments)"
             }

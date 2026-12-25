@@ -343,6 +343,7 @@ class AerFixCostsScenariosTest {
         alice.activates(censer)
         assertEquals(can, decision<Decision.ChooseObjects>().options.toSet())
         alice.chooses(rival)
+        pays()
         resolveAll()
         alice.casts(witherer)
         resolveAll()

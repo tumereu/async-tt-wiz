@@ -1725,7 +1725,14 @@ internal object Effects {
                     else -> act.chooseColor(player, scope.self, produced.filterNotNull()).let { c -> List(amount) { c } }
                 }
             }
-            is ManaKind.AsCouldProduce -> e.value(kind.amount).let { amount -> act.chooseColor(player, scope.self, Color.all).let { c -> List(amount) { c } } }
+            // rna fixes: not a mana ability (a spell's, a targeted trigger's): the types those objects could produce, colourless among them
+            // (CR 106.7), none when they could produce none
+            is ManaKind.AsCouldProduce -> {
+                val amount = e.value(kind.amount)
+                val types = arcanum.engine.mana.Mana.couldProduce(arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() }), e, kind.filter)
+                if (amount <= 0 || types.isEmpty()) emptyList()
+                else act.chooseManaType(player, scope.self, types.filterNotNull(), colorless = null in types).let { c -> List(amount) { c } }
+            }
             // ecl: CR 105.4, 106.1: one mana of each colour among the objects
             is ManaKind.EachColorAmong -> e.objects(kind.objects).flatMap { e.characteristics(it)?.colors.orEmpty() }.distinct()
         }

@@ -618,7 +618,8 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             }
         } }
         is Decision.ChooseColor -> Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
-            NumberedOptions(decision.among.map { color -> { cast.answer(Answer.ColorChoice(color)) } })
+            NumberedOptions(decision.among.map<arcanum.api.Color, () -> Unit> { color -> { cast.answer(Answer.ColorChoice(color)) } } +
+                (if (decision.colorless) listOf<() -> Unit>({ cast.answer(Answer.Colorless) }) else emptyList()))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (color in decision.among) OutlinedButton({ cast.answer(Answer.ColorChoice(color)) },
                     contentPadding = PaddingValues(start = 10.dp, end = 14.dp)) {
@@ -628,6 +629,12 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
                     }
                     Spacer(Modifier.width(6.dp))
                     Text(colorName(color.symbol))
+                }
+                // STK-287 (owner, 2026-12-23), CR 106.7: "any type … could produce" with colourless among the types: {C} after the colours
+                if (decision.colorless) OutlinedButton({ cast.answer(Answer.Colorless) }, contentPadding = PaddingValues(start = 10.dp, end = 14.dp)) {
+                    Box(Modifier.size(16.dp)) { CardSymbol("C") }
+                    Spacer(Modifier.width(6.dp))
+                    Text(colorName('C'))
                 }
             }
         }
@@ -1137,6 +1144,7 @@ internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<Strin
     is Answer.YesNo -> if (answer.yes) "Yes" else "No"
     is Answer.Option -> optionText(flow, names, answer.chosen)
     is Answer.ColorChoice -> colorName(answer.color.symbol)
+    is Answer.Colorless -> colorName('C')
     is Answer.Colors -> answer.chosen.joinToString { colorName(it.symbol) }
     is Answer.Player -> org.asyncttwiz.automatum.PlayerNames.of(names, answer.player.value, "A player", "CastPanel")
     is Answer.Division -> answer.shares.joinToString { "${it.amount} to ${targetName(flow, play, names, it.target)}" }

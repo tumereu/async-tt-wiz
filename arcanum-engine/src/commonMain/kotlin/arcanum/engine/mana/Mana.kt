@@ -388,7 +388,7 @@ internal object Mana {
      * of their mana abilities would make, read as its controller's, with the replacements that would apply to it; through another such
      * "could produce" ability among them too (a sacrificed Reflecting Pool: what the other lands could produce; an opponent's Exotic
      * Orchard: what your lands could), each object read once, so a loop of them adds nothing. */
-    private fun couldProduce(snap: Snapshot, eval: Evaluator, filter: ObjectFilter): List<Color?> {
+    fun couldProduce(snap: Snapshot, eval: Evaluator, filter: ObjectFilter): List<Color?> {
         val types = LinkedHashSet<Color?>()
         val read = HashSet<ObjectId>()
         val queue = ArrayDeque(eval.each(filter))

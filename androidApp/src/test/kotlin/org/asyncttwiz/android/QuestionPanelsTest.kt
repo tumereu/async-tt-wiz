@@ -190,6 +190,18 @@ class QuestionPanelsTest {
         assertEquals(listOf<Answer>(Answer.ColorChoice(arcanum.api.Color.Green)), q.answers)
     }
 
+    // STK-287 (owner, 2026-12-23), CR 106.7: "one mana of any type that a land you control could produce" with a land that makes {C}: a
+    // {C} button after the colours, which answers colourless
+    @Test fun aColourOrColorless() {
+        kit.opening()
+        val line = "{T}: Add one mana of any type that a land you control could produce."
+        val q = show(Decision.ChooseColor(id("color-colorless"), kit.me, spark(), listOf(arcanum.api.Color.Blue, arcanum.api.Color.Green), colorless = true), line)
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/color-colorless.png",
+            "Choosing the type of mana a land could produce: the swatch buttons Blue and Green, then a {C} button, Colorless, after them.")
+        compose.onNodeWithText("Colorless").performClick()
+        assertEquals(listOf<Answer>(Answer.Colorless), q.answers)
+    }
+
     // STK-263 (owner, 2026-12-23), CR 106.1a: two mana of different colours: one panel where two colours are tapped on, then OK; OK
     // waits for exactly two, and a tap takes a colour back off
     @Test fun twoDifferentColours() {

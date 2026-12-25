@@ -339,6 +339,17 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
     }
 
+    /** rna fixes: a type of mana among [among] and colourless when [colorless] ("one mana of any type that a land you control could
+     * produce", CR 106.7): null is colourless; asked only when there are two or more. */
+    fun chooseManaType(player: PlayerId, source: ObjectId?, among: List<Color>, colorless: Boolean): Color? {
+        if (!colorless) return chooseColor(player, source, among)
+        if (among.isEmpty()) return null
+        return when (val answer = ask { Decision.ChooseColor(it, player, source, among, colorless = true) }) {
+            is Answer.Colorless -> null
+            else -> (answer as Answer.ColorChoice).color
+        }
+    }
+
     /**
      * [min] to [max] different colours among [among], chosen at once ([Decision.ChooseColors]; CR 105.1, 106.1a): those [colorsAhead]
      * says first (a payment's triggered mana abilities, CR 605.4a), the rest asked; all that are offered without asking when no more

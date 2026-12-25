@@ -4798,7 +4798,7 @@ internal class Sentences(
                     } else steps += renameRepeatedTargets(parsed, context, targetsFrom) // rtr chunk 08
                     // dmu sweep: any later sentence's "it" ("Put the rest on the bottom of your library in a random order. It gains haste …")
                     if (parsed != null && context.it == itBefore && all.drop(index + 1).any { IT_WORD.containsMatchIn(it) })
-                        if (all.getOrNull(index + 1)?.startsWith("It deals ") != true || !nameCreatedToken(steps, context, stepsFrom))
+                        if (all.getOrNull(index + 1)?.let { it.startsWith("It ") && !it.startsWith("It has ") } != true || !nameCreatedToken(steps, context, stepsFrom))
                             nameTargetPutOntoBattlefield(steps, context, targetsFrom, stepsFrom)
                     context.previous = targetsFrom to stepsFrom
                     // aer sweep: after a sentence about its one new target only, "it" is that target, not this object its trigger is about ("When this
@@ -4822,7 +4822,10 @@ internal class Sentences(
     }
 
     /** dom chunk 06: after a sentence that creates one token, the next sentence's "It deals …" is that token's damage ("III — Create an X/X black Nightmare Horror
-     * creature token, where X is half your life total, rounded up. It deals X damage to you.": the token deals the damage, CR 608.2c). */
+     * creature token, where X is half your life total, rounded up. It deals X damage to you.": the token deals the damage, CR 608.2c).
+     * dom sweep: any next sentence led by "It" ("It fights up to one target creature you don't control.", "It gains haste until end of turn.
+     * Exile it at the beginning of the next end step."): in a spell it named the spell or an earlier object; "It has …" is the token's own
+     * ability, read into the token. */
     private fun nameCreatedToken(steps: MutableList<Step>, context: Context, stepsFrom: Int): Boolean {
         if (steps.size != stepsFrom + 1) return false
         val create = (steps.last() as? Step.Do)?.effect as? Effect.CreateToken ?: return false

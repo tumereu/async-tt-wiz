@@ -478,7 +478,10 @@ internal object Actions {
         val enchant = face.abilities.filterIsInstance<Keyword.Enchant>().map { it.what }
         fun legal(host: TargetRef) = !creature && arcanum.engine.sba.StateBasedActions.canEnchant(act, id, controller, enchant, host, board)
         if (named != null) return if (legal(named)) Entering(true, named) else Entering(false, null)
-        val objects = act.state.phasedIn.filter { legal(TargetRef.Object(it)) }
+        // vcube chunk 02: also cards of a zone its enchant ability names ("enchant creature card in a graveyard")
+        val elsewhere = (arcanum.engine.sba.StateBasedActions.enchantedZones(enchant) - Zone.Battlefield)
+            .flatMap { zone -> act.state.players.flatMap { act.state.zone(zone, it.id) }.distinct() }
+        val objects = (act.state.phasedIn + elsewhere).filter { legal(TargetRef.Object(it)) }
         val players = act.state.players.map { it.id }.filter { legal(TargetRef.Player(it)) }
         val chosen = when {
             objects.isEmpty() && players.isEmpty() -> null

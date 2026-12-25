@@ -92,15 +92,15 @@ internal object Costs {
             is CostPart.ManaCostOf -> false
             CostPart.TapSelf -> scope.self?.let { state.obj(it) }?.let { it.zone == Zone.Battlefield && !it.tapped } ?: false
             CostPart.UntapSelf -> scope.self?.let { state.obj(it) }?.let { it.zone == Zone.Battlefield && untappable(scope, it.id) } ?: false
-            is CostPart.TapObjects -> candidates(scope, payer, part.what, Zone.Battlefield) { !(state.obj(it)?.tapped ?: true) }.size >= count(scope, part.what)
-            is CostPart.UntapObjects -> candidates(scope, payer, part.what, Zone.Battlefield) { untappable(scope, it) }.size >= count(scope, part.what)
+            is CostPart.TapObjects -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Battlefield) { !(state.obj(it)?.tapped ?: true) })
+            is CostPart.UntapObjects -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Battlefield) { untappable(scope, it) })
             // znr sweep: not a permanent that can't be sacrificed, which the sacrifice would leave (CR 701.21a, 118.3)
-            is CostPart.Sacrifice -> candidates(scope, payer, part.what, Zone.Battlefield, sacrificable(scope)).size >= count(scope, part.what)
-            is CostPart.Discard -> candidates(scope, payer, part.what, Zone.Hand).size >= count(scope, part.what)
-            is CostPart.Exile -> candidates(scope, payer, part.what, part.from).size >= count(scope, part.what)
-            is CostPart.ReturnToHand -> candidates(scope, payer, part.what, Zone.Battlefield).size >= count(scope, part.what)
-            is CostPart.PutOnBottomOfLibrary -> candidates(scope, payer, part.what, part.from).size >= count(scope, part.what)
-            is CostPart.Reveal -> candidates(scope, payer, part.what, Zone.Hand).size >= count(scope, part.what)
+            is CostPart.Sacrifice -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Battlefield, sacrificable(scope)))
+            is CostPart.Discard -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Hand))
+            is CostPart.Exile -> enough(scope, part.what, candidates(scope, payer, part.what, part.from))
+            is CostPart.ReturnToHand -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Battlefield))
+            is CostPart.PutOnBottomOfLibrary -> enough(scope, part.what, candidates(scope, payer, part.what, part.from))
+            is CostPart.Reveal -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Hand))
             // CR 119.4: a player can pay life only if their life total is at least that much
             // cr 05: 0 life can always be paid, at any life total (CR 118.3b, 119.4b)
             is CostPart.PayLife -> scope.value(part.amount).let { n -> n <= 0 || state.player(payer).life >= n && !Actions.cantLoseLife(scope.act, payer) } // mh3: CR 119.8
@@ -403,7 +403,24 @@ internal object Costs {
     private fun count(scope: Scope, what: CostObjects): Int = when (what) {
         CostObjects.Self -> 1
         is CostObjects.These -> scope.objects(what.objects).size.let { n -> if (n == 0 && !arcanum.engine.casting.Costs.mayBeNone(what.objects)) 1 else n }
-        is CostObjects.Choose -> what.count?.let { scope.value(it) } ?: 0
+        // aer sweep: none is enough of "up to N", at least one of "one or more"
+        is CostObjects.Choose -> if (what.upTo) 0 else what.count?.let { scope.value(it) } ?: what.atLeast ?: 0
+    }
+
+    /** aer sweep, CR 118.3: whether [options] are enough to pay with [what]: as many as it takes, with what they must have together. */
+    private fun enough(scope: Scope, what: CostObjects, options: List<ObjectId>): Boolean {
+        val n = count(scope, what)
+        if (options.size < n) return false
+        if (what !is CostObjects.Choose) return true
+        val e = scope.eval()
+        return what.shared?.let { q -> n < 2 || options.any { a -> options.count { b -> b != a && e.shares(q, a, b) } >= n - 1 } } != false && together(scope, what, options)
+    }
+
+    /** aer sweep: whether [ids] have what [what] asks of the chosen ones together: a total, different values of a quality (CR 118.3, 205.2a). */
+    private fun together(scope: Scope, what: CostObjects.Choose, ids: List<ObjectId>): Boolean {
+        val e = scope.eval()
+        return what.total?.let { t -> ids.sumOf { e.property(t.property, it) } >= scope.value(t.atLeast) } != false &&
+            what.distinct?.let { d -> e.distinct(d.quality, ids) >= d.atLeast } != false
     }
 
     /** aer fixes: how many counters of [kind] (of every kind when null) are on [id] (CR 122.1). */
@@ -471,7 +488,15 @@ internal object Costs {
         return when (what) {
             is CostObjects.Choose -> {
                 val n = what.count?.let { scope.value(it) }
-                scope.act.chooseObjects(payer, scope.self, options, n ?: 0, n, "Choose to $verb", hidden)
+                val total = what.total
+                val e = scope.eval()
+                // aer sweep: only objects with enough others that share the quality; the chosen ones all share it (CR 118.3, 201.2)
+                val sharing = what.shared?.let { q -> options.filter { a -> options.count { b -> b != a && e.shares(q, a, b) } >= (n ?: 1) - 1 } } ?: options
+                val chosen = if (total != null) scope.act.chooseReaching(payer, scope.self, sharing, 1, total.copy(atLeast = arcanum.api.Value.Fixed(scope.value(total.atLeast))), "Choose to $verb")
+                    else scope.act.chooseObjects(payer, scope.self, sharing, count(scope, what), n, "Choose to $verb", hidden)
+                what.shared?.let { q -> require(chosen.all { a -> chosen.all { b -> a == b || e.shares(q, a, b) } }) { "The chosen objects must share $q" } }
+                what.distinct?.let { d -> require(together(scope, what, chosen)) { "They must have ${d.atLeast} or more different ${d.quality} among them" } }
+                chosen
             }
             else -> options
         }

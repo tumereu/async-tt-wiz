@@ -375,6 +375,25 @@ internal object Costs {
         arcanum.api.Objects.ThisAbility -> false
     }
 
+    // aer sweep
+    /** Whether [part] is paid with an object it names one by one that isn't there ([mayBeNone]), so it can't be paid (CR 118.3, 400.7). */
+    fun namesNothing(part: CostPart, eval: Evaluator): Boolean {
+        val what = when (part) {
+            is CostPart.Sacrifice -> part.what
+            is CostPart.TapObjects -> part.what
+            is CostPart.UntapObjects -> part.what
+            is CostPart.Discard -> part.what
+            is CostPart.Exile -> part.what
+            is CostPart.ReturnToHand -> part.what
+            is CostPart.PutOnBottomOfLibrary -> part.what
+            is CostPart.Reveal -> part.what
+            is CostPart.RemoveCounters -> part.from
+            is CostPart.PutCounters -> part.on
+            else -> null
+        } as? CostObjects.These ?: return false
+        return !mayBeNone(what.objects) && eval.objects(what.objects).isEmpty()
+    }
+
     // cr 25
     /** Whether counters of a kind can't be put on an object by [player] paying a cost of [source] ("… can't have counters put on them", CR 614.17b). */
     fun countersBarred(snap: Snapshot, player: PlayerId, source: ObjectId?): (ObjectId, arcanum.api.CounterKind) -> Boolean {

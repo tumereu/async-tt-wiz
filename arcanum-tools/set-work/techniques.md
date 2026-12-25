@@ -272,6 +272,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "You may <cost> rather than pay ~'s crew/equip/... cost" = `Mechanic.AbilityAlternativeCost(AbilityOf(source = Is(Self),
   keyword), cost)`. "N damage to A and M damage to B" is one `DealDamage` with `also` (CR 608.2f). "[A] unless [player] has
   ~ deal N damage to them" = `Choice.Option("damage", ...)` + `If(Chose)`.
+- After a sentence with one object target, "its power", "if it has/was ..." is that target's (`itsOfTheTargetBefore`), and
+  "if it was kicked/cast" too (`howTheTargetBeforeWasCast`), unread where it may be this object's own (CR 608.2c).
+- "Instead of putting it into your graveyard" about a discard = `EventPattern.Discard.to = Graveyard`; "instead of putting
+  it anywhere else" leaves it null and still applies after another replacement (CR 616.1f).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -421,6 +425,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - One permanent pays once: for mana in one of the ways that could tap it (`Mana.oncePerObject`), and for one part of a cost
   paid as something resolves (CR 118.3); probe both with a single object that fits two parts. An optional extra cost that
   can't be met is `Decision.May.payable == false`. "Left under your control" judges the last controller, not the owner.
+- Engine code about *cards* of a hand, library, graveyard or exile uses `state.cardsIn(zone, owner)`: a token or copy may
+  lie there (CR 109.2a). A copy of a spell has no `state.obj`, only its `stackItems` entry (CR 707.10a).
+- Nothing is asked where only choosing nothing is possible (X = 0, "up to 0"): no `targets()`/`chooseNone()` there.
+- `Engine.options` offers sample blocks only: test a double block with `blocks(a to x, b to x)`, a forbidden one with
+  `assertFailsWith`.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

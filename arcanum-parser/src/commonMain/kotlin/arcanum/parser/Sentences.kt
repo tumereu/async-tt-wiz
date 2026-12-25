@@ -4798,6 +4798,10 @@ internal class Sentences(
                         if (all.getOrNull(index + 1)?.startsWith("It deals ") != true || !nameCreatedToken(steps, context, stepsFrom))
                             nameTargetPutOntoBattlefield(steps, context, targetsFrom, stepsFrom)
                     context.previous = targetsFrom to stepsFrom
+                    // aer sweep: after a sentence about its one new target only, "it" is that target, not this object its trigger is about ("When this
+                    // creature enters, target creature you control gets +1/+1 until end of turn. You may put a -1/-1 counter on it.", CR 608.2c)
+                    if (parsed != null && context.it == itBefore && context.targets.size == targetsFrom + 1 && self.none { sentence.contains(it, ignoreCase = true) } &&
+                        (itBefore is Objects.EventObject || itBefore == Objects.Self)) context.targetInSelfTrigger()?.let { context.it = it }
                     if (itNumber != null && itX == null && X_WORD.containsMatchIn(sentence))
                         itX = Value.Of(itNumber.second, itReferent(itNumber.first, steps, context)
                             ?: (if (itNumber.first == "creature" || itNumber.first == "permanent") sacrificedReferent(steps) else null) ?: return null,
@@ -11354,7 +11358,25 @@ internal class Sentences(
          * nearer one, CR 608.2c), else the triggering event's amount; null: neither (unread, never guessed). */
         fun thatMany(): Value? = thatMuch ?: Value.EventAmount.takeIf { event != null }
         // chunk 20: the event's object in a trigger ("that creature")
+        // aer sweep: in a trigger on this object itself, which its text calls "this creature" or "it", "that creature" is the target named before
+        // ("When this creature enters, untap target creature you control. You may sacrifice that creature.", CR 608.2c)
         var that: Objects? = null
+            get() = if (field is Objects.EventObject) targetInSelfTrigger() ?: field else field
+
+        /** aer sweep: in a trigger on what this object itself does and no other creature (its own zone change, attack, block, becoming blocked, damage to a
+         * player), the object target named before; else null. */
+        fun targetInSelfTrigger(): Objects? {
+            targetInSelfZoneChange()?.let { return it }
+            val subject = when (val e = event) {
+                is EventPattern.Attack -> e.attacker
+                is EventPattern.Block -> e.blocker.takeIf { !e.perAttacker }
+                is EventPattern.BecomesBlocked -> e.attacker.takeIf { !e.perBlocker }
+                is EventPattern.Damage -> e.source.takeIf { e.to.objects == null && e.to.players != null }
+                else -> null
+            } ?: return null
+            if (((subject as? ObjectFilter.And)?.all?.firstOrNull() ?: subject) != ObjectFilter.Is(Objects.Self)) return null
+            return targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+        }
         // dsk chunk 01: the creature manifested ("that creature" after "manifest dread")
         var manifested: Objects? = null
         // tla chunk 03: the value "where X is" defines for these instructions
@@ -12658,7 +12680,9 @@ internal class Sentences(
             Step.ForEach(arcanum.api.Each.Objects(Objects.Bound("chosen")), bind = "card", steps = listOf(
                 Step.Do(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))))
         // fdn chunk 02: "When enchanted creature dies, return this card to its owner's hand.": by then the Aura is a new object in the graveyard (CR 400.7, 704.5m)
-        if (Fdn.RETURN_THIS_CARD_TO_HAND.matches(sentence) && enchantedLeft(context.event))
+        // aer sweep: also by its name
+        if (enchantedLeft(context.event) && (Fdn.RETURN_THIS_CARD_TO_HAND.matches(sentence) ||
+                Aer.RETURN_TO_OWNERS_HAND.matchEntire(sentence)?.let { isSelf(it.groupValues[1]) } == true))
             return listOf(Step.Do(Effect.Move(Objects.SelfAfter, Destination(Zone.Hand))))
         // vow chunk 05: "When enchanted creature dies, return this card to the battlefield transformed under your control attached to target opponent."
         // (the Aura in the graveyard, CR 400.7; it enters back face up, CR 712.14a, attached to the player the effect names, CR 303.4f)
@@ -13842,7 +13866,15 @@ internal class Sentences(
                 context.it = Objects.Bound("exiled")
                 listOf(CostPart.Exile(CostObjects.These(it), from = Zone.Battlefield, postBind = "exiled"))
             }
-            val parts = them ?: exileIt ?: costPart(action) ?: oneCostOnIt(action, context) ?: exileThatCard(action, context) ?: costPartsJoined(action, context)
+            val parts = (them ?: exileIt ?: costPart(action) ?: oneCostOnIt(action, context) ?: exileThatCard(action, context) ?: costPartsJoined(action, context))
+                // aer sweep: the Aura is a card in a graveyard by then, not a permanent to return ("When enchanted creature dies, you may return this
+                // card to its owner's hand. If you do, …", CR 400.7f, 704.5m): read as the instruction, which finds it there
+                ?.takeUnless { it.singleOrNull() == CostPart.ReturnToHand(CostObjects.Self) && enchantedLeft(context.event) }
+                // aer sweep: "sacrifice one or more creatures" as something resolves: any number but none, not an X announced before (CR 118.3)
+                ?.map { p ->
+                    val what = (p as? CostPart.Sacrifice)?.what as? CostObjects.Choose
+                    if (what?.count == Value.Announced("X") && action.startsWith("Sacrifice one or more ")) (p as CostPart.Sacrifice).copy(what = what.copy(count = null, atLeast = 1)) else p
+                }
             // fix1: "you may exile target historic permanent you control. If you do, return that card …", "you may exile Hikari. If
             // you do, return it …": "it" and "that card" are the exiled card (CR 400.7, 603.7c), named as it is exiled
             val refersBack = REFERS_BACK.containsMatchIn(m.groupValues[2])
@@ -17646,7 +17678,9 @@ internal class Sentences(
     /** fdn chunk 02, inr sweep: the event is the enchanted object leaving the battlefield for a graveyard ("When enchanted creature
      * dies"): by the time its trigger resolves, an Aura is a new object in the graveyard (CR 400.7, 704.5m, 113.6m). */
     private fun enchantedLeft(event: EventPattern?): Boolean =
-        event is EventPattern.ZoneChange && event.objects == ObjectFilter.Is(Objects.AttachedTo(Objects.Self)) && event.to == Zone.Graveyard
+        event is EventPattern.ZoneChange && event.objects == ObjectFilter.Is(Objects.AttachedTo(Objects.Self)) &&
+            // aer sweep: also "leaves the battlefield", wherever it went: the Aura is put into a graveyard too (CR 704.5m)
+            (event.to == Zone.Graveyard || event.to == null && event.from == Zone.Battlefield)
 
     private fun bindTokens(steps: List<Step>): List<Step>? {
         val index = steps.indexOfLast { (it as? Step.Do)?.effect is Effect.CreateToken }.takeIf { it >= 0 } ?: return null

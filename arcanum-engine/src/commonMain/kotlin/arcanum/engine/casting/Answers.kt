@@ -289,7 +289,7 @@ internal object Answers {
      * [Plan.shortfall]), enough life (CR 119.4), energy, cards to mill, counters to remove from the objects it names (CR 118.3). */
     fun payable(plan: Plan, parts: List<CostPart>): Boolean = parts.all { part ->
         val you = plan.snap.state.player(plan.player)
-        when (part) {
+        if (Costs.namesNothing(part, plan.eval)) false else when (part) { // aer sweep
             // cr 05: 0 life can always be paid (CR 118.3b, 119.4b)
             is CostPart.PayLife -> plan.eval.value(part.amount).let { n -> n <= 0 || you.life >= n && (
                 plan.snap.view.players[plan.player]?.mechanics.orEmpty().none { it.mechanic == arcanum.api.Mechanic.CantLoseLife } &&

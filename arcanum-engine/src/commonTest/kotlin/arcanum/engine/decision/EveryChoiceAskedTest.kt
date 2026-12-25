@@ -156,6 +156,43 @@ class EveryChoiceAskedTest {
         expect { alice.library has "Forest" }
     }
 
+    // CR 118.3, 601.2h, 608.2d: two parts of a cost paid as something resolves: what the first may take is what leaves the second something, and that only answer is asked, for each
+    @Test
+    fun theOnlyObjectThatLeavesTheRestPayableIsAsked() {
+        val levy = Cards.invent("Quarry Levy", "{0}", "Enchantment", "When this enchantment enters, you may sacrifice an artifact and a creature. If you do, draw a card.")
+        scenario {
+            alice.battlefield(golem, trinket)
+            alice.hand(levy)
+            alice.library("Plains")
+            askEvery(alice)
+            alice.casts(levy)
+            resolveAll()
+            answer(Answer.YesNo(true))
+            assertEquals(listOf(card(trinket)), decision<Decision.ChooseObjects>().options, "the Golem is the only creature")
+            alice.chooses(trinket)
+            assertEquals(listOf(card(golem)), decision<Decision.ChooseObjects>().options)
+            alice.chooses(golem)
+            assertNull(pending)
+            expect {
+                alice.graveyard has trinket
+                alice.graveyard has golem
+                alice.hand has "Plains"
+            }
+        }
+        // The Golem alone doesn't pay both parts: theirs to decline
+        scenario {
+            alice.battlefield(golem)
+            alice.hand(levy)
+            askEvery(alice)
+            alice.casts(levy)
+            resolveAll()
+            assertEquals(false, decision<Decision.May>().payable)
+            answer(Answer.YesNo(false))
+            assertNull(pending)
+            expect { alice.battlefield has golem }
+        }
+    }
+
     // CR 106.7, 605.3: the only colour a mana ability can make, tapped by hand; paying for something asks nothing new
     @Test
     fun theOnlyColourOfAManaAbilityIsAskedButNotInAPayment() = scenario {

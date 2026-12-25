@@ -136,6 +136,8 @@ internal object Options {
         if (d is Decision.ManaPayment) return true
         val snap = Snapshot(state, prefs = prefs)
         if (d is Decision.Announce) return anyCost || announced(snap, pending, 1, budget).isNotEmpty()
+        // aer sweep: every way to pay is too expensive: the rules allow what was chosen, only its cost doesn't (CR 601.2h)
+        if (anyCost && d is Decision.ChooseOption && d.options.isNotEmpty() && d.unpayable.containsAll(d.options)) return true
         // A sample that fails isn't proof (deny only with proof)
         return tries(snap, pending).any { goesOnAfter(snap, pending, it, budget, anyCost) } || !everyTried(d, pending)
     }

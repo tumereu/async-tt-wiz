@@ -593,7 +593,10 @@ internal object Mana {
                                 val single = choice.min <= 1 && choice.total == null && choice.shared == null && choice.distinct == null
                                 // CR 601.2g before 601.2h: what the cost taps must still be there and untapped; what the cost moves away may tap
                                 // for mana first but can't also go for mana
-                                val free = choice.options.filter { o -> o !in reserved.tapped && (part is CostPart.TapObjects || o !in reserved.leaving) }
+                                // aer sweep: nor what this cost moves away by name ("Sacrifice this artifact, Sacrifice an artifact", CR 601.2h)
+                                val away = parts.any { it !== part && arcanum.engine.casting.Costs.usesOf(it) == arcanum.engine.casting.Costs.Uses.Moves &&
+                                    arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self }
+                                val free = choice.options.filter { o -> o !in reserved.tapped && (part is CostPart.TapObjects || o !in reserved.leaving && !(away && o == id)) }
                                 // CR 602.2b, 601.2h: a cost can't be paid without enough objects; "with total mana value N or greater" (collect
                                 // evidence, CR 701.59a) the first ones that reach it, "exactly N" some that add up to it
                                 // CR 601.2h: the payer's own choice, when given, is the only set

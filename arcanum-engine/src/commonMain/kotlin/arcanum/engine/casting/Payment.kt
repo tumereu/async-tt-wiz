@@ -429,7 +429,8 @@ internal object Payment {
         }
         fun objects(what: CostObjects, of: KeyedPart = kp): List<ObjectId> = when (what) {
             CostObjects.Self -> listOf(plan.sourceId)
-            is CostObjects.These -> eval.objects(what.objects)
+            // aer sweep: CR 118.3, 400.7
+            is CostObjects.These -> if (Costs.namesNothing(of.part, eval)) refuse("There is nothing to ${Costs.describe(of.part).lowercase()}") else eval.objects(what.objects)
             is CostObjects.Choose -> (plan.choices.names[Plan.OBJECTS + of.key] as? NamedValue.Objects)?.ids
                 ?: refuse("Nothing chosen for ${Costs.describe(of.part)}")
         }

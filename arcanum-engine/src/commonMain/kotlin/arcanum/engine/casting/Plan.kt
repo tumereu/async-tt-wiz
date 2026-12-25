@@ -1117,42 +1117,30 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return null
     }
 
-    /**
-     * lci: CR 601.2h: each object pays one part of the cost: one sacrificed, exiled, discarded or returned for a part is gone for
-     * the others, and one tapped for a part can't be tapped for another ("Craft with a Dinosaur, a Merfolk, …": a Dinosaur
-     * Merfolk is one of them). The group of [part] whose objects must differ, or null.
-     */
-    private fun distinctGroup(part: CostPart): Int? = when (part) {
-        is CostPart.Sacrifice, is CostPart.Exile, is CostPart.Discard, is CostPart.ReturnToHand -> 0
-        is CostPart.TapObjects -> 1
-        is CostPart.UntapObjects -> 2
-        else -> null
-    }
-
-    /** [choice] for [kp] without the objects already chosen for another part of its [distinctGroup]. */
+    /** [choice] for [kp] without the objects another part of its [Costs.usesOf] takes: those chosen for it, and (aer sweep) those it names
+     * ("Sacrifice this creature, Sacrifice a creature"). */
     private fun notUsedByOthers(kp: KeyedPart, choice: Costs.ObjectChoice): Costs.ObjectChoice {
-        val group = distinctGroup(kp.part) ?: return choice
-        val used = total.parts.filter { it.key != kp.key && distinctGroup(it.part) == group }
-            .flatMap { (choices.names[OBJECTS + it.key] as? NamedValue.Objects)?.ids.orEmpty() }.toSet()
+        val uses = Costs.usesOf(kp.part) ?: return choice
+        val used = total.parts.filter { it.key != kp.key && Costs.usesOf(it.part) == uses }.flatMap { other ->
+            when (val what = Costs.objectsOf(other.part)) {
+                arcanum.api.CostObjects.Self -> listOf(sourceId)
+                is arcanum.api.CostObjects.These -> if (Costs.mayBeNone(what.objects)) emptyList() else eval.objects(what.objects)
+                else -> (choices.names[OBJECTS + other.key] as? NamedValue.Objects)?.ids.orEmpty()
+            }
+        }.toSet()
         return if (used.isEmpty()) choice else choice.copy(options = choice.options.filter { it !in used })
     }
 
-    /** CR 601.2h: whether the parts still to choose objects for can each have their least number of different objects (a
-     * matching of their places to objects, each object used once within its [distinctGroup]). */
+    /** CR 601.2h: whether the parts still to choose objects for can each have their least number of different objects
+     * ([Costs.eachHasItsOwn], within each [Costs.usesOf]). */
     private fun distinctObjectsSuffice(): Boolean {
-        val open = total.parts.filter { kp -> distinctGroup(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
-        return open.groupBy { distinctGroup(it.part) }.values.all { parts ->
-            if (parts.size < 2) return@all true
-            val places = parts.flatMap { kp ->
+        val open = total.parts.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
+        return open.groupBy { Costs.usesOf(it.part) }.values.all { parts ->
+            parts.size < 2 || Costs.eachHasItsOwn(parts.flatMap { kp ->
                 val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }
                     ?: return@flatMap emptyList()
                 List(choice.min) { choice.options }
-            }
-            val holder = mutableMapOf<ObjectId, Int>()
-            fun place(i: Int, seen: MutableSet<ObjectId>): Boolean = places[i].any { o ->
-                seen.add(o) && (holder[o]?.let { place(it, seen) } ?: true).also { if (it) holder[o] = i }
-            }
-            places.indices.all { place(it, mutableSetOf()) }
+            })
         }
     }
 

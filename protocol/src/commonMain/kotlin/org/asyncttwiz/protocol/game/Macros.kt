@@ -985,7 +985,7 @@ object Macros {
 
     /** Whose [id] is on [m]: its controller, or its owner where nothing has a controller (CR 108.4). */
     private fun sideOf(m: GameModel, id: ObjectId): PlayerId? =
-        m.engine.stackItems[id]?.controller ?: m.view()[id]?.let { it.controller ?: it.owner } ?: m.engine.obj(id)?.owner
+        m.engine.stackItems[id]?.let { StackControl.of(m.engine, id) { m.view() } } ?: m.view()[id]?.let { it.controller ?: it.owner } ?: m.engine.obj(id)?.owner
 
     /** Those of [ids] named [name] (any, with no name) on the same side: [yours] the player [me]'s, else other players'. A copy
      * is never looked for on the other side than the one chosen in the recorded round. */

@@ -366,11 +366,12 @@ private fun forCopy(flow: SharedShown, decision: Decision): Boolean {
  * STK-030, UI review #5: the objects an open choice of a resolution or a trigger is about ("About:"): what it triggered on
  * and its targets, then what its resolution has named so far that the viewer may see (owner playtest 2026-11-19, N18,
  * problem report MDLPM7: "You may cast that card …" names the card its earlier step exiled), never its source nor the
- * choice's own options and other cards (drawn with the choice already, STK-224); one card once. First the cards a "you may" asks
+ * choice's own options and other cards (drawn with the choice already, STK-224), nor a card of a hand or library the viewer may not see
+ * ([drawnBeside]: the card an opponent drew, HIS-062); one card once. First the cards a "you may" asks
  * about besides its source ([Decision.May.about], owner 2026-12-23: the card being drawn, "You may reveal the first card you draw each
  * turn as you draw it", a yes or no about that card).
  */
-private fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decision: Decision): List<ObjectId> {
+internal fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decision: Decision): List<ObjectId> {
     val asked = (decision as? Decision.May)?.about.orEmpty()
     val item = decisionItem(flow, decision) ?: return asked
     val sourceCard = item.source ?: decision.source?.takeIf { it !is ObjectId.StackItem }
@@ -383,7 +384,8 @@ private fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decisio
         else -> emptySet()
     }
     val named = SharedFlow.resolutionObjects(flow.state, item.id).filter { it !in options && it != item.id && flows.shown(it) }
-    return ((asked + item.event?.objects.orEmpty().flatMap { r -> r.ids } +
+    // HIS-062, CR 402.3: "Whenever an opponent draws a card, you may …" shows nothing of the card drawn
+    return ((asked + item.event?.objects.orEmpty().flatMap { r -> r.ids }.filter { drawnBeside(flows, it) } +
         item.targets.values.flatten().filterIsInstance<TargetRef.Object>().map { t -> t.id } + named).distinct() - setOfNotNull(sourceCard))
         // One card once: an object that changed zones is the same card (its earlier object can't be shown any more)
         .groupBy { flows.atwCard(it) ?: it.toString() }.filterKeys { it != sourceCard?.let(flows::atwCard) }

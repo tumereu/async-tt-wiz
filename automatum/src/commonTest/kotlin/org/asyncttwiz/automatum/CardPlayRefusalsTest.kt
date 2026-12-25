@@ -6,6 +6,7 @@ import arcanum.engine.state.ControlSince
 import arcanum.engine.state.PlayerId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 /**
@@ -28,6 +29,24 @@ class CardPlayRefusalsTest {
         "[+1]: You gain 1 life.\n[−3]: Destroy target creature.", loyalty = "3")
     private val coffer = Cards.invent("Plays Coffer", "{2}", "Artifact", "{T}, Remove a charge counter from this artifact: Draw a card.")
     private val buster = Cards.invent("Plays Buster", "{2}", "Artifact", "{2}, {T}, Remove a charge counter from this artifact: Draw a card.")
+    private val trove = Cards.invent("Plays Trove", "{2}", "Artifact", "")
+    private val smite = Cards.invent("Plays Smite", "{0}", "Sorcery", "Destroy target creature.")
+    private val duo = Cards.invent("Plays Duo", "{0}", "Sorcery", "Destroy target creature and target artifact.")
+    private val rite = Cards.invent("Plays Rite", "{0}", "Sorcery", "As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards.")
+    private val charm = Cards.invent("Plays Charm", "{0}", "Instant", "Choose one —\n• Destroy target creature.\n• Destroy target enchantment.")
+    private val ambush = Cards.invent("Plays Ambush", "{0}", "Instant", "Cast this spell only during combat.\nYou gain 1 life.")
+    private val titan = Cards.invent("Plays Titan", "{4}", "Creature — Avatar", "You can't spend mana to cast this spell.\nConvoke", "5/5")
+    private val gale = Cards.invent("Plays Gale", "{4}{U}", "Instant",
+        "You may exile a blue card from your hand rather than pay this spell's mana cost.\nDraw two cards.")
+    private val snuff = Cards.invent("Plays Snuff", "{3}{B}", "Instant",
+        "If you control a Swamp, you may pay 4 life rather than pay this spell's mana cost.\nDraw two cards.")
+    private val edict = Cards.invent("Plays Edict", "{0}", "Legendary Sorcery", "You gain 1 life.")
+
+    /** Why the card [name], put in Alice's hand, can't be cast now: its one greyed row's reason. */
+    private fun inHand(name: String): CardPlay.Refusal? {
+        val (card) = table.put(alice, Zone.Hand, name)
+        return table.plays().of(card).single().also { assertEquals(CardPlay.Kind.Cast, it.kind) }.refusal
+    }
 
     // TBL-123 (CR 107.5): a tapped creature's {T}: Add {G} says it is tapped
     @Test fun aTappedPermanentIsTapped() {
@@ -139,14 +158,71 @@ class CardPlayRefusalsTest {
         assertEquals(CardPlay.Refusal.Cost, table.plays().of(card).single().refusal)
     }
 
-    // ZON-107, TBL-118: a flashback card in the graveyard that can't be cast now has its greyed Cast, with the engine's
-    // reason, as a hand card has; with the mana its flashback is offered instead
+    // TBL-252 (owner, 2026-12-24): a spell in the hand says what stops it: too little mana (CR 601.2g), nothing to target (601.2c), no
+    // creature to sacrifice (601.2h), no mode with a target (700.2), its own condition (601.3e), the timing (307.1)
+    @Test fun aSpellSaysWhatStopsIt() {
+        assertEquals(CardPlay.Refusal.Mana, inHand(days))
+        assertEquals(CardPlay.Refusal.NoTarget, inHand(smite))
+        assertEquals(CardPlay.Refusal.CostObjects("sacrifice"), inHand(rite))
+        assertEquals(CardPlay.Refusal.NoMode, inHand(charm))
+        assertEquals(CardPlay.Refusal.Condition, inHand(ambush))
+        table.active = table.bob
+        assertEquals(CardPlay.Refusal.Timing, inHand(rite))
+    }
+
+    // TBL-252 (owner, 2026-12-24: a generic message is far better than a false one): with an artifact and no creature, "Nothing it can target"
+    // would be false of a spell with one target of each (CR 601.2c); two ways to cast it that fail differently (CR 118.9) have no one
+    // reason; a legendary sorcery without a legendary creature (CR 205.4e) blamed the timing
+    @Test fun aSpellGivesNoReasonThatIsntCertain() {
+        table.put(alice, Zone.Battlefield, trove)
+        for (name in listOf(duo, gale, edict)) assertIs<CardPlay.Refusal.Other>(inHand(name), name)
+    }
+
+    // TBL-252, CR 601.2g, 601.2h: four Forests don't make a spell no mana may be spent on short of mana: its cost can't be paid
+    @Test fun aSpellNoManaMayPayForDoesntBlameTheMana() {
+        table.put(alice, Zone.Battlefield, "Forest", "Forest", "Forest", "Forest")
+        assertEquals(CardPlay.Refusal.Cost, inHand(titan))
+    }
+
+    // TBL-252, CR 118.9: without a Swamp there is no paying 4 life: only the mana cost counts, which lacks its mana
+    @Test fun aWayTheCardDoesntHaveNowIsPassedOver() = assertEquals(CardPlay.Refusal.Mana, inHand(snuff))
+
+    // TBL-252: each reason the engine gives for a cast or a land play that says exactly what stops it, word for word, is its own refusal;
+    // everything else stays the generic one, with the engine's words for the log
+    @Test fun eachCertainReasonForACastIsItsOwnRefusal() {
+        fun cast(message: String) = CardPlays.casting("Can't cast that: $message")
+        fun play(message: String) = CardPlays.casting("Can't play that land: $message")
+        // CR 307.1, 307.5, 305.1
+        assertEquals(CardPlay.Refusal.Timing, cast("only as a sorcery: your main phase, empty Stack (CR 307.1)"))
+        assertEquals(CardPlay.Refusal.Timing, cast("alice can cast it only as a sorcery (CR 307.5)"))
+        assertEquals(CardPlay.Refusal.Timing, play("lands are played in your main phase with an empty Stack (CR 305.1)"))
+        // CR 305.2
+        assertEquals(CardPlay.Refusal.LandPlayed, play("no land plays left this turn (CR 305.2)"))
+        // CR 101.2
+        assertEquals(CardPlay.Refusal.Stopped, play("an effect says this player can't play that land (CR 101.2)"))
+        assertEquals(CardPlay.Refusal.Stopped, cast("alice can't cast it"))
+        assertEquals(CardPlay.Refusal.Stopped, cast("alice can't cast it face down"))
+        // CR 601.2g, 601.2h
+        assertEquals(CardPlay.Refusal.Mana, CardPlays.casting(arcanum.engine.CastScreen.MANA_UNPAYABLE))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.casting(arcanum.engine.CastScreen.MANA_BARRED))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.casting("None of Sacrifice or Discard can be paid"))
+        assertEquals(CardPlay.Refusal.CostObjects("remove counters"), CardPlays.casting("Not enough to remove counters from: 0 of 1"))
+        assertEquals(CardPlay.Refusal.CostObjects("choose a creature you control"), CardPlays.casting("Not enough to choose a creature you control.: 0 of 1"))
+        val vague = listOf("Not enough legal targets for target: 1 of 2", arcanum.engine.CastScreen.NO_WAY, "it has no mana cost, an unpayable cost (CR 118.6)",
+            "Can't cast that: a rule prohibits casting it as proposed", "Can't cast that: no permission to cast it from Exile",
+            "Can't cast that: only during your DeclareBlockers step (CR 702.190a)",
+            "Can't cast that: a legendary instant or sorcery needs a legendary creature or planeswalker (CR 205.4e)")
+        for (message in vague) assertEquals(CardPlay.Refusal.Other(message), CardPlays.casting(message))
+    }
+
+    // ZON-107, TBL-118, TBL-252: a flashback card in the graveyard that can't be cast now has its greyed Cast, with the engine's
+    // reason, as a hand card has (its mana, owner 2026-12-24); with the mana its flashback is offered instead
     @Test fun aFlashbackCardThatCantBeCastNowIsGreyed() {
         val (card) = table.put(alice, Zone.Graveyard, days)
         val greyed = table.plays().of(card).single()
         assertEquals(CardPlay.Kind.Cast, greyed.kind)
         assertNull(greyed.input)
-        assertEquals(CardPlay.Refusal.Other(), greyed.refusal)
+        assertEquals(CardPlay.Refusal.Mana, greyed.refusal)
         table.put(alice, Zone.Battlefield, "Swamp", "Swamp", "Swamp", "Swamp", "Swamp", "Swamp")
         val offered = table.plays().of(card)
         assertEquals(true, offered.isNotEmpty() && offered.all { it.legal && it.refusal == null }, "$offered")

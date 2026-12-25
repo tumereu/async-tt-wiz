@@ -194,6 +194,8 @@ private fun refusalWords(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kin
         org.asyncttwiz.automatum.CardPlay.UsePeriod.Game -> "Already used this game."
         org.asyncttwiz.automatum.CardPlay.UsePeriod.Ever -> "Already used: it can be used only once."
     }
+    // TBL-252 (owner, 2026-12-24)
+    org.asyncttwiz.automatum.CardPlay.Refusal.LandPlayed -> "You've already played a land this turn."
     // TBL-123 (prod faults 2VLVQG, NNJWE3, S2AJML, 8M35M6, WCT9GA, HMZSXN, T3CN7C): the engine's own reason, not the catch-all
     org.asyncttwiz.automatum.CardPlay.Refusal.Tapped -> "$name is tapped."
     org.asyncttwiz.automatum.CardPlay.Refusal.Untapped -> "$name is untapped."

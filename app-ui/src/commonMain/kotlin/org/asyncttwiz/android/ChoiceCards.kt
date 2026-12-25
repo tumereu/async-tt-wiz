@@ -526,6 +526,14 @@ class TwoAreas(first: List<String>, second: List<String> = emptyList(), inOrder:
     fun allTo(toSecond: Boolean) {
         if (toSecond) { second = second + first; first = emptyList() } else { first = first + second; second = emptyList() }
     }
+
+    /** STK-055: what a new board offers is [keys]: a card no longer among them is gone, a new one waits at the end of the first area. */
+    fun fit(keys: List<String>) {
+        val waiting = first.filter { it in keys } + keys.filter { it !in first && it !in second }
+        val put = second.filter { it in keys }
+        if (waiting != first) first = waiting
+        if (put != second) second = put
+    }
 }
 
 /**

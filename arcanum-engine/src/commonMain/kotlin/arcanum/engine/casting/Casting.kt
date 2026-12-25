@@ -190,8 +190,7 @@ internal object Casting {
             // not only the next question, so a cast isn't begun that can't be finished.
             plan.blocker(q)?.let { throw IllegalArgumentException(it) }
             when {
-                q is Question.Target && q.options.size < q.min ->
-                    throw IllegalArgumentException("Not enough legal targets for ${q.slot.key}: ${q.options.size} of ${q.min}")
+                q is Question.Target && q.options.size < q.min -> throw IllegalArgumentException(plan.tooFewTargets(q))
                 q is Question.Objects && q.choice.options.size < q.choice.min ->
                     throw IllegalArgumentException("Not enough to ${q.choice.text.lowercase()}: ${q.choice.options.size} of ${q.choice.min}")
                 q is Question.OneOf && q.part.options.none { option -> Answers.payable(plan, option.parts) } ->

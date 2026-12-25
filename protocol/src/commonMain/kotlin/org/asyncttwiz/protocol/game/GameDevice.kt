@@ -993,7 +993,7 @@ class GameDevice(
         showsOpen.replaceEach { moment -> if (moment.event != mine) moment else when (moment) {
             is PlayShow -> moment.copy(event = theirs)
             is CombatHold -> moment.copy(event = theirs)
-        } }
+        }.also { remember("${if (it is CombatHold) "combat ${it.label}" else "play shown in ${theirs.take(8)}"} goes on, now of their same event (was ${mine.take(8)})") } }
         if (revealsTip == mine) revealsTip = theirs
     }
 
@@ -1511,10 +1511,20 @@ class GameDevice(
      */
     @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("play") data class PlayShow(override val event: String, val by: PlayerId, val entry: ObjectId, val kind: PlayKind,
         val card: arcanum.engine.state.CardId?, val from: arcanum.api.Zone? = null,
-        val ability: arcanum.engine.view.AbilityOrigin? = null) : ViewMoment
+        val ability: arcanum.engine.view.AbilityOrigin? = null, override val made: String = event) : ViewMoment {
+        /** Whichever player's event it now is of ([ViewMoment.made]). */
+        override fun equals(other: Any?): Boolean = other is PlayShow && made == other.made && by == other.by && entry == other.entry && kind == other.kind &&
+            card == other.card && from == other.from && ability == other.ability
+        override fun hashCode(): Int = 31 * made.hashCode() + entry.hashCode()
+    }
 
-    /** A moment of the shown event [event] that holds this player's view until it is done (HIS-112, HIS-113). */
-    @kotlinx.serialization.Serializable sealed interface ViewMoment { val event: String }
+    /**
+     * A moment of the shown event [event] that holds this player's view until it is done (HIS-112, HIS-113). [made]: the event it
+     * came with, this device's own when the other player's same event has taken its place since ([adoptMoments]). It is still the
+     * same moment then, equal to what it was (SYS-134, push review 2026-12-24: the table started a play over, or took a combat's hold for
+     * the next one's, once [event] had changed), so what times or draws it just goes on.
+     */
+    @kotlinx.serialization.Serializable sealed interface ViewMoment { val event: String; val made: String }
 
     /**
      * HIS-113 (owner, 2026-11-08, 2026-11-25): a combat holds this player's view as a play shown does, for the same time
@@ -1526,9 +1536,12 @@ class GameDevice(
      * never timed the second and froze the view on it).
      */
     @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("combat") data class CombatHold(override val event: String, val kind: CombatMoment,
-        val index: Int = 0) : ViewMoment {
+        val index: Int = 0, override val made: String = event) : ViewMoment {
         /** For the log: "Damage 2 in 9f5c7d3f" (its place counted from 1). */
         val label: String get() = "${kind::class.simpleName} ${index + 1} in ${event.take(8)}"
+        /** Whichever player's event it now is of ([ViewMoment.made]). */
+        override fun equals(other: Any?): Boolean = other is CombatHold && made == other.made && kind == other.kind && index == other.index
+        override fun hashCode(): Int = 31 * made.hashCode() + index
     }
 
     /** What a combat holds the view on (HIS-113). */
@@ -2384,7 +2397,7 @@ class GameDevice(
      */
     private fun actedInStep(s: GameState, player: PlayerId, building: EventBuilder? = null): Boolean {
         val top = s.stack.lastOrNull()
-        if (top != null && (s.stackItems[top]?.controller ?: s.obj(top)?.controller) == player) return false
+        if (top != null && StackControl.of(s, top) == player) return false
         return actedInStep(session.events + session.pending, player, building?.engineSteps.orEmpty(), me.value.takeIf { building != null })
     }
 
@@ -5154,7 +5167,7 @@ class GameDevice(
         val why = notNow()?.let(Macros::plain) ?: when {
             left == null -> "the point the round was cut at is gone"
             left.isNotEmpty() -> "round ${rest.round} still has ${left.joinToString { "step ${Macros.numbered(ended.macro.steps, it)} (${ended.macro.steps[it].text})" }}"
-            s.stack.any { id -> s.stackItems[id]?.let { it.controller != me && it.kind !is StackItemKind.Triggered } == true } -> "a spell or ability of another player's is on the Stack"
+            s.stack.any { id -> s.stackItems[id]?.let { StackControl.of(s, id) != me && it.kind !is StackItemKind.Triggered } == true } -> "a spell or ability of another player's is on the Stack"
             rest.stack != null && Macros.waiting(s, me) > rest.stack -> "${Macros.waiting(s, me)} objects on the Stack, ${rest.stack} as the round ends"
             Attention.of(s) != me -> "the game waits for another player"
             else -> cantNow(ended.macro)?.let(Macros::plain)
@@ -6172,7 +6185,8 @@ class GameDevice(
          * HIS-114 (owner playtest 2026-11-09): the cards [change] of [step] in [event] moved out of a public pile (a graveyard,
          * or exile face up) into a hidden zone (a hand, a library), one [Reveal] per player who moved them, pile and zone,
          * with [Reveal.left]. Who moved them: the controller of what made the move, else the player of the step's input
-         * (a cost), else the card's owner. Tokens are left out (they cease to exist there).
+         * (a cost), else the card's owner. Tokens are left out (they cease to exist there). Cards put into a library are listed by
+         * name: its owner doesn't reveal the order they went in (HIS-062, CR 401.4; push review 2026-12-24).
          */
         private fun leftPiles(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change.ZoneChange,
             items: (ObjectId) -> arcanum.engine.state.StackItem?): List<Reveal> {
@@ -6187,7 +6201,9 @@ class GameDevice(
             }.groupBy { m -> Triple(change.by?.controller ?: inputPlayer ?: m.before.owner, m.from to m.to, m.after.owner) }
                 .map { (key, moves) ->
                     val (mover, zones, owner) = key
-                    Reveal(event.id, mover, moves.map { it.before.card }.distinct(), sourceOf(step, change.by), change.by?.name,
+                    val listed = if (zones.second != arcanum.api.Zone.Library) moves
+                        else moves.sortedWith(compareBy({ it.before.definition.faces.first().name }, { it.before.card.value }))
+                    Reveal(event.id, mover, listed.map { it.before.card }.distinct(), sourceOf(step, change.by), change.by?.name,
                         LeftPile(zones.first, zones.second, owner), item = change.by?.item?.let(items))
                 }
         }
@@ -6278,7 +6294,7 @@ class GameDevice(
          */
         fun sameEndTurn(seen: GameState, now: GameState, me: PlayerId): Boolean = sameDecision(seen, now) ||
             (seen.turn.active == me && now.turn.active == me && seen.turn.number == now.turn.number &&
-                now.stack.all { it in seen.stack || now.stackItems[it]?.controller == me })
+                now.stack.all { it in seen.stack || StackControl.of(now, it) == me })
 
         /**
          * TRN-027, SYS-135 (merge gate 2026-11-21, e2e CatchUpPlaybackTest): whether [me]'s opening declaration (Keep, Mulligan,

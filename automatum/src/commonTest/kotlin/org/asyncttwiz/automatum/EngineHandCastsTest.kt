@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -396,6 +397,41 @@ class EngineHandCastsTest {
         assertTrue(chips.chips.single().affordable)
         assertEquals(mountains.toSet(), chips.chips.single().sources)
         assertEquals(mountains.toSet(), chips.sources)
+    }
+
+    // TBL-212, TBL-252, ZON-112, CR 305.1, 307.1, 601.2g, 602.2b (review and owner, 2026-12-24): a greyed chip carries why it can't be used, as the
+    // card menu says it: a land's play and a sorcery in the other player's turn their timing, an ability or a spell its missing mana; the
+    // card has a reason of its own once nothing of it can be done
+    @Test fun aGreyedChipCarriesWhyItCantBeUsed() {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, "Mountain")
+        val (musing) = table.put(alice, Zone.Hand, cards.invent("Ember Musing", "{3}{R}", "Sorcery", "Draw two cards.\nCycling {1}"))
+        val (flats) = table.put(alice, Zone.Hand, cards.invent("Ash Flats", null, "Land", "{T}: Add {R}.\nCycling {2}"))
+        fun why(card: String) = assertNotNull(chips(card)).chips.map { it.refused?.refusal }
+        assertEquals(listOf(CardPlay.Refusal.Mana, null), why(musing))
+        assertEquals(listOf(null, CardPlay.Refusal.Mana), why(flats))
+        table.active = table.bob
+        assertEquals(listOf(CardPlay.Refusal.Timing, null), why(musing))
+        assertEquals(listOf<CardPlay.Refusal?>(CardPlay.Refusal.Timing, CardPlay.Refusal.Mana), why(flats))
+        assertNull(assertNotNull(chips(musing)).refused, "it can be cycled")
+        assertEquals(CardPlay.Refusal.Timing, assertNotNull(chips(flats)).refused?.refusal)
+        table.priority = table.bob
+        assertEquals(List<CardPlay.Refusal?>(2) { CardPlay.Refusal.Priority(table.bob) }, why(musing))
+    }
+
+    // TBL-212, TBL-252, CR 118.9 (owner, 2026-12-24): a card none of whose ways can be done says what they all lack, or, when they fail differently,
+    // nothing in particular; a way with an extra that can't be paid says so of itself (CR 702.33a)
+    @Test fun aCardSaysWhatAllItsWaysLack() {
+        val cards = arcanum.engine.cards.Cards
+        val (dasher) = table.put(alice, Zone.Hand, cards.invent("Ember Dasher", "{3}{R}", "Creature — Goblin", "Dash {1}{R}", "3/1"))
+        val (gale) = table.put(alice, Zone.Hand, cards.invent("Ember Gale", "{4}{U}", "Instant",
+            "You may exile a blue card from your hand rather than pay this spell's mana cost.\nDraw two cards."))
+        val (kicker) = table.put(alice, Zone.Hand, cards.invent("Ember Kicker", "{0}", "Creature — Goblin", "Kicker {2}", "2/2"))
+        assertEquals(List<CardPlay.Refusal?>(2) { CardPlay.Refusal.Mana }, assertNotNull(chips(dasher)).chips.map { it.refused?.refusal })
+        assertEquals(CardPlay.Refusal.Mana, assertNotNull(chips(dasher)).refused?.refusal)
+        assertIs<CardPlay.Refusal.Other>(assertNotNull(chips(gale)).refused?.refusal)
+        assertEquals(listOf(null, CardPlay.Refusal.Mana), assertNotNull(chips(kicker)).chips.map { it.refused?.refusal })
+        assertNull(assertNotNull(chips(kicker)).refused, "it can be cast unkicked")
     }
 
     // ZON-079, ZON-102 (owner 2026-11-07): a greyed way beside the regular cast is no choice (the raised card's tap casts it); a card

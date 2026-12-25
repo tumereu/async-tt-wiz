@@ -60,9 +60,9 @@ import org.asyncttwiz.appui.screenHeightDp
  * way of ([DockedPanels.occupied]).
  */
 @Composable
-fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, givesWay: Boolean = false, content: @Composable () -> Unit) {
-    // WEB-019: on the desktop table a strip bottom-centre or a centred overlay, by [place]
-    LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, givesWay, content); return }
+fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, givesWay: Boolean = false, lit: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
+    // WEB-019: on the desktop table a strip bottom-centre or a centred overlay, by [place]; WEB-144: [lit], the cards its dimming leaves out
+    LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, givesWay, lit, content); return }
     val docked = rememberDockedPanel(givesWay)
     val placed = remember { arrayOfNulls<Rect>(1) }
     Layout(content = { CompositionLocalProvider(LocalDockedPanel provides docked, content = content) },

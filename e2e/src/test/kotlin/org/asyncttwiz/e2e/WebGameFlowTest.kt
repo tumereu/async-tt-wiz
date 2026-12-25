@@ -130,6 +130,61 @@ class WebGameFlowTest : E2e() {
         }
     }
 
+    // WEB-144, WEB-080, STK-024 (owner, 2026-12-24): with a Mountain and an Ember Shard out Alice casts Ember Burst in her browser and sets X to 1:
+    // the panel's overlay dims her table and Autotap pays with one of the two. A click on the Mountain goes through the dimming: paying, it is taken out and
+    // the Shard pays; not paying, it pays instead of the Shard. After Cast and a click on Bob's life, Bob's phone has just the one that paid tapped, and 1 damage
+    @Test fun aClickOnALandPaysThroughTheDimming() {
+        startGame(TestDeck("Bursts with two sources", listOf(TestCards.mountain to 13, TestCards.shard to 13, TestCards.burst to 14)), alicePhone = false,
+            bobSettings = PlaySettings(assume = AssumeResolves.Always),
+            deal = { a, _ -> listOf("Mountain", "Ember Shard", "Ember Burst").all { it in hand(a) } })
+        bob.openGame(game, this)
+        val alice = PlayerId(aliceAccount.id)
+        E2eBrowser(width = 1440, height = 900).use { web ->
+            try {
+                web.signIn(aliceAccount, "/games/${game.id}")
+                waitUntil("Keep among Alice's quick actions in her browser", timeoutSeconds = 180) { web.showsControl("Keep") }
+                web.tap(web.control("Keep"))
+                waitUntil("Bob's phone holding Alice's keep from her browser") {
+                    bob.shown.held.any { it.author == aliceAccount.id && it.assumed == null }
+                }
+                bob.tap("Keep")
+                fun inMain() = web.mainWords()?.contains("To combat") == true
+                waitUntil("Alice's Main 1 in her browser") { inMain() }
+                playFromHand(web, "Mountain")
+                waitUntil("the Mountain on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Mountain", aliceName).isNotEmpty() && inMain() }
+                playFromHand(web, "Ember Shard")
+                waitUntil("the Shard on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Ember Shard", aliceName).isNotEmpty() && inMain() }
+                var clicked = 0L
+                waitUntil("the Burst's X panel in Alice's browser", timeoutSeconds = 60) {
+                    if (web.showsControl("One more")) return@waitUntil true
+                    if (System.nanoTime() - clicked > 1_500_000_000L) { web.click(web.inHand("Ember Burst", aliceName).first()); clicked = System.nanoTime() }
+                    false
+                }
+                // (the panel moves to its place as it opens: "+" is clicked once it stands still)
+                web.click(web.settledBox(web.control("One more")))
+                waitUntil("X at 1 in Alice's browser") { web.shows("div[role=button][aria-label='Value 1']") }
+                // (the chip names its card as the card's own label does: "Ember Shard, owner …, untapped, …")
+                fun payer() = web.label("div[aria-label^='Pays {R}: ']")?.removePrefix("Pays {R}: ")?.substringBefore(", owner ")
+                waitUntil("what pays X = 1 in Alice's browser") { payer() != null }
+                val first = payer()
+                val other = if (first == "Mountain") "Ember Shard" else "Mountain"
+                web.click(web.onBattlefield("Mountain", aliceName).single())
+                waitUntil("the $other paying instead of the $first after the click through the dimming") { payer() == other }
+                tapMain(web)
+                waitUntil("Alice choosing the target in her browser") { !web.showsControl("One more") && web.shows("div[aria-label='Choose targets']") }
+                web.click(web.box("div[role=button][aria-label^='${bob.name}, life 20']"))
+                waitUntil("the Burst's damage on Bob's phone", timeoutSeconds = 60, along = listOf(bob)) { bob.state.player(bob.me).life == 19 }
+                for (name in listOf("Mountain", "Ember Shard"))
+                    assertEquals(name == other, bob.state.obj(bob.field(name, alice).single())?.tapped, "$name tapped, the $other having paid")
+                val faults = web.faults()
+                assertTrue(faults.isEmpty(), "The page reported faults:\n${faults.joinToString("\n")}")
+            } catch (failure: Throwable) {
+                web.evidence("WebGameFlowTest")
+                throw failure
+            }
+        }
+    }
+
     /**
      * WEB-023, ZON-079, ZON-102: Alice's hand card [name] played by clicks in her browser: a click raises it, a click on the
      * raised card plays it; done once it has left her hand (one card fewer of the name there).

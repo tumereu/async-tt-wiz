@@ -17,7 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -248,13 +251,14 @@ private fun PanelWithGoOn(content: @Composable () -> Unit) {
  * the battlefields, at most [DesktopTable.PROMPT_WIDTH] wide, its bottom on your seat header, so the board stays in view.
  * [PromptPlace.MainButton]: such a strip at the battlefields' right end, on the action area's top.
  * [PromptPlace.Choice]: a centred overlay [DesktopTable.OVERLAY_WIDTH] wide over the battlefields, the table and the dock
- * dimmed under it and taking no input while it shows (the eye hides it, and the dimming with it); the top row and the action
+ * dimmed under it and taking no input while it shows (the eye hides it, and the dimming with it), but for the battlefield cards
+ * [lit] (card ids, read as it draws; WEB-144), which stay bright and take their clicks; the top row and the action
  * area stay as they are, since the go-on is the main button too; the panel has its go-on in its own bottom right corner as well
  * ([PanelWithGoOn]). Reports its height as a docked panel (D2) for the strip. Either draws the panel [DesktopTable.UI_SCALE]
  * larger than the phone's (owner, desktop playtest 2026-11-14), in its same width.
  */
 @Composable
-fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boolean = false, content: @Composable () -> Unit) {
+fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boolean = false, lit: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
     val docked = rememberDockedPanel(givesWay)
     if (place == PromptPlace.Board || place == PromptPlace.MainButton) {
         val atEnd = place == PromptPlace.MainButton
@@ -274,16 +278,39 @@ fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boole
         return
     }
     val dim = remember { PromptDim() }
-    val shade = Color.Black.copy(alpha = OVERLAY_DIM * dim.shown)
     val blocking = dim.shown > .5f
     SideEffect { docked.overlay(blocking) }
+    // WEB-144 (owner, 2026-12-24): the cards that can pay stay bright and take their clicks through the dimming, wherever they are drawn now
+    // (read while drawing and placing: a pan or a moving card recomposes nothing)
+    val table = LocalPromptOpenings.current
+    val litNow by rememberUpdatedState(lit)
+    val openings = remember(table) { derivedStateOf { table?.of(litNow()) ?: DimOpenings.NONE } }
+    if (table != null) {
+        SideEffect { table.dimming = blocking }
+        DisposableEffect(table) { onDispose { table.dimming = false } }
+        LaunchedEffect(table) {
+            snapshotFlow { litNow() }.collect { cards ->
+                if (cards.isNotEmpty()) AppLog.info("panel", "Desktop overlay's dimming leaves ${cards.size} card(s) that can pay bright and clickable: " +
+                    cards.joinToString { it.take(24) })
+            }
+        }
+    }
     // The battlefields (your seat header and hand floating over their bottom) and the dock, not the action area (its main
     // button is the go-on too) nor the top row (outside the surface)
     val parts = listOf(TableBounds(0f, 0f, geometry.tableRight, geometry.seatTop),
         TableBounds(0f, geometry.seatTop, (geometry.width - DesktopTable.ACTIONS).coerceAtLeast(0f), geometry.band),
         TableBounds(geometry.tableRight, 0f, geometry.width - geometry.tableRight, geometry.seatTop))
-    for (part in parts) Box(Modifier.offset(part.x.dp, part.y.dp).size(part.width.dp, part.height.dp).background(shade)
-        .testTag("prompt-dim").then(if (blocking) Modifier.pointerInput(Unit) {
+    for (part in parts) Box(Modifier.offset(part.x.dp, part.y.dp).size(part.width.dp, part.height.dp).drawBehind {
+            val shade = Color.Black.copy(alpha = OVERLAY_DIM * dim.shown)
+            val open = openings.value
+            if (open.none) drawRect(shade) else drawPath(open.shaded(part.x, part.y, size, density), shade)
+        }.testTag("prompt-dim").then(if (blocking) Modifier.graphicsLayer {
+            // What lies outside a clipped layer isn't hit: a click in an opening is the table's under it
+            val open = openings.value
+            val scale = density
+            clip = !open.none
+            shape = if (open.none) RectangleShape else DimShape { open.blocked(part.x, part.y, it, scale) }
+        }.pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
         } else Modifier))
     // WEB-082 (prod report YFJWGG): as wide as its cards want, up to 60 % of the window

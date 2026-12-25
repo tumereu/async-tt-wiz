@@ -56,14 +56,17 @@ import arcanum.engine.view.Subtypes
  *   stopped by a bound lists it ("seems castable"); a false approval costs a look, a false denial a game action.
  */
 internal object Options {
-    /** [view], when given, is [state]'s view (the caller has it: the layers aren't worked out again for the search). */
-    fun of(state: GameState, player: PlayerId, view: arcanum.engine.view.View? = null, prefs: Preferences = Preferences()): List<Input> {
+    /** [view], when given, is [state]'s view (the caller has it: the layers aren't worked out again for the search); [leftOut], when given,
+     * gets why each cast and activation tried isn't listed ([Options.leftOut]'s words). */
+    fun of(state: GameState, player: PlayerId, view: arcanum.engine.view.View? = null, prefs: Preferences = Preferences(),
+        leftOut: MutableMap<Input, String>? = null): List<Input> {
         EngineProbes.optionsSearched?.invoke()
-        return search(state, player, view, prefs)
+        return search(state, player, view, prefs, leftOut)
     }
 
     /** [of] without counting the search ([EngineProbes.optionsSearched]): for a search already counted. */
-    private fun search(state: GameState, player: PlayerId, view: arcanum.engine.view.View?, prefs: Preferences): List<Input> {
+    private fun search(state: GameState, player: PlayerId, view: arcanum.engine.view.View?, prefs: Preferences,
+        leftOut: MutableMap<Input, String>? = null): List<Input> {
         // CR 104.1, 800.4a: nothing to do once the game is over or the player has left it
         if (arcanum.engine.setup.GameEnd.over(state) || state.player(player).lost) return emptyList()
         val snap = snapshot(state, view, prefs)
@@ -75,8 +78,8 @@ internal object Options {
         return buildList {
             add(Input.PassPriority(player))
             lands(snap, player).forEach { add(it) }
-            spells(snap, player).forEach { add(it) }
-            abilities(snap, player).forEach { add(it) }
+            spells(snap, player, leftOut).forEach { add(it) }
+            abilities(snap, player, leftOut).forEach { add(it) }
         }
     }
 
@@ -120,20 +123,21 @@ internal object Options {
      * payment is found for its mana cost as it stands (CR 601.2g–h, 605.3a; values not announced yet as 0) unless a choice
      * still to come may lower it or open more mana to it ([Plan.manaMayCome]), and its open decision has an answer after which it goes on in turn
      * (a later target that depends on an earlier one or on X, CR 601.2c; a cost the payment can't make, CR 118.3; the
-     * target that makes it cheap enough, CR 601.2f), looking ahead within [budget].
+     * target that makes it cheap enough, CR 601.2f), looking ahead within [budget]. With [anyCost] only what the rules allow counts,
+     * as if its player could pay any mana cost.
      */
-    private fun goesOn(state: GameState, pending: Pending?, budget: Budget = Budget(), prefs: Preferences = Preferences()): Boolean {
+    private fun goesOn(state: GameState, pending: Pending?, budget: Budget = Budget(), prefs: Preferences = Preferences(), anyCost: Boolean = false): Boolean {
         val c = pending?.continuation as? Continuation.Announcing ?: return true
         if (c.choices.paying != null) return true
-        if (!payableYet(Plan(state, c))) return false
+        if (!anyCost && !payableYet(Plan(state, c))) return false
         val d = pending.decision
         if (d is Decision.Random || d is Decision.NamedCard) return true
         // The payment itself: [payableYet] says a way may exist; finding it is the player's and Autotap's (CR 601.2g-h)
         if (d is Decision.ManaPayment) return true
         val snap = Snapshot(state, prefs = prefs)
-        if (d is Decision.Announce) return announced(snap, pending, 1, budget).isNotEmpty()
+        if (d is Decision.Announce) return anyCost || announced(snap, pending, 1, budget).isNotEmpty()
         // A sample that fails isn't proof (deny only with proof)
-        return tries(snap, pending).any { goesOnAfter(snap, pending, it, budget) } || !everyTried(d, pending)
+        return tries(snap, pending).any { goesOnAfter(snap, pending, it, budget, anyCost) } || !everyTried(d, pending)
     }
 
     /** Whether [tries] of [d] is every answer it has, not a sample: creature types and card names found in the game, a few divisions, a number's ends. */
@@ -144,12 +148,12 @@ internal object Options {
         else -> true
     }
 
-    /** Whether [answer] to the open decision of a cast or activation is accepted and it [goesOn] after it; with the [budget] spent,
-     * it is taken to (deny only with proof). */
-    private fun goesOnAfter(snap: Snapshot, pending: Pending, answer: Answer, budget: Budget = Budget()): Boolean {
+    /** Whether [answer] to the open decision of a cast or activation is accepted and it [goesOn] after it ([anyCost] as there); with
+     * the [budget] spent, it is taken to (deny only with proof). */
+    private fun goesOnAfter(snap: Snapshot, pending: Pending, answer: Answer, budget: Budget = Budget(), anyCost: Boolean = false): Boolean {
         if (budget.left-- <= 0) return true
         val (after, next) = performed(snap, Input.Answer(pending.decision.id, answer)) ?: return false
-        return goesOn(after, next, budget, snap.prefs)
+        return goesOn(after, next, budget, snap.prefs, anyCost)
     }
 
     /**
@@ -281,32 +285,40 @@ internal object Options {
         if (plan == null) return Selection(options, picked.size in min..max && (d !is Decision.ChooseObjects ||
             arcanum.engine.decision.AnswerCheck.reachesTotal(state, d, picked.mapNotNull { (it as? arcanum.engine.state.TargetRef.Object)?.id })))
         val snap = Snapshot(state)
-        val budget = Budget(SELECTION)
         val done = picked.size in min..max && goesOnAfter(snap, pending, answerOf(picked))
         // Targets all alike, the next thing being the payment: nothing to work out per candidate (objects a cost uses do change what can pay, Plan.reserved)
         if (d is Decision.Targets && !plan.costMayVary && !limits && min <= 1 && options.isNotEmpty() &&
             performed(snap, Input.Answer(d.id, answerOf(listOf(options.first()))))?.second?.decision.let { it == null || it is Decision.ManaPayment }) return Selection(options, done)
         val rest = options.filter { it !in picked }
-        val undecided = rest.toMutableList()
-        val selectable = picked.toMutableSet()
-        // Each round: a candidate with [extra] others beside the picks
-        var extra = 0
-        while (undecided.isNotEmpty() && budget.left > 0 && picked.size + 1 + extra <= max) {
-            val iterator = undecided.iterator()
-            while (iterator.hasNext() && budget.left > 0) {
-                val candidate = iterator.next()
-                val others = rest.filter { it != candidate }
-                if (picked.size + 1 + extra < min) continue
-                if (subsets(others, extra).any { more -> goesOnAfter(snap, pending, answerOf(picked + candidate + more), budget) }) {
-                    selectable += candidate
-                    iterator.remove()
+        // Those of [among] that finish with the picks and some others, and those the search didn't get to
+        fun search(among: List<arcanum.engine.state.TargetRef>, budget: Budget, anyCost: Boolean): Pair<List<arcanum.engine.state.TargetRef>, List<arcanum.engine.state.TargetRef>> {
+            val undecided = among.toMutableList()
+            val found = mutableListOf<arcanum.engine.state.TargetRef>()
+            // Each round: a candidate with [extra] others beside the picks
+            var extra = 0
+            while (undecided.isNotEmpty() && budget.left > 0 && picked.size + 1 + extra <= max) {
+                val iterator = undecided.iterator()
+                while (iterator.hasNext() && budget.left > 0) {
+                    val candidate = iterator.next()
+                    val others = rest.filter { it != candidate }
+                    if (picked.size + 1 + extra < min) continue
+                    if (subsets(others, extra).any { more -> goesOnAfter(snap, pending, answerOf(picked + candidate + more), budget, anyCost) }) {
+                        // The last one found as the budget ran out isn't shown to finish
+                        if (!anyCost || budget.left >= 0) found += candidate
+                        iterator.remove()
+                    }
                 }
+                extra++
             }
-            extra++
+            return found to if (budget.left <= 0) undecided else emptyList()
         }
+        val (payable, unlooked) = search(rest, Budget(SELECTION), anyCost = false)
         // A bound keeps a candidate selectable (the final check is exact)
-        if (budget.left <= 0) selectable += undecided
-        return Selection(options.filter { it in selectable }, done)
+        val selectable = picked + payable + unlooked
+        // What only its cost leaves out (CR 601.2f): legal were every cost payable. Targets that change no cost are left out by the rules alone
+        val left = if (d is Decision.Targets && !plan.costMayVary) emptyList() else options.filter { it !in selectable }
+        val unpayable = if (left.isEmpty()) emptyList() else search(left, Budget(), anyCost = true).first
+        return Selection(options.filter { it in selectable }, done, options.filter { it in unpayable })
     }
 
     /** [CastScreen.castCosts]: see there. */
@@ -355,8 +367,9 @@ internal object Options {
         val costs = leaves.map { it.cost?.toString().orEmpty() }.distinct()
         val payable = leaves.filter { it.payable }
         val least = (payable.ifEmpty { leaves }).minByOrNull { manaValue(it.cost) }
-        return CastCosts(least?.cost?.let { printedX(it, xes, least.x) }, several = costs.size > 1 || stopped, asks = asks, castable = goesOn(state, pending),
-            suggestion = least?.suggestion.orEmpty(), answers = least?.answers.orEmpty())
+        val castable = goesOn(state, pending)
+        return CastCosts(least?.cost?.let { printedX(it, xes, least.x) }, several = costs.size > 1 || stopped, asks = asks, castable = castable,
+            suggestion = least?.suggestion.orEmpty(), answers = least?.answers.orEmpty(), refusal = if (castable) null else stuck(state, pending))
     }
 
     /** [cost] with its X shown as {X} ([count] of them, of value [x]) rather than as what X is at its least (castability §2). */
@@ -680,7 +693,8 @@ internal object Options {
             }
         }.filter { id -> snap.view[id]?.mechanics.orEmpty().any { it.mechanic is arcanum.api.Mechanic.MayPlay } }
 
-    private fun spells(snap: Snapshot, player: PlayerId): List<Input> = spellWays(snap, player).filter { startable(snap, it) }.toList()
+    private fun spells(snap: Snapshot, player: PlayerId, leftOut: MutableMap<Input, String>?): List<Input> =
+        spellWays(snap, player).filter { startable(snap, it, leftOut) }.toList()
 
     /** The casts [spells] tries (each legal to begin by its card and way), lazily, before their trial casts. */
     private fun spellWays(snap: Snapshot, player: PlayerId): Sequence<Input.Cast> = candidates(snap, player).asSequence().flatMap { card ->
@@ -709,9 +723,9 @@ internal object Options {
     /**
      * Whether the cast or activation [input] can be begun ([Engine.perform] accepts it: everything known at its start can
      * be done, CR 601.2c, 601.2h) and can be finished ([goesOn]): a payment is found for its mana cost as it stands then
-     * (X as 0, §7.8; convoke and delve counted), and its decisions have answers that lead to the end.
+     * (X as 0, §7.8; convoke and delve counted), and its decisions have answers that lead to the end. [leftOut], when given, gets why not.
      */
-    private fun startable(snap: Snapshot, input: Input): Boolean {
+    private fun startable(snap: Snapshot, input: Input, leftOut: MutableMap<Input, String>? = null): Boolean {
         val recorder = Recorder(snap.state.deepCopy(), snap.view, snap.prefs)
         val progress = try {
             when (input) {
@@ -720,44 +734,51 @@ internal object Options {
                 else -> return accepted(snap, input)
             }
         } catch (e: IllegalArgumentException) {
+            leftOut?.put(input, e.message ?: NO_WAY)
             return false
         }
         val pending = (progress as? Progress.Waiting)?.pending ?: return true
         // As [Engine.perform] leaves it: waiting for the decision, so its answers can be tried
         recorder.record(arcanum.engine.change.Changes.pending(recorder.state, pending))
-        return goesOn(recorder.state, pending, prefs = snap.prefs)
+        return goesOn(recorder.state, pending, prefs = snap.prefs).also { goes -> if (!goes) leftOut?.put(input, stuck(recorder.state, pending)) }
+    }
+
+    /** Why the cast or activation that waits for [pending] in [state] can't be finished, once [goesOn] has said so: [MANA_UNPAYABLE] when no payment
+     * may exist for its mana cost as it stands ([MANA_BARRED] when that needn't be for want of mana), else [NO_WAY]. */
+    private fun stuck(state: GameState, pending: Pending): String {
+        val plan = (pending.continuation as? Continuation.Announcing)?.let { Plan(state, it) } ?: return NO_WAY
+        return if (payableYet(plan)) NO_WAY else if (plan.cantSpendMana || plan.manaFrom != null) MANA_BARRED else MANA_UNPAYABLE
     }
 
     /**
      * Why [of] leaves out [input], a cast or an activation (special actions included): its refusal at once ([Perform.refusal]),
      * else what refused it as it was begun (a target or an object for a cost it can't have, an unpayable cost, CR 601.2c, 601.2h,
-     * 118.6: [Casting.advance]'s words), else [MANA_UNPAYABLE] when no payment may exist for its mana cost as it stands, else
-     * [NO_WAY] when none of its choices leads to its end. Null when [of] lists it ([startable]), and for any other input.
+     * 118.6: [Casting.advance]'s words), else [MANA_UNPAYABLE] (or [MANA_BARRED]) when no payment may exist for its mana cost as it stands,
+     * else [NO_WAY] when none of its choices leads to its end. Null when [of] lists it ([startable]), and for any other input.
      */
     fun leftOut(state: GameState, input: Input, view: arcanum.engine.view.View?, prefs: Preferences): String? {
         if (input !is Input.Cast && input !is Input.Activate) return null
         Perform.refusal(state, input, view)?.let { return it }
-        val snap = snapshot(state, view, prefs)
-        val recorder = Recorder(snap.state.deepCopy(), snap.view, snap.prefs)
-        val progress = try {
-            if (input is Input.Cast) Casting.cast(recorder, input) else Casting.activate(recorder, input as Input.Activate)
-        } catch (e: IllegalArgumentException) {
-            return e.message ?: NO_WAY
-        }
-        val pending = (progress as? Progress.Waiting)?.pending ?: return null
-        recorder.record(arcanum.engine.change.Changes.pending(recorder.state, pending))
-        val c = pending.continuation as? Continuation.Announcing ?: return null
-        if (c.choices.paying == null && !payableYet(Plan(recorder.state, c))) return MANA_UNPAYABLE
-        return if (goesOn(recorder.state, pending, prefs = snap.prefs)) null else NO_WAY
+        val why = mutableMapOf<Input, String>()
+        startable(snapshot(state, view, prefs), input, why)
+        return why[input]
     }
 
     /** [leftOut]'s words when no payment may exist for the mana cost as it stands (CR 601.2g–h, 602.2b). */
     const val MANA_UNPAYABLE = "Not enough mana: no payment may exist for its mana cost (CR 601.2g, 601.2h)"
 
+    /** [leftOut]'s words for the same of a spell no mana, or only some, may be spent on ("You can't spend mana to cast this spell", "Spend only mana
+     * produced by Treasures to cast it this way"): more mana needn't help. */
+    const val MANA_BARRED = "Can't pay its mana cost with what may be spent on it (CR 601.2g, 601.2h)"
+
     /** [leftOut]'s words when none of the choices of a cast or activation begun leads to its end (CR 601.2c, 601.2h). */
     const val NO_WAY = "None of its choices leads to a cast or activation that can be finished (CR 601.2c, 601.2h)"
 
-    private fun abilities(snap: Snapshot, player: PlayerId): List<Input> = abilityWays(snap, player).filter { startable(snap, it) }.toList()
+    /** How [leftOut]'s "Not enough legal targets …" ends when nothing at all is a legal target (CR 601.2c): the one target slot it has finds none. */
+    const val NOTHING_TO_TARGET = "nothing is a legal target for it"
+
+    private fun abilities(snap: Snapshot, player: PlayerId, leftOut: MutableMap<Input, String>?): List<Input> =
+        abilityWays(snap, player).filter { startable(snap, it, leftOut) }.toList()
 
     /** The activations [abilities] tries (each legal to begin), lazily, before their trial activations. */
     private fun abilityWays(snap: Snapshot, player: PlayerId): Sequence<Input.Activate> {

@@ -80,10 +80,10 @@ fun rememberAutoplayAccess(routes: EngineTableRoutes?): AutoplayAccess? {
 /**
  * Autoplay's "Remember" switch on a question of the viewer's own whose answer can be remembered ([Autoplays.rememberable]: a
  * "you may" of a resolving spell or ability, the order of their triggers): on, the answer they give is remembered for the
- * rest of the game ([answered]).
+ * rest of the game ([answered]). [switch]: where the switch stands, kept by the panel it is in ([rememberChoice]).
  */
-class RememberChoice(private val access: AutoplayAccess, private val model: GameModel, private val decision: Decision) {
-    var on by mutableStateOf(false)
+class RememberChoice(private val access: AutoplayAccess, private val model: GameModel, private val decision: Decision, switch: MutableState<Boolean>) {
+    var on by switch
 
     /** The viewer answered [answer]: remembered when the switch is on. */
     fun answered(answer: Answer) {
@@ -104,7 +104,11 @@ fun rememberChoice(flow: FlowQuestions, decision: Decision): RememberChoice? {
     val model = remember(decision.id) {
         flow.engine?.takeIf { it.pending?.decision?.id == decision.id }?.let { GameModel(it) }?.takeIf { Autoplays.rememberable(it, decision) }
     } ?: return null
-    return remember(decision.id, access) { RememberChoice(access, model, decision) }
+    // STK-176: saved, so hiding the panel with its eye keeps it on (push review 2026-12-24: it came back off, and nothing was remembered)
+    val asked = flow.asked(decision)
+    val switch = androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "remember/${asked.value}") { mutableStateOf(false) }
+    KeptInput("Remember of ${decision.id.value}", if (switch.value) "on" else "off")
+    return remember(decision.id, access, switch) { RememberChoice(access, model, decision, switch) }
 }
 
 /** The "Remember" switch of [choice] ([what]: what it remembers, for accessibility). */

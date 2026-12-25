@@ -100,6 +100,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val KIT = "Ember Kit"
         /** A free mana rock: "{T}: Add {R}." (a second source beside a Mountain on turn one). */
         const val SHARD = "Ember Shard"
+        /** A free artifact making mana with an ability that is no mana ability (CR 605.1a: it moves a card from a library): "{T}, Mill a card: Add {R}." */
+        const val CENSER = "Ember Censer"
         /** {2}{R} with kicker {1}, offspring {R} and dash {R}: eight complete ways, one "Cast…" chip (ZON-080, ZON-110). */
         const val BROODRAIDER = "Ember Broodraider"
         /** A free artifact whose ability's cost sacrifices another creature (D1: the creature picked on the table). */
@@ -327,6 +329,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("foresight", Choices.FORESIGHT, "Instant", "Reveal the top card of your library and put that card into your hand."),
         free("kit", Choices.KIT, "Creature — Elemental Fox", KIT_TEXT, "1", "1"),
         free("shard", Choices.SHARD, "Artifact", "{T}: Add {R}."),
+        free("censer", Choices.CENSER, "Artifact", "{T}, Mill a card: Add {R}."),
         free("moss", Choices.MOSS, "Artifact", "{T}: Add {G}."),
         free("gildleaf", Choices.GILDLEAF, "Artifact", "{T}: Add {G}. Spend this mana only to cast creature spells."),
         Invented(DefinitionFace("hedgecub", Choices.HEDGE_CUB, typeLine = "Creature — Bear", manaCost = "{2}", power = "2", toughness = "2"),

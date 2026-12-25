@@ -194,7 +194,7 @@ internal object Options {
     private fun manaFound(plan: Plan): Boolean = !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() || mayPay(plan, plan.manaToPay)
 
     private fun mayPay(plan: Plan, cost: ManaCost, opens: (ManaUnit) -> Boolean = { false }): Boolean = Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays,
-        !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, opens = opens)
+        !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless, opens = opens)
 
     /** [manaFound], or a choice still to come may make it so ([Plan.manaMayCome]). */
     fun payableYet(plan: Plan): Boolean = manaFound(plan) || (plan.manaMayCome && paysAtBest(plan))
@@ -405,7 +405,7 @@ internal object Options {
         if (c == null || d.player != c.player) return Mana.suggest(Snapshot(state), d.player, d.cost, null, pinned = pinned, removed = removed, exact = exact, xCost = d.xCost)
         val plan = Plan(state, c)
         return Mana.suggest(plan.snap, d.player, d.cost, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, pinned, removed, exact,
-            xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)
+            xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless)
     }
 
     private fun answers(snap: Snapshot, pending: Pending, player: PlayerId): List<Input> {

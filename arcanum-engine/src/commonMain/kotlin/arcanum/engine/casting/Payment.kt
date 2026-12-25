@@ -154,7 +154,7 @@ internal object Payment {
         val specials = uses.filterIsInstance<ManaUse.Special>()
         val funds = recorder.ownAction { activateAll(act, player, uses, chosenPool) {
             val board = Plan(recorder.state, plan.c).snap
-            Mana.Goal(board, Mana.needs(cost, lifeFor), plan.itemId, plan.manaAsAnyColor, plan.total.hasX, plan.manaFrom,
+            Mana.Goal(board, Mana.needs(cost, lifeFor), plan.spendingAt(board),
                 others = Mana.specialPayers(board, player, plan.manaWays).filter { a -> (a.use as ManaUse.Special).let { one -> specials.any { it.way == one.way && it.objects.containsAll(one.objects) } } })
         } }
         val poolNow = recorder.state.player(player).manaPool
@@ -171,7 +171,7 @@ internal object Payment {
                     ?: refuse("$id can't pay that way")
             }
         }
-        val payers = Mana.poolPayers(board, player, plan.itemId, funds, plan.manaAsAnyColor, xCost = plan.total.hasX, manaFrom = plan.manaFrom) + specialPayers
+        val payers = plan.spendingAt(board).pool(funds) + specialPayers
         if (Mana.leastMana(cost, lifeFor) > payers.size) refuse("That doesn't pay $cost")
         val used = Mana.assign(Mana.needs(cost, lifeFor), payers) ?: refuse("That doesn't pay $cost")
         // CR 107.4f, 119.4: 2 life for each Phyrexian symbol paid with life, only with that much life
@@ -207,8 +207,9 @@ internal object Payment {
     /**
      * Pays mana [cost] for [player] while a spell or ability resolves (CR 118.12, 608.2g): the mana abilities and pool
      * mana [uses] names, life for Phyrexian symbols (CR 107.4f); refused unless it pays the whole cost (CR 118.3). The
-     * mana pays for no spell, so restricted mana can't be spent; [spell]: the cast it is spent on instead (assist, CR 702.132a),
-     * restrictions read against that spell, provisionally on the Stack (CR 106.6). [xCost]: the cost contains {X} (CR 107.3).
+     * mana pays for no spell, so restricted mana can't be spent, except "to pay a cost that contains {C}" (ogw chunk 01); [spell]: the cast
+     * it is spent on instead (assist, CR 702.132a), restrictions read against that spell, provisionally on the Stack (CR 106.6). [xCost]:
+     * the cost contains {X} (CR 107.3).
      */
     fun payOnResolution(act: Act, player: PlayerId, cost: ManaCost, uses: List<ManaUse>, spell: Plan? = null, xCost: Boolean = spell?.total?.hasX == true) {
         val recorder = act.recorder
@@ -220,13 +221,16 @@ internal object Payment {
         if (!Mana.lifeSymbols(recorder.snapshot(), player, cost, spell?.lifeBarred == true).containsAll(lifeFor)) {
             refuse("Life pays only Phyrexian mana (CR 107.4f) or what an effect lets life pay")
         }
+        fun board() = spell?.let { Plan(recorder.state, it.c).snap } ?: recorder.snapshot()
+        fun spending(board: Snapshot) = Mana.Spending(board, player, spell?.itemId, xCost = xCost, manaFrom = spell?.manaFrom,
+            colorlessCost = spell?.total?.hasColorless ?: (arcanum.api.ManaSymbol.Colorless in cost.symbols))
         // CR 605.3a: every payment may use mana abilities, also one a spell or ability asks as it resolves, which doesn't make what they cost
         val funds = recorder.ownAction { activateAll(act, player, uses, chosenPool) {
-            Mana.Goal(spell?.let { Plan(recorder.state, it.c).snap } ?: recorder.snapshot(), Mana.needs(cost, lifeFor), spell?.itemId, xCost = xCost, manaFrom = spell?.manaFrom)
+            val board = board()
+            Mana.Goal(board, Mana.needs(cost, lifeFor), spending(board))
         } }
         val poolNow = recorder.state.player(player).manaPool
-        val board = spell?.let { Plan(recorder.state, it.c).snap } ?: recorder.snapshot()
-        val payers = Mana.poolPayers(board, player, spell?.itemId, funds, xCost = xCost, manaFrom = spell?.manaFrom)
+        val payers = spending(board()).pool(funds)
         val used = Mana.assign(Mana.needs(cost, lifeFor), payers) ?: refuse("That doesn't pay $cost")
         if (lifeFor.isNotEmpty()) {
             val life = 2 * lifeFor.size
@@ -248,7 +252,7 @@ internal object Payment {
      * order the player picked them). Returns the mana of the pool the payment may spend now
      * ([chosen], by index, and what the abilities added, less what their own costs spent); the rest of the pool is left alone,
      * and mana left over stays in the pool. [goal]: what the mana is for in the end, so an own cost spends what isn't needed, and of several
-     * with one the first goes after which the others and the goal can still be paid ([Mana.goingOn]).
+     * with one the first goes after which the others and the goal can still be paid ([Mana.spendFor]).
      */
     private fun activateAll(act: Act, player: PlayerId, uses: List<ManaUse>, chosen: List<Int>, goal: () -> Mana.Goal): List<Int> {
         val recorder = act.recorder
@@ -265,11 +269,14 @@ internal object Payment {
             val aim by lazy { goal() }
             var any: Next? = null
             for (use in left.filter { !waits(it) }.ifEmpty { left }) {
-                val ready = readied(recorder, player, use, funds) ?: continue
-                val ways = ready.ways ?: return Next(use, ready.continuation, emptyList())
-                val way = if (left.size == 1 && ways.size == 1) ways.first() else Mana.goingOn(player, use, ways, left - use, funds, aim)
-                if (way != null) return Next(use, ready.continuation, way)
-                if (any == null) any = Next(use, ready.continuation, ways.first())
+                val ready = (try { readied(recorder, player, use) } catch (e: IllegalArgumentException) {
+                    // One is found already: another that can't be activated (yet) is no reason to refuse the payment
+                    if (any == null) throw e else null
+                }) ?: continue
+                val own = ready.own ?: return Next(use, ready.continuation, emptyList())
+                val spent = Mana.spendFor(player, use, own, ready.spending!!, left - use, funds) { aim } ?: continue
+                if (spent.goesOn) return Next(use, ready.continuation, spent.pool)
+                if (any == null) any = Next(use, ready.continuation, spent.pool)
             }
             return any
         }
@@ -299,18 +306,18 @@ internal object Payment {
     /** The mana ability of a payment activated next, its own mana cost paid with [spent] (pool mana by index). */
     private class Next(val use: ManaUse.Ability, val continuation: Continuation.Announcing?, val spent: List<Int>)
 
-    /** A mana ability's activation made ready: its choices answered from [ManaUse.Ability] (CR 602.2b), [ways] the ways to pay the mana it asks (pool mana by index), null when it asks none. */
-    private class Readied(val continuation: Continuation.Announcing?, val ways: List<List<Int>>?)
+    /** A mana ability's activation made ready: its choices answered from [ManaUse.Ability] (CR 602.2b), [own] the mana it asks, null when it asks none, and [spending] the mana that takes. */
+    private class Readied(val continuation: Continuation.Announcing?, val own: ManaCost? = null, val spending: Mana.Spending? = null)
 
-    /** [use] readied to be activated now, or null while [funds] can't pay its own mana. Refused when its choices aren't answered. */
-    private fun readied(recorder: Recorder, player: PlayerId, use: ManaUse.Ability, funds: List<Int>): Readied? {
+    /** [use] readied to be activated now. Refused when its choices aren't answered. */
+    private fun readied(recorder: Recorder, player: PlayerId, use: ManaUse.Ability): Readied {
         val snap = recorder.snapshot()
         val inst = Legality.instance(snap, use.source, use.ability) ?: refuse("${use.source} has no ability ${use.ability.key}")
         val ability = inst.ability as? Ability.Activated ?: refuse("Not an activated ability")
         if (!Legality.isManaAbility(ability)) refuse("Only mana abilities can be activated while paying (CR 605.3a)")
         if (!Mana.canActivate(snap, player, use.source, inst)) refuse("${use.source} can't be activated for mana now")
         if (Legality.manaUsesLeft(snap, use.source, inst) <= 0) refuse("${use.source} can't be activated for mana again")
-        if (Mana.isSimple(ability) && use.answers.isEmpty()) return Readied(null, null)
+        if (Mana.isSimple(ability) && use.answers.isEmpty()) return Readied(null)
         val id = "m${recorder.state.nextTimestamp()}.${use.source}"
         var c = Continuation.Announcing(player, arcanum.engine.decision.Announced.Ability(use.source, use.ability, ability), arcanum.engine.decision.AnnounceStage.Modes,
             arcanum.engine.decision.Choices(item = id))
@@ -324,10 +331,9 @@ internal object Payment {
                 c = c.copy(choices = c.choices.copy(names = colorless.fold(c.choices.names) { names, key -> names.with(key, NamedValue.Colors(emptyList())) }))
                 continue
             }
-            if (q == null) return Readied(c, null)
+            if (q == null) return Readied(c)
             plan.blocker(q)?.let { refuse(it) }
-            if (q is Question.Pay) return Mana.assignments(Mana.needs(q.cost), Mana.poolPayers(plan.snap, player, plan.itemId, funds, plan.manaAsAnyColor, xCost = plan.total.hasX, manaFrom = plan.manaFrom))
-                .takeIf { it.isNotEmpty() }?.let { ways -> Readied(c, ways.map { way -> way.map { (it.use as ManaUse.Pool).index } }) }
+            if (q is Question.Pay) return Readied(c, q.cost, plan.spending)
             val answer = next(queue, q) ?: Answers.automatic(plan, q, recorder.prefs) ?: (q as? Question.ManaColor)?.let { _ -> use.color?.let { Answer.ColorChoice(it) } }
                 ?: refuse("Say what ${use.source}'s mana ability asks: ${q.kind}")
             c = c.copy(choices = Answers.apply(plan, q, answer))
@@ -980,7 +986,7 @@ internal object Payment {
     /**
      * CR 605.3b: a mana ability resolves at once. What else it does ("Each opponent gains 1 life", "you may …", mana added only
      * if something holds) happens right after its mana is added, as resolution steps would (CR 608.2c); what that asks stops the
-     * activation, which is redone with the answers so far (D29).
+     * activation, which is redone with the answers so far (D29). The triggered mana abilities follow all of it (CR 605.4a).
      */
     private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color>): Progress {
         val recorder = outer.recorder
@@ -1018,7 +1024,6 @@ internal object Payment {
         recorder.record(Change.Happened(GameEvent.Activated(plan.player, plan.sourceId, plan.origin!!.key, manaAbility = true,
             label = (plan.ability as? Ability.Activated)?.label)))
         countActivation(recorder, plan.sourceId, plan.origin, loyalty = false)
-        arcanum.engine.trigger.Triggers.resolveManaTriggers(outer, triggered)
         if (!nested) Casting.keepPriority(recorder, plan.player)
         // ecl: "Add one mana of any color. This creature becomes that color": the colour chosen for the mana is what its
         // choice step binds, so that step isn't asked again (CR 605.3b: the ability resolves as a whole)
@@ -1038,10 +1043,12 @@ internal object Payment {
             (it is Step.Do && it.effect is Effect.AddMana) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
                 (it is Step.Choose && it in chosenSteps)
         }
-        if (rest.isEmpty()) return Progress.Done
-        // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)
-        val cause = arcanum.engine.action.Cause(plan.player, plan.sourceId, key = "mana:${plan.sourceId}:${recorder.state.nextTimestamp()}")
-        arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(outer, cause, names, null), rest)
+        if (rest.isNotEmpty()) {
+            // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)
+            val cause = arcanum.engine.action.Cause(plan.player, plan.sourceId, key = "mana:${plan.sourceId}:${recorder.state.nextTimestamp()}")
+            arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(outer, cause, names, null), rest)
+        }
+        arcanum.engine.trigger.Triggers.resolveManaTriggers(outer, triggered)
         return Progress.Done
     }
 

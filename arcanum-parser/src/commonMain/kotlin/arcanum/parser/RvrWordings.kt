@@ -70,7 +70,8 @@ internal object Rvr {
     // rvr chunk 05: Crackling Drake
     val NUMBER_YOU_OWN_IN_EXILE_AND_GRAVEYARD = Regex("""the total number of (.+?) cards you own in exile and in your graveyard""")
     // rvr chunk 05: Bottled Cloister
-    val EXILE_ALL_CARDS_FROM_YOUR_HAND = Regex("""Exile all cards from your hand( face down)?\.""")
+    // ogw chunk 01: also from your library
+    val EXILE_ALL_CARDS_FROM_YOUR = Regex("""Exile all cards from your (hand|library)( face down)?\.""")
     val RETURN_ALL_YOU_OWN_EXILED_WITH = Regex("""Return all cards you own exiled with (.+?) to your hand\.""")
     // rvr chunk 05: Cloudstone Curio
     val MAY_RETURN_ANOTHER_SHARING_TYPE = Regex("""You may return another (.+?) that shares a (permanent|card) type with it to its owner's hand\.""")

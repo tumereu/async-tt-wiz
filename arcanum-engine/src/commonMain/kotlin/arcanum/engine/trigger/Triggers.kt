@@ -149,9 +149,11 @@ internal object Triggers {
     fun resolveManaTriggers(act: Act, colors: List<arcanum.api.Color> = emptyList()) {
         val recorder = act.recorder
         val waiting = recorder.state.triggered.toList()
-        val mana = waiting.filter { isManaTrigger(it) }
-        if (mana.isEmpty()) return
-        recorder.record(Change.TriggersWaiting(waiting, waiting.filterNot { it in mana }))
+        // ogw chunk 07: a permanent whose mana ability made no mana wasn't tapped for mana (CR 106.12a)
+        val triggered = waiting.filterNot { tappedForNone(act, it) }
+        val mana = triggered.filter { isManaTrigger(it) }
+        if (mana.isEmpty() && triggered.size == waiting.size) return
+        recorder.record(Change.TriggersWaiting(waiting, triggered.filterNot { it in mana }))
         // CR 605.4a: a colour they ask is chosen as they resolve: said already in a payment, else asked (the payment redone with the answer, D29)
         act.colorsAhead = colors.toMutableList()
         try {
@@ -163,6 +165,15 @@ internal object Triggers {
         } finally {
             act.colorsAhead = null
         }
+    }
+
+    /** Whether [t] waits because a permanent was tapped for mana and the mana ability that tapped it made none: then it doesn't trigger (CR 106.12a:
+     * it triggers when that ability "resolves and produces mana", known only once it has resolved). */
+    private fun tappedForNone(act: Act, t: WaitingTrigger): Boolean {
+        val events = ((t.ability as? Ability.Triggered)?.trigger as? Trigger.On)?.events.orEmpty()
+        if (events.isEmpty() || events.any { (it as? arcanum.api.EventPattern.Tap)?.forMana != true }) return false
+        val tapped = t.event.objects.firstOrNull { it.role == EventRole.Object }?.ids?.firstOrNull() ?: return false
+        return act.madeByTapping(tapped)?.isEmpty() == true
     }
 
     private fun isManaTrigger(t: WaitingTrigger): Boolean = (t.ability as? Ability.Triggered)?.let(::isManaTrigger) == true

@@ -36,6 +36,8 @@ internal data class TotalCost(
 ) {
     val manaValue: Int get() = mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 1 }
     val hasMana: Boolean get() = mana.symbols.any { !(it is ManaSymbol.Generic && it.amount == 0) }
+    /** ogw chunk 01: "a cost that contains {C}" (CR 106.6, 107.4c); {C/W} is another symbol (CR 107.4e). */
+    val hasColorless: Boolean get() = ManaSymbol.Colorless in mana.symbols
 }
 
 /** Builds total costs from their contributions and applies cost changes (CR 601.2f, 118.7). */
@@ -326,6 +328,15 @@ internal object Costs {
 
     /** Whether the cost names {X} anywhere ([Instructions.announced] aside). */
     fun mentionsX(contributions: List<Contribution>): Boolean = contributions.any { c -> c.cost.parts.any { mentionsX(it) } }
+
+    /** ogw chunk 01: whether [cost] has a {C} in it, or an option of it does (CR 107.4c). */
+    fun mentionsColorless(cost: Cost): Boolean = cost.parts.any { part ->
+        when (part) {
+            is CostPart.Mana -> ManaSymbol.Colorless in part.cost.symbols
+            is CostPart.OneOf -> part.options.any { mentionsColorless(it) }
+            else -> false
+        }
+    }
 
     private fun mentionsX(part: CostPart): Boolean = when (part) {
         is CostPart.Mana -> part.x == null && part.cost.symbols.any { it is ManaSymbol.Variable }

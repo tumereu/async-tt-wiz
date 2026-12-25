@@ -683,20 +683,22 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     /** Whether the player has, or could make, mana that can't be spent on this with what is chosen so far but may be with more ([mayOpen]). */
-    val manaMayOpen: Boolean by lazy { Mana.limited(snap, player).any { !Mana.allowed(snap, player, it, itemId, total.hasX) && mayOpen(it) } }
+    val manaMayOpen: Boolean by lazy { Mana.limited(snap, player).any { !Mana.allowed(snap, player, it, itemId, total.hasX, total.hasColorless) && mayOpen(it) } }
 
     /** Whether [unit] may be spent on this with what is still to be chosen (CR 106.6): its restriction reads some of that ("only to cast spells with mana value 4 or greater", "a kicked spell"), or it
-     * is for costs with {X} and one may still be added. An upper bound, as [mostFall]; an X already said counts as one that may yet be bigger. */
+     * is for costs with {X} or {C} and one may still be added. An upper bound, as [mostFall]; an X already said counts as one that may yet be bigger. */
     fun mayOpen(unit: ManaUnit): Boolean {
         val e = snap.evaluator(player, self = unit.source)
         return (!unit.onlyCostsWithX || total.hasX || undecidedCosts().any { Costs.mentionsX(listOf(Costs.Contribution("undecided", it))) }) &&
-            unit.restriction.let { r -> r == null || mayMatch(r) { e.matches(it, itemId) } }
+            (unit.alsoCostsWithColorless && (total.hasColorless || undecidedCosts().any { Costs.mentionsColorless(it) }) ||
+                unit.restriction.let { r -> r == null || mayMatch(r) { e.matches(it, itemId) } })
     }
 
-    /** The costs that what isn't chosen yet may add (CR 601.2b): the optional ones, those of cards that may be spliced onto it, what a mode costs more. */
+    /** The costs that what isn't chosen yet may add (CR 601.2b): the optional ones, those of cards that may be spliced onto it, what a mode costs more, each option of an "A or B". */
     private fun undecidedCosts(): List<Cost> = additionalCosts.filter { (inst, m) -> m.optional && optionalTimes(inst) == null }.map { it.second.cost } +
         spliceable.filter { choices.costs[spliceKey(it.card)] == null }.map { it.mechanic.cost } +
-        (if (choices.names[MODES_ASKED] != null) emptyList() else instructions.modes?.options.orEmpty().mapNotNull { it.extraCost })
+        (if (choices.names[MODES_ASKED] != null) emptyList() else instructions.modes?.options.orEmpty().mapNotNull { it.extraCost }) +
+        total.parts.mapNotNull { it.part as? CostPart.OneOf }.flatMap { it.options }
 
     /** Whether this spell or ability may match [f] with what is still to be chosen: the parts of [f] that nothing chosen changes as it [matches] them now, any other maybe. */
     private fun mayMatch(f: ObjectFilter, matches: (ObjectFilter) -> Boolean): Boolean = when {
@@ -925,6 +927,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /** snc fixes: cast for an alternative cost that lets only some mana be spent ("Spend only mana produced by Treasures to cast it
      * this way", [Mechanic.AlternativeCost.manaFrom]): only mana from sources matching it pays its costs. */
     val manaFrom: arcanum.api.ObjectFilter? get() = alternative?.second?.manaFrom
+
+    // ogw chunk 01
+    /** The mana that may pay it, and as what (CR 106.6, 609.4b). */
+    val spending: Mana.Spending by lazy { spendingAt(snap) }
+
+    /** [spending] with the board as it is in [board], this still on the Stack (its mana abilities may have changed it since, CR 601.2g). */
+    fun spendingAt(board: Snapshot): Mana.Spending = Mana.Spending(board, player, itemId, manaAsAnyColor, total.hasX, manaFrom, total.hasColorless)
 
     /** "You can't spend mana to cast this spell": only its other ways pay (convoke, delve). */
     val cantSpendMana: Boolean = isSpell &&
@@ -1416,8 +1425,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         is Question.Assist -> Decision.ChooseOption(id, player, sourceId, listOf(NOBODY) + q.among.map { it.value }, "Choose a player to assist")
         is Question.AssistAmount -> Decision.ChooseNumber(id, q.player, sourceId, 0, q.max)
         // CR 702.132a, 106.6: the assisting player spends mana to cast this spell: mana restricted to such spells may pay
-        is Question.AssistPay -> Mana.suggestion(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom).let { s ->
-            Decision.ManaPayment(id, q.player, sourceId, q.cost, Mana.options(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom),
+        is Question.AssistPay -> Mana.suggestion(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom, colorlessCost = total.hasColorless).let { s ->
+            Decision.ManaPayment(id, q.player, sourceId, q.cost, Mana.options(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom, colorlessCost = total.hasColorless),
                 s.uses, keptOpen = s.keptOpen)
         }
         // eoe: objects chosen with the costs ("choose a creature you control or a warped creature card you own in exile", CR 601.2f)

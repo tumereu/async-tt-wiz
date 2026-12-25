@@ -397,7 +397,7 @@ internal object Casting {
     /** Whether the mana [q] asks of [plan]'s player for a spell an effect casts could be paid now (CR 118.3): with what they have, what their permanents make and the spell's
      * other ways. */
     private fun mayPay(plan: Plan, q: Question.Pay): Boolean = arcanum.engine.mana.Mana.mayPay(plan.snap, plan.player, q.cost, plan.itemId, plan.manaWays, !plan.cantSpendMana,
-        plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)
+        plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless)
 
     /** How many questions and answers [look] looks at. */
     private const val MAX_LOOKS = 200

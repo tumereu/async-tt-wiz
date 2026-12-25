@@ -724,7 +724,7 @@ object KeywordExpansions {
                     Instructions(steps = listOf(Step.Do(Effect.Move(returned, Destination(Zone.Battlefield, tapped = true, controller = Players.You))))))),
             )
         }
-        // CR 701.39a, b: a +1/+1 counter on each of the targets
+        // CR 701.41a: a +1/+1 counter on each of the targets
         is KeywordAction.Support -> listOf(Step.Do(Effect.PutCounters(Objects.Target(action.slot), CounterKind.PowerToughness(1, 1), Value.Fixed(1))))
         // CR 701.57a: exile cards from the top until a nonland card with mana value N or less; you may cast it without paying its mana
         // cost if the resulting spell's mana value is N or less, else put it into your hand; the rest on the bottom in a random order; exiled face up, not revealed (CR 406.3, 701.20a)

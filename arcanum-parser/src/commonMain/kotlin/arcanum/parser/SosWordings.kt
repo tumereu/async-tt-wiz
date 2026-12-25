@@ -137,7 +137,7 @@ internal object Sos {
     val ANOTHER_TARGET_COUNTER = Regex("""[Pp]ut (an?|\w+) (\S+) counters? on another target (.+)\.""")
     val THAT_PLAYER_MILLS = Regex("""[Tt]hat player mills (\w+) cards\.""")
     val PUT_COUNTER_ON_EACH_OF_THEM = Regex("""Put an? (\S+) counter on each of them\.""")
-    val THAT_CREATURES_CONTROLLER_LOSES = Regex("""[Tt]hat creature's controller loses (\d+) life\.""")
+    val THAT_CREATURES_CONTROLLER_LOSES = Regex("""[Tt]hat creature's controller loses (\d+|that much) life\.""") // ogw chunk 01: that much
     val GROUP_GETS_FOR_EACH_COLOR_SPENT = Regex("""(.+?) get ([+-]\d+)/([+-]\d+) until end of turn for each color of mana spent to cast that spell\.""")
     val PLUS_NAMED_IN_GRAVEYARD = Regex("""(\d+) plus the number of cards named (.+) in your graveyard""")
     val DEALS_DAMAGE_EQUAL_TO_TARGET = Regex("""(.+?) deals damage equal to (.+?) to target (.+)\.""")

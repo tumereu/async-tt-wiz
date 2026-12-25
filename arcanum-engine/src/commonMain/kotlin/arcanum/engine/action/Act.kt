@@ -316,6 +316,19 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return chosen
     }
 
+    // ogw chunk 07
+    /**
+     * The mana made by the ability that last tapped [id] for mana (CR 106.12), in any player's pool and also if spent since: not what an earlier
+     * one made and is still in a pool. Null when [id] wasn't tapped for mana in this call (triggered mana abilities resolve in the same one).
+     */
+    fun madeByTapping(id: ObjectId): List<arcanum.engine.state.ManaUnit>? {
+        val added = arcanum.engine.change.Meaning.ManaAdded
+        val tapped = recorder.changes.indexOfLast { it is Change.Status && it.id == id && it.flag == arcanum.engine.state.StatusFlag.Tapped && it.after && added in it.meanings }
+        if (tapped < 0) return null
+        return recorder.changes.drop(tapped + 1).filterIsInstance<Change.ManaPool>().filter { added in it.meanings }
+            .flatMap { it.after.drop(it.before.size) }.filter { it.source == id }
+    }
+
     /** Colours already said for the choices coming (a payment's triggered mana abilities, CR 605.4a). */
     var colorsAhead: MutableList<Color>? = null
 

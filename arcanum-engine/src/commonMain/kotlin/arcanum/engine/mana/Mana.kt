@@ -19,8 +19,13 @@ import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.api.isManaAbility
 import arcanum.engine.casting.Legality
+import arcanum.engine.casting.Plan
 import arcanum.engine.casting.Snapshot
+import arcanum.engine.decision.AnnounceStage
+import arcanum.engine.decision.Announced
 import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Choices
+import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.KeptOpen
 import arcanum.engine.decision.ManaUse
 import arcanum.engine.query.Evaluator
@@ -330,15 +335,18 @@ internal object Mana {
         val instead = tappedForManaInstead(snap, player, id, ability, produced.sumOf { it.amount })
         val made = if (instead == null) produced
             else yieldsOf(snap, eval, (adds.firstOrNull()?.mana ?: arcanum.api.ManaProduction(ManaKind.Fixed(instead))).let {
-                arcanum.api.ManaProduction(ManaKind.Fixed(instead), restriction = it.restriction, notForGeneric = it.notForGeneric, words = restrictionWords(it)) }, snow)
+                // ogw chunk 01: every limit on what the mana is spent on stays (CR 106.6): what else a restricted one may pay too
+                arcanum.api.ManaProduction(ManaKind.Fixed(instead), restriction = it.restriction, onlyCostsWithX = it.onlyCostsWithX, notForGeneric = it.notForGeneric,
+                    alsoCostsWithColorless = it.alsoCostsWithColorless, words = restrictionWords(it)) }, snow)
         return made.map { if (factor == 1) it else it.copy(amount = it.amount * factor) }
     }
 
-    /** The words of [production]'s restriction alone, for mana that keeps only that (CR 106.12: produced instead): all its words when
-     * the restriction is its only rider, else its sentences that limit spending ("Spend this mana only …", "This mana can't be spent …"). */
+    /** The words of [production]'s limits on spending alone, for mana that keeps only those (CR 106.12: produced instead): all its words when
+     * they are its only riders, else its sentences that limit spending ("Spend this mana only …", "This mana can't be spent …"). */
     private fun restrictionWords(production: arcanum.api.ManaProduction): List<String> =
-        if (production.restriction == null && !production.notForGeneric) emptyList()
-        else if (production.copy(restriction = null, notForGeneric = false, words = emptyList()).hasRiders) production.words.filter { it.startsWith("Spend") || it.contains("can't be spent") }
+        if (production.restriction == null && !production.onlyCostsWithX && !production.notForGeneric) emptyList()
+        else if (production.copy(restriction = null, onlyCostsWithX = false, notForGeneric = false, words = emptyList()).hasRiders)
+            production.words.filter { it.startsWith("Spend") || it.contains("can't be spent") }
         else production.words
 
     /** dmr fixes: the mana a replacement makes [id] produce instead of any other type and amount when tapped for [amount] mana with
@@ -443,7 +451,7 @@ internal object Mana {
             ManaUnit(c, source = source, snow = yield.snow, sourceThen = sourceThen, restriction = yield.production.restriction,
                 spellGets = yield.production.spellGets, keptUntil = yield.production.keptUntil, whenSpent = yield.production.whenSpent,
                 spellGetsIf = yield.production.spellGetsIf, spellGetsUntil = yield.production.spellGetsUntil, onlyCostsWithX = yield.production.onlyCostsWithX,
-                notForGeneric = yield.production.notForGeneric, words = yield.production.words)
+                notForGeneric = yield.production.notForGeneric, alsoCostsWithColorless = yield.production.alsoCostsWithColorless, words = yield.production.words)
         }
     }
 
@@ -955,15 +963,62 @@ internal object Mana {
     }
 
     /** Payers from mana in [player]'s pool that may be spent on [paysFor] (CR 106.6); [anyColor]: spent as though it were
-     * mana of any colour for it anyway (ecl: a permission that says so, CR 609.4b); [xCost]: the cost being paid contains {X};
-     * [manaFrom]: only mana whose source matches it ([producedBy]); [opens]: this mana too, though it can't be spent on it yet ([verdict]). */
+     * mana of any colour for it anyway (ecl: a permission that says so, CR 609.4b); [xCost]: the cost being paid contains {X},
+     * [colorlessCost]: {C}; [manaFrom]: only mana whose source matches it ([producedBy]). [indices]: only those of the pool. */
     fun poolPayers(snap: Snapshot, player: PlayerId, paysFor: ObjectId?, indices: List<Int>? = null, anyColor: AsAnyColor = AsAnyColor.None,
-                   xCost: Boolean = false, manaFrom: ObjectFilter? = null, opens: (ManaUnit) -> Boolean = { false }): List<Payer> {
-        val pool = snap.state.player(player).manaPool
-        val anyColor = if (anyColor != AsAnyColor.AnyType && spendsAsAnyColor(snap, player, paysFor)) AsAnyColor.All else anyColor
-        val anyType = anyColor == AsAnyColor.AnyType || spendsAsAnyType(snap, player, paysFor)
-        return pool.withIndex().filter { (i, u) -> (indices == null || i in indices) && (allowed(snap, player, u, paysFor, xCost) || opens(u)) && producedBy(snap, player, u.source, manaFrom, u.sourceThen) }
-            .map { (i, u) -> Payer(colorsOf(u, anyColor, anyType), u.snow, ManaUse.Pool(i), u) }
+                   xCost: Boolean = false, manaFrom: ObjectFilter? = null, colorlessCost: Boolean = false): List<Payer> =
+        Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost).pool(indices)
+
+    // ogw chunk 01
+    /**
+     * The mana [player] may spend on one cost, and as what: its restrictions read for that cost (CR 106.6: [paysFor], the spell or ability it is the cost
+     * of, null for one paid as something resolves; [xCost] and [colorlessCost], whether it contains {X} or {C}), only mana [manaFrom] produced when
+     * given ([producedBy]), and the colours it may be spent as ([anyColor], by the spell's own permission, and the player's, CR 609.4b). The own cost of a
+     * mana ability activated for a payment is a cost apart from the one it is for (CR 602.2b, 605.3a; [Spendings]). [opens]: this mana too, though it can't
+     * be spent on it yet ([verdict]).
+     */
+    class Spending(
+        private val snap: Snapshot, private val player: PlayerId, private val paysFor: ObjectId?, anyColor: AsAnyColor = AsAnyColor.None,
+        private val xCost: Boolean = false, val manaFrom: ObjectFilter? = null, private val colorlessCost: Boolean = false, private val opens: (ManaUnit) -> Boolean = { false },
+    ) {
+        val any = if (anyColor != AsAnyColor.AnyType && spendsAsAnyColor(snap, player, paysFor)) AsAnyColor.All else anyColor
+        val anyType = any == AsAnyColor.AnyType || spendsAsAnyType(snap, player, paysFor)
+        /** Whether something said about this cost alone makes it take other mana, or mana as other colours, than another cost does. */
+        val particular = manaFrom != null || anyColor != AsAnyColor.None ||
+            snap.view.players[player]?.mechanics.orEmpty().any { (it.mechanic as? Mechanic.SpendManaAsAnyColor)?.onlyFor != null }
+        private val read = mutableMapOf<List<Any?>, Boolean>()
+
+        /** Whether [unit] may be spent on it. */
+        fun takes(unit: ManaUnit): Boolean =
+            (!isLimited(unit) || read.getOrPut(listOf(unit.restriction, unit.source, unit.onlyCostsWithX, unit.alsoCostsWithColorless)) {
+                allowed(snap, player, unit, paysFor, xCost, colorlessCost) || opens(unit)
+            }) && producedBy(snap, player, unit.source, manaFrom, unit.sourceThen)
+
+        /** [unit], which [use] adds or spends, with the colours it counts as here. */
+        fun payer(unit: ManaUnit, use: ManaUse): Payer = Payer(colorsOf(unit, any, anyType), unit.snow, use, unit)
+
+        /** The mana of the player's pool (only that at [indices] when given) that may be spent on it. */
+        fun pool(indices: List<Int>? = null): List<Payer> = snap.state.player(player).manaPool.withIndex()
+            .filter { (i, u) -> (indices == null || i in indices) && takes(u) }.map { (i, u) -> payer(u, ManaUse.Pool(i)) }
+    }
+
+    /** Whether [unit] may be spent only on some costs ([allowed]). */
+    private fun isLimited(unit: ManaUnit): Boolean = unit.restriction != null || unit.onlyCostsWithX
+
+    /** Whether some of the mana [source] makes may be spent only on some costs. */
+    private fun makesLimited(source: Source): Boolean = (source.yields + source.bonus).any { it.production.restriction != null || it.production.onlyCostsWithX }
+
+    /** The mana each cost of one payment takes ([Spending]): the [cost] it is for and the own cost of each mana ability it activates, told apart only where
+     * something can: [limited] mana among what may pay, or a permission about one of them ([Spending.particular]). */
+    class Spendings(private val snap: Snapshot, private val player: PlayerId, val cost: Spending, limited: Boolean) {
+        val apart = limited || cost.particular
+        private val owns = mutableMapOf<Pair<ObjectId, AbilityOrigin>, Spending>()
+
+        /** The mana [source]'s own cost takes, read as that ability's activation is paid: with it on the Stack, provisionally (CR 602.2a, b). */
+        fun own(source: Source): Spending = if (!apart) cost else owns.getOrPut(source.id to source.origin) {
+            Plan(snap.state, Continuation.Announcing(player, Announced.Ability(source.id, source.origin, source.ability), AnnounceStage.Modes,
+                Choices(item = "own.${source.id}")), every = false).spending
+        }
     }
 
     /** fdn: "You can spend mana of any type" for [player]: as though it were colorless or any colour (CR 118.14). */
@@ -994,9 +1049,11 @@ internal object Mana {
     }
 
     /** Whether [unit] may be spent on [paysFor]: its restriction ("spend this mana only to cast artifact spells"); mh3 fixes: "only on
-     * costs that contain {X}" when the cost being paid had an {X} ([xCost], CR 106.6, 107.3). */
-    fun allowed(snap: Snapshot, player: PlayerId, unit: ManaUnit, paysFor: ObjectId?, xCost: Boolean = false): Boolean {
+     * costs that contain {X}" when the cost being paid had an {X} ([xCost], CR 106.6, 107.3); ogw chunk 01: "or pay a cost that contains
+     * {C}" when its total has the symbol {C} ([colorlessCost], CR 107.4c, 601.2f), whatever is paid for. */
+    fun allowed(snap: Snapshot, player: PlayerId, unit: ManaUnit, paysFor: ObjectId?, xCost: Boolean = false, colorlessCost: Boolean = false): Boolean {
         if (unit.onlyCostsWithX && !xCost) return false
+        if (unit.alsoCostsWithColorless && colorlessCost) return true
         val restriction = unit.restriction ?: return true
         if (paysFor == null) return false
         return snap.evaluator(player, self = unit.source).matches(restriction, paysFor)
@@ -1005,7 +1062,7 @@ internal object Mana {
     /** The mana [player] has, or a mana ability of theirs could add, that may be spent on some things only ([ManaUnit.restriction], [ManaUnit.onlyCostsWithX], CR 106.6): one unit for each ability
      * that adds some, only its limits and its source filled in, whether it can be used now or not. */
     fun limited(snap: Snapshot, player: PlayerId): List<ManaUnit> =
-        snap.state.player(player).manaPool.filter { it.restriction != null || it.onlyCostsWithX } + (snap.state.phasedIn + snap.state.player(player).hand).flatMap { id ->
+        snap.state.player(player).manaPool.filter(::isLimited) + (snap.state.phasedIn + snap.state.player(player).hand).flatMap { id ->
             val theirs = snap.board.controller(id) == player || snap.state.obj(id)?.owner == player
             snap.view[id]?.characteristics?.abilities.orEmpty().flatMap { inst ->
                 when (val a = inst.ability) {
@@ -1014,7 +1071,7 @@ internal object Mana {
                     else -> emptyList()
                 }
             }.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana)?.mana }.filter { it.restriction != null || it.onlyCostsWithX }
-                .map { ManaUnit(null, source = id, restriction = it.restriction, onlyCostsWithX = it.onlyCostsWithX) }
+                .map { ManaUnit(null, source = id, restriction = it.restriction, onlyCostsWithX = it.onlyCostsWithX, alsoCostsWithColorless = it.alsoCostsWithColorless) }
         }
 
     /** Payers for the other ways the spell may pay ([ManaPaymentWay], CR 702.51, 702.66, 702.126); [ManaPaymentWay.Waterbend] is listed
@@ -1076,15 +1133,21 @@ internal object Mana {
 
     // ---- The decision's options and suggestion
 
-    /** Ways [player] could pay [cost] now (CR 601.2g–h, 605.3a): pool mana, every mana ability with each colour it can make and
-     * each set of objects its cost could use, life for Phyrexian symbols, and the spell's other ways. */
+    /** Ways [player] could pay [cost] now (CR 601.2g–h, 605.3a): pool mana (ogw chunk 01: also what only a mana ability's own cost takes, CR 106.6),
+     * every mana ability with each colour it can make and each set of objects its cost could use, life for Phyrexian symbols, and the spell's
+     * other ways. [colorlessCost]: the total cost has a {C} in it (unless [cost] is only a part of it, [cost] tells). */
     fun options(
         snap: Snapshot, player: PlayerId, cost: ManaCost, paysFor: ObjectId?, ways: List<ManaPaymentWay> = emptyList(), anyColor: AsAnyColor = AsAnyColor.None,
         reserved: Reserved = Reserved.NONE, xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null,
+        colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols,
     ): List<ManaUse> =
         buildList {
-            poolPayers(snap, player, paysFor, anyColor = anyColor, xCost = xCost, manaFrom = manaFrom).forEach { add(it.use) }
-            sources(snap, player, reserved).filter { producedBy(snap, player, it.id, manaFrom) }.forEach { s ->
+            val listed = sources(snap, player, reserved).filter { producedBy(snap, player, it.id, manaFrom) }
+            val pool = snap.state.player(player).manaPool
+            val spendings = Spendings(snap, player, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost),
+                limited = pool.any { isLimited(it) } || listed.any { makesLimited(it) })
+            pool.forEachIndexed { i, u -> if (spendings.cost.takes(u) || listed.any { it.ownCost != null && spendings.own(it).takes(u) }) add(ManaUse.Pool(i)) }
+            listed.forEach { s ->
                 if (s.ability.instructions.announced.isNotEmpty()) {
                     // An amount it announces: the amounts a payment can use (what its cost then asks is checked as it is paid)
                     (1..MAX_ANNOUNCED).forEach { n -> picks(s).forEach { p -> add(use(p).let { u -> u.copy(answers = listOf<Answer>(Answer.Number(n)) + u.answers) }) } }
@@ -1114,7 +1177,8 @@ internal object Mana {
         ways: List<ManaPaymentWay> = emptyList(), canSpendMana: Boolean = true, anyColor: AsAnyColor = AsAnyColor.None,
         reserved: Reserved = Reserved.NONE, pinned: List<ManaUse> = emptyList(), removed: List<ManaUse> = emptyList(),
         exact: List<ManaUse> = emptyList(), xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null,
-    ): List<ManaUse> = suggestion(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, pinned, removed, exact, xCost, lifeBarred, manaFrom).uses
+        colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols,
+    ): List<ManaUse> = suggestion(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, pinned, removed, exact, xCost, lifeBarred, manaFrom, colorlessCost).uses
 
     /** A suggested payment ([suggest]) and what it keeps open, when that is worth a host's log ([KeptOpen]). */
     data class Suggestion(val uses: List<ManaUse>, val keptOpen: KeptOpen? = null)
@@ -1125,10 +1189,11 @@ internal object Mana {
         ways: List<ManaPaymentWay> = emptyList(), canSpendMana: Boolean = true, anyColor: AsAnyColor = AsAnyColor.None,
         reserved: Reserved = Reserved.NONE, pinned: List<ManaUse> = emptyList(), removed: List<ManaUse> = emptyList(),
         exact: List<ManaUse> = emptyList(), xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null,
+        colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols,
     ): Suggestion {
         if (cost.symbols.all { it is ManaSymbol.Generic && it.amount == 0 || it is ManaSymbol.Variable }) return Suggestion(emptyList())
-        val payment = PaymentSearch(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, pinned + exact, removed,
-            exact.filterIsInstance<ManaUse.Ability>().toSet(), xCost, lifeBarred, manaFrom)
+        val payment = PaymentSearch(snap, player, cost, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost), ways, canSpendMana, reserved, pinned + exact, removed,
+            exact.filterIsInstance<ManaUse.Ability>().toSet(), lifeBarred)
         if (payment.impossible()) return Suggestion(emptyList())
         // Without other ways, then with them; each from the fewest side effects up, never a lethal source; then lethal ones
         val wayRounds = if (!canSpendMana) listOf(true) else if (ways.isEmpty()) listOf(false) else listOf(false, true)
@@ -1147,11 +1212,12 @@ internal object Mana {
     fun verdict(
         snap: Snapshot, player: PlayerId, cost: ManaCost, paysFor: ObjectId?,
         ways: List<ManaPaymentWay> = emptyList(), canSpendMana: Boolean = true, anyColor: AsAnyColor = AsAnyColor.None, reserved: Reserved = Reserved.NONE,
-        xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null, opens: (ManaUnit) -> Boolean = { false },
+        xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null, colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols,
+        opens: (ManaUnit) -> Boolean = { false },
     ): Verdict {
         if (cost.symbols.all { it is ManaSymbol.Generic && it.amount == 0 || it is ManaSymbol.Variable }) return Verdict.Found(emptyList())
-        val payment = PaymentSearch(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, emptyList(), emptyList(), xCost = xCost,
-            lifeBarred = lifeBarred, manaFrom = manaFrom, opens = opens)
+        val payment = PaymentSearch(snap, player, cost, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost, opens), ways, canSpendMana, reserved,
+            emptyList(), emptyList(), lifeBarred = lifeBarred)
         if (!payment.impossible()) payment.search(2, withWays = ways.isNotEmpty() || !canSpendMana, keepAlive = false)?.let { return Verdict.Found(it.first) }
         return if (payment.cantTell && !payment.provenNot()) Verdict.Maybe else Verdict.None
     }
@@ -1160,8 +1226,9 @@ internal object Mana {
     fun mayPay(
         snap: Snapshot, player: PlayerId, cost: ManaCost, paysFor: ObjectId?,
         ways: List<ManaPaymentWay> = emptyList(), canSpendMana: Boolean = true, anyColor: AsAnyColor = AsAnyColor.None, reserved: Reserved = Reserved.NONE,
-        xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null, opens: (ManaUnit) -> Boolean = { false },
-    ): Boolean = verdict(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, xCost, lifeBarred, manaFrom, opens) != Verdict.None
+        xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null, colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols,
+        opens: (ManaUnit) -> Boolean = { false },
+    ): Boolean = verdict(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, xCost, lifeBarred, manaFrom, colorlessCost, opens) != Verdict.None
 
     /** One activation of a source as a search tries it, with the colours it makes. */
     private class Pick(val source: Source, val color: Color?, val combination: List<Color> = emptyList(), val triggered: List<Color> = emptyList()) {
@@ -1221,36 +1288,35 @@ internal object Mana {
      * mana in some order (a chain: a Plains into a Signet). The search is exhaustive unless [cantTell] says otherwise.
      */
     private class PaymentSearch(
-        val snap: Snapshot, val player: PlayerId, val cost: ManaCost, val paysFor: ObjectId?, val ways: List<ManaPaymentWay>, val canSpendMana: Boolean,
-        anyColor: AsAnyColor, val reserved: Reserved, val pinned: List<ManaUse>, removed: List<ManaUse>,
+        val snap: Snapshot, val player: PlayerId, val cost: ManaCost,
+        /** The mana the cost takes. */
+        val spending: Spending,
+        val ways: List<ManaPaymentWay>, val canSpendMana: Boolean, val reserved: Reserved, val pinned: List<ManaUse>, removed: List<ManaUse>,
         /** Pinned mana abilities held exactly as given (their colour and answers), not only by their source. */
         val exact: Set<ManaUse.Ability> = emptySet(),
-        /** mh3 fixes: the cost contains {X} (CR 106.6, 107.3). */
-        val xCost: Boolean = false,
         /** dmu fixes: life can't pay any of it ([lifeBarred]). */
         val lifeBarred: Boolean = false,
-        /** snc fixes: only mana produced by sources matching it ([producedBy]). */
-        val manaFrom: ObjectFilter? = null,
-        /** Mana that counts though it can't be spent on this yet ([verdict]). */
-        val opens: (ManaUnit) -> Boolean = { false },
+        /** Known already, for a payment being made ([spendFor]). */
+        known: Spendings? = null,
     ) {
         val life = snap.state.player(player).life
         val energy = snap.state.player(player).counters(arcanum.api.CounterKind.Energy)
-        val any = if (anyColor != AsAnyColor.AnyType && spendsAsAnyColor(snap, player, paysFor)) AsAnyColor.All else anyColor
-        val anyType = any == AsAnyColor.AnyType || spendsAsAnyType(snap, player, paysFor)
         private val removedPool = removed.filterIsInstance<ManaUse.Pool>().map { it.index }.toSet()
-        val pool: List<Payer> = if (!canSpendMana) emptyList() else poolPayers(snap, player, paysFor, anyColor = any, xCost = xCost, manaFrom = manaFrom, opens = opens).filter { (it.use as ManaUse.Pool).index !in removedPool }
-        /** The pool's mana that can't be spent on this, but perhaps on what a mana ability costs itself ([paysOwn]): "only to activate abilities". */
-        val poolForAbilities: List<Payer> = if (!canSpendMana) emptyList() else poolPayers(snap, player, paysFor, anyColor = any, xCost = xCost, manaFrom = manaFrom, opens = { true })
-            .filter { a -> a.unit != null && !counts(a.unit) && (a.use as ManaUse.Pool).index !in removedPool }
+        val pool: List<Payer> = if (!canSpendMana) emptyList() else spending.pool().filter { (it.use as ManaUse.Pool).index !in removedPool }
         val pinnedSources = pinned.filterIsInstance<ManaUse.Ability>()
         private val removedSources = removed.filterIsInstance<ManaUse.Ability>()
         // CR 601.2h: a pinned use with objects of the payer's own choosing that no listed source uses: its own source
         private val all: List<Source> = if (!canSpendMana) emptyList() else sources(snap, player, reserved).let { listed ->
             listed + pinnedSources.filter { p -> p.answers.any { it is Answer.Objects } && listed.none { sameSource(p, it) } }
                 .flatMap { sourcesFor(snap, player, it, reserved) }
-        }.filter { s -> removedSources.none { sameSource(it, s) } && producedBy(snap, player, s.id, manaFrom) }
+        }.filter { s -> removedSources.none { sameSource(it, s) } && producedBy(snap, player, s.id, spending.manaFrom) }
         private val searched = all.filter { !it.unknown }
+        /** The mana the cost and each mana ability's own cost take (CR 106.6, 605.3a). */
+        val spendings = known ?: Spendings(snap, player, spending, limited = snap.state.player(player).manaPool.any { isLimited(it) } || searched.any { makesLimited(it) })
+        /** ogw chunk 01: mana in the pool the cost doesn't take, but a mana ability's own cost does. */
+        val ownOnly: List<Payer> = if (!canSpendMana) emptyList() else snap.state.player(player).manaPool.withIndex()
+            .filter { (i, u) -> i !in removedPool && !spending.takes(u) && searched.any { it.ownCost != null && spendings.own(it).takes(u) } }
+            .map { (i, u) -> spending.payer(u, ManaUse.Pool(i)) }
         private val phyrexian = lifeSymbols(snap, player, cost, lifeBarred)
         private val mustLife = pinned.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
         private val noLife = removed.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
@@ -1266,21 +1332,6 @@ internal object Mana {
         private val lifeMayGrow = all.any { it.gainsLife } && (reserved.paidLife > 0 || phyrexian.isNotEmpty() || all.any { it.life > 0 || it.damage > 0 })
         /** A bound stopped a search, or a source wasn't searched: "not found" proves nothing. */
         var cantTell = lifeMayGrow || all.any { it.unknown || it.partial || it.yields.any { y -> manyColors(y) } }
-
-        /** Whether [unit] may be spent on this ([allowed]), or counts though it can't be yet ([opens]). */
-        fun counts(unit: ManaUnit): Boolean = allowed(snap, player, unit, paysFor, xCost) || opens(unit)
-
-        private val costing by lazy { mutableMapOf<Pair<ObjectId, AbilityOrigin>, arcanum.engine.casting.Plan>() }
-
-        /** Whether [unit] may be spent on the mana [s] costs itself (CR 106.6): mana for some things only is read against its ability, as it is on the Stack while that is paid. */
-        fun paysOwn(s: Source, unit: ManaUnit?): Boolean {
-            if (unit == null || unit.restriction == null && !unit.onlyCostsWithX) return true
-            val plan = costing.getOrPut(s.id to s.origin) {
-                arcanum.engine.casting.Plan(snap.state, arcanum.engine.decision.Continuation.Announcing(player, arcanum.engine.decision.Announced.Ability(s.id, s.origin, s.ability),
-                    arcanum.engine.decision.AnnounceStage.Modes, arcanum.engine.decision.Choices(item = "m.${s.id}")), every = false)
-            }
-            return allowed(plan.snap, player, unit, plan.itemId)
-        }
 
         private fun sameSource(use: ManaUse.Ability, s: Source): Boolean {
             val objects = use.answers.filterIsInstance<Answer.Objects>()
@@ -1306,9 +1357,9 @@ internal object Mana {
             val asked = mostMana(cost)
             val made = same.flatMap { s -> (s.yields + s.bonus).flatMap { it.colors } }.toSet()
             val snow = same.any { s -> s.yields.any { it.snow } }
-            val colors = made + (if (made.any { any.covers(it, snow) } || anyType) Color.all else emptyList()) +
-                (if (anyType) listOf<Color?>(null) else emptyList())
-            val n = same.maxOf { s -> (s.yields + s.bonus).sumOf { y -> units(y, y.colors.firstOrNull(), s.id).count(::counts) }.toLong() * minOf(s.limit.toLong(), asked) }
+            val colors = made + (if (made.any { spending.any.covers(it, snow) } || spending.anyType) Color.all else emptyList()) +
+                (if (spending.anyType) listOf<Color?>(null) else emptyList())
+            val n = same.maxOf { s -> (s.yields + s.bonus).sumOf { y -> units(y, y.colors.firstOrNull(), s.id).count { spending.takes(it) } }.toLong() * minOf(s.limit.toLong(), asked) }
             return List(minOf(n, asked).toInt()) { Payer(colors, snow, ManaUse.Life(-1)) }
         }
 
@@ -1335,7 +1386,7 @@ internal object Mana {
             // More mana than everything nets isn't worked out symbol by symbol (a huge X), however much life there may be: the symbols it can pay aren't in it
             val least = leastMana(cost, phyrexian)
             val special = capped(specials, ways)
-            val net = pool.size + poolForAbilities.size + special.size + sources.sumOf { same ->
+            val net = pool.size + ownOnly.size + special.size + sources.sumOf { same ->
                 same.maxOf { s -> maxOf(0L, s.amount.toLong() - (s.ownCost?.let { leastMana(it) } ?: 0L)) * minOf(s.limit.toLong(), least + 1) }
             }
             if (least > net) return true
@@ -1350,6 +1401,19 @@ internal object Mana {
         }
 
         fun withPinned(uses: List<ManaUse>): List<ManaUse> = uses + pinned.filter { it !is ManaUse.Ability && it !in uses }
+
+        /** One mana of each thing [s] adds. */
+        private fun samples(s: Source): List<ManaUnit> = (s.yields + s.bonus).map { y -> units(y.copy(amount = 1), y.colors.firstOrNull(), s.id).single() }
+        private val costs: List<Spending> by lazy { (listOf(spending) + searched.filter { it.ownCost != null }.map { spendings.own(it) }).distinct() }
+        private val limitedMana: List<ManaUnit> by lazy { (snap.state.player(player).manaPool + searched.flatMap { samples(it) }).filter { isLimited(it) } }
+
+        /** ogw chunk 01: only one of [a] and [b] needs trying first ([Source.alike]): the same costs take their mana too (what limits it may read the source
+         * itself: "a creature spell of the chosen type", CR 106.6), and their own costs the same mana. */
+        fun alike(a: Source, b: Source): Boolean = a.alike(b) && (!spendings.apart ||
+            samples(a).zip(samples(b)).all { (x, y) -> costs.all { it.takes(x) == it.takes(y) } } &&
+            (a.ownCost == null || listOf(spendings.own(a), spendings.own(b)).let { (x, y) ->
+                x.any == y.any && x.anyType == y.anyType && limitedMana.all { x.takes(it) == y.takes(it) }
+            }))
 
         /** The first payment found from sources of tier up to [tier]: with [withWays] the spell's other ways count, with
          * [keepAlive] nothing that would take the payer to 0 life or less. Null when none is found (see [cantTell]). With
@@ -1455,7 +1519,7 @@ internal object Mana {
         private fun usesUp(s: Source): Boolean = !s.exclusive && (s.taps.isNotEmpty() || s.leaves.isNotEmpty())
         /** The mana there is beyond what the cost takes at least: what costs more than it makes takes of it with each use. Null where there is no bound to it here. */
         private val spare: Long? = if (growing || all.any { net(it) > 0 && !usesUp(it) && limit(it) > MAX_ACTIVATIONS }) null
-            else maxOf(0L, base.size + p.poolForAbilities.size +
+            else maxOf(0L, base.size + p.ownOnly.size +
                 p.groups(all).sumOf { same -> if (usesUp(same.first())) same.sumOf { maxOf(0L, net(it)) } else same.maxOf { maxOf(0L, net(it)) * limit(it) } } - leastNeeds)
         /** A least payment uses each activation's mana: no more activations than the mana it pays, the own costs it may take included, each as often as its ability is used ([each]). */
         private val once: Long = required.size + mostMana + all.filter { !again(it) }.sumOf { ownMana(it) }
@@ -1573,7 +1637,7 @@ internal object Mana {
             var tried: Source? = null
             for (k in from until sources.size) {
                 val s = sources[k]
-                if (hasty && k > from && s.alike(sources[k - 1])) continue
+                if (hasty && k > from && p.alike(s, sources[k - 1])) continue
                 if (!fits(s, life, damage)) continue
                 if (tried?.let { interchangeable(it, s) } == true) continue
                 tried = s
@@ -1589,7 +1653,7 @@ internal object Mana {
         }
 
         /** Whether whatever a payment does with [b], another does with [a]: they pay alike, and so does all else their objects can pay with ([kinds]). */
-        private fun interchangeable(a: Source, b: Source): Boolean = a.alike(b) && kinds[a.id] == kinds[b.id]
+        private fun interchangeable(a: Source, b: Source): Boolean = p.alike(a, b) && kinds[a.id] == kinds[b.id]
 
         /** The objects of the sources by kind: of one kind are those with as many sources each, alike one by one, that also pay alike another way (convoke, CR 702.51a) and that the abilities
          * of others tap or take away alike. */
@@ -1606,7 +1670,7 @@ internal object Mana {
                 if (a == b) return true
                 val ofA = ofEach.getValue(a)
                 val ofB = ofEach.getValue(b)
-                return ofA.size == ofB.size && ofA.indices.all { ofA[it].alike(ofB[it]) } && special[a] == special[b] && usedBy[a] == usedBy[b]
+                return ofA.size == ofB.size && ofA.indices.all { p.alike(ofA[it], ofB[it]) } && special[a] == special[b] && usedBy[a] == usedBy[b]
             }
             val first = mutableListOf<ObjectId>()
             ofEach.keys.associateWith { id ->
@@ -1623,7 +1687,7 @@ internal object Mana {
             val made = s.yields.flatMap { y ->
                 if (y.combination && pick.combination.isNotEmpty()) pick.combination.flatMap { c -> units(y.copy(amount = 1), c, s.id) } else unitsPicked(y, pick.color, s.id)
             } + s.bonus.flatMap { y -> if (y in free && said.hasNext()) units(y, said.next(), s.id) else unitsPicked(y, pick.color, s.id) }
-            return made.map { u -> Payer(colorsOf(u, p.any, p.anyType), u.snow, use, u) }
+            return made.map { u -> p.spending.payer(u, use) }
         }
 
         /** The payment [chosen] makes, or null: its mana (in an order in which each own cost can be paid) covers the needs. */
@@ -1639,10 +1703,10 @@ internal object Mana {
                 val used = assign(needs, from + usable(free.flatMap { payersOf(it) })) { p.cantTell = true } ?: return null
                 return used.map { it.use }.filter { it is ManaUse.Pool || it is ManaUse.Special }.distinct() + chosen.map { use(it) }
             }
-            if (!enough(from + p.poolForAbilities + chosen.flatMap { payersOf(it) }, funded)) return null
+            if (!enough(from + p.ownOnly + chosen.flatMap { payersOf(it) }, funded)) return null
             val spent = mutableListOf<ManaUse>()
             val (held, now) = free.partition { it.source.leaves.isNotEmpty() }
-            return if (fund(from + p.poolForAbilities + now.flatMap { payersOf(it) }, funded, held, spent)) spent.distinct() + chosen.map { use(it) } else null
+            return if (fund(from + p.ownOnly + now.flatMap { payersOf(it) }, funded, held, spent)) spent.distinct() + chosen.map { use(it) } else null
         }
 
         /** Whether [payers], all the mana there is and comes, are as many as the cost and [funded] themselves take, and of the colours the cost asks: where they aren't, no order of [funded] pays ([fund]),
@@ -1663,7 +1727,7 @@ internal object Mana {
         /** Whether [a] has to come after [b]: its cost takes away what [b] is or taps, which must still be there for [b] (CR 601.2g). */
         private fun waits(a: Pick, b: Pick): Boolean = a !== b && a.source.leaves.any { it == b.source.id || it in b.source.taps }
 
-        private fun usable(payers: List<Payer>) = payers.filter { a -> a.unit == null || p.counts(a.unit) }
+        private fun usable(payers: List<Payer>) = payers.filter { a -> a.unit == null || p.spending.takes(a.unit) }
 
         /** Whether [rest] can each be paid in some order from [payers] and what they add, the needs then covered. [held]: those with no mana in their cost that take something away, each adding
          * its mana once nothing still to come needs what it takes ([waits]). */
@@ -1682,12 +1746,11 @@ internal object Mana {
                 // The same ability used for the same mana: what comes of it here has been tried
                 if (tried.any { it.repeats(next) }) continue
                 tried += next
-                val own = needs(next.source.ownCost!!)
-                for (paid in assignments(own, payers.filter { it.use !is ManaUse.Special && p.paysOwn(next.source, it.unit) }, stopped = { p.cantTell = true })) {
+                val later = rest - next
+                for (way in waysToPay(next.source.ownCost!!, p.spendings.own(next.source), payers, p.spendings, later.map { it.source }) { p.cantTell = true }) {
                     val mark = spent.size
-                    spent += paid.map { it.use }.filter { it is ManaUse.Pool }
-                    val left = payers.toMutableList().also { list -> paid.forEach { list.remove(it) } }
-                    if (fund(left + payersOf(next), rest - next, held, spent)) return true
+                    spent += way.map { payers[it].use }.filter { it is ManaUse.Pool }
+                    if (fund(payers.filterIndexed { i, _ -> i !in way } + payersOf(next), later, held, spent)) return true
                     while (spent.size > mark) spent.removeAt(spent.lastIndex)
                     if (budget-- <= 0) return false
                 }
@@ -1696,30 +1759,47 @@ internal object Mana {
         }
     }
 
+    // ogw chunk 01
+    /** The different ways to pay the [own] cost of a mana ability, which takes mana as [spending] says, from [mana] (its indices): one of each kind, mana
+     * that the cost of the payment and the own costs of the [later] abilities ([spendings]) take alike too; what they don't take first. */
+    private fun waysToPay(own: ManaCost, spending: Spending, mana: List<Payer>, spendings: Spendings, later: List<Source>, stopped: () -> Unit): List<List<Int>> {
+        val others = (later.map { spendings.own(it) } + spendings.cost).distinct().filter { it !== spending }
+        val taken = mana.indices.filter { i -> mana[i].unit.let { it != null && spending.takes(it) } }
+        val open = if (others.isEmpty()) taken else taken.sortedBy { i -> others.count { it.takes(mana[i].unit!!) } }
+        val payers = open.map { i -> mana[i].let { m -> if (spending === spendings.cost) m else spending.payer(m.unit!!, m.use) } }
+        val ways = assignments(needs(own), payers, stopped = stopped) { a ->
+            if (others.isEmpty()) kindOf(a) else kindOf(a) to others.map { o -> if (o.takes(a.unit!!)) o.payer(a.unit, a.use).colors else null }
+        }
+        return ways.map { way -> way.map { open[it] } }
+    }
+
+    /** What tells one payer from another for a single cost. */
+    private fun kindOf(payer: Payer): Any = Triple(payer.colors, payer.snow, payer.unit?.notForGeneric == true)
+
     /**
-     * The different ways [payers] can cover [needs] by what they are (one of each kind for a need), at most [limit]: what a mana
+     * The different ways [payers] (by index) can cover [needs] by what they are ([kind]: one of each for a need), at most [limit]: what a mana
      * ability's own cost could be paid with, for a search or a payment to choose what leaves the rest payable. [stopped]: told when the limit
      * left ways untried, so a search that found nothing proves nothing.
      */
-    fun assignments(needs: List<Need>, payers: List<Payer>, limit: Int = 24, stopped: (() -> Unit)? = null): List<List<Payer>> {
-        // Of one kind: spent on the one or the other, the same is left. Mana for some things only (CR 106.6) isn't of a kind with mana for anything
-        fun kind(payer: Payer): List<Any?> = listOf(payer.colors, payer.snow, payer.unit?.notForGeneric == true, payer.unit?.restriction, payer.unit?.onlyCostsWithX == true)
-        val found = LinkedHashMap<Map<List<Any?>, Int>, List<Payer>>()
+    fun assignments(needs: List<Need>, payers: List<Payer>, limit: Int = 24, stopped: (() -> Unit)? = null, kind: (Payer) -> Any = { kindOf(it) }): List<List<Int>> {
+        val known = mutableMapOf<Any, Int>()
+        val kinds = payers.map { p -> known.getOrPut(kind(p)) { known.size } }
+        val found = LinkedHashMap<List<Int>, List<Int>>()
         val used = BooleanArray(payers.size)
-        val picked = mutableListOf<Payer>()
+        val picked = mutableListOf<Int>()
         fun go(i: Int) {
             if (found.size >= limit) { stopped?.invoke(); return }
             if (i == needs.size) {
-                found.getOrPut(picked.groupingBy { kind(it) }.eachCount()) { picked.toList() }
+                found.getOrPut(picked.map { kinds[it] }.sorted()) { picked.toList() }
                 return
             }
             for (alternative in needs[i].alternatives) {
                 fun pick(k: Int) {
                     if (k == alternative.size) return go(i + 1)
-                    val tried = mutableSetOf<List<Any?>>()
+                    val tried = mutableSetOf<Int>()
                     for (j in payers.indices) {
-                        if (used[j] || !alternative[k](payers[j]) || !tried.add(kind(payers[j]))) continue
-                        used[j] = true; picked += payers[j]
+                        if (used[j] || !alternative[k](payers[j]) || !tried.add(kinds[j])) continue
+                        used[j] = true; picked += j
                         pick(k + 1)
                         used[j] = false; picked.removeAt(picked.lastIndex)
                     }
@@ -1731,29 +1811,52 @@ internal object Mana {
         return found.values.toList()
     }
 
-    /** What the mana of a payment is for in the end: [needs], paid by mana that may be spent on [paysFor] as it is in [snap] ([poolPayers]) and by [others], the payment's other ways to pay (convoke, CR 702.51a). */
-    class Goal(val snap: Snapshot, val needs: List<Need>, val paysFor: ObjectId?, val anyColor: AsAnyColor = AsAnyColor.None, val xCost: Boolean = false, val manaFrom: ObjectFilter? = null,
-        val others: List<Payer> = emptyList())
+    /** What the mana of a payment is for in the end: [needs], paid by the mana [spending] takes as the board is in [snap] and by [others], the payment's other ways to pay (convoke, CR 702.51a). */
+    class Goal(val snap: Snapshot, val needs: List<Need>, val spending: Spending, val others: List<Payer> = emptyList())
+
+    /** The mana a mana ability's own cost spends ([pool], indices of the player's pool), and whether the rest of the payment is then known to work. */
+    class Spent(val pool: List<Int>, val goesOn: Boolean)
 
     /**
-     * The mana that [next], the mana ability of a payment activated next, spends on its own cost: of [ways] to pay that (pool mana by index) the first after which the payment works, that is, when [next] has added its mana,
-     * [later], the abilities still to be activated, can each be paid in some order and what is left covers [goal] (CR 601.2g-h). Null when none is found, or when one of them can't be read: then another had better go first.
-     * [funds]: the pool mana the payment may spend.
+     * The mana that [next], the mana ability of a payment activated next, spends on its [own] cost, which takes mana as [spending] says: of the ways to pay that the first after which the payment works,
+     * that is, when [next] has added its mana, [later], the abilities still to be activated, can each be paid in some order and what is left covers [goal] (CR 601.2g-h). When none is found, or when one of
+     * them can't be read, the first way, not known to go on: then another had better go first. Null when nothing pays it. [funds]: the pool mana the payment may spend.
      */
-    fun goingOn(player: PlayerId, next: ManaUse.Ability, ways: List<List<Int>>, later: List<ManaUse.Ability>, funds: List<Int>, goal: Goal): List<Int>? {
-        fun read(u: ManaUse.Ability): Pick? = sourcesFor(goal.snap, player, u).flatMap { picks(it) }.firstOrNull { use(it) == u }
-        val first = read(next) ?: return null
-        val rest = later.map { read(it) ?: return null }
-        val there = poolPayers(goal.snap, player, goal.paysFor, funds, goal.anyColor, goal.xCost, goal.manaFrom, opens = { true })
-        val search = PaymentSearch(goal.snap, player, ManaCost(emptyList()), goal.paysFor, emptyList(), canSpendMana = false, goal.anyColor, Reserved.NONE, emptyList(), emptyList(),
-            xCost = goal.xCost, manaFrom = goal.manaFrom)
-        return ways.firstOrNull { way ->
-            Search(search, goal.needs, emptyList(), emptyList(), emptyList(), paidLife = 0, keepAlive = false)
-                .works(there.filter { (it.use as ManaUse.Pool).index !in way } + goal.others, first, rest)
+    fun spendFor(player: PlayerId, next: ManaUse.Ability, own: ManaCost, spending: Spending, later: List<ManaUse.Ability>, funds: List<Int>, goal: () -> Goal): Spent? {
+        val open = spending.pool(funds)
+        val needs = needs(own)
+        // No more mana than it takes: nothing to choose
+        if (later.isEmpty() && open.size <= needs.size) return if (assign(needs, open) == null) null else Spent(open.map { (it.use as ManaUse.Pool).index }, goesOn = true)
+        if (assign(needs, open) == null) return null
+        val goal = goal()
+        val pool = goal.snap.state.player(player).manaPool
+        val mana = funds.map { i -> goal.spending.payer(pool[i], ManaUse.Pool(i)) }
+        val read = (listOf(next) + later).map { picksOf(goal.snap, player, it) }
+        val spendings = Spendings(goal.snap, player, goal.spending, limited = funds.any { isLimited(pool[it]) } || read.flatten().any { makesLimited(it.source) })
+        val ways = waysToPay(own, spending, mana, spendings, read.drop(1).mapNotNull { it.firstOrNull()?.source }.filter { it.ownCost != null }) {}
+        // What a use leaves open (the colour a triggered mana ability asks as it resolves) may turn out any way
+        var each: List<List<Pick>> = listOf(emptyList())
+        read.forEach { picks -> each = each.flatMap { e -> picks.map { e + it } }.take(MAX_OPEN) }
+        val search = PaymentSearch(goal.snap, player, ManaCost(emptyList()), goal.spending, emptyList(), canSpendMana = false, Reserved.NONE, emptyList(), emptyList(), known = spendings)
+        val best = ways.firstOrNull { way ->
+            val left = mana.filterIndexed { i, _ -> i !in way } + goal.others
+            each.any { Search(search, goal.needs, emptyList(), emptyList(), emptyList(), paidLife = 0, keepAlive = false).works(left, it.first(), it.drop(1)) }
+        }
+        return ways.firstOrNull()?.let { first -> Spent((best ?: first).map { funds[it] }, goesOn = best != null) }
+    }
+
+    /** The activations the payer's use [asked] may turn out to be, as the board is now: one when it says all it chooses, one for each answer it leaves open
+     * for its triggered mana abilities (CR 605.4a); none when it can't be told. */
+    private fun picksOf(snap: Snapshot, player: PlayerId, asked: ManaUse.Ability): List<Pick> = sourcesFor(snap, player, asked).flatMap { s ->
+        picks(s).filter { p ->
+            val read = use(p)
+            read.answers == asked.answers && (read.color == asked.color || s.yields.none { it.choice }) && (asked.triggered.isEmpty() || read.triggered == asked.triggered)
         }
     }
 
     private const val SEARCH_STEPS = 3_000
+    /** The most ways a payment's activations may turn out that are looked at ([spendFor]). */
+    private const val MAX_OPEN = 16
     /** The steps a search collecting the payments to compare may take ([KeepOpen]); past it, the plain order's payment. */
     private const val COLLECT_STEPS = 4_000
     /** The most payments compared for what they keep open ([KeepOpen]); past it, the plain order's payment. */

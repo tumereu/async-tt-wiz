@@ -659,4 +659,4 @@ number	item	screenshot	catalog	decisions	sequence
 1051	A permanent of each type: the question names its type, "Choose a creature you control."	per-object/each-type-creature.png	STK-260	ChooseObjects	Per-object choices
 1052	Inspect of a card for which odd, a number and a player were chosen: "Chosen: odd", "Chosen: 3", "Chosen: Bob"	states/chosen-odd-number-player.png	TBL-192 TBL-104		
 1053	Undo dialog opened by a refused Undo, saying why	engine/rewind-dialog-refused.png	HIS-209 HIS-107
-1127	New targets for a copy after Yes: the target bar asks as it did for the ability copied, its text under it with the phrase picked now shining	choice-source/copy-new-targets-pick.png	STK-287 STK-047 STK-178		Copies
+1127	New targets for a copy after Yes: the target bar asks as it did for the ability copied, its text under it with the phrase picked now shining	choice-source/copy-new-targets-pick.png	STK-287 STK-047 STK-178

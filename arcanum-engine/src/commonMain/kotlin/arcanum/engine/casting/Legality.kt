@@ -784,7 +784,9 @@ internal object Legality {
         ability as? Ability.Activated ?: return "not an activated ability"
         if (!hasPriority(snap, player)) return "$player doesn't have priority"
         // Prod faults 2VLVQG, NNJWE3, S2AJML (2026-11-26): what stops it, not a list of what might
-        if (!Mana.canActivate(snap, player, source, instance) && !forAnotherCost(snap, player, source, instance))
+        // ogw fix 10, CR 601.2g, 602.2b, 119.4: where its cost asks mana, the mana abilities that pay it may make them gain the life it asks first
+        val mayGain = { if (Mana.activationMana(snap, player, source, instance, printedMana(ability.cost)) == null) snap.state.player(player).life else Mana.lifeReach(snap, player) }
+        if (!Mana.canActivate(snap, player, source, instance, life = mayGain) && !forAnotherCost(snap, player, source, instance))
             return Mana.cantActivate(snap, player, source, instance) ?: "it can't be activated now (zone, cost, condition or who may activate)"
         val loyalty = ability.cost.parts.any { it is CostPart.Loyalty }
         // CR 606.3: loyalty abilities as a sorcery, once each turn per permanent
@@ -809,6 +811,10 @@ internal object Legality {
         }
         return usedUp(snap, source, instance)
     }
+
+    /** The mana [cost] asks as it is written, null when none. */
+    private fun printedMana(cost: arcanum.api.Cost): arcanum.api.ManaCost? =
+        cost.parts.filterIsInstance<CostPart.Mana>().flatMap { it.cost.symbols }.takeIf { it.isNotEmpty() }?.let { arcanum.api.ManaCost(it) }
 
     /** cr 41, CR 118.9, 602.2b: whether [player] could activate [instance] of [source] for a cost they may pay rather than its own ([Mechanic.AbilityAlternativeCost]:
      * "You may pay {0} rather than pay the equip cost"), which is all that need be payable. */

@@ -248,6 +248,12 @@ internal object CombatRules {
         arcanum.api.ManaCost(costs.flatMap { c -> c.cost.parts.filterIsInstance<arcanum.api.CostPart.Mana>().flatMap { it.cost.symbols } })
             .takeIf { arcanum.engine.mana.Mana.needs(it).isNotEmpty() }
 
+    /** The life [costs] ask [player] to pay. */
+    fun lifeOf(snap: Snapshot, player: PlayerId, costs: List<CombatCost>): Int = costs.sumOf { c ->
+        val e = snap.evaluator(player, self = c.creature, names = c.names)
+        c.cost.parts.filterIsInstance<arcanum.api.CostPart.PayLife>().sumOf { e.value(it.amount).coerceAtLeast(0) }
+    }
+
     /** The total mana cost to attack with [attacks] (CR 508.1h), or null. */
     fun attackCost(snap: Snapshot, attacks: List<Attack>): arcanum.api.ManaCost? = manaOf(attackCosts(snap, attacks))
 
@@ -283,8 +289,10 @@ internal object CombatRules {
      * objects (one land doesn't pay two "sacrifice a land"). */
     private fun canPay(snap: Snapshot, player: PlayerId, costs: List<CombatCost>): Boolean {
         if (costs.isEmpty()) return true
-        manaOf(costs)?.let { if (!arcanum.engine.mana.Mana.mayPay(snap, player, it, null)) return false }
-        var life = snap.state.player(player).life
+        // ogw fix 10: the mana abilities that pay the mana come before the life, which what they gain may pay too (CR 119.4, 508.1i, j)
+        val mana = manaOf(costs)
+        if (mana != null && !arcanum.engine.mana.Mana.mayPay(snap, player, mana, null, reserved = arcanum.engine.mana.Mana.Reserved(paidLife = lifeOf(snap, player, costs)))) return false
+        var life = if (mana != null) Int.MAX_VALUE else snap.state.player(player).life
         // Each object a using-up part takes, as one slot with its options
         val slots = mutableListOf<List<ObjectId>>()
         val each = costs.all { c ->

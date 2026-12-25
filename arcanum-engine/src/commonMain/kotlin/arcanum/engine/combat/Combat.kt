@@ -95,7 +95,9 @@ internal object Combat {
      * payments are not allowed": a part that can't be paid in full when its turn comes (an object a cost before it took)
      * refuses the declaration ([IllegalArgumentException]). */
     fun payCosts(act: arcanum.engine.action.Act, player: PlayerId, costs: List<CombatCost>) {
-        CombatRules.manaOf(costs)?.let { act.payMana(player, null, it) }
+        CombatRules.manaOf(costs)?.let {
+            act.payMana(player, null, it, reserved = arcanum.engine.mana.Mana.Reserved(paidLife = CombatRules.lifeOf(Snapshot(act.state), player, costs)))
+        }
         costs.forEachIndexed { i, c ->
             val rest = arcanum.api.Cost(c.cost.parts.filter { it !is arcanum.api.CostPart.Mana })
             if (rest.parts.isEmpty()) return@forEachIndexed

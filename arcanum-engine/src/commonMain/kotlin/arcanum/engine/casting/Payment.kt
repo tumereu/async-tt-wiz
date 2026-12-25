@@ -273,22 +273,25 @@ internal object Payment {
         fun next(): Next? {
             val aim by lazy { goal() }
             var any: Next? = null
-            // ogw fix 9: life is paid only while there is that much (CR 119.4): where one that costs life can't go first, what deals damage goes before it only if the payment then still works
-            val careful = left.any { use -> takesLife(start, use) && (order(start, use) == TAKES_AWAY || order(start, use) == COSTS_MANA) } && left.any { hurts(start, it) }
+            var refused: IllegalArgumentException? = null
+            // ogw fix 9, 10: life is paid only while there is that much (CR 119.4): where there may not be enough, what costs life or changes how much there is goes next only if the payment then
+            // still works
+            val careful = left.size > 1 && left.any { takesLife(start, it) } && Mana.lifeDecides(recorder.snapshot(), player, left)
             for (use in left.filter { !waits(it) }.ifEmpty { left }) {
                 val ready = activated.firstOrNull { it.first == use }?.second?.let { was ->
                     // the mana there is now, not as it was activated
                     Readied(was.continuation, was.own, Plan(recorder.state, was.continuation!!, every = false).spending, was.life)
                 } ?: (try { readied(recorder, player, use) } catch (e: IllegalArgumentException) {
-                    // One is found already: another that can't be activated (yet) is no reason to refuse the payment
-                    if (any == null) throw e else null
+                    // One that can't be activated (yet: the life another gains comes first, CR 119.4) is no reason to refuse the payment while another can
+                    if (refused == null) refused = e
+                    null
                 }) ?: continue
-                if (ready.own == null && !(careful && hurts(start, use))) return Next(use, ready.continuation, emptyList(), ready.life)
+                if (ready.own == null && !(careful && (hurts(start, use) || takesLife(start, use)))) return Next(use, ready.continuation, emptyList(), ready.life)
                 val spent = Mana.spendFor(player, use, ready.own ?: ManaCost(emptyList()), if (ready.own == null) aim.spending else ready.spending!!, left - use, funds, start) { aim } ?: continue
                 if (spent.goesOn) return Next(use, ready.continuation, spent.pool, ready.life)
                 if (any == null) any = Next(use, ready.continuation, spent.pool, ready.life)
             }
-            return any
+            return any ?: refused?.let { throw it }
         }
         while (left.isNotEmpty()) {
             val next = next() ?: refuse("That doesn't pay: nothing pays the mana of ${left.first().source}'s ability (CR 601.2g)")

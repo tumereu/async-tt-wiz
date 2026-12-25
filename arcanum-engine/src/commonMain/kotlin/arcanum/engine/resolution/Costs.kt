@@ -46,7 +46,16 @@ internal object Costs {
 
     /** Whether [payer] can pay all of [cost] (CR 118.3): each part, and (aer sweep) all of them together, each object paying one part. */
     fun canPay(scope: Scope, payer: PlayerId, cost: Cost): Boolean =
-        cost.parts.all { canPay(scope, payer, it) } && (cost.parts.size < 2 || ways(cost.parts).any { together(scope, payer, it) })
+        cost.parts.all { canPay(scope, payer, it) || afterMana(scope, payer, it, cost.parts) } && (cost.parts.size < 2 || ways(cost.parts).any { together(scope, payer, it) })
+
+    // ogw fix 10
+    /** Whether [part] asks life [payer] may gain from the mana abilities that pay the mana of [parts] first (CR 119.4, 601.2g, h, 608.2g): whether a payment does is asked with the mana
+     * ([together]). */
+    private fun afterMana(scope: Scope, payer: PlayerId, part: CostPart, parts: List<CostPart>): Boolean = parts.any(::isMana) && when (part) {
+        is CostPart.PayLife -> !Actions.cantLoseLife(scope.act, payer) && Mana.lifeReach(scope.act.recorder.snapshot(), payer) >= scope.value(part.amount)
+        is CostPart.OneOf -> part.options.any { way -> way.parts.all { canPay(scope, payer, it) || afterMana(scope, payer, it, parts) } }
+        else -> false
+    }
 
     /**
      * Whether [payer] being able to pay [cost] depends on cards only they may see (I-D18): a part that chooses cards in a
@@ -134,7 +143,8 @@ internal object Costs {
     }
 
     private fun mayPay(scope: Scope, payer: PlayerId, cost: ManaCost, xCost: Boolean = false, reserved: Mana.Reserved = Mana.Reserved.NONE): Boolean =
-        Mana.needs(cost).isEmpty() || Mana.mayPay(scope.act.recorder.snapshot(), payer, cost, null, reserved = reserved, xCost = xCost)
+        if (Mana.needs(cost).isEmpty()) reserved.paidLife <= 0 || scope.act.state.player(payer).life >= reserved.paidLife
+        else Mana.mayPay(scope.act.recorder.snapshot(), payer, cost, null, reserved = reserved, xCost = xCost)
 
     // ---- The parts of one cost together (aer sweep, CR 118.3, 601.2h)
 
@@ -324,7 +334,7 @@ internal object Costs {
     /** Pays mana of [cost] with [later] still to pay: a payment that leaves too little for it is refused (CR 118.3, 601.2h), and none such is suggested. */
     private fun payMana(scope: Scope, payer: PlayerId, cost: ManaCost, later: List<CostPart>, xCost: Boolean = false) {
         if (Mana.needs(cost).isEmpty()) return
-        val could = later.isNotEmpty() && canPay(scope, payer, Cost(later))
+        val could = later.isNotEmpty() && (canPay(scope, payer, Cost(later)) || canPay(scope, payer, Cost(listOf(CostPart.Mana(cost)) + later)))
         val reserved = if (could) manaWith(scope, payer, later) { mayPay(scope, payer, cost, xCost, it) } else null
         scope.act.payMana(payer, scope.self, cost, xCost, reserved ?: Mana.Reserved.NONE)
         if (could) require(canPay(scope, payer, Cost(later))) { NOTHING_LEFT }
@@ -416,7 +426,7 @@ internal object Costs {
         val most = minOf(generic, waterbendTappers(scope, payer).count { it !in reserved.tapped })
         return (0..most).firstOrNull { t ->
             val rest = arcanum.engine.casting.Costs.reduce(cost, ManaCost(listOf(ManaSymbol.Generic(t))))
-            Mana.needs(rest).isEmpty() || Mana.mayPay(scope.act.recorder.snapshot(), payer, rest, null, reserved = reserved)
+            mayPay(scope, payer, rest, reserved = reserved)
         }
     }
 

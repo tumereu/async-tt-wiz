@@ -303,13 +303,19 @@ internal object Answers {
     fun optionalPayable(plan: Plan, parts: List<CostPart>): Boolean =
         parts.any { it is CostPart.Choose || it is CostPart.ChoosePlayer } || payable(plan, parts)
 
+    // ogw fix 10
+    /** Whether [plan]'s player may have [life] life by the time they pay it: where the cost asks mana, the mana abilities that pay it come first and may make them gain some (CR 119.4,
+     * 601.2g, h); whether a payment does is asked with its mana ([Plan.reserved]). */
+    private fun mayGain(plan: Plan, parts: List<CostPart>, life: Int): Boolean =
+        (parts.any { it is CostPart.Mana } || plan.total.hasMana && plan.manaToPay.symbols.isNotEmpty()) && arcanum.engine.mana.Mana.lifeReach(plan.snap, plan.player) >= life
+
     /** Whether cost [parts] could be paid: enough objects to choose (aer chunk 01: also for the total they must reach, crew's power,
      * [Plan.shortfall]), enough life (CR 119.4), energy, cards to mill, counters to remove from the objects it names (CR 118.3). */
     fun payable(plan: Plan, parts: List<CostPart>): Boolean = parts.all { part ->
         val you = plan.snap.state.player(plan.player)
         if (Costs.namesNothing(part, plan.eval)) false else when (part) { // aer sweep
             // cr 05: 0 life can always be paid (CR 118.3b, 119.4b)
-            is CostPart.PayLife -> plan.eval.value(part.amount).let { n -> n <= 0 || you.life >= n && (
+            is CostPart.PayLife -> plan.eval.value(part.amount).let { n -> n <= 0 || (you.life >= n || mayGain(plan, parts, n)) && (
                 plan.snap.view.players[plan.player]?.mechanics.orEmpty().none { it.mechanic == arcanum.api.Mechanic.CantLoseLife } &&
                 !plan.lifeBarred) } // mh3: CR 119.8; dmu fixes: CR 119.4
             is CostPart.PayEnergy -> you.counters(arcanum.api.CounterKind.Energy) >= plan.eval.value(part.amount)

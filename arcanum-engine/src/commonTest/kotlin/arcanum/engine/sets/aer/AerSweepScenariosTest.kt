@@ -1,17 +1,25 @@
 package arcanum.engine.sets.aer
 
 import arcanum.api.Ability
+import arcanum.api.CardType
 import arcanum.api.Cost
 import arcanum.api.CostObjects
 import arcanum.api.CostPart
 import arcanum.api.CounterKind
+import arcanum.api.ManaCost
+import arcanum.api.ManaSymbol
+import arcanum.api.NumericProperty
+import arcanum.api.ObjectFilter
 import arcanum.api.Objects
+import arcanum.api.Step
+import arcanum.api.Total
 import arcanum.api.Value
 import arcanum.engine.CastScreen
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.decision.ManaUse
 import arcanum.engine.input.Input
 import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.scenario
@@ -47,6 +55,43 @@ class AerSweepScenariosTest {
     private val bothToll = Cards.invent("Aer Sweep Twofold Toll", "{1}", "Enchantment",
         "When this enchantment enters, you may sacrifice an artifact and a creature. If you do, draw a card.")
     private val bothAltar = Cards.invent("Aer Sweep Twofold Altar", "{1}", "Enchantment", "Sacrifice an artifact, Sacrifice a creature: Draw a card.")
+    private val selfAltar = Cards.invent("Aer Sweep Own Altar", "{1}", "Creature — Cleric", "Sacrifice this creature, Sacrifice a creature: Draw a card.", "1/1")
+    private val coin = Cards.invent("Aer Sweep Coin", "{1}", "Artifact", "Sacrifice this artifact: Add {C}.")
+    private val husk = Cards.invent("Aer Sweep Husk", "{B}", "Creature — Zombie", "", "-1/3")
+
+    private val tollBase = Cards.invent("Aer Sweep Toll Base", "{0}", "Enchantment",
+        "When this enchantment enters, you may sacrifice an artifact and a creature. If you do, draw a card.")
+
+    /** [tollBase] with "you may [parts]. If you do, draw a card.": costs written in the model, for what the parser needn't read. */
+    private fun toll(name: String, vararg parts: CostPart): String {
+        val card = Cards.definition(tollBase)
+        return Cards.define(name, card.copy(faces = card.faces.map { face -> face.copy(name = name, abilities = face.abilities.map { a ->
+            if (a is Ability.Triggered) a.copy(instructions = a.instructions.copy(steps = a.instructions.steps.map { if (it is Step.Pay) it.copy(cost = Cost(parts.toList())) else it })) else a }) }))
+    }
+    private fun a(type: CardType, count: Int = 1) = CostObjects.Choose(ObjectFilter.Type(type), Value.Fixed(count))
+    private val aCreature = a(CardType.Creature)
+    private val twoThenOne = toll("Aer Sweep Heavy Toll", CostPart.Sacrifice(a(CardType.Artifact, 2)), CostPart.Sacrifice(aCreature))
+    private val tapAndSacrifice = toll("Aer Sweep Weary Toll", CostPart.TapObjects(aCreature), CostPart.Sacrifice(aCreature))
+    private val sacrificeAndTap = toll("Aer Sweep Grim Toll", CostPart.Sacrifice(aCreature, preBind = "sacrificed"), CostPart.TapObjects(aCreature))
+    private val counterAndTap = toll("Aer Sweep Marked Toll", CostPart.PutCounters(CounterKind.PowerToughness(1, 1), Value.Fixed(1), aCreature), CostPart.TapObjects(aCreature))
+    private val tapAndTap = toll("Aer Sweep Tired Toll", CostPart.TapObjects(aCreature), CostPart.TapObjects(aCreature))
+    private val sacrificeAndCounter = toll("Aer Sweep Late Toll", CostPart.Sacrifice(aCreature), CostPart.PutCounters(CounterKind.PowerToughness(1, 1), Value.Fixed(1), aCreature))
+    private val eitherAndSacrifice = toll("Aer Sweep Forked Toll",
+        CostPart.OneOf(listOf(Cost(listOf(CostPart.Sacrifice(aCreature))), Cost(listOf(CostPart.PayLife(Value.Fixed(2)))))), CostPart.Sacrifice(aCreature))
+    private val oneMana = CostPart.Mana(ManaCost(listOf(ManaSymbol.Generic(1))))
+    private val manaAndArtifact = toll("Aer Sweep Paid Toll", oneMana, CostPart.Sacrifice(a(CardType.Artifact)))
+    private val landAndMana = toll("Aer Sweep Earthen Toll", CostPart.Sacrifice(a(CardType.Land)), oneMana)
+    private val tapThreePower = toll("Aer Sweep Crowded Toll",
+        CostPart.TapObjects(CostObjects.Choose(ObjectFilter.Type(CardType.Creature), null, total = Total(NumericProperty.Power, Value.Fixed(3)))))
+
+    /** Alice has [permanents] and a [toll] that enters: its cost is asked about, or can't be paid. */
+    private fun Scenario.tolled(toll: String, vararg permanents: String) {
+        alice.battlefield(*permanents)
+        alice.hand(toll)
+        alice.library("Plains")
+        alice.casts(toll)
+        resolveAll()
+    }
     private val mourning = Cards.invent("Aer Sweep Mourning Veil", "{W}", "Enchantment — Aura",
         "Enchant creature\nWhen enchanted creature dies, you may return this card to its owner's hand. If you do, draw a card.")
     private val leaving = Cards.invent("Aer Sweep Parting Veil", "{W}", "Enchantment — Aura",
@@ -268,6 +313,147 @@ class AerSweepScenariosTest {
         expect {
             alice.battlefield has golem
             alice.hand.isEmpty()
+        }
+    }
+
+    /** The Golem is left for the creature, so the Trinket is the artifact, whichever the player would pick. */
+    // CR 118.3
+    @Test
+    fun theOnlyCreatureIsntTakenAsTheArtifact() = scenario {
+        alice.battlefield("Forest", golem, trinket)
+        alice.hand(bothToll)
+        alice.library("Plains")
+        alice.casts(bothToll)
+        resolveAll()
+        may(true)
+        assertNull(pending)
+        assertEquals(setOf(golem, trinket), alice.graveyard.names.toSet())
+        expect { alice.hand has "Plains" }
+    }
+
+    /** Two of three artifacts for the first part, a creature for the second: the two Golems together would leave no creature. */
+    // CR 118.3
+    @Test
+    fun twoPicksThatLeaveNothingForTheRestAreRefused() = scenario {
+        tolled(twoThenOne, golem, golem, trinket)
+        may(true)
+        val golems = decision<Decision.ChooseObjects>().options.filter { it != card(trinket) }
+        assertFailsWith<IllegalArgumentException> { answer(Answer.Objects(golems)) }
+        answer(Answer.Objects(listOf(golems.first(), card(trinket))))
+        assertNull(pending)
+        assertEquals(3, alice.graveyard.names.size)
+        expect { alice.hand has "Plains" }
+    }
+
+    /** What is sacrificed can't be tapped or sacrificed again, but one creature can be tapped, get a counter and be sacrificed, in either order written. */
+    // CR 118.3, 601.2h
+    @Test
+    fun oneCreatureMayPayPartsThatDontExcludeEachOther() {
+        listOf(tapAndSacrifice, sacrificeAndTap, counterAndTap).forEach { toll ->
+            scenario {
+                tolled(toll, cub)
+                may(true)
+                assertNull(pending, toll)
+                expect { alice.hand has "Plains" }
+            }
+        }
+    }
+
+    // CR 118.3
+    @Test
+    fun oneCreatureIsntTappedTwiceNorGivenACounterOnceSacrificed() {
+        listOf(tapAndTap, sacrificeAndCounter).forEach { toll ->
+            scenario {
+                tolled(toll, cub)
+                assertNull(pending, toll)
+                expect { alice.battlefield has cub }
+            }
+        }
+    }
+
+    /** "Sacrifice a creature or pay 2 life" beside "sacrifice a creature": with one creature only the life leaves the rest payable. */
+    // CR 118.3, 118.12
+    @Test
+    fun aWayToPayThatTakesTheLastCreatureIsntOffered() = scenario {
+        tolled(eitherAndSacrifice, cub)
+        may(true)
+        assertNull(pending)
+        expect {
+            alice.life shouldBe 18
+            alice.graveyard has cub
+            alice.hand has "Plains"
+        }
+    }
+
+    /** The Coin can't make the mana and be the artifact sacrificed. */
+    // CR 118.3, 608.2g
+    @Test
+    fun whatIsSacrificedForManaDoesntPayTheRest() = scenario {
+        tolled(manaAndArtifact, coin)
+        assertNull(pending)
+        expect { alice.battlefield has coin }
+    }
+
+    /** With a Trinket too, the Coin makes the mana; with a second land, spending the Coin on it would leave no artifact. */
+    // CR 118.3, 608.2g
+    @Test
+    fun theManaLeavesWhatTheRestNeeds() {
+        scenario {
+            tolled(manaAndArtifact, coin, trinket)
+            may(true)
+            answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            assertNull(pending)
+            assertEquals(setOf(coin, trinket), alice.graveyard.names.toSet())
+            expect { alice.hand has "Plains" }
+        }
+        scenario {
+            tolled(manaAndArtifact, coin, "Swamp")
+            may(true)
+            val d = decision<Decision.ManaPayment>()
+            val withCoin = d.options.filterIsInstance<ManaUse.Ability>().first { it.source == card(coin) }
+            assertTrue(withCoin !in d.suggestion)
+            assertFailsWith<IllegalArgumentException> { answer(Answer.ManaPayment(listOf(withCoin))) }
+            answer(Answer.ManaPayment(d.suggestion))
+            assertNull(pending)
+            expect {
+                alice.graveyard has coin
+                alice.hand has "Plains"
+            }
+        }
+    }
+
+    /** The land sacrificed taps for the mana first, though the mana is written after it. */
+    // CR 601.2g, 608.2g
+    @Test
+    fun aSacrificedLandTapsForTheManaFirst() = scenario {
+        tolled(landAndMana, "Swamp")
+        may(true)
+        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+        assertNull(pending)
+        expect { alice.hand has "Plains" }
+    }
+
+    /** A creature with negative power needn't be tapped, so it doesn't keep the others from reaching the total. */
+    // CR 118.3
+    @Test
+    fun aNegativePowerDoesntLowerWhatCanBeReached() = scenario {
+        tolled(tapThreePower, cub, husk)
+        may(true)
+        alice.chooses(cub)
+        expect { alice.hand has "Plains" }
+    }
+
+    /** "Sacrifice this creature, Sacrifice a creature": itself is one of the two, never both. */
+    // CR 601.2h, 602.2b
+    @Test
+    fun whatACostNamesDoesntPayItsOtherPart() {
+        scenario {
+            alice.battlefield(selfAltar)
+            assertFalse(offered(selfAltar))
+        }
+        scenario {
+            alice.battlefield(selfAltar, cub)
+            assertTrue(offered(selfAltar))
         }
     }
 

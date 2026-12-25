@@ -378,20 +378,48 @@ internal object Costs {
     // aer sweep
     /** Whether [part] is paid with an object it names one by one that isn't there ([mayBeNone]), so it can't be paid (CR 118.3, 400.7). */
     fun namesNothing(part: CostPart, eval: Evaluator): Boolean {
-        val what = when (part) {
-            is CostPart.Sacrifice -> part.what
-            is CostPart.TapObjects -> part.what
-            is CostPart.UntapObjects -> part.what
-            is CostPart.Discard -> part.what
-            is CostPart.Exile -> part.what
-            is CostPart.ReturnToHand -> part.what
-            is CostPart.PutOnBottomOfLibrary -> part.what
-            is CostPart.Reveal -> part.what
-            is CostPart.RemoveCounters -> part.from
-            is CostPart.PutCounters -> part.on
-            else -> null
-        } as? CostObjects.These ?: return false
+        val what = objectsOf(part) as? CostObjects.These ?: return false
         return !mayBeNone(what.objects) && eval.objects(what.objects).isEmpty()
+    }
+
+    /** The objects [part] is paid with; null for a part paid with none, and for a keyword action. */
+    fun objectsOf(part: CostPart): CostObjects? = when (part) {
+        CostPart.TapSelf, CostPart.UntapSelf -> CostObjects.Self
+        is CostPart.Sacrifice -> part.what
+        is CostPart.TapObjects -> part.what
+        is CostPart.UntapObjects -> part.what
+        is CostPart.Discard -> part.what
+        is CostPart.Exile -> part.what
+        is CostPart.ReturnToHand -> part.what
+        is CostPart.PutOnBottomOfLibrary -> part.what
+        is CostPart.Reveal -> part.what
+        is CostPart.RemoveCounters -> part.from
+        is CostPart.PutCounters -> part.on
+        else -> null
+    }
+
+    /** The parts of one cost that need different objects, as casting and resolving pay them. */
+    enum class Uses { Moves, Taps, Untaps }
+
+    /**
+     * lci: CR 601.2h, 118.3: each object pays one part of the cost: one sacrificed, exiled, discarded or returned for a part is gone for
+     * the others, and one tapped for a part can't be tapped for another ("Craft with a Dinosaur, a Merfolk, …": a Dinosaur
+     * Merfolk is one of them). The parts whose objects must differ from [part]'s, or null; one tapped can still be sacrificed.
+     */
+    fun usesOf(part: CostPart): Uses? = when (part) {
+        is CostPart.Sacrifice, is CostPart.Exile, is CostPart.Discard, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary -> Uses.Moves
+        CostPart.TapSelf, is CostPart.TapObjects -> Uses.Taps
+        CostPart.UntapSelf, is CostPart.UntapObjects -> Uses.Untaps
+        else -> null
+    }
+
+    /** CR 601.2h, 118.3: whether each of [places] can have an object of its own among those it offers. */
+    fun eachHasItsOwn(places: List<List<ObjectId>>): Boolean {
+        val holder = mutableMapOf<ObjectId, Int>()
+        fun place(i: Int, seen: MutableSet<ObjectId>): Boolean = places[i].any { o ->
+            seen.add(o) && (holder[o]?.let { place(it, seen) } ?: true).also { if (it) holder[o] = i }
+        }
+        return places.indices.all { place(it, mutableSetOf()) }
     }
 
     // cr 25
@@ -409,14 +437,6 @@ internal object Costs {
     fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
                      castOrActivate: Boolean = true, manaAbility: Boolean = false): ObjectChoice? {
         val what: CostObjects = when (part) {
-            is CostPart.Sacrifice -> part.what
-            is CostPart.TapObjects -> part.what
-            is CostPart.UntapObjects -> part.what
-            is CostPart.Discard -> part.what
-            is CostPart.Exile -> part.what
-            is CostPart.ReturnToHand -> part.what
-            is CostPart.PutOnBottomOfLibrary -> part.what
-            is CostPart.Reveal -> part.what
             // CR 701.4a: beholding is revealing a card from the hand or choosing a permanent you control
             is CostPart.Action -> when (val action = part.action) {
                 is arcanum.api.KeywordAction.Behold -> CostObjects.Choose(action.filter, count = action.count)
@@ -424,9 +444,7 @@ internal object Costs {
                 is arcanum.api.KeywordAction.Blight -> CostObjects.Choose(arcanum.api.ObjectFilter.Type(CardType.Creature), count = arcanum.api.Value.Fixed(1))
                 else -> return null
             }
-            is CostPart.RemoveCounters -> part.from
-            is CostPart.PutCounters -> part.on
-            else -> return null
+            else -> objectsOf(part) ?: return null
         }
         val choose = what as? CostObjects.Choose ?: return null
         if (part is CostPart.Discard && part.random) return null

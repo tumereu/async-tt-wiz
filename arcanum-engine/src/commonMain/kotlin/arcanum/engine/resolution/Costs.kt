@@ -44,7 +44,9 @@ internal object Costs {
     /** blb: the forage question's sentence (CR 701.61a). */
     const val FORAGE_TEXT = "To forage, exile three cards from your graveyard or sacrifice a Food."
 
-    fun canPay(scope: Scope, payer: PlayerId, cost: Cost): Boolean = cost.parts.all { canPay(scope, payer, it) }
+    /** Whether [payer] can pay all of [cost] (CR 118.3): each part, and (aer sweep) all of them together, each object paying one part. */
+    fun canPay(scope: Scope, payer: PlayerId, cost: Cost): Boolean =
+        cost.parts.all { canPay(scope, payer, it) } && (cost.parts.size < 2 || ways(cost.parts).any { together(scope, payer, it) })
 
     /**
      * Whether [payer] being able to pay [cost] depends on cards only they may see (I-D18): a part that chooses cards in a
@@ -83,35 +85,17 @@ internal object Costs {
             // CR 118.3, 608.2g: mana abilities may be activated while paying; a cost is payable when a payment is found
             // An X nothing defines may be chosen as 0 (CR 107.3f)
             // mid chunk 10: "pay {2}{R} any number of times": paying it 0 times is always possible (CR 603.12a)
-            is CostPart.Mana -> part.timesChosenAs != null ||
-                mayPay(scope, payer, manaCost(scope, part, unknownX(part.cost, part.x).associateWith { 0 })!!, hasX(part.cost))
-            CostPart.ItsManaCost -> itsManaCost(scope)?.let { mayPay(scope, payer, it) } ?: false
-            is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { mayPay(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less)) } ?: false
+            is CostPart.Mana, CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.Waterbend -> manaPayable(scope, payer, part)
             is CostPart.Manual -> false
             // isd: only an activation or casting cost names it (Plan works it out from the cost's choices); not met in a resolving cost
             is CostPart.ManaCostOf -> false
-            CostPart.TapSelf -> scope.self?.let { state.obj(it) }?.let { it.zone == Zone.Battlefield && !it.tapped } ?: false
-            CostPart.UntapSelf -> scope.self?.let { state.obj(it) }?.let { it.zone == Zone.Battlefield && untappable(scope, it.id) } ?: false
-            is CostPart.TapObjects -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Battlefield) { !(state.obj(it)?.tapped ?: true) })
-            is CostPart.UntapObjects -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Battlefield) { untappable(scope, it) })
-            // znr sweep: not a permanent that can't be sacrificed, which the sacrifice would leave (CR 701.21a, 118.3)
-            is CostPart.Sacrifice -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Battlefield, sacrificable(scope)))
-            is CostPart.Discard -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Hand))
-            is CostPart.Exile -> enough(scope, part.what, candidates(scope, payer, part.what, part.from))
-            is CostPart.ReturnToHand -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Battlefield))
-            is CostPart.PutOnBottomOfLibrary -> enough(scope, part.what, candidates(scope, payer, part.what, part.from))
-            is CostPart.Reveal -> enough(scope, part.what, candidates(scope, payer, part.what, Zone.Hand))
+            CostPart.TapSelf, CostPart.UntapSelf, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.Sacrifice, is CostPart.Discard,
+            is CostPart.Exile, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary, is CostPart.Reveal, is CostPart.RemoveCounters,
+            is CostPart.PutCounters -> suffices(scope, use(scope, payer, part)!!)
             // CR 119.4: a player can pay life only if their life total is at least that much
             // cr 05: 0 life can always be paid, at any life total (CR 118.3b, 119.4b)
             is CostPart.PayLife -> scope.value(part.amount).let { n -> n <= 0 || state.player(payer).life >= n && !Actions.cantLoseLife(scope.act, payer) } // mh3: CR 119.8
             is CostPart.PayEnergy -> state.player(payer).counters(CounterKind.Energy) >= scope.value(part.amount)
-            // aer fixes, CR 118.3: that many on each object they're removed from, or on them all together ("from among")
-            is CostPart.RemoveCounters -> counterSources(scope, payer, part).let { from ->
-                if (part.distributed) from.sumOf { countersOn(scope, it, part.kind) } >= scope.value(part.amount) else from.size >= count(scope, part.from)
-            }
-            // khm fixes: counters on the source itself go wherever it is ("you may put a voyage counter on it" of a card in exile, CR 122.1), and can't
-            // be put once it is gone (CR 400.7); aer fixes, cr 25: nor with nothing to put them on, or where they can't be put (CR 118.3, 614.17b)
-            is CostPart.PutCounters -> counterHolders(scope, payer, part).size >= count(scope, part.on)
             is CostPart.GetCounters -> true
             is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)
@@ -136,13 +120,214 @@ internal object Costs {
             is CostPart.ChoosePlayer -> state.players.any { scope.eval().matches(part.filter, it.id) }
             // ecl: a choice made as the cost is paid can always be made
             is CostPart.Choose -> true
-            // tla: CR 701.67a: tapping artifacts and creatures for its generic mana, the rest paid with mana
-            is CostPart.Waterbend -> leastTaps(scope, payer, withX(scope, part.cost, part.x, unknownX(part.cost, part.x).associateWith { 0 })!!) != null
         }
     }
 
-    private fun mayPay(scope: Scope, payer: PlayerId, cost: ManaCost, xCost: Boolean = false): Boolean =
-        Mana.needs(cost).isEmpty() || Mana.mayPay(scope.act.recorder.snapshot(), payer, cost, null, xCost = xCost)
+    /** Whether the mana [part] asks for may be paid, any X nothing defines being 0, with [reserved] left for the rest of the cost. */
+    private fun manaPayable(scope: Scope, payer: PlayerId, part: CostPart, reserved: Mana.Reserved = Mana.Reserved.NONE): Boolean = when (part) {
+        is CostPart.Mana -> part.timesChosenAs != null ||
+            mayPay(scope, payer, manaCost(scope, part, unknownX(part.cost, part.x).associateWith { 0 })!!, hasX(part.cost), reserved)
+        CostPart.ItsManaCost -> itsManaCost(scope)?.let { mayPay(scope, payer, it, reserved = reserved) } ?: false
+        is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { mayPay(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less), reserved = reserved) } ?: false
+        // tla: CR 701.67a: tapping artifacts and creatures for its generic mana, the rest paid with mana
+        is CostPart.Waterbend -> leastTaps(scope, payer, withX(scope, part.cost, part.x, unknownX(part.cost, part.x).associateWith { 0 })!!, reserved) != null
+        else -> true
+    }
+
+    private fun mayPay(scope: Scope, payer: PlayerId, cost: ManaCost, xCost: Boolean = false, reserved: Mana.Reserved = Mana.Reserved.NONE): Boolean =
+        Mana.needs(cost).isEmpty() || Mana.mayPay(scope.act.recorder.snapshot(), payer, cost, null, reserved = reserved, xCost = xCost)
+
+    // ---- The parts of one cost together (aer sweep, CR 118.3, 601.2h)
+
+    /** What a part of a cost can be paid with: [options], at least [least] of them ([named]: the part names them, nothing is chosen). */
+    private class Use(val part: CostPart, val options: List<ObjectId>, val least: Int, val named: Boolean) {
+        val moves: Boolean get() = arcanum.engine.casting.Costs.usesOf(part) == arcanum.engine.casting.Costs.Uses.Moves
+        /** The part names a group, which may be left with less ("discard your hand"). */
+        val group: Boolean get() = (arcanum.engine.casting.Costs.objectsOf(part) as? CostObjects.These)?.let { arcanum.engine.casting.Costs.mayBeNone(it.objects) } == true
+        fun without(ids: Collection<ObjectId>): Use = if (options.none { it in ids }) this else Use(part, options.filter { it !in ids }, least, named)
+    }
+
+    /** What [payer] can pay [part] with; null when it takes no objects. */
+    private fun use(scope: Scope, payer: PlayerId, part: CostPart): Use? {
+        val state = scope.act.state
+        fun of(what: CostObjects, zone: Zone, extra: (ObjectId) -> Boolean = { true }) =
+            Use(part, candidates(scope, payer, what, zone, extra), count(scope, what), what !is CostObjects.Choose)
+        return when (part) {
+            CostPart.TapSelf -> of(CostObjects.Self, Zone.Battlefield) { state.obj(it)?.tapped == false }
+            CostPart.UntapSelf -> of(CostObjects.Self, Zone.Battlefield) { untappable(scope, it) }
+            is CostPart.TapObjects -> of(part.what, Zone.Battlefield) { !(state.obj(it)?.tapped ?: true) }
+            is CostPart.UntapObjects -> of(part.what, Zone.Battlefield) { untappable(scope, it) }
+            // znr sweep: not a permanent that can't be sacrificed, which the sacrifice would leave (CR 701.21a, 118.3)
+            is CostPart.Sacrifice -> of(part.what, Zone.Battlefield, sacrificable(scope))
+            is CostPart.Discard -> of(part.what, Zone.Hand)
+            is CostPart.Exile -> of(part.what, part.from)
+            is CostPart.ReturnToHand -> of(part.what, Zone.Battlefield)
+            is CostPart.PutOnBottomOfLibrary -> of(part.what, part.from)
+            is CostPart.Reveal -> of(part.what, Zone.Hand)
+            // aer fixes, CR 118.3: that many on each object they're removed from, or on them all together ("from among")
+            is CostPart.RemoveCounters -> Use(part, counterSources(scope, payer, part),
+                if (part.distributed) minOf(1, scope.value(part.amount)) else count(scope, part.from), part.from !is CostObjects.Choose)
+            // khm fixes: counters on the source itself go wherever it is ("you may put a voyage counter on it" of a card in exile, CR 122.1), and can't
+            // be put once it is gone (CR 400.7); aer fixes, cr 25: nor with nothing to put them on, or where they can't be put (CR 118.3, 614.17b)
+            is CostPart.PutCounters -> Use(part, counterHolders(scope, payer, part), count(scope, part.on), part.on !is CostObjects.Choose)
+            is CostPart.Action -> (part.action as? arcanum.api.KeywordAction.Blight)?.let { Use(part, Effects.blightable(scope, payer), 1, false) }
+            else -> null
+        }
+    }
+
+    /** Whether what [use] offers is enough to pay its part: as many as it takes, with what they must have together. */
+    private fun suffices(scope: Scope, use: Use): Boolean {
+        if (use.options.size < use.least) return false
+        val part = use.part
+        if (part is CostPart.RemoveCounters && part.distributed) return use.options.sumOf { countersOn(scope, it, part.kind) } >= scope.value(part.amount)
+        return (arcanum.engine.casting.Costs.objectsOf(part) as? CostObjects.Choose)?.let { enough(scope, it, use.options) } ?: true
+    }
+
+    /** Whether an object that pays [first] can't pay [later] too: it is gone, or tapped (or untapped) already ([arcanum.engine.casting.Costs.usesOf]).
+     * An object both name is the text's to follow ("exile it and put a time counter on it"). */
+    private fun excludes(first: Use, later: Use): Boolean {
+        val uses = arcanum.engine.casting.Costs.usesOf(first.part)
+        return !(first.named && later.named) && uses != null && (first.moves || uses == arcanum.engine.casting.Costs.usesOf(later.part))
+    }
+
+    /** The order the parts are paid in, which is the payer's (CR 601.2h, 608.2g): mana first, as what moves away may tap for it, then what is
+     * tapped or untapped, which may still move away; the others as written. A part that reads what an earlier one took stays after it. */
+    private fun inOrder(parts: List<CostPart>): List<CostPart> {
+        if (parts.size < 2) return parts
+        val rank = parts.mapIndexed { i, part ->
+            val first = when (part) {
+                is CostPart.Mana, CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.Waterbend -> 0
+                CostPart.TapSelf, CostPart.UntapSelf, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.Reveal -> 1
+                // what it takes is chosen without a look at the parts after it
+                is CostPart.Action -> if (arcanum.engine.casting.Costs.asCostPart(part) != part) 3 else 2
+                else -> 2
+            }
+            if (first < 2 && reads(part, parts.take(i))) 2 else first
+        }
+        return parts.indices.sortedBy { rank[it] }.map { parts[it] }
+    }
+
+    /** Whether [part] names what one of [before] takes ("sacrifice a creature and pay {X}, where X is that creature's power"). */
+    private fun reads(part: CostPart, before: List<CostPart>): Boolean {
+        val bound = before.flatMap { b ->
+            when (b) {
+                is CostPart.Sacrifice -> listOf(b.preBind, b.postBind)
+                is CostPart.Discard -> listOf(b.preBind, b.postBind)
+                is CostPart.Exile -> listOf(b.preBind, b.postBind)
+                is CostPart.ReturnToHand -> listOf(b.preBind, b.postBind)
+                is CostPart.PutOnBottomOfLibrary -> listOf(b.preBind, b.postBind)
+                is CostPart.TapObjects -> listOf(b.bind)
+                is CostPart.Reveal -> listOf(b.bind)
+                is CostPart.Choose -> listOf(b.bind)
+                is CostPart.Action -> listOf(b.bind)
+                else -> emptyList()
+            }
+        }.filterNotNull()
+        if (bound.isEmpty()) return false
+        val text = kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part)
+        return bound.any { "\"$it\"" in text }
+    }
+
+    /** [parts] as each choice between ways to pay makes them (CR 118.12, 701.61a); a keyword action as the cost it stands for. */
+    private fun ways(parts: List<CostPart>): List<List<CostPart>> = parts.fold(listOf(emptyList<CostPart>())) { found, written ->
+        val part = if (written is CostPart.Action) arcanum.engine.casting.Costs.asCostPart(written) else written
+        if (part is CostPart.OneOf) found.flatMap { before -> part.options.flatMap { ways(it.parts) }.map { before + it } } else found.map { it + part }
+    }
+
+    /** Whether the object parts among [uses], in the order they are paid, can each have objects of their own. */
+    private fun apart(scope: Scope, uses: List<Use>): Boolean {
+        val open = open(uses)
+        if (!open.all { suffices(scope, it) }) return false
+        val moves = open.filter { it.moves }
+        val groups = open.filter { !it.moves }.groupBy { arcanum.engine.casting.Costs.usesOf(it.part) }.filterKeys { it != null }.values.toMutableList()
+        groups += moves
+        // something else done to an object after one is moved away is done to another
+        val firstMove = open.indexOfFirst { it.moves }
+        if (firstMove >= 0) open.drop(firstMove).filter { !it.moves }.forEach { groups += moves + it }
+        return groups.all { group -> group.size < 2 || arcanum.engine.casting.Costs.eachHasItsOwn(group.flatMap { u -> List(u.least) { u.options } }) }
+    }
+
+    /** The parts of [uses] whose objects are chosen, without the objects the others name: "this creature and a creature" are two. */
+    private fun open(uses: List<Use>): List<Use> = uses.mapIndexedNotNull { i, u ->
+        if (u.named) null else u.without(uses.flatMapIndexed { j, n ->
+            if (n.named && (if (j < i) excludes(n, u) else excludes(u, n) && !n.group)) n.options else emptyList()
+        })
+    }
+
+    /** Whether [parts] can be paid together: each with objects of its own, and the mana without what the others need (CR 118.3). */
+    private fun together(scope: Scope, payer: PlayerId, parts: List<CostPart>): Boolean {
+        val order = inOrder(parts)
+        return apart(scope, order.mapNotNull { use(scope, payer, it) }) && order.withIndex().all { (i, part) ->
+            !isMana(part) || manaWith(scope, payer, order.take(i) + order.drop(i + 1)) { manaPayable(scope, payer, part, it) } != null
+        }
+    }
+
+    private fun isMana(part: CostPart): Boolean =
+        part is CostPart.Mana || part == CostPart.ItsManaCost || part is CostPart.ItsManaCostLess || part is CostPart.Waterbend
+
+    /** What the parts of [rest] could take that leaves a payment [payable] finds (CR 601.2g before 601.2h: what moves away may tap for mana first, but not
+     * be sacrificed for it; what is tapped can't; life is paid after a mana ability's damage); null when nothing they could take does. A search stopped at
+     * [MAX_TRIED] reserves nothing (deny only with proof). */
+    private fun manaWith(scope: Scope, payer: PlayerId, rest: List<CostPart>, payable: (Mana.Reserved) -> Boolean): Mana.Reserved? {
+        if (!payable(Mana.Reserved.NONE)) return null
+        if (rest.isEmpty()) return Mana.Reserved.NONE
+        var tried = 0
+        val snap = scope.act.recorder.snapshot()
+        // objects that make no mana first: they are the likeliest to do
+        val sources by lazy { Mana.sources(snap, payer).flatMap { it.leaves + it.id }.toSet() }
+        ways(rest).forEach { way ->
+            val order = inOrder(way)
+            val uses = order.mapNotNull { use(scope, payer, it) }
+            val life = order.sumOf { if (it is CostPart.PayLife) scope.value(it.amount).coerceAtLeast(0) else 0 }
+            val named = uses.filter { it.named && arcanum.engine.casting.Costs.usesOf(it.part) != null }.associateWith { it.options }
+            val open = open(uses).map { u -> if (u.options.none { it in sources }) u else Use(u.part, u.options.sortedBy { it in sources }, u.least, false) }
+            taken(scope, open).forEach { chosen ->
+                if (tried++ >= MAX_TRIED) return Mana.Reserved.NONE
+                val all = (named + chosen).entries
+                val (taps, others) = all.partition { arcanum.engine.casting.Costs.usesOf(it.key.part) == arcanum.engine.casting.Costs.Uses.Taps }
+                val reserved = Mana.Reserved(taps.flatMap { it.value }.toSet(), others.flatMap { it.value }.toSet(), life)
+                if (payable(reserved)) return reserved
+            }
+        }
+        return null
+    }
+
+    /** What the parts of [uses] could take, each the fewest it can: one object for a total that needs any number, or as many as it needs in the order given. */
+    private fun taken(scope: Scope, uses: List<Use>): Sequence<Map<Use, List<ObjectId>>> = sequence {
+        val first = uses.firstOrNull() ?: run { yield(emptyMap()); return@sequence }
+        val rest = uses.drop(1)
+        val what = arcanum.engine.casting.Costs.objectsOf(first.part) as? CostObjects.Choose
+        val together = what?.total != null || what?.shared != null || what?.distinct != null || (first.part as? CostPart.RemoveCounters)?.distributed == true
+        val picks = if (!together) subsets(first.options, first.least)
+            // the first ones that do, from each place on
+            else first.options.indices.asSequence().mapNotNull { from ->
+                val from = first.options.drop(from)
+                (1..from.size).firstOrNull { n -> suffices(scope, Use(first.part, from.take(n), first.least, false)) }?.let { from.take(it) }
+            } + if (suffices(scope, Use(first.part, emptyList(), first.least, false))) sequenceOf(emptyList()) else emptySequence()
+        picks.forEach { ids ->
+            val left = rest.map { if (excludes(first, it)) it.without(ids) else it }
+            if (left.all { suffices(scope, it) }) taken(scope, left).forEach { after -> yield(mapOf(first to ids) + after) }
+        }
+    }
+
+    private fun subsets(options: List<ObjectId>, size: Int, from: Int = 0): Sequence<List<ObjectId>> = sequence {
+        if (size <= 0) { yield(emptyList()); return@sequence }
+        for (i in from..options.size - size) subsets(options, size - 1, i + 1).forEach { yield(listOf(options[i]) + it) }
+    }
+
+    /** How many ways the rest of a cost could be paid are tried for its mana. */
+    private const val MAX_TRIED = 40
+
+    /** Pays mana of [cost] with [later] still to pay: a payment that leaves too little for it is refused (CR 118.3, 601.2h), and none such is suggested. */
+    private fun payMana(scope: Scope, payer: PlayerId, cost: ManaCost, later: List<CostPart>, xCost: Boolean = false) {
+        if (Mana.needs(cost).isEmpty()) return
+        val could = later.isNotEmpty() && canPay(scope, payer, Cost(later))
+        val reserved = if (could) manaWith(scope, payer, later) { mayPay(scope, payer, cost, xCost, it) } else null
+        scope.act.payMana(payer, scope.self, cost, xCost, reserved ?: Mana.Reserved.NONE)
+        if (could) require(canPay(scope, payer, Cost(later))) { NOTHING_LEFT }
+    }
+
+    private const val NOTHING_LEFT = "That leaves too little to pay the rest of the cost with (CR 118.3)"
 
     /** mh3 fixes: [cost] contains {X}, so mana spent "only on costs that contain {X}" may pay it (CR 106.6, 107.3). */
     private fun hasX(cost: ManaCost): Boolean = cost.symbols.any { it is ManaSymbol.Variable && it.name == 'X' }
@@ -165,7 +350,7 @@ internal object Costs {
      */
     private fun chooseX(
         scope: Scope, payer: PlayerId, letters: List<Char>, cost: (Map<Char, Int>) -> ManaCost,
-        payable: (ManaCost) -> Boolean = { mayPay(scope, payer, it) },
+        payable: (ManaCost) -> Boolean,
     ): Map<Char, Int> {
         var chosen = letters.associateWith { 0 }
         letters.forEach { letter ->
@@ -180,14 +365,14 @@ internal object Costs {
 
     /** mid chunk 10: "pay [cost] any number of times" (CR 603.12a): the payer chooses how many times, at most as many as they can pay (CR
      * 118.3), bound to [name], then pays them all as one payment. */
-    private fun payAnyNumberOfTimes(scope: Scope, payer: PlayerId, part: CostPart.Mana, name: String) {
+    private fun payAnyNumberOfTimes(scope: Scope, payer: PlayerId, part: CostPart.Mana, name: String, later: List<CostPart>) {
         val once = withX(scope, part.cost, part.x) ?: return
         fun repeated(n: Int) = ManaCost(List(n) { once.symbols }.flatten())
         var most = 0
-        while (most < X_BOUND && mayPay(scope, payer, repeated(most + 1))) most++
+        while (most < X_BOUND && manaWith(scope, payer, later) { mayPay(scope, payer, repeated(most + 1), reserved = it) } != null) most++
         val times = scope.act.chooseNumber(payer, scope.self, 0, most)
         scope.bind(name, NamedValue.Number(times))
-        if (times > 0) scope.act.payMana(payer, scope.self, repeated(times))
+        if (times > 0) payMana(scope, payer, repeated(times), later)
     }
 
     /** The largest X offered for a cost paid on resolution. */
@@ -214,31 +399,35 @@ internal object Costs {
     }
 
     /** tla: the fewest objects [payer] must tap so that the rest of [cost] can be paid with mana; null when even tapping all can't. */
-    private fun leastTaps(scope: Scope, payer: PlayerId, cost: ManaCost): Int? {
+    private fun leastTaps(scope: Scope, payer: PlayerId, cost: ManaCost, reserved: Mana.Reserved = Mana.Reserved.NONE): Int? {
         val generic = cost.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
-        val most = minOf(generic, waterbendTappers(scope, payer).size)
+        val most = minOf(generic, waterbendTappers(scope, payer).count { it !in reserved.tapped })
         return (0..most).firstOrNull { t ->
             val rest = arcanum.engine.casting.Costs.reduce(cost, ManaCost(listOf(ManaSymbol.Generic(t))))
-            Mana.needs(rest).isEmpty() || Mana.mayPay(scope.act.recorder.snapshot(), payer, rest, null)
+            Mana.needs(rest).isEmpty() || Mana.mayPay(scope.act.recorder.snapshot(), payer, rest, null, reserved = reserved)
         }
     }
 
-    fun pay(scope: Scope, payer: PlayerId, cost: Cost) {
-        arcanum.engine.casting.Costs.events(cost.parts) { it }.forEach { parts ->
-            if (parts.size == 1) pay(scope, payer, parts.single()) else payTogether(scope, payer, parts)
+    /** [payer] pays [cost], which they can ([canPay]); [later]: the parts of a cost it is a way to pay a part of, paid after it. */
+    fun pay(scope: Scope, payer: PlayerId, cost: Cost, later: List<CostPart> = emptyList()) {
+        val events = arcanum.engine.casting.Costs.events(inOrder(cost.parts)) { it }
+        events.forEachIndexed { i, parts ->
+            val rest = events.drop(i + 1).flatten() + later
+            if (parts.size == 1) pay(scope, payer, parts.single(), rest) else payTogether(scope, payer, parts, rest)
         }
     }
 
     /** emn, CR 118.1, 608.2f: sacrifices or exiles one instruction names together ("exile this spell and four cards named … from your graveyard"): the
      * objects of each are chosen, none for two of them, then all are moved in one event. */
-    private fun payTogether(scope: Scope, payer: PlayerId, parts: List<CostPart>) {
+    private fun payTogether(scope: Scope, payer: PlayerId, parts: List<CostPart>, later: List<CostPart>) {
         val act = scope.act
         val chosen = mutableListOf<List<ObjectId>>()
-        parts.forEach { part ->
+        parts.forEachIndexed { i, part ->
             val used = chosen.flatten().toSet()
+            val rest = parts.drop(i + 1) + later
             chosen.add(when (part) {
-                is CostPart.Sacrifice -> sacrificable(scope).let { can -> choose(scope, payer, part.what, Zone.Battlefield, "sacrifice") { it !in used && can(it) } }
-                is CostPart.Exile -> choose(scope, payer, part.what, part.from, "exile") { it !in used }
+                is CostPart.Sacrifice -> sacrificable(scope).let { can -> choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", rest, used) { it !in used && can(it) } }
+                is CostPart.Exile -> choose(scope, payer, part, part.what, part.from, "exile", rest, used) { it !in used }
                 else -> emptyList()
             })
         }
@@ -254,43 +443,45 @@ internal object Costs {
         }
     }
 
-    private fun pay(scope: Scope, payer: PlayerId, part: CostPart) {
+    private fun pay(scope: Scope, payer: PlayerId, part: CostPart, later: List<CostPart>) {
         val act = scope.act
         val cause = scope.cause
         when (part) {
-            is CostPart.Mana -> part.timesChosenAs?.let { payAnyNumberOfTimes(scope, payer, part, it) } ?: run {
-                val chosen = chooseX(scope, payer, unknownX(part.cost, part.x), cost = { manaCost(scope, part, it)!! })
-                act.payMana(payer, scope.self, manaCost(scope, part, chosen)!!, xCost = hasX(part.cost))
+            is CostPart.Mana -> part.timesChosenAs?.let { payAnyNumberOfTimes(scope, payer, part, it, later) } ?: run {
+                val chosen = chooseX(scope, payer, unknownX(part.cost, part.x), cost = { manaCost(scope, part, it)!! }) { cost ->
+                    manaWith(scope, payer, later) { mayPay(scope, payer, cost, reserved = it) } != null
+                }
+                payMana(scope, payer, manaCost(scope, part, chosen)!!, later, xCost = hasX(part.cost))
             }
-            CostPart.ItsManaCost -> itsManaCost(scope)?.let { act.payMana(payer, scope.self, it) }
-            is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { act.payMana(payer, scope.self, arcanum.engine.casting.Costs.reduce(it, part.less)) }
+            CostPart.ItsManaCost -> itsManaCost(scope)?.let { payMana(scope, payer, it, later) }
+            is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { payMana(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less), later) }
             // Can't be paid (canPay), so never chosen
             is CostPart.Manual, is CostPart.ManaCostOf -> Unit
             CostPart.TapSelf -> scope.self?.let { Actions.tap(act, listOf(it), true, listOf(Meaning.Paid), cause) }
             CostPart.UntapSelf -> scope.self?.let { Actions.tap(act, listOf(it), false, listOf(Meaning.Paid)) }
             is CostPart.TapObjects -> {
-                val chosen = choose(scope, payer, part.what, Zone.Battlefield, "tap") { !(act.state.obj(it)?.tapped ?: true) }
+                val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "tap", later) { !(act.state.obj(it)?.tapped ?: true) }
                 Actions.tap(act, chosen, true, listOf(Meaning.Paid), cause)
                 scope.bind(part.bind, NamedValue.Objects(chosen))
             }
             is CostPart.UntapObjects -> {
-                val chosen = choose(scope, payer, part.what, Zone.Battlefield, "untap") { untappable(scope, it) }
+                val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "untap", later) { untappable(scope, it) }
                 Actions.tap(act, chosen, false, listOf(Meaning.Paid))
             }
             is CostPart.Sacrifice -> {
-                val chosen = choose(scope, payer, part.what, Zone.Battlefield, "sacrifice", sacrificable(scope))
+                val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", later, extra = sacrificable(scope))
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 val moved = Actions.sacrifice(act, cause, chosen, scope.sacrificeCausedBy)
                 scope.bind(part.postBind, NamedValue.Objects(moved.values.toList()))
             }
             is CostPart.Discard -> {
                 val chosen = if (part.random) randomFromHand(scope, payer, count(scope, part.what))
-                    else choose(scope, payer, part.what, Zone.Hand, "discard")
+                    else choose(scope, payer, part, part.what, Zone.Hand, "discard", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 scope.bind(part.postBind, NamedValue.Objects(Actions.discard(act, cause, chosen).values.toList()))
             }
             is CostPart.Exile -> {
-                val chosen = choose(scope, payer, part.what, part.from, "exile")
+                val chosen = choose(scope, payer, part, part.what, part.from, "exile", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 val moved = Actions.moveTo(act, cause, chosen, Zone.Exile, listOf(Meaning.Paid))
                 scope.bind(part.postBind, NamedValue.Objects(moved.values.toList()))
@@ -298,19 +489,19 @@ internal object Costs {
                 part.remember?.let { key -> keep(scope, key, moved.values.toList()) }
             }
             is CostPart.PutOnBottomOfLibrary -> {
-                val chosen = choose(scope, payer, part.what, part.from, "put on the bottom of your library")
+                val chosen = choose(scope, payer, part, part.what, part.from, "put on the bottom of your library", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 // CR 401.4: cards put on the bottom at once are arranged by their owner (first: topmost of them)
                 val ordered = if (chosen.size > 1) act.order(payer, scope.self, chosen, "Order on the bottom, first on top") else chosen
                 scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, ordered, Zone.Library, position = Changes.Position.Bottom).values.toList()))
             }
             is CostPart.ReturnToHand -> {
-                val chosen = choose(scope, payer, part.what, Zone.Battlefield, "return")
+                val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "return", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, chosen, Zone.Hand, listOf(Meaning.ReturnedToHand)).values.toList()))
             }
             is CostPart.Reveal -> {
-                val chosen = choose(scope, payer, part.what, Zone.Hand, "reveal")
+                val chosen = choose(scope, payer, part, part.what, Zone.Hand, "reveal", later)
                 act.show(payer, chosen, public = true)
                 act.record(Change.Happened(GameEvent.Revealed(payer, chosen)))
                 scope.bind(part.bind, NamedValue.Objects(chosen))
@@ -324,16 +515,16 @@ internal object Costs {
                 val n = scope.value(part.amount)
                 // aer fixes, CR 118.3, 601.2h: the payer chooses among the objects with enough; "from among" them, ones with enough together
                 val ids = if (part.from !is CostObjects.Choose || !part.distributed)
-                        choose(scope, payer, part.from, Zone.Battlefield, "remove counters from") { countersOn(scope, it, part.kind) >= n }
+                        choose(scope, payer, part, part.from, Zone.Battlefield, "remove counters from", later) { countersOn(scope, it, part.kind) >= n }
                     else if (n <= 0) emptyList()
-                    else act.chooseReaching(payer, scope.self, counterSources(scope, payer, part), 1,
-                        arcanum.api.Total(arcanum.api.NumericProperty.Counters(part.kind), arcanum.api.Value.Fixed(n)), "Choose to remove counters from")
+                    else choose(scope, payer, part, (part.from as CostObjects.Choose).copy(total = arcanum.api.Total(arcanum.api.NumericProperty.Counters(part.kind), arcanum.api.Value.Fixed(n))),
+                        Zone.Battlefield, "remove counters from", later) { countersOn(scope, it, part.kind) >= 1 }
                 // of no named kind, or from several of them, the payer picks each counter where there is a choice (CR 118.3, 601.2h, 608.2d)
                 Actions.removeChosenCountersAmong(act, payer, scope.self, ids, n, part.distributed, kind = part.kind)
             }
             // msh: "Get five poison counters" (ward, CR 122.1)
             is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(payer), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
-            is CostPart.PutCounters -> (if (part.on is CostObjects.Choose) choose(scope, payer, part.on, Zone.Battlefield, "put counters on") { canHold(scope, payer, part, it) }
+            is CostPart.PutCounters -> (if (part.on is CostObjects.Choose) choose(scope, payer, part, part.on, Zone.Battlefield, "put counters on", later) { canHold(scope, payer, part, it) }
                 else counterHolders(scope, payer, part)).forEach { id ->
                 // the payer puts them ("if you would put", CR 118.3, 614.1a), as [canHold] judges
                 Actions.putCounters(act, cause.copy(controller = payer), TargetRef.Object(id), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
@@ -350,7 +541,8 @@ internal object Costs {
                 o.linked[key]?.let { act.record(Change.Memory(o.id, key, it, null)) }
             }
             is CostPart.OneOf -> {
-                val payable = part.options.filter { canPay(scope, payer, it) }
+                // aer sweep: only the ways that leave the rest of the cost payable (CR 118.3)
+                val payable = part.options.filter { canPay(scope, payer, Cost(it.parts + later)) }.ifEmpty { part.options.filter { canPay(scope, payer, it) } }
                 // blb: the question says what foraging is (CR 701.61a), so its two ways read as a choice of how to forage
                 val forage = part == arcanum.engine.casting.Costs.forage
                 // CR 118.12: each way says what it takes ("sacrifice a creature", "pay 5 life"), and ways that read alike are told apart, so the
@@ -360,7 +552,7 @@ internal object Costs {
                     words?.replaceFirstChar { it.lowercase() } ?: describe(way)
                 })
                 val chosen = act.chooseOption(payer, scope.self, ways, text = if (forage) FORAGE_TEXT else null)
-                ways.indexOf(chosen).takeIf { it >= 0 }?.let { pay(scope, payer, payable[it]) }
+                ways.indexOf(chosen).takeIf { it >= 0 }?.let { pay(scope, payer, payable[it], later) }
             }
             is CostPart.Action -> {
                 // mkm sweep: what a keyword action as a cost exiles is kept as this object's memory too, as the casting path keeps it
@@ -376,14 +568,16 @@ internal object Costs {
             // tla: CR 701.67a: tap some artifacts and creatures for its generic mana, pay the rest; that is waterbending (701.67c)
             is CostPart.Waterbend -> {
                 // An X nothing defines: chosen up to what tapping and mana may pay together (CR 107.3f)
-                val chosen = chooseX(scope, payer, unknownX(part.cost, part.x), { withX(scope, part.cost, part.x, it)!! }) { leastTaps(scope, payer, it) != null }
+                val chosen = chooseX(scope, payer, unknownX(part.cost, part.x), { withX(scope, part.cost, part.x, it)!! }) { cost -> manaWith(scope, payer, later) { leastTaps(scope, payer, cost, it) != null } != null }
                 val cost = withX(scope, part.cost, part.x, chosen)!!
                 val generic = cost.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
                 val tappers = waterbendTappers(scope, payer)
-                val least = leastTaps(scope, payer, cost) ?: 0
+                val least = (manaWith(scope, payer, later) { leastTaps(scope, payer, cost, it) != null } ?: Mana.Reserved.NONE).let { leastTaps(scope, payer, cost, it) } ?: 0
+                val could = later.isNotEmpty() && canPay(scope, payer, Cost(later))
                 val tapped = act.chooseObjects(payer, scope.self, tappers, least, minOf(generic, tappers.size), "Tap artifacts and creatures to pay the waterbend cost")
                 if (tapped.isNotEmpty()) Actions.tap(act, tapped, true, listOf(Meaning.Paid))
-                act.payMana(payer, scope.self, arcanum.engine.casting.Costs.reduce(cost, ManaCost(listOf(ManaSymbol.Generic(tapped.size)))), xCost = hasX(part.cost))
+                if (could) require(canPay(scope, payer, Cost(later))) { NOTHING_LEFT }
+                payMana(scope, payer, arcanum.engine.casting.Costs.reduce(cost, ManaCost(listOf(ManaSymbol.Generic(tapped.size)))), later, xCost = hasX(part.cost))
                 act.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Waterbend, payer)))
             }
         }
@@ -413,15 +607,18 @@ internal object Costs {
         if (options.size < n) return false
         if (what !is CostObjects.Choose) return true
         val e = scope.eval()
-        return what.shared?.let { q -> n < 2 || options.any { a -> options.count { b -> b != a && e.shares(q, a, b) } >= n - 1 } } != false && together(scope, what, options)
+        what.shared?.let { q -> if (n >= 2 && options.none { a -> options.count { b -> b != a && e.shares(q, a, b) } >= n - 1 }) return false }
+        what.total?.let { t ->
+            val least = scope.value(t.atLeast)
+            if (options.sumOf { e.property(t.property, it).coerceAtLeast(0) } < least) return false
+            if (t.exactly && arcanum.engine.casting.Costs.exactSubset(options, minOf(1, least), least) { e.property(t.property, it) } == null) return false
+        }
+        return distinctEnough(scope, what, options)
     }
 
-    /** aer sweep: whether [ids] have what [what] asks of the chosen ones together: a total, different values of a quality (CR 118.3, 205.2a). */
-    private fun together(scope: Scope, what: CostObjects.Choose, ids: List<ObjectId>): Boolean {
-        val e = scope.eval()
-        return what.total?.let { t -> ids.sumOf { e.property(t.property, it) } >= scope.value(t.atLeast) } != false &&
-            what.distinct?.let { d -> e.distinct(d.quality, ids) >= d.atLeast } != false
-    }
+    /** aer sweep: whether [ids] have the different values of a quality [what] asks of the chosen ones (CR 118.3, 205.2a). */
+    private fun distinctEnough(scope: Scope, what: CostObjects.Choose, ids: List<ObjectId>): Boolean =
+        what.distinct?.let { d -> scope.eval().distinct(d.quality, ids) >= d.atLeast } != false
 
     /** aer fixes: how many counters of [kind] (of every kind when null) are on [id] (CR 122.1). */
     private fun countersOn(scope: Scope, id: ObjectId, kind: CounterKind?): Int =
@@ -481,25 +678,32 @@ internal object Costs {
         }
     }
 
-    private fun choose(scope: Scope, payer: PlayerId, what: CostObjects, zone: Zone, verb: String, extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
+    /** The objects [payer] pays [part] with: those it names ([what]), or their choice among those that leave [later], the parts paid after it,
+     * payable (aer sweep, CR 118.3); [used]: chosen already for parts of the same event. */
+    private fun choose(scope: Scope, payer: PlayerId, part: CostPart, what: CostObjects, zone: Zone, verb: String, later: List<CostPart>,
+                       used: Set<ObjectId> = emptySet(), extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
+        val options = candidates(scope, payer, what, zone, extra)
+        if (what !is CostObjects.Choose) return options
         // I-D18: a forced choice of cards only the payer sees ("discard a land card" with one land card in hand)
         val hidden = zone != Zone.Battlefield && poolDecides(scope, payer, what, zone)
-        val options = candidates(scope, payer, what, zone, extra)
-        return when (what) {
-            is CostObjects.Choose -> {
-                val n = what.count?.let { scope.value(it) }
-                val total = what.total
-                val e = scope.eval()
-                // aer sweep: only objects with enough others that share the quality; the chosen ones all share it (CR 118.3, 201.2)
-                val sharing = what.shared?.let { q -> options.filter { a -> options.count { b -> b != a && e.shares(q, a, b) } >= (n ?: 1) - 1 } } ?: options
-                val chosen = if (total != null) scope.act.chooseReaching(payer, scope.self, sharing, 1, total.copy(atLeast = arcanum.api.Value.Fixed(scope.value(total.atLeast))), "Choose to $verb")
-                    else scope.act.chooseObjects(payer, scope.self, sharing, count(scope, what), n, "Choose to $verb", hidden)
-                what.shared?.let { q -> require(chosen.all { a -> chosen.all { b -> a == b || e.shares(q, a, b) } }) { "The chosen objects must share $q" } }
-                what.distinct?.let { d -> require(together(scope, what, chosen)) { "They must have ${d.atLeast} or more different ${d.quality} among them" } }
-                chosen
-            }
-            else -> options
+        val n = what.count?.let { scope.value(it) }
+        val total = what.total
+        val e = scope.eval()
+        val rest = if (later.isEmpty() || options.isEmpty()) emptyList() else ways(later).map { way -> inOrder(way).mapNotNull { use(scope, payer, it)?.without(used) } }
+        fun leavesRest(ids: List<ObjectId>): Boolean = rest.any { uses ->
+            val mine = Use(part, ids, ids.size, false)
+            apart(scope, uses.map { if (excludes(mine, it)) it.without(ids) else it }) && uses.none { it.named && !it.group && excludes(mine, it) && it.options.any { o -> o in ids } }
         }
+        val judged = rest.isNotEmpty() && leavesRest(emptyList())
+        val leaving = if (judged) options.filter { leavesRest(listOf(it)) }.takeIf { it.size >= count(scope, what) } ?: options else options
+        // aer sweep: only objects with enough others that share the quality; the chosen ones all share it (CR 118.3, 201.2)
+        val sharing = what.shared?.let { q -> leaving.filter { a -> leaving.count { b -> b != a && e.shares(q, a, b) } >= (n ?: 1) - 1 } } ?: leaving
+        val chosen = if (total != null) scope.act.chooseReaching(payer, scope.self, sharing, 1, total.copy(atLeast = arcanum.api.Value.Fixed(scope.value(total.atLeast))), "Choose to $verb")
+            else scope.act.chooseObjects(payer, scope.self, sharing, count(scope, what), n, "Choose to $verb", hidden)
+        what.shared?.let { q -> require(chosen.all { a -> chosen.all { b -> a == b || e.shares(q, a, b) } }) { "The chosen objects must share $q" } }
+        what.distinct?.let { d -> require(distinctEnough(scope, what, chosen)) { "They must have ${d.atLeast} or more different ${d.quality} among them" } }
+        if (judged && chosen.size > 1 && chosen.size < sharing.size) require(leavesRest(chosen)) { NOTHING_LEFT }
+        return chosen
     }
 
     private fun randomFromHand(scope: Scope, payer: PlayerId, n: Int): List<ObjectId> {

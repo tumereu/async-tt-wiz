@@ -372,13 +372,15 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     fun random(player: PlayerId, source: ObjectId?, what: RandomKind): Answer = ask { Decision.Random(it, player, source, what) }
 
     /** [player] pays mana [cost] while something resolves (CR 118.12, 608.2g): how is asked ([Decision.ManaPayment], with
-     * the engine's suggestion, §7.8), then it is paid. [xCost]: the cost contains {X} (mh3 fixes, CR 106.6). */
-    fun payMana(player: PlayerId, source: ObjectId?, cost: arcanum.api.ManaCost, xCost: Boolean = false) {
+     * the engine's suggestion, §7.8), then it is paid. [xCost]: the cost contains {X} (mh3 fixes, CR 106.6). [reserved]: what the rest of the
+     * cost could be paid with, which the suggestion leaves for it (aer sweep). */
+    fun payMana(player: PlayerId, source: ObjectId?, cost: arcanum.api.ManaCost, xCost: Boolean = false,
+                reserved: arcanum.engine.mana.Mana.Reserved = arcanum.engine.mana.Mana.Reserved.NONE) {
         if (arcanum.engine.mana.Mana.needs(cost).isEmpty()) return
         val snap = arcanum.engine.casting.Snapshot(state)
         val uses = (ask {
             val options = arcanum.engine.mana.Mana.options(snap, player, cost, null, xCost = xCost)
-            val suggested = arcanum.engine.mana.Mana.suggestion(snap, player, cost, null, xCost = xCost)
+            val suggested = arcanum.engine.mana.Mana.suggestion(snap, player, cost, null, reserved = reserved, xCost = xCost)
             Decision.ManaPayment(it, player, source, cost, options, suggested.uses,
                 xCost = xCost, costChoices = arcanum.engine.mana.Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
         } as Answer.ManaPayment).uses

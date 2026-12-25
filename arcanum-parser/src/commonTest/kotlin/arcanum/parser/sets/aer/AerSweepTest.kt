@@ -13,6 +13,7 @@ import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
+import arcanum.api.RecipientFilter
 import arcanum.api.Step
 import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
@@ -51,6 +52,20 @@ class AerSweepTest {
         text = "Whenever this creature attacks, put a +1/+1 counter on up to one target creature you control. You may sacrifice that creature. If you do, draw a card.", pt = "1/1",
     ) parsesTo abilities(triggered(Trigger.On(listOf(EventPattern.Attack(ObjectFilter.Is(Objects.Self)))), counterOnTarget, *mayThenDraw(sacrificeTarget),
         targets = listOf(upToOne)))
+
+    // CR 608.2c: becoming blocked and dealing damage to a player name no other creature either
+    @Test
+    fun thatCreatureAfterATargetInOtherTriggersOfThisCreature() = card(
+        name = "Aer Sweep Reader Seven", cost = "{G}", type = "Creature — Elf",
+        text = """
+            Whenever this creature becomes blocked, put a +1/+1 counter on up to one target creature you control. You may sacrifice that creature. If you do, draw a card.
+            Whenever this creature deals combat damage to a player, put a +1/+1 counter on up to one target creature you control. You may sacrifice that creature. If you do, draw a card.
+        """, pt = "1/1",
+    ) parsesTo abilities(
+        triggered(Trigger.On(listOf(EventPattern.BecomesBlocked(ObjectFilter.Is(Objects.Self), ObjectFilter.Any))), counterOnTarget, *mayThenDraw(sacrificeTarget),
+            targets = listOf(upToOne)),
+        triggered(Trigger.On(listOf(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter(players = PlayerFilter.Any), combat = true))), counterOnTarget,
+            *mayThenDraw(sacrificeTarget), targets = listOf(upToOne)))
 
     // CR 608.2c
     @Test

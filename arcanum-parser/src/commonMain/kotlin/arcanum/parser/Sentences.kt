@@ -11363,10 +11363,20 @@ internal class Sentences(
         var that: Objects? = null
             get() = if (field is Objects.EventObject) targetInSelfTrigger() ?: field else field
 
-        /** aer sweep: in a trigger on this object's own zone change or attack, the object target named before; else null. */
-        fun targetInSelfTrigger(): Objects? = targetInSelfZoneChange() ?: (event as? EventPattern.Attack)?.attacker
-            ?.takeIf { a -> ((a as? ObjectFilter.And)?.all?.firstOrNull() ?: a) == ObjectFilter.Is(Objects.Self) }
-            ?.let { targets.lastOrNull()?.takeIf { t -> t.what is TargetKind.Objects }?.let { t -> Objects.Target(t.name) } }
+        /** aer sweep: in a trigger on what this object itself does and no other creature (its own zone change, attack, block, becoming blocked, damage to a
+         * player), the object target named before; else null. */
+        fun targetInSelfTrigger(): Objects? {
+            targetInSelfZoneChange()?.let { return it }
+            val subject = when (val e = event) {
+                is EventPattern.Attack -> e.attacker
+                is EventPattern.Block -> e.blocker.takeIf { !e.perAttacker }
+                is EventPattern.BecomesBlocked -> e.attacker.takeIf { !e.perBlocker }
+                is EventPattern.Damage -> e.source.takeIf { e.to.objects == null && e.to.players != null }
+                else -> null
+            } ?: return null
+            if (((subject as? ObjectFilter.And)?.all?.firstOrNull() ?: subject) != ObjectFilter.Is(Objects.Self)) return null
+            return targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+        }
         // dsk chunk 01: the creature manifested ("that creature" after "manifest dread")
         var manifested: Objects? = null
         // tla chunk 03: the value "where X is" defines for these instructions

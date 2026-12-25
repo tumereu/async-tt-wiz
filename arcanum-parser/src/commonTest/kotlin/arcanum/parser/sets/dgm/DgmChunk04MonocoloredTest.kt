@@ -36,6 +36,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.sets.gtc.anyTime
@@ -366,10 +367,10 @@ class DgmChunk04MonocoloredTest {
     ) parsesTo abilities(
         Ability.Spell(Instructions(
             targets = listOf(playerOrPlaneswalker, slot("creature", creature)),
-            steps = listOf(
+            steps = listOf(atOnce(
                 Step.Do(Effect.DealDamage(Recipients(target = "player or planeswalker"), n(3), source = Objects.Self)),
                 Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target("creature")), n(3), source = Objects.Self)),
-            ),
+            )),
         )),
     )
 

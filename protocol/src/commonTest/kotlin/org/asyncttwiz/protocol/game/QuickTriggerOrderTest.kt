@@ -38,10 +38,11 @@ class QuickTriggerOrderTest {
         "Whenever this creature attacks, draw a card.\nWhenever this creature attacks, mill a card.", "1/3")
     private val envoy = Cards.invent("Mercyward Envoy", "{1}{W}", "Creature — Human Cleric",
         "Whenever this creature attacks, target player gains 1 life.\nWhenever this creature attacks, you gain 1 life.", "1/1")
+    private val moth = Cards.invent("Stray Moth Token", null, "Creature — Insect", "Flying", "1/1")
     private val book = Cards.invent("Stray Page", "{U}", "Sorcery", "Draw a card.")
     private val rune = Cards.invent("Stray Rune", "{R}", "Instant", "Stray Rune deals 1 damage to any target.")
 
-    /** Alice's [permanents] on the battlefield (her creatures there since before this turn) and libraries of different cards, at her
+    /** Alice's [permanents] on the battlefield (her creatures there since before this turn; the moths are tokens) and libraries of different cards, at her
      * beginning of combat with priority. */
     private fun board(vararg permanents: String): GameModel {
         val state = GameState.start(listOf(alice, bob), step = TurnStep.BeginningOfCombat)
@@ -49,7 +50,7 @@ class QuickTriggerOrderTest {
         permanents.forEachIndexed { i, name ->
             val id = ObjectId.Card(CardId("alice.$i"), 0)
             state.setup.objects[id] = GameObject(id, alice, alice, Zone.Battlefield, Cards.definition(name), timestamp = ++time,
-                controlSince = ControlSince(alice, 0))
+                controlSince = ControlSince(alice, 0), token = name == moth)
             state.setup.battlefield += id
         }
         for (p in listOf(alice, bob)) {
@@ -89,6 +90,15 @@ class QuickTriggerOrderTest {
         assertTrue(model.sameAs(before), "judging changed nothing")
         assertEquals(judged, WhoActs.quickJudged(model, order), "judged again the same")
         assertEquals(judged.answer, WhoActs.quickAnswer(model.copy(), order), "the same on a copy, as another device or the server judges it")
+    }
+
+    // STK-185, CR 603.3b: one ability's triggers about two tokens of a kind that have an ability of their own (each with its token's timestamp, which nobody can tell)
+    // are exactly the same: they go on the Stack without a question, in every response mode
+    @Test
+    fun triggersAboutTwoTokensAlikeAreNotAsked() {
+        val model = board(gale, moth, moth)
+        assertNull(attack(model))
+        assertEquals(2, model.engine.stack.size)
     }
 
     // STK-185: "draw a card" and "mill a card" of one creature: drawn first, the top card goes to the hand; milled first, to the

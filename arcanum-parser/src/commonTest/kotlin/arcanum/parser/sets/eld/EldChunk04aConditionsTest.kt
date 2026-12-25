@@ -51,7 +51,8 @@ class EldChunk04aConditionsTest {
         ),
     )
 
-    // CR 608.2d: one creature chosen as it resolves, not targeted and not each of them; CR 608.2c: "if you do" = damage was dealt
+    // CR 608.2d: one creature chosen as it resolves, not targeted and not each of them; CR 118.12: "if you do" = you chose to have it
+    // deal the damage and could, prevented or not (aer fixes: was "damage was dealt")
     @Test
     fun balefulSteward() = card(
         name = "Baleful Steward",

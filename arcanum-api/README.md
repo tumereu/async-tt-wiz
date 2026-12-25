@@ -266,12 +266,16 @@ The definition model (overview in `Definitions.kt`):
   while casting a spell with emerge", CR 601.2).
 - Guilds of Ravnica (set `grn`): `ObjectFilter.CouldBeTargetedBy` ("other creatures that spell could target": a legal target for
   each of its targets, CR 707.10d) and `Instructions.announcedChoices` with `AnnouncedChoice` ("X target creatures of the creature
-  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c).
+  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c); the grn sweep added
+  `DefinitionChecks.eventRoles` (the roles an event pattern gives its objects), and the role check asks a trigger on several events for
+  a role every one of them has (CR 603.2).
 - Aether Revolt (set `aer`): `Mechanic.AbilityAlternativeCost` also for one object's own ability, named by its source, and with any cost
   ("You may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost"): the player announces which cost they
   pay as they activate it (CR 118.9, 601.2b, 602.2b), while a free one is used without asking. `EventPattern.Countered.causedBy` ("Whenever
   a spell or ability you control counters a spell", CR 701.6a), and `EventPattern.LoseGame` as the event of a `Mechanic.Replacement` ("If you
   would lose the game, instead …": one for every reason to lose at once, CR 614.1a, 704.7; not for conceding, nor when another player wins).
+  `Effect.DealDamage.also` with `DamageTo` ("~ deals 3 damage to target creature and 2 damage to target player": all that one source deals in
+  one instruction is one damage event, CR 608.2f); `Effect.DealDamage.parts` is every recipient with its amount.
 - Comprehensive Rules fixes: `EventPattern.ZoneChange.asPut` (the object as it is in the zone it was put into: descend's "a
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a).
 

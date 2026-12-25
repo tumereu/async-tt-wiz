@@ -1,0 +1,1 @@
+3: Rules fix: when a card says your opponents' spells and abilities can't make you sacrifice or discard, you can't do so to pay their "unless you …" or ward either.

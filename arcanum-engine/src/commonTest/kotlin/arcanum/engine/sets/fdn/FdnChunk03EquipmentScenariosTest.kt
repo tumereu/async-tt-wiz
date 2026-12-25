@@ -275,7 +275,7 @@ class FdnChunk03EquipmentScenariosTest {
         expect { card(hatchet).zone shouldBe Zone.Battlefield }
     }
 
-    // CR 702.4b, 702.19b, 702.19e: first-strike damage kills the 1/1 blocker with 1, 2 go through; with no blocker left, all 3 regular go through
+    // CR 702.4b, 702.19b, 702.19d: first-strike damage kills the 1/1 blocker with 1, 2 go through; with no blocker left, all 3 regular go through
     @Test
     fun hatchetTramplesTwiceOverABlocker() = scenario {
         alice.battlefield(hatchet, stevedore)

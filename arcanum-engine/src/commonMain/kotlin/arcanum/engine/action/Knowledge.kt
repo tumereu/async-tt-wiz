@@ -97,6 +97,17 @@ internal object Knowledge {
         recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size)
             .filterIsInstance<Change.Happened>().filter { it.event is GameEvent.Revealed }
 
+    /** CR 701.20a, 701.20e: the hidden cards a resolution's committed steps showed ([arcanum.engine.decision.Continuation.Resolving.shown]):
+     * [before] and what [recorder] recorded since [mark], each card while it is the same object (one moved or shuffled away is a new one,
+     * CR 400.7, 701.20d). One put back in another order stays: which cards they were is known, where each lies isn't said here. */
+    fun shownSoFar(recorder: arcanum.engine.change.Recorder, mark: Int, before: List<Change.Shown>): List<Change.Shown> {
+        val made = recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size).filterIsInstance<Change.Shown>().map { Change.Shown(it.to, it.ids) }
+        if (before.isEmpty() && made.isEmpty()) return before
+        return (before + made).distinct().mapNotNull { shown ->
+            shown.ids.filter { recorder.state.obj(it) != null }.takeIf { it.isNotEmpty() }?.let { Change.Shown(shown.to, it) }
+        }
+    }
+
     /** [arcanum.engine.Host.revealed]. */
     fun revealed(before: GameState, changes: List<Change>, viewer: PlayerId, beforeView: View? = null, afterView: View? = null): Set<CardId> {
         val known = visible(before, beforeView ?: arcanum.engine.Engine.view(before), viewer).mapNotNull { (it as? ObjectId.Card)?.card }.toSet()

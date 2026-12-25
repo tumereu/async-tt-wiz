@@ -20,6 +20,8 @@ import org.asyncttwiz.protocol.game.GameEvent
 import org.asyncttwiz.protocol.game.GameModel
 import org.asyncttwiz.protocol.game.GameRepro
 import org.asyncttwiz.protocol.game.PlaySettings
+import org.asyncttwiz.protocol.game.ResponseMode
+import org.asyncttwiz.protocol.game.Rewind
 import org.asyncttwiz.protocol.game.TableChange
 import org.asyncttwiz.appui.uptimeMillis
 import org.asyncttwiz.appui.isMainThread
@@ -245,6 +247,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap(),
         /** Macros (owner 2026-12-06): the recording, the player's own repeat and the other player's played back ([GameDevice.macroShown]). */
         val macros: org.asyncttwiz.protocol.game.MacroShown? = null,
+        /** STK-247, STK-249, STK-250 (owner, 2026-11-19: a token shown without its picture is an error): the tokens [macros] and the player's saved macros name that aren't on [board] any
+         * more, as the table last drew them, by ATW card id: their panels draw what a step chose ([withGone]). */
+        val macroTokens: Map<String, GoneToken> = emptyMap(),
         /** TBL-249, HIS-283 (problem report FGB6Z9): the coins flipped in the events shown going forward lately, oldest first, each
          * with its serial (the table begins a chip once for each it hasn't taken yet, also when several boards arrive between two
          * frames or a board corrected after the player's own move lost a race brings the flip again). */
@@ -252,12 +257,24 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         /** STK-261, SYS-025 (problem report 6NTXY5): on an own action's early board ([ownActionShown]), the device answers the
          * player's own question open on it by itself next, in the action's event ([GameDevice.ownAnswerFollows]: their
          * remembered answer, Quick's only answer, their early answer): its panel doesn't open for it. */
-        val answerFollows: Boolean = false) {
+        val answerFollows: Boolean = false,
+        /** HIS-159, HIS-160 (owner, 2026-12-25): the last tap on the centre text the device had taken in when it published this
+         * board ([startPlayback]'s number): a board from before the tap doesn't bring the text back. */
+        val watched: Int = 0) {
         /** What the engine thread worked out with [board]: its computed card values, the player's
          * hand plays (on an own action's early board right after it is published, before the action's follow-up work,
          * [EngineBoardValues.promisePlays]) and, when first asked, the card menus' plays (on an own action's board with its
          * hand plays), the shared flow and combat. */
         val values: EngineBoardValues? get() = board.values
+
+        /** STK-277: whether a macro is being recorded. */
+        val recording: Boolean get() = macros?.recording?.reviewing == false
+
+        /** STK-277: whether the response mode is Control for a macro, recorded here or gone on with on another device of the player's ([GameDevice.askedElsewhere]), whatever they set. */
+        val modeHeld: Boolean get() = recording || macros?.elsewhere == true
+
+        /** The response mode the device acts in ([GameDevice.mode]): Control while [modeHeld], else the player's own in [settings]. */
+        val mode: ResponseMode get() = if (modeHeld) ResponseMode.FullControl else settings.mode
     }
 
     /** TRN-163, TRN-164: what the player is offered where the view comes to rest ([status]: a stop, their move, a wait for the
@@ -329,6 +346,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             // Live, a take-back the head brings plays at once, as a live revision's does
             val first = !this::device.isInitialized
             val holdTakeBack = first || away
+            // HIS-160 (owner, 2026-12-25): back at the table before everything the server had was in, the player already tapped the
+            // centre text: the playback they started goes on over this load (a take-back it brings still waits for their tap)
+            val tappedBack = away && !first && !device.left
             AppLog.info("engine", "Game ${gameId.take(8)} ${if (first) "opens" else "loads again"} from head ${snapshot.headId.take(8)}" +
                 " (server's local head of this player ${snapshot.localHeads[me]?.take(8)}, window of ${snapshot.events.size} events from " +
                 "${if (snapshot.baseId == null) "the head" else if (snapshot.baseId == snapshot.rootId) "the game's start" else snapshot.baseId?.take(8)}, " +
@@ -354,11 +374,12 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                 // with no centre-text pause. Loaded again while away or paused, the catch-up's pause stays (HIS-033, HIS-035)
                 val why = when {
                     !live -> "a load not from the open game's stream (a reopening)"
-                    away -> "the app away"
+                    away && !tappedBack -> "the app away"
                     device.holding -> "a take-back held"
                     device.catchUp -> "in the catch-up's pause or timeline mode"
                     else -> null
                 }
+                loaded.macroSaid = { line -> AppLog.info("macro", gameLog.quickAnswer(loaded.model.engine, line)) }
                 // HIS-006 (merge gate 2026-11-20, CoreLoopTest): live, what this device had already shown, which the server's
                 // local head of the player may not have reached yet, shows again at once instead of playing back a second time
                 if (why == null) loaded.showAlreadySeen(device).takeIf { it > 0 }?.let { n ->
@@ -374,8 +395,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                 AppLog.info("engine", "Device record before loading again: ${device.recentRecord(12).joinToString(" | ")}")
                 // HIS-110: a reveal is closed only by the player's OK or by being taken back, never by loading again
                 loaded.carryReveals(device)
+                // The player's recording, review and what they are told of macros, and where they are inside the other player's repeat
+                loaded.carryMacros(device)
                 AppLog.info("engine", "Loaded again " + if (why == null) "while the table was live: it stays live, " +
-                    "${loaded.session.buffered.size} events to show${if (loaded.catchUp) " (no catch-up pause)" else ""}"
+                    "${loaded.session.buffered.size} events to show${if (loaded.catchUp) " (no catch-up pause)" else ""}" +
+                    (if (tappedBack) ", the app still away but the player tapped to watch since" else "")
                     else "with $why: ${if (loaded.catchUp) "the catch-up pause stays" else "nothing to catch up on"}")
                 if (why == null) loaded.play()
             }
@@ -387,7 +411,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             // Autoplay (owner 2026-12-06): what was remembered or cleared, and each remembered answer given (or left to Control)
             device.autoplayAnswers = { line -> AppLog.info("decision", gameLog.quickAnswer(device.model.engine, line)) }
             device.endTurnSaid = { line -> AppLog.info("game", gameLog.endTurn(device.model.engine, line)) }
-            // Macros (owner 2026-12-06): recording, qualifiers, each round tried, made or stopped and why, skips, Stop here, undo
+            // Macros (owner 2026-12-06): recording, what the player is asked and means, each round tried, made or stopped and why, skips
+            // and steps back in the other player's repeat, undo
             device.macroSaid = { line -> AppLog.info("macro", gameLog.quickAnswer(device.model.engine, line)) }
             // TRN-119 (owner 2026-12-04): where the device's own steps land, once per point
             device.landingSaid = { line -> AppLog.info("game", line) }
@@ -497,7 +522,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         // own ability next on the Stack): it said "Resolve" for a moment before the device passed by itself
         val stepNext = stepsFollow && status == GameDevice.Status.YourMove && !device.ownStepHeld && device.ownStepNext
         if (stepNext) AppLog.info("game", "Own action's board before the device's own steps: the main button holds no press, the " +
-            "player's own step follows by itself (${device.settings.mode::class.simpleName}, stack ${device.model.engine.stack.size})")
+            "player's own step follows by itself (${device.mode::class.simpleName}, stack ${device.model.engine.stack.size})")
         stepAwaited = stepNext
         val attention = when (status) {
             GameDevice.Status.YourMove, GameDevice.Status.Drafting, is GameDevice.Status.Stopped -> me
@@ -557,6 +582,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             else -> null
         }
         val landingRest = landingShown(landing, device.move?.value)
+        val macros = device.macroShown()
         val shown = Shown(++published, play, status, device.locked, device.settings, device.opponent, session.behind, tip,
             session.localHead, session.drafting, device.request, device.indicator(), device.undoTarget(), line, held, lastTransition,
             device.needsReload, device.pausing, takingBack,
@@ -565,7 +591,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             ownStepHeld = ownStepHeld,
             ownStepComes = status == GameDevice.Status.YourMove && device.ownStepNext, engine = engine,
             rest = rest, landing = landingRest?.copyWith(rest), landingUnknown = landing != null && landingRest == null,
-            requestHeld = requestHeldBack(), entries = device.entries(), macros = device.macroShown(), coins = coinFeed)
+            requestHeld = requestHeldBack(), entries = device.entries(), macros = macros,
+            macroTokens = goneTokens(macros, play), coins = coinFeed, watched = watched)
         lastShown = shown
         timing?.let { it.boardEnd = clock(); it.version = shown.version; play.values?.promisePlays() }
         worker.main {
@@ -659,7 +686,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
     /** What the board built last ([board]) was made from (engine thread). */
     private class Built(val model: GameModel, val changes: Long, val table: org.asyncttwiz.protocol.game.TableState,
-        val staging: EngineProjection.Staging?, val tokenArt: org.asyncttwiz.automatum.TokenArt, val base: PlayState, val play: TableBoard)
+        val staging: EngineProjection.Staging?, val tokenArt: org.asyncttwiz.automatum.TokenArt, val base: PlayState, val everyChoice: Boolean, val play: TableBoard)
     private var built: Built? = null
 
     /** Tests and measurements: the boards projected from the device's model to publish. */
@@ -668,8 +695,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
     /**
      * The board to publish on [nodeId] with [attention] and [move], built once: while the model
-     * (its engine state, [GameModel.changes], and table state), the staging, the token pictures and the base are those
-     * of the board built last (an own action's early board published again with its whole outcome when nothing followed
+     * (its engine state, [GameModel.changes], and table state), the staging, the token pictures, the base and whether the player is asked every
+     * choice ([GameDevice.everyChoice]) are those of the board built last (an own action's early board published again with its whole outcome when nothing followed
      * it, or a board published again for its status alone), that board is published again with only these fields new;
      * otherwise it is projected anew ([EngineProjection.project], with a snapshot of the state, [table]) with its computed
      * values ([EngineBoardValues], from the model's one view). Engine thread.
@@ -678,34 +705,69 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val model = device.model
         val last = built
         if (last != null && last.model === model && last.changes == model.changes && last.table === model.table &&
-            last.staging === staging && last.tokenArt === tokenArt && last.base === base) {
+            last.staging === staging && last.tokenArt === tokenArt && last.base === base && last.everyChoice == device.everyChoice) {
             val old = last.play
             if (old.nodeId == nodeId && old.board.attentionHolder == attention && old.board.move == move) return old
             val board = if (old.board.attentionHolder == attention && old.board.move == move) old.board
                 else old.board.copy(attentionHolder = attention, move = move)
             return old.with(board, nodeId)
-                .also { built = Built(model, last.changes, last.table, last.staging, last.tokenArt, last.base, it) }
+                .also { built = Built(model, last.changes, last.table, last.staging, last.tokenArt, last.base, last.everyChoice, it) }
         }
         boardsBuilt++
         val sight = sightAt(model, nodeId)
         val play = table(EngineProjection.project(base, model, boardViewer, nodeId, attention, staging, tokenArt, pictures, move, sight, makers), model, nodeId,
-            boardViewer, sight)
-        built = Built(model, model.changes, model.table, staging, tokenArt, base, play)
+            boardViewer, sight, device.everyChoice)
+        built = Built(model, model.changes, model.table, staging, tokenArt, base, device.everyChoice, play)
+        keepTokens(play)
         return play
+    }
+
+    /**
+     * The tokens a macro of the player's may name, each as the table last drew it, by ATW card id: a token that has left the battlefield is gone from the game (CR 704.5d), while the recording,
+     * its review and the list still show what a step chose (STK-247, STK-249, STK-250). While a macro is recorded every token drawn, any of which its next step may use up; else only those the
+     * saved macros name. Known for as long as this game stays open. Engine thread.
+     */
+    private val tokensDrawn = HashMap<String, GoneToken>()
+
+    /** The gone tokens never drawn since the game was opened, each logged once ([goneTokens]). */
+    private val tokensUnknown = HashSet<String>()
+
+    /** Keeps the tokens on [play], a board just projected, that a macro may name ([tokensDrawn]). Engine thread. */
+    private fun keepTokens(play: TableBoard) {
+        val recording = device.everyChoice
+        val named = if (recording) emptySet<String>() else device.settings.macros.flatMapTo(HashSet()) { m -> m.steps.flatMap { s -> s.slots.mapNotNull { it.card } } }
+        if (!recording) tokensDrawn.keys.retainAll(named)
+        if (!recording && named.isEmpty()) return
+        val data = play.definitions.associateBy { it.digest }
+        for (card in play.board.cards) if (card.token && !card.covered && (recording || card.id in named))
+            data[card.definition]?.let { tokensDrawn[card.id] = GoneToken(card, it, play.values?.computed?.cards?.get(card.id)) }
+    }
+
+    /** The tokens [macros] and the saved macros name that aren't on [play] ([Shown.macroTokens]). Engine thread. */
+    private fun goneTokens(macros: org.asyncttwiz.protocol.game.MacroShown?, play: TableBoard): Map<String, GoneToken> {
+        val named = LinkedHashMap<String, org.asyncttwiz.protocol.game.MacroSlot>()
+        for (steps in listOfNotNull(macros?.recording?.steps) + device.settings.macros.map { it.steps })
+            for (step in steps) for (slot in step.slots) slot.card?.let { named[it] = slot }
+        if (named.isEmpty()) return emptyMap()
+        play.board.cards.forEach { named.remove(it.id) }
+        val unknown = named.filter { (card, slot) -> slot.token && card !in tokensDrawn && tokensUnknown.add(card) }
+        if (unknown.isNotEmpty()) AppLog.info("macro", "Tokens a macro names that are gone, never drawn since the game was opened (another of the name stands for them, else the name alone): " +
+            unknown.entries.joinToString { (card, slot) -> "${slot.name} ${card.take(8)}" })
+        return named.keys.mapNotNull { tokensDrawn[it] }.associateBy { it.card.id }
     }
 
     /**
      * The render model of [projected], just projected from [model] on [nodeId] for [viewer]:
      * with a snapshot of the model's engine and table state beside it and its computed values (and later plays) from
-     * the model's view and visible set. Engine thread.
+     * the model's view and visible set. [everyChoice]: whether the player's own next action is asked every choice, on the board they act on. Engine thread.
      */
     private fun table(projected: EngineProjection.Board, model: GameModel, nodeId: String, viewer: String = me,
-        sight: org.asyncttwiz.automatum.ReplaySight? = null): TableBoard {
+        sight: org.asyncttwiz.automatum.ReplaySight? = null, everyChoice: Boolean? = null): TableBoard {
         val visible = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
         logLibraryTops(model, viewer, nodeId, visible, sight != null)
-        val engine = org.asyncttwiz.protocol.game.EngineView(model.engine, model.table, PlayerId(viewer), visible)
+        val engine = org.asyncttwiz.protocol.game.EngineView(model.engine, model.table, PlayerId(viewer), visible, everyChoice)
         val values = EngineBoardValues.make(projected, gameId, engine.state, viewer, runCatching { model.view() }.getOrNull(), visible, worker,
-            engine.table, lines)
+            engine.table, lines, engine.acting)
         return TableBoard(gameId, base.id, nodeId, projected.board, projected.definitions, engine, values)
     }
 
@@ -757,7 +819,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         // for a few ms before the device passed by itself
         val passFollows = last.status == GameDevice.Status.YourMove && device.ownPassFollows()
         if (passFollows) AppLog.info("game", "Own action's early board: the main button holds no press, the player's own pass follows by itself " +
-            "(${device.settings.mode::class.simpleName}, stack ${engine.stack.size})")
+            "(${device.mode::class.simpleName}, stack ${engine.stack.size})")
         // STK-261 (problem report 6NTXY5): the player's own question the action opened, which the device answers by itself next
         // (their remembered order of triggers after a land play): its panel doesn't open on this board, nor does the main button
         // offer its OK; it flashed open for 30–81 ms before the device answered it
@@ -765,7 +827,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val answerFollows = answer != null
         if (answer != null) AppLog.info("game", "Own action's early board: the player's own question " +
             "${engine.pending?.decision?.let { "${it::class.simpleName} ${it.id.value}" }} is answered by the device next with $answer: " +
-            "its panel stays closed (${device.settings.mode::class.simpleName}, stack ${engine.stack.size})")
+            "its panel stays closed (${device.mode::class.simpleName}, stack ${engine.stack.size})")
         val stepFollows = passFollows || answerFollows && last.status == GameDevice.Status.YourMove
         // TRN-119 (owner 2026-12-04): where that pass or answer and what follows it by itself land, for the main button meanwhile
         val landing = if (stepFollows) device.landing() else null
@@ -791,7 +853,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
             ownStepHeld = last.ownStepHeld || stepFollows, ownStepComes = last.ownStepComes || stepFollows, coming = comingShows(last.moments),
             engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld, entries = last.entries, macros = last.macros,
-            coins = last.coins, answerFollows = answerFollows)
+            macroTokens = goneTokens(last.macros, play), coins = last.coins, answerFollows = answerFollows, watched = watched)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {
@@ -880,6 +942,13 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      * [Shown.branchStop]). */
     private var branchStop = false
 
+    /** The taps on the centre text so far ([startPlayback]; main thread). */
+    var watchAsked = 0
+        private set
+    /** The last of them taken in ([Shown.watched]), and when ([clock]); engine thread. */
+    private var watched = 0
+    private var watchedAt = 0L
+
     private var transitions = 0L
     /** TBL-249: the coins flipped in the events shown lately ([Shown.coins]; engine thread) and the serial of the last. */
     private var coinFeed: List<ShownCoin> = emptyList()
@@ -901,9 +970,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val to = line.indexOfFirst { it.id == tip }.takeIf { it >= 0 } ?: if (tip == device.session.lineStart) -1 else null
         val undoing = rewinding ?: ownUndo
         ownUndo = null
-        if (!loaded && before != null && from == null) undoing?.let { r -> if (undo(r, before, after, attention, move)) return }
+        // HIS-292, HIS-294 (owner 2026-12-23): a skip of the other player's repeat, or a step back in it, shows only the board it comes to
+        val leapt = device.jumped()
+        if (!loaded && !leapt && before != null && from == null) undoing?.let { r -> if (undo(r, before, after, attention, move)) return }
         // TRN-165: the player's skip jumps to where the view comes to rest
-        val jump = loaded || skipping || before == null || from == null || to == null
+        val jump = loaded || skipping || leapt || before == null || from == null || to == null
         val forward = if (!jump && from != null && to != null && to > from) line.subList(from + 1, to + 1).toList() else emptyList()
         val backward = if (!jump && from != null && to != null && to < from) line.subList(to + 1, from + 1).reversed() else emptyList()
         // HIS-284: a take-back shows no chip in words (what it took back isn't news)
@@ -929,7 +1000,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         lastTransition = transition
         // TRN-074 (review 171522fa63-a): the board corrected after the player's own move lost a race is a jump, yet no undo:
         // a turn change among the events new to them shows its banner
-        val corrected = if (!loaded && before != null && from == null && to != null && undoing == null) corrected(before, line, to) else null
+        val corrected = if (!loaded && !leapt && before != null && from == null && to != null && undoing == null) corrected(before, line, to) else null
         (TurnBanners.of(transition) ?: corrected?.let { events ->
             TurnBanners.corrected(transition.serial, events).also { change ->
                 AppLog.info("game", "Board corrected after own events lost a race (shown ${before?.nodeId?.take(8)}, now ${tip.take(8)}): " +
@@ -1589,8 +1660,16 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             "${events.count { it.carriedFrom != null }} of ${events.size} events made from theirs")
         // HIS-042: a rewind to the open undo request's point is that request's, approved (its dialogs told of the reshuffle)
         val requested = update?.target != null && device.request?.target == update.target
-        rewinding = update?.target?.let { target ->
-            lastShown?.let { Rewinding(update.rewoundBy ?: events.firstOrNull()?.author ?: "", target,
+        // HIS-297: their undo of an answer that had taken this player's line back brings the line back: what both share after the point (the passes up to the
+        // answer) stays as it is, so the undo shown is the answer's alone
+        val stays = update?.target?.takeIf { update.rewoundBy != me && Rewind.standsAgain(events) }?.let { target ->
+            val same = session.after(target)?.let { Rewind.shared(it, events) } ?: 0
+            AppLog.info("undo", "Undo by ${update.rewoundBy?.take(8)} to ${target.take(8)}: the line their answer had left stands again (${events.size} events up to " +
+                "${events.last().id.take(8)}, $same of them on the line shown); shown from ${tip.take(8)}")
+            if (same == 0) target else events[same - 1].id
+        }
+        rewinding = (stays ?: update?.target)?.let { target ->
+            lastShown?.let { Rewinding(update?.rewoundBy ?: events.firstOrNull()?.author ?: "", target,
                 if (it.line.any { e -> e.id == target || e.parentId == target }) it.line else it.older + it.line, it.engine, branch = reapplied,
                 requested = requested, reapplied = reapplied) }
         } ?: events.firstOrNull()?.takeIf { branch }?.let { first ->
@@ -1759,7 +1838,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         }
         if (line == loggedStatus) return
         loggedStatus = line
-        if (status !is GameDevice.Status.Waiting) AppLog.info("game", "Status: $line; move ${device.move?.value?.take(8)}, tip ${device.session.tip.take(8)}, head ${device.session.head.take(8)}")
+        // Owner, 2026-12-25 (the centre text back right after the tap): a pause that shows it says how long after the last tap on it
+        val centreText = status == GameDevice.Status.CatchUp || (status as? GameDevice.Status.Stopped)?.paused == true
+        val sinceTap = if (centreText && watched > 0) ", ${(clock() - watchedAt) / 1_000_000} ms after tap $watched on the centre text started playback" else ""
+        if (status !is GameDevice.Status.Waiting) AppLog.info("game", "Status: $line$sinceTap; move ${device.move?.value?.take(8)}, tip ${device.session.tip.take(8)}, head ${device.session.head.take(8)}")
     }
 
     /** The device's reproduction bundle (I-D43) for a problem report; null while it can't be made. */
@@ -1973,10 +2055,28 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     /** The centre text "<name> has made moves · Tap to watch" (HIS-094): the catch-up's paused start, or a stop the
      * player's pause made, ends and playback goes on, its first step right away (HIS-023): the first board published
      * after it already shows the next event (owner playtest 2026-11-05: nothing waited for after the tap). Over a held
-     * take-back ([Held]) the take-back plays first ([releaseHeld]). */
-    fun startPlayback() = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.StartPlayback(it) } ?: worker.run {
-        AppLog.info("game", "Centre text tapped: ${device.viewState()}${if (heldWork != null) ", a take-back held" else ""}")
-        if (heldWork != null) { releaseHeld(); return@run }
+     * take-back ([Held]) the take-back plays first ([releaseHeld]). Main thread; returns the tap's number: the first board
+     * with it ([Shown.watched]) is the first published after the tap was taken in. */
+    fun startPlayback(): Int {
+        val tap = ++watchAsked
+        val at = clock()
+        val on = shown?.version
+        remote?.let { r ->
+            AppLog.info("game", "Tap $tap on the centre text, on board v$on: sent to the worker")
+            r.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.StartPlayback(it) }
+            return tap
+        }
+        worker.run { playbackTapped(tap, at, on) }
+        return tap
+    }
+
+    /** Tap [tap] on the centre text, made at [at] on board [on], taken in (engine thread). */
+    private fun playbackTapped(tap: Int, at: Long, on: Long?) {
+        watched = tap
+        watchedAt = clock()
+        AppLog.info("game", "Centre text tapped: tap $tap on board v$on, taken in after ${(watchedAt - at) / 1_000_000} ms (the newest board v$published), " +
+            "${device.viewState()}${if (heldWork != null) ", a take-back held" else ""}")
+        if (heldWork != null) { releaseHeld(); return }
         // HIS-106 (owner 2026-11-08): from the stop at the branch point the other player's new events play back as a plain
         // catch-up, with its stops
         if (branchStop) { branchStop = false; takingBack = false }
@@ -2096,7 +2196,12 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
     /** A tap on the table while playback runs (HIS-095): it goes on to the next point where Full control stops and stops
      * there ([GameDevice.pausing]). */
-    fun pause() = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Pause(it) } ?: worker.call({ device.pausing = true; publish(); Unit }) {}
+    fun pause() = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Pause(it) } ?: worker.call({
+        device.pausing = true
+        AppLog.info("game", "Table tapped during playback: it pauses at the next point with priority" +
+            (if (watched > 0) " (${(clock() - watchedAt) / 1_000_000} ms after tap $watched on the centre text started it)" else "") + ", ${device.viewState()}")
+        publish(); Unit
+    }) {}
 
     /** Timeline mode entered while playback runs (HIS-006): playback waits paused for the centre text. */
     fun holdPlayback() = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.HoldPlayback(it) } ?: worker.call({ device.holdPlayback(); publish(); Unit }) {}
@@ -2142,6 +2247,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     fun undoNeedsRequest(target: String): Boolean? = worker.await {
         val session = local("undoNeedsRequest").session
         if (session.drafting) return@await null
+        // HIS-294: back inside the other player's repeat nobody is asked
+        if (device.stepsBack(target)) return@await false
         // HIS-210: judged without the line an undo past the other player's request not reached yet discards anyway
         val after = device.undoLine(target) ?: return@await true
         if (after.isEmpty()) return@await null
@@ -2195,13 +2302,15 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             else -> return UndoPreview(null, true)
         }
         val others = device.localHeads.filterKeys { it != PlayerId(me) }.values.toList()
+        // HIS-294: back inside the other player's repeat only this player's view goes: nobody is asked, no library touched
+        val stepsBack = device.stepsBack(target)
         // The request check plays the later events on its own copy; the board keeps the state at the point
-        val verdict = if (after.isEmpty()) null
+        val verdict = if (after.isEmpty() || stepsBack) null
             else org.asyncttwiz.protocol.game.Rewind.judge(at.copy(), target, after, PlayerId(me), others, device.assumeReveals.undoPastPasses, device.confirmedHead())
-        val needs = verdict?.let { it.reason != null }
+        val needs = if (stepsBack) false else verdict?.let { it.reason != null }
         val blocked = verdict?.reason?.let { r -> verdict.at?.let { e -> UndoBlock(r, e.id, e.author, verdict.why) } }
         val board = runCatching { table(EngineProjection.project(base, at, me, target, null, null, tokenArt), at, target) }.getOrNull()
-        val libraries = reshuffledBy(device.lineAfter(target) ?: after)
+        val libraries = if (stepsBack) emptySet() else reshuffledBy(device.lineAfter(target) ?: after)
         return UndoPreview(board, needs, libraries = libraries, blockedBy = blocked)
     }
 

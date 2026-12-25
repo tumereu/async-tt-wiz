@@ -132,8 +132,9 @@ data class TriggerAbout(val objects: List<ObjectId> = emptyList(), val players: 
 }
 
 /** STK-183: [TriggerAbout] of each of [triggers] by its index, for those of one ability of one source triggered more than once whose events
- * differ: the event's objects in the roles that differ among them, its players and its amount (or X) where those differ. */
-fun triggerAbouts(triggers: List<TriggerOption>): Map<Int, TriggerAbout> {
+ * differ: the event's objects in the roles that differ among them, its players and its amount (or X) where those differ. HIS-062: only
+ * the objects that may be [drawn] ([drawnBeside]): the cards an opponent drew are left out, and their rows then say nothing of them. */
+fun triggerAbouts(triggers: List<TriggerOption>, drawn: (ObjectId) -> Boolean = { true }): Map<Int, TriggerAbout> {
     val out = HashMap<Int, TriggerAbout>()
     val groups = triggers.mapNotNull { t -> t.event?.let { t to it } }.groupBy { (t, _) -> Triple(t.source, t.origin, t.text) }.values
         .filter { it.size > 1 }
@@ -144,7 +145,7 @@ fun triggerAbouts(triggers: List<TriggerOption>): Map<Int, TriggerAbout> {
         val players = events.map { it.players }.distinct().size > 1
         val amounts = events.map { it.amount ?: it.x }.distinct().size > 1
         for ((trigger, e) in group) {
-            val about = TriggerAbout(roles.flatMap { ids(e, it) }.distinct(), if (players) e.players.distinct() else emptyList(),
+            val about = TriggerAbout(roles.flatMap { ids(e, it) }.distinct().filter(drawn), if (players) e.players.distinct() else emptyList(),
                 if (amounts) e.amount ?: e.x else null)
             if (!about.empty) out[trigger.index] = about
         }
@@ -201,7 +202,7 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
     KeptInput("trigger order of ${decision.id.value} (top resolves first)", order)
     val triggers = decision.triggers.associateBy { it.index }
     // STK-183 (owner, 2026-12-23): what each of one ability's triggers is about, where they differ
-    val abouts = remember(decision.id) { triggerAbouts(decision.triggers) }
+    val abouts = remember(decision.id, IdentityKey(play)) { triggerAbouts(decision.triggers) { drawnBeside(flow, it) } }
     val aboutCards = remember(decision.id, IdentityKey(play)) {
         abouts.mapValues { (index, about) -> about.objects.map { choiceCardOf(flow, play, viewer, it).copy(key = "trigger/$index/about/$it") } }
     }
@@ -287,6 +288,39 @@ fun ReplacementOrderSection(cast: FlowQuestions, flow: FlowQuestions, play: Tabl
             OrderRowContent(card(option), option.text ?: name(option), inspector, "the source of row ${place + 1} of the replacement order")
         }
         OkRow(decision, true) { cast.answerReplacements(decision, order.map(options::getValue)) }
+    }
+    ChoiceInspection(inspector, play, viewer)
+}
+
+/**
+ * STK-054, CR 608.2g, 707.10d (owner, 2026-12-25): several spells to cast one after another, or copies to put on the Stack, in order: the
+ * list triggers are ordered in, a row for each with its card and the card's text, 1 at the top. OK answers them from the top down: the
+ * first is cast, or goes on the Stack, first.
+ */
+@Composable
+fun OrderCardsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects, shape: ObjectsShape) {
+    val viewer = LocalChoiceFrame.current.viewer
+    val inspector = remember(decision.id) { ChoiceInspector() }
+    // STK-176, STK-055: saved, so hiding the panel with the eye keeps the order arranged, and asked again on a new board it is kept
+    val asked = cast.asked(decision)
+    var kept by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "rows/${asked.value}") {
+        mutableStateOf(decision.options.map { it.toString() }) }
+    val ids = decision.options.associateBy { it.toString() }
+    val order = kept.filter { it in ids }.let { it + (ids.keys - it.toSet()) }
+    KeptInput("order of ${decision.id.value} (the first at the top)", order)
+    val cards = remember(decision.id, IdentityKey(play)) { ids.mapValues { (_, id) -> choiceCardOf(flow, play, viewer, id) } }
+    // A card without words of its own reads as its name
+    val lines = remember(decision.id, IdentityKey(play)) { ids.mapValues { (key, id) ->
+        if (!flow.shown(id)) cards.getValue(key).name else spellText(rulesTextOf(play, flow.atwCard(id))) ?: cards.getValue(key).name } }
+    LaunchedEffect(decision.id) {
+        AppLog.info("decision", "${shape.title} ${decision.id.value}: " + decision.options.joinToString("; ") { "$it ${cards.getValue(it.toString()).name}" })
+    }
+    Section(shape.title, shape.instruction) {
+        DragOrderList(order, { from, to -> kept = order.moved(from, to) },
+            describe = { key -> "${cards.getValue(key).name}: ${lines.getValue(key)}" }) { key, place ->
+            OrderRowContent(cards.getValue(key), lines.getValue(key), inspector, "row ${place + 1} of ${shape.title}")
+        }
+        OkRow(decision, true) { cast.answerWith(Answer.Objects(order.map(ids::getValue)), emptyList()) }
     }
     ChoiceInspection(inspector, play, viewer)
 }

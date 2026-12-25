@@ -154,7 +154,7 @@ fun TableInlinePopup(identity: String, viewId: String, anchor: TableBounds?, own
     height: Dp = CardRingGeometry.squareSide.dp, description: String = "Table context popup",
     title: String = description, switchPage: (Int) -> Unit = {}, sheet: Boolean = false,
     placement: TableBounds? = null,
-    /** STK-262: faded out, still open, while a card it showed flashes on the battlefield. */
+    /** STK-262: faded out, still open, while a card it showed flashes on the battlefield: no press reaches it or closes it meanwhile. */
     hidden: Boolean = false, content: @Composable () -> Unit) {
     val guard = remember(identity, viewId) { CardRingInputGuard(uptimeMillis()) }
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(LOCATE_FADE_MILLIS), label = "popup aside")
@@ -173,6 +173,7 @@ fun TableInlinePopup(identity: String, viewId: String, anchor: TableBounds?, own
     var entered by remember(identity, viewId) { mutableStateOf(false) }
     var closing by remember(identity, viewId) { mutableStateOf(false) }
     val requestDismiss = { closing = true }
+    val aside by rememberUpdatedState(hidden)
     val currentRequestDismiss by rememberUpdatedState(requestDismiss)
     LaunchedEffect(identity, viewId) {
         DebugJank.animation("popup", true)
@@ -186,7 +187,7 @@ fun TableInlinePopup(identity: String, viewId: String, anchor: TableBounds?, own
         finishedListener = { if (closing && it == 0f) currentDismiss() })
     DisposableEffect(relay, identity, viewId) {
         val input = TableRingInput(viewId, { screen ->
-            inputTargets.values.none { it.contains(TablePoint(screen.x, screen.y)) }
+            !aside && inputTargets.values.none { it.contains(TablePoint(screen.x, screen.y)) }
         }, { currentRequestDismiss() })
         relay?.ring = input
         onDispose { if (relay?.ring === input) relay.ring = null }
@@ -253,6 +254,16 @@ fun TableInlinePopup(identity: String, viewId: String, anchor: TableBounds?, own
                 child.place(bounds.x.dp.roundToPx(), bounds.y.dp.roundToPx())
             }
         }
+        // STK-262 (push review 2026-12-24): aside, a tap on the card flashing under it landed on a row no longer in view, or closed it
+        if (hidden) Box(Modifier.fillMaxSize().pointerInput(title) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Press) AppLog.debug("table", "Press ignored: \"$title\" is aside while a card flashes on the battlefield")
+                    event.changes.forEach { it.consume() }
+                }
+            }
+        })
     }
     }
 }

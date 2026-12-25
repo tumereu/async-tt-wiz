@@ -2,6 +2,7 @@ package arcanum.parser.sets.bro
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -138,8 +139,8 @@ class BroChunk14CostCounterTokenDamageDestroyDrawTest {
         name = "Release Casing", cost = "{3}{R}{R}", type = "Instant",
         text = "Release Casing deals 5 damage to target creature or planeswalker and 2 damage to that permanent's controller.",
     ) parsesTo abilities(spell(
-        damage(5, Recipients(objects = target("permanent"))),
-        damage(2, Recipients(players = Players.ControllerOf(target("permanent")))),
+        atOnce(damage(5, Recipients(objects = target("permanent"))),
+            damage(2, Recipients(players = Players.ControllerOf(target("permanent"))))),
         targets = listOf(slot("permanent", or(creature, ObjectFilter.Type(CardType.Planeswalker)))),
     ))
 

@@ -1,5 +1,6 @@
 # Sets the Arcanum parser and engine support fully: every card of each must pass :arcanum-tools:setSupport.
 # One MTGJSON set code per line, then its name. A set is added here when its set work is merged.
+AER Aether Revolt
 AFR Adventures in the Forgotten Realms
 BLB Bloomburrow
 BRO The Brothers' War
@@ -14,6 +15,7 @@ EOE Edge of Eternities
 FDN Foundations
 FIN Final Fantasy
 FRA Reality Fracture
+GRN Guilds of Ravnica
 GTC Gatecrash
 HOB The Hobbit
 IKO Ikoria: Lair of Behemoths

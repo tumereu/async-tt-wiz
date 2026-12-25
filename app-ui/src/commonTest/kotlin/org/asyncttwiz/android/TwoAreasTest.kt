@@ -7,6 +7,7 @@ import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** STK-043, STK-054, STK-231: what a tap and a drop do to the cards of a choice between two places, and of an order (one place). */
 class TwoAreasTest {
@@ -86,10 +87,12 @@ class TwoAreasTest {
             ObjectsShape.of(Decision.ChooseObjects(DecisionId("o"), PlayerId("a"), null, it, 3, 3, text), desktop = false) }
         val casts = shape("Order to cast, first cast first")
         assertEquals("Order to cast", casts.title)
-        assertEquals("Drag the cards into order, or tap them in order: 1 is cast first, so it resolves last.", casts.instruction)
+        assertEquals("Drag them by their handles into order, then OK: 1 is cast first, so it resolves last.", casts.instruction)
+        assertTrue(casts.rows, "a list as triggers are ordered in (owner, 2026-12-25)")
         val copies = shape("Order the copies: the first one chosen goes on the Stack first")
         assertEquals("Order the copies", copies.title)
-        assertEquals("Drag the cards into order, or tap them in order: 1 goes on the Stack first, so it resolves last.", copies.instruction)
-        assertEquals("Order", shape("Order, first on top").title, "cards put back")
+        assertEquals("Drag them by their handles into order, then OK: 1 goes on the Stack first, so it resolves last.", copies.instruction)
+        assertTrue(copies.rows)
+        shape("Order, first on top").let { assertEquals("Order" to false, it.title to it.rows, "cards put back") }
     }
 }

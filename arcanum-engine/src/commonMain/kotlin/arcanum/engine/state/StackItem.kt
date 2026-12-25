@@ -156,6 +156,10 @@ data class ObjectSnapshot(
     // khm
     /** The objects attached to it ("if it was enchanted or equipped", CR 603.10a, 608.2h); empty: none, and not stored. */
     val attachments: List<ObjectId> = emptyList(),
+    // emn
+    /** The mana cost its mana value came from when that wasn't its [characteristics]' own: its front face's while its back face was up,
+     * both front faces' of a melded permanent (CR 202.3b-c, 608.2h; [arcanum.engine.query.FrontFaces.cost]). */
+    val frontFaceCost: arcanum.api.ManaCost? = null,
 )
 
 /** The statuses of [o] an [ObjectSnapshot] keeps: all but those of copying and merging, which its characteristics show, and when it last

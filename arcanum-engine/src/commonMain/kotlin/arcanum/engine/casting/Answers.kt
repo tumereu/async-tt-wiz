@@ -86,6 +86,8 @@ internal object Answers {
             is Question.OneOf -> {
                 val chosen = (answer as? Answer.Option)?.chosen ?: refuse("Expected an option")
                 val index = q.labels.indexOf(chosen).takeIf { it >= 0 } ?: refuse("Not an option: $chosen")
+                // CR 118.3, 601.2h
+                if (!payable(plan, q.part.options[index].parts)) refuse("That cost can't be paid now: $chosen")
                 c.copy(names = c.names.with(Plan.ONE_OF + q.key, NamedValue.Number(index)))
             }
             is Question.Objects -> {
@@ -161,27 +163,137 @@ internal object Answers {
         }
     }
 
-    /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid, objects that
-     * must all be used. Targets, modes and payments are always asked. */
-    fun automatic(plan: Plan, q: Question): Answer? = when (q) {
+    /** Whether [q] is asked though its only answer is known ([automatic]): of a player asked every choice ([Plan.every]), where there is something to choose (not "up to 0"). Who
+     * makes a choice isn't one of the player's own ([arcanum.engine.action.Act.whoChooses]); it is that player's setting that counts for it. */
+    fun askedAnyway(plan: Plan, q: Question): Boolean = when (q) {
+        is Question.OneOf -> plan.every
+        is Question.Objects -> plan.every && q.choice.options.isNotEmpty() && q.choice.max != 0
+        is Question.Target -> q.options.isNotEmpty() && q.max != 0 && plan.asksEvery(q.chooser ?: plan.player)
+        is Question.Player -> plan.every && !q.key.startsWith(Plan.CHOOSER)
+        is Question.ManaColors -> plan.every
+        else -> false
+    }
+
+    /** Some of a question's [answers], in the order to try them, and what is known of the others ([rest]). [rising]: each asks for no less mana than the one before it, but for what
+     * their targets change, so once one ends at mana that isn't there the later ones aren't worth a try. */
+    class Tries(val answers: Sequence<Answer>, val rest: Rest = Rest.None, val rising: Boolean = false) {
+        sealed interface Rest {
+            /** There are no others, or none that makes a difference to whether the cast can be finished. */
+            data object None : Rest
+            /** They ask for every target and object one of the answers tried asks for, and more; but maybe for less mana ("costs {2} less to cast if it targets a creature"). */
+            data object More : Rest
+            /** One of them may do where none of those tried does. */
+            data object Open : Rest
+        }
+    }
+
+    /**
+     * Answers to try for [q] to see whether the cast can be finished with one ([Casting.look]). A bigger group of modes or targets asks for all that a smaller one does, so only the smallest
+     * are tried; for "up to" none and each one, as a later target may be about it.
+     */
+    fun tries(plan: Plan, q: Question): Tries = when (q) {
+        is Question.Modes -> (plan.decision(q, arcanum.engine.decision.DecisionId("check")) as arcanum.engine.decision.Decision.Modes).let { d ->
+            Tries(groups(d.options.filter { it.available }.map { it.index }, d.min, d.repeatable).map { Answer.Modes(it) }, if (d.max > d.min) Tries.Rest.More else Tries.Rest.None)
+        }
+        is Question.OptionalCost -> if (q.mechanic.repeatable) Tries(sequenceOf(Answer.Number(0), Answer.Number(1)), if (plan.opensLaterSlots(q)) Tries.Rest.Open else Tries.Rest.More)
+            else Tries(sequenceOf(Answer.YesNo(false), Answer.YesNo(true)))
+        // Spliced text only asks for more (CR 702.47b)
+        is Question.Splice -> Tries(sequenceOf(Answer.YesNo(false)), Tries.Rest.More)
+        // A bigger X costs more and finds other targets ("with mana value X"), CR 107.3
+        is Question.Announce -> (if (q.name == "X") plan.xMaximum() else null).let { max ->
+            Tries(generateSequence(q.min) { it + 1 }.takeWhile { max == null || it <= max }.map { Answer.Number(it) }, Tries.Rest.Open, rising = true)
+        }
+        is Question.Target -> Tries(
+            (if (q.min > 0) groups(q.options, q.min, again = false) else sequenceOf(emptyList<arcanum.engine.state.TargetRef>()) + q.options.asSequence().map { listOf(it) })
+                .map { Answer.Targets(it) },
+            when {
+                q.max == maxOf(q.min, 1) -> Tries.Rest.None
+                plan.opensLaterSlots(q) -> Tries.Rest.Open
+                else -> Tries.Rest.More
+            })
+        // CR 601.2d: at least one each; how it is divided asks for nothing more
+        is Question.Divide -> Tries(if (q.amount < q.among.size) emptySequence()
+            else sequenceOf(Answer.Division(q.among.mapIndexed { i, t -> arcanum.engine.decision.Share(t, if (i == 0) q.amount - q.among.size + 1 else 1) })))
+        is Question.OneOf -> Tries(q.labels.asSequence().map { Answer.Option(it) })
+        is Question.CounterPick -> Tries(q.labels.asSequence().map { Answer.Option(it) })
+        is Question.Player -> Tries(q.among.asSequence().map { Answer.Player(it) })
+        is Question.Objects -> objects(q.choice.options, q.choice.min, q.choice.max)
+        is Question.CostChoice -> when (val choice = q.part.choice) {
+            is arcanum.api.Choice.Objects -> objects(plan.costChoiceObjects(choice), plan.eval.value(choice.min), choice.max?.let { plan.eval.value(it) })
+            arcanum.api.Choice.CreatureType -> Tries(creatureTypes(plan).asSequence().map { Answer.SubtypeChoice(it) })
+            is arcanum.api.Choice.CreatureTypeAmong -> Tries(choice.among.asSequence().map { Answer.SubtypeChoice(it) })
+            else -> Tries(emptySequence(), Tries.Rest.Open)
+        }
+        else -> Tries(emptySequence(), Tries.Rest.Open)
+    }
+
+    /** [tries] of objects for a cost: every group of [among] when their number is given (which one it is may change the mana, CR 601.2f, 601.2g); else all that may be chosen together, which
+     * may make the spell cheaper ("costs {2} less to cast for each creature sacrificed this way") or reach a total asked, and the smallest groups. */
+    private fun objects(among: List<arcanum.engine.state.ObjectId>, min: Int, max: Int?): Tries =
+        if (min == max) Tries(groups(among, min, again = false).map { Answer.Objects(it) })
+        else Tries((sequenceOf(if (max == null) among else among.take(max)) + groups(among, min, again = false)).map { Answer.Objects(it) }, Tries.Rest.Open)
+
+    /** The creature types a choice of one can make a difference with (CR 205.3m): each one an object in the game has, those most of the player's objects have first, and one for all the others,
+     * which at most an object of every creature type has (CR 702.73a). */
+    private fun creatureTypes(plan: Plan): List<arcanum.api.Subtype> {
+        val held = mutableMapOf<arcanum.api.Subtype, Int>()
+        plan.snap.view.objects.values.forEach { o ->
+            o.characteristics?.subtypes.orEmpty().filter { arcanum.engine.view.Subtypes.kindOf(it) == arcanum.engine.view.SubtypeKind.Creature }
+                .forEach { held[it] = (held[it] ?: 0) + if ((o.controller ?: o.owner) == plan.player) 1 else 0 }
+        }
+        return held.entries.sortedWith(compareByDescending<Map.Entry<arcanum.api.Subtype, Int>> { it.value }.thenBy { it.key.name }).map { it.key } + arcanum.api.Subtype("any other type")
+    }
+
+    /** Every group of [size] of [among] in its order, with one of them more than once only when [again]; made as they are asked for. */
+    fun <T> groups(among: List<T>, size: Int, again: Boolean, from: Int = 0): Sequence<List<T>> =
+        if (size <= 0) sequenceOf(emptyList())
+        // Each once: no group begins where fewer are left than it needs
+        else (from..(if (again) among.lastIndex else among.size - size)).asSequence()
+            .flatMap { i -> groups(among, size - 1, again, if (again) i else i + 1).map { rest -> listOf(among[i]) + rest } }
+
+    /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid (but for one that is
+     * [askedAnyway]), objects that must all be used, choosing nothing where nothing can be chosen ("up to X targets", "discard X cards" with X = 0).
+     * Other targets and modes, and payments, are always asked. [prefs]: whether a player for whom only cards in their own hand leave nothing to choose is
+     * asked all the same (I-D18). */
+    fun automatic(plan: Plan, q: Question, prefs: arcanum.engine.Preferences): Answer? = when (q) {
         is Question.OneOf -> {
             val payable = q.part.options.indices.filter { i -> payable(plan, q.part.options[i].parts) }
-            if (payable.size == 1) Answer.Option(q.labels[payable.single()]) else null
+            payable.singleOrNull()?.takeIf { i -> !askedAnyway(q.part.options[i].parts) }?.let { i -> Answer.Option(q.labels[i]) }
         }
+        is Question.Modes -> if (noModes(plan, q.modes)) Answer.Modes(emptyList()) else null
         is Question.Objects -> {
             val ch = q.choice
-            if (ch.total == null && ch.shared == null && ch.distinct == null && ch.max != null && ch.min == ch.max && ch.options.size == ch.min) Answer.Objects(ch.options) else null
+            // Nothing can be chosen and nothing is needed, a total of 0 too (cr 24: evidence 0 from an empty graveyard, CR 701.59a)
+            if (ch.max == 0 || ch.options.isEmpty() && ch.min == 0 && ch.distinct == null &&
+                (prefs.skipsWhenNoChoice(plan.player) || !plan.choosesFromHand(q.key))) Answer.Objects(emptyList())
+            else if (ch.total == null && ch.shared == null && ch.distinct == null && ch.max != null && ch.min == ch.max && ch.options.size == ch.min) Answer.Objects(ch.options) else null
         }
-        is Question.Target -> if (q.options.isEmpty() && q.min == 0) Answer.Targets(emptyList()) else null
+        is Question.Target -> if (q.min == 0 && (q.max == 0 || q.options.isEmpty())) Answer.Targets(emptyList()) else null
+        is Question.CostChoice -> (q.part.choice as? arcanum.api.Choice.Objects)?.let { choice ->
+            if (choice.max?.let { plan.eval.value(it) } == 0 || plan.eval.value(choice.min) <= 0 && plan.costChoiceObjects(choice).isEmpty() &&
+                (prefs.skipsWhenNoChoice(plan.player) || !plan.choosesFromHand(choice))) Answer.Objects(emptyList()) else null
+        }
         // blb: the only opponent there is (CR 702.174a, two players)
         is Question.Player -> q.among.singleOrNull()?.let { Answer.Player(it) }
-        // stx chunk 03: X can only be 0 (CR 107.3b)
-        is Question.Announce -> if (q.name == "X" && q.min == 0 && plan.xOnlyZero()) Answer.Number(0) else null
+        // stx chunk 03: X can only be 0 (CR 107.3b); emn fixes: "X can't be greater than …" with nothing to count (CR 107.3a)
+        is Question.Announce -> if (q.name == "X" && q.min == 0 && plan.xMaximum() == 0) Answer.Number(0) else null
         // assist: nobody to choose
         is Question.Assist -> if (q.among.isEmpty()) Answer.Option(Plan.NOBODY) else null
         // CR 106.1a: as many colours offered as mana made: each of them
-        is Question.ManaColors -> if (q.among.size <= q.count) Answer.Colors(q.among) else null
+        is Question.ManaColors -> if (q.count <= 0) Answer.Colors(emptyList()) else if (q.among.size <= q.count) Answer.Colors(q.among) else null
         else -> null
+    }
+
+    /** aer fixes: whether a way to pay taking [parts] is asked about also when it is the only one of its cost's that can be paid now, rather than taken
+     * for its payer (P5): announcing how they pay is the player's (CR 601.2b, 602.2b), who may rather not pay at all. Only removing a loyalty
+     * counter is, for now: which ways are is decided here alone. */
+    fun askedAnyway(parts: List<CostPart>): Boolean = parts.any { it is CostPart.RemoveCounters && it.kind == arcanum.api.CounterKind.Loyalty }
+
+    /** emn fixes: whether none of [modes] can be chosen and none need be ("choose up to X", X = 0; CR 700.2). */
+    fun noModes(plan: Plan, modes: arcanum.api.Modes): Boolean {
+        if (modes.min > 0 && modes.minIfCount != 0) return false
+        val d = plan.decision(Question.Modes(modes), arcanum.engine.decision.DecisionId("none")) as arcanum.engine.decision.Decision.Modes
+        return d.min <= 0 && (d.max <= 0 || d.options.none { it.available })
     }
 
     /** Whether the optional additional cost [parts] could be paid now ([payable]), as far as it is known before its own choices: a cost
@@ -194,7 +306,7 @@ internal object Answers {
      * [Plan.shortfall]), enough life (CR 119.4), energy, cards to mill, counters to remove from the objects it names (CR 118.3). */
     fun payable(plan: Plan, parts: List<CostPart>): Boolean = parts.all { part ->
         val you = plan.snap.state.player(plan.player)
-        when (part) {
+        if (Costs.namesNothing(part, plan.eval)) false else when (part) { // aer sweep
             // cr 05: 0 life can always be paid (CR 118.3b, 119.4b)
             is CostPart.PayLife -> plan.eval.value(part.amount).let { n -> n <= 0 || you.life >= n && (
                 plan.snap.view.players[plan.player]?.mechanics.orEmpty().none { it.mechanic == arcanum.api.Mechanic.CantLoseLife } &&
@@ -204,14 +316,26 @@ internal object Answers {
             // mkm fix: "Reveal the creature type you chose": only a choice the source keeps (CR 118.3)
             is CostPart.RevealChoice -> plan.snap.state.obj(plan.sourceId)?.linked?.get(arcanum.engine.query.GrantedMemory.ownKey(plan.names, part.key)) != null
             is CostPart.RemoveCounters -> when (val from = part.from) {
-                is arcanum.api.CostObjects.Choose -> choosable(plan, part)
+                // From among them: all of them together must have that many (CR 118.3)
+                is arcanum.api.CostObjects.Choose -> choosable(plan, part) && (!part.distributed || Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval,
+                    plan.tappedByCost, castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)?.let { choice -> CounterCosts.progress(plan.snap.state, choice.options,
+                        plan.eval.value(part.amount), distributed = true, emptyList(), part.kind) { it.toString() } != CounterCosts.Progress.Unpayable } ?: true)
                 arcanum.api.CostObjects.Self -> enoughCounters(plan, part, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> enoughCounters(plan, part, plan.eval.objects(from.objects))
             }
+            // CR 606.6; mh2: "cost an additional [+1]" (CR 606.4, 606.5)
+            is CostPart.Loyalty -> (plan.eval.value(part.amount) + plan.snap.view.players[plan.player]?.mechanics.orEmpty().sumOf { (it.mechanic as? arcanum.api.Mechanic.AdditionalLoyaltyCost)?.amount ?: 0 })
+                .let { n -> n >= 0 || (plan.snap.state.obj(plan.sourceId)?.counters(arcanum.api.CounterKind.Loyalty) ?: 0) >= -n }
             // trk chunk 08: "Sacrifice this …" or named objects: not when one of them can't be sacrificed (CR 701.21a, 118.3)
             is CostPart.Sacrifice -> when (val what = part.what) {
                 arcanum.api.CostObjects.Self -> sacrificable(plan, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> sacrificable(plan, plan.eval.objects(what.objects))
+                is arcanum.api.CostObjects.Choose -> choosable(plan, part)
+            }
+            // cr 25: nor counters put on what can't get them (CR 118.3, 614.17b)
+            is CostPart.PutCounters -> when (val on = part.on) {
+                arcanum.api.CostObjects.Self -> takesCounters(plan, part, listOf(plan.sourceId))
+                is arcanum.api.CostObjects.These -> takesCounters(plan, part, plan.eval.objects(on.objects))
                 is arcanum.api.CostObjects.Choose -> choosable(plan, part)
             }
             // aer chunk 01: one that can be paid in several ways, when one of them can; a keyword action as the cost it stands for ("you may collect
@@ -231,6 +355,10 @@ internal object Answers {
      * [Costs.sacrificeBarred]). */
     private fun sacrificable(plan: Plan, ids: List<arcanum.engine.state.ObjectId>): Boolean =
         ids.none { id -> Costs.sacrificeBarred(plan.snap, plan.player, id, !plan.isSpecialAction, plan.isManaAbility) }
+
+    /** Whether the counters [part] puts can be put on each of [ids] ([Costs.countersBarred]). */
+    private fun takesCounters(plan: Plan, part: CostPart.PutCounters, ids: List<arcanum.engine.state.ObjectId>): Boolean =
+        plan.eval.value(part.amount) <= 0 || Costs.countersBarred(plan.snap, plan.player, plan.sourceId).let { barred -> ids.none { barred(it, part.kind) } }
 
     /** Whether each of [ids] has the counters [part] removes (of its kind; mh3 sweep: else of any kinds, CR 118.3). */
     private fun enoughCounters(plan: Plan, part: CostPart.RemoveCounters, ids: List<arcanum.engine.state.ObjectId>): Boolean {

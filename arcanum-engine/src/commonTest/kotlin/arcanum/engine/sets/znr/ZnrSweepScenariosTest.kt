@@ -25,9 +25,9 @@ import kotlin.test.assertFails
  * stayed while the cost counted as paid. "Each opponent mills half their library" left the player unbound (znr chunk 08):
  * the other "half their" wordings over each player. "At the beginning of that combat" fired at the next combat (znr fixes): a copy of the
  * trigger adding its own combat. "You and that player each gain" was two actions (znr fixes, CR 608.2f): "each player sacrifices", seen by
- * a creature that dies at the same time. "Spells and abilities your opponents control can't cause you to sacrifice permanents" barred an
- * opponent's "unless you sacrifice" and "you may sacrifice … If you do" (znr fixes, CR 118.12): a cost the player chooses to pay isn't
- * caused by the spell or ability; a mandatory one still is.
+ * a creature that dies at the same time. "Spells and abilities your opponents control can't cause you to sacrifice permanents" bars an
+ * opponent's "unless you sacrifice" and "you may sacrifice … If you do" as well as a mandatory sacrifice: a cost is what the spell or ability containing it
+ * instructs (CR 118.1), and one that includes an event that can't happen can't be chosen (CR 614.17b; emn fixes, the znr fixes had it the other way round).
  */
 class ZnrSweepScenariosTest {
     private val sentinel = Cards.invent("Znrsw Bound Sentinel", "{2}{W}", "Creature — Golem", "This creature can't be sacrificed.", "2/2")
@@ -332,36 +332,39 @@ class ZnrSweepScenariosTest {
             when (val d = pending) {
                 is Decision.May -> answer(Answer.YesNo(d.payable && payers.any { it.id == d.player }))
                 is Decision.ChooseObjects -> answer(Answer.Objects(d.options.sortedBy { it == card(heronAngel) }.take(maxOf(d.min, 1))))
-                is Decision.ChooseOption -> answer(Answer.Option(d.options.first { it.contains("acrifice") }))
+                is Decision.ChooseOption -> answer(Answer.Option(d.options.firstOrNull { it.contains("acrifice") } ?: d.options.first()))
                 else -> return
             }
             resolveAll()
         }
     }
 
-    // CR 118.12a, 118.12, 701.21a: "unless they sacrifice" is a cost the player chooses to pay, so Bob's spell doesn't cause the
-    // sacrifice: Alice may pay it with her Bear under her Warden (keeps her life); Carol, with nothing to sacrifice, loses 3
+    // CR 118.1, 118.12a, 614.17b: "unless they sacrifice" is a cost Bob's spell contains, so its sacrifice is one the spell causes: under her Warden Alice can't
+    // choose to pay it, keeps her Bear and loses 3; Carol, without one, pays with her Pup
     @Test
-    fun anOpponentsUnlessSacrificeCanBePaidUnderCantCauseYouToSacrifice() = scenario(players = 3) {
+    fun anOpponentsUnlessSacrificeCantBePaidUnderCantCauseYouToSacrifice() = scenario(players = 3) {
         alice.battlefield(heronAngel, bear)
+        carol.battlefield(pup)
         bob.battlefield("Swamp", "Swamp", "Swamp")
         bob.hand(toll)
         turn(number = 2, active = bob)
         bob.casts(toll)
         resolveAll()
-        payAs(alice)
+        payAs(alice, carol)
         expect {
-            alice.graveyard has bear
+            alice.battlefield has bear
             alice.battlefield has heronAngel
-            alice.life shouldBe 20
-            carol.life shouldBe 17
+            alice.life shouldBe 17
+            carol.graveyard has pup
+            carol.life shouldBe 20
         }
     }
 
-    // CR 118.12a, 701.21a: the same for a choice of costs (sacrifice a nonland permanent or discard)
+    // CR 118.12a, 608.2d, 614.17b: of a choice of costs (sacrifice a nonland permanent or discard) only the one the Warden doesn't bar is left: the discard
     @Test
-    fun anOpponentsUnlessSacrificeOrDiscardCanBePaidBySacrificing() = scenario(players = 3) {
+    fun anOpponentsUnlessSacrificeOrDiscardCanBePaidOnlyByDiscarding() = scenario(players = 3) {
         alice.battlefield(heronAngel, bear)
+        alice.hand(elk)
         bob.battlefield("Swamp", "Swamp", "Swamp")
         bob.hand(torment)
         turn(number = 2, active = bob)
@@ -369,30 +372,35 @@ class ZnrSweepScenariosTest {
         resolveAll()
         payAs(alice)
         expect {
+            alice.battlefield has bear
+            alice.graveyard has elk
             alice.graveyard.size shouldBe 1
             alice.life shouldBe 20
             carol.life shouldBe 17
         }
     }
 
-    // CR 118.12, 701.21a: "you may sacrifice … If you do" under an opponent's spell is chosen too: Alice sacrifices and draws
+    // CR 118.1, 118.12, 614.17b: "may sacrifice … If they do" of an opponent's spell is such a cost too: Alice can't, so she draws nothing; Carol may
     @Test
-    fun anOpponentsMaySacrificeCanBePaidUnderCantCauseYouToSacrifice() = scenario(players = 3) {
+    fun anOpponentsMaySacrificeCantBeDoneUnderCantCauseYouToSacrifice() = scenario(players = 3) {
         libraries()
         alice.battlefield(heronAngel, bear)
+        carol.battlefield(pup)
         bob.battlefield("Swamp", "Swamp")
         bob.hand(tithe)
         turn(number = 2, active = bob)
         bob.casts(tithe)
         resolveAll()
-        payAs(alice)
+        payAs(alice, carol)
         expect {
-            alice.graveyard has bear
-            alice.hand.size shouldBe 1
+            alice.battlefield has bear
+            alice.hand.size shouldBe 0
+            carol.graveyard has pup
+            carol.hand.size shouldBe 1
         }
     }
 
-    // CR 118.12, 701.21a: a mandatory sacrifice ("sacrifices … Each opponent who can't") is caused by the spell: Alice can't, so she
+    // CR 101.2, 701.21a: a mandatory sacrifice ("sacrifices … Each opponent who can't") is caused by the spell: Alice can't, so she
     // discards and keeps her Bear; Carol sacrifices hers
     @Test
     fun anOpponentsMandatorySacrificeIsStillBarred() = scenario(players = 3) {

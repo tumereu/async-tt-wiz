@@ -3,8 +3,13 @@ package org.asyncttwiz.protocol.game
 import arcanum.api.Zone
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
+import arcanum.engine.change.CausedBy
+import arcanum.engine.change.Change
+import arcanum.engine.change.Move
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
+import arcanum.engine.state.CardId
+import arcanum.engine.state.GameObject
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import kotlin.test.Test
@@ -81,6 +86,22 @@ class PileRevealTest {
         sim.settle()
         assertNull(alices.reveal)
         assertTrue(alices.session.localHead != panel.event, "on past it after her OK")
+    }
+
+    // HIS-114, HIS-062, CR 401.4 (push review 2026-12-24): cards going from a graveyard into a library are listed by name: the order their
+    // owner put them there in isn't revealed; those going to a hand stay as they moved
+    @Test
+    fun theOrderCardsWentIntoALibraryIsNotShown() {
+        val bob = PlayerId("bob")
+        fun card(name: String, n: Int) = GameObject(ObjectId.Card(CardId("bob.$n"), 1), bob, zone = Zone.Graveyard, definition = Cards.definition(name), timestamp = n.toLong())
+        fun panel(to: Zone, cards: List<GameObject>): List<String> {
+            val moves = cards.mapIndexed { i, o -> Move(o, o.copy(id = o.id.next(), zone = to), i, i) }
+            val event = GameEvent("e", "p", "bob", EnginePart(0, listOf(EngineStep(Input.PassPriority(bob), listOf(Change.ZoneChange(moves, CausedBy(null, "Ember Rite", bob)))))))
+            return GameDevice.revealsIn(event).single().cards.map { it.value }
+        }
+        val cards = listOf(card(trinket, 1), card(study, 2), card(recall, 3), card(study, 4))
+        for (order in listOf(cards, cards.reversed())) assertEquals(listOf("bob.3", "bob.2", "bob.4", "bob.1"), panel(Zone.Library, order), "by name")
+        assertEquals(listOf("bob.4", "bob.3", "bob.2", "bob.1"), panel(Zone.Hand, cards.reversed()))
     }
 
     // HIS-114: a card moved from the graveyard to the battlefield, or a permanent sacrificed into it, is no move into a hidden

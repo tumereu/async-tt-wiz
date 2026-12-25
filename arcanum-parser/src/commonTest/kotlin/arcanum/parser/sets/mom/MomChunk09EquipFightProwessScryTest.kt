@@ -33,6 +33,7 @@ import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.OracleCard
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
@@ -288,8 +289,7 @@ class MomChunk09EquipFightProwessScryTest {
             "When this Siege enters, it deals 4 damage to another target battle or opponent and 1 damage to up to one target creature.",
             "5") to abilities(
             triggered(entersSelf,
-                damage(4, Recipients(target = "battle or opponent")),
-                damage(1, toObjects(target("creature"))),
+                atOnce(damage(4, Recipients(target = "battle or opponent")), damage(1, toObjects(target("creature")))),
                 targets = listOf(TargetSlot("battle or opponent", TargetKind.Either(and(another, battle), PlayerFilter.Opponent), min = n(1), max = n(1)),
                     slot("creature", creature, min = 0))),
         ),

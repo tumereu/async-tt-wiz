@@ -43,6 +43,7 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
     var confirmations = 0
     var reapplies = 0
     var rewinds = 0
+    var stepsBack = 0
     /** The game's assume reveal settings (LOB-135): the server, every device and the leak oracle honour them. Nothing
      * relaxed unless a test says. */
     var reveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE
@@ -76,9 +77,10 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
     }
 
     /** [p]'s device (re)loaded from the server's snapshot, as the app opening the game: at their local head with the
-     * events past it buffered (I-D56 §7). */
+     * events past it buffered (I-D56 §7), and the line from the start of a repeat a player may still go back in, as the server gives it. */
     fun load(p: PlayerId): GameDevice {
-        val baseId = server.heads.values.minByOrNull { depth(it) } ?: server.head
+        val repeats = listOf(alice, bob).mapNotNull { StepBack.start(server.history, server.heads.getValue(it), it) }
+        val baseId = (server.heads.values + repeats).minByOrNull { depth(it) } ?: server.head
         val after = MainLine.after(server.history, server.head, baseId)!!
         val codec = server.history.codec
         val snapshot = EngineSnapshot(codec.encodeDefinitions(), "root", server.head, codec.encodeModel(server.state()),
@@ -188,16 +190,26 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
         for (action in device(p).take(now)) handle(p, action)
     }
 
+    private val seconds = mutableMapOf<PlayerId, GameDevice>()
+
+    /** The game opened on another device of [p]'s beside `device(p)`: from here on the server's revisions reach both; what it has to send goes with [flushOther]. */
+    fun second(p: PlayerId): GameDevice {
+        check(pendingDeliveries(p) == 0) { "messages on their way to $p" }
+        val first = device(p)
+        return load(p).also { devices[p] = first; seconds[p] = it }
+    }
+
     /** What [device], another device of [p]'s beside [device] (`device(p)` is their first), has to send goes to the server
      * as [p]'s (its own deliveries aren't kept: the server's answers reach `device(p)`). */
     fun flushOther(p: PlayerId, device: GameDevice) {
         for (action in device.take(now)) handle(p, action)
     }
 
-    private fun broadcast(events: List<GameEvent>, target: String? = null, confirmed: String? = null, rewoundBy: String? = null) {
+    private fun broadcast(events: List<GameEvent>, target: String? = null, confirmed: String? = null, rewoundBy: String? = null,
+        steppedBack: String? = null) {
         val update = EngineUpdate(emptyList(), target, server.heads.mapKeys { it.key.value }, server.lines, server.request, confirmed,
             rewoundBy = rewoundBy, modes = modes(), assumes = assumes(), lineBranch = server.lineBranch,
-            autoplays = settings.entries.associate { (p, s) -> p.value to s.autoplay })
+            autoplays = settings.entries.associate { (p, s) -> p.value to s.autoplay }, steppedBack = steppedBack)
         for (q in listOf(alice, bob)) inbox.getValue(q) += Delivery.Revision(events, update)
     }
 
@@ -222,16 +234,30 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
                 }
             }, { refuse(p, action, it.message ?: "refused") })
             is GameAction.EngineSeen -> {
-                val after = MainLine.after(server.history, server.head, server.heads.getValue(p))
-                if (after == null || after.none { it.id == action.eventId }) refuse(p, action, "stale")
+                val own = server.heads.getValue(p)
+                val after = MainLine.after(server.history, server.head, own)
+                if (after == null || after.none { it.id == action.eventId } || StepBack.outdated(server.history, action.from, own)) refuse(p, action, "stale")
                 else { server.seen(p, action.eventId); broadcast(emptyList()) }
+            }
+            is GameAction.EngineStepBack -> {
+                // Macros (owner 2026-12-23), as the server: only p's own local head goes back, inside the other player's repeat
+                val own = server.heads.getValue(p)
+                val between = MainLine.after(server.history, own, action.eventId)
+                when {
+                    between == null -> refuse(p, action, "stale")
+                    between.isNotEmpty() && StepBack.refusal(between, p) != null -> refuse(p, action, "inapplicable")
+                    StepBack.standing(server.state().table, p).isNotEmpty() -> refuse(p, action, "inapplicable")
+                    else -> { stepsBack++; server.heads[p] = action.eventId; broadcast(emptyList(), steppedBack = p.value) }
+                }
             }
             is GameAction.EngineRewind -> {
                 // HIS-210 (owner 2026-12-12), as the server: the other player's request not reached yet, past an assumption about p
                 val branch = server.request?.let { Acceptance.undoBranch(server.history, server.head, p, server.heads, it) }
                 when {
                     server.request != null && branch == null -> refuse(p, action, "rewindRequested")
-                    MainLine.after(server.history, server.head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
+                    MainLine.after(server.history, server.head, action.target)?.isEmpty() == true -> refuse(p, action, "noChange")
+                    MainLine.after(server.history, server.head, action.target) == null -> refuse(p, action, "inapplicable")
+                    server.madeAlready(p, action.target) -> refuse(p, action, "noChange")
                     server.rewindNeeds(p, action.target, before = branch?.id) != null -> refuse(p, action, "requestNeeded")
                     else -> rewind(p, action.target)
                 }
@@ -282,7 +308,7 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
         var n = 0
         while (queue.isNotEmpty() && (count == null || n < count)) {
             when (val d = queue.removeFirst()) {
-                is Delivery.Revision -> device(p).revision(d.events, d.update)
+                is Delivery.Revision -> { device(p).revision(d.events, d.update); seconds[p]?.revision(d.events, d.update) }
                 is Delivery.Refusal -> device(p).refused(d.action, d.reason)
             }
             n++

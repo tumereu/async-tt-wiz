@@ -1,0 +1,1 @@
+2: When you choose among cards from several zones, such as a hand and a graveyard, each zone now has its own heading.

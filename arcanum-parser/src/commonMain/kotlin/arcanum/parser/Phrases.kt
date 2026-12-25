@@ -1148,6 +1148,7 @@ internal object Events {
         LciPhrases.event(text, self)?.let { return it } // lci
         DomPhrases.event(text)?.let { return it } // dom
         AerPhrases.event(text)?.let { return it } // aer
+        VcubePhrases.event(text) { subject(it, self) }?.let { return it } // vcube
         SoiPhrases.event(text, self)?.let { return it } // soi
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
@@ -1844,6 +1845,7 @@ internal object Conditions {
         if (text == "this spell is the first spell you've cast this game")
             return Condition.AsCast(Condition.Compare(Value.SpellsCastThisGame(Players.You), arcanum.api.Comparison.Equal, Value.Fixed(1)))
         LtrPhrases.condition(text)?.let { return it } // ltr
+        VcubePhrases.condition(text)?.let { return it } // vcube
         Mh2Phrases.condition(text, self)?.let { return it } // mh2
         DftPhrases.condition(text)?.let { return it } // dft
         ZnrPhrases.condition(text)?.let { return it } // znr
@@ -2674,6 +2676,7 @@ internal object Values {
         Neo.SACRIFICED_NUMBER.matchEntire(text)?.let { m -> return Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound(SACRIFICED), arcanum.api.Combine.Single) }
         OnePhrases.value(text, exiled)?.let { return it } // one
         AerPhrases.value(text, exiled)?.let { return it } // aer
+        VcubePhrases.value(text)?.let { return it } // vcube
         LciPhrases.value(text)?.let { return it } // lci
         IsdPhrases.value(text)?.let { return it } // isd
         // inr chunk 08: "twice the number of Blood tokens you control"

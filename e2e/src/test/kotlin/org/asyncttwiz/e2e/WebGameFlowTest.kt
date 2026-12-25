@@ -38,7 +38,7 @@ class WebGameFlowTest : E2e() {
                     bob.shown.held.any { it.author == aliceAccount.id && it.assumed == null }
                 }
                 bob.tap("Keep")
-                waitUntil("Alice's Main 1 in her browser") { web.mainWords()?.contains("To combat") == true }
+                waitUntil("Alice's Main 1 in her browser") { web.restsInMain() }
                 // Bob leaves: what Alice casts waits for him, so taking it back is hers alone
                 bob.away()
                 bob.link.cut()
@@ -124,27 +124,105 @@ class WebGameFlowTest : E2e() {
                 val faults = web.faults()
                 assertTrue(faults.isEmpty(), "The page reported faults:\n${faults.joinToString("\n")}")
             } catch (failure: Throwable) {
-                web.evidence("WebGameFlowTest")
+                web.evidence("WebGameFlowTest.aGameInTheBrowserAgainstAPhone-browser")
+                throw failure
+            }
+        }
+    }
+
+    // WEB-144, WEB-080, STK-024 (owner, 2026-12-24): with a Mountain and an Ember Shard out Alice casts Ember Burst in her browser and sets X to 1:
+    // the panel's overlay dims her table and Autotap pays with one of the two. A click on the Mountain goes through the dimming: paying, it is taken out and
+    // the Shard pays; not paying, it pays instead of the Shard. After Cast and a click on Bob's life, Bob's phone has just the one that paid tapped, and 1 damage
+    @Test fun aClickOnALandPaysThroughTheDimming() {
+        startGame(TestDeck("Bursts with two sources", listOf(TestCards.mountain to 13, TestCards.shard to 13, TestCards.burst to 14)), alicePhone = false,
+            bobSettings = PlaySettings(assume = AssumeResolves.Always),
+            deal = { a, _ -> listOf("Mountain", "Ember Shard", "Ember Burst").all { it in hand(a) } })
+        bob.openGame(game, this)
+        val alice = PlayerId(aliceAccount.id)
+        E2eBrowser(width = 1440, height = 900).use { web ->
+            try {
+                web.signIn(aliceAccount, "/games/${game.id}")
+                waitUntil("Keep among Alice's quick actions in her browser", timeoutSeconds = 180) { web.showsControl("Keep") }
+                web.tap(web.control("Keep"))
+                waitUntil("Bob's phone holding Alice's keep from her browser") {
+                    bob.shown.held.any { it.author == aliceAccount.id && it.assumed == null }
+                }
+                bob.tap("Keep")
+                waitUntil("Alice's Main 1 in her browser") { web.restsInMain() }
+                playFromHand(web, "Mountain")
+                waitUntil("the Mountain on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Mountain", aliceName).isNotEmpty() && web.restsInMain() }
+                playFromHand(web, "Ember Shard")
+                waitUntil("the Shard on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Ember Shard", aliceName).isNotEmpty() && web.restsInMain() }
+                var clicked = 0L
+                waitUntil("the Burst's X panel in Alice's browser", timeoutSeconds = 60) {
+                    if (web.showsControl("One more")) return@waitUntil true
+                    if (System.nanoTime() - clicked > 1_500_000_000L) { web.click(web.inHand("Ember Burst", aliceName).first()); clicked = System.nanoTime() }
+                    false
+                }
+                // (the panel moves to its place as it opens: "+" is clicked once it stands still)
+                web.click(web.settledBox(web.control("One more")))
+                waitUntil("X at 1 in Alice's browser") { web.shows("div[role=button][aria-label='Value 1']") }
+                // (the chip names its card as the card's own label does: "Ember Shard, owner …, untapped, …")
+                fun payer() = web.label("div[aria-label^='Pays {R}: ']")?.removePrefix("Pays {R}: ")?.substringBefore(", owner ")
+                waitUntil("what pays X = 1 in Alice's browser") { payer() != null }
+                val first = payer()
+                val other = if (first == "Mountain") "Ember Shard" else "Mountain"
+                web.click(web.onBattlefield("Mountain", aliceName).single())
+                waitUntil("the $other paying instead of the $first after the click through the dimming") { payer() == other }
+                tapMain(web)
+                waitUntil("Alice choosing the target in her browser") { !web.showsControl("One more") && web.shows("div[aria-label='Choose targets']") }
+                web.click(web.box("div[role=button][aria-label^='${bob.name}, life 20']"))
+                waitUntil("the Burst's damage on Bob's phone", timeoutSeconds = 60, along = listOf(bob)) { bob.state.player(bob.me).life == 19 }
+                for (name in listOf("Mountain", "Ember Shard"))
+                    assertEquals(name == other, bob.state.obj(bob.field(name, alice).single())?.tapped, "$name tapped, the $other having paid")
+                val faults = web.faults()
+                assertTrue(faults.isEmpty(), "The page reported faults:\n${faults.joinToString("\n")}")
+            } catch (failure: Throwable) {
+                web.evidence("WebGameFlowTest.aClickOnALandPaysThroughTheDimming-browser")
                 throw failure
             }
         }
     }
 
     /**
-     * WEB-023, ZON-079, ZON-102: Alice's hand card [name] played by clicks in her browser: a click raises it, a click on the
-     * raised card plays it; done once it has left her hand (one card fewer of the name there).
+     * WEB-023, ZON-079, ZON-102: Alice's hand card [name] played by clicks in her browser once her table rests in her Main 1:
+     * a click raises it, a click on the raised card plays it. Done once her battlefield and the Stack together say they hold
+     * a card more: the page's mirror leaves hand cards out for a moment now and then (a look found 0 Mountains after 3 and then 3
+     * again, none played), so a card fewer in the hand alone once passed for a Shard only raised (2026-12-25).
      */
     private fun playFromHand(web: E2eBrowser, name: String) {
-        val before = web.inHand(name, aliceName).size
-        check(before > 0) { "no $name in Alice's hand in her browser" }
+        waitUntil("Alice's table resting in her Main 1 before she plays $name") { web.restsInMain() }
+        val before = checkNotNull(web.inPlay(aliceName)) { "no battlefield or Stack in Alice's browser" }
+        var held = web.inHand(name, aliceName).size
+        web.note("$name to be played: $held in hand, $before in play")
         var clicked = 0L
         waitUntil("$name played from Alice's hand in her browser", timeoutSeconds = 60) {
+            val inPlay = web.inPlay(aliceName)
+            if (inPlay != null && inPlay > before) return@waitUntil true
             val cards = web.inHand(name, aliceName)
-            if (cards.size < before) return@waitUntil true
+            if (cards.size != held) { web.note("$name: ${cards.size} in hand after $held, $inPlay in play"); held = cards.size }
             // A click a moment after the last (the card's raise has been drawn), on where the card is now
-            if (System.nanoTime() - clicked > 1_500_000_000L) { web.click(cards.first()); clicked = System.nanoTime() }
+            if (cards.isNotEmpty() && System.nanoTime() - clicked > 1_500_000_000L) {
+                web.note("click on $name")
+                web.click(cards.first()); clicked = System.nanoTime()
+            }
             false
         }
+    }
+
+    /**
+     * Whether Alice's table itself rests in her Main 1. The main button alone says "To combat" before that: it holds what she
+     * will be offered once her table has played back Bob's moves and her browser's own passes (TRN-163), and a click on the
+     * table meanwhile only pauses that playback (HIS-165), here before her Main 1, where no land can be played (2026-12-25).
+     * So the phase track, which says the step drawn, has to be there too, with no centre text waiting for a click.
+     */
+    private fun E2eBrowser.restsInMain(): Boolean = mainWords()?.contains("To combat") == true &&
+        label("#phase-track")?.contains(", Precombat main, Untap") == true && !shows("#centre-action")
+
+    /** How many cards [owner]'s battlefield and the Stack say they hold together, null while the page has not both. */
+    private fun E2eBrowser.inPlay(owner: String): Int? {
+        fun count(selector: String) = label(selector)?.let { Regex(", (\\d+) (cards|entries)").find(it)?.groupValues?.get(1)?.toInt() }
+        return (count("div[aria-label^='$owner Battlefield, ']") ?: return null) + (count("div[aria-label^='Stack, ']") ?: return null)
     }
 
     /** A click on the main button, then the mouse off it, over the empty battlefield: resting on it opens its tooltip, a layer

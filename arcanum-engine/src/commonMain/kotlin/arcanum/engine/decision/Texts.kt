@@ -68,24 +68,43 @@ internal object Texts {
 
     val MAY = Regex("""\bmay\b""", RegexOption.IGNORE_CASE)
 
-    /**
-     * The prompt of the "you may" [step] of [ability] (CR 608.2d): its sentence of the ability's text when the text has
-     * one "may" sentence for each optional step, else the whole text; plain words for what it does when there is no text.
-     */
     /** Whether [step] is one of [ability]'s own optional steps, not one a keyword action expands into (discover's cast, CR 701.57a). */
     fun printedMay(ability: Ability?, step: Step): Boolean {
         val optional = instructionsOf(ability)?.let { optionalSteps(it) }.orEmpty()
         return optional.any { it === step } || step in optional
     }
 
+    /**
+     * The prompt of the "you may" [step] of [ability] (CR 608.2d): its sentence of the ability's text when the text has
+     * one "may" sentence for each optional step, else the one whose "may" does what the step does ("you may cast …" of a cast), else the
+     * whole text; plain words for what it does when there is no text.
+     */
     fun may(ability: Ability?, step: Step): String {
         val text = of(ability) ?: return "You may: ${describe(maySteps(step))}"
         val mays = sentences(text).filter { MAY.containsMatchIn(it) }
         val optional = instructionsOf(ability)?.let { optionalSteps(it) }.orEmpty()
         val index = optional.indexOfFirst { it === step }.takeIf { it >= 0 } ?: optional.indexOf(step)
         if (mays.size == optional.size && index >= 0) return mays[index]
-        return mays.singleOrNull() ?: text
+        return mays.singleOrNull() ?: mays.singleOrNull { sentence -> MAY_DO.findAll(sentence).any { it.groupValues[1].lowercase() in verbs(step) } } ?: text
     }
+
+    /** The word after "may" ("you may instead create …": create). */
+    private val MAY_DO = Regex("""\bmay (?:(?:instead|also|then|still) )?([a-z]+)""", RegexOption.IGNORE_CASE)
+
+    /** The printed verbs of what the optional [step] does. */
+    private fun verbs(step: Step): Set<String> = maySteps(step).flatMap { s ->
+        when (val effect = (s as? Step.Do)?.effect) {
+            null -> emptyList()
+            is Effect.Cast -> listOf("cast", "play")
+            is Effect.CopySpell -> listOf("copy")
+            is Effect.Move -> listOf("exile", "put", "return")
+            is Effect.PutCounters -> listOf("put")
+            is Effect.Draw -> listOf("draw")
+            is Effect.Transform -> listOf("transform")
+            is Effect.Sacrifice -> listOf("sacrifice")
+            else -> emptyList()
+        }
+    }.toSet()
 
     private val PAY = Regex("""\bpay""", RegexOption.IGNORE_CASE)
 
@@ -258,6 +277,8 @@ internal object Texts {
         arcanum.api.NumericProperty.Toughness -> "toughness"
         arcanum.api.NumericProperty.ManaValue -> "mana value"
         arcanum.api.NumericProperty.Loyalty -> "loyalty"
+        // aer fixes: "remove two +1/+1 counters from among creatures you control"
+        is arcanum.api.NumericProperty.Counters -> property.kind?.let { "${arcanum.engine.resolution.Effects.counterLabel(it)} counters" } ?: "counters"
         else -> "number"
     }
 

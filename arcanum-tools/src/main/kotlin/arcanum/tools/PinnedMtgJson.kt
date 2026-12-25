@@ -46,18 +46,29 @@ internal object PinnedMtgJson {
 /**
  * The cards of the sets [codes] from the pinned file, one set at a time in the file's order ([each] gets its code and
  * card records); the MTGJSON version is returned. Stops when a set isn't in the file: a newer file needs the pin moved.
+ * A code that is a [CardList] gives the records of its cards instead, after the sets.
  */
-internal fun forEachPinnedSet(codes: Collection<String>, each: (String, List<JsonObject>) -> Unit): String {
-    val file = PinnedMtgJson.file()
-    val wanted = codes.toSet()
+internal fun forEachPinnedSet(codes: Collection<String>, each: (String, List<JsonObject>) -> Unit): String = orStop {
+    forEachSetOrList(PinnedMtgJson.file(), codes, codes.distinct().mapNotNull(CardList::of), each)
+}
+
+/** [forEachPinnedSet] over [file], those of [codes] that are card lists being [lists]. */
+internal fun forEachSetOrList(file: File, codes: Collection<String>, lists: List<CardList>, each: (String, List<JsonObject>) -> Unit): String {
+    val wanted = codes.toSet() - lists.map { it.code }.toSet()
     val seen = HashSet<String>()
-    val version = forEachSet(file, wanted) { set -> seen += set.code; each(set.code, set.cards) }
+    val listed = CardListReader(lists)
+    // A list's cards can be in any set; without a list only the wanted sets are read.
+    val version = forEachSet(file, wanted.takeIf { lists.isEmpty() }) { set ->
+        listed.read(set)
+        if (set.code in wanted) { seen += set.code; each(set.code, set.cards) }
+    }
+    lists.forEach { list -> each(list.code, listed.cards(list).flatMap { it.faces }) }
     val absent = wanted - seen
     check(absent.isEmpty()) { "Sets not in the pinned MTGJSON file $file: ${absent.sorted().joinToString()}. Move the pin to a newer build." }
     return version
 }
 
-/** The cards of set [code] from the pinned file. */
+/** The cards of set (or card list) [code] from the pinned file. */
 internal fun pinnedSetCards(code: String): List<SetCard> {
     var cards: List<SetCard> = emptyList()
     forEachPinnedSet(listOf(code)) { _, records -> cards = setCards(records) }

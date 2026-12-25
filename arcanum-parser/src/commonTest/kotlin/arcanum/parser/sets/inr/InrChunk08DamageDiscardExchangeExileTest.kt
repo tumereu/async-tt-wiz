@@ -36,6 +36,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -141,8 +142,7 @@ class InrChunk08DamageDiscardExchangeExileTest {
         Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), arcanum.api.CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
             affects = Affected.Objects(Objects.Self), condition = youControl(sub("Vampire"), 1)),
         spell(
-            damage(1, toObjects(target("creature"))),
-            damage(1, Recipients(players = Players.ControllerOf(target("creature")))),
+            atOnce(damage(1, toObjects(target("creature"))), damage(1, Recipients(players = Players.ControllerOf(target("creature"))))),
             draw(1),
             targets = listOf(slot("creature", creature)),
         ),

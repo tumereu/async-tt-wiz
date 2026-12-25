@@ -1366,6 +1366,8 @@ internal object Events {
         }
         // chunk 25: "you play a land" (CR 305.1)
         if (text == "you play a land") return EventPattern.PlayLand(players = PlayerFilter.You, lands = ObjectFilter.Any)
+        // vcube chunk 07: City of Traitors, "you play another land" (not this land itself; a land put onto the battlefield isn't played, CR 305.4)
+        if (text == "you play another land") return EventPattern.PlayLand(players = PlayerFilter.You, lands = ObjectFilter.Not(ObjectFilter.Is(Objects.Self)))
         // chunk 14: "a player casts an instant or sorcery spell", "a player taps an Island for mana", "an opponent gains life"
         // neo chunk 10: "you activate a ninjutsu ability" (an ability of that keyword's expansion, granted ones too, CR 702.49a)
         ACTIVATES_KEYWORD_ABILITY.matchEntire(text)?.let { m ->

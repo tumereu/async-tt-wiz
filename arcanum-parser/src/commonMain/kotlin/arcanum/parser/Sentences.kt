@@ -5458,6 +5458,13 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(owner)))), Destination(Zone.Library))),
                 Step.Do(Effect.Shuffle(owner)))
         }
+        // vcube chunk 07: Coalition Relic: as many as the instruction before it removed of that kind (CR 608.2c), each one's color its own choice
+        // (CR 106.1b)
+        Vcube.ADD_ANY_COLOR_FOR_EACH_REMOVED.matchEntire(sentence)?.let { m ->
+            val kind = Counters.kind(m.groupValues[1]) ?: return null
+            if (context.removedKind != kind) return null
+            return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(Value.Bound("removed"), combination = true)), Players.You)))
+        }
         // vcube chunk 03: Balance: as many as the player with the fewest has are kept, chosen in turn order, then all the rest go at once (CR 101.4)
         vcubeLibraryAndControl(sentence, context)?.let { return it }
         Vcube.EACH_KEEPS_AS_MANY_AS_THE_FEWEST.matchEntire(sentence)?.let { m -> return listOf(vcubeKeepsAsTheFewest(m.groupValues[1]) ?: return null) }
@@ -11790,6 +11797,9 @@ internal class Sentences(
         var itChosenIn: Pair<Objects, Zone>? = null
         var them: Objects? = null
         var thatMuch: Value? = null
+        /** vcube chunk 07: the kind of counter an earlier part of these instructions removed, their number bound "removed" ("for each charge
+         * counter removed this way"). */
+        var removedKind: arcanum.api.CounterKind? = null
         /** mid sweep: what "that many" / "that much" refers to: the amount an earlier part of these instructions defined ([thatMuch], the
          * nearer one, CR 608.2c), else the triggering event's amount; null: neither (unread, never guessed). */
         fun thatMany(): Value? = thatMuch ?: Value.EventAmount.takeIf { event != null }
@@ -15875,10 +15885,11 @@ internal class Sentences(
                 if (sentence.endsWith("next turn.")) arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn)))
         // gtc chunk 07: "Tap X target nonland permanents." (exactly X targets, CR 601.2c)
         Gtc.TAP_X_TARGETS.matchEntire(sentence)?.let { m ->
-            val noun = m.groupValues[1]
+            val noun = m.groupValues[2]
             val name = Filters.slotName(noun.removeSuffix("s"))
             context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Announced("X"), max = Value.Announced("X"))
-            return listOf(Step.Do(Effect.Tap(Objects.Target(name))))
+            // vcube chunk 07: Candelabra of Tawnos, "Untap X target lands."
+            return listOf(Step.Do(if (m.groupValues[1] == "Tap") Effect.Tap(Objects.Target(name)) else Effect.Untap(Objects.Target(name))))
         }
         // gtc chunk 05: "That creature doesn't untap during its controller's next untap step." (CR 502.3)
         Gtc.DOESNT_UNTAP_NEXT.matchEntire(sentence)?.let { m ->
@@ -16965,6 +16976,7 @@ internal class Sentences(
             val target = if (targeted) subject.removePrefix("target ").let { noun -> context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null) }
                 else fraObjects(subject, context) ?: return@let
             context.thatMuch = Value.Bound("removed")
+            context.removedKind = kind
             return listOf(Step.Do(Effect.RemoveCounters(target, kind, Value.Of(arcanum.api.NumericProperty.Counters(kind), target, arcanum.api.Combine.Single), bind = "removed")))
         }
         if (sentence == "Draw that many cards.") return listOf(Step.Do(Effect.Draw(Players.You, context.thatMuch ?: return null)))
@@ -39298,7 +39310,7 @@ internal class Sentences(
         // dom chunk 03: Grand Warlord Radha, "add that much mana …" after "Whenever one or more creatures you control attack" (one for each attacking
         // creature of the batch, CR 603.2c, 106.1b)
         Fin.ADD_X_ANY_COMBINATION.matchEntire(sentence)?.let { m ->
-            val colors = listOf(m.groupValues[2], m.groupValues[3]).map { arcanum.api.ColorRef.Literal(Color.of(it[0]) ?: return null) }
+            val colors = Fin.COLOR_SYMBOL.findAll(m.groupValues[2]).map { it.groupValues[1] }.toList().map { arcanum.api.ColorRef.Literal(Color.of(it[0]) ?: return null) }
             val amount = when (m.groupValues[1]) {
                 "X" -> Value.Announced("X")
                 "that much" -> context.thatMany() ?: return null

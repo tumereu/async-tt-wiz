@@ -44,7 +44,7 @@ class RevealedHandXSpellTest : E2e() {
         } finally {
             EngineProbes.layersWorkedOut = null
         }
-        // Before, each look at whether Bob could cast it took over a hundred layer workings on this board
+        // About 280 here; before, about 1400 (each look at whether Bob could cast it searched every X and target)
         assertTrue(layers < LAYERS, "the layers worked out $layers times from the cast to Alice's choice")
         alice.nodes(hasContentDescription("Procession of Ashen Dawn", substring = true) and inChoice)[0].performClick()
         run(skip = java.time.Duration.ofMillis(300))
@@ -57,6 +57,6 @@ class RevealedHandXSpellTest : E2e() {
     }
 
     private companion object {
-        const val LAYERS = 1_500
+        const val LAYERS = 700
     }
 }

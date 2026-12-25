@@ -47,7 +47,7 @@ internal object Dmu {
     val PUT_IT_ON_BOTTOM = Regex("""(You may p|P)ut (?:it|that card) on the bottom of your library\.""")
     val DIDNT_PUT_ONTO_BATTLEFIELD = Regex("""If you didn't put a card onto the battlefield this way, (.+)\.""")
     // trk chunk 11: also "onto the battlefield tapped and the rest into your graveyard"
-    val PUT_A_CARD_FROM_AMONG_REST = Regex("""Put an? (.+?) from among them (into your hand|onto the battlefield( tapped)?) and the rest (on the bottom of your library in a random order|into your graveyard)\.""")
+    val PUT_A_CARD_FROM_AMONG_REST = Regex("""Put (an?|any number of) (.+?) from among them (into your hand|onto the battlefield( tapped)?) and the rest (on the bottom of your library in a random order|into your graveyard)\.""") // vcube chunk 05: any number of
     // afr chunk 05: also "Put a creature card from any graveyard onto the battlefield under your control." (one, not optional)
     val MAY_PUT_FROM_A_GRAVEYARD_UNDER_YOUR_CONTROL = Regex("""(?:([Yy]ou may p)|P)ut an? (.+?) from (?:a|any) graveyard onto the battlefield( tapped)? under your control\.""")
     val IF_SELF_IS_A = Regex("""If (.+?) is an? ([A-Z]\w+), (.+)\.""")

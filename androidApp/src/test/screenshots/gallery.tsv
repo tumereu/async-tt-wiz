@@ -709,5 +709,3 @@ number	item	screenshot	catalog	decisions	sequence
 1120	Question: a cost only a loyalty counter can pay now, asked in Normal and Control, the way that can't be paid greyed	cast-panel/loyalty-counter-asked.png	STK-283 STK-284	ChooseOption
 1121	A pod game's match score while the match is open: one bar, the score on its plain middle	pod-best-of/score-open.png	LOB-284 DRF-343		Match score bar
 1122	The match won: the middle filled teal, the winner's number in gold	pod-best-of/score-won.png	LOB-284 DRF-343		Match score bar
-1123	The open match's score bar on dark colours	pod-best-of/score-open-dark.png	LOB-284 DRF-343		Match score bar
-1124	The won match's score bar on dark colours	pod-best-of/score-won-dark.png	LOB-284 DRF-343		Match score bar

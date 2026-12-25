@@ -86,6 +86,8 @@ internal object Answers {
             is Question.OneOf -> {
                 val chosen = (answer as? Answer.Option)?.chosen ?: refuse("Expected an option")
                 val index = q.labels.indexOf(chosen).takeIf { it >= 0 } ?: refuse("Not an option: $chosen")
+                // CR 118.3, 601.2h
+                if (!payable(plan, q.part.options[index].parts)) refuse("That cost can't be paid now: $chosen")
                 c.copy(names = c.names.with(Plan.ONE_OF + q.key, NamedValue.Number(index)))
             }
             is Question.Objects -> {
@@ -161,6 +163,94 @@ internal object Answers {
         }
     }
 
+    /** Whether [q] is asked though its only answer is known ([automatic]): of a player asked every choice ([Plan.every]), where there is something to choose. Who
+     * makes a choice isn't one of the player's own ([arcanum.engine.action.Act.whoChooses]); it is that player's setting that counts for it. */
+    fun askedAnyway(plan: Plan, q: Question): Boolean = when (q) {
+        is Question.OneOf -> plan.every
+        is Question.Objects -> plan.every && q.choice.options.isNotEmpty()
+        is Question.Target -> q.options.isNotEmpty() && plan.asksEvery(q.chooser ?: plan.player)
+        is Question.Player -> plan.every && !q.key.startsWith(Plan.CHOOSER)
+        is Question.ManaColors -> plan.every
+        else -> false
+    }
+
+    /** Some of a question's [answers], in the order to try them, and what is known of the others ([rest]). [rising]: each asks for no less mana than the one before it, but for what
+     * their targets change, so once one ends at mana that isn't there the later ones aren't worth a try. */
+    class Tries(val answers: Sequence<Answer>, val rest: Rest = Rest.None, val rising: Boolean = false) {
+        sealed interface Rest {
+            /** There are no others, or none that makes a difference to whether the cast can be finished. */
+            data object None : Rest
+            /** They ask for every target and object one of the answers tried asks for, and more; but maybe for less mana ("costs {2} less to cast if it targets a creature"). */
+            data object More : Rest
+            /** One of them may do where none of those tried does. */
+            data object Open : Rest
+        }
+    }
+
+    /**
+     * Answers to try for [q] to see whether the cast can be finished with one ([Casting.look]). A bigger group of modes or targets asks for all that a smaller one does, so only the smallest
+     * are tried; for "up to" none and each one, as a later target may be about it.
+     */
+    fun tries(plan: Plan, q: Question): Tries = when (q) {
+        is Question.Modes -> (plan.decision(q, arcanum.engine.decision.DecisionId("check")) as arcanum.engine.decision.Decision.Modes).let { d ->
+            Tries(groups(d.options.filter { it.available }.map { it.index }, d.min, d.repeatable).map { Answer.Modes(it) }, if (d.max > d.min) Tries.Rest.More else Tries.Rest.None)
+        }
+        is Question.OptionalCost -> if (q.mechanic.repeatable) Tries(sequenceOf(Answer.Number(0), Answer.Number(1)), if (plan.opensLaterSlots(q)) Tries.Rest.Open else Tries.Rest.More)
+            else Tries(sequenceOf(Answer.YesNo(false), Answer.YesNo(true)))
+        // Spliced text only asks for more (CR 702.47b)
+        is Question.Splice -> Tries(sequenceOf(Answer.YesNo(false)), Tries.Rest.More)
+        // A bigger X costs more and finds other targets ("with mana value X"), CR 107.3
+        is Question.Announce -> (if (q.name == "X") plan.xMaximum() else null).let { max ->
+            Tries(generateSequence(q.min) { it + 1 }.takeWhile { max == null || it <= max }.map { Answer.Number(it) }, Tries.Rest.Open, rising = true)
+        }
+        is Question.Target -> Tries(
+            (if (q.min > 0) groups(q.options, q.min, again = false) else sequenceOf(emptyList<arcanum.engine.state.TargetRef>()) + q.options.asSequence().map { listOf(it) })
+                .map { Answer.Targets(it) },
+            when {
+                q.max == maxOf(q.min, 1) -> Tries.Rest.None
+                plan.opensLaterSlots(q) -> Tries.Rest.Open
+                else -> Tries.Rest.More
+            })
+        // CR 601.2d: at least one each; how it is divided asks for nothing more
+        is Question.Divide -> Tries(if (q.amount < q.among.size) emptySequence()
+            else sequenceOf(Answer.Division(q.among.mapIndexed { i, t -> arcanum.engine.decision.Share(t, if (i == 0) q.amount - q.among.size + 1 else 1) })))
+        is Question.OneOf -> Tries(q.labels.asSequence().map { Answer.Option(it) })
+        is Question.CounterPick -> Tries(q.labels.asSequence().map { Answer.Option(it) })
+        is Question.Player -> Tries(q.among.asSequence().map { Answer.Player(it) })
+        is Question.Objects -> objects(q.choice.options, q.choice.min, q.choice.max)
+        is Question.CostChoice -> when (val choice = q.part.choice) {
+            is arcanum.api.Choice.Objects -> objects(plan.costChoiceObjects(choice), plan.eval.value(choice.min), choice.max?.let { plan.eval.value(it) })
+            arcanum.api.Choice.CreatureType -> Tries(creatureTypes(plan).asSequence().map { Answer.SubtypeChoice(it) })
+            is arcanum.api.Choice.CreatureTypeAmong -> Tries(choice.among.asSequence().map { Answer.SubtypeChoice(it) })
+            else -> Tries(emptySequence(), Tries.Rest.Open)
+        }
+        else -> Tries(emptySequence(), Tries.Rest.Open)
+    }
+
+    /** [tries] of objects for a cost: every group of [among] when their number is given (which one it is may change the mana, CR 601.2f, 601.2g); else all that may be chosen together, which
+     * may make the spell cheaper ("costs {2} less to cast for each creature sacrificed this way") or reach a total asked, and the smallest groups. */
+    private fun objects(among: List<arcanum.engine.state.ObjectId>, min: Int, max: Int?): Tries =
+        if (min == max) Tries(groups(among, min, again = false).map { Answer.Objects(it) })
+        else Tries((sequenceOf(if (max == null) among else among.take(max)) + groups(among, min, again = false)).map { Answer.Objects(it) }, Tries.Rest.Open)
+
+    /** The creature types a choice of one can make a difference with (CR 205.3m): each one an object in the game has, those most of the player's objects have first, and one for all the others,
+     * which at most an object of every creature type has (CR 702.73a). */
+    private fun creatureTypes(plan: Plan): List<arcanum.api.Subtype> {
+        val held = mutableMapOf<arcanum.api.Subtype, Int>()
+        plan.snap.view.objects.values.forEach { o ->
+            o.characteristics?.subtypes.orEmpty().filter { arcanum.engine.view.Subtypes.kindOf(it) == arcanum.engine.view.SubtypeKind.Creature }
+                .forEach { held[it] = (held[it] ?: 0) + if ((o.controller ?: o.owner) == plan.player) 1 else 0 }
+        }
+        return held.entries.sortedWith(compareByDescending<Map.Entry<arcanum.api.Subtype, Int>> { it.value }.thenBy { it.key.name }).map { it.key } + arcanum.api.Subtype("any other type")
+    }
+
+    /** Every group of [size] of [among] in its order, with one of them more than once only when [again]; made as they are asked for. */
+    fun <T> groups(among: List<T>, size: Int, again: Boolean, from: Int = 0): Sequence<List<T>> =
+        if (size <= 0) sequenceOf(emptyList())
+        // Each once: no group begins where fewer are left than it needs
+        else (from..(if (again) among.lastIndex else among.size - size)).asSequence()
+            .flatMap { i -> groups(among, size - 1, again, if (again) i else i + 1).map { rest -> listOf(among[i]) + rest } }
+
     /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid (but for one that is
      * [askedAnyway]), objects that must all be used. Targets, modes and payments are always asked. */
     fun automatic(plan: Plan, q: Question): Answer? = when (q) {
@@ -209,10 +299,16 @@ internal object Answers {
             // mkm fix: "Reveal the creature type you chose": only a choice the source keeps (CR 118.3)
             is CostPart.RevealChoice -> plan.snap.state.obj(plan.sourceId)?.linked?.get(arcanum.engine.query.GrantedMemory.ownKey(plan.names, part.key)) != null
             is CostPart.RemoveCounters -> when (val from = part.from) {
-                is arcanum.api.CostObjects.Choose -> choosable(plan, part)
+                // From among them: all of them together must have that many (CR 118.3)
+                is arcanum.api.CostObjects.Choose -> choosable(plan, part) && (!part.distributed || Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval,
+                    plan.tappedByCost, castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)?.let { choice -> CounterCosts.progress(plan.snap.state, choice.options,
+                        plan.eval.value(part.amount), distributed = true, emptyList(), part.kind) { it.toString() } != CounterCosts.Progress.Unpayable } ?: true)
                 arcanum.api.CostObjects.Self -> enoughCounters(plan, part, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> enoughCounters(plan, part, plan.eval.objects(from.objects))
             }
+            // CR 606.6; mh2: "cost an additional [+1]" (CR 606.4, 606.5)
+            is CostPart.Loyalty -> (plan.eval.value(part.amount) + plan.snap.view.players[plan.player]?.mechanics.orEmpty().sumOf { (it.mechanic as? arcanum.api.Mechanic.AdditionalLoyaltyCost)?.amount ?: 0 })
+                .let { n -> n >= 0 || (plan.snap.state.obj(plan.sourceId)?.counters(arcanum.api.CounterKind.Loyalty) ?: 0) >= -n }
             // trk chunk 08: "Sacrifice this …" or named objects: not when one of them can't be sacrificed (CR 701.21a, 118.3)
             is CostPart.Sacrifice -> when (val what = part.what) {
                 arcanum.api.CostObjects.Self -> sacrificable(plan, listOf(plan.sourceId))

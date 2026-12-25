@@ -329,7 +329,8 @@ internal object Costs {
                     else act.chooseReaching(payer, scope.self, counterSources(scope, payer, part), 1,
                         arcanum.api.Total(arcanum.api.NumericProperty.Counters(part.kind), arcanum.api.Value.Fixed(n)), "Choose to remove counters from")
                 // of no named kind, or from several of them, the payer picks each counter where there is a choice (CR 118.3, 601.2h, 608.2d)
-                Actions.removeChosenCountersAmong(act, payer, scope.self, ids, n, part.distributed, kind = part.kind)
+                Actions.removeChosenCountersAmong(act, payer, scope.self, ids, n, part.distributed, kind = part.kind,
+                    counted = arcanum.engine.casting.CounterCosts.counted(part.amount) && (part.kind == null || ids.size > 1))
             }
             // msh: "Get five poison counters" (ward, CR 122.1)
             is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(payer), part.kind, scope.value(part.amount), listOf(Meaning.Paid))

@@ -90,6 +90,8 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
     if (!shown) return
     // HIS-110: the other player's reveal panel comes first; the choice shows once it is dismissed
     if (toolkit.engine?.revealing() == true) return
+    // STK-268 (owner, 2026-12-23): so does what a choice just recorded means
+    if (!reviewing && toolkit.engine?.askingMeaning() == true) return
     // CMB-098: no choice is open while a declaration is awaited: the costs panel, its payment made on the table
     if (costs && !play.flowOpen) {
         AboveHand(handRow(scene, toolkit.viewer), PromptPlace.Board) {

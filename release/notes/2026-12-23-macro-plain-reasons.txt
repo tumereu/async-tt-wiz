@@ -1,0 +1,1 @@
+2: A macro that cannot repeat, or stops, says why in plain words. Undo right after a repeat takes all of it back, and the recording no longer covers the questions the game asks you.

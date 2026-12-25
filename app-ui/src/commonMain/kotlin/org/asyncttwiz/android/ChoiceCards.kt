@@ -74,10 +74,9 @@ data class CardFaceValues(val tint: org.asyncttwiz.automatum.FrameTint?, val car
     val words: String get() = (cardTypes + listOfNotNull(corner.ifEmpty { null })).joinToString(", ")
 
     companion object {
-        /** The values [play]'s board has for card [cardId] as the battlefield or (off it) its bottom row shows them; null without. */
+        /** The values [play]'s board has for card [cardId] as the battlefield or (off it) its bottom row shows them, or a token gone from it last had ([TableBoard.gone]); null without. */
         fun of(play: TableBoard, cardId: String): CardFaceValues? {
-            val computed = play.values?.computed ?: return null
-            val card = computed.cards[cardId] ?: computed.offBattlefield[cardId] ?: return null
+            val card = play.values?.computed?.let { it.cards[cardId] ?: it.offBattlefield[cardId] } ?: play.gone[cardId] ?: return null
             return CardFaceValues(card.frame, card.cardTypes, card.corner.orEmpty(),
                 card.corner?.let { computedCornerColor(card.trend) }, card.manaCost)
         }

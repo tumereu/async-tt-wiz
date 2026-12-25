@@ -117,9 +117,9 @@ data class SelectionWire(val candidates: List<TargetRef>, val done: Boolean, val
 }
 
 /** STK-023: the most an announced number ([decision]) may be so that the cast can still be paid, and the values known not
- * to be payable ([org.asyncttwiz.automatum.HandCasts.Announceable]). */
+ * to be payable, to leave nothing to target or to be forbidden by a rule ([org.asyncttwiz.automatum.HandCasts.Announceable]). */
 @Serializable
-data class AnnouncedMost(val decision: DecisionId, val most: Int, val unpayable: Set<Int> = emptySet())
+data class AnnouncedMost(val decision: DecisionId, val most: Int, val unpayable: Set<Int> = emptySet(), val untargeted: Set<Int> = emptySet(), val prohibited: Set<Int> = emptySet())
 
 /**
  * The open flow as the page draws it: [version] names it in the session's later steps. [cardId] is the card cast, played

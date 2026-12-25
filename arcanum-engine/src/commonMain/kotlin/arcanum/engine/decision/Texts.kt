@@ -258,6 +258,8 @@ internal object Texts {
         arcanum.api.NumericProperty.Toughness -> "toughness"
         arcanum.api.NumericProperty.ManaValue -> "mana value"
         arcanum.api.NumericProperty.Loyalty -> "loyalty"
+        // aer fixes: "remove two +1/+1 counters from among creatures you control"
+        is arcanum.api.NumericProperty.Counters -> property.kind?.let { "${arcanum.engine.resolution.Effects.counterLabel(it)} counters" } ?: "counters"
         else -> "number"
     }
 

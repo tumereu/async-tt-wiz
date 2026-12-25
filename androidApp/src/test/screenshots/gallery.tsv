@@ -697,3 +697,4 @@ number	item	screenshot	catalog	decisions	sequence
 1117	Tokens on the two halves of one printed card: each shows its own half's art upright, on the table and as a panel's card	battlefield/token-halves.png	SYS-072
 1118	Paying through the dimming: under the cast panel's overlay on the desktop table the cards that can pay stay bright and take clicks (her Censer makes mana, but not with a mana ability)	desktop/pay-through-dimming.png	WEB-144 WEB-080 STK-024
 1119	A tapped greyed chip above a raised hand card shakes, saying why; the card stays raised	chips/greyed-chip-says-why.png	ZON-112 TBL-252 TBL-212
+1120	Question: a cost only a loyalty counter can pay now, asked in Normal and Control, the way that can't be paid greyed	cast-panel/loyalty-counter-asked.png	STK-283 STK-284	ChooseOption

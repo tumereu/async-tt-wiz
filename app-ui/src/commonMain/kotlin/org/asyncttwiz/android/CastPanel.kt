@@ -593,17 +593,22 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             LaunchedEffect(decision.id) {
                 AppLog.info("decision", "Option choice ${decision.id.value} shown: ${decision.options.joinToString(" | ") { option ->
                     optionPlayer(flow, option)?.let { "$it as ${optionText(flow, names, option)}" }
-                        ?: (option + if (parseCardText(option).any { it is CardTextPart.Symbol }) " (in symbols)" else "") }.take(400)}")
+                        ?: (option + if (parseCardText(option).any { it is CardTextPart.Symbol }) " (in symbols)" else "") }.take(400)}" +
+                    if (decision.unpayable.isEmpty()) "" else "; can't be paid now: ${decision.unpayable.joinToString(" | ").take(400)}")
             }
-            NumberedOptions(decision.options.map { option -> { cast.answer(Answer.Option(option)) } })
+            // STK-284: a way to pay that can't be paid now is greyed with the reason, as STK-258's Yes is, and its number key does nothing
+            NumberedOptions(decision.options.map { option -> { if (option !in decision.unpayable) cast.answer(Answer.Option(option)) } })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (option in decision.options) {
                     // STK-186: a player among the options (assist, CR 702.132a: "you may choose another player") as any player to choose
                     val player = optionPlayer(flow, option)
                     if (player != null) PlayerChoiceButton(player, optionText(flow, names, option)) { cast.answer(Answer.Option(option)) }
-                    // STK-182: a way to pay says all it takes ("Tap an untapped artifact you control")
-                    else ChoiceButton(option.replaceFirstChar { it.uppercase() }, Icons.Outlined.RadioButtonUnchecked, whole = true) {
-                        cast.answer(Answer.Option(option)) }
+                    else Column {
+                        // STK-182: a way to pay says all it takes ("Tap an untapped artifact you control")
+                        ChoiceButton(option.replaceFirstChar { it.uppercase() }, Icons.Outlined.RadioButtonUnchecked,
+                            enabled = option !in decision.unpayable, whole = true) { cast.answer(Answer.Option(option)) }
+                        if (option in decision.unpayable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
+                    }
                 }
             }
         } }

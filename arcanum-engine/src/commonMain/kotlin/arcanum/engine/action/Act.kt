@@ -100,7 +100,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * ability, is marked [arcanum.engine.change.Meaning.WhileCasting]. */
     var casting: Pair<arcanum.engine.state.PlayerId, ObjectId>? = null
     // grn fixes
-    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too: the source
+    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too, and 0 damage: the source
      * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",
      * CR 118.11, 118.12). */
     var damageBegun: Int = 0

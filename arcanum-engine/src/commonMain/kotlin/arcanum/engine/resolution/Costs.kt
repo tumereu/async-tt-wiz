@@ -105,15 +105,13 @@ internal object Costs {
             // cr 05: 0 life can always be paid, at any life total (CR 118.3b, 119.4b)
             is CostPart.PayLife -> scope.value(part.amount).let { n -> n <= 0 || state.player(payer).life >= n && !Actions.cantLoseLife(scope.act, payer) } // mh3: CR 119.8
             is CostPart.PayEnergy -> state.player(payer).counters(CounterKind.Energy) >= scope.value(part.amount)
-            is CostPart.RemoveCounters -> candidates(scope, payer, part.from, Zone.Battlefield).any { id ->
-                val o = state.obj(id)!!
-                (if (part.kind == null) o.counters.sumOf { it.count } else o.counters(part.kind!!)) >= scope.value(part.amount)
+            // aer fixes, CR 118.3: that many on each object they're removed from, or on them all together ("from among")
+            is CostPart.RemoveCounters -> counterSources(scope, payer, part).let { from ->
+                if (part.distributed) from.sumOf { countersOn(scope, it, part.kind) } >= scope.value(part.amount) else from.size >= count(scope, part.from)
             }
-            // khm fixes: counters on the source itself go wherever it is ("you may put a voyage counter on it" of a card in exile, CR 122.1),
-            // and can't be put once it is gone (CR 400.7)
-            // cr 25: nor where they can't be put (CR 118.3, 614.17b)
-            is CostPart.PutCounters -> part.on != CostObjects.Self || scope.self?.let { state.obj(it) }?.let { o ->
-                scope.value(part.amount) <= 0 || Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), TargetRef.Object(o.id), part.kind) } == true
+            // khm fixes: counters on the source itself go wherever it is ("you may put a voyage counter on it" of a card in exile, CR 122.1), and can't
+            // be put once it is gone (CR 400.7); aer fixes, cr 25: nor with nothing to put them on, or where they can't be put (CR 118.3, 614.17b)
+            is CostPart.PutCounters -> counterHolders(scope, payer, part).size >= count(scope, part.on)
             is CostPart.GetCounters -> true
             is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)
@@ -323,17 +321,22 @@ internal object Costs {
             }
             is CostPart.PayEnergy -> Actions.removeCounters(act, TargetRef.Player(payer), CounterKind.Energy, scope.value(part.amount))
             is CostPart.RemoveCounters -> {
-                val ids = choose(scope, payer, part.from, Zone.Battlefield, "remove counters from")
-                val kind = part.kind
-                if (kind != null) ids.forEach { id -> Actions.removeCounters(act, TargetRef.Object(id), kind, scope.value(part.amount)) }
-                // of no named kind, the payer picks each counter where there is a choice (CR 118.3, 601.2h, 608.2d)
-                else Actions.removeChosenCountersAmong(act, payer, scope.self, ids, scope.value(part.amount), part.distributed)
+                val n = scope.value(part.amount)
+                // aer fixes, CR 118.3, 601.2h: the payer chooses among the objects with enough; "from among" them, ones with enough together
+                val ids = if (part.from !is CostObjects.Choose || !part.distributed)
+                        choose(scope, payer, part.from, Zone.Battlefield, "remove counters from") { countersOn(scope, it, part.kind) >= n }
+                    else if (n <= 0) emptyList()
+                    else act.chooseReaching(payer, scope.self, counterSources(scope, payer, part), 1,
+                        arcanum.api.Total(arcanum.api.NumericProperty.Counters(part.kind), arcanum.api.Value.Fixed(n)), "Choose to remove counters from")
+                // of no named kind, or from several of them, the payer picks each counter where there is a choice (CR 118.3, 601.2h, 608.2d)
+                Actions.removeChosenCountersAmong(act, payer, scope.self, ids, n, part.distributed, kind = part.kind)
             }
             // msh: "Get five poison counters" (ward, CR 122.1)
             is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(payer), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
-            is CostPart.PutCounters -> (if (part.on == CostObjects.Self) listOfNotNull(scope.self?.takeIf { act.state.obj(it) != null })
-                else choose(scope, payer, part.on, Zone.Battlefield, "put counters on")).forEach { id ->
-                Actions.putCounters(act, cause, TargetRef.Object(id), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
+            is CostPart.PutCounters -> (if (part.on is CostObjects.Choose) choose(scope, payer, part.on, Zone.Battlefield, "put counters on") { canHold(scope, payer, part, it) }
+                else counterHolders(scope, payer, part)).forEach { id ->
+                // the payer puts them ("if you would put", CR 118.3, 614.1a), as [canHold] judges
+                Actions.putCounters(act, cause.copy(controller = payer), TargetRef.Object(id), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
             }
             is CostPart.Loyalty -> scope.self?.let { id ->
                 val n = scope.value(part.amount)
@@ -395,11 +398,35 @@ internal object Costs {
     }
 
 
+    /** How many objects paying with [what] takes. aer fixes, CR 118.3: an object it names that isn't there ("exile this card from your graveyard" of a
+     * token, or of a card that has left it, CR 111.7, 400.7) is one it lacks, while a group it names may be empty ("discard your hand"). */
     private fun count(scope: Scope, what: CostObjects): Int = when (what) {
         CostObjects.Self -> 1
-        is CostObjects.These -> scope.objects(what.objects).size
+        is CostObjects.These -> scope.objects(what.objects).size.let { n -> if (n == 0 && !arcanum.engine.casting.Costs.mayBeNone(what.objects)) 1 else n }
         is CostObjects.Choose -> what.count?.let { scope.value(it) } ?: 0
     }
+
+    /** aer fixes: how many counters of [kind] (of every kind when null) are on [id] (CR 122.1). */
+    private fun countersOn(scope: Scope, id: ObjectId, kind: CounterKind?): Int =
+        scope.eval().property(arcanum.api.NumericProperty.Counters(kind), id)
+
+    /** aer fixes: the objects [part]'s counters can come from (CR 118.3): each with them all, or, taken from among them, with any. */
+    private fun counterSources(scope: Scope, payer: PlayerId, part: CostPart.RemoveCounters): List<ObjectId> {
+        val least = if (part.distributed) 1 else scope.value(part.amount)
+        return candidates(scope, payer, part.from, Zone.Battlefield) { countersOn(scope, it, part.kind) >= least }
+    }
+
+    /** aer fixes: the objects [part]'s counters can go on: the objects it names wherever they are ("you may put a voyage counter on it" of a card in
+     * exile, CR 122.1) while they are there (CR 400.7, 702.26b), else [payer]'s permanents. */
+    private fun counterHolders(scope: Scope, payer: PlayerId, part: CostPart.PutCounters): List<ObjectId> = when (val on = part.on) {
+        CostObjects.Self -> listOfNotNull(scope.self)
+        is CostObjects.These -> scope.objects(on.objects)
+        is CostObjects.Choose -> candidates(scope, payer, on, Zone.Battlefield)
+    }.filter { id -> scope.act.state.obj(id)?.phasedOut == false && canHold(scope, payer, part, id) }
+
+    /** aer fixes: whether nothing stops [payer] from putting [part]'s counters on [id] ("Counters can't be put on artifacts, creatures, …", CR 614.17b). */
+    private fun canHold(scope: Scope, payer: PlayerId, part: CostPart.PutCounters, id: ObjectId): Boolean = scope.value(part.amount) <= 0 ||
+        Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), TargetRef.Object(id), part.kind)
 
     /** The objects [payer] could use for [what] in [zone]: their own permanents, or cards they own there. */
     /** znr sweep: whether a permanent can be sacrificed by this cost: not one that can't be ([Actions.cantBeSacrificed], CR 701.21a), so an

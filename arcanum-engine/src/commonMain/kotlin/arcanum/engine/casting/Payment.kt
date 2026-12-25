@@ -531,29 +531,18 @@ internal object Payment {
                 val n = eval.value(part.amount)
                 // znr chunk 05: the number removed, for "that much" (CR 601.2h); the counters of no one kind are counted as the payer picked them
                 part.bind?.let { b ->
-                    val removed = if (part.kind == null) (plan.counterProgress(kp.key, part) as? CounterCosts.Progress.Done)?.removals?.sumOf { it.third } ?: 0
-                        else if (part.distributed) n else n * objects(part.from).size
+                    val removed = if (plan.picksCounters(part)) (plan.counterProgress(kp.key, part) as? CounterCosts.Progress.Done)?.removals?.sumOf { it.third } ?: 0
+                        else n * objects(part.from).size
                     bound[b] = NamedValue.Number(removed)
                 }
-                // mh3 sweep: of no one kind, the counters the payer picked, of any kinds (CR 118.3)
-                if (part.kind == null) {
+                // mh3 sweep: of no one kind, the counters the payer picked, of any kinds (CR 118.3); gtc, aer fixes: "remove N counters from among
+                // …": as many from each of the chosen objects as the payer picked
+                if (plan.picksCounters(part)) {
                     val done = plan.counterProgress(kp.key, part) as? CounterCosts.Progress.Done ?: refuse("Choose the counters to remove")
                     done.removals.forEach { (id, kind, count) ->
+                        if (recorder.state.obj(id) == null) refuse("$id is gone")
                         recorder.record(Changes.counters(recorder.state, TargetRef.Object(id), kind, -count, listOf(Meaning.Paid)))
                     }
-                    return
-                }
-                // gtc: "remove N counters from among …": taken from the chosen objects in the order chosen
-                if (part.distributed) {
-                    var left = n
-                    objects(part.from).forEach { id ->
-                        val o = recorder.state.obj(id) ?: refuse("$id is gone")
-                        val kind = part.kind!!
-                        val taken = minOf(left, o.counters(kind))
-                        if (taken > 0) recorder.record(Changes.counters(recorder.state, TargetRef.Object(id), kind, -taken, listOf(Meaning.Paid)))
-                        left -= taken
-                    }
-                    if (left > 0) refuse("Not enough counters among them")
                     return
                 }
                 objects(part.from).forEach { id ->

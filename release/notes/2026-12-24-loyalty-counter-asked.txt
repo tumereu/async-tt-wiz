@@ -1,0 +1,1 @@
+2: When a cost can be paid by removing a loyalty counter from a planeswalker instead, such as a Vehicle's crew cost, Normal and Control now ask you before the counter goes, even when it is the only way to pay. Quick still takes it at once when there is no other way.

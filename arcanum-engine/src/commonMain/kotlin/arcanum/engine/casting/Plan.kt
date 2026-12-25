@@ -743,7 +743,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val symbols = mutableListOf<ManaSymbol>()
         fun add(change: CostChange): Boolean {
             if (change is CostChange.More) return true
-            val times = (change.times as? Value.Fixed)?.value ?: return false
+            val times = when (val t = change.times) {
+                is Value.Fixed -> t.value
+                // "costs {2} less for each card exiled this way": at most as many as the spell's own cost may take
+                is Value.Count -> (t.objects as? arcanum.api.Objects.Bound)?.let { mostBoundByOwnCost(it.name) } ?: return false
+                else -> return false
+            }
             repeat(times.coerceAtLeast(0)) { symbols += change.mana.symbols }
             return true
         }
@@ -763,6 +768,36 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (!add(m.change)) return null
         }
         return ManaCost(symbols)
+    }
+
+    /**
+     * The most objects the spell's own additional costs can bind under [name] (CR 601.2b, 601.2f: "As an additional cost to cast this spell,
+     * you may exile any number of white cards from your hand. This spell costs {2} less to cast for each card exiled this way"): every card
+     * in the zones a part takes them from, whatever it may choose (an upper bound, never a count of what matches); null when a part binding
+     * [name] can't be bounded so (it takes from the battlefield or another player's zones, or is paid more than once). A spell
+     * whose cost was searched with this unbounded tried every X up to [arcanum.engine.Options]' limit with every target on each
+     * phone look at the hand (prod 2026-12-24: TjamTjam's March of Otherworldly Light froze the app at each Resolve).
+     */
+    private fun mostBoundByOwnCost(name: String): Int? {
+        var most = 0
+        var found = false
+        for ((_, m) in additionalCosts) for (part in m.cost.parts) {
+            val (what, zones) = when (part) {
+                is CostPart.Exile -> if (part.preBind == name || part.postBind == name) part.what to (listOf(part.from) + part.alsoFrom) else continue
+                is CostPart.Discard -> if (part.preBind == name || part.postBind == name) part.what to listOf(Zone.Hand) else continue
+                else -> continue
+            }
+            if (m.repeatable || m.times != null || zones.any { it != Zone.Hand && it != Zone.Graveyard && it != Zone.Library }) return null
+            val pool = zones.distinct().sumOf { z -> snap.state.zone(z, player).count { it != itemId } }
+            val fixed = ((what as? arcanum.api.CostObjects.Choose)?.count as? Value.Fixed)?.value
+            most += when (what) {
+                is arcanum.api.CostObjects.Choose -> if (fixed != null) minOf(fixed, pool) else pool
+                is arcanum.api.CostObjects.Self -> 1
+                is arcanum.api.CostObjects.These -> return null
+            }
+            found = true
+        }
+        return most.takeIf { found }
     }
 
     /** Whether a filter on the spell can't change with what is chosen while casting (an allow-list: its mana value can, with X, CR 202.3e; a term not

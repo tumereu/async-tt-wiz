@@ -37,7 +37,7 @@ class ShownCodecTest {
     }
 
     private class Totals {
-        var messages = 0; var chars = 0L; var fresh = 0; var loads = 0; var steps = 0; var maxChars = 0
+        var messages = 0; var chars = 0L; var fresh = 0; var loads = 0; var steps = 0; var maxChars = 0; var taps = 0
         val failures = mutableListOf<String>()
         override fun toString() = "$messages boards, $fresh sent whole, $loads snapshots, $steps motion steps; " +
             "${if (messages == 0) 0 else chars / messages} chars a board on average, at most $maxChars"
@@ -61,6 +61,7 @@ class ShownCodecTest {
                 totals.messages++; totals.chars += text.length; totals.maxChars = maxOf(totals.maxChars, text.length)
                 totals.steps += shown.transition?.steps?.size ?: 0
                 val decoded = channel.decoder.decode(text)
+                totals.taps = maxOf(totals.taps, decoded.shown.watched)
                 same(shown, decoded.shown, channel, "$me v${shown.version}")
                 assertEquals(notes, decoded.notes, "$me v${shown.version}: the notes")
             } catch (problem: Throwable) {
@@ -79,8 +80,8 @@ class ShownCodecTest {
         assertEquals(a.version, b.version)
         assertEquals(a.status, b.status, "$at: status")
         assertEquals(listOf(a.locked, a.behind, a.drafting, a.needsReload, a.pausing, a.takingBack, a.olderComplete, a.branchStop,
-            a.ownActionShown, a.ownStepHeld, a.landingUnknown, a.answerFollows), listOf(b.locked, b.behind, b.drafting, b.needsReload, b.pausing,
-            b.takingBack, b.olderComplete, b.branchStop, b.ownActionShown, b.ownStepHeld, b.landingUnknown, b.answerFollows), "$at: flags")
+            a.ownActionShown, a.ownStepHeld, a.landingUnknown, a.answerFollows, a.watched), listOf(b.locked, b.behind, b.drafting, b.needsReload, b.pausing,
+            b.takingBack, b.olderComplete, b.branchStop, b.ownActionShown, b.ownStepHeld, b.landingUnknown, b.answerFollows, b.watched), "$at: flags")
         // TRN-119, TRN-164: the rest point and the landing of the device's own steps cross with their status and board
         assertEquals(listOf(a.rest?.status, a.rest?.revealOnWay, a.landing?.status, a.landing?.revealOnWay),
             listOf(b.rest?.status, b.rest?.revealOnWay, b.landing?.status, b.landing?.revealOnWay), "$at: rest point and landing")
@@ -155,6 +156,8 @@ class ShownCodecTest {
     @Test fun asyncGamesCrossTheBoundary() {
         val totals = watched { EngineTwoDeviceTest().asyncGames() }
         assertTrue(totals.messages > 100, "$totals")
+        // HIS-159: the taps on the centre text taken in cross with them
+        assertTrue(totals.taps > 0, "taps on the centre text cross the boundary")
     }
 
     // STK-247, STK-250: a macro recorded, its Thopter used up and drawn as the board last had it, crosses the boundary unchanged with its picture's card data, while its review is open and with

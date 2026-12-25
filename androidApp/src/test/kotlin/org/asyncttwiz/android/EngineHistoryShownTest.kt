@@ -124,6 +124,26 @@ class EngineHistoryShownTest {
         assertEquals(GameDevice.Status.CatchUp, away.load(f.b, live = true).device.status, "away, the catch-up pause stays")
     }
 
+    // HIS-160 (owner, 2026-12-25): Bob is back at the table and tapped the centre text before everything the server had was in
+    // (the app still counts as away until then); the game loads again from a newer head: his playback goes on, not paused again
+    @Test fun aLoadAfterTheTapDoesntPauseThePlaybackAgain() {
+        val sim = EngineAppSim(f)
+        val (alice, bob) = bothKeepThenBobAway(sim)
+        bob.away()
+        playLand(sim, alice)
+        sim.deliver(f.b)
+        assertEquals(GameDevice.Status.CatchUp, bob.device.status)
+        bob.startPlayback()
+        assertNotEquals(GameDevice.Status.CatchUp, bob.device.status, "his tap started it")
+        val s = alice.device.model.engine
+        val spark = assertNotNull(s.player(a).hand.firstOrNull { s.obj(it)?.definition?.faces?.first()?.name == "Storm Spark" })
+        assertIs<GameDevice.Acted.Sent>(alice.send(EngineCombatScenario(f).cast(s, a, Input.Cast(a, spark))))
+        sim.flush(f.a)
+        val again = sim.load(f.b, live = true)
+        assertTrue(again.device.session.behind, "her Spark still to show")
+        assertNotEquals(GameDevice.Status.CatchUp, again.device.status, "the playback he started goes on")
+    }
+
     // HIS-006 (merge gate 2026-11-20, CoreLoopTest: Alice's turn played back a second time): Bob's live table has shown Alice's land, but
     // the server hasn't heard so yet (his report not sent); the game loads again while his table is live, at the server's
     // older local head of his: what he had seen shows again at once instead of playing back, and his report goes out

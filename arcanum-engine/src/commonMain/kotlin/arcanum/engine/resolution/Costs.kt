@@ -109,7 +109,8 @@ internal object Costs {
             is CostPart.RemoveCounters -> counterSources(scope, payer, part).let { from ->
                 if (part.distributed) from.sumOf { countersOn(scope, it, part.kind) } >= scope.value(part.amount) else from.size >= count(scope, part.from)
             }
-            // khm fixes: not on an object that is gone (CR 400.7); aer fixes: nor with nothing to put them on, or where they can't be put (CR 118.3)
+            // khm fixes: counters on the source itself go wherever it is ("you may put a voyage counter on it" of a card in exile, CR 122.1), and can't
+            // be put once it is gone (CR 400.7); aer fixes, cr 25: nor with nothing to put them on, or where they can't be put (CR 118.3, 614.17b)
             is CostPart.PutCounters -> counterHolders(scope, payer, part).size >= count(scope, part.on)
             is CostPart.GetCounters -> true
             is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
@@ -332,9 +333,10 @@ internal object Costs {
             }
             // msh: "Get five poison counters" (ward, CR 122.1)
             is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(payer), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
-            is CostPart.PutCounters -> (if (part.on is CostObjects.Choose) choose(scope, payer, part.on, Zone.Battlefield, "put counters on") { canHold(scope, part, it) }
+            is CostPart.PutCounters -> (if (part.on is CostObjects.Choose) choose(scope, payer, part.on, Zone.Battlefield, "put counters on") { canHold(scope, payer, part, it) }
                 else counterHolders(scope, payer, part)).forEach { id ->
-                Actions.putCounters(act, cause, TargetRef.Object(id), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
+                // the payer puts them ("if you would put", CR 118.3, 614.1a), as [canHold] judges
+                Actions.putCounters(act, cause.copy(controller = payer), TargetRef.Object(id), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
             }
             is CostPart.Loyalty -> scope.self?.let { id ->
                 val n = scope.value(part.amount)
@@ -420,11 +422,11 @@ internal object Costs {
         CostObjects.Self -> listOfNotNull(scope.self)
         is CostObjects.These -> scope.objects(on.objects)
         is CostObjects.Choose -> candidates(scope, payer, on, Zone.Battlefield)
-    }.filter { id -> scope.act.state.obj(id)?.phasedOut == false && canHold(scope, part, id) }
+    }.filter { id -> scope.act.state.obj(id)?.phasedOut == false && canHold(scope, payer, part, id) }
 
-    /** aer fixes: whether nothing stops [part]'s counters from being put on [id] ("Counters can't be put on artifacts, creatures, …", CR 614.17b). */
-    private fun canHold(scope: Scope, part: CostPart.PutCounters, id: ObjectId): Boolean = scope.value(part.amount) <= 0 ||
-        Actions.canPutCounters(scope.act, scope.cause, TargetRef.Object(id), part.kind)
+    /** aer fixes: whether nothing stops [payer] from putting [part]'s counters on [id] ("Counters can't be put on artifacts, creatures, …", CR 614.17b). */
+    private fun canHold(scope: Scope, payer: PlayerId, part: CostPart.PutCounters, id: ObjectId): Boolean = scope.value(part.amount) <= 0 ||
+        Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), TargetRef.Object(id), part.kind)
 
     /** The objects [payer] could use for [what] in [zone]: their own permanents, or cards they own there. */
     /** znr sweep: whether a permanent can be sacrificed by this cost: not one that can't be ([Actions.cantBeSacrificed], CR 701.21a), so an

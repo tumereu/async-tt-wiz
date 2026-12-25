@@ -1386,7 +1386,8 @@ internal object Actions {
                 // marked before this event is removed as it is dealt
                 Modification.HealsOtherDamage -> {
                     (damage.recipient as? TargetRef.Object)?.let { r -> act.obj(r.id) }?.let { o ->
-                        if (o.damage > 0 || o.deathtouchDamage) act.record(Change.DamageMarked(o.id, o.damage, 0, o.deathtouchDamage, false))
+                        // cr 25: healing removes marked damage only: it has still been dealt damage by a source with deathtouch (CR 701.69a, 704.5h)
+                        if (o.damage > 0) act.record(Change.DamageMarked(o.id, o.damage, 0, o.deathtouchDamage, o.deathtouchDamage))
                     }
                     damage
                 }

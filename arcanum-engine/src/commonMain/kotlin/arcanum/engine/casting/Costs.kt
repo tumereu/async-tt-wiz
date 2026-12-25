@@ -375,6 +375,17 @@ internal object Costs {
         arcanum.api.Objects.ThisAbility -> false
     }
 
+    // cr 25
+    /** Whether counters of a kind can't be put on an object by [player] paying a cost of [source] ("… can't have counters put on them", CR 614.17b). */
+    fun countersBarred(snap: Snapshot, player: PlayerId, source: ObjectId?): (ObjectId, arcanum.api.CounterKind) -> Boolean {
+        // worked out on a board of its own only when some effect keeps counters off something
+        if (snap.view.game.rules.none { r -> (r.mechanic as? Mechanic.Replacement)?.let { it.event is arcanum.api.EventPattern.CountersPut && arcanum.api.Modification.Skip in it.modify } == true })
+            return { _, _ -> false }
+        val act = arcanum.engine.action.Act(arcanum.engine.change.Recorder(snap.state.deepCopy(), snap.view, snap.prefs), arcanum.engine.action.Asker.NONE)
+        val cause = arcanum.engine.action.Cause(player, source, key = "cost")
+        return { id, kind -> !arcanum.engine.action.Actions.canPutCounters(act, cause, arcanum.engine.state.TargetRef.Object(id), kind) }
+    }
+
     /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred]. */
     fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
                      castOrActivate: Boolean = true, manaAbility: Boolean = false): ObjectChoice? {
@@ -422,7 +433,8 @@ internal object Costs {
         }
         // aer fixes, CR 118.3: a cost can't be paid in part, so an object the counters are removed from has them all; one of those they are
         // removed from among has at least one, and together the chosen ones have them all (the total below)
-        val counters = (part as? CostPart.RemoveCounters)?.let { eval.value(it.amount) } ?: 0
+        val removed = (part as? CostPart.RemoveCounters)?.let { eval.value(it.amount) } ?: 0
+        val barred by lazy { countersBarred(snap, player, self) } // cr 25
         val options = candidates.filter { id ->
             // CR 602.2b, 701.26a: the {T} of the same cost has tapped the source first, so "Tap an untapped creature" can't be the source
             id != self && !(part is CostPart.TapObjects && id == tappedByCost) && eval.matches(choose.filter, id) && when (part) {
@@ -431,7 +443,10 @@ internal object Costs {
                     ?.let { p -> snap.view[id]?.has { it is Mechanic.CantTapFor && it.keyword == p.keyword } } != true
                 is CostPart.UntapObjects -> s.obj(id)?.tapped == true && !cantUntap(snap, id) // cr 08
                 is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) // znr chunk 07b
-                is CostPart.RemoveCounters -> eval.property(arcanum.api.NumericProperty.Counters(part.kind), id) >= if (part.distributed) 1 else counters
+                is CostPart.RemoveCounters -> eval.property(arcanum.api.NumericProperty.Counters(part.kind), id) >= if (part.distributed) 1 else removed
+                // cr 25: nor what the counters can't be put on (CR 701.68b, 614.17b)
+                is CostPart.PutCounters -> eval.value(part.amount) <= 0 || !barred(id, part.kind)
+                is CostPart.Action -> part.action !is arcanum.api.KeywordAction.Blight || !barred(id, arcanum.api.CounterKind.PowerToughness(-1, -1))
                 else -> true
             }
         }
@@ -440,8 +455,8 @@ internal object Costs {
         // rtr chunk 07: only objects with enough others sharing the quality can be among the chosen
         val sharing = choose.shared?.let { q -> options.filter { a -> options.count { b -> b != a && eval.shares(q, a, b) } >= (count ?: 1) - 1 } } ?: options
         // aer fixes: the counters taken from among them, together (CR 118.3, 601.2h); none (X = 0) ask nothing of the chosen ones
-        val total = choose.total ?: (part as? CostPart.RemoveCounters)?.takeIf { it.distributed && counters > 0 }
-            ?.let { arcanum.api.Total(arcanum.api.NumericProperty.Counters(it.kind), arcanum.api.Value.Fixed(counters)) }
+        val total = choose.total ?: (part as? CostPart.RemoveCounters)?.takeIf { it.distributed && removed > 0 }
+            ?.let { arcanum.api.Total(arcanum.api.NumericProperty.Counters(it.kind), arcanum.api.Value.Fixed(removed)) }
         return if (total != null) ObjectChoice(sharing, 1, null, text, total, choose.shared, choose.distinct)
             // lci: "one or more", "four or more" (craft, CR 702.167a)
             else ObjectChoice(sharing, if (choose.upTo) 0 else count ?: choose.atLeast ?: 0, count, text, null, choose.shared, choose.distinct)

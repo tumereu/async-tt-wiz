@@ -40,6 +40,9 @@ class AerFixCostsScenariosTest {
     private val witherer = Cards.invent("Aer Withering Toll", "{2}{B}", "Creature — Zombie",
         "When this creature enters, you may put a -1/-1 counter on another creature you control. If you do, draw a card.", "2/2")
     private val stillness = Cards.invent("Aer Grave Stillness", "{2}{W}", "Enchantment", "Counters can't be put on artifacts, creatures, enchantments, or lands.")
+    private val chain = Cards.invent("Aer Frostbound Chain", "{1}{U}", "Enchantment — Aura",
+        "Enchant creature\nEnchanted creature can't become untapped and can't have counters put on it.")
+    private val censer = Cards.invent("Aer Blistering Censer", "{2}", "Artifact", "{1}, Put a -1/-1 counter on a creature you control: You gain 1 life.")
     private val keeper = Cards.invent("Aer Vault Keeper", "{4}", "Artifact Creature — Construct",
         "When this creature dies, reveal cards from the top of your library until you reveal a nonland card with mana value 3 or less. You may cast that card without paying its mana cost. Put all revealed cards not cast this way on the bottom of your library in a random order.", "3/3")
     private val prospect = Cards.invent("Aer Deep Prospect", "{3}{R}", "Enchantment",
@@ -324,6 +327,51 @@ class AerFixCostsScenariosTest {
         expect {
             ox.counters(minus) shouldBe 1
             alice.hand has "Island"
+        }
+    }
+
+    /** Alice's chained Ox can't get a counter while her Bear and her Rival can: she is asked among those two, as she activates an ability and as one
+     * resolves. */
+    // CR 118.3, 602.2b, 614.17b
+    @Test
+    fun aCounterGoesOnlyOnACreatureThatCanGetIt() = scenario(players = 3) {
+        alice.battlefield("Swamp", "Swamp", "Swamp", "Swamp", censer, chain, ox, bear, rival)
+        attach(chain, to = ox)
+        alice.hand(witherer)
+        alice.library("Island", "Plains")
+        val can = setOf(card(bear), card(rival))
+        alice.activates(censer)
+        assertEquals(can, decision<Decision.ChooseObjects>().options.toSet())
+        alice.chooses(rival)
+        resolveAll()
+        alice.casts(witherer)
+        resolveAll()
+        may(true)
+        assertEquals(can, decision<Decision.ChooseObjects>().options.toSet())
+        alice.chooses(rival)
+        expect {
+            rival.counters(minus) shouldBe 2
+            ox.counters(minus) shouldBe 0
+            alice.life shouldBe 21
+            alice.hand has "Island"
+        }
+    }
+
+    /** Only the chained Ox is there: the ability isn't offered, and as the other resolves nothing is asked and no card drawn. */
+    // CR 118.3, 118.12, 614.17b
+    @Test
+    fun aCreatureThatCantGetTheCounterPaysNothing() = scenario {
+        alice.battlefield("Swamp", "Swamp", "Swamp", "Swamp", censer, chain, ox)
+        attach(chain, to = ox)
+        alice.hand(witherer)
+        alice.library("Island")
+        assertFalse(offered(censer), "only the Ox, which can't get the counter")
+        alice.casts(witherer)
+        resolveAll()
+        assertNull(pending, "the Ox can't get the counter")
+        expect {
+            alice.hand.isEmpty()
+            ox.counters(minus) shouldBe 0
         }
     }
 

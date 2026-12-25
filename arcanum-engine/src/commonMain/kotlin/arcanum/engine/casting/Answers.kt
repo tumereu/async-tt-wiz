@@ -263,7 +263,8 @@ internal object Answers {
         is Question.Modes -> if (noModes(plan, q.modes)) Answer.Modes(emptyList()) else null
         is Question.Objects -> {
             val ch = q.choice
-            if (ch.max == 0 || ch.options.isEmpty() && ch.min == 0 && ch.total == null && ch.distinct == null &&
+            // Nothing can be chosen and nothing is needed, a total of 0 too (cr 24: evidence 0 from an empty graveyard, CR 701.59a)
+            if (ch.max == 0 || ch.options.isEmpty() && ch.min == 0 && ch.distinct == null &&
                 (prefs.skipsWhenNoChoice(plan.player) || !plan.choosesFromHand(q.key))) Answer.Objects(emptyList())
             else if (ch.total == null && ch.shared == null && ch.distinct == null && ch.max != null && ch.min == ch.max && ch.options.size == ch.min) Answer.Objects(ch.options) else null
         }

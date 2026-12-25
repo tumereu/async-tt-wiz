@@ -2316,6 +2316,28 @@ internal object Effects {
     }
 
     private fun replacedGuard(applied: arcanum.engine.view.AppliedMechanic, verb: String) = "\$$verb-replaced:${applied.source}:${applied.origin?.key}"
+    /**
+     * cr 24, CR 701.63a, 101.4, 608.2e: [action]'s permanents endure at the same time: each one's controller (or last controller), in APNAP order,
+     * chooses for each of theirs; then those chosen for get their counters, and the Spirits for the others (and for those that couldn't get any) are
+     * created together.
+     */
+    private fun endureTogether(scope: Scope, action: KeywordAction.Endure) {
+        val act = scope.act
+        val n = scope.value(action.count)
+        if (n <= 0) return // CR 701.63b
+        val owned = scope.objects(action.objects).distinct().mapNotNull(lastControlled(scope))
+        val enduring = act.state.apnap().flatMap { p -> owned.filter { it.first == p } }
+        val counters = enduring.filter { (p, ids) ->
+            act.chooseOption(p, ids.single(), listOf(KeywordExpansions.ENDURE_COUNTERS, KeywordExpansions.ENDURE_SPIRIT)) == KeywordExpansions.ENDURE_COUNTERS
+        }.map { it.second.single() }
+        val got = counters.filter { act.state.obj(it)?.zone == Zone.Battlefield &&
+            Actions.putCounters(act, scope.cause, TargetRef.Object(it), CounterKind.PowerToughness(1, 1), n) > 0 }.toSet()
+        val values = Actions.tokenValues(act, scope.eval(), KeywordExpansions.enduredSpirit(Value.Fixed(n)))
+        val spirits = enduring.filter { it.second.single() !in got }.groupBy { it.first }.map { (p, theirs) -> Actions.TokenRequest(values!!, theirs.size, p) }
+        if (spirits.isNotEmpty()) tokensCreated(scope, Actions.createTokensTogether(act, scope.cause, spirits).flatten(), null, null)
+        enduring.forEach { (p, ids) -> act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Endure, p, ids))) }
+    }
+
     private const val CONNIVER = "\$conniver"
 
     /** ecl: the creatures [player] could blight (CR 701.68a): creatures they control that -1/-1 counters can be put on (cr 25, CR 701.68b). */
@@ -2345,6 +2367,8 @@ internal object Effects {
     private fun keywordAction(scope: Scope, action: KeywordAction, bind: String?) {
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
         if (action is KeywordAction.Connive) return connive(scope, action)
+        // cr 24: several permanents endure together, each its controller's choice (CR 701.63a)
+        if (action is KeywordAction.Endure && scope.objects(action.objects).distinct().size > 1) return endureTogether(scope, action)
         // soi chunk 03: investigating twice is investigating, then investigating again (CR 701.16a): each Clue is created by itself, so "whenever one or more
         // tokens you control enter" triggers for each of them and what replaces creating tokens applies to each; how often is worked out first
         if (action is KeywordAction.Investigate && action.count != Value.Fixed(1)) {
@@ -2715,9 +2739,11 @@ internal object Effects {
         })
         val manifested = chosen.firstOrNull()?.let { moved[it] }?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }
         manifested?.let { Actions.tapStatus(act, it, StatusFlag.Marked(ObjectMark.Manifested), true) }
-        val rest = top.filterNot { it in chosen }.filter { act.state.obj(it) != null }
-        val graveyard = Actions.moveTo(act, scope.cause, rest, Zone.Graveyard)
-        act.record(Change.Happened(GameEvent.ManifestedDread(player, manifested, graveyard.values.toList())))
+        // cr 24, CR 701.62a, 701.40f: the cards not manifested: also the chosen one, when it can't enter the battlefield
+        val rest = top.filter { act.state.obj(it)?.zone == Zone.Library }
+        // only cards really put there are "put into your graveyard this way": not one exiled instead (CR 614.6)
+        val graveyard = Actions.moveTo(act, scope.cause, rest, Zone.Graveyard).values.filter { act.state.obj(it)?.zone == Zone.Graveyard }
+        act.record(Change.Happened(GameEvent.ManifestedDread(player, manifested, graveyard)))
         act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.ManifestDread, player, listOfNotNull(manifested))))
         scope.bind(bind, NamedValue.Objects(listOfNotNull(manifested)))
     }
@@ -2726,7 +2752,9 @@ internal object Effects {
      * rather than its mana cost for as long as it stays there (a new object leaving exile, the effect has nothing left to apply to). */
     private fun airbend(scope: Scope, action: KeywordAction.Airbend, bind: String?) {
         val act = scope.act
-        val ids = scope.objects(action.objects).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Battlefield || o.zone == Zone.Stack } == true }.distinct()
+        // cr 24: a copy of a spell is a spell too (CR 707.10): exiled, it ceases to exist (CR 707.10a), so there is no card to cast
+        val copies = scope.objects(action.objects).filter { act.state.stackItems[it]?.kind is arcanum.engine.state.StackItemKind.SpellCopy && act.state.obj(it) == null }.distinct()
+        val ids = scope.objects(action.objects).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Battlefield || o.zone == Zone.Stack } == true }.distinct() + copies
         if (ids.isEmpty()) { scope.bind(bind, NamedValue.Objects(emptyList())); return }
         val moved = Actions.move(act, scope.cause, ids.map { PlannedMove(it, Zone.Exile, meanings = listOf(Meaning.Exiled)) })
         val exiled = ids.flatMap { moved.all(it) }.filter { act.state.obj(it)?.zone == Zone.Exile && act.state.obj(it)?.token == false }
@@ -2744,7 +2772,9 @@ internal object Effects {
             })
         }
         scope.bind(bind, NamedValue.Objects(exiled))
-        act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Airbend, scope.actor, exiled)))
+        // CR 701.65b: only when one or more objects were exiled, tokens and copies of spells included
+        if (copies.any { act.state.stackItems[it] == null } || ids.any { id -> moved.all(id).any { act.state.obj(it)?.zone == Zone.Exile } })
+            act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Airbend, scope.actor, exiled)))
     }
 
     private const val POPULATED = "\$populated"

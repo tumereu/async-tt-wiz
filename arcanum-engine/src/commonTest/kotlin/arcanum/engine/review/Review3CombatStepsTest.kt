@@ -165,7 +165,7 @@ class Review3CombatStepsTest {
 
     /** A blocked first striker whose blocker died in the first step deals no damage in the second step without
      * trample; with double strike and trample it deals all of it to the player then. */
-    // CR 510.4, 702.19e, 509.1h
+    // CR 510.4, 702.19d, 509.1h
     @Test
     fun doubleStrikeTrampleOverADeadBlocker() = scenario {
         alice.battlefield("Gravehorde Spellcaller", doubleStrikeBanner)

@@ -20,5 +20,9 @@
     <logger name="org.asyncttwiz.server.game.EngineGames" level="INFO" additivity="false">
         <appender-ref ref="COMMAND_LATENCY"/>
     </logger>
+    <!-- The host's admin commands: the socket opened or not, commands that failed; what a command did is GameService's. -->
+    <logger name="org.asyncttwiz.server.AdminCommands" level="INFO" additivity="false">
+        <appender-ref ref="COMMAND_LATENCY"/>
+    </logger>
     <root level="OFF"/>
 </configuration>

@@ -32,6 +32,7 @@ import org.asyncttwiz.appui.elapsedRealtime
 import org.asyncttwiz.appui.rememberShortNote
 import org.asyncttwiz.appui.rememberMoveVibration
 import kotlin.concurrent.Volatile
+import org.asyncttwiz.protocol.game.TableChange as GameTableChange
 import org.asyncttwiz.appui.AtomicReference
 import org.asyncttwiz.appui.edgeToEdgeDialogProperties
 
@@ -289,7 +290,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                     undone != null && undone.branch -> eventText.moved(t.cursor)
                     // HIS-168, HIS-236: what it took back (and a library reshuffled by your free undo, HIS-042) only logged
                     undone != null -> {
-                        AppLog.info("game", "${if (undone.by == accountId) "Your own" else "The other player's"} undo, shown " +
+                        AppLog.info("game", "${when (undone.by) { accountId -> "Your own undo"; GameTableChange.AdminRewind.AUTHOR -> "The admin's rewind"; else -> "The other player's undo" }}, shown " +
                             "without a top text: " + EngineEventText.undoNote(undone, accountId, names).replace('\n', ' '))
                         eventText.moved(t.cursor)
                     }
@@ -592,7 +593,9 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                             TableCentreAction(if (shown.branchStop) "${routes.opponentName} responded differently from here · ${PointerWords.tap(desktopLayout)} to continue"
                             else when (shown.takeBack?.undo) {
                                 false -> "${routes.opponentName} responded differently · ${PointerWords.tap(desktopLayout)} to watch"
-                                true -> "${routes.opponentName} undid moves · ${PointerWords.tap(desktopLayout)} to watch"
+                                // HIS-299: the server's admin took the game back
+                                true -> if (shown.takeBack?.by == GameTableChange.AdminRewind.AUTHOR) "The game was rewound · ${PointerWords.tap(desktopLayout)} to watch"
+                                    else "${routes.opponentName} undid moves · ${PointerWords.tap(desktopLayout)} to watch"
                                 null -> "${routes.opponentName} has made moves · ${PointerWords.tap(desktopLayout)} to watch"
                             }, watch)
                             else null,

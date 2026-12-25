@@ -9,11 +9,17 @@ import org.asyncttwiz.server.accounts.ResetMailSettings;
 
 /** Explicit runtime inputs only; Spring's arbitrary environment/property binding is not enabled. */
 public record ServiceSettings(DatabaseSettings database, URI publicBaseUrl, InetAddress publicAddress,
-                              int publicPort, InetAddress healthAddress, int healthPort, ResetMailSettings resetMail) {
+                              int publicPort, InetAddress healthAddress, int healthPort, ResetMailSettings resetMail,
+                              java.nio.file.Path adminSocket) {
+    /** Without the host's admin commands (SYS-215: ADMIN_SOCKET unset). */
+    public ServiceSettings(DatabaseSettings database, URI base, InetAddress address, int port,
+                           InetAddress healthAddress, int healthPort, ResetMailSettings resetMail) {
+        this(database, base, address, port, healthAddress, healthPort, resetMail, null);
+    }
     // Embedded foundation checks may omit adapters; the actual serve command requires mail configuration.
     public ServiceSettings(DatabaseSettings database, URI base, InetAddress address, int port,
                            InetAddress healthAddress, int healthPort) {
-        this(database, base, address, port, healthAddress, healthPort, null);
+        this(database, base, address, port, healthAddress, healthPort, (ResetMailSettings) null);
     }
     public static ServiceSettings fromEnvironment(Map<String, String> environment) throws IOException {
         var database = DatabaseSettings.fromEnvironment(environment);
@@ -30,7 +36,13 @@ public record ServiceSettings(DatabaseSettings database, URI publicBaseUrl, Inet
         return new ServiceSettings(database, base,
                 address(environment, "SERVER_ADDRESS", "0.0.0.0"), port,
                 address(environment, "HEALTH_ADDRESS", "127.0.0.1"), healthPort,
-                ResetMailSettings.fromEnvironment(environment));
+                ResetMailSettings.fromEnvironment(environment), adminSocket(environment));
+    }
+
+    /** SYS-215: the socket file the host's admin commands go through (ADMIN_SOCKET), null when unset. */
+    public static java.nio.file.Path adminSocket(Map<String, String> environment) {
+        String value = environment.get("ADMIN_SOCKET");
+        return value == null || value.isBlank() ? null : java.nio.file.Path.of(value);
     }
 
     private static InetAddress address(Map<String, String> values, String key, String fallback) throws IOException {

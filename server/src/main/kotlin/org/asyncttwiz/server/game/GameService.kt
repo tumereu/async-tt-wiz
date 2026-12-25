@@ -12,6 +12,7 @@ import org.asyncttwiz.server.decks.Lending
 import org.asyncttwiz.server.generated.tables.Game.GAME
 import org.asyncttwiz.server.generated.tables.GameInbox.GAME_INBOX
 import org.asyncttwiz.server.generated.tables.GameOutbox.GAME_OUTBOX
+import org.asyncttwiz.server.generated.tables.GamePlay.GAME_PLAY
 import org.asyncttwiz.server.generated.tables.GameRevision.GAME_REVISION
 import org.asyncttwiz.server.generated.tables.GameStream.GAME_STREAM
 import org.asyncttwiz.server.generated.tables.Invitation.INVITATION
@@ -27,6 +28,9 @@ class GameProtocolFailure(val code: String, val retryable: Boolean = false) : Ru
 
 /** The longest reason of an engine refusal the server's log and the sender's [GameResult.detail] carry (problem report JVPJ8Y). */
 private const val MAX_REFUSAL_DETAIL = 300
+
+/** SYS-215: how many of a match's last events an admin's dry run without a point lists. */
+private const val ADMIN_LISTED = 30
 
 /** One durable request/execution domain per persistent game: preparation, and the play on engine state. */
 class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
@@ -446,6 +450,76 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
     }
         committedEngine?.let(engineGames::committed)
         return executed
+    }
+
+    /** What an admin's rewind came to ([adminRewind]): [refused], why nothing was done, or null; [report], what it did, would do or lists; and for one
+     * that was made, its [game] and stored [revision] for the open tables. */
+    class AdminAnswer(val refused: String?, val report: List<String> = emptyList(), val game: String? = null, val revision: String? = null)
+
+    /**
+     * SYS-215 (owner, 2026-12-25): the server's admin takes the running match [play] back to just after its event [target] because of [reason]
+     * ([EngineGames.adminRewind]), as one change of the game: its revision, the "Your move" notices of whoever the game newly waits for (both players
+     * may be) and those that no longer hold. With [dryRun] all of it is worked out the same way and then dropped; without a [target] it only lists
+     * the match's last events. A match that ended is never reopened. Logged in full, a refusal too.
+     */
+    fun adminRewind(play: String, target: String?, reason: String, dryRun: Boolean, forceFinished: Boolean): AdminAnswer {
+        val log = org.slf4j.LoggerFactory.getLogger(GameService::class.java)
+        val asked = "Admin rewind${if (dryRun) " (dry run)" else ""} of play $play to ${target ?: "(the last events listed)"}" +
+            "${if (forceFinished) ", --force-finished" else ""}, reason \"$reason\""
+        log.info("{}: asked by the host's command", asked)
+        var made: EngineGames.Outcome? = null
+        val answer = runtime.transaction { connection ->
+            val sql = DSL.using(connection, SQLDialect.POSTGRES)
+            try { adminRewind(sql, play, target, reason, dryRun, forceFinished) { made = it } }
+            catch (refusal: org.asyncttwiz.protocol.game.Refusal) { connection.rollback(); AdminAnswer(refusal.reason) }
+                .also { if (dryRun) connection.rollback() }
+        }
+        if (answer.refused != null) log.info("{}: refused: {}", asked, answer.refused)
+        else {
+            if (!dryRun) made?.let(engineGames::committed)
+            // The list of a dry run without a point changes nothing and is only for the admin's screen
+            if (target != null) answer.report.forEach { log.info("{}: {}", asked, it) }
+            log.info("{}: {}", asked, if (dryRun) "nothing changed" else "done")
+        }
+        return answer
+    }
+
+    private fun adminRewind(sql: DSLContext, play: String, target: String?, reason: String, dryRun: Boolean, forceFinished: Boolean,
+        made: (EngineGames.Outcome) -> Unit): AdminAnswer {
+        fun refuse(why: String): Nothing = throw org.asyncttwiz.protocol.game.Refusal(why)
+        if (!DeckValidation.uuid(play)) refuse("$play is no play id")
+        if (reason.isBlank()) refuse("a rewind needs a reason")
+        if (target == null && !dryRun) refuse("a rewind needs an event to go back to")
+        val playId = UUID.fromString(play)
+        val gameId = sql.select(GAME_PLAY.GAME_ID).from(GAME_PLAY).where(GAME_PLAY.ID.eq(playId)).fetchOne(GAME_PLAY.GAME_ID) ?: refuse("there is no play $play")
+        val game = sql.selectFrom(GAME).where(GAME.ID.eq(gameId)).forUpdate().fetchOne() ?: refuse("there is no game of play $play")
+        if (game.lifecycle != "ACTIVE" || game.currentPlay != playId) refuse("the match has ended: its result is recorded and the game went on, so it is never reopened")
+        if (target == null) return AdminAnswer(null, engineGames.lastEvents(sql, playId, ADMIN_LISTED))
+        val now = java.time.OffsetDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC)
+        val rewound = engineGames.adminRewind(sql, playId, target, reason,
+            { player -> OpponentPresences.read(sql, game.id, player, now).state == PresenceState.ONLINE }, game.reshuffleOnUndo != false, forceFinished)
+        val engine = rewound.outcome
+        val before = game.revision!!
+        val revision = Math.addExact(before, 1)
+        val updatedAt = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+        sql.update(GAME).set(GAME.REVISION, revision).set(GAME.UPDATED_AT, updatedAt)
+            .set(GAME.ACTIVITY_AT, now.truncatedTo(java.time.temporal.ChronoUnit.MICROS)).where(GAME.ID.eq(game.id)).execute()
+        game.revision = revision; game.updatedAt = updatedAt
+        val request = UUID.randomUUID()
+        val encoded = GameWire.encode(GameRevision(game.id.toString(), before.toString(), revision.toString(), request.toString(),
+            org.asyncttwiz.protocol.game.TableChange.AdminRewind.AUTHOR, GameScope(game.id.toString()), lobby.summary(sql, game, engine.attention),
+            engineEvent = engine.events.first(), engine = engine.update))
+        sql.insertInto(GAME_REVISION).set(GAME_REVISION.GAME_ID, game.id).set(GAME_REVISION.REVISION, revision).set(GAME_REVISION.PAYLOAD, encoded).execute()
+        val players = listOfNotNull(game.inviterId, game.recipientId)
+        for (player in players) {
+            val id = player.toString()
+            if (id in engine.endedWaits) org.asyncttwiz.server.activity.ActivityService.waitWithdrawn(sql, player, game.id)
+            // The notice names the opponent, as every "Your move" does: the admin is nobody to play against
+            if (id in engine.newWaits) org.asyncttwiz.server.activity.ActivityService.record(sql, player, ActivityKind.GAME, game.id, request,
+                players.first { it != player }, time = engine.stopTimes[id] ?: updatedAt, yourMove = true, move = true)
+        }
+        made(engine)
+        return AdminAnswer(null, rewound.report, game.id.toString(), encoded)
     }
 
     /** When a request is answered, on the cleanup's clock (LOB-261: answered requests go [org.asyncttwiz.server.history.GameCleanup.REQUESTS] after it). */

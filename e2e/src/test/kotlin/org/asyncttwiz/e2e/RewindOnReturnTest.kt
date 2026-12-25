@@ -372,4 +372,37 @@ class RewindOnReturnTest : E2e() {
         assertEquals(null, seen.watch, "no centre text live")
         assertTrue(seen.boards.none { it.takeBack != null }, "nothing held live")
     }
+
+    // ---- (c) The admin's rewind while away
+
+    // SYS-215, HIS-299, HIS-298, HIS-158 (owner, 2026-12-25): Bob had seen Alice's cast and left; the server's admin takes the game back to before it. Alice,
+    // at the table, sees it at once with no text; Bob's table, back, waits as he left it with "The game was rewound · Tap to watch", and his tap takes
+    // the cast back in one animation. Both logs end with the admin's line
+    @Test fun theAdminsRewindWaitsForATapFromANotification() {
+        val cast = aliceCastsAHeraldWhileBobIsAway(endTurn = false)
+        val seen = watching(bob)
+        bob.back()
+        waitUntil("Bob's playback stopping at Alice's Herald") {
+            if (bob.status == GameDevice.Status.CatchUp) bob.once { bob.tapToWatch() }
+            bob.status is GameDevice.Status.Stopped && bob.state.stack.isNotEmpty()
+        }
+        waitUntil("the server told Bob saw the cast") { serverGame()?.localHeads?.get(bob.id) == cast.cast.id }
+        leaves(bob, alice, connected = false)
+        val (code, printed) = E2eStack.rewind("--play", playId(), "--to", cast.cast.parentId, "--reason", "e2e: a stuck game")
+        assertEquals(0, code, printed)
+        waitUntil("the Herald back in Alice's hand") { where(alice.shown.board, cast.herald) == "HAND" && !alice.shown.behind }
+        assertFalse(alice.showsWatch(), "live: no centre text")
+        comesBackByNotification(seen, { bob }, { bob = it }, coldStart = false)
+        waitsForTheTap(seen, bob, "The game was rewound · Tap to watch") { where(it.board, cast.herald) == "STACK" }
+        waitUntil("Bob's table live before the cast") {
+            where(bob.shown.board, cast.herald) == "HAND" && !bob.shown.behind && bob.status !is GameDevice.Status.Playing
+        }
+        val undo = seen.boards.first { s -> s.transition?.let { it.undone?.branch == false && it.backward.isNotEmpty() } == true }
+        assertTrue(assertNotNull(undo.transition).backward.any { it.id == cast.cast.id }, "the cast goes back")
+        for (player in listOf(alice, bob)) {
+            player.openGameLog(this)
+            waitUntil("the admin's line in ${player.name}'s log") { player.gameLogLines().lastOrNull() == "The game was rewound to T1 · Main 1 by the admin" }
+        }
+        assertTrue(alice.leaks.leaks.isEmpty() && bob.leaks.leaks.isEmpty())
+    }
 }

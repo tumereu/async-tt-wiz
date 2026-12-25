@@ -63,25 +63,25 @@ class AerSweepScenariosTest {
         "When this enchantment enters, you may sacrifice an artifact and a creature. If you do, draw a card.")
 
     /** [tollBase] with "you may [parts]. If you do, draw a card.": costs written in the model, for what the parser needn't read. */
-    private fun toll(name: String, vararg parts: CostPart): String {
+    private fun tollOf(name: String, vararg parts: CostPart): String {
         val card = Cards.definition(tollBase)
         return Cards.define(name, card.copy(faces = card.faces.map { face -> face.copy(name = name, abilities = face.abilities.map { a ->
-            if (a is Ability.Triggered) a.copy(instructions = a.instructions.copy(steps = a.instructions.steps.map { if (it is Step.Pay) it.copy(cost = Cost(parts.toList())) else it })) else a }) }))
+            if (a is Ability.Triggered) a.copy(instructions = a.instructions.copy(steps = a.instructions.steps.map { if (it is Step.Pay) it.copy(cost = Cost(parts.toList()), steps = emptyList()) else it })) else a }) }))
     }
     private fun a(type: CardType, count: Int = 1) = CostObjects.Choose(ObjectFilter.Type(type), Value.Fixed(count))
     private val aCreature = a(CardType.Creature)
-    private val twoThenOne = toll("Aer Sweep Heavy Toll", CostPart.Sacrifice(a(CardType.Artifact, 2)), CostPart.Sacrifice(aCreature))
-    private val tapAndSacrifice = toll("Aer Sweep Weary Toll", CostPart.TapObjects(aCreature), CostPart.Sacrifice(aCreature))
-    private val sacrificeAndTap = toll("Aer Sweep Grim Toll", CostPart.Sacrifice(aCreature, preBind = "sacrificed"), CostPart.TapObjects(aCreature))
-    private val counterAndTap = toll("Aer Sweep Marked Toll", CostPart.PutCounters(CounterKind.PowerToughness(1, 1), Value.Fixed(1), aCreature), CostPart.TapObjects(aCreature))
-    private val tapAndTap = toll("Aer Sweep Tired Toll", CostPart.TapObjects(aCreature), CostPart.TapObjects(aCreature))
-    private val sacrificeAndCounter = toll("Aer Sweep Late Toll", CostPart.Sacrifice(aCreature), CostPart.PutCounters(CounterKind.PowerToughness(1, 1), Value.Fixed(1), aCreature))
-    private val eitherAndSacrifice = toll("Aer Sweep Forked Toll",
+    private val twoThenOne = tollOf("Aer Sweep Heavy Toll", CostPart.Sacrifice(a(CardType.Artifact, 2)), CostPart.Sacrifice(aCreature))
+    private val tapAndSacrifice = tollOf("Aer Sweep Weary Toll", CostPart.TapObjects(aCreature), CostPart.Sacrifice(aCreature))
+    private val sacrificeAndTap = tollOf("Aer Sweep Grim Toll", CostPart.Sacrifice(aCreature, preBind = "sacrificed"), CostPart.TapObjects(aCreature))
+    private val counterAndTap = tollOf("Aer Sweep Marked Toll", CostPart.PutCounters(CounterKind.PowerToughness(1, 1), Value.Fixed(1), aCreature), CostPart.TapObjects(aCreature))
+    private val tapAndTap = tollOf("Aer Sweep Tired Toll", CostPart.TapObjects(aCreature), CostPart.TapObjects(aCreature))
+    private val sacrificeAndCounter = tollOf("Aer Sweep Late Toll", CostPart.Sacrifice(aCreature), CostPart.PutCounters(CounterKind.PowerToughness(1, 1), Value.Fixed(1), aCreature))
+    private val eitherAndSacrifice = tollOf("Aer Sweep Forked Toll",
         CostPart.OneOf(listOf(Cost(listOf(CostPart.Sacrifice(aCreature))), Cost(listOf(CostPart.PayLife(Value.Fixed(2)))))), CostPart.Sacrifice(aCreature))
     private val oneMana = CostPart.Mana(ManaCost(listOf(ManaSymbol.Generic(1))))
-    private val manaAndArtifact = toll("Aer Sweep Paid Toll", oneMana, CostPart.Sacrifice(a(CardType.Artifact)))
-    private val landAndMana = toll("Aer Sweep Earthen Toll", CostPart.Sacrifice(a(CardType.Land)), oneMana)
-    private val tapThreePower = toll("Aer Sweep Crowded Toll",
+    private val manaAndArtifact = tollOf("Aer Sweep Paid Toll", oneMana, CostPart.Sacrifice(a(CardType.Artifact)))
+    private val landAndMana = tollOf("Aer Sweep Earthen Toll", CostPart.Sacrifice(a(CardType.Land)), oneMana)
+    private val tapThreePower = tollOf("Aer Sweep Crowded Toll",
         CostPart.TapObjects(CostObjects.Choose(ObjectFilter.Type(CardType.Creature), null, total = Total(NumericProperty.Power, Value.Fixed(3)))))
 
     /** Alice has [permanents] and a [toll] that enters: its cost is asked about, or can't be paid. */

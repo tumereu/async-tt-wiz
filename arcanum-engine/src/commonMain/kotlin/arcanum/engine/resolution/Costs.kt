@@ -294,16 +294,19 @@ internal object Costs {
 
     /** What the parts of [uses] could take, each the fewest it can: one object for a total that needs any number, or as many as it needs in the order given. */
     private fun taken(scope: Scope, uses: List<Use>): Sequence<Map<Use, List<ObjectId>>> = sequence {
-        val first = uses.firstOrNull() ?: run { yield(emptyMap()); return@sequence }
+        if (uses.isEmpty()) { yield(emptyMap()); return@sequence }
+        val first = uses.first()
         val rest = uses.drop(1)
         val what = arcanum.engine.casting.Costs.objectsOf(first.part) as? CostObjects.Choose
         val together = what?.total != null || what?.shared != null || what?.distinct != null || (first.part as? CostPart.RemoveCounters)?.distributed == true
-        val picks = if (!together) subsets(first.options, first.least)
-            // the first ones that do, from each place on
-            else first.options.indices.asSequence().mapNotNull { from ->
-                val from = first.options.drop(from)
-                (1..from.size).firstOrNull { n -> suffices(scope, Use(first.part, from.take(n), first.least, false)) }?.let { from.take(it) }
-            } + if (suffices(scope, Use(first.part, emptyList(), first.least, false))) sequenceOf(emptyList()) else emptySequence()
+        // of those that must have something together, the first ones that do, from each place on
+        val picks: Sequence<List<ObjectId>> = if (!together) subsets(first.options, first.least) else sequence {
+            for (start in first.options.indices) {
+                val options = first.options.drop(start)
+                (1..options.size).firstOrNull { n -> suffices(scope, Use(first.part, options.take(n), first.least, false)) }?.let { yield(options.take(it)) }
+            }
+            if (suffices(scope, Use(first.part, emptyList(), first.least, false))) yield(emptyList())
+        }
         picks.forEach { ids ->
             val left = rest.map { if (excludes(first, it)) it.without(ids) else it }
             if (left.all { suffices(scope, it) }) taken(scope, left).forEach { after -> yield(mapOf(first to ids) + after) }

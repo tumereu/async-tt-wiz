@@ -403,6 +403,10 @@ sealed interface ManaUse {
          * color"), null for colorless where they ask a type of mana ("one mana of any type that land produced", CR 106.1b), in the
          * order they resolve; one not said here is asked. */
         val triggered: List<Color?> = emptyList(),
+        // ogw fix 9
+        /** The symbols of its own mana cost paid with 2 life each rather than mana: Phyrexian ones (CR 107.4f) and those an effect lets life pay ("For each {B} in a cost, you may pay
+         * 2 life rather than pay that mana"), as its cost has them ("{B}{B}": 4 life); null when mana pays all of it. */
+        val lifeFor: arcanum.api.ManaCost? = null,
     ) : ManaUse
     /** Tap or exile [objects] another way ([arcanum.api.ManaPaymentWay]). */
     @Serializable @SerialName("special") data class Special(val way: arcanum.api.ManaPaymentWay, val objects: List<ObjectId>) : ManaUse

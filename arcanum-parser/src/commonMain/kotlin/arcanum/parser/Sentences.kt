@@ -4771,6 +4771,17 @@ internal class Sentences(
      * …, where X is …"'). */
     private fun whereX(text: String): MatchResult? = WHERE_X.find(text)?.takeUnless { m -> text.substring(0, m.range.first).count { it == '"' } % 2 == 1 }
 
+    // ogw fixes
+    /** Whether "that creature" (or another kind of permanent) in [text], what a trigger on casting a spell with a single target does, is that target (CR 601.2c, 608.2c):
+     * the spell itself is "that spell", and only named so. */
+    private fun namesTheSingleTarget(event: EventPattern?, text: String): Boolean {
+        val spell = (event as? EventPattern.Cast)?.spell ?: return false
+        val single = ((spell as? ObjectFilter.And)?.all ?: listOf(spell)).any { it is ObjectFilter.SingleTarget && it.target != null }
+        return single && THAT_PERMANENT.containsMatchIn(text) && !THAT_SPELL.containsMatchIn(text)
+    }
+    private val THAT_PERMANENT = Regex("""\b[Tt]hat (?:creature|permanent|artifact|enchantment|land|planeswalker)\b""")
+    private val THAT_SPELL = Regex("""\b[Tt]hat spell\b""")
+
     /** [instructions] with [x] defined by the text's "where X is" (null: not defined here). */
     private fun read(text: String, x: Value?, seedTargets: List<TargetSlot>, event: EventPattern?, them: Objects?, that: Objects?, itZone: Zone?,
                      seedIt: Objects? = null, itNumber: Pair<String, arcanum.api.NumericProperty>? = null): Instructions? {
@@ -4820,6 +4831,8 @@ internal class Sentences(
         if (stateTriggerSelf) context.it = Objects.Self // fdn
         // chunk 20
         context.that = that
+        // ogw fixes: "Whenever you cast a spell that targets only a single creature, … that creature": the one it targeted as it was cast, not the spell
+        if (namesTheSingleTarget(event, text)) Objects.EventObject(EventRole.Targeted).let { context.that = it; context.it = it }
         // lci chunk 04: what "it" names, given by the caller (the card a reflexive trigger's "this way" discarded)
         if (seedIt != null) context.it = seedIt
         // blb gaps: the zone "it" is in, when the caller knows it ("you may exile it" about a permanent)
@@ -39160,8 +39173,8 @@ internal class Sentences(
         }
         // fin chunk 03: "It gains haste until end of turn." about a spell just cast (in a delayed trigger too): the spell and the permanent it
         // becomes, as the cast triggers read it
-        // ogw chunk 01: not after an object target ("gain control of target creature …, untap that creature, and it gains haste …": the target, CR 608.2c)
-        if (sentence == "It gains haste until end of turn." && context.event is EventPattern.Cast && context.targets.none { it.what is TargetKind.Objects }) {
+        // ogw chunk 01: not after an object target ("gain control of target creature …, untap that creature, and it gains haste …": the target, CR 608.2c); ogw fixes: nor of the one it targets
+        if (sentence == "It gains haste until end of turn." && context.event is EventPattern.Cast && context.it != Objects.EventObject(EventRole.Targeted) && context.targets.none { it.what is TargetKind.Objects }) {
             return listOf(Step.Do(Effect.SpellGets(Objects.EventObject(EventRole.Object), listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Haste))),
                 arcanum.api.Duration.EndOfTurn)))
         }

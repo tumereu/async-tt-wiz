@@ -153,7 +153,7 @@ internal object Effects {
             }
             is Effect.LookAt -> {
                 val ids = scope.objects(effect.objects)
-                act.show(scope.players(effect.players).firstOrNull() ?: scope.actor, ids)
+                act.show(scope.players(effect.players).firstOrNull() ?: scope.actor, ids, look = true)
                 scope.bind(effect.bind, NamedValue.Objects(ids))
             }
             is Effect.GainLife -> {

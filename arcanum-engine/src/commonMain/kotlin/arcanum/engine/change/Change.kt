@@ -359,10 +359,12 @@ sealed interface Change {
     /**
      * Cards whose identity [to] looks at (null: everyone sees them): searched, scried, looked at, revealed, the cards of a
      * choice among hidden cards. Changes nothing; a host learns from it what a player saw in passing
-     * ([arcanum.engine.Host.revealed]) and the engine which library places became known.
+     * ([arcanum.engine.Host.revealed]) and the engine which library places became known. [look]: an instruction to look at just these
+     * cards made it (CR 701.20e: "Look at the top card of your library."), not a search, a scry or a choice that shows cards on its
+     * way, so a host can show the looker the cards even when nothing is asked about them.
      */
     @Serializable @SerialName("shown")
-    data class Shown(val to: PlayerId?, val ids: List<ObjectId>) : Change {
+    data class Shown(val to: PlayerId?, val ids: List<ObjectId>, val look: Boolean = false) : Change {
         override fun inverse() = this
         override val isEvent: Boolean get() = false
     }

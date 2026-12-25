@@ -89,6 +89,12 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val GLANCE = "Ember Glance"
         /** A free "Target player reveals their hand." sorcery: its resolving reveals the target's hand (LOB-135). */
         const val EXPOSURE = "Ember Exposure"
+        /** ZON-144 (problem report PPNPF6): a free look at its caster's top card that asks about it only when it's a creature card. */
+        const val AUGUR = "Ember Augur"
+        /** STK-286 (problem report 39RUB9): a free choice of a card of a revealed hand or of a graveyard. */
+        const val REMORSE = "Ember Remorse"
+        /** Mills each opponent three cards for free, to fill a graveyard. */
+        const val EROSION = "Ember Erosion"
         /** A free "Target player reveals the top two cards of their library." sorcery (LOB-135). */
         const val AUGURY = "Ember Augury"
         /** A free instant milling fourteen with cycling {R} and "When you cycle this card, each opponent mills four cards."
@@ -333,6 +339,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("glint", Choices.GLINT, "Instant", "You gain 2 life."),
         free("glance", Choices.GLANCE, "Sorcery", "Look at target player's hand."),
         free("exposure", Choices.EXPOSURE, "Sorcery", "Target player reveals their hand."),
+        free("augur", Choices.AUGUR, "Sorcery", "Look at the top card of your library. If it's a creature card, you may reveal it and put it into your hand."),
+        free("remorse", Choices.REMORSE, "Sorcery", "Target opponent reveals their hand. You choose a nonland card from it or a card from their " +
+            "graveyard. Exile that card. You lose 1 life."),
+        free("erosion", Choices.EROSION, "Sorcery", "Each opponent mills three cards."),
         free("augury", Choices.AUGURY, "Sorcery", "Target player reveals the top two cards of their library."),
         free("reason", Choices.REASON, "Instant", REASON_TEXT),
         free("insight", Choices.INSIGHT, "Sorcery", "Reveal the top card of your library and put that card into your hand."),

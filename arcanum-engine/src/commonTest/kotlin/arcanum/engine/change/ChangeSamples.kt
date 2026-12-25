@@ -141,6 +141,7 @@ internal object ChangeSamples {
             on(base, Change.Reorder(Zone.Library, alice, base.player(alice).library, base.player(alice).library.reversed())),
             on(base, Change.LibraryPlaces(alice, emptyMap(), mapOf(base.player(alice).library.first() to 0))),
             on(base, Change.Shown(alice, base.player(alice).library)),
+            on(base, Change.Shown(alice, base.player(alice).library.take(1), look = true)),
             on(base, Change.Happened(GameEvent.CoinFlipped(alice, won = true))),
             on(base, Changes.pending(base, pending)),
             on(base, Change.InputCounted(base.inputCount, base.inputCount + 1)),

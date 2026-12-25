@@ -709,3 +709,5 @@ number	item	screenshot	catalog	decisions	sequence
 1120	Question: a cost only a loyalty counter can pay now, asked in Normal and Control, the way that can't be paid greyed	cast-panel/loyalty-counter-asked.png	STK-283 STK-284	ChooseOption
 1121	A pod game's match score while the match is open: one bar, the score on its plain middle	pod-best-of/score-open.png	LOB-284 DRF-343		Match score bar
 1122	The match won: the middle filled teal, the winner's number in gold	pod-best-of/score-won.png	LOB-284 DRF-343		Match score bar
+1125	A look at the top of your library that asks nothing about the card shows it in a panel, to you alone	engine/library-look.png	ZON-144 ZON-127
+1126	A choice whose cards lie in several zones: a heading per zone, the cards you can't choose dimmed after the others in the same row	engine/choice-two-zones.png	STK-286 STK-190 STK-224

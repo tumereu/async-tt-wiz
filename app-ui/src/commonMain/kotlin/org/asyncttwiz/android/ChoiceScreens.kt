@@ -425,7 +425,17 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                 androidx.compose.runtime.LaunchedEffect(decision.id, shownCards.size) {
                     AppLog.info("decision", "Choice ${decision.id.value} shows ${shownCards.size} of ${decision.options.size} cards, $chosen picked")
                 }
-                CardPicks(shownCards.mapNotNull { cards[it.toString()] }, chosen, inspector) { key ->
+                val engine = flow.engine
+                val others = remember(decision.id, engine) {
+                    ((if (shape.search) engine?.let { searchedOthers(it, decision) }.orEmpty() else emptyList()) + among).distinct()
+                }
+                val otherCards = others.map { it to choiceCardOf(flow, play, viewer, it) }.sortedBy { it.second.name }
+                // STK-286: cards of several zones under a heading per zone, those that can't be chosen dimmed after the others there
+                val parts = zoneParts(shownCards, otherCards.map { it.first }) { id -> engine?.obj(id)?.let { ZonePlace.of(it.zone, it.owner.value) } }
+                androidx.compose.runtime.LaunchedEffect(decision.id, parts) {
+                    AppLog.info("decision", "Choice ${decision.id.value} by zone: ${zonePartsLog(parts) { cards[it.toString()]?.name ?: "$it" }}")
+                }
+                fun toggle(key: String) {
                     val before = chosenNow()
                     picks = when {
                         key in before -> before - key
@@ -435,11 +445,15 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                     // Report DH3QX6: each tap on a card of a choice
                     AppLog.info("decision", "Card tapped in ${decision.id.value}: ${cards[key]?.name} ($key); chosen now $picks of ${decision.min}..${decision.max}")
                 }
-                val engine = flow.engine
-                val others = remember(decision.id, engine) {
-                    ((if (shape.search) engine?.let { searchedOthers(it, decision) }.orEmpty() else emptyList()) + among).distinct()
+                if (parts != null) {
+                    val dimmed = otherCards.toMap()
+                    ZonePartRows(parts, viewer) { id, other ->
+                        if (other) dimmed[id]?.let { OtherCard(it, inspector) } else cards[id.toString()]?.let { PickCard(it, chosen, inspector, ::toggle) }
+                    }
+                } else {
+                    CardPicks(shownCards.mapNotNull { cards[it.toString()] }, chosen, inspector, ::toggle)
+                    if (otherCards.isNotEmpty()) OtherCards(otherCards.map { it.second }, inspector)
                 }
-                if (others.isNotEmpty()) OtherCards(others.map { choiceCardOf(flow, play, viewer, it) }.sortedBy { it.name }, inspector)
                 OkRow(decision, chosen.size >= decision.min && decision.max.let { it == null || chosen.size <= it } && selection?.done != false) {
                     cast.answer(Answer.Objects(objectsOf(ids, chosenNow())))
                 }
@@ -540,16 +554,32 @@ fun amongOthers(flow: FlowQuestions, decision: Decision.ChooseObjects): List<Obj
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OtherCards(cards: List<ChoiceCardData>, inspector: ChoiceInspector) {
-    val locate = LocalBoardLocate.current
     WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     Text("Other cards", Modifier.semantics { heading() }, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
         color = Color(0xff4b5a5f))
     FlowRow(Modifier.semantics { contentDescription = "Other cards, ${cards.size}" }, horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key,
-            tap = { locate.flashOnBattlefield(card.cardId, "one of the other cards") },
-            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
+        for (card in cards) OtherCard(card, inspector)
     }
+}
+
+/** A card a choice shows but can't choose (STK-190, STK-224): dimmed. */
+@Composable
+private fun OtherCard(card: ChoiceCardData, inspector: ChoiceInspector) {
+    val locate = LocalBoardLocate.current
+    ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key,
+        tap = { locate.flashOnBattlefield(card.cardId, "one of the other cards") },
+        hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
+}
+
+/** A card to pick of [CardPicks], numbered in the order picked when several are [chosen]. */
+@Composable
+private fun PickCard(card: ChoiceCardData, chosen: List<String>, inspector: ChoiceInspector, toggle: (String) -> Unit) {
+    val locate = LocalBoardLocate.current
+    ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
+        tap = { toggle(card.key); locate.flashOnBattlefield(card.cardId, "a card to pick") },
+        hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), selected = card.key in chosen,
+        badge = chosen.indexOf(card.key).takeIf { it >= 0 && chosen.size > 1 }?.let { "${it + 1}" })
 }
 
 /** The legend rule (CR 704.5j) as cards: tap the one to keep, then Keep. */
@@ -574,14 +604,10 @@ fun LegendRuleSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CardPicks(cards: List<ChoiceCardData>, chosen: List<String>, inspector: ChoiceInspector, toggle: (String) -> Unit) {
-    val locate = LocalBoardLocate.current
     // WEB-082 (prod report YFJWGG): on the desktop table the overlay widens for all of them in a row
     WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
-            tap = { toggle(card.key); locate.flashOnBattlefield(card.cardId, "a card to pick") },
-            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), selected = card.key in chosen,
-            badge = chosen.indexOf(card.key).takeIf { it >= 0 && chosen.size > 1 }?.let { "${it + 1}" })
+        for (card in cards) PickCard(card, chosen, inspector, toggle)
     }
 }
 

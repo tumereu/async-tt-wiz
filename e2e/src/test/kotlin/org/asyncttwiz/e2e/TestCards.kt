@@ -308,6 +308,17 @@ object TestCards {
         "If a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards.")
     /** A free sorcery whose resolving shows its caster the target player's hidden hand (TRN-067). */
     val glance = card("Ember Glance", "Sorcery", "{0}", "Look at target player's hand.")
+    /** ZON-144 (problem report PPNPF6, Frost Augur's wording): a look at the caster's own top card that asks about it only when it's a creature card. */
+    val augur = card("Ember Augur", "Sorcery", "{0}",
+        "Look at the top card of your library. If it's a creature card, you may reveal it and put it into your hand.")
+    /** STK-286 (problem report 39RUB9, Agonizing Remorse's wording): a choice from a revealed hand or a graveyard. */
+    val remorse = card("Ember Remorse", "Sorcery", "{0}", "Target opponent reveals their hand. You choose a nonland card from it or a card " +
+        "from their graveyard. Exile that card. You lose 1 life.")
+    /** Fills the opponent's graveyard before an Ember Remorse. */
+    val erosion = card("Ember Erosion", "Sorcery", "{0}", "Each opponent mills three cards.")
+    /** Fault report N9V6GN: a spell whose own trigger goes on the Stack above it (CR 702.40a). */
+    val tempest = card("Ember Tempest", "Sorcery", "{0}",
+        "You gain 1 life.\nStorm (When you cast this spell, copy it for each spell cast before it this turn.)")
     /** A free sorcery revealing the target player's hand (LOB-135: held back unless "Allow assumes that reveal hands"). */
     val exposure = card("Ember Exposure", "Sorcery", "{0}", "Target player reveals their hand.")
     /** A free sorcery whose caster chooses a card from the other player's revealed hand for them to discard (STK-030, ZON-001, ZON-127). */

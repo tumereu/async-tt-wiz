@@ -585,6 +585,8 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
             b.center.y < at.y - half || abs(b.center.y - at.y) <= half && b.center.x < at.x
         }
         state.place(key, toSecond, index)
+        AppLog.info("decision", "Card dropped in ${listOfNotNull(first.label, second?.label).joinToString(" / ")}: ${cards[key]?.name} ($key); now " +
+            "${state.first.map { cards[it]?.name }} | ${state.second.map { cards[it]?.name }}")
     }
     Box(modifier.onGloballyPositioned { origin = it.boundsInRoot().topLeft; box = it }) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

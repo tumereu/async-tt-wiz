@@ -4548,7 +4548,7 @@ internal class Sentences(
                 read(text, null, seedTargets, event, them, that, itZone, seedIt = it, itNumber = m.groupValues[1].ifEmpty { "its" } to when (m.groupValues[2]) {
                     "mana value" -> arcanum.api.NumericProperty.ManaValue; "power" -> arcanum.api.NumericProperty.Power; else -> arcanum.api.NumericProperty.Toughness })
             } else null
-        )?.let { itsOfTheTargetBefore(it, text, event) }
+        )?.let { itsOfTheTargetBefore(it, text, event) }?.let { howTheTargetBeforeWasCast(it, text, event) }
     }
 
     /**
@@ -4576,6 +4576,36 @@ internal class Sentences(
         fun replace(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
             is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { (k, v) ->
                 if (k == "objects" && e["type"] in about && (v == selfJson || type(v) == eventObject)) target else replace(v) })
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replace(it) })
+            else -> e
+        }
+        return json.decodeFromJsonElement(Instructions.serializer(), replace(json.encodeToJsonElement(Instructions.serializer(), read)))
+    }
+
+    /**
+     * emn fixes: "Untap target creature. If it was kicked, …": how "it" was cast ("if it was kicked", "if it wasn't cast", "for each time it was kicked") after a
+     * sentence whose one target is an object is asked of that target (CR 608.2c, 702.33d), not of this object nor of a trigger's. Unread (null) where the text
+     * leaves open which is meant: this object may have been kicked itself, or it is named before or is what the trigger is about; and where the target isn't
+     * one object or is named earlier than the sentence before.
+     */
+    private fun howTheTargetBeforeWasCast(read: Instructions, text: String, event: EventPattern?): Instructions? {
+        val match = Emn.HOW_IT_WAS_CAST.find(text) ?: return read
+        val before = text.substring(0, match.range.first)
+        if (!TARGET_WORD.containsMatchIn(before)) return read
+        val kicked = match.groupValues[1] == "kicked"
+        val mayBeThis = if (kicked) hasKicker else event != null && !triggerAboutOther(event) || self.any { name ->
+            Regex("(?<!\\w)" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(before) }
+        val slot = read.targets.singleOrNull()?.takeIf { it.max == Value.Fixed(1) && it.what is arcanum.api.TargetKind.Objects }
+        val near = before.split(". ").takeLast(2).any { TARGET_WORD.containsMatchIn(it) }
+        if (mayBeThis || slot == null || !near || '"' in text) return null
+        val json = kotlinx.serialization.json.Json
+        val selfJson = json.encodeToJsonElement(Objects.serializer(), Objects.Self)
+        val eventObject = (json.encodeToJsonElement(Objects.serializer(), Objects.EventObject(EventRole.Object)) as kotlinx.serialization.json.JsonObject)["type"]
+        val target = json.encodeToJsonElement(Objects.serializer(), Objects.Target(slot.name))
+        val about = (if (kicked) listOf("paid", "times-paid") else listOf("cast-from")).map { kotlinx.serialization.json.JsonPrimitive(it) }
+        fun replace(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+            is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { (k, v) ->
+                if (k == "of" && e["type"] in about && (v == selfJson || (v as? kotlinx.serialization.json.JsonObject)?.get("type") == eventObject)) target else replace(v) })
             is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replace(it) })
             else -> e
         }
@@ -38610,6 +38640,9 @@ internal class Sentences(
     var finChosenCreatureLinked = false
     /** mh3 chunk 08: the costs of the card's "Kicker A and/or B", in order (empty: none such). */
     var kickerCosts: List<String> = emptyList()
+
+    /** emn fixes: whether the card has kicker or multikicker, so that "it was kicked" may be about itself. */
+    var hasKicker: Boolean = false
 
     /** fin: a tiered spell's modes "[name] — [cost] — [effect]" (CR 702.183a), the name a flavor word (CR 207.2d); with [body], a paragraph each
      * mode completes ("… has the chosen base power and toughness." and "• Galian Beast — {0} — 3/2."). */

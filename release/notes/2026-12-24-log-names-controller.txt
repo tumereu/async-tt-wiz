@@ -1,0 +1,1 @@
+3: The game log names a creature or spell that changed hands by the player who controlled it at that moment.

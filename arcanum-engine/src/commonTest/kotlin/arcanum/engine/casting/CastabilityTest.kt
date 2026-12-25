@@ -511,6 +511,7 @@ class CastabilityTest {
         perform(Input.Cast(alice.id, card(tapCreature)))
         val selection = CastScreen.selection(state, emptyList())
         assertEquals(listOf(TargetRef.Object(card(bear))), selection.candidates, "only the Bear leaves mana")
+        assertEquals(listOf(TargetRef.Object(card(elf))), selection.unpayable, "the Elf could be tapped, were the mana there")
         assertFalse(CastScreen.selection(state, listOf(TargetRef.Object(card(elf)))).done, "Done only on what can be paid")
         assertTrue(CastScreen.selection(state, listOf(TargetRef.Object(card(bear)))).done)
         assertFalse(CastScreen.finishableWith(state, Answer.Objects(listOf(card(elf)))))
@@ -711,10 +712,11 @@ class CastabilityTest {
     private val fallsPerTarget: String = spellWith("Cast Many Targets", "{5}",
         CostChange.Less(ManaCost.parse("{1}")!!, Value.Count(Objects.Target("creatures"))))
 
-    /** "Destroy any number of target creatures" that costs [change]. */
-    private fun spellWith(name: String, cost: String, change: CostChange): String {
+    /** "Destroy any number of target creatures" that costs [change]; [apart]: "controlled by different players". */
+    private fun spellWith(name: String, cost: String, change: CostChange, apart: Boolean = false): String {
         val base = Cards.definition(Cards.invent("$name Base", cost, "Sorcery", "Draw a card.")).faces.single()
-        val slot = arcanum.api.TargetSlot("creatures", arcanum.api.TargetKind.Objects(arcanum.api.ObjectFilter.Type(arcanum.api.CardType.Creature)), Value.Fixed(0), null)
+        val slot = arcanum.api.TargetSlot("creatures", arcanum.api.TargetKind.Objects(arcanum.api.ObjectFilter.Type(arcanum.api.CardType.Creature)), Value.Fixed(0), null,
+            distinct = SharedQuality.Controller.takeIf { apart })
         val fixed = Ability.Spell(Instructions(targets = listOf(slot), steps = listOf(Step.Do(Effect.Destroy(Objects.Target("creatures"))))), text = "Destroy any number of target creatures.")
         val cheaper = Ability.Static(listOf(Mechanic.CostChange(arcanum.api.ObjectFilter.Is(Objects.Self), change)), arcanum.api.Affected.Objects(Objects.Self), text = "cost")
         return Cards.define(name, CardDefinition(arcanum.api.Layout.Normal, listOf(base.copy(name = name, abilities = listOf(cheaper, fixed)))))
@@ -774,6 +776,7 @@ class CastabilityTest {
         perform(Input.Cast(alice.id, card(perCard)))
         val start = selectable()
         assertFalse(fourTypes in targetNames(start.candidates), "4 types cost {B}{B}x4: 8 mana")
+        assertEquals(listOf(fourTypes), targetNames(start.unpayable), "a legal target that costs too much")
         assertTrue(twoA in targetNames(start.candidates))
         val withTwo = selectable(twoA)
         assertTrue(withTwo.done)
@@ -782,6 +785,38 @@ class CastabilityTest {
         assertTrue(selectable(twoA, oneA).done)
         // Unselecting opens them again
         assertTrue(twoB in targetNames(selectable().candidates))
+    }
+
+    // CR 601.2c, 601.2f (push review 2026-12-24), with three players: a legal target left out only for what it would cost is told apart: with
+    // two Mountains the spell can exile Bob's tapped creature, Carol's untapped one costs {2} more
+    @Test fun aLegalTargetThatCostsTooMuchIsToldApart() = scenario(players = 3) {
+        val spell = Cards.invent("Cast Cheap On Tapped", "{3}{R}", "Sorcery",
+            "This spell costs {2} less to cast if it targets a tapped creature.\nExile target creature.")
+        alice.battlefield("Mountain", "Mountain")
+        alice.hand(spell)
+        bob.battlefield(bear, tapped = true)
+        carol.battlefield(ox)
+        perform(Input.Cast(alice.id, card(spell)))
+        val selection = selectable()
+        assertEquals(listOf(bear), targetNames(selection.candidates))
+        assertEquals(listOf(ox), targetNames(selection.unpayable))
+    }
+
+    // CR 601.2c, 601.2f: a creature the targets picked so far rule out isn't legal at all, so its cost isn't what leaves it out; one that
+    // is legal beside them, only too dear, is told apart
+    @Test fun aTargetTheOthersRuleOutIsNotOneThatCostsTooMuch() = scenario(players = 3) {
+        val toll = spellWith("Cast Type Toll Apart", "{0}",
+            CostChange.More(ManaCost.parse("{B}{B}")!!, Value.Of(NumericProperty.CreatureTypes, Objects.Target("creatures"), Combine.Total)), apart = true)
+        alice.battlefield("Swamp", "Swamp", "Swamp", "Swamp")
+        alice.hand(toll)
+        bob.battlefield(oneA)
+        bob.battlefield(bear)
+        carol.battlefield(oneB)
+        carol.battlefield(twoA)
+        perform(Input.Cast(alice.id, card(toll)))
+        val withGoat = selectable(oneA)
+        assertEquals(listOf(oneA, oneB).sorted(), targetNames(withGoat.candidates))
+        assertEquals(listOf(twoA), targetNames(withGoat.unpayable), "three types cost 6 mana; the Bear is Bob's too, no legal target beside his Goat")
     }
 
     // The other reading: two creatures sharing their types count their types once, per-card twice

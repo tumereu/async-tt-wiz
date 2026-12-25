@@ -121,6 +121,11 @@ class CastabilityScreensTest {
         assertEquals(1, options.size, "only the tapped creature")
         captureShot("$SCREENSHOTS/castability/target-unaffordable.png",
             "Alice cast her Ember Rebuke with one Ember Geode out: the target bar is open, her tapped Drowsy Pup glows as a target she can pay for, and her untapped Ash Pup doesn't glow, its {3}{R} being more than she has.")
+        // TBL-118, TBL-212 (push review 2026-12-24): a tap on it shakes it, saying it costs too much; one on a card that is no target says that
+        kit.tap(kit.item(kit.atw(kit.field(Choices.PUP).single())))
+        assertEquals(CANT_PAY, toolkit.shaking?.reason)
+        kit.tap(kit.item(kit.atw(kit.field(Choices.GEODE).single())))
+        assertEquals(NOT_A_TARGET, toolkit.shaking?.reason)
     }
 
     // STK-047, STK-149, CR 601.2f: enough for both: both glow

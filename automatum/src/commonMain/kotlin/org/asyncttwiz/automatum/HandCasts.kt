@@ -111,6 +111,8 @@ data class CastChip(
     val asks: Boolean,
     /** Castability §2: it can have other costs than [cost], or the search couldn't finish: shown as "cost + {?}". */
     val more: Boolean = false,
+    /** TBL-212: the way as the card menu lists it, with why it can't be done now ([CardPlay.refusal]); null while it can be. */
+    val refused: CardPlay? = null,
 ) {
     /** What the chip shows: its [cost], and with [more] "+ {?}" (our own notation, not MTG's). */
     val shownCost: String? get() = HandCasts.shownCost(cost, more)
@@ -135,6 +137,9 @@ data class HandCastChips(
     val affordable: Boolean,
     /** The sources Autotap would tap for the regular way's smallest cost (ZON-079, outlined while the card is raised). */
     val sources: Set<String>,
+    /** TBL-212: the card as [CastChip.refused], when none of its ways can be done now, with the reason its casts have in common
+     * ([CardPlays.ofWays]; a land's play its own); null while one can. */
+    val refused: CardPlay? = null,
 ) {
     /** More complete ways than chips: a single "Cast…" chip. */
     val more: Boolean get() = count > HandCasts.MAX_CHIPS
@@ -191,6 +196,25 @@ object HandCasts {
     }
 
     /**
+     * ZON-113 (owner, 2026-12-24): how often each extra of way [way] is paid as the cast panel of [from] changes to it: an extra both ways have
+     * (the same ability) stays on, as often as it can still be paid beside those before it, and the others are off. [times]: how often each of
+     * [from]'s own is paid, given back when [way] is its own. Blocking (a replay per try); the app runs it on the Automatum worker.
+     */
+    fun keptExtras(source: CastFlow.Source, viewer: String, offered: List<Input>, from: CastFlow, way: Int, times: List<Int>,
+        seeds: CastFlow.Seeds = CastFlow.Seeds { error("No randomness before a cast") }): List<Int> {
+        val input = ways(source, viewer, from.cardId, offered).getOrNull(way) ?: return emptyList()
+        if (input == from.begin) return times
+        fun start(chosen: List<Int>): CastFlow = CastFlow.start(source, viewer, input, seeds, extras = chosen)
+        fun key(extra: Pair<AbilityInstance, Mechanic.AdditionalCost>) = extra.first.origin to extra.second
+        val on = extrasOf(from).mapIndexed { i, extra -> key(extra) to times.getOrElse(i) { 0 } }.filter { it.second > 0 }.toMap()
+        if (on.isEmpty()) return emptyList()
+        val extras = try { extrasOf(start(emptyList())) } catch (_: IllegalArgumentException) { return emptyList() }
+        return extras.foldIndexed(List(extras.size) { 0 }) { i, kept, extra ->
+            ((on[key(extra)] ?: 0) downTo 1).map { n -> kept.toMutableList().also { it[i] = n } }.firstOrNull { probe { start(it) }.affordable } ?: kept
+        }
+    }
+
+    /**
      * The chips of [cardId] (ZON-080, owner 2026-11-07): one per complete way, each way of the card ([options]) with each
      * combination of its optional extras on or off (a repeatable one paid at most once here; more is chosen in the cast
      * panel), in the ways' order, extras off first. With more than [MAX_CHIPS] only the ways' own costs are worked out (the
@@ -204,9 +228,10 @@ object HandCasts {
         fun start(input: Input, chosen: List<Int>): CastFlow = CastFlow.start(source, viewer, input, seeds, extras = chosen)
         val cardDefinition = definitionOf(source, definitions, cardId, plays)
         val printed = printedCosts(source, plays)
-        // Each way begun plainly: its own cost and payment, and the extras it has
-        val begun = plays.map { input -> try { start(input, emptyList()) } catch (_: IllegalArgumentException) { null } }
-        val plain = plays.indices.map { i -> probe { begun[i] ?: throw IllegalArgumentException("not now") }.let { p ->
+        // Each way begun plainly: its own cost and payment, and the extras it has; the engine's words for one it won't begin
+        val unbegun = arrayOfNulls<String>(plays.size)
+        val begun = plays.mapIndexed { i, input -> try { start(input, emptyList()) } catch (e: IllegalArgumentException) { unbegun[i] = e.message; null } }
+        val plain = plays.indices.map { i -> probe { begun[i] ?: throw IllegalArgumentException(unbegun[i]) }.let { p ->
             // Castability §1.4: what the engine lists, the app doesn't deny again
             if (plays[i] in offered && !p.affordable) Probe(p.cost, p.sources, true, p.asks, p.more) else p
         } }
@@ -215,10 +240,21 @@ object HandCasts {
         val count = combos.sumOf { it.size }
         // A way the engine won't begin now shows its printed cost (no payment says it); a free one none
         val costs = plays.indices.map { i -> plain[i].cost ?: printed[i].takeIf { !plain[i].affordable } }
+        // TBL-212 (review 2026-12-24; owner, 2026-12-24): a greyed way says the engine's own reason, as the card menu does
+        val state by lazy { source.run { error("No randomness while asking why a way can't be done") }.working }
+        val view by lazy { Engine.view(state) }
+        fun refused(input: Input, refusal: CardPlay.Refusal) =
+            CardPlay(menuKind(cardDefinition, input), wayText(cardDefinition, input) ?: wayName(cardDefinition, input), null, refusal)
+        // The card's own reason, once nothing of it can be done: what its casts have in common, a land's play its own
+        fun cardRefused(): CardPlay {
+            val casts = plays.filterIsInstance<Input.Cast>()
+            if (casts.isEmpty()) return refused(plays[0], CardPlays.refusal(state, view, plays[0], known = plain[0].why))
+            return refused(casts[0], CardPlays.ofWays(state, view, casts, plays.indices.mapNotNull { i -> plain[i].why?.let { plays[i] to it } }.toMap()))
+        }
         if (count > MAX_CHIPS) {
             val payable = plays.indices.filter { plain[it].affordable }
             val cheapest = (payable.ifEmpty { plays.indices.toList() }).minByOrNull { manaValue(costs[it]) }?.let { shownCost(costs[it], plain[it].more) }
-            return HandCastChips(cardId, emptyList(), count, cheapest, payable.isNotEmpty(), plain[0].sources)
+            return HandCastChips(cardId, emptyList(), count, cheapest, payable.isNotEmpty(), plain[0].sources, if (payable.isEmpty()) cardRefused() else null)
         }
         val chips = plays.indices.flatMap { i ->
             combos[i].map { times ->
@@ -230,12 +266,13 @@ object HandCasts {
                     begun[i]?.let { granted(it, instance, text) } ?: text
                 }
                 CastChip(i, times, plays[i], name, probe.cost ?: costs[i].takeIf { times.none { it > 0 } }, texts.joinToString("\n").ifEmpty { null },
-                    probe.affordable, probe.sources, probe.asks, probe.more)
+                    probe.affordable, probe.sources, probe.asks, probe.more,
+                    if (probe.affordable) null else refused(plays[i], CardPlays.refusal(state, view, plays[i], known = probe.why)))
             }
         }
         val payable = chips.filter { it.affordable }
         val cheapest = payable.ifEmpty { chips }.minByOrNull { manaValue(it.cost) }?.shownCost
-        return HandCastChips(cardId, chips, count, cheapest, payable.isNotEmpty(), chips.first().sources)
+        return HandCastChips(cardId, chips, count, cheapest, payable.isNotEmpty(), chips.first().sources, if (payable.isEmpty()) cardRefused() else null)
     }
 
     /**
@@ -366,21 +403,28 @@ object HandCasts {
         // A land: its play (the engine's, or greyed when it can't be played now), then the rest
         if (offered.any { it is Input.PlayLand } || arcanum.api.CardType.Land in front?.types.orEmpty())
             return offered.ifEmpty { listOf(Input.PlayLand(player, card)) } + activations.filter { it !in offered }
+        val all = castWays(Engine.view(state), player, card, definition)
+        return all + offered.filter { it !in all } + activations.filter { it !in offered }
+    }
+
+    /** The ways to cast [card], a card with [definition] in [player]'s hand, whether or not it can be cast that way now ([ways]): each face that
+     * isn't a land with each of its alternative costs, then a split card's halves fused. */
+    internal fun castWays(view: arcanum.engine.view.View, player: arcanum.engine.state.PlayerId, card: arcanum.engine.state.ObjectId,
+        definition: CardDefinition): List<Input.Cast> {
         val faces = when (definition.layout) {
             arcanum.api.Layout.Split, arcanum.api.Layout.Adventure, arcanum.api.Layout.ModalDoubleFaced, arcanum.api.Layout.Omen ->
                 definition.faces.indices.toList()
             else -> listOf(0)
         }.filter { face -> arcanum.api.CardType.Land !in definition.faces.getOrNull(face)?.types.orEmpty() }
         // The front face's alternative costs as the card in the hand has them (granted ones too); another face's, its own
-        val alternatives = abilities
+        val alternatives = view[card]?.characteristics?.abilities.orEmpty()
             .filter { instance -> (instance.ability as? Ability.Static)?.mechanics.orEmpty().any { it is Mechanic.AlternativeCost } }
             .map { it.origin }
         fun alternativesOf(face: Int): List<arcanum.engine.view.AbilityOrigin?> =
             listOf(null) + if (face == faces.firstOrNull()) alternatives else printedAlternatives(definition, face)
         // Fused only for a split card (no refused probe, "it has no fuse", for every other card's menu)
-        val all = faces.flatMap { face -> alternativesOf(face).map { Input.Cast(player, card, arcanum.engine.input.CastWay(face, it)) } } +
+        return faces.flatMap { face -> alternativesOf(face).map { Input.Cast(player, card, arcanum.engine.input.CastWay(face, it)) } } +
             listOfNotNull(Input.Cast(player, card, arcanum.engine.input.CastWay(fused = true)).takeIf { definition.layout == arcanum.api.Layout.Split })
-        return all + offered.filter { it !in all } + activations.filter { it !in offered }
     }
 
     /**
@@ -399,10 +443,7 @@ object HandCasts {
             ?: return offered
         val own = when (by.how) {
             arcanum.api.PlayKind.Play -> listOf(Input.PlayLand(player, card))
-            arcanum.api.PlayKind.Cast -> shown.mechanics.filter { applied ->
-                val m = applied.mechanic as? Mechanic.MayPlay
-                applied.source == card && o.owner == player && m != null && m.from == o.zone && m.how == arcanum.api.PlayKind.Cast
-            }.map { Input.Cast(player, card, arcanum.engine.input.CastWay(permission = arcanum.engine.input.Permission(it.source, it.origin, it.effect))) }
+            arcanum.api.PlayKind.Cast -> ownPermissions(Engine.view(state), player, o)
             null -> emptyList()
         }
         val casts = (own + offered.filter { it !is Input.Activate && it !in own })
@@ -410,6 +451,14 @@ object HandCasts {
         val activations = by.abilities.map { Input.Activate(player, card, it) }
         return casts + activations + offered.filterIsInstance<Input.Activate>().filter { it !in activations }
     }
+
+    /** [player]'s casts of their card [o] under its own permissions to be cast from where it is (flashback, escape; CR 601.3a), whether or not
+     * it can be now ([elsewhere]). */
+    internal fun ownPermissions(view: arcanum.engine.view.View, player: arcanum.engine.state.PlayerId, o: arcanum.engine.state.GameObject): List<Input.Cast> =
+        view[o.id]?.mechanics.orEmpty().filter { applied ->
+            val m = applied.mechanic as? Mechanic.MayPlay
+            applied.source == o.id && o.owner == player && m != null && m.from == o.zone && m.how == arcanum.api.PlayKind.Cast
+        }.map { Input.Cast(player, o.id, arcanum.engine.input.CastWay(permission = arcanum.engine.input.Permission(it.source, it.origin, it.effect))) }
 
     /** The alternative costs printed on face [face] of [definition] (CR 118.9), as the engine names them: a static ability
      * by its place, a keyword's (evoke, dash, …) by its expansion's. */
@@ -456,6 +505,13 @@ object HandCasts {
     }
 
     private fun manaOf(cost: arcanum.api.Cost): String? = cost.parts.filterIsInstance<CostPart.Mana>().joinToString("") { it.cost.toString() }.ifEmpty { null }
+
+    /** What a way is in the card menu ([CardPlay.kind]). */
+    private fun menuKind(definition: CardDefinition?, input: Input): CardPlay.Kind = when (input) {
+        is Input.PlayLand -> CardPlay.Kind.Play
+        is Input.Activate -> if (CastFlow.specialActionText(definition, input.ability) != null) CardPlay.Kind.Special else CardPlay.Kind.Ability
+        else -> CardPlay.Kind.Cast
+    }
 
     /** The printed text of a way, for its chip's details: its alternative cost's or special action's; null for a face. */
     private fun wayText(definition: CardDefinition?, input: Input): String? = when (input) {
@@ -614,15 +670,18 @@ object HandCasts {
     private fun manaOf(mechanic: Mechanic.AdditionalCost): String? = manaOf(mechanic.cost)
 
     /** What the engine says of a choice ([CastScreen.castCosts]): its smallest [cost], whether it can have [more], the [sources] Autotap
-     * would tap for that, whether it can be done, and whether it [asks] anything before the payment. */
-    private class Probe(val cost: String?, val sources: Set<String>, val affordable: Boolean, val asks: Boolean = false, val more: Boolean = false)
+     * would tap for that, whether it can be done, whether it [asks] anything before the payment, and [why] it can't be done, in the engine's words
+     * ([CastScreen.leftOut]'s). */
+    private class Probe(val cost: String?, val sources: Set<String>, val affordable: Boolean, val asks: Boolean = false, val more: Boolean = false,
+        val why: String? = null)
 
     /** Asks the engine of the choice [start] begins (see [HandCasts]). A choice the engine refuses to begin can't be done. */
     private fun probe(start: () -> CastFlow): Probe {
-        val flow = try { start() } catch (_: IllegalArgumentException) { return Probe(null, emptySet(), false) }
+        val flow = try { start() } catch (e: IllegalArgumentException) { return Probe(null, emptySet(), false, why = e.message) }
         val open = flow.pending ?: return Probe(null, emptySet(), true)
         val costs = CastScreen.castCosts(flow.state)
-        return Probe(costs.least?.toString()?.ifEmpty { null }, sources(flow, costs.suggestion), costs.castable, costs.asks || open !is Decision.ManaPayment, costs.several)
+        return Probe(costs.least?.toString()?.ifEmpty { null }, sources(flow, costs.suggestion), costs.castable, costs.asks || open !is Decision.ManaPayment, costs.several,
+            costs.refusal)
     }
 
     /** Castability §2: [cost], and "+ {?}" when it [more] can have other costs (our UI's own, not real MTG notation). */

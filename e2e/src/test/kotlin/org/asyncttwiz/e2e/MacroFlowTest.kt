@@ -321,7 +321,8 @@ class MacroFlowTest : E2e() {
         bob.tap("Undo")
         waitUntil("Bob back where he pressed Resolve") { (bob.status as? GameDevice.Status.Stopped)?.event?.id == landed.event.id }
         assertFalse(bob.showsText("Go back to just before"), "no Undo dialog")
-        waitUntil("his step back on the server", along = listOf(alice)) { alice.engine { device.localHeads[bob.me] } == landed.event.parentId }
+        // Alice does nothing meanwhile: played along for, they would end their turn (playAlong)
+        waitUntil("his step back on the server") { alice.engine { device.localHeads[bob.me] } == landed.event.parentId }
         assertNull(alice.engine { device.request }, "Alice isn't asked")
         assertEquals(head, alice.engine { device.session.head }, "her repeat stays")
         // CR 733.2a: acting at that point shortens the repeat (a branch): a Glimmer at his priority

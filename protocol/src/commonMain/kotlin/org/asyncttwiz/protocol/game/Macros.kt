@@ -1040,7 +1040,7 @@ object Macros {
                     chosen.joinToString(" and ") { i -> d.options.firstOrNull { it.index == i }?.text?.trimEnd()?.removeSuffix(".") ?: "mode ${i + 1}" } }
                 is Decision.Announce -> "${d.name} = ${(a as? Answer.Number)?.value}$from"
                 is Decision.ChooseNumber -> "Choose ${(a as? Answer.Number)?.value}$from"
-                is Decision.ChooseColor -> "Choose ${(a as? Answer.ColorChoice)?.color.toString().lowercase()}$from"
+                is Decision.ChooseColor -> "Choose ${if (a == Answer.Colorless) "colorless" else (a as? Answer.ColorChoice)?.color.toString().lowercase()}$from"
                 is Decision.ChooseColors -> "Choose ${listed((a as? Answer.Colors)?.chosen.orEmpty().map { it.toString().lowercase() })}$from"
                 is Decision.ChooseSubtype -> "Choose ${(a as? Answer.SubtypeChoice)?.subtype}$from"
                 is Decision.ChooseCardType -> "Choose ${(a as? Answer.CardTypeChoice)?.cardType.toString().lowercase()}$from"

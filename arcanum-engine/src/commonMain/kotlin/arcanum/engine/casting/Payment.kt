@@ -96,7 +96,7 @@ internal object Payment {
     }
 
     /** [nested]: a mana ability activated while another payment is made (CR 605.3a): it resolves at once and its asks go on [act]. */
-    private fun pay(act: Act, c: Continuation.Announcing, uses: List<ManaUse>, nested: Boolean = false, triggered: List<Color> = emptyList()): Progress {
+    private fun pay(act: Act, c: Continuation.Announcing, uses: List<ManaUse>, nested: Boolean = false, triggered: List<Color?> = emptyList()): Progress {
         val recorder = act.recorder
         val plan = Plan(recorder.state, c)
         // emn: what the caster sacrifices from here on, for a cost of the spell or a mana ability, they sacrifice while casting it (CR 601.2g, h)
@@ -324,17 +324,12 @@ internal object Payment {
         val queue = use.answers.toMutableList()
         while (true) {
             val plan = Plan(recorder.state, c, every = false)
-            val q = plan.next()
-            // CR 106.7: no colour said is colourless, where that is one of the types it can make
-            val colorless = if (use.color != null || q != null && q !is Question.ManaColor && q !is Question.Pay) emptyList() else plan.colorlessUnsaid()
-            if (colorless.isNotEmpty()) {
-                c = c.copy(choices = c.choices.copy(names = colorless.fold(c.choices.names) { names, key -> names.with(key, NamedValue.Colors(emptyList())) }))
-                continue
-            }
-            if (q == null) return Readied(c)
+            val q = plan.next() ?: return Readied(c)
             plan.blocker(q)?.let { refuse(it) }
             if (q is Question.Pay) return Readied(c, q.cost, plan.spending)
             val answer = next(queue, q) ?: Answers.automatic(plan, q, recorder.prefs) ?: (q as? Question.ManaColor)?.let { _ -> use.color?.let { Answer.ColorChoice(it) } }
+                // ogw fixes: no colour said where colorless is offered: colorless (CR 106.1b)
+                ?: Answer.Colorless.takeIf { (q as? Question.ManaColor)?.colorless == true }
                 ?: refuse("Say what ${use.source}'s mana ability asks: ${q.kind}")
             c = c.copy(choices = Answers.apply(plan, q, answer))
         }
@@ -346,7 +341,7 @@ internal object Payment {
         val fits = when (q) {
             is Question.Objects -> head is Answer.Objects
             is Question.Announce -> head is Answer.Number
-            is Question.ManaColor -> head is Answer.ColorChoice
+            is Question.ManaColor -> head is Answer.ColorChoice || head == Answer.Colorless
             is Question.ManaColors -> head is Answer.Colors
             is Question.Modes -> head is Answer.Modes
             is Question.OneOf -> head is Answer.Option
@@ -380,7 +375,7 @@ internal object Payment {
         val inst = Legality.instance(snap, use.source, use.ability) ?: refuse("${use.source} has no ability ${use.ability.key}")
         val ability = inst.ability as Ability.Activated
         val yields = Mana.yields(snap, player, use.source, ability, arcanum.engine.query.GrantedMemory.names(snap.state, use.source, inst.origin))
-        // CR 106.7: no colour said is colourless, where that is one of the types it can make
+        // No colour said is colorless, where that is one of the types it can make (CR 106.1b)
         yields.filter { it.choice }.forEach { y -> if (use.color !in y.colors) refuse("Choose a colour it can make") }
         ability.cost.parts.forEach { part ->
             when (part) {
@@ -400,7 +395,7 @@ internal object Payment {
         }
         // snc fixes: the source as it produces the mana, before its costs are paid (CR 106.3, 605.3b: it resolves at once)
         val then = Mana.sourceThen(snap, use.source)
-        addMana(recorder, player, yields.flatMap { Mana.unitsPicked(it, use.color, use.source, then) })
+        addMana(recorder, player, yields.flatMap { Mana.units(it, use.color, use.source, then) })
         recorder.record(Change.Happened(GameEvent.Activated(player, use.source, inst.origin.key, manaAbility = true, label = ability.label)))
         countActivation(recorder, use.source, inst.origin, loyalty = false)
         arcanum.engine.trigger.Triggers.resolveManaTriggers(act, use.triggered)
@@ -988,7 +983,7 @@ internal object Payment {
      * if something holds) happens right after its mana is added, as resolution steps would (CR 608.2c); what that asks stops the
      * activation, which is redone with the answers so far (D29). The triggered mana abilities follow all of it (CR 605.4a).
      */
-    private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color>): Progress {
+    private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color?>): Progress {
         val recorder = outer.recorder
         val ability = plan.ability as Ability.Activated
         val snap = recorder.snapshot()
@@ -1000,8 +995,7 @@ internal object Payment {
         }
         ability.instructions.steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
-            val said = plan.choices.names[Plan.COLOR + i] as? NamedValue.Colors
-            val colors = said?.colors.orEmpty()
+            val colors = (plan.choices.names[Plan.COLOR + i] as? NamedValue.Colors)?.colors.orEmpty()
             val one = ability.copy(instructions = ability.instructions.copy(steps = listOf(Mana.withChosenColors(ability, step))))
             // CR 608.2h: what a sacrificed or discarded object could produce is read as it last existed, before paying
             val yields = if (add.mana.kind is arcanum.api.ManaKind.AsCouldProduce) Mana.yields(plan.snap, plan.player, plan.sourceId, one, plan.manaNames())
@@ -1015,10 +1009,8 @@ internal object Payment {
             // snc fixes: the source as it produces the mana (CR 106.3)
             val then = Mana.sourceThen(plan.snap, plan.sourceId)
             val units = if (combination && colors.size > 1) yields.flatMap { y -> colors.take(y.amount).flatMap { Mana.units(y.copy(amount = 1), it, plan.sourceId, then) } }
-                // said to be colourless ([Plan.colorlessUnsaid])
-                else if (said != null && colors.isEmpty()) yields.flatMap { y -> Mana.unitsPicked(y, null, plan.sourceId, then) }
-                // nothing asked: the one colour there is, rather than colourless beside it
-                else yields.flatMap { y -> Mana.units(y, colors.firstOrNull() ?: y.colors.firstOrNull { it != null }, plan.sourceId, then) }
+                // no colour: colorless was chosen, or there was no choice ([Mana.units])
+                else yields.flatMap { y -> Mana.units(y, colors.firstOrNull(), plan.sourceId, then) }
             addMana(recorder, plan.player, units)
         }
         recorder.record(Change.Happened(GameEvent.Activated(plan.player, plan.sourceId, plan.origin!!.key, manaAbility = true,

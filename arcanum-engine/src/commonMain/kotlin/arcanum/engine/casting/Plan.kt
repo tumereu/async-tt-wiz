@@ -86,7 +86,8 @@ internal sealed interface Question {
     data class Divide(val key: String, val amount: Int, val among: List<TargetRef>) : Question { override val stage get() = AnnounceStage.Divide }
     data class OneOf(val key: String, val part: CostPart.OneOf, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Objects(val key: String, val choice: Costs.ObjectChoice) : Question { override val stage get() = AnnounceStage.Costs }
-    data class ManaColor(val key: String, val among: List<Color>) : Question { override val stage get() = AnnounceStage.Costs }
+    /** [colorless]: a type of mana is chosen and colorless is one offered ([Decision.ChooseColor.colorless], CR 106.1b). */
+    data class ManaColor(val key: String, val among: List<Color>, val colorless: Boolean = false) : Question { override val stage get() = AnnounceStage.Costs }
     /** war chunk 04: the [count] different colours of "two mana of different colors" among [among], chosen at once (CR 106.1a). */
     data class ManaColors(val key: String, val among: List<Color>, val count: Int) : Question { override val stage get() = AnnounceStage.Costs }
     /** blb: a player chosen as a cost ("you may choose an opponent", gift, CR 702.174a). */
@@ -1347,21 +1348,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
             val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(choosing))),
                 manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
+            // ogw fixes: "any type that a land … could produce": colorless is one of the types (CR 106.1b, 106.7)
+            val colorless = add.mana.kind is ManaKind.AsCouldProduce && yields.any { null in it.colors }
+            val types = offered.size + if (colorless) 1 else 0
             // "Mana of the chosen color" has nothing left to choose
-            if (offered.size < 2 && (!every || offered.isEmpty() || Mana.colorSaid(choosing))) return@forEachIndexed
+            if (types < 2 && (!every || types == 0 || Mana.colorSaid(choosing))) return@forEachIndexed
             // CR 106.1a: as many different colours as it makes mana (no more mana than colours to choose from, Mana.yields)
-            return if (different) Question.ManaColors(key, offered, yields.sumOf { it.amount }) else Question.ManaColor(key, offered)
+            return if (different) Question.ManaColors(key, offered, yields.sumOf { it.amount }) else Question.ManaColor(key, offered, colorless)
         }
         return null
-    }
-
-    /** The colour choices ([COLOR]) not made yet of "any type … could produce" where colourless is one of the types (CR 106.7): answered with no colour, the mana is colourless. */
-    fun colorlessUnsaid(): List<String> {
-        val a = ability as? Ability.Activated ?: return emptyList()
-        return a.instructions.steps.withIndex().filter { (i, step) ->
-            ((step as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind is ManaKind.AsCouldProduce && choices.names["$COLOR$i"] == null &&
-                Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(step))), manaNames()).any { it.choice && null in it.colors }
-        }.map { (i, _) -> "$COLOR$i" }
     }
 
     /** [names] and the objects chosen for costs under the names they get as they were (`preBind`), before paying: what
@@ -1419,7 +1414,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         is Question.Objects -> Decision.ChooseObjects(id, player, sourceId, q.choice.options, q.choice.min, q.choice.max, q.choice.text,
             q.choice.total?.let { arcanum.api.Total(it.property, arcanum.api.Value.Fixed(eval.value(it.atLeast)), it.exactly) },
             cost = total.parts.firstOrNull { it.key == q.key }?.at)
-        is Question.ManaColor -> Decision.ChooseColor(id, player, sourceId, q.among)
+        is Question.ManaColor -> Decision.ChooseColor(id, player, sourceId, q.among, q.colorless)
         is Question.ManaColors -> Decision.ChooseColors(id, player, sourceId, q.among, q.count, q.count)
         is Question.Player -> Decision.ChoosePlayer(id, player, sourceId, q.among)
         is Question.Assist -> Decision.ChooseOption(id, player, sourceId, listOf(NOBODY) + q.among.map { it.value }, "Choose a player to assist")

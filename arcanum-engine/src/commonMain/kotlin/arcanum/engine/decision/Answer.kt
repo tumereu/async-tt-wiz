@@ -30,6 +30,10 @@ sealed interface Answer {
     @Serializable @SerialName("option") data class Option(val chosen: String) : Answer
     /** [Decision.ChooseColor]. */
     @Serializable @SerialName("color") data class ColorChoice(val color: Color) : Answer
+    // ogw fixes
+    /** [Decision.ChooseColor] that offers it ([Decision.ChooseColor.colorless]): colorless mana, a type of mana but no colour (CR 105.4,
+     * 106.1b). */
+    @Serializable @SerialName("colorless") data object Colorless : Answer
     /** [Decision.ChooseColors]: the colours chosen, each once. */
     @Serializable @SerialName("colors") data class Colors(val chosen: List<Color>) : Answer
     /** [Decision.ChooseSubtype]. */

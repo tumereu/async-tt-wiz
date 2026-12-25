@@ -572,6 +572,24 @@ class OgwChunk07SupportManaCostsEffectsScenariosTest {
         expect { alice.battlefield has imp }
     }
 
+    private val horror = Cards.invent("Wastes-Born Horror", "{C}{C}{G}", "Creature — Eldrazi", "", "3/3")
+    private val atoll = Cards.invent("Tidewrack Atoll", null, "Land", "{T}: Add {C}{G}.")
+
+    // CR 106.1b, 106.12: a land that makes {C}{G} lets the player add {C} as well as {G}
+    @Test
+    fun theTypeAddedMayBeColorlessWhenTheLandMadeAColorToo() = scenario {
+        alice.battlefield(wilds, atoll)
+        alice.library("Island", "Swamp")
+        alice.hand(horror)
+        assertEquals(listOf<String?>(horror), castable())
+        alice.casts(horror)
+        resolveAll()
+        expect {
+            alice.battlefield has horror
+            atoll.tapped shouldBe true
+        }
+    }
+
     // CR 106.12a: the type the land produced this time, not what it made earlier and is still in the pool
     @Test
     fun theTypeAddedIsOfThisTapNotOfAnEarlierOne() = scenario {

@@ -88,6 +88,8 @@ internal abstract class MacroTable {
     protected val glider = Cards.invent("Opal Glider", "{0}", "Artifact Creature — Thopter", "Flying\nModular 1", "0/0")
     protected val piper = Cards.invent("Opal Piper", "{0}", "Creature — Dog", "Whenever a creature you control dies, put a +1/+1 counter on each creature you control.", "1/1")
     protected val carver = Cards.invent("Opal Carver", "{0}", "Creature — Dog", "Whenever a creature you control dies, create a 1/1 green Dog creature token.", "1/1")
+    protected val fen = Cards.invent("Opal Fen", null, "Land", "{T}: Add {C}.\n{T}: Add {G}.")
+    protected val prism = Cards.invent("Opal Prism", "{0}", "Artifact", "{T}: Add one mana of any type that a land you control could produce.")
     protected val envoy = Cards.invent("Opal Envoy", "{1}", "Creature — Human", "Cascade", "1/1")
 
     protected fun names(sim: DeviceSim, p: PlayerId): List<String> = sim.device(p).model.let { m ->

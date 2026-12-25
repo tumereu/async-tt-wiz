@@ -329,14 +329,24 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             .flatMap { it.after.drop(it.before.size) }.filter { it.source == id }
     }
 
-    /** Colours already said for the choices coming (a payment's triggered mana abilities, CR 605.4a). */
-    var colorsAhead: MutableList<Color>? = null
+    /** Colours (null: colorless) already said for the choices coming (a payment's triggered mana abilities, CR 605.4a). */
+    var colorsAhead: MutableList<Color?>? = null
 
-    fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color {
+    fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color =
+        checkNotNull(chooseManaType(player, source, among)) { "Colorless isn't a colour (CR 105.4)" }
+
+    // ogw fixes
+    /** Chooses a type of mana among [among], null for colorless (CR 106.1b): for an effect that says "type", never "color" (CR 105.4). */
+    fun chooseManaType(player: PlayerId, source: ObjectId?, among: List<Color?>): Color? {
         // A payment asks nothing new ([asksEvery] is for choices of their own)
         if (among.size == 1 && (colorsAhead != null || !asksEvery(player))) return among.single()
-        colorsAhead?.firstOrNull { it in among }?.let { said -> colorsAhead?.remove(said); return said }
-        return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
+        colorsAhead?.let { ahead ->
+            // Colorless said ahead goes first: only a choice of a type can take it, a colour any choice
+            val said = if (null in among && null in ahead) ahead.indexOf(null) else ahead.indexOfFirst { it in among }
+            if (said >= 0) return ahead.removeAt(said)
+        }
+        val answer = ask { Decision.ChooseColor(it, player, source, among.filterNotNull(), colorless = null in among) }
+        return if (answer == Answer.Colorless) null else (answer as Answer.ColorChoice).color
     }
 
     /**
@@ -350,7 +360,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         val least = minOf(min, most)
         if (most <= 0) return emptyList()
         val said = mutableListOf<Color>()
-        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
+        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (c != null && said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
         if (said.isNotEmpty() && said.size >= least) return said
         val rest = offered - said.toSet()
         if (rest.size <= least - said.size && (rest.isEmpty() || colorsAhead != null || !asksEvery(player))) return said + rest

@@ -1689,6 +1689,11 @@ internal object Effects {
         return then to (then?.supertypes?.contains(arcanum.api.Supertype.Snow) == true)
     }
 
+    // ogw fixes
+    /** [amount] mana of the type [player] chooses among [types], colorless (null) being one of them ("any type", CR 106.1b). */
+    private fun manaOfOneType(act: arcanum.engine.action.Act, player: PlayerId, source: ObjectId?, types: List<Color?>, amount: Int): List<Color?> =
+        if (amount <= 0 || types.isEmpty()) emptyList() else act.chooseManaType(player, source, types).let { type -> List(amount) { type } }
+
     private fun addMana(scope: Scope, player: PlayerId, production: arcanum.api.ManaProduction) {
         val act = scope.act
         val e = scope.eval()
@@ -1718,14 +1723,11 @@ internal object Effects {
                 // dgm: "one mana of any type that land produced": the types the mana ability that tapped the permanent made; ogw chunk 07: that one's
                 // only, not those of mana an earlier one left in the pool (CR 106.12a), and none when it made none
                 val tapped = scope.event?.objects?.firstOrNull { it.role == arcanum.api.EventRole.Object }?.ids?.firstOrNull()
-                val produced = tapped?.let { act.madeByTapping(it) }.orEmpty().map { it.color }.distinct()
-                when (produced.size) {
-                    0 -> emptyList()
-                    1 -> List(amount) { produced.single() }
-                    else -> act.chooseColor(player, scope.self, produced.filterNotNull()).let { c -> List(amount) { c } }
-                }
+                manaOfOneType(act, player, scope.self, tapped?.let { act.madeByTapping(it) }.orEmpty().map { it.color }.distinct(), amount)
             }
-            is ManaKind.AsCouldProduce -> e.value(kind.amount).let { amount -> act.chooseColor(player, scope.self, Color.all).let { c -> List(amount) { c } } }
+            // ogw fixes: only the types those lands could produce, none when they could produce none (CR 106.7)
+            is ManaKind.AsCouldProduce -> manaOfOneType(act, player, scope.self,
+                arcanum.engine.mana.Mana.couldProduce(arcanum.engine.casting.Snapshot(act.state), e, kind.filter), e.value(kind.amount))
             // ecl: CR 105.4, 106.1: one mana of each colour among the objects
             is ManaKind.EachColorAmong -> e.objects(kind.objects).flatMap { e.characteristics(it)?.colors.orEmpty() }.distinct()
         }

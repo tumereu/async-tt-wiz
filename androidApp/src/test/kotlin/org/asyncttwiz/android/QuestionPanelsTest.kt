@@ -186,8 +186,22 @@ class QuestionPanelsTest {
         val q = show(Decision.ChooseColor(id("color"), kit.me, spark(), arcanum.api.Color.all), line)
         compose.onRoot().captureShot("$SCREENSHOTS/questions/color.png",
             "Choosing a colour: the panel is titled \"Choose a colour\" with the sentence under it, \"Tap one.\", and a button with a swatch for each of the five colours.")
+        // STK-166, CR 105.4: colourless is no colour
+        compose.onNodeWithText("Colorless").assertDoesNotExist()
         compose.onNodeWithText("Green").performClick()
         assertEquals(listOf<Answer>(Answer.ColorChoice(arcanum.api.Color.Green)), q.answers)
+    }
+
+    // STK-166, STK-030, CR 106.1b: a type of mana may be colourless: one more button beside the colours, where the choice offers it
+    @Test fun aTypeOfManaOffersColourless() {
+        kit.opening()
+        val line = "Whenever you tap a land for mana, add one mana of any type that land produced."
+        val q = show(Decision.ChooseColor(id("mana-type"), kit.me, spark(), listOf(arcanum.api.Color.Green), colorless = true), line)
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/color-or-colorless.png",
+            "Choosing a type of mana as a land that makes colorless and green mana at once was tapped: the panel is titled \"Choose a colour\" with the ability under it, \"Tap one.\", a button for Green and beside it one for Colorless with a grey swatch.")
+        compose.onNodeWithText("Red").assertDoesNotExist()
+        compose.onNodeWithText("Colorless").performClick()
+        assertEquals(listOf<Answer>(Answer.Colorless), q.answers)
     }
 
     // STK-263 (owner, 2026-12-23), CR 106.1a: two mana of different colours: one panel where two colours are tapped on, then OK; OK

@@ -146,7 +146,7 @@ internal object Triggers {
      * CR 605.1b, 605.4a: a triggered mana ability (it triggers from tapping for mana, could add mana and has no targets)
      * doesn't wait for the Stack: it resolves right after the mana ability that triggered it, whatever else it does.
      */
-    fun resolveManaTriggers(act: Act, colors: List<arcanum.api.Color> = emptyList()) {
+    fun resolveManaTriggers(act: Act, colors: List<arcanum.api.Color?> = emptyList()) {
         val recorder = act.recorder
         val waiting = recorder.state.triggered.toList()
         // ogw chunk 07: a permanent whose mana ability made no mana wasn't tapped for mana (CR 106.12a)

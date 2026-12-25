@@ -98,7 +98,7 @@ mana of the most of the payer's other spells and abilities (hand cards, cards pl
 timing), ties and a candidate space past its bound keeping the plain order; `Decision.ManaPayment.keptOpen` says what it kept beside the plain
 order (or that the bound was hit), for a host's logs.
 A payment names every mana ability it uses (CR 605.3a), with what its activation asks in `ManaUse.Ability.answers` (the objects its cost uses, an
-amount, a combination's colours) and in `ManaUse.Ability.triggered` the colours of the triggered mana abilities it sets off (CR 605.4a; one not said is asked, at once, never on the Stack); the payment runs them in an order that works, whatever order they are listed in, an ability's own mana coming from
+amount, a combination's colours) and in `ManaUse.Ability.triggered` the colours of the triggered mana abilities it sets off (CR 605.4a; null: colorless, where a type of mana is chosen, CR 106.1b; one not said is asked, at once, never on the Stack); the payment runs them in an order that works, whatever order they are listed in, an ability's own mana coming from
 what the payment has by then. `Decision.ManaPayment.options` leaves a mana ability out only when its cost certainly can't be paid: too few
 objects for a part, or cards in the graveyard short of a total (collect evidence, CR 701.59a), while no other mana ability the payer could use first
 might bring more into that zone. `OptionsFuzzTest` checks the contract on
@@ -163,7 +163,9 @@ seeded random games of cube cards, failing on any open player decision without a
   its "they" means when not the chooser (`Step.Choose.they`), and `named` puts a host's names for them in brackets after it
   ("… the nonland permanents they (Bob) control."). Several different colours are one `Decision.ChooseColors` of `min` to `max`
   answered at once with `Answer.Colors` ("two mana of different colors", "choose two colors", "the color or colors of your choice",
-  CR 105.1, 106.1a), asked only when there is a choice. Which target "change a target of target spell or ability to this creature"
+  CR 105.1, 106.1a), asked only when there is a choice. A choice of a type of mana ("any type that land produced", "any type that a land you
+  control could produce") is a `Decision.ChooseColor` that also offers colorless when that is one of the types (`colorless`, answered with
+  `Answer.Colorless`, CR 106.1b); a choice of a colour never does (CR 105.4). Which target "change a target of target spell or ability to this creature"
   changes is a `Decision.Targets` of slot `Decision.Targets.CHANGED_TARGET` (CR 115.7b), its `source` the spell or ability whose
   target changes, so a host can name what it changes to: the source of the ability resolving.
 - `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare

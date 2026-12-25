@@ -53,7 +53,9 @@ internal object AnswerCheck {
                 among(listOf(chosen), decision.options, "an option offered")
                 if (chosen in decision.unpayable) refuse("That way can't be paid now: $chosen")
             }
-            is Decision.ChooseColor -> among(listOf(expect<Answer.ColorChoice>(decision, answer).color), decision.among, "a colour offered")
+            // ogw fixes: colorless only where a type of mana is chosen (CR 105.4, 106.1b)
+            is Decision.ChooseColor -> if (!decision.colorless || answer != Answer.Colorless)
+                among(listOf(expect<Answer.ColorChoice>(decision, answer).color), decision.among, "a colour offered")
             is Decision.ChooseColors -> {
                 val chosen = expect<Answer.Colors>(decision, answer).chosen
                 // CR 106.1a, 105.1: different colours

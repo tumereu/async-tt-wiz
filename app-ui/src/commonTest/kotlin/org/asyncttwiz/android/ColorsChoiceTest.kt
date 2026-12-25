@@ -35,4 +35,13 @@ class ColorsChoiceTest {
         val text = "Flying\n{T}: Target creature becomes the color or colors of your choice until end of turn."
         assertEquals("{T}: Target creature becomes the color or colors of your choice until end of turn.", askedAbilities(text, colors(1, 5)))
     }
+
+    // STK-166, STK-181, CR 106.1b: a choice that offers colourless is of a type of mana: the ability shown with it is the one naming a type
+    @Test fun theAbilityAskedAboutNamesTheTypeOfMana() {
+        val color = "As this enchantment enters, choose a color."
+        val type = "Whenever you tap a land for mana, add one mana of any type that land produced."
+        val decision = Decision.ChooseColor(DecisionId("t"), PlayerId("alice"), null, listOf(Color.Green), colorless = true)
+        assertEquals(type, askedAbilities("$color\n$type", decision))
+        assertEquals(color, askedAbilities("$color\n$type", decision.copy(among = Color.all, colorless = false)))
+    }
 }

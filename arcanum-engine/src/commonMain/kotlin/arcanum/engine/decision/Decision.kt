@@ -199,6 +199,10 @@ sealed interface Decision {
     data class ChooseColor(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val among: List<Color>,
+        // ogw fixes
+        /** Also offers colorless, answered with [Answer.Colorless]: a choice of a TYPE of mana ("one mana of any type that land
+         * produced", CR 106.1b), one of whose types is colorless. Never for a choice of a colour (CR 105.4). */
+        val colorless: Boolean = false,
     ) : Decision
 
     /**
@@ -388,15 +392,17 @@ sealed interface ManaUse {
     /** The mana at [index] of the payer's pool. */
     @Serializable @SerialName("pool") data class Pool(val index: Int) : ManaUse
     /** Activate mana ability [ability] of [source], choosing [color] when it makes a choice; for an ability that makes one
-     * colour, [color] names it (telling a dual land's two abilities apart). */
+     * colour, [color] names it (telling a dual land's two abilities apart). Null where the choice is of a type of mana and
+     * colorless is chosen ("any type that a land you control could produce", CR 106.1b). */
     @Serializable @SerialName("ability") data class Ability(
         val source: ObjectId, val ability: arcanum.engine.view.AbilityOrigin, val color: Color? = null,
         /** What else its activation asks, in order (CR 605.3a): the objects its cost uses (the creature an altar sacrifices), an
          * amount it announces, each colour of a combination. Its own mana is paid from the mana the payment has by then. */
         val answers: List<Answer> = emptyList(),
         /** The colours for the triggered mana abilities it sets off that ask one (CR 605.1b, 605.4a: "an additional one mana of any
-         * color"), in the order they resolve; one not said here is asked. */
-        val triggered: List<Color> = emptyList(),
+         * color"), null for colorless where they ask a type of mana ("one mana of any type that land produced", CR 106.1b), in the
+         * order they resolve; one not said here is asked. */
+        val triggered: List<Color?> = emptyList(),
     ) : ManaUse
     /** Tap or exile [objects] another way ([arcanum.api.ManaPaymentWay]). */
     @Serializable @SerialName("special") data class Special(val way: arcanum.api.ManaPaymentWay, val objects: List<ObjectId>) : ManaUse

@@ -1356,7 +1356,7 @@ class CastabilityTest {
         assertEquals(1, alice.pool.size, "the seventh stays in the pool")
     }
 
-    /** "Any type" that a land could produce is colourless too, where that is what is needed; a tap by hand, asked nothing, makes the one colour there is. */
+    /** "Any type" that a land could produce is colourless too, where that is what is needed; a tap by hand asks which of the types. */
     // CR 106.7, 106.1b
     @Test fun anyTypeALandCouldProduceIsColourlessToo() {
         val echo = Cards.invent("Cast Echo Hollow", null, "Land", "{T}: Add one mana of any type that a land you control could produce.")
@@ -1371,10 +1371,12 @@ class CastabilityTest {
                 assertTrue(spell in casts(alice), "$spell with $lands")
                 castByAutotap(spell)
             }
-            scenario {
+            for ((said, made) in listOf(Answer.Colorless to null, Answer.ColorChoice(Color.Green) to Color.Green)) scenario {
                 alice.battlefield(*lands.toTypedArray(), echo)
                 alice.activates(echo)
-                assertEquals(listOf<Color?>(Color.Green), alice.pool.map { it.color }, "$lands")
+                assertEquals(listOf(Color.Green) to true, decision<Decision.ChooseColor>().let { it.among to it.colorless }, "$lands")
+                answer(said)
+                assertEquals(listOf<Color?>(made), alice.pool.map { it.color }, "$lands")
             }
         }
     }

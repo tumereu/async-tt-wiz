@@ -133,7 +133,8 @@ internal object Dmu {
         }
         // "you cast a Dragon creature spell from your graveyard" (CR 601.2a: cast from that zone)
         YOU_CAST_FROM_YOUR_GRAVEYARD.matchEntire(text)?.let { m ->
-            return EventPattern.Cast(Filters.noun(m.groupValues[1]) ?: return null, by = PlayerFilter.You, from = arcanum.api.Zone.Graveyard)
+            // xln fixes: a card you own (CR 400.3)
+            return EventPattern.Cast(Filters.castFromOwn(Filters.noun(m.groupValues[1]) ?: return null), by = PlayerFilter.You, from = arcanum.api.Zone.Graveyard)
         }
         return null
     }

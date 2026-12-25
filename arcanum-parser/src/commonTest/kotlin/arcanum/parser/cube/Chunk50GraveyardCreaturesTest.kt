@@ -129,7 +129,7 @@ class Chunk50GraveyardCreaturesTest {
             functionsIn = listOf(Zone.Graveyard),
             abilityWord = "Curse of the Walking Pox",
             trigger = Trigger.On(EventPattern.Cast(
-                spell = ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand)),
+                spell = ObjectFilter.Not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))),
                 by = PlayerFilter.You,
             )),
             instructions = Instructions(steps = listOf(returnToBattlefield(tapped = true))),

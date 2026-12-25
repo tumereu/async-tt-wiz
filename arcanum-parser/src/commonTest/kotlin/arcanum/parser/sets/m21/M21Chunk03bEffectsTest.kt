@@ -147,7 +147,7 @@ class M21Chunk03bEffectsTest {
     ) parsesTo abilities(
         spell(
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(3), fromTop = true), Players.You, bind = "looked")),
-            ifThen(Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self)))),
+            ifThen(Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You)))),
                 move(Objects.Bound("looked"), Zone.Hand),
                 otherwise = listOf(
                     Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("looked")), bind = "picked", chooser = Players.You),

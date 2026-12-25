@@ -317,9 +317,17 @@ sealed interface Condition {
      * you cast this spell"; addendum, "if you cast this spell during your main phase" (CR 207.2c, 505.1). The answer stays
      * fixed whatever happens later; a copy wasn't cast, so it doesn't hold for one (CR 707.10). */
     @Serializable @SerialName("as-cast") data class AsCast(val condition: Condition) : Condition
-    /** [of] was cast from [zone], or cast at all (null): "if you cast it from your hand", "if you cast it from a
-     * graveyard" about another creature. */
-    @Serializable @SerialName("cast-from") data class CastFrom(val zone: Zone?, val of: Objects) : Condition
+    /** [of] was cast from [zone], or cast at all (null): "if it was cast", "if this spell was cast from a graveyard", also about
+     * another object. xln fixes: [by], the player who cast it (CR 601.2a), is such a player ("if you cast it"; null: whoever did);
+     * [owner], its owner, whose hand, graveyard or library it was cast from (a card there is in its owner's, CR 400.3), is such a
+     * player ("from your hand"; null: anyone's). "If you cast it from your hand" sets both: it doesn't hold when an opponent cast
+     * it, even if it entered under your control, nor when you cast it from an opponent's hand. */
+    @Serializable @SerialName("cast-from") data class CastFrom(
+        val zone: Zone?,
+        val of: Objects,
+        val by: PlayerFilter? = null,
+        val owner: PlayerFilter? = null,
+    ) : Condition
     /** [of] was cast at a time a sorcery couldn't have been cast (CR 307.1: not in a main phase of its caster's turn with an
      * empty Stack while they had priority, so also cast while something resolved): "If you cast it any time a sorcery
      * couldn't have been cast, …". A permanent keeps it from the spell it was (CR 400.7d). */

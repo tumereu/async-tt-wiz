@@ -764,6 +764,7 @@ internal object Payment {
         }
         val facts = o.castOrNone.copy(
             castFrom = plan.castFrom,
+            castBy = CastFacts.castBy(plan.player, o.owner),
             heldAsCast = asCast,
             countedAsCast = counted,
             x = plan.choices.announced["X"],

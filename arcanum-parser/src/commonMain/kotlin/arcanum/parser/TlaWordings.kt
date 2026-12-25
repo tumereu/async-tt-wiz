@@ -29,7 +29,8 @@ internal object TlaPhrases {
         }
         // tla chunk 03: "you cast them and there are three or more Dragon and/or Lesson cards in your graveyard" (CR 601.2)
         CAST_IT_AND.matchEntire(text)?.let { m ->
-            return Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Conditions.condition(m.groupValues[1], self) ?: return null))
+            // xln fixes: you cast them (CR 601.2a)
+            return Condition.And(listOf(Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You), Conditions.condition(m.groupValues[1], self) ?: return null))
         }
         EITHER.matchEntire(text)?.let { m ->
             val first = Conditions.condition(m.groupValues[1], self) ?: return null

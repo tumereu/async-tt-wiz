@@ -467,7 +467,7 @@ internal object Legality {
         val up = s.obj(spell)?.face ?: return null
         if (up != face && !faceDown) s.apply(arcanum.engine.change.Change.Face(spell, up, face))
         s.obj(spell)?.let { moved ->
-            s._objects[spell] = moved.copy(cast = moved.castOrNone.copy(castFrom = o.zone, fused = fused || moved.castOrNone.fused, prototypedAsWell = prototyped,
+            s._objects[spell] = moved.copy(cast = moved.castOrNone.copy(castFrom = o.zone, castBy = arcanum.engine.state.CastFacts.castBy(player, moved.owner), fused = fused || moved.castOrNone.fused, prototypedAsWell = prototyped,
                 alternative = alternative?.let { arcanum.engine.state.PaidCost(it, 1) } ?: moved.castOrNone.alternative))
         }
         return s to spell

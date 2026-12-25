@@ -43,7 +43,7 @@ class OtjChunk17MoveCountersSearchTapTest {
         Keyword.Flash,
         triggered(entersSelf, move(target("card"), Zone.Battlefield, tapped = true),
             targets = listOf(slot("card", inYourGraveyard(permanentCard, manaValue(Comparison.AtMost, 3)))),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
         triggered(on(EventPattern.Tap(objects = ObjectFilter.Is(Objects.Self))),
             move(Objects.LibraryCards(Players.You, n(2), fromTop = true), Zone.Exile, postBind = "exiled"),
             untilEndOfTurn(Objects.Bound("exiled"), Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You))),

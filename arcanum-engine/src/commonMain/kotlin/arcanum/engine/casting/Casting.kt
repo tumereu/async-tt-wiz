@@ -19,6 +19,7 @@ import arcanum.engine.decision.Decision
 import arcanum.engine.input.CastWay
 import arcanum.engine.input.Input
 import arcanum.engine.state.Bindings
+import arcanum.engine.state.CastFacts
 import arcanum.engine.state.EffectId
 import arcanum.engine.state.EffectObject
 import arcanum.engine.state.NamedValue
@@ -113,7 +114,7 @@ internal object Casting {
         // dsk gaps: from here on it is a spell being cast from where it was (CR 601.2a), so "a spell you cast from exile"
         // is known as its costs are determined (CR 601.2b, f)
         recorder.state.objOrThrow(onStack).let { moved ->
-            arcanum.engine.change.Changes.cast(recorder.state, onStack, moved.castOrNone.copy(castFrom = o.zone, fused = way.fused, prototypedAsWell = way.prototyped,
+            arcanum.engine.change.Changes.cast(recorder.state, onStack, moved.castOrNone.copy(castFrom = o.zone, castBy = CastFacts.castBy(input.player, o.owner), fused = way.fused, prototypedAsWell = way.prototyped,
                 // dmr: "If you cast it any time a sorcery couldn't have been cast" (CR 307.1)
                 outsideSorceryTiming = !atSorceryTiming,
                 // khm chunk 01: "if this spell was foretold" (CR 702.143c)
@@ -243,7 +244,7 @@ internal object Casting {
             if (way.face != now.face) recorder.record(Change.Face(onStack, now.face, way.face))
             // As for a cast with priority: from here on it is a spell cast from where its card was (CR 601.2a), so an
             // alternative cost for "a spell you cast from exile" still applies as its costs are determined (CR 601.2b, f)
-            Changes.cast(recorder.state, onStack, now.castOrNone.copy(castFrom = o.zone, fused = way.fused, prototypedAsWell = way.prototyped,
+            Changes.cast(recorder.state, onStack, now.castOrNone.copy(castFrom = o.zone, castBy = CastFacts.castBy(player, o.owner), fused = way.fused, prototypedAsWell = way.prototyped,
                 // dmr: no player has priority while something resolves, so no sorcery could have been cast (CR 307.1, 608.2)
                 outsideSorceryTiming = true,
                 // khm chunk 01: "if this spell was foretold" (CR 702.143c)

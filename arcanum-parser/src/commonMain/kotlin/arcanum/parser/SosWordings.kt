@@ -167,7 +167,8 @@ internal object SosPhrases {
         // sos chunk 08: "this spell was cast from anywhere other than your hand"
         // m21 chunk 03b: cast, and not from the hand: a copy isn't cast (CR 707.10), as blb reads it
         if (text == "this spell was cast from anywhere other than your hand")
-            return Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self))))
+            // xln fixes: an opponent's hand is "anywhere other than your hand" (CR 400.3)
+            return Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You))))
         // sos chunk 13: "creatures you control have total toughness 10 or greater"
         TOTAL_TOUGHNESS.matchEntire(text)?.let { m ->
             return Condition.Compare(Value.Of(NumericProperty.Toughness, Filters.objects(m.groupValues[1]) ?: return null, Combine.Total),

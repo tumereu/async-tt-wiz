@@ -120,7 +120,7 @@ class MidChunk16ModifyPtMovePutCountersReplacementRevealSetPtTapTest {
         Keyword.Flying,
         triggered(entersSelf, move(target("card"), Zone.Battlefield),
             targets = listOf(slot("card", inYourGraveyard(creature, manaValue(Comparison.AtMost, 2)), min = 0, max = 2)),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 603.2 (a trigger on another permanent entering), 122.1

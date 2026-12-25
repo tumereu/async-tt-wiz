@@ -177,7 +177,7 @@ class SncChunk15CountersRevealSacrificeSearchUntapTest {
         triggered(entersSelf, Step.May(listOf(
             search(and(creature, ObjectFilter.ManaValue(Comparison.AtMost, Value.CastX(Objects.Self)))),
             move(Objects.Bound("found"), Zone.Battlefield), shuffle), player = Players.You),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 506.5 area: "can't attack or block unless" (CR 508.1c, 509.1b), 701.23 (search), 702.20 (vigilance)

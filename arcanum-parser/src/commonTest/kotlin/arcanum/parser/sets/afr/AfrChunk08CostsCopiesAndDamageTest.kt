@@ -246,7 +246,7 @@ class AfrChunk08CostsCopiesAndDamageTest {
         Keyword.Flying,
         triggered(entersSelf, doing(Effect.Search(Players.You, and(sub("Dragon"), not(ObjectFilter.Named("Vexmora"))), max = n(5), reveal = true,
             zones = listOf(Zone.Library), differentNames = true, bind = "found", searcher = Players.You)),
-            move(Objects.Bound("found"), Zone.Hand), shuffle, interveningIf = Condition.CastFrom(null, Objects.Self)),
+            move(Objects.Bound("found"), Zone.Hand), shuffle, interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 707.2: a copy for good (no duration, CR 611.2a); CR 115.3: two different targets

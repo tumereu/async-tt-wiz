@@ -1356,7 +1356,8 @@ class CastabilityTest {
         assertEquals(1, alice.pool.size, "the seventh stays in the pool")
     }
 
-    /** "Any type" that a land could produce is colourless too, where that is what is needed; a tap by hand, asked nothing, makes the one colour there is. */
+    /** "Any type" that a land could produce is colourless too, where that is what is needed; a tap by hand asks which type, colourless
+     * among them (rna fixes: it took the one colour there is without asking, though colourless is a type it could make too). */
     // CR 106.7, 106.1b
     @Test fun anyTypeALandCouldProduceIsColourlessToo() {
         val echo = Cards.invent("Cast Echo Hollow", null, "Land", "{T}: Add one mana of any type that a land you control could produce.")
@@ -1374,6 +1375,10 @@ class CastabilityTest {
             scenario {
                 alice.battlefield(*lands.toTypedArray(), echo)
                 alice.activates(echo)
+                val asked = decision<arcanum.engine.decision.Decision.ChooseColor>()
+                assertEquals(listOf(Color.Green), asked.among, "$lands")
+                assertTrue(asked.colorless, "$lands")
+                answer(arcanum.engine.decision.Answer.ColorChoice(Color.Green))
                 assertEquals(listOf<Color?>(Color.Green), alice.pool.map { it.color }, "$lands")
             }
         }

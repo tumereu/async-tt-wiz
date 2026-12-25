@@ -194,11 +194,13 @@ sealed interface Decision {
     @Serializable
     data class Piles(val first: List<ObjectId>, val second: List<ObjectId>, val secondFaceDown: Boolean = false)
 
-    /** Choose a colour among [among]. */
+    /** Choose a colour among [among], answered with [Answer.ColorChoice]; [colorless]: colourless is offered too, answered with
+     * [Answer.Colorless] ("one mana of any type that a land you control could produce": a type includes colorless, CR 106.7). */
     @Serializable @SerialName("color")
     data class ChooseColor(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val among: List<Color>,
+        val colorless: Boolean = false,
     ) : Decision
 
     /**

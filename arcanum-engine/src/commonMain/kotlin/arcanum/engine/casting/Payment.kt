@@ -346,7 +346,7 @@ internal object Payment {
         val fits = when (q) {
             is Question.Objects -> head is Answer.Objects
             is Question.Announce -> head is Answer.Number
-            is Question.ManaColor -> head is Answer.ColorChoice
+            is Question.ManaColor -> head is Answer.ColorChoice || head is Answer.Colorless && q.colorless
             is Question.ManaColors -> head is Answer.Colors
             is Question.Modes -> head is Answer.Modes
             is Question.OneOf -> head is Answer.Option

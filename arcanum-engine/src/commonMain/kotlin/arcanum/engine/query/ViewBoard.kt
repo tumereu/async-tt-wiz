@@ -24,6 +24,7 @@ internal class ViewBoard(override val state: GameState, val view: View, override
     override fun createdBy(id: ObjectId): ObjectId? = view[id]?.copiable?.createdBy ?: super.createdBy(id)
     override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = view[id]?.has(mechanic) == true
     override fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = view[id]?.mechanics.orEmpty()
+    override fun gameRules(): List<arcanum.engine.view.AppliedMechanic> = view.game.rules
     override fun basePower(id: ObjectId): Int? = view[id]?.basePower
     override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = view.devotionAbilities[id].orEmpty()
 }

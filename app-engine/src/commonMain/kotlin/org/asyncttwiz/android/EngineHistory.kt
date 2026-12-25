@@ -409,6 +409,8 @@ object EngineEventText {
         } ?: answer.chosen
         is Answer.Number -> (decision as? Decision.Announce)?.let { "${it.name} = ${answer.value}" } ?: "${answer.value}"
         is Answer.ColorChoice -> answer.color.toString().lowercase()
+        // STK-287, CR 106.7: "Bob chose colorless"
+        is Answer.Colorless -> "colorless"
         // STK-263: "Bob chose red and green", every colour named (five at most)
         is Answer.Colors -> answer.chosen.map { it.toString().lowercase() }.let { c ->
             if (c.size <= 1) c.firstOrNull() ?: "no colour" else c.dropLast(1).joinToString(", ") + " and " + c.last() }

@@ -38,7 +38,7 @@ class WebGameFlowTest : E2e() {
                     bob.shown.held.any { it.author == aliceAccount.id && it.assumed == null }
                 }
                 bob.tap("Keep")
-                waitUntil("Alice's Main 1 in her browser") { web.mainWords()?.contains("To combat") == true }
+                waitUntil("Alice's Main 1 in her browser") { web.restsInMain() }
                 // Bob leaves: what Alice casts waits for him, so taking it back is hers alone
                 bob.away()
                 bob.link.cut()
@@ -124,7 +124,7 @@ class WebGameFlowTest : E2e() {
                 val faults = web.faults()
                 assertTrue(faults.isEmpty(), "The page reported faults:\n${faults.joinToString("\n")}")
             } catch (failure: Throwable) {
-                web.evidence("WebGameFlowTest")
+                web.evidence("WebGameFlowTest.aGameInTheBrowserAgainstAPhone-browser")
                 throw failure
             }
         }
@@ -148,12 +148,11 @@ class WebGameFlowTest : E2e() {
                     bob.shown.held.any { it.author == aliceAccount.id && it.assumed == null }
                 }
                 bob.tap("Keep")
-                fun inMain() = web.mainWords()?.contains("To combat") == true
-                waitUntil("Alice's Main 1 in her browser") { inMain() }
+                waitUntil("Alice's Main 1 in her browser") { web.restsInMain() }
                 playFromHand(web, "Mountain")
-                waitUntil("the Mountain on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Mountain", aliceName).isNotEmpty() && inMain() }
+                waitUntil("the Mountain on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Mountain", aliceName).isNotEmpty() && web.restsInMain() }
                 playFromHand(web, "Ember Shard")
-                waitUntil("the Shard on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Ember Shard", aliceName).isNotEmpty() && inMain() }
+                waitUntil("the Shard on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Ember Shard", aliceName).isNotEmpty() && web.restsInMain() }
                 var clicked = 0L
                 waitUntil("the Burst's X panel in Alice's browser", timeoutSeconds = 60) {
                     if (web.showsControl("One more")) return@waitUntil true
@@ -179,27 +178,51 @@ class WebGameFlowTest : E2e() {
                 val faults = web.faults()
                 assertTrue(faults.isEmpty(), "The page reported faults:\n${faults.joinToString("\n")}")
             } catch (failure: Throwable) {
-                web.evidence("WebGameFlowTest")
+                web.evidence("WebGameFlowTest.aClickOnALandPaysThroughTheDimming-browser")
                 throw failure
             }
         }
     }
 
     /**
-     * WEB-023, ZON-079, ZON-102: Alice's hand card [name] played by clicks in her browser: a click raises it, a click on the
-     * raised card plays it; done once it has left her hand (one card fewer of the name there).
+     * WEB-023, ZON-079, ZON-102: Alice's hand card [name] played by clicks in her browser once her table rests in her Main 1:
+     * a click raises it, a click on the raised card plays it. Done once her battlefield and the Stack together say they hold
+     * a card more: the page's mirror leaves hand cards out for a moment now and then (a look found 0 Mountains after 3 and then 3
+     * again, none played), so a card fewer in the hand alone once passed for a Shard only raised (2026-12-25).
      */
     private fun playFromHand(web: E2eBrowser, name: String) {
-        val before = web.inHand(name, aliceName).size
-        check(before > 0) { "no $name in Alice's hand in her browser" }
+        waitUntil("Alice's table resting in her Main 1 before she plays $name") { web.restsInMain() }
+        val before = checkNotNull(web.inPlay(aliceName)) { "no battlefield or Stack in Alice's browser" }
+        var held = web.inHand(name, aliceName).size
+        web.note("$name to be played: $held in hand, $before in play")
         var clicked = 0L
         waitUntil("$name played from Alice's hand in her browser", timeoutSeconds = 60) {
+            val inPlay = web.inPlay(aliceName)
+            if (inPlay != null && inPlay > before) return@waitUntil true
             val cards = web.inHand(name, aliceName)
-            if (cards.size < before) return@waitUntil true
+            if (cards.size != held) { web.note("$name: ${cards.size} in hand after $held, $inPlay in play"); held = cards.size }
             // A click a moment after the last (the card's raise has been drawn), on where the card is now
-            if (System.nanoTime() - clicked > 1_500_000_000L) { web.click(cards.first()); clicked = System.nanoTime() }
+            if (cards.isNotEmpty() && System.nanoTime() - clicked > 1_500_000_000L) {
+                web.note("click on $name")
+                web.click(cards.first()); clicked = System.nanoTime()
+            }
             false
         }
+    }
+
+    /**
+     * Whether Alice's table itself rests in her Main 1. The main button alone says "To combat" before that: it holds what she
+     * will be offered once her table has played back Bob's moves and her browser's own passes (TRN-163), and a click on the
+     * table meanwhile only pauses that playback (HIS-165), here before her Main 1, where no land can be played (2026-12-25).
+     * So the phase track, which says the step drawn, has to be there too, with no centre text waiting for a click.
+     */
+    private fun E2eBrowser.restsInMain(): Boolean = mainWords()?.contains("To combat") == true &&
+        label("#phase-track")?.contains(", Precombat main, Untap") == true && !shows("#centre-action")
+
+    /** How many cards [owner]'s battlefield and the Stack say they hold together, null while the page has not both. */
+    private fun E2eBrowser.inPlay(owner: String): Int? {
+        fun count(selector: String) = label(selector)?.let { Regex(", (\\d+) (cards|entries)").find(it)?.groupValues?.get(1)?.toInt() }
+        return (count("div[aria-label^='$owner Battlefield, ']") ?: return null) + (count("div[aria-label^='Stack, ']") ?: return null)
     }
 
     /** A click on the main button, then the mouse off it, over the empty battlefield: resting on it opens its tooltip, a layer

@@ -190,7 +190,7 @@ class PickTextTest {
         assertEquals("[Target creature you control] fights target creature you don't control.", text.shown { "?" })
     }
 
-    // STK-287, STK-047, CR 707.10c (owner, 2026-12-25): a copy's new targets are picked in the text of the spell it copies, the phrase picked now
+    // STK-288, STK-047, CR 707.10c (owner, 2026-12-25): a copy's new targets are picked in the text of the spell it copies, the phrase picked now
     // shining, as when that spell was cast
     @Test fun aCopysNewTargetsShowTheCopiedSpellsText() {
         val spark = Cards.invent("Pick Copied Spark", "{0}", "Instant", "Pick Copied Spark deals 1 damage to target creature.")

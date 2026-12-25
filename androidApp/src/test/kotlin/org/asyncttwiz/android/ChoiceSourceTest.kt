@@ -346,7 +346,7 @@ class ChoiceSourceTest {
             "Alice copied her Spark Seer's trigger with her Ember Kindler: the panel above her hand, named \"Copy of Spark Seer's triggered ability\" with the trigger's text under it, asks whether to choose new targets for the copy, with the Seer's trigger as its ability token (the Seer's art and a \"T\" chip) at its right.")
     }
 
-    // STK-287, STK-047, CR 707.10c (owner, 2026-12-25): after Yes the copy's targets are picked as a cast's: the target bar with the ability's text, the
+    // STK-288, STK-047, CR 707.10c (owner, 2026-12-25): after Yes the copy's targets are picked as a cast's: the target bar with the ability's text, the
     // phrase picked now shining in it, named as the copy
     @Test fun aCopysNewTargetsArePickedAsACasts() {
         val kit = copiedSeerTrigger()

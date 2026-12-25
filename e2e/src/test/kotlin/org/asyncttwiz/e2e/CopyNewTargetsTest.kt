@@ -74,7 +74,7 @@ class CopyNewTargetsTest : E2e() {
         done()
     }
 
-    // STK-287, CR 707.10, 707.10c
+    // STK-288, CR 707.10, 707.10c
     @Test fun aCopysNewTargetsAreAskedAmongAllItsXAllows() {
         finaleReady(gambler = true)
         castsTheFinale()

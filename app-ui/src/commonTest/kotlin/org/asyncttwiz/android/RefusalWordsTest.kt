@@ -83,6 +83,22 @@ class RefusalWordsTest {
         assertEquals(listOf("Refusal: catch-all reason for Grovewatch Druid: {T}: Add {G}."), faults.map { it.key })
     }
 
+    // TBL-252 (owner, 2026-12-24): a spell says a certain reason in an ability's words, a land its own; not certain, only that it can't be cast or
+    // played; none of it is reported
+    @Test fun aSpellsAndALandsReasonsAreSaidWithoutAReport() {
+        fun said(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.asyncttwiz.automatum.CardPlay.Kind = org.asyncttwiz.automatum.CardPlay.Kind.Cast) =
+            engineRefusal(refusal, kind, "Storm Spark", emptyMap())
+        assertEquals(emptyList(), reported {
+            assertEquals("Not enough mana.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Mana))
+            assertEquals("Nothing it can target now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.NoTarget))
+            assertEquals("Not enough to sacrifice.", said(org.asyncttwiz.automatum.CardPlay.Refusal.CostObjects("sacrifice")))
+            assertEquals("Storm Spark can't be cast now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Other("no way")))
+            val land = org.asyncttwiz.automatum.CardPlay.Kind.Play
+            assertEquals("You've already played a land this turn.", said(org.asyncttwiz.automatum.CardPlay.Refusal.LandPlayed, land))
+            assertEquals("Storm Spark can't be played now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Other("no way"), land))
+        })
+    }
+
     // TBL-123 (owner, 2026-11-29: a once-per-game special action refused said "Already used as often as allowed this turn."):
     // each limit on uses says its own period
     @Test fun aUsedUpAbilitySaysItsLimitsPeriod() {
@@ -132,6 +148,23 @@ class RefusalWordsTest {
         bubbles.expire(first)
         assertEquals("Second", bubbles.bubble?.text)
         bubbles.expire(bubbles.bubble!!.serial)
+        assertNull(bubbles.bubble)
+    }
+
+    // TBL-212, TBL-118 (independent review, 2026-12-24): the engine's reason, worked out a moment after the refusal, takes the place of the
+    // bubble's words; one whose bubble is gone, or gave way to a newer one, shows nowhere
+    @Test fun aReasonThatComesLaterTakesTheBubblesWordsPlace() {
+        val bubbles = RefusalBubbles()
+        bubbles.show("Not now.", null)
+        val shown = bubbles.bubble!!.serial
+        bubbles.reword("Not now.", "It is tapped.")
+        assertEquals("It is tapped.", bubbles.bubble?.text)
+        assertEquals(shown, bubbles.bubble?.serial, "the same bubble")
+        bubbles.show("Newer", null)
+        bubbles.reword("Not now.", "It is tapped.")
+        assertEquals("Newer", bubbles.bubble?.text)
+        bubbles.expire(bubbles.bubble!!.serial)
+        bubbles.reword("Newer", "Too late.")
         assertNull(bubbles.bubble)
     }
 

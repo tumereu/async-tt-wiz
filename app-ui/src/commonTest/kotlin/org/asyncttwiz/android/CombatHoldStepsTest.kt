@@ -85,6 +85,34 @@ class CombatHoldStepsTest {
         assertEquals(live, queue.board(3, combat, live))
     }
 
+    // HIS-113, SYS-134, SYS-077, CR 510.4 (push review 2026-12-24): while the steps stand at first strike's damage the other phone's same event
+    // takes the place of this phone's own: the hold is still that one, not the next damage step's, and holds there for its whole time
+    @Test fun aHoldWhoseEventTheOtherPhonesSameEventReplacesGoesOnHolding() {
+        val live = tableBoard(TableFixture.play())
+        val firstStrike = live.copy(nodeId = "first strike's damage", damageDealt = true)
+        val regular = live.copy(nodeId = "the regular damage", damageDealt = true)
+        val combat = transition(1, listOf(firstStrike, regular))
+        val mine = GameDevice.CombatHold("mine", GameDevice.CombatMoment.Damage, 0)
+        val queue = EngineMotionQueue()
+        queue.board(1, null, live)
+        queue.stopAt = mine
+        queue.board(2, combat, live)
+        queue.settled()
+        assertTrue(queue.stoppedAt(mine))
+        val theirs = mine.copy(event = "theirs")
+        queue.stopAt = theirs
+        assertEquals(firstStrike, queue.board(3, combat, live), "published again: still at first strike's damage")
+        queue.settled()
+        assertEquals(firstStrike, queue.board(3, combat, live), "it still holds there")
+        assertTrue(queue.stoppedAt(theirs) && queue.stoppedAt(mine), "one hold, whichever event's id names it")
+        // The next damage step's hold is another one, of either event
+        val second = GameDevice.CombatHold("theirs", GameDevice.CombatMoment.Damage, 1, made = "mine")
+        assertNotEquals(theirs, second)
+        queue.stopAt = second
+        queue.settled()
+        assertEquals(regular, queue.board(3, combat, live), "on to the regular damage")
+    }
+
     private fun stacked(board: TableBoard, vararg entries: String) = board.copy(board = board.board.copy(containers =
         board.board.containers.map { if (it.zone == PlayZone.STACK) it.copy(cards = entries.toList()) else it }))
 

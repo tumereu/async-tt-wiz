@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import arcanum.engine.state.StackItemKind
@@ -770,7 +772,7 @@ class DesktopTableScreenshotTest {
     }
 
     // TBL-250, TBL-251, WEB-019 (owner, 2026-12-24): paying with Autotap off, the cast panel is a strip at the battlefields' bottom centre, over her land
-    // row in the opening view: its top edge glows violet with how many of the lands she could tap it covers. SYS-212, SYS-214: with "Pan to show
+    // row in the opening view: its edges glow violet (owner, 2026-12-25), the top one with how many of the lands she could tap it covers. SYS-212, SYS-214: with "Pan to show
     // choices" on the table pans until they stand above it, and back to the opening view once the cast is cancelled
     @Test fun aStripOverTheCardsToPickGlowsAtItsTopEdge() {
         val kit = EngineTableKit()
@@ -794,7 +796,7 @@ class DesktopTableScreenshotTest {
         assertTrue(badge.bottom <= strip.top && badge.bottom > strip.top - 12f && badge.center.x > strip.left && badge.center.x < strip.right,
             "just above the strip ($strip): $badge")
         captureShot("$SCREENSHOTS/desktop/hidden-choices.png",
-            "Alice casts an Ember Cub with Autotap off on the desktop table: the cast panel, a strip at the bottom centre of the battlefields, stands over the two Mountains she could tap, so its top edge glows violet with \"+2\".")
+            "Alice casts an Ember Cub with Autotap off on the desktop table: the cast panel, a strip at the bottom centre of the battlefields, stands over the two Mountains she could tap, so its top, left and right edges glow violet, with \"+2\" at the top.")
         cancel()
         glow.assertDoesNotExist()
         val setting = PanToChoicesPreferences(org.asyncttwiz.appui.AppPlatform.current)
@@ -807,6 +809,36 @@ class DesktopTableScreenshotTest {
             cancel()
             assertEquals(TableCamera(), kit.toolkit.layoutState.value.camera, "back at the opening view")
         } finally { setting.enabled = false }
+    }
+
+    // STK-176, TRN-114, WEB-019, WEB-081 (independent review, 2026-12-24: Pay left the main button with the hidden strip): a payment's strip
+    // hidden with its eye takes the Pay in its corner with it, while the main button keeps Pay; shown again both are there
+    @Test fun aHiddenStripKeepsItsGoOnOnTheMainButtonOnly() {
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(Choices.TOLLKEEPER, "Mountain"))))
+        kit.opening()
+        kit.playLand()
+        val keeper = kit.atw(kit.hand(Choices.TOLLKEEPER).first())
+        assertTrue(kit.toolkit.cast.start(keeper), "the Tollkeeper is cast: ${kit.toolkit.error}")
+        kit.playOn("the Tollkeeper's question", rounds = 40) {
+            val s = kit.state()
+            if (s.stack.isNotEmpty() && s.priority.holder == kit.me && s.pending == null)
+                (kit.alice.device.status as? org.asyncttwiz.protocol.game.GameDevice.Status.Stopped)?.let { kit.alice.act(it.assumed) } ?: kit.alice.pass()
+            kit.state().pending?.decision is arcanum.engine.decision.Decision.May
+        }
+        kit.settle()
+        render(kit)
+        fun pay() = compose.onNode(hasTestTag("main-button") and hasContentDescription("Pay", substring = true))
+        compose.onNodeWithTag(PANEL_GO_ON_TAG).assert(hasContentDescription("Pay", substring = true))
+        pay().assertIsEnabled()
+        compose.onNodeWithContentDescription("Hide bar").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithTag(PANEL_GO_ON_TAG).assertDoesNotExist()
+        pay().assertIsEnabled()
+        compose.onNodeWithContentDescription("Show bar").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithTag(PANEL_GO_ON_TAG).assertExists()
     }
 
     // WEB-019, WEB-080, WEB-081, STK-023, STK-052 (D3b): a choice that doesn't need the board is a centred overlay over the battlefields with the
@@ -848,6 +880,70 @@ class DesktopTableScreenshotTest {
         compose.onNodeWithTag(PANEL_GO_ON_TAG).performClick()
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(kit.toolkit.cast.targeting, "the corner's Cast went on to the targets") }
+    }
+
+    /** A click of the mouse at [at] on Alice's desktop table (its surface lies under the top row). */
+    private fun click(at: TablePoint) {
+        compose.onAllNodes(isRoot()).onFirst().performMouseInput { click(androidx.compose.ui.geometry.Offset(at.x, at.y + DesktopTable.topRow(1440f))) }
+        compose.waitForIdle()
+    }
+
+    // WEB-144, WEB-080, WEB-026, STK-024 (owner, 2026-12-24), CR 605.1a: Autotap off, Alice casts Ember Burst with X at 1 over her Ember Shard, Ember
+    // Fork and Ember Censer (whose "{T}, Mill a card: Add {R}." is no mana ability): under the overlay the Shard and the Fork are as bright as before
+    // it opened, the Censer is dimmed. A click on the Censer does nothing; one on the Fork pays and Cast is ready; its corner chip opens its ways
+    @Test fun cardsThatCanPayStayBrightAndTakeClicksUnderAnOverlay() {
+        val kinds = listOf(Choices.BURST, Choices.SHARD, Choices.FORK, Choices.CENSER)
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = kinds, aliceHand = kinds)))
+        kit.opening()
+        val (shard, fork, censer) = listOf(Choices.SHARD, Choices.FORK, Choices.CENSER).map { name ->
+            val card = kit.atw(kit.hand(name).first())
+            assertTrue(kit.toolkit.cast.start(card), "$name is cast: ${kit.toolkit.error}")
+            kit.playOn("$name on the battlefield") { card in kit.field(name).map(kit::atw) && kit.aliceMain() }
+            card
+        }
+        kit.toolkit.cast.autotap = false
+        // She zooms in a little and pans the table to its end, so her artifacts lie between the panel and the Stack
+        kit.toolkit.layoutState.value = kit.toolkit.layoutState.value.copy(
+            camera = assertNotNull(scene(kit).world).clamp(TableCamera(x = -10_000f, zoom = .6f)))
+        render(kit)
+        fun at(card: String) = scene(kit, layout = kit.toolkit.layoutState.value.copy(paying = kit.toolkit.paySources())).items
+            .single { it.cardId == card && it.battlefieldCard }.bounds
+        /** How bright [card] is drawn: its art's light ground, left of its symbol. */
+        fun look(card: String): Float = at(card).let { b ->
+            compose.onAllNodes(isRoot()).onFirst().captureToImage()
+                .toPixelMap()[(b.x + b.width * .15f).toInt(), (b.center.y + DesktopTable.topRow(1440f)).toInt()].luminance()
+        }
+        val before = listOf(shard, fork, censer).associateWith(::look)
+        assertTrue(kit.toolkit.cast.start(kit.atw(kit.hand(Choices.BURST).first())), "the cast begins: ${kit.toolkit.error}")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("One more").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("prompt-dim").assertCountEquals(3)
+        val panel = compose.onNodeWithContentDescription("Cast panel").fetchSemanticsNode().boundsInRoot
+        for (card in listOf(shard, fork, censer)) assertTrue(at(card).x > panel.right, "right of the panel: $card at ${at(card)}, $panel")
+        for (card in listOf(shard, fork)) assertEquals(before.getValue(card), look(card), .02f, "bright: $card")
+        assertTrue(look(censer) < before.getValue(censer) * .6f, "the Censer is dimmed: ${look(censer)}, before ${before[censer]}")
+        // WEB-026: the mouse resting on a bright card shows no quick look under the dimming
+        hover(scene(kit).items.single { it.cardId == shard && it.battlefieldCard })
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitForIdle()
+        compose.onAllNodesWithTag(QUICK_LOOK_TAG).assertCountEquals(0)
+        click(at(censer).center)
+        assertEquals(emptySet(), kit.toolkit.paySources())
+        assertEquals(null, kit.toolkit.abilityCard, "its ability isn't offered either")
+        assertTrue(kit.toolkit.cast.open && kit.state().stack.isEmpty())
+        compose.runOnIdle { assertNotNull(kit.toolkit.mainSlot.action?.refusal, "nothing pays yet") }
+        click(at(fork).center)
+        assertEquals(setOf(fork), kit.toolkit.paySources())
+        compose.runOnIdle { assertEquals(null, kit.toolkit.mainSlot.action?.refusal, "Cast can be done") }
+        // (the mouse off the card, over the panel)
+        compose.onAllNodes(isRoot()).onFirst().performMouseInput { moveTo(androidx.compose.ui.geometry.Offset(560f, 480f)) }
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/desktop/pay-through-dimming.png",
+            "Alice zoomed her desktop table in a little and panned it to its end, so her artifacts lie beside the panels, and casts Ember Burst with X at 1 and Autotap off: under the centred panel her table is dimmed but for the cards that can pay, her Ember Shard and her Ember Fork; she clicked the Fork through the dimming, so it pays, outlined in amber with its bright corner chip, and Cast is ready. Her Ember Censer makes mana too, but not with a mana ability, so it stays dimmed.")
+        compose.onNode(hasTestTag(PAY_CHIP_TAG) and hasContentDescription(Choices.FORK, substring = true)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Ways to pay").assertExists()
     }
 
     // STK-224, STK-225, WEB-080: Alice's Ember Unveiling on the desktop table reveals her top four cards: one choice overlay shows them

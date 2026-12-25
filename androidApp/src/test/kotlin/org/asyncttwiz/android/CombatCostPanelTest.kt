@@ -169,7 +169,10 @@ class CombatCostPanelTest {
         optional.assert(hasStateDescription("not paid"))
         compose.onNode(hasText("Declare attackers") and isHeading(), useUnmergedTree = true).assertExists()
         compose.onNodeWithText("As they attack, you may", useUnmergedTree = true).assertExists()
-        // CMB-098 (owner 2026-11-26): an exert is no cost: nothing to pay, no total
+        // CMB-098, CR 701.43 (owner 2026-11-26; independent review, 2026-12-24: the hint said "to pay its cost"): an exert is no cost: the hint
+        // says so too, nothing to pay, no total
+        compose.onNodeWithText("Tap a card to do this, tap it again not to.", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("to pay its cost", substring = true, useUnmergedTree = true).assertDoesNotExist()
         compose.onNode(hasContentDescription("Total to pay", substring = true), useUnmergedTree = true).assertDoesNotExist()
         captureShot("$SCREENSHOTS/combat-costs/optional.png",
             "Alice staged her Ember Charger and pressed Attack (1): the costs panel above her hand, titled \"Declare attackers\", shows the Charger's card under \"As they attack, you may\" with an empty Exert box and the ability's whole text, and no total (nothing to pay); nothing is declared yet and the main button reads Attack.")

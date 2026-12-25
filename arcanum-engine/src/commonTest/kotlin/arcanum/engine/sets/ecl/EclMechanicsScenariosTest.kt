@@ -197,7 +197,7 @@ class EclMechanicsScenariosTest {
     fun beholdAndExileReturnsTheCard() = scenario {
         alice.battlefield("Plains", "Plains", "Plains", "Plains", "Plains", "Plains")
         alice.hand(exemplar, kithkinFolk, unmake)
-        alice.casts(exemplar, option = "Exile from Hand", choosing = listOf(kithkinFolk), paying = listOf("Plains", "Plains", "Plains", "Plains"))
+        alice.casts(exemplar, option = "Exile a Kithkin card from your hand", choosing = listOf(kithkinFolk), paying = listOf("Plains", "Plains", "Plains", "Plains"))
         expect { alice.exile has kithkinFolk }
         resolveAll()
         expect { alice.battlefield has exemplar }

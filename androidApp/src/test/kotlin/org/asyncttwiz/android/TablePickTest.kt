@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import arcanum.engine.decision.Decision
 import arcanum.engine.state.TargetRef
 import org.asyncttwiz.android.EngineGameFixture.Choices
 import org.junit.After
@@ -132,6 +133,68 @@ class TablePickTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Question: $text", useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("Choosing now: $mode", useUnmergedTree = true).assertExists()
+    }
+
+    // STK-260 (independent review, 2026-12-24: the bar cut its title after two lines): a question naming the player chosen for is the title whole,
+    // however long it gets with their name
+    @Test fun aQuestionNamingAPlayerIsTheTitleWhole() {
+        val kit = EngineTableKit()
+        kit.opening()
+        val name = "Bartholomew the Extraordinarily Patient Planeswalker"
+        val decision = Decision.ChooseObjects(arcanum.engine.decision.DecisionId("they"), kit.me, null, emptyList(), 1, 1,
+            "Choose a creature from among the nonland permanents they control.", they = listOf(kit.other))
+        bar(kit, names = mapOf(kit.f.b to name)) { TablePickBar(TablePick.Objects(decision), null, null, 0, false, {}, null, kit.alice.play(), "test") }
+        val title = compose.onNode(isHeading())
+        title.assertTextEquals("Choose a creature from among the nonland permanents they ($name) control.")
+        val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        title.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layout) }
+        assertTrue(layout.single().lineCount > 2 && !layout.single().hasVisualOverflow, "shown whole, in ${layout.single().lineCount} lines")
+    }
+
+    // STK-176, STK-145, TRN-114 (independent review, 2026-12-24: Done went away with the hidden bar, and the eye hid the next choice's bar too):
+    // the bar of up to two targets hidden with its eye to see the board: None, then Done with one picked, stays on the main button; the
+    // next choice's bar opens shown
+    @Test fun doneStaysWhileTheBarIsHiddenAndTheNextBarOpensShown() {
+        val kit = EngineTableKit()
+        kit.opening()
+        val slot = MainSlot()
+        fun targets(id: String) = TablePick.Targets(Decision.Targets(arcanum.engine.decision.DecisionId(id), kit.me, null, "target",
+            listOf(TargetRef.Player(kit.me), TargetRef.Player(kit.other)), 0, 2))
+        val pick = androidx.compose.runtime.mutableStateOf(targets("first"))
+        val picked = androidx.compose.runtime.mutableIntStateOf(0)
+        var confirmed = 0
+        bar(kit, slot) { TablePickBar(pick.value, null, null, picked.intValue, true, { confirmed++ }, null, kit.alice.play(), "test") }
+        compose.onNodeWithContentDescription("Choose targets").assertExists()
+        assertEquals("None", slot.action?.label)
+        compose.onNodeWithContentDescription("Hide bar").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Choose targets").assertDoesNotExist()
+        assertEquals("None", slot.action?.label, "still on the main button")
+        compose.runOnIdle { picked.intValue = 1 }
+        compose.waitForIdle()
+        assertEquals("Done", slot.action?.label, "Bob picked on the board, the bar still hidden")
+        compose.onNodeWithContentDescription("Choose targets").assertDoesNotExist()
+        compose.runOnIdle { slot.action!!.run() }
+        assertEquals(1, confirmed)
+        compose.runOnIdle { pick.value = targets("second"); picked.intValue = 0 }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Choose targets").assertExists()
+        assertTrue(AppLog.text().lines().any { "opens shown for the next choice" in it }, "logged")
+    }
+
+    /** A slim [content] bar alone over Alice's empty table, her main button's [slot] beside it. */
+    private fun bar(kit: EngineTableKit, slot: MainSlot? = null, names: Map<String, String> = mapOf(kit.f.a to "Alice", kit.f.b to "Bob"),
+        content: @androidx.compose.runtime.Composable () -> Unit) {
+        compose.setContent {
+            MaterialTheme {
+                NoRipples {
+                    CompositionLocalProvider(LocalEngineRoutes provides kit.routes, LocalMainSlot provides slot, LocalPlayerNames provides names) {
+                        Box(Modifier.fillMaxSize()) { content() }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
     }
 
     // STK-047, STK-143, STK-148, STK-142 (owner 2026-11-11, which pick is which), CR 702.6a, 601.2c, 601.2h: Alice taps her Ember Hauberk ("Equip—Sacrifice a

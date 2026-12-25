@@ -1,0 +1,1 @@
+With "In combat" Icons, Bob declares blockers against Alice's Rampaging Minotaur and Charging Boar: his Eager Sentry, which attacks or blocks each combat if able, shows the icon of "must block" (a solid shield with an exclamation mark) after its first strike's sword; his Iron Wall and Ember Cub, which needn't block, don't.

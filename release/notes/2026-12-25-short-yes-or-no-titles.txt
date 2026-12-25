@@ -1,0 +1,1 @@
+2: Yes-or-no questions now say what they ask in their title, such as "Cast it?", "Search your library?" or "Miracle", instead of "You may".

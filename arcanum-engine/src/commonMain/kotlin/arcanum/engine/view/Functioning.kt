@@ -50,6 +50,8 @@ object Functioning {
             ability.mechanics.any { (it as Mechanic.Replacement).event.isSelfEntering() } -> EVERYWHERE
         // CR 113.6d, g: what this spell costs, that it can't be countered
         ability.mechanics.all { it.isOwnCastingRule() } && ability.selfOnly() -> setOf(Zone.Stack)
+        // cr 20, CR 702.131a, b: ascend's static ability is a permanent's; on an instant or sorcery it is a spell ability, followed as it resolves
+        ability.mechanics.all { it is Mechanic.GetsDesignation } -> setOf(Zone.Battlefield)
         // "as it resolves" replacements of the spell itself (rebound, buyback): on the Stack
         ability.mechanics.all { it is Mechanic.Replacement && it.event.isSelfLeaving(Zone.Stack) } -> setOf(Zone.Stack)
         else -> usual

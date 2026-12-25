@@ -304,7 +304,7 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
             else when (command.action) {
             GameAction.DeleteGame -> applyDeletion(sql, game, command)
             is GameAction.Submit, is GameAction.EngineSeen, is GameAction.EngineRewind, is GameAction.EngineRequestRewind,
-            is GameAction.EngineAnswerRewind, GameAction.EngineCancelRewind, is GameAction.EngineSettings ->
+            is GameAction.EngineAnswerRewind, GameAction.EngineCancelRewind, is GameAction.EngineSettings, is GameAction.EngineStepBack ->
                 applyEngine(sql, game, inbox.accountId, command) { engineDetail = it }.let { (reason, accepted) -> engineAccepted = accepted; reason }
             is GameAction.SendChat -> ChatStore.apply(sql, game, inbox.accountId, command).also { insertedChat = it.message }.reason
             is GameAction.SetAssumeReveals -> applyAssumeReveals(sql, game, inbox.accountId, command.action as GameAction.SetAssumeReveals)
@@ -396,6 +396,8 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                 // I-D56 §8 (LOB-116): the assumer hears that the other player answered differently, once per branch
                 else if (engine.branched) org.asyncttwiz.server.activity.ActivityService.record(sql, opponent, ActivityKind.GAME,
                     game.id, uuid(command.requestId), inbox.accountId, yourMove = waited, move = waited, branched = true)
+                // HIS-297: the answer is undone before the assumer heard of it, and their actions stand again as they were: nothing to tell
+                else if (engine.stands && org.asyncttwiz.server.activity.ActivityService.branchWithdrawn(sql, opponent, game.id, waited)) {}
                 else if (opponent.toString() in engine.newWaits) org.asyncttwiz.server.activity.ActivityService.record(sql, opponent,
                     ActivityKind.GAME, game.id, uuid(command.requestId), inbox.accountId,
                     time = engine.stopTimes[opponent.toString()] ?: java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC), yourMove = true, move = true,
@@ -475,7 +477,8 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                 is GameAction.Submit -> engineGames.submit(sql, play, account, action.submission, live,
                     // LOB-135: the information rule's check honours the game's assume reveal settings; HIS-042: a new line its reshuffle switches
                     lobby.assumeReveals(game))
-                is GameAction.EngineSeen -> engineGames.seen(sql, play, account, action.eventId, live)
+                is GameAction.EngineSeen -> engineGames.seen(sql, play, account, action.eventId, live, from = action.from)
+                is GameAction.EngineStepBack -> engineGames.stepBack(sql, play, account, action.eventId, live)
                 // N15, LOB-135: the game's setting decides whether the other player's passes count for a free undo
                 is GameAction.EngineRewind -> engineGames.rewind(sql, play, account, action.target, live, passes = game.undoPastPasses == true,
                     // HIS-042 (owner 2026-11-26): the undo's new line reshuffles the libraries unless the game's switch is off
@@ -530,8 +533,10 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
         } + if (submission.table.isEmpty()) "" else " table=${submission.table.map { it::class.simpleName }}").take(MAX_REFUSAL_DETAIL * 4)
 
     /** Whether [action] is a change by a player that counts as the game's activity (game history §4.4): anything but a
-     * device reporting what its player has seen, or a player's private play settings. */
-    private fun activity(action: GameAction): Boolean = action !is GameAction.EngineSeen && action !is GameAction.EngineSettings
+     * device reporting what its player has seen (or that they went back in it, [GameAction.EngineStepBack]), or a player's
+     * private play settings. */
+    private fun activity(action: GameAction): Boolean = action !is GameAction.EngineSeen && action !is GameAction.EngineSettings &&
+        action !is GameAction.EngineStepBack
 
     /** LOB-135: the game's assume reveal settings, changed by its host (the inviter) only, in the lobby or in play; game
      * state outside undo and history, which the information rule's check reads ([applyEngine]). HIS-042 (owner 2026-11-26):

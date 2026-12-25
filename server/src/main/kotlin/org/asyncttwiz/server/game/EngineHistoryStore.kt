@@ -1,6 +1,8 @@
 package org.asyncttwiz.server.game
 
 import java.util.UUID
+import org.asyncttwiz.protocol.EngineRewindRequest
+import org.asyncttwiz.protocol.GameWire
 import org.asyncttwiz.protocol.game.EngineJson
 import org.asyncttwiz.protocol.game.GameDefinitions
 import org.asyncttwiz.protocol.game.GameEvent
@@ -203,18 +205,33 @@ internal class EngineHistoryStore private constructor(
         sql.update(ENGINE_EVENT).set(ENGINE_EVENT.ORDINAL, ordinal).where(ENGINE_EVENT.PLAY_ID.eq(play)).and(ENGINE_EVENT.ID.eq(UUID.fromString(id))).execute()
     }
 
+    /** HIS-297: of the events [ids], those whose branch discarded a line, each with that line's last event ([append]). */
+    fun discardedBy(ids: Collection<String>): Map<String, String> = if (ids.isEmpty()) emptyMap() else
+        sql.select(ENGINE_EVENT.ID, ENGINE_EVENT.DISCARDED_LINE).from(ENGINE_EVENT).where(ENGINE_EVENT.PLAY_ID.eq(play))
+            .and(ENGINE_EVENT.ID.`in`(ids.map(UUID::fromString))).and(ENGINE_EVENT.DISCARDED_LINE.isNotNull)
+            .fetch().associate { it.value1()!!.toString() to it.value2()!!.toString() }
+
+    /** HIS-297: the undo request that went with the line the event [id]'s branch discarded ([append]), or null. */
+    fun requestLeft(id: String): EngineRewindRequest? =
+        sql.select(ENGINE_EVENT.DISCARDED_REQUEST).from(ENGINE_EVENT).where(ENGINE_EVENT.PLAY_ID.eq(play)).and(ENGINE_EVENT.ID.eq(UUID.fromString(id)))
+            .fetchOne()?.value1()?.let { GameWire.json.decodeFromString(EngineRewindRequest.serializer(), it) }
+
     /**
      * Stores [event] (applied to its parent's state, giving [state]) as the next event the server accepted, with its
-     * checkpoint when its depth gets one ([GameHistory.checkpointFor]). Returns its node.
+     * checkpoint when its depth gets one ([GameHistory.checkpointFor]). [discarded]: the last event of the line its branch
+     * discards, which stays stored (HIS-297), and [request] the undo request that goes with it (HIS-210). Returns its node.
      */
-    fun append(history: GameHistory, event: GameEvent, author: UUID, state: GameModel): HistoryNode {
+    fun append(history: GameHistory, event: GameEvent, author: UUID, state: GameModel, discarded: String? = null,
+        request: EngineRewindRequest? = null): HistoryNode {
         val parentDepth = history.depthOf(event.parentId)
         val node = HistoryNode(event, parentDepth + 1)
         // The caller holds the game's lock, so the next ordinal is free
         val ordinal = (sql.select(DSL.max(ENGINE_EVENT.ORDINAL)).from(ENGINE_EVENT).where(ENGINE_EVENT.PLAY_ID.eq(play)).fetchOne(0, Long::class.java) ?: 0L) + 1
         sql.insertInto(ENGINE_EVENT).set(ENGINE_EVENT.PLAY_ID, play).set(ENGINE_EVENT.ID, UUID.fromString(event.id))
             .set(ENGINE_EVENT.PARENT_ID, UUID.fromString(event.parentId)).set(ENGINE_EVENT.DEPTH, node.depth)
-            .set(ENGINE_EVENT.ORDINAL, ordinal).set(ENGINE_EVENT.AUTHOR_ID, author).set(ENGINE_EVENT.BODY, codec.encodeEvent(event)).execute()
+            .set(ENGINE_EVENT.ORDINAL, ordinal).set(ENGINE_EVENT.AUTHOR_ID, author).set(ENGINE_EVENT.BODY, codec.encodeEvent(event))
+            .set(ENGINE_EVENT.DISCARDED_LINE, discarded?.let(UUID::fromString))
+            .set(ENGINE_EVENT.DISCARDED_REQUEST, request?.let { GameWire.json.encodeToString(EngineRewindRequest.serializer(), it) }).execute()
         nodes[event.id] = node
         deleted.remove(event.id)
         appended += node

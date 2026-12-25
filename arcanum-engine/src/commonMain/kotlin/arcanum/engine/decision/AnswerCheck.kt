@@ -48,7 +48,11 @@ internal object AnswerCheck {
                     refuse("Their total ${Texts.property(t.property)} must be at least ${(t.atLeast as? arcanum.api.Value.Fixed)?.value ?: "what it asks"}")
                 }
             }
-            is Decision.ChooseOption -> among(listOf(expect<Answer.Option>(decision, answer).chosen), decision.options, "an option offered")
+            is Decision.ChooseOption -> {
+                val chosen = expect<Answer.Option>(decision, answer).chosen
+                among(listOf(chosen), decision.options, "an option offered")
+                if (chosen in decision.unpayable) refuse("That way can't be paid now: $chosen")
+            }
             is Decision.ChooseColor -> among(listOf(expect<Answer.ColorChoice>(decision, answer).color), decision.among, "a colour offered")
             is Decision.ChooseColors -> {
                 val chosen = expect<Answer.Colors>(decision, answer).chosen

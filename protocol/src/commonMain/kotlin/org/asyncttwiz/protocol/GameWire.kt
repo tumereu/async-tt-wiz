@@ -10,7 +10,7 @@ const val CURRENT_GAMEPLAY_RULES_VERSION = 36
 /** The socket protocol version of this build (SYS-033: one compatible set of apps and server). Apps offer it
  *  as [GameHello.maxMinor] and the server welcomes with its own: a lower offer gets [GameUpgradeRequired] (the app
  *  is older), and an app welcomed with a lower minor waits for the server update. Bump it with any socket wire change. */
-const val GAME_PROTOCOL_MINOR = 14
+const val GAME_PROTOCOL_MINOR = 15
 
 @Serializable enum class PresenceState { ONLINE, IDLE, OFFLINE }
 /** The opponent's presence in this game. Ages are whole seconds as of sending, so the clocks never need to agree.
@@ -28,8 +28,16 @@ const val GAME_PROTOCOL_MINOR = 14
      * first, or when an input or table change isn't possible there ("refusedByEngine", "revealsHidden"). */
     @Serializable @SerialName("submit") data class Submit(val submission: org.asyncttwiz.protocol.game.Submission) : GameAction
     /** I-D56 §7: the actor's device showed the main line up to [eventId]: their local head moves forward to it (moving
-     * past an assumed input about them confirms it). Sent throttled; never moves a local head back. */
-    @Serializable @SerialName("engineSeen") data class EngineSeen(val eventId: String) : GameAction
+     * past an assumed input about them confirms it). Sent throttled; never moves a local head back. [from]: the actor's local head as
+     * the device knew it then; one past what the server holds is from before they went back ([EngineStepBack]) on another device of
+     * theirs, or as this one loaded again, and is refused as "stale" ([org.asyncttwiz.protocol.game.StepBack.outdated]). */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @Serializable @SerialName("engineSeen") data class EngineSeen(val eventId: String,
+        @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val from: String? = null) : GameAction
+    /** Macros (owner 2026-12-23): the actor goes back inside another player's repeat they were shown: their local head moves back
+     * to [eventId], the main line staying as it is ([org.asyncttwiz.protocol.game.StepBack]: "inapplicable" when anything but
+     * repeats and table-only events lies between, or while their OK on the result or a suggestion of theirs stands). */
+    @Serializable @SerialName("engineStepBack") data class EngineStepBack(val eventId: String) : GameAction
     /** I-D56 §10: takes the main line back to just after [target] when that is free for the actor (everything after it
      * their own and nothing new shown to them); else refused "requestNeeded". Starts a new line. */
     @Serializable @SerialName("engineRewind") data class EngineRewind(val target: String) : GameAction
@@ -197,7 +205,12 @@ const val GAME_PROTOCOL_MINOR = 14
     /** As [EngineSnapshot.lineBranch]. */
     val lineBranch: Boolean = false,
     /** Each player's autoplay by account, as after this change ([EngineSnapshot.autoplays]). */
-    val autoplays: Map<String, org.asyncttwiz.protocol.game.Autoplay> = emptyMap())
+    val autoplays: Map<String, org.asyncttwiz.protocol.game.Autoplay> = emptyMap(),
+    /** Macros (owner 2026-12-23): the account whose local head this change moved back ([GameAction.EngineStepBack]), to where
+     * [localHeads] says: their other devices go back with it; null for every other change. */
+    val steppedBack: String? = null,
+    /** HIS-297: the line standing again after a rewind's [target] is too long to send ([events] holds none of it): devices load the game again. */
+    val reload: Boolean = false)
 @Serializable @SerialName("revision") data class GameRevision(val gameId: String, val baseRevision: String,
     val resultRevision: String, val requestId: String, val author: String, val scope: GameScope,
     val summary: GameSummary, val preparation: LobbyPreparation? = null, val play: PlayState? = null,
@@ -222,7 +235,7 @@ const val GAME_PROTOCOL_MINOR = 14
  * requests, private settings). */
 val GameAction.isEngine: Boolean get() = this is GameAction.EngineSeen || this is GameAction.EngineRewind ||
     this is GameAction.EngineRequestRewind || this is GameAction.EngineAnswerRewind || this == GameAction.EngineCancelRewind ||
-    this is GameAction.EngineSettings
+    this is GameAction.EngineSettings || this is GameAction.EngineStepBack
 
 /** Future actions extend this same typed envelope, not a second lifecycle/gameplay queue. */
 object GameWire {
@@ -269,7 +282,8 @@ object GameWire {
         } else if (command.action.isEngine) {
             require(command.scope.playId != null && command.scope.preparationId == null && command.scope.invitationId == null)
             when (val action = command.action) {
-                is GameAction.EngineSeen -> require(DeckValidation.uuid(action.eventId))
+                is GameAction.EngineSeen -> require(DeckValidation.uuid(action.eventId) && action.from?.let(DeckValidation::uuid) != false)
+                is GameAction.EngineStepBack -> require(DeckValidation.uuid(action.eventId))
                 is GameAction.EngineRewind -> require(DeckValidation.uuid(action.target))
                 is GameAction.EngineRequestRewind -> require(DeckValidation.uuid(action.target) && action.message.length <= 500)
                 // Autoplay (owner 2026-12-06): a bounded list of short entries

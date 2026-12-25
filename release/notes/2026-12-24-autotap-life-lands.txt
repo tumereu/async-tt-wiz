@@ -1,0 +1,1 @@
+3: Autotap now also uses lands and artifacts that make a player gain life with their mana.

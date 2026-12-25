@@ -54,9 +54,24 @@ internal object Legality {
         }
         // rvr: "Your opponents can't play land cards from graveyards" (CR 101.2)
         if (cantPlayLandBy(snap, player, card)) return "an effect says this player can't play that land (CR 101.2)"
-        if (!sorceryTiming(snap, player)) return "lands are played in your main phase with an empty Stack (CR 305.1)"
+        // cr 25, CR 702.8a: with flash, any time its player could cast an instant, on their own turn only (CR 305.3)
+        if (!sorceryTiming(snap, player) && !(snap.state.turn.active == player && hasPriority(snap, player) && landHasFlash(snap, player, card, face)))
+            return "lands are played in your main phase with an empty Stack (CR 305.1)"
         if (snap.state.turn.landsPlayed[player] ?: 0 >= landPlays(snap, player)) return "no land plays left this turn (CR 305.2)"
         return null
+    }
+
+    /** Whether the land [card], played with its [face] up, has flash there (CR 702.8a, 712.8c). */
+    private fun landHasFlash(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int): Boolean {
+        val o = snap.state.obj(card) ?: return false
+        val asItIs = face == o.face && !o.faceDown
+        // the provisional board is only worked out when something could give that face flash
+        if (!asItIs && o.definition.faces[face].abilities.none(::givesFlash) && snap.state.effects.values.none { e -> e.mechanics.any(::grantsFlash) } &&
+            snap.state.objects.keys.none { id -> snap.view[id]?.characteristics?.abilities.orEmpty().any { (it.ability as? Ability.Static)?.mechanics.orEmpty().any(::grantsFlash) } })
+            return false
+        val (board, id) = (if (asItIs) null else asCast(snap.state, player, card, face, faceDown = false, alternative = null)
+            ?.let { (state, spell) -> Snapshot(state) to spell }) ?: (snap to card)
+        return board.view[id]?.characteristics?.hasKeyword(Keyword.Flash) == true
     }
 
     /** Lands [player] may play this turn: one plus extra land plays (CR 305.2); [Int.MAX_VALUE] for any number. */
@@ -175,14 +190,8 @@ internal object Legality {
         if (way.prototyped && (way.alternative == null || way.fused || way.face != 0 || !prototype(o))) return "it can't be cast prototyped that way"
         if (way.alternative != null && alternative(snap, card, way, player) == null) return "no such alternative cost, or its condition isn't met"
         if (way.prototyped && (faceDown || alternative(snap, card, way, player)?.second?.keyword == Keyword.Prototype.Kind)) return "it can't be cast prototyped that way"
-        // cr 04, CR 709.3a, 712.8c, 716.3a: an alternative cost printed on another half or face isn't the spell's
-        (way.alternative?.root as? AbilityOrigin.Printed)?.let { if (it.face != up) return "that alternative cost is for its other face" }
-        // eoe: an alternative cost for a card cast from one zone only (warp: "from your hand", CR 702.185a), or from where a permission
-        // names its keyword ("You may cast this card from your graveyard using its warp ability")
-        alternative(snap, card, way, player)?.second?.let { alt ->
-            val only = alt.from ?: return@let
-            val via = (permission?.second?.mechanic as? Mechanic.MayPlay)?.viaAlternative
-            if (o.zone != only && (via == null || via != alt.keyword)) return "that alternative cost is only for a card cast from the ${only.toString().lowercase()}"
+        alternative(snap, card, way, player)?.let { (inst, alt) ->
+            notItsCost(o, up, inst, alt, permission?.second?.mechanic as? Mechanic.MayPlay)?.let { return it }
         }
         // tmt: a permission to cast only by an alternative cost ("using their sneak abilities", "using its bestow ability")
         (permission?.second?.mechanic as? Mechanic.MayPlay)?.viaAlternative?.let { via ->
@@ -269,27 +278,76 @@ internal object Legality {
         return asSpellMatches(snap.state, player, card, face, faceDown, changed, fused, prototyped) { board, spell -> arcanum.engine.query.Evaluator(board, context).matches(filter, spell) }
     }
 
+    /** Why the alternative cost [alternative] of [instance] can't be announced for [o] cast as its [face] with [permission] (CR 601.2b), or null. */
+    private fun notItsCost(o: GameObject, face: Int, instance: AbilityInstance, alternative: Mechanic.AlternativeCost, permission: Mechanic.MayPlay?): String? {
+        // cr 04, CR 709.3a, 712.8c, 716.3a: an alternative cost printed on another half or face isn't the spell's
+        (instance.origin.root as? AbilityOrigin.Printed)?.let { if (it.face != face) return "that alternative cost is for its other face" }
+        // eoe: an alternative cost for a card cast from one zone only (warp: "from your hand", CR 702.185a), or from where a permission
+        // names its keyword ("You may cast this card from your graveyard using its warp ability")
+        val only = alternative.from ?: return null
+        val via = permission?.viaAlternative
+        if (o.zone != only && (via == null || via != alternative.keyword)) return "that alternative cost is only for a card cast from the ${only.toString().lowercase()}"
+        return null
+    }
+
     /**
-     * Why [player] can't cast [card] as its [face] while a spell or ability resolves and tells them to (CR 608.2g, 601.3):
+     * Why [player] can't cast [card] as its [face] while a spell or ability resolves and tells them to, on its [terms] (CR 608.2g, 601.3):
      * the effect allows it, so timing and permissions don't matter, but lands aren't cast (CR 305.9), and an effect
-     * that says they can't (CR 101.2) or the card's own casting condition (CR 601.3e) still stops it. cr 15: cast [prototyped], the
-     * prototyped spell is judged (CR 719.3a).
+     * that says they can't (CR 101.2), the card's own casting condition (CR 601.3e) or the rules for the kind of card it is (an aftermath half,
+     * a legendary sorcery) still stop it. cr 15: cast [prototyped], the
+     * prototyped spell is judged (CR 719.3a). cr 41: cast for [alternative], a bestowed spell is (CR 702.103d); what only an X its caster
+     * still chooses takes out of a prohibition may be begun (CR 601.3a), and is judged again with that X ([prohibitedAsProposed]).
      */
-    fun cantCastByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, prototyped: Boolean = false): String? {
+    fun cantCastByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, terms: Mechanic.MayPlay,
+                         alternative: Mechanic.AlternativeCost? = null, prototyped: Boolean = false): String? {
         val o = snap.state.obj(card) ?: return "no such card"
         val f = o.definition.faces.getOrNull(face) ?: return "no face $face"
         if (CardType.Land in f.types) return "lands are played, not cast (CR 305.9)"
+        if (o.zone != Zone.Graveyard && f.abilities.any { it == Keyword.Aftermath }) return "that half is cast only from a graveyard (CR 702.127a)"
+        legendarySpellWithoutLegend(snap, player, f, f.types)?.let { return it }
         restriction(snap, player, card, face, timing = false)?.let { return it }
+        val changed = prototyped || changesCharacteristics(alternative?.keyword)
         // cr 04, CR 709.3a, 712.8c: only the half or face being cast is judged
         val (board, spell) = (if (hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) {
-            if (prototyped) asCast(snap.state, player, card, face, faceDown = false, Keyword.Prototype.Kind)?.let { (state, on) -> Snapshot(state) to on }
+            if (changed) asCast(snap.state, player, card, face, faceDown = false, alternative?.keyword ?: Keyword.Prototype.Kind, prototyped = prototyped)
+                ?.let { (state, on) -> Snapshot(state) to on }
             else asFace(snap, player, card, face)
         } else null)
             ?: (snap to card)
-        if (cantCastBy(board, player, spell)) return "$player can't cast it"
+        if (cantCastBy(board, player, spell) && !(!changed && xChosen(terms, alternative) && someXEscapes(board, player, spell, f))) return "$player can't cast it"
         // rvr chunk 04: "can cast spells only any time they could cast a sorcery" needs priority, so not while resolving (CR 307.5)
         if (onlyAsSorcery(board, player, spell)) return "$player can cast it only as a sorcery (CR 307.5)"
         return null
+    }
+
+    /** As [cantCastByEffect] for [card], a split card, with both halves (CR 702.102a): one spell with the characteristics of both (CR 709.4d), so a rule about some spells is held to that one,
+     * not to each half, whose own casting conditions both count. */
+    fun cantCastFusedByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): String? {
+        val o = snap.state.obj(card) ?: return "no such card"
+        o.definition.faces.indices.forEach { face -> restriction(snap, player, card, face, timing = false)?.let { return it } }
+        if (!hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) return null
+        val (state, spell) = asCast(snap.state, player, card, face = 0, faceDown = false, alternative = null, fused = true) ?: return null
+        val board = Snapshot(state)
+        if (cantCastBy(board, player, spell)) return "$player can't cast it with both halves"
+        if (onlyAsSorcery(board, player, spell)) return "$player can cast it only as a sorcery (CR 307.5)"
+        return null
+    }
+
+    /**
+     * cr 41: the alternative costs [player] may announce for [card] cast as its [face] by an effect on its [terms] (CR 601.2b, 608.2g): those of
+     * [alternativeCosts] for the spell it is there ([notItsCost]) that no rule keeps it from being cast for ([cantCastByEffect]). None when the
+     * terms are an alternative cost already (CR 118.9a), and none for a step "you could cast an instant" in (sneak, CR 702.190a): nobody has
+     * priority while something resolves (CR 304.5). A card cast by an effect is cast face up; prototype is no cost but other characteristics (CR 719.3).
+     * [fused]: for a split card with both halves, judged as the one spell it is already ([cantCastFusedByEffect]).
+     */
+    fun alternativesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, terms: Mechanic.MayPlay,
+                             prototyped: Boolean = false, fused: Boolean = false): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
+        val o = snap.state.obj(card) ?: return emptyList()
+        if (terms.withoutPaying || terms.cost != null) return emptyList()
+        return alternativeCosts(snap, card, player, prototyped).filter { (inst, m) ->
+            !m.faceDown && m.duringYour == null && m.keyword != Keyword.Prototype.Kind && notItsCost(o, face, inst, m, terms) == null &&
+                (fused || cantCastByEffect(snap, player, card, face, terms, m, prototyped) == null)
+        }
     }
 
     /** Whether a rule [player] is under ([arcanum.engine.view.PlayerView.mechanics]) is one [of] these. */
@@ -325,6 +383,8 @@ internal object Legality {
                 (applied.source != card || (applied.origin?.root as? AbilityOrigin.Printed)?.face == face)
         }
     }
+
+    private fun grantsFlash(m: Mechanic): Boolean = m is Mechanic.GainAbilities && Keyword.Flash in m.abilities
 
     private fun givesFlash(ability: Ability): Boolean = ability == Keyword.Flash || ability is Ability.Static && ability.mechanics.any { m ->
         m == Mechanic.InstantSpeed || m is Mechanic.AdditionalCost && m.flash || m is Mechanic.GainAbilities && Keyword.Flash in m.abilities }
@@ -541,7 +601,9 @@ internal object Legality {
             val sorceryTime = st.turn.active == plan.player && st.stack.all { it == plan.itemId } &&
                 (st.turn.step == TurnStep.PrecombatMain || st.turn.step == TurnStep.PostcombatMain)
             val c = proposed.view[plan.itemId]?.characteristics
-            return !plan.byEffect && !sorceryTime && c != null && !instantSpeed(proposed, plan.player, plan.itemId, c.types, c.hasKeyword(Keyword.Flash), plan.alternative?.second)
+            // cr 41, CR 719.3, 702.190a: a cost for a step it could cast an instant in (sneak) lets any spell be cast then, prototyped too
+            if (plan.byEffect || plan.alternative?.second?.duringYour != null) return false
+            return !sorceryTime && c != null && !instantSpeed(proposed, plan.player, plan.itemId, c.types, c.hasKeyword(Keyword.Flash), plan.alternative?.second)
         }
         if (flashLostAsProposed(plan)) return true
         if (permissionLostAsProposed(plan)) return true
@@ -624,11 +686,8 @@ internal object Legality {
 
     /** Whether the caster chooses X casting the spell under [permission] with [alternative] (as [Plan.xOnlyZero] judges it): not when it is
      * cast without paying its mana cost, or for an alternative cost that doesn't include X; then X is 0 (CR 107.3b). */
-    private fun xChosen(permission: Mechanic.MayPlay?, alternative: Mechanic.AlternativeCost?): Boolean = when {
-        permission?.withoutPaying == true -> false
-        alternative != null -> Costs.mentionsX(listOf(Costs.Contribution("alternative", permission?.cost ?: alternative.cost)))
-        else -> true
-    }
+    private fun xChosen(permission: Mechanic.MayPlay?, alternative: Mechanic.AlternativeCost?): Boolean = permission?.withoutPaying != true &&
+        (permission?.cost ?: alternative?.cost)?.let { Costs.mentionsX(listOf(Costs.Contribution("alternative", it))) } != false
 
     /** The greatest X [someXEscapes] tries. */
     private const val X_CONSIDERED = 100
@@ -725,7 +784,7 @@ internal object Legality {
         ability as? Ability.Activated ?: return "not an activated ability"
         if (!hasPriority(snap, player)) return "$player doesn't have priority"
         // Prod faults 2VLVQG, NNJWE3, S2AJML (2026-11-26): what stops it, not a list of what might
-        if (!Mana.canActivate(snap, player, source, instance))
+        if (!Mana.canActivate(snap, player, source, instance) && !forAnotherCost(snap, player, source, instance))
             return Mana.cantActivate(snap, player, source, instance) ?: "it can't be activated now (zone, cost, condition or who may activate)"
         val loyalty = ability.cost.parts.any { it is CostPart.Loyalty }
         // CR 606.3: loyalty abilities as a sorcery, once each turn per permanent
@@ -750,6 +809,12 @@ internal object Legality {
         }
         return usedUp(snap, source, instance)
     }
+
+    /** cr 41, CR 118.9, 602.2b: whether [player] could activate [instance] of [source] for a cost they may pay rather than its own ([Mechanic.AbilityAlternativeCost]:
+     * "You may pay {0} rather than pay the equip cost"), which is all that need be payable. */
+    private fun forAnotherCost(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance): Boolean =
+        hasRule(snap, player) { it is Mechanic.AbilityAlternativeCost } &&
+            Plan(snap.state, Casting.activating(snap.state, player, source, instance)).alternativeCosts().any { Mana.canActivate(snap, player, source, instance, it) }
 
     /**
      * Why [player] may not use [instance] of [source] (an activated ability or a special action) from where [source] is now

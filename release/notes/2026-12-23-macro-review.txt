@@ -1,0 +1,1 @@
+2: Macro steps say in words what they do, the rounds and Repeat stay in sight and any number of rounds can be typed. Saved macros can be reviewed and corrected.

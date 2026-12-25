@@ -187,6 +187,32 @@ class RevealChoicePanelTest {
             "border of a pick beside the other two.")
     }
 
+    // STK-286, STK-224, STK-244 (problem report 39RUB9): Alice mills Bob and casts an Ember Remorse: her choice has his hand's cards under "Bob's
+    // hand", the Mountains she can't choose dimmed after the Pups there, and his graveyard's under "Bob's graveyard"; Bob's panel says "Your …"
+    @Test fun cardsOfTwoZonesAreUnderAHeadingEach() {
+        val (g, alice) = aliceCasts(EngineGameFixture.Choices.EROSION, listOf(EngineGameFixture.Choices.PUP, "Mountain", "Mountain"),
+            aliceCards = listOf(EngineGameFixture.Choices.EROSION, EngineGameFixture.Choices.REMORSE))
+        assertEquals(3, names(alice, g.b) { it.graveyard }.size, "Bob milled")
+        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.REMORSE)))
+        alice.tick(6_000)
+        val d = assertIs<Decision.ChooseObjects>(alice.device.model.engine.pending?.decision, "her choice")
+        val hand = names(alice, g.b) { it.hand }
+        assertTrue("Mountain" in hand && EngineGameFixture.Choices.PUP in hand, "a card to choose and one that can't be: $hand")
+        assertTrue(d.others.isNotEmpty())
+        render(g, alice, g.a)
+        for (heading in listOf("Bob's hand", "Bob's graveyard")) compose.onNode(hasText(heading) and isHeading(), useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Bob's hand, ${hand.size}", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Bob's graveyard, 3", useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("Other cards"), useUnmergedTree = true).assertDoesNotExist()
+        captureShot("$SCREENSHOTS/engine/choice-two-zones.png", "Alice milled Bob and cast her Ember Remorse (\"You choose a nonland card from " +
+            "it or a card from their graveyard\"): her choice shows Bob's hand and Bob's graveyard under a heading each, and in his hand the " +
+            "Mountains she can't choose come after the Ash Pups, dimmed.")
+        val bob = bobCatchesUp(g, alice)
+        val places = assertNotNull(bob.shown?.reveal?.choice, "Bob's panel of her choice").places
+        assertEquals(setOf(arcanum.api.Zone.Hand, arcanum.api.Zone.Graveyard), places.map { it.zone }.toSet())
+        assertEquals(setOf(PlayerId(g.b)), places.map { it.owner }.toSet())
+    }
+
     /** Alice's Ember Torment at Bob: she picks his Ash Pup, and he discards it and then a card at random. */
     private fun torment(): Pair<EngineGameFixture, EngineGame> {
         val (g, alice) = aliceCasts(EngineGameFixture.Choices.TORMENT, listOf(EngineGameFixture.Choices.PUP, "Mountain", "Mountain"))

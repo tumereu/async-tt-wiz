@@ -4,6 +4,7 @@ import arcanum.api.Ability
 import arcanum.api.CardDefinition
 import arcanum.api.Condition
 import arcanum.api.Cost
+import arcanum.api.DamageTo
 import arcanum.api.DefinitionChecks
 import arcanum.api.Effect
 import arcanum.api.EventPattern
@@ -392,6 +393,13 @@ fun whenThisEnters(vararg steps: Step, targets: List<TargetSlot> = emptyList(), 
 
 /** "[You] draw [n] cards." */
 fun drawCards(n: Int, players: Players = Players.You): Step = Step.Do(Effect.Draw(players, count = Value.Fixed(n)))
+
+/** One source's damage of several amounts, "N damage to … and M damage to …": [first] and [more] dealt in one damage event (CR 608.2f). */
+fun atOnce(first: Step, vararg more: Step): Step {
+    fun deal(step: Step) = (step as Step.Do).effect as Effect.DealDamage
+    more.forEach { assertEquals(deal(first).source, deal(it).source, "one source deals it all") }
+    return Step.Do(deal(first).copy(also = more.map { DamageTo(deal(it).to, deal(it).amount) }))
+}
 
 /** A target slot of objects. */
 fun objectSlot(name: String, filter: ObjectFilter, min: Int = 1) =

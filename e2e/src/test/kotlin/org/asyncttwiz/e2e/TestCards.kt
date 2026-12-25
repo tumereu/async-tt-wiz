@@ -184,6 +184,10 @@ object TestCards {
     val prism = card("Ember Prism", "Artifact", "{0}", "{T}: Add one mana of any color.")
     /** STK-263: two different colours chosen at once (CR 106.1a). */
     val pairstone = card("Ember Pairstone", "Artifact", "{0}", "{T}: Add two mana of different colors.")
+    /** STK-287: one mana of any type a land could produce, colourless among them beside the [ashFlats]' red (CR 106.7). */
+    val mirrorstone = card("Ember Mirrorstone", "Artifact", "{0}", "{T}: Add one mana of any type that a land you control could produce.")
+    /** STK-287: a land that makes {C} or {R}. */
+    val ashFlats = card("Ashen Flats", "Land", rulesText = "{T}: Add {C}.\n{T}: Add {R}.")
     /** STK-263: one colour or more chosen at once as its ability resolves (CR 105.1). */
     val dyestone = card("Ember Dyestone", "Artifact", "{0}", "{T}: Target creature becomes the color or colors of your choice until end of turn.")
     val boost = card("Mountain Hymn", "Enchantment", "{0}", "Whenever you tap a Mountain for mana, add an additional {R}.")

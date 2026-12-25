@@ -17,7 +17,8 @@ import kotlin.test.assertFalse
 
 /**
  * STK-263 (owner, 2026-12-23): several different colours are one choice in one picker. "Add two mana of different colors" asked its
- * two colours one after the other, and "the color or colors of your choice" first how many and then each colour.
+ * two colours one after the other, and "the color or colors of your choice" first how many and then each colour. STK-287 (owner,
+ * 2026-12-23): "any type ... could produce" offers colourless after the colours in the same picker.
  */
 class ColourPickerTest : E2e() {
     /** Taps the colour [name] in the open picker; it shows as on. */
@@ -90,6 +91,32 @@ class ColourPickerTest : E2e() {
         waitUntil("the Cub white and blue", along = listOf(bob)) {
             Engine.view(alice.state)[cub]?.characteristics?.colors?.toSet() == setOf(Color.White, Color.Blue) && alice.state.stack.isEmpty()
         }
+        assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
+    }
+
+    // STK-287 (owner, 2026-12-23), CR 106.7: Alice taps her Ember Mirrorstone with her Ashen Flats (which makes {C} or {R}) out: the
+    // picker offers Red and then the {C} button, Colorless; picking it adds one colourless mana to her pool
+    @Test fun colorlessIsATypeALandCouldProduce() {
+        startGame(TestDeck("Mirrorstones", listOf(TestCards.ashFlats to 20, TestCards.mirrorstone to 20)), TestDeck.glimmers(),
+            deal = { a, _ -> "Ember Mirrorstone" in hand(a) && "Ashen Flats" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        plays("Ashen Flats")
+        plays("Ember Mirrorstone")
+        waitUntil("Alice's game settled") { alice.settled(this) }
+        alice.battlefieldCard("Ember Mirrorstone").performClick()
+        waitUntil("the picker with Red and Colorless: ${alice.screen()}") {
+            alice.shows(hasClickAction() and hasAnyDescendant(hasText("Red"))) && alice.shows(hasClickAction() and hasAnyDescendant(hasText("Colorless")))
+        }
+        // Only the types the Flats could produce: no other colour
+        for (other in listOf("White", "Blue", "Black", "Green"))
+            assertFalse(alice.shows(hasClickAction() and hasAnyDescendant(hasText(other))), "no $other: ${alice.screen()}")
+        alice.node(hasClickAction() and hasAnyDescendant(hasText("Colorless"))).performClick()
+        waitUntil("a colourless mana in Alice's pool", along = listOf(bob)) {
+            alice.state.player(alice.me).manaPool.map { it.color } == listOf<Color?>(null) && alice.inOwnMain() && alice.engine { device.session.pending.isEmpty() }
+        }
+        assertEquals(1, alice.field("Ember Mirrorstone").count { alice.state.obj(it)?.tapped == true })
+        assertEquals(0, alice.field("Ashen Flats").count { alice.state.obj(it)?.tapped == true })
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 }

@@ -4045,10 +4045,12 @@ internal class Sentences(
         // iko sweep: "each creature blocking it" (CR 509.1h) and "it gets … for each other creature" are about "it", the trigger's object
         val blockingIt = Iko.BLOCKING_IT.containsMatchIn(effect)
         val itOther = Iko.IT_THEN_OTHER.containsMatchIn(effect)
+        // emn sweep: "if it has flying", "if it was kicked", "if it's attacking": what a condition asks of "it" (CR 603.4, 608.2c)
+        val conditionOnIt = Emn.CONDITION_ON_IT.containsMatchIn(effect)
         // iko fixes: "this Equipment deals that much damage to each other creature defending player controls": the Equipment (or Aura) isn't
         // a creature, so "other" is other than the creature the trigger names, here the blocking creature dealt damage (CR 608.2c)
         val attachmentOther = Iko.ATTACHMENT_THEN_OTHER_CREATURE.containsMatchIn(effect)
-        if ('"' in effect || !(itDeals || defendingOf != null || blockingIt || itOther || attachmentOther || Otj.ITS_PROPERTY.containsMatchIn(effect))) return read
+        if ('"' in effect || !(itDeals || defendingOf != null || blockingIt || itOther || attachmentOther || conditionOnIt || Otj.ITS_PROPERTY.containsMatchIn(effect))) return read
         // grn sweep: also a trigger on several events each about another object ("Whenever another creature you control enters or dies, you gain
         // life equal to its power": that creature's, the one [that] names for every event, CR 603.6a, 603.10a; read before as this object's)
         if (trigger.events.isEmpty() || !trigger.events.all { triggerAboutOther(it) }) return read
@@ -4072,6 +4074,7 @@ internal class Sentences(
             ObjectFilter.ManaValue(arcanum.api.Comparison.AtLeast, zero)).map { (json.encodeToJsonElement(ObjectFilter.serializer(), it) as kotlinx.serialization.json.JsonObject)["type"] }
         val objectIs = (json.encodeToJsonElement(arcanum.api.Condition.serializer(), arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.Any))
             as kotlinx.serialization.json.JsonObject)["type"]
+        val conditionTypes = setOf(objectIs) + listOf("cast-from", "paid").map { kotlinx.serialization.json.JsonPrimitive(it) }
         fun replace(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
             defendingOf != null && e == defendingOfSelf -> json.encodeToJsonElement(Players.serializer(), Players.DefendingPlayerOf(defendingOf))
             attachmentOther && e == otherThanSelf -> json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Not(ObjectFilter.Is(that(trigger))))
@@ -4087,6 +4090,8 @@ internal class Sentences(
             e is kotlinx.serialization.json.JsonObject && e["type"] == objectIs && e["objects"] == selfJson &&
                 (e["filter"] as? kotlinx.serialization.json.JsonObject)?.get("type") in filterTypes ->
                 kotlinx.serialization.json.JsonObject(e + ("objects" to it))
+            conditionOnIt && e is kotlinx.serialization.json.JsonObject && e["type"] in conditionTypes && (e["objects"] ?: e["of"]) == selfJson ->
+                kotlinx.serialization.json.JsonObject(e + ((if ("objects" in e) "objects" else "of") to it))
             e is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { replace(it.value) })
             e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replace(it) })
             else -> e
@@ -4109,6 +4114,22 @@ internal class Sentences(
             is EventPattern.Discard -> other(event.cards)
             // grn sweep: "Whenever a Detective you control enters or is turned face up" (CR 708.8)
             is EventPattern.TurnedFaceUp -> other(event.objects)
+            // emn sweep: every other event that happens to one object the trigger names ("Whenever you sacrifice another creature, you gain life equal to
+            // its power", "Whenever another creature becomes tapped, it deals 1 damage to you", CR 603.2, 608.2c)
+            is EventPattern.Sacrifice -> other(event.objects)
+            is EventPattern.CountersPut -> other(event.objects)
+            is EventPattern.CountersRemoved -> other(event.objects)
+            is EventPattern.Tap -> other(event.objects)
+            is EventPattern.Untap -> other(event.objects)
+            is EventPattern.PhaseIn -> other(event.objects)
+            is EventPattern.AttacksUnblocked -> other(event.attacker)
+            is EventPattern.Transform -> other(event.objects)
+            is EventPattern.ControlChange -> other(event.objects)
+            is EventPattern.Destroyed -> other(event.objects)
+            is EventPattern.Explore -> other(event.objects)
+            is EventPattern.Connive -> other(event.objects)
+            is EventPattern.Mutates -> other(event.objects)
+            is EventPattern.PlayLand -> other(event.lands)
             // "Whenever this creature is dealt damage, it deals …": "it" is this creature, the one dealt the damage
             is EventPattern.Damage -> other(event.source) && !(event.to.objects?.let { !other(it) } == true && damageThatRole(event) == EventRole.Object)
             else -> false
@@ -4501,7 +4522,7 @@ internal class Sentences(
             return read(text, own, seedTargets, event, them, that, itZone, seedIt = it) ?: plain
         }
         // rix chunk 03: an X [itsOfTarget] took away is read only as what "its" names where X is used
-        return (if (itsTarget) null else read(text, defined, seedTargets, event, them, that, itZone, seedIt = it))
+        return ((if (itsTarget) null else read(text, defined, seedTargets, event, them, that, itZone, seedIt = it))
             ?.let { ltrBindAmassedArmy(text, it) } // ltr
             ?.let { mkmBindDiscarded(defined, it) }
             ?.let { bindLifeLost(it) } // bro sweep
@@ -4511,6 +4532,38 @@ internal class Sentences(
                 read(text, null, seedTargets, event, them, that, itZone, seedIt = it, itNumber = m.groupValues[1].ifEmpty { "its" } to when (m.groupValues[2]) {
                     "mana value" -> arcanum.api.NumericProperty.ManaValue; "power" -> arcanum.api.NumericProperty.Power; else -> arcanum.api.NumericProperty.Toughness })
             } else null
+        )?.let { itsOfTheTargetBefore(it, text, event) }
+    }
+
+    /**
+     * emn sweep: "Untap target creature. Draw cards equal to its power.", "Untap target creature you control. If it has flying, draw a card.": after a sentence
+     * whose one target is an object, "its" and "if it" in the next are about that target (CR 608.2c, 608.2h), not this object, which the text never names, nor the
+     * object of a trigger about another one ("Whenever you cast a noncreature spell, untap target creature you control. You gain life equal to its toughness."). The
+     * readers that don't see the sentence before read them as this object's. Not in a trigger about this object, whose "it" may be either.
+     */
+    private fun itsOfTheTargetBefore(read: Instructions, text: String, event: EventPattern?): Instructions {
+        if (event != null && !triggerAboutOther(event) || '"' in text) return read
+        val slot = read.targets.singleOrNull()?.takeIf { it.max == Value.Fixed(1) && it.what is arcanum.api.TargetKind.Objects } ?: return read
+        val its = listOfNotNull(Otj.ITS_PROPERTY.find(text), Emn.IF_IT.find(text)).minByOrNull { it.range.first } ?: return read
+        val sentence = text.lastIndexOf(". ", its.range.first).takeIf { it > 0 } ?: return read
+        val before = text.substring(0, sentence).substringAfterLast(". ")
+        if (!TARGET_WORD.containsMatchIn(before) || TARGET_WORD.containsMatchIn(text.substring(sentence)) || self.any { name ->
+                Regex("(?<!\\w)" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(text) }) return read
+        val json = kotlinx.serialization.json.Json
+        val selfJson = json.encodeToJsonElement(Objects.serializer(), Objects.Self)
+        val target = json.encodeToJsonElement(Objects.serializer(), Objects.Target(slot.name))
+        fun type(e: kotlinx.serialization.json.JsonElement) = (e as kotlinx.serialization.json.JsonObject)["type"]
+        val about = setOf(type(json.encodeToJsonElement(Value.serializer(), Value.Of(arcanum.api.NumericProperty.Power, Objects.Self, arcanum.api.Combine.Single))),
+            type(json.encodeToJsonElement(arcanum.api.Condition.serializer(), arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.Any))))
+        // the trigger's object, as the readers that see the trigger take "it"
+        val eventObject = type(json.encodeToJsonElement(Objects.serializer(), Objects.EventObject(EventRole.Object)))
+        fun replace(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+            is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { (k, v) ->
+                if (k == "objects" && e["type"] in about && (v == selfJson || type(v) == eventObject)) target else replace(v) })
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replace(it) })
+            else -> e
+        }
+        return json.decodeFromJsonElement(Instructions.serializer(), replace(json.encodeToJsonElement(Instructions.serializer(), read)))
     }
 
     /** rix chunk 03: Winged Temple of Orazca, "Target creature you control gains flying and gets +X/+X until end of turn, where X is its power":
@@ -22210,7 +22263,7 @@ internal class Sentences(
         val IF_CONDITION_THEN = Regex("""If (.+?), (.+)\.""")
         val SELF_HAS_N_OR_MORE_COUNTERS = Regex("""(.+) has (\w+) or more (\S+) counters on it""")
         val DISCARD_WITH_THE_SAME_NAME = Regex("""Discard (\w+ .+?) with the same name""")
-        val EXILE_SPELL_YOU_CONTROL = Regex("""Exile an? (.+ spell) you control""")
+        val EXILE_SPELL_YOU_CONTROL = Regex("""Exile an? ((?:.+ )?spell) you control""")
         val UNTAP_IT = "Untap it."
         val SACRIFICE_A_AND_A = Regex("""Sacrifice (an? \w+) and (an? \w+)""")
         // rtr chunk 01

@@ -759,7 +759,8 @@ class GameDevice(
     fun away() { endSkip("you left the game"); left = true; catchUp = true; remember("catch-up: away, ${viewState()}") }
 
     /** Whether the player is [away] (until they are back, [returned], or let it play on, [play]). */
-    private var left = false
+    var left = false
+        private set
 
     /** The player is back and the device has everything the server had: with nothing of the other player's past the
      * local head the game is live again (HIS-006); else it stays paused for Play. */

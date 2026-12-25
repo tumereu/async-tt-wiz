@@ -399,6 +399,9 @@ internal object Steps {
                 (min..max).map { NamedValue.Number(it) }
             }
             is Choice.Option -> offered(choice, e).map { NamedValue.Option(it) }
+            // vcube chunk 01: "choose an opponent at random": a lone player needs no randomness
+            is Choice.Player -> act.state.apnap().filter { e.matches(choice.filter, it) }.map { NamedValue.Players(listOf(it)) }
+                .let { if (it.size == 1) return it.single() else it }
             else -> error("$choice can't be chosen at random")
         }
         if (options.isEmpty()) return null

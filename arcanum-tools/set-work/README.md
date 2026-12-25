@@ -63,6 +63,13 @@ least 90% legal or restricted in Vintage, never set type `funny` or `memorabilia
 playtest grab-bags aren't candidates. Sets not released yet, sets without cards and online-only sets are left out. The
 order only keeps progress easy to follow; it needn't be exact.
 
+## Card lists
+Single cards from any printings are done the same way as a set: `<plan>/names.txt` makes `<CODE>` a card list (one name per
+line, a card's whole name or its front face's; `#` comments; `== Title` starts a group, and each group becomes one chunk).
+`<CODE>` must not be a real set's code. Every step and script below takes it like a set's; only the close differs: the names
+go into `supported-cards.txt` under a comment naming the list, not into `supported-sets.txt`; `setSupport` checks them only
+with `-Psets=<CODE>` (`merge-to-master.sh` does so at the close); and the release note is the coordinator's.
+
 ## Steps
 Below, `<code>` is the set code in lower case, `<CODE>` in upper case, `<plan>` is `~/projects/atw-cache/set-plans/<CODE>`,
 `bin/` is `arcanum-tools/set-work/bin/`, and `<wt>` the set's worktree. Prompts are in [prompts.md](prompts.md); fill in

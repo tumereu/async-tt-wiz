@@ -14,14 +14,14 @@ import kotlin.system.exitProcess
  * are skipped, except the online-only cards of a set that has nothing else (Through the Omenpaths, an Arena set of
  * paper cards under other names, listed on purpose); reprints of one card (one oracle id) are checked once. Prints every unsupported card with the parts left
  * to the players and exits with 1 when there is any. Also checks that every rules word the cards print has its rules reminder
- * ([glossaryGaps]), listing the gaps and exiting with 1 when there is any. Args: [set codes, comma-separated; default every
- * supported set].
+ * ([glossaryGaps]), listing the gaps and exiting with 1 when there is any. Args: [set codes, comma-separated, supported
+ * sets or [CardList]s; default every supported set].
  */
 fun main(args: Array<String>) {
     val supported = supportedSets()
     val wanted = args.getOrNull(0)?.split(',')?.map { it.trim().uppercase() }?.filter { it.isNotEmpty() }.orEmpty()
-    val unknown = wanted - supported.keys
-    require(unknown.isEmpty()) { "Not in supported-sets.txt: ${unknown.joinToString()}" }
+    val unknown = wanted.filter { it !in supported && !CardList.file(it).isFile }
+    require(unknown.isEmpty()) { "Not in supported-sets.txt and no card list: ${unknown.joinToString()}" }
     val codes = wanted.ifEmpty { supported.keys.toList() }
     val results = HashMap<String, Pair<Int, List<Pair<String, List<String>>>>>()
     val glossary = LinkedHashMap<String, List<String>>()
@@ -38,7 +38,7 @@ fun main(args: Array<String>) {
         val (count, unsupported) = results.getValue(code)
         total += count
         failed += unsupported.size
-        println("$code ${supported.getValue(code)}: $count cards, ${unsupported.size} unsupported")
+        println("$code ${supported[code] ?: "(card list)"}: $count cards, ${unsupported.size} unsupported")
         unsupported.forEach { (name, parts) -> println("  $name\n" + parts.joinToString("\n") { "    - $it" }) }
     }
     println("$total cards in ${codes.size} sets, $failed unsupported (MTGJSON $version)")

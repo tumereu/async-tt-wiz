@@ -2829,6 +2829,7 @@ internal class Sentences(
         Rna.CARD_EXILED_WITH.matchEntire(phrase)?.takeIf { isSelf(it.groupValues[1]) || itIsSelf && it.groupValues[1] == "it" }?.let {
             return Value.Count(Objects.Where(Objects.Remembered(EXILED_WITH), ObjectFilter.InZone(Zone.Exile)))
         }
+        VcubePhrases.value(phrase)?.let { return it } // vcube
         // dmr chunk 05: "other spell cast this turn" (by any player; not this object's own spell, CR 400.7)
         if (phrase == "other spell cast this turn" || phrase == "spell cast this turn") return Value.EventsThisTurn(EventPattern.Cast(
             if (phrase.startsWith("other ")) ObjectFilter.Not(ObjectFilter.Is(Objects.Self)) else ObjectFilter.Any, PlayerFilter.Any), arcanum.api.Measure.Events)
@@ -5214,8 +5215,126 @@ internal class Sentences(
         attempt(context) { akhEffect(sentence, context) }?.let { return it } // akh
         attempt(context) { kldEffect(sentence, context) }?.let { return it } // kld
         attempt(context) { soiEffect(sentence, context) }?.let { return it } // soi
+        attempt(context) { vcubeEffect(sentence, context) }?.let { return it } // vcube
         return null
     }
+
+    /** vcube: single-sentence effects; regexes in [Vcube]. */
+    private fun vcubeEffect(sentence: String, context: Context): List<Step>? {
+        // vcube chunk 01: CR 726.1
+        Vcube.BECOMES_THE_MONARCH.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.GiveDesignation(playersIn(m.groupValues[1], context) ?: return null, arcanum.api.Designation.Monarch)))
+        }
+        // vcube chunk 01: Palace Jailer, "exile target creature an opponent controls until an opponent becomes the monarch." (CR 610.3: whoever becomes
+        // it after this, also once this creature has left)
+        Vcube.EXILE_TARGET_UNTIL_EVENT.matchEntire(sentence)?.let { m ->
+            val until = Events.event(m.groupValues[2], self) ?: return null
+            val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
+            return listOf(Step.Do(Effect.Move(target, Destination(Zone.Exile), untilEvent = until)))
+        }
+        // vcube chunk 01: Okoye, "Whenever that creature attacks the monarch this turn, it gains …": a delayed trigger, each time this turn (CR 603.7b),
+        // about the creature named now (603.7c); "it" in it is the attacker
+        Vcube.WHENEVER_THAT_CREATURE_ATTACKS_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val that = gapIt(context) ?: return null
+            val attack = Events.event("this creature ${m.groupValues[1]}", self + "this creature") as? EventPattern.Attack ?: return null
+            val event = attack.copy(attacker = ObjectFilter.Is(that))
+            val inner = instructions(m.groupValues[2], event = event, itZone = Zone.Battlefield)?.takeIf { it.targets.isEmpty() } ?: return null
+            return listOf(Step.Do(delayed(arcanum.api.Trigger.On(event), m.groupValues[2], inner).copy(duration = arcanum.api.Duration.EndOfTurn, repeats = true)))
+        }
+        // vcube chunk 01: Generous Plunderer, "target opponent creates a tapped Treasure token."
+        Vcube.TARGET_PLAYER_CREATES.matchEntire(sentence)?.let { m ->
+            val create = (effect("Create ${m.groupValues[2]}.", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
+            if (create.controller != Players.You) return null
+            return listOf(Step.Do(create.copy(controller = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer())))
+        }
+        // vcube chunk 01: Generous Plunderer, "it deals damage to defending player equal to the number of artifacts they control." (CR 508.5)
+        Vcube.DEALS_DAMAGE_TO_DEFENDING_EQUAL_TO_THEIR.matchEntire(sentence)
+            ?.takeIf { (context.event as? EventPattern.Attack)?.attacker == ObjectFilter.Is(Objects.Self) && (it.groupValues[1].lowercase() == "it" || isSelf(it.groupValues[1])) }?.let { m ->
+                val defending = Players.DefendingPlayerOf(Objects.Self)
+                val theirs = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(defending)))
+                return listOf(Step.Do(Effect.DealDamage(Recipients(players = defending), Value.Count(Objects.Each(theirs)), Objects.Self)))
+            }
+        // vcube chunk 01: Coveted Jewel, "that player draws three cards and gains control of this artifact.": the attacking player (CR 506.2), also when
+        // the attackers have changed controllers since
+        Vcube.THAT_PLAYER_DRAWS_AND_GAINS_CONTROL_OF_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val attacks = context.event as? EventPattern.AttacksUnblocked ?: return null
+            if (attacks.target != RecipientFilter(players = PlayerFilter.You)) return null
+            context.it = Objects.Self
+            return listOf(Step.Do(Effect.Draw(Players.Active, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.Active)), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
+        }
+        // vcube chunk 01: Ursine Monstrosity, "mill a card and choose an opponent at random."
+        Vcube.AND_CHOOSE_OPPONENT_AT_RANDOM.matchEntire(sentence)?.let { m ->
+            val before = if (m.groupValues[1].isEmpty()) emptyList() else effect(m.groupValues[1] + ".", context) ?: return null
+            return before + Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = RANDOM_OPPONENT, chooser = Players.You, atRandom = true)
+        }
+        // vcube chunk 01: Ursine Monstrosity, "This creature attacks that player this combat if able.": that player, not a planeswalker of theirs (CR
+        // 508.1d); only after the choice at random
+        Vcube.ATTACKS_THAT_PLAYER_THIS_COMBAT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) && vcubeRandomOpponent }?.let {
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustAttack(Recipients(players = Players.Bound(RANDOM_OPPONENT)))),
+                Affected.Objects(Objects.Self), arcanum.api.Duration.EndOfCombat)))
+        }
+        // vcube chunk 01: Ursine Monstrosity, "Until end of turn, this creature gains indestructible and gets +1/+1 for each card type among cards in your
+        // graveyard."
+        Vcube.UNTIL_EOT_SELF_GAINS_AND_GETS_FOR_EACH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val gains = keywords(m.groupValues[2]) ?: return null
+            val per = Inr.CARD_TYPE_AMONG.matchEntire(m.groupValues[5])?.let { t ->
+                Value.CountDistinct(Objects.Each(Filters.noun(t.groupValues[1]) ?: return null), arcanum.api.SharedQuality.CardType) } ?: perEach(m.groupValues[5]) ?: return null
+            val power = m.groupValues[3].toInt()
+            val toughness = m.groupValues[4].toInt()
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(gains), Mechanic.ModifyPowerToughness(times(per, power), times(per, toughness))),
+                Affected.Objects(Objects.Self), arcanum.api.Duration.EndOfTurn)))
+        }
+        // vcube chunk 01: Headliner Scarlett, "creatures target player controls can't block this turn." (also those that come later this turn, CR 611.2c)
+        Vcube.CREATURES_TARGET_PLAYER_CONTROLS_CANT_BLOCK.matchEntire(sentence)?.let { m ->
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBlock(ObjectFilter.Any)), Affected.Objects(Objects.Each(Filters.all(
+                ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.Is(player))))), arcanum.api.Duration.EndOfTurn)))
+        }
+        // vcube chunk 01: Headliner Scarlett, "You may look at and play that card this turn.": the player goes on seeing the card while it stays exiled
+        // (CR 406.3)
+        Vcube.MAY_LOOK_AT_AND_PLAY_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val exiled = (if (m.groupValues[1] == "those cards") context.them else context.it) as? Objects.Bound ?: return null
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(exiled)), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(exiled),
+                    arcanum.api.Duration.EndOfTurn)))
+        }
+        return null
+    }
+
+    /** vcube: bodies of several sentences read as a whole. */
+    private fun vcubeWhole(text: String, context: Context): List<Step>? {
+        // vcube chunk 01: Myr Battlesphere, "you may tap X untapped Myr you control. If you do, this creature gets +X/+0 until end of turn and deals X
+        // damage to the player or planeswalker it's attacking.": X is how many you tap as it resolves (CR 107.3f)
+        Vcube.MAY_TAP_X_GETS_AND_DEALS.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) && context.event == EventPattern.Attack(ObjectFilter.Is(Objects.Self)) }?.let { m ->
+            val noun = Filters.noun(m.groupValues[1]) ?: return null
+            val x = Value.Count(Objects.Bound("tapped"))
+            val attacker = Objects.EventObject(EventRole.Object)
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(ObjectFilter.Not(ObjectFilter.HasStatus(arcanum.api.Status.Tapped)), noun), Value.Fixed(0), null),
+                bind = "tapped", chooser = Players.You),
+                Step.Do(Effect.Tap(Objects.Bound("tapped"))),
+                Step.If(arcanum.api.Condition.NonEmpty("tapped"), then = listOf(
+                    Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(x, Value.Fixed(0))), Affected.Objects(Objects.Self), arcanum.api.Duration.EndOfTurn)),
+                    Step.Do(Effect.DealDamage(Recipients(players = Players.AttackedBy(attacker),
+                        objects = Objects.Where(Objects.AttackedBy(attacker), ObjectFilter.Type(CardType.Planeswalker))), x, Objects.Self)))))
+        }
+        // vcube chunk 01: Ursine Monstrosity: "that player" after a choice at random is the one chosen, not the event's player
+        if (text.contains("hoose an opponent at random. ")) {
+            vcubeRandomOpponent = true
+            try {
+                val steps = mutableListOf<Step>()
+                for (part in sentences(text)) steps += effect(part, context) ?: return null
+                return steps
+            } finally { vcubeRandomOpponent = false }
+        }
+        return null
+    }
+
+    /** vcube: the name of the opponent chosen at random. */
+    private val RANDOM_OPPONENT = "random opponent"
+
+    /** vcube: reading the sentences after "choose an opponent at random". */
+    private var vcubeRandomOpponent = false
 
     /** soi: single-sentence effects; regexes in [Soi]. */
     private fun soiEffect(sentence: String, context: Context): List<Step>? {
@@ -17746,6 +17865,7 @@ internal class Sentences(
             ?: tryWhole(::rnaWhole) /* rna */
             ?: tryWhole(::domWhole) /* dom */
             ?: tryWhole(::aerWhole) /* aer */
+            ?: tryWhole(::vcubeWhole) /* vcube */
             ?: tryWhole(::kldWhole) /* kld */
             ?: tryWhole(::houWhole) /* hou */
             else null
@@ -33714,8 +33834,10 @@ internal class Sentences(
             val with = d.groupValues[5]
             val abilities = when {
                 with.isEmpty() -> emptyList()
-                with.startsWith("\"") -> listOf(Sentences(setOf("this token", "This token", "this creature", name)).line(with.trim('"').removeSuffix(".") + ".") ?: return@let)
-                else -> with.split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return@let }
+                // vcube chunk 01: Gingerbrute, "with haste, "{1}: …," and "{2}, {T}, …"": keywords and quoted abilities in one list
+                else -> Vcube.QUOTED.replace(with, "").split(Vcube.LIST_SEPARATORS).filter { it.isNotBlank() }.map { OracleParser.keyword(it) ?: return@let } +
+                    Vcube.QUOTED.findAll(with).map { it.groupValues[1].removeSuffix(",").removeSuffix(".") + "." }.toList()
+                        .map { Sentences(setOf("this token", "This token", "this creature", name)).line(it) ?: return@let }
             }
             val face = defined.face.copy(name = name, manaCost = cost, colorIndicator = if (cost != null && d.groupValues[3].isEmpty()) null else defined.face.colorIndicator,
                 abilities = abilities)

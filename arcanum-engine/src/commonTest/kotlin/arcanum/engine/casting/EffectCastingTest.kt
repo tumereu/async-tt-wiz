@@ -700,18 +700,19 @@ class EffectCastingTest {
 
     private val dismissal = Cards.invent("Quarry Dismissal", "{0}", "Sorcery", "Return target creature of the creature type of your choice to its owner's hand.")
 
-    /** The creature type its target depends on is chosen before the target is looked for: with a creature out the spell is cast, with a type there is none of refused; with no creature
-     * it isn't cast, and nothing is asked. */
+    /** The creature type its target depends on is chosen before the target is looked for: a type no creature has is refused, and the only creature of the one chosen is the target
+     * without being asked for, though there is another. With no creature the spell isn't cast, and nothing is asked. */
     // CR 601.2c, 608.2g
     @Test
     fun theCreatureTypeItsTargetDependsOnIsChosenFirst() {
         scenario {
-            bob.battlefield(cub)
+            bob.battlefield(cub, boar)
             cascadeInto(dismissal, "Forest", "Forest")
             decision<Decision.ChooseSubtype>()
-            assertFails { answer(Answer.SubtypeChoice(Subtype("Boar"))) }
+            assertFails { answer(Answer.SubtypeChoice(Subtype("Elf"))) }
             answer(Answer.SubtypeChoice(Subtype("Bear")))
-            answer(Answer.Targets(listOf(target(cub))))
+            assertNull(pending)
+            assertEquals(listOf(target(cub)), state.stackItems.getValue(card(dismissal)).targets.values.single())
             expect { stack.names shouldBe listOf("Splintered Envoy", dismissal) }
         }
         scenario {

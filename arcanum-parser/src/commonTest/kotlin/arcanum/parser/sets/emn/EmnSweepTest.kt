@@ -79,7 +79,7 @@ class EmnSweepTest {
         val target = Objects.Target("creature")
         val kicked = Condition.Paid(Keyword.Kicker.Kind, times = 1, of = target)
         fun last(a: Ability) = when (a) { is Ability.Spell -> a.instructions; is Ability.Activated -> a.instructions; is Ability.Triggered -> a.instructions; else -> error("$a") }.steps.last()
-        fun condition(type: String, text: String) = (last(OracleParser.parse(OracleCard("Emn Sweep Probe", "{1}", type, text)).abilities.single()) as Step.If).condition
+        fun condition(type: String, text: String) = (last(OracleParser.parse(OracleCard("Emn Sweep Kicked Probe", "{1}", type, text)).abilities.single()) as Step.If).condition
         assertEquals(kicked, condition("Instant", "Untap target creature. If it was kicked, draw a card."))
         assertEquals(kicked, condition("Instant", "Untap target creature. Draw a card if it was kicked."))
         assertEquals(kicked, condition("Instant", "Untap target creature. If it was kicked, it gets +2/+2 until end of turn."))
@@ -93,7 +93,7 @@ class EmnSweepTest {
     // CR 608.2c: where the text leaves open whether "it" is the target or this object, or which target, it stays unread
     @Test
     fun ifItWasKickedIsUnreadWhereItMayBeEither() {
-        fun unread(type: String, text: String) = assertTrue(OracleParser.parse(OracleCard("Emn Sweep Probe", "{1}", type, text)).abilities.any { it is Ability.Unparsed }, text)
+        fun unread(type: String, text: String) = assertTrue(OracleParser.parse(OracleCard("Emn Sweep Open Probe", "{1}", type, text)).abilities.any { it is Ability.Unparsed }, text)
         unread("Instant", "Kicker {2}\nUntap target creature. If it was kicked, draw a card.")
         unread("Creature — Human", "Kicker {2}\nWhen this creature enters, untap target creature. If it was kicked, draw a card.")
         unread("Creature — Human", "When this creature enters, untap target creature. If it was cast, draw a card.")
@@ -104,7 +104,7 @@ class EmnSweepTest {
     @Test
     fun ifItWasKickedAboutThisObjectStillReads() {
         val own = Condition.Paid(Keyword.Kicker.Kind, times = 1, of = Objects.Self)
-        fun ability(type: String, text: String) = OracleParser.parse(OracleCard("Emn Sweep Probe", "{1}", type, "Kicker {2}\n$text")).abilities.last()
+        fun ability(type: String, text: String) = OracleParser.parse(OracleCard("Emn Sweep Own Probe", "{1}", type, "Kicker {2}\n$text")).abilities.last()
         assertEquals(own, (ability("Creature — Human", "When this creature enters, if it was kicked, untap target creature.") as Ability.Triggered).interveningIf)
         assertEquals(own, ((ability("Instant", "Untap target creature. If this spell was kicked, draw a card.") as Ability.Spell).instructions.steps.last() as Step.If).condition)
     }

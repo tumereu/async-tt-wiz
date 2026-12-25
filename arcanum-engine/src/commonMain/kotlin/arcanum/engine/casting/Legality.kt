@@ -293,7 +293,8 @@ internal object Legality {
     /**
      * Why [player] can't cast [card] as its [face] while a spell or ability resolves and tells them to, on its [terms] (CR 608.2g, 601.3):
      * the effect allows it, so timing and permissions don't matter, but lands aren't cast (CR 305.9), and an effect
-     * that says they can't (CR 101.2) or the card's own casting condition (CR 601.3e) still stops it. cr 15: cast [prototyped], the
+     * that says they can't (CR 101.2), the card's own casting condition (CR 601.3e) or the rules for the kind of card it is (an aftermath half,
+     * a legendary sorcery) still stop it. cr 15: cast [prototyped], the
      * prototyped spell is judged (CR 719.3a). cr 41: cast for [alternative], a bestowed spell is (CR 702.103d); what only an X its caster
      * still chooses takes out of a prohibition may be begun (CR 601.3a), and is judged again with that X ([prohibitedAsProposed]).
      */
@@ -302,6 +303,8 @@ internal object Legality {
         val o = snap.state.obj(card) ?: return "no such card"
         val f = o.definition.faces.getOrNull(face) ?: return "no face $face"
         if (CardType.Land in f.types) return "lands are played, not cast (CR 305.9)"
+        if (o.zone != Zone.Graveyard && f.abilities.any { it == Keyword.Aftermath }) return "that half is cast only from a graveyard (CR 702.127a)"
+        legendarySpellWithoutLegend(snap, player, f, f.types)?.let { return it }
         restriction(snap, player, card, face, timing = false)?.let { return it }
         val changed = prototyped || changesCharacteristics(alternative?.keyword)
         // cr 04, CR 709.3a, 712.8c: only the half or face being cast is judged
@@ -317,19 +320,33 @@ internal object Legality {
         return null
     }
 
+    /** As [cantCastByEffect] for [card], a split card, with both halves (CR 702.102a): one spell with the characteristics of both (CR 709.4d), so a rule about some spells is held to that one,
+     * not to each half, whose own casting conditions both count. */
+    fun cantCastFusedByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): String? {
+        val o = snap.state.obj(card) ?: return "no such card"
+        o.definition.faces.indices.forEach { face -> restriction(snap, player, card, face, timing = false)?.let { return it } }
+        if (!hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) return null
+        val (state, spell) = asCast(snap.state, player, card, face = 0, faceDown = false, alternative = null, fused = true) ?: return null
+        val board = Snapshot(state)
+        if (cantCastBy(board, player, spell)) return "$player can't cast it with both halves"
+        if (onlyAsSorcery(board, player, spell)) return "$player can cast it only as a sorcery (CR 307.5)"
+        return null
+    }
+
     /**
      * cr 41: the alternative costs [player] may announce for [card] cast as its [face] by an effect on its [terms] (CR 601.2b, 608.2g): those of
      * [alternativeCosts] for the spell it is there ([notItsCost]) that no rule keeps it from being cast for ([cantCastByEffect]). None when the
      * terms are an alternative cost already (CR 118.9a), and none for a step "you could cast an instant" in (sneak, CR 702.190a): nobody has
      * priority while something resolves (CR 304.5). A card cast by an effect is cast face up; prototype is no cost but other characteristics (CR 719.3).
+     * [fused]: for a split card with both halves, judged as the one spell it is already ([cantCastFusedByEffect]).
      */
     fun alternativesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, terms: Mechanic.MayPlay,
-                             prototyped: Boolean = false): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
+                             prototyped: Boolean = false, fused: Boolean = false): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
         val o = snap.state.obj(card) ?: return emptyList()
         if (terms.withoutPaying || terms.cost != null) return emptyList()
         return alternativeCosts(snap, card, player, prototyped).filter { (inst, m) ->
             !m.faceDown && m.duringYour == null && m.keyword != Keyword.Prototype.Kind && notItsCost(o, face, inst, m, terms) == null &&
-                cantCastByEffect(snap, player, card, face, terms, m, prototyped) == null
+                (fused || cantCastByEffect(snap, player, card, face, terms, m, prototyped) == null)
         }
     }
 

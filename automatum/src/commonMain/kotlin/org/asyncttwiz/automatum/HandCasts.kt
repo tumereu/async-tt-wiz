@@ -4,6 +4,7 @@ import arcanum.api.Ability
 import arcanum.api.CardDefinition
 import arcanum.api.CostPart
 import arcanum.api.Mechanic
+import arcanum.engine.AnnouncedRefusal
 import arcanum.engine.CastScreen
 import arcanum.engine.Engine
 import arcanum.engine.decision.AnnounceStage
@@ -531,31 +532,44 @@ object HandCasts {
     fun mostAnnounced(flow: CastFlow, cap: Int = MAX_ANNOUNCED): Int? = announceable(flow, cap)?.most
 
     /** What the X stepper offers for the announcement open in a cast: up to [most] ([mostAnnounced]), with [unpayable] the
-     * values up to it known not to be payable (the gaps a reduction leaves, CR 601.2f): Cast is greyed on them (STK-052). */
-    data class Announceable(val most: Int, val unpayable: Set<Int> = emptySet())
+     * values up to it known not to be payable (the gaps a reduction leaves, CR 601.2f), [untargeted] those with nothing to
+     * target ("target permanent with mana value X", CR 601.2c, STK-138) and [prohibited] those a rule forbids the spell with ("can't cast spells with mana value 3 or less", CR 601.2e): Cast is greyed on
+     * them (STK-052). */
+    data class Announceable(val most: Int, val unpayable: Set<Int> = emptySet(), val untargeted: Set<Int> = emptySet(), val prohibited: Set<Int> = emptySet())
 
-    /** [mostAnnounced] with the values known not to be payable ([Announceable]). Where a reduction may apply each value is
-     * tried; a run of [GAP_TRIED] that can't be paid ends the look without answering "no": the stepper then stays open up to
-     * the top (STK-052: the payment's final check is exact). */
+    /** [mostAnnounced] with the values that can't be taken ([Announceable]). Where a reduction may apply with a bigger one,
+     * mana be spent on it only then, or X say what may be chosen or whether a rule forbids it ([CastScreen.payableWithGaps]), each value is tried; a run of [GAP_TRIED] that can't be paid ends the look
+     * without answering "no": the stepper then stays open up to the top (STK-052: the payment's final check is exact). */
     fun announceable(flow: CastFlow, cap: Int = MAX_ANNOUNCED): Announceable? {
         val open = flow.pending as? Decision.Announce ?: return null
         val top = minOf(open.max ?: cap, cap).coerceAtLeast(open.min)
         fun pays(value: Int) = CastScreen.finishableWith(flow.state, Answer.Number(value))
-        // CR 202.3e, 601.2f: a reduction may start to apply as X grows: what can be paid has gaps, so each value is tried, up to a run of those that can't
-        if (CastScreen.anyReduction(flow.state)) {
+        // CR 106.6, 202.3e, 601.2f: a reduction may start to apply as X grows, or mana be spent on it only then: what can be paid has gaps, so each value is tried, up to a run of those that can't.
+        // STK-138, CR 601.2c, 601.2e: so has "target permanent with mana value X", and a rule about spells of some mana values
+        if (CastScreen.payableWithGaps(flow.state)) {
             var most = open.min - 1
             var value = open.min
             var proven = false
+            var run = 0
             val unpayable = mutableSetOf<Int>()
-            while (value <= top && value - most <= GAP_TRIED) {
-                // STK-023: a value that can't be paid even at the most every reduction could take ends the look exactly
+            val untargeted = mutableSetOf<Int>()
+            val prohibited = mutableSetOf<Int>()
+            while (value <= top && run < GAP_TRIED) {
+                // STK-023: a value that can't be paid even at the most every reduction could take, with all that mana, or that asks more of something else than there is, ends the look exactly
                 if (!CastScreen.announcedMayPay(flow.state, value)) { proven = true; break }
-                if (pays(value)) most = value else unpayable += value
+                // What X itself rules out is known for sure, and doesn't count towards the run: "target permanent with mana value X" with twenty and more mana
+                when (CastScreen.announcedRefusal(flow.state, value)) {
+                    AnnouncedRefusal.Targets -> untargeted += value
+                    AnnouncedRefusal.Prohibited -> prohibited += value
+                    AnnouncedRefusal.Objects -> unpayable += value
+                    null -> if (pays(value)) { most = value; run = 0 } else { unpayable += value; run++ }
+                }
                 value++
             }
             // The run of values that can't be paid ran out before the top without that proof: unknown beyond it, so open up to the top
-            return if (!proven && value <= top) Announceable(top, unpayable)
-                else Announceable(most, unpayable.filterTo(mutableSetOf()) { it < most })
+            if (!proven && value <= top) return Announceable(top, unpayable, untargeted, prohibited)
+            fun Set<Int>.below(): Set<Int> = filterTo(mutableSetOf()) { it < most }
+            return Announceable(most, unpayable.below(), untargeted.below(), prohibited.below())
         }
         return Announceable(mostWithoutGaps(open, top, ::pays))
     }

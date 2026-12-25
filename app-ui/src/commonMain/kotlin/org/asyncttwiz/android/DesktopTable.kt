@@ -192,11 +192,13 @@ data class DesktopGeometry(val width: Float, val height: Float, val tableRight: 
 val LocalDesktopGeometry = compositionLocalOf<DesktopGeometry?> { null }
 
 /** WEB-019: where a panel goes on the desktop table: [Board] for a decision that needs the board (targets, paying with
- * permanents, picking on the battlefield, a waiting line), [Choice] for one that doesn't (modes, X, ways, a list, a reveal).
- * The phone puts both above the hand (STK-044). */
+ * permanents, picking on the battlefield, a waiting line), [Choice] for one that doesn't (modes, X, ways, a list, a reveal),
+ * [MainButton] for what goes with the main button (HIS-279: the other player's repeat and its skips): over the action area.
+ * The phone puts all above the hand (STK-044), [MainButton] at the right in landscape, over the button. */
 sealed interface PromptPlace {
     data object Board : PromptPlace
     data object Choice : PromptPlace
+    data object MainButton : PromptPlace
 }
 
 /** WEB-019: how visible the panel in a desktop place is (0 to 1): one hidden with its eye (STK-044) takes a [centred] overlay's
@@ -247,6 +249,7 @@ private fun PanelWithGoOn(content: @Composable () -> Unit) {
 /**
  * WEB-019 (owner, decision 28: as in MTG Arena): a panel on the desktop table. [PromptPlace.Board]: a strip bottom-centre of
  * the battlefields, at most [DesktopTable.PROMPT_WIDTH] wide, its bottom on your seat header, so the board stays in view.
+ * [PromptPlace.MainButton]: such a strip at the battlefields' right end, on the action area's top.
  * [PromptPlace.Choice]: a centred overlay [DesktopTable.OVERLAY_WIDTH] wide over the battlefields, the table and the dock
  * dimmed under it and taking no input while it shows (the eye hides it, and the dimming with it), but for the battlefield cards
  * [lit] (card ids, read as it draws; WEB-144), which stay bright and take their clicks; the top row and the action
@@ -255,19 +258,22 @@ private fun PanelWithGoOn(content: @Composable () -> Unit) {
  * larger than the phone's (owner, desktop playtest 2026-11-14), in its same width.
  */
 @Composable
-fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, lit: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
-    val docked = rememberDockedPanel()
-    if (place == PromptPlace.Board) {
+fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boolean = false, lit: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
+    val docked = rememberDockedPanel(givesWay)
+    if (place == PromptPlace.Board || place == PromptPlace.MainButton) {
+        val atEnd = place == PromptPlace.MainButton
         val strip = remember { PromptDim(centred = false) }
         Layout(content = { CompositionLocalProvider(LocalPromptDim provides strip, LocalDockedPanel provides docked) {
             DesktopFittedScale(DesktopTable.UI_SCALE) { PanelWithGoOn(content) } } }, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
             val bottom = geometry.seatTop.dp.roundToPx().coerceIn(0, constraints.maxHeight)
             val tableRight = geometry.tableRight.dp.roundToPx().coerceAtMost(constraints.maxWidth)
-            val width = minOf(DesktopTable.PROMPT_WIDTH.dp.roundToPx(), tableRight - 16.dp.roundToPx()).coerceAtLeast(0)
+            val widest = if (atEnd) LANDSCAPE_WIDTH * DesktopTable.UI_SCALE else DesktopTable.PROMPT_WIDTH.dp
+            val width = minOf(widest.roundToPx(), tableRight - 16.dp.roundToPx()).coerceAtLeast(0)
             val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom))
             val height = placeable?.height ?: 0
-            docked.stands(TableBounds(((tableRight - width) / 2).toDp().value, (bottom - height).toDp().value, width.toDp().value, height.toDp().value))
-            layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place((tableRight - width) / 2, bottom - placeable.height) }
+            val x = if (atEnd) tableRight - width - 8.dp.roundToPx() else (tableRight - width) / 2
+            docked.stands(TableBounds(x.toDp().value, (bottom - height).toDp().value, width.toDp().value, height.toDp().value))
+            layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(x, bottom - placeable.height) }
         }
         return
     }

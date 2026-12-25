@@ -83,6 +83,10 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     // TBL-104: the panels' Inspect is drawn here, outside their layout
     val inspectHost = remember { InspectHost() }
     CompositionLocalProvider(LocalInspectHost provides inspectHost, LocalMainSlot provides toolkit.mainSlot, LocalBoardLocate provides toolkit.locate) {
+    // Macros (owner 2026-12-06): the recording, the own repeat and the other player's, docked above the hand under the chips there and
+    // out of any other panel's way
+    val engine = LocalEngineRoutes.current
+    if (engine != null && scene != null && !reviewing) MacroBandsHost(engine, play, scene, names)
     // TBL-124: a battlefield card's ability chips when it has two or more abilities, one usable now
     PermanentAbilityChips(toolkit, play, scene, names)
     // WEB-027: on the desktop table, the hovered battlefield card's chips, faded
@@ -95,13 +99,10 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     HoveredCardChips(toolkit, play, scene)
     // Automatum (I2b): priority, resolution and trigger choices by the Stack
     SharedFlowHost(toolkit, play, scene, names, reviewing)
-    val engine = LocalEngineRoutes.current
     // I-D49: the opening's Keep / Bottom screen
     OpeningKeepHost(toolkit, play, scene)
     // I-D56 §14: the async play panels of a game on engine state
     if (engine != null) EngineAsyncHost(toolkit, engine, play, scene, names, LocalOpponentPresence.current, game, peekScroll, peekSwipe)
-    // Macros (owner 2026-12-06): the recording, the own repeat and the other player's played back, over the board
-    if (engine != null && scene != null && !reviewing) MacroBandsHost(engine, play, scene, names)
     // Automatum (I3): what combat allows and would do on this board, worked out in the background
     AutomatumCombatHost(toolkit, play)
     }

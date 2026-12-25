@@ -1,5 +1,6 @@
 package arcanum.engine
 
+import arcanum.api.ManaCost
 import arcanum.api.Subtype
 import arcanum.api.Zone
 import arcanum.engine.casting.Casting
@@ -20,6 +21,7 @@ import arcanum.engine.input.CastWay
 import arcanum.engine.input.Input
 import arcanum.engine.mana.Mana
 import arcanum.engine.state.GameState
+import arcanum.engine.state.ManaUnit
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.setup.started
@@ -119,7 +121,7 @@ internal object Options {
     /**
      * Whether a cast or activation that waits for [pending] in [state] can still be finished (anything else goes on): a
      * payment is found for its mana cost as it stands (CR 601.2g–h, 605.3a; values not announced yet as 0) unless a choice
-     * still to come may lower it ([Plan.costMayFall]), and its open decision has an answer after which it goes on in turn
+     * still to come may lower it or open more mana to it ([Plan.manaMayCome]), and its open decision has an answer after which it goes on in turn
      * (a later target that depends on an earlier one or on X, CR 601.2c; a cost the payment can't make, CR 118.3; the
      * target that makes it cheap enough, CR 601.2f), looking ahead within [budget]. With [anyCost] only what the rules allow counts,
      * as if its player could pay any mana cost.
@@ -134,9 +136,9 @@ internal object Options {
         if (d is Decision.ManaPayment) return true
         val snap = Snapshot(state, prefs = prefs)
         if (d is Decision.Announce) return anyCost || announced(snap, pending, 1, budget).isNotEmpty()
-        // A sample that fails isn't proof (deny only with proof)
         // aer sweep: every way to pay is too expensive: the rules allow what was chosen, only its cost doesn't (CR 601.2h)
         if (anyCost && d is Decision.ChooseOption && d.options.isNotEmpty() && d.unpayable.containsAll(d.options)) return true
+        // A sample that fails isn't proof (deny only with proof)
         return tries(snap, pending).any { goesOnAfter(snap, pending, it, budget, anyCost) } || !everyTried(d, pending)
     }
 
@@ -189,16 +191,25 @@ internal object Options {
 
     /** Whether a payment may exist for the mana the plan's caster pays as it stands ([Mana.verdict]; what an assisting player pays
      * is theirs, CR 702.132a), with its other ways to pay too (convoke, delve, CR 702.51, 702.66). */
-    private fun manaFound(plan: Plan): Boolean =
-        !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() ||
-            Mana.mayPay(plan.snap, plan.player, plan.manaToPay, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)
+    private fun manaFound(plan: Plan): Boolean = !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() || mayPay(plan, plan.manaToPay)
 
-    /** [manaFound], or a choice still to come may lower the cost ([Plan.costMayFall]) by enough: a cost that doesn't pay even at the most it
-     * can fall ([Plan.mostFall]) is proof without trying every choice. */
-    internal fun payableYet(plan: Plan): Boolean = manaFound(plan) || (plan.costMayFall && paysAtTheMostItCanFall(plan))
+    private fun mayPay(plan: Plan, cost: ManaCost, opens: (ManaUnit) -> Boolean = { false }): Boolean = Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays,
+        !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, opens = opens)
 
-    private fun paysAtTheMostItCanFall(plan: Plan): Boolean = plan.mostFall.let { most ->
-        most == null || Mana.mayPay(plan.snap, plan.player, arcanum.engine.casting.Costs.reduce(plan.manaToPay, most), plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)
+    /** [manaFound], or a choice still to come may make it so ([Plan.manaMayCome]). */
+    fun payableYet(plan: Plan): Boolean = manaFound(plan) || (plan.manaMayCome && paysAtBest(plan))
+
+    /** Whether the mana may be there however the rest is chosen: [manaFound], or it is at the best that can come of the choices ([paysAtBest]). If not, that is proof without trying
+     * them; for every bigger X too, which costs no less. */
+    fun payableAtBest(plan: Plan): Boolean = manaFound(plan) || paysAtBest(plan)
+
+    /** Whether it pays with the cost fallen as far as it can ([Plan.mostFall]) and all the mana that may come to be spent on it ([Plan.mayOpen], CR 106.6). */
+    private fun paysAtBest(plan: Plan): Boolean {
+        val opens = plan.manaMayOpen
+        if (!opens && !plan.anyReduction) return false
+        val most = if (plan.anyReduction) plan.mostFall ?: return true else ManaCost(emptyList())
+        val cost = arcanum.engine.casting.Costs.reduce(plan.manaToPay, most)
+        return if (opens) mayPay(plan, cost, plan::mayOpen) else mayPay(plan, cost)
     }
 
     /**
@@ -214,10 +225,7 @@ internal object Options {
         val most = minOf(d.max ?: Int.MAX_VALUE, d.min + MAX_TRIED)
         var n = d.min
         while (n <= most && found.size < count) {
-            // A larger value costs no less mana, unless a reduction starts to apply with it (a filter reading mana value, CR 202.3e, 601.2f): proof only
-            // when it doesn't pay at the most every reduction could take
-            val plan = Plan(snap.state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (d.name to n))))
-            if (!manaFound(plan) && !(plan.anyReduction && paysAtTheMostItCanFall(plan))) break
+            if (!mayPayAnnounced(Plan(snap.state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (d.name to n)))))) break
             val answer = Answer.Number(n)
             if (goesOnAfter(snap, pending, answer, budget ?: Budget())) found += answer
             n++
@@ -229,16 +237,26 @@ internal object Options {
     /** [CastScreen.finishable]. */
     fun finishable(state: GameState): Boolean = goesOn(state, state.pending)
 
-    /** [CastScreen.anyReduction]. */
-    fun anyReduction(state: GameState): Boolean = (state.pending?.continuation as? Continuation.Announcing)?.let { Plan(state, it).anyReduction } == true
+    /** [CastScreen.payableWithGaps]. */
+    fun payableWithGaps(state: GameState): Boolean =
+        (state.pending?.continuation as? Continuation.Announcing)?.let { Plan(state, it) }?.let { it.payableWithGaps || it.choicesByAnnounced } == true
 
     /** [CastScreen.announcedMayPay]: the proof [announced] stops its tries at. */
-    fun announcedMayPay(state: GameState, value: Int): Boolean {
-        val pending = state.pending ?: return false
-        val d = pending.decision as? Decision.Announce ?: return false
-        val c = pending.continuation as? Continuation.Announcing ?: return false
-        val plan = Plan(state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (d.name to value))))
-        return manaFound(plan) || (plan.anyReduction && paysAtTheMostItCanFall(plan))
+    fun announcedMayPay(state: GameState, value: Int): Boolean = planWith(state, value)?.let(::mayPayAnnounced) == true
+
+    /** Whether the values announced in [plan] may be paid; if not, no larger one can be. One costs no less mana, unless a reduction starts to apply with it (a filter reading mana value,
+     * CR 202.3e, 601.2f), or mana may be spent on it only then (CR 106.6): proof only when it doesn't pay at the best of both. */
+    fun mayPayAnnounced(plan: Plan): Boolean = !plan.tooMuchAnnounced && payableAtBest(plan)
+
+    /** [CastScreen.announcedRefusal]. */
+    fun announcedRefusal(state: GameState, value: Int): AnnouncedRefusal? = planWith(state, value)?.announcedRefusal()
+
+    /** The open cast or activation with [value] announced for what it asks, or null when it asks no number. */
+    private fun planWith(state: GameState, value: Int): Plan? {
+        val pending = state.pending ?: return null
+        val d = pending.decision as? Decision.Announce ?: return null
+        val c = pending.continuation as? Continuation.Announcing ?: return null
+        return Plan(state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (d.name to value))))
     }
 
     /** [CastScreen.finishableWith]. */

@@ -258,7 +258,7 @@ class CostFallsAfterChoiceOptionsTest {
         assertFalse(sharingTwo in casts(alice))
     }
 
-    /** {4}{W}, less by its target's power: a reducer that applies already, its amount read from the target (Plan.costMayFall skipped it). */
+    /** {4}{W}, less by its target's power: a reducer that applies already, its amount read from the target. */
     private val byPower: String = run {
         val base = Cards.definition(Cards.invent("Falls By Power Base", "{4}{W}", "Sorcery", "Exile target creature.")).faces.single()
         val spell = base.abilities.single() as arcanum.api.Ability.Spell

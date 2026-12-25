@@ -368,8 +368,8 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
      * cast's modes, then its targets; one source's questions after each other); null when none is. */
     fun openChoice(play: TableBoard): String? = when {
         cast.open -> "the cast of ${cast.castCard}"
-        // HIS-110, HIS-112: the other player's reveal panel comes first, and so does what leads to the choice
-        revealing() || engine?.choiceHeld() != null -> null
+        // HIS-110, HIS-112: the other player's reveal panel comes first, and so does what leads to the choice; STK-268: what a recorded choice means too
+        revealing() || engine?.choiceHeld() != null || engine?.askingMeaning() == true -> null
         combat.costPanelOpen(play) -> "the combat costs"
         else -> flows.answering?.let { "the choice of ${it.source ?: it.id.value}" }
     }

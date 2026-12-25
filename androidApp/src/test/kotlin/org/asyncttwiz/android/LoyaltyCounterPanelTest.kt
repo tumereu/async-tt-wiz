@@ -13,6 +13,7 @@ import arcanum.engine.Engine
 import arcanum.engine.state.GameState
 import org.asyncttwiz.android.EngineGameFixture.Choices
 import org.asyncttwiz.protocol.game.GameDevice
+import org.asyncttwiz.protocol.game.MacroCommand
 import org.asyncttwiz.protocol.game.ResponseMode
 import org.junit.After
 import org.junit.Rule
@@ -145,6 +146,28 @@ class LoyaltyCounterPanelTest {
         kit.settle()
         assertEquals(2, kit.state().loyalty())
         untilCrewed()
+    }
+
+    // STK-283, STK-284, STK-277: on Quick while she records a macro: she is in Control then, so the same tap asks, and which planeswalker gives the counter too though she has only one
+    @Test fun quickAsksWhileSheRecordsAMacro() {
+        board(ResponseMode.AutoSkip)
+        render()
+        compose.runOnIdle { kit.alice.macro(MacroCommand.Record) }
+        settled()
+        assertTrue(kit.alice.shown!!.recording)
+        compose.runOnIdle { tapGalley() }
+        settled()
+        assertAsked()
+        compose.onNodeWithText(COUNTER).performClick()
+        settled()
+        assertTrue(cast.targeting, "which one gives the counter is picked on the table: ${kit.toolkit.error}")
+        assertEquals(3, kit.state().loyalty())
+        compose.runOnIdle { kit.tap(kit.item(kit.atw(kit.field(Choices.REGENT).single()))) }
+        settled()
+        assertFalse(cast.open, "paid and activated: ${kit.toolkit.error}")
+        kit.settle()
+        assertEquals(2, kit.state().loyalty())
+        assertEquals(listOf("Activate", "ChooseOption", "ChooseObjects"), kit.alice.device.macroShown()!!.recording!!.steps.map { it.kind })
     }
 
     // STK-284: with two planeswalkers Quick takes the way but not the choice between them

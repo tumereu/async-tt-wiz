@@ -70,6 +70,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val TOTEM = "Spark Totem"
         /** {X}: X damage to any target (STK-023, STK-138: the X stepper, bounded by the mana). */
         const val BURST = "Ember Burst"
+        /** {X}, convoke: returns a permanent of mana value X (STK-138: the values of X that leave nothing to target; STK-024: its payment is never made by itself). */
+        const val REWIND = "Ember Rewind"
         /** A fetch-style land: its ability searches its controller's library for a basic land card. */
         const val TRAIL = "Cinder Trail"
         /** Offspring {R} and "When this creature enters, you may forage. If you do, put two +1/+1 counters on it." (owner
@@ -112,6 +114,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val CRANE = "Ember Crane"
         /** Macros: an artifact with nothing to do, recycled through the graveyard. */
         const val KNICKKNACK = "Ember Knickknack"
+        /** Macros (owner 2026-12-23): makes a Thopter for nothing and sacrifices a creature for a life: a loop that costs nothing, with
+         * several Thopters to choose from. */
+        const val FOUNDRY = "Ember Foundry"
         /** A free 1/1 creature with nothing to do: identical ones lie in one stack (TBL-053). */
         const val PUP = "Ash Pup"
         /** Free Equipment whose equip cost sacrifices a creature (STK-047, STK-142: which pick is which, the target or the sacrifice). */
@@ -300,6 +305,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         "When you cycle this card, each opponent mills four cards."
     private val SENTRY_TEXT = "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\n" +
         "When this creature enters, you may forage. If you do, put two +1/+1 counters on it. (To forage, exile three cards from your graveyard or sacrifice a Food.)"
+    private val REWIND_TEXT = "Convoke\nReturn target nonland permanent with mana value X to its owner's hand."
     private val TRAIL_TEXT = "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield, then shuffle."
     private fun free(id: String, name: String, typeLine: String, text: String, power: String = "", toughness: String = "", loyalty: String = "") =
         Invented(DefinitionFace(id, name, typeLine = typeLine, manaCost = "{0}", rulesText = text, power = power, toughness = toughness, loyalty = loyalty),
@@ -312,6 +318,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("totem", Choices.TOTEM, "Artifact", "{T}: This artifact deals 1 damage to any target."),
         Invented(DefinitionFace("burst", Choices.BURST, typeLine = "Sorcery", manaCost = "{X}", rulesText = "Ember Burst deals X damage to any target."),
             OracleCard(Choices.BURST, "{X}", "Sorcery", "Ember Burst deals X damage to any target.")),
+        Invented(DefinitionFace("rewind", Choices.REWIND, typeLine = "Sorcery", manaCost = "{X}", rulesText = REWIND_TEXT),
+            OracleCard(Choices.REWIND, "{X}", "Sorcery", REWIND_TEXT)),
         Invented(DefinitionFace("trail", Choices.TRAIL, typeLine = "Land", rulesText = TRAIL_TEXT),
             OracleCard(Choices.TRAIL, null, "Land", TRAIL_TEXT)),
         free("sentry", Choices.SENTRY, "Creature — Squirrel Warrior", SENTRY_TEXT, "2", "2"),
@@ -339,6 +347,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             "Whenever an artifact you control is put into a graveyard from the battlefield, create a 1/1 colorless Thopter artifact creature token with flying."),
         free("crane", Choices.CRANE, "Artifact", "{1}: Return target artifact card from your graveyard to the battlefield."),
         free("knickknack", Choices.KNICKKNACK, "Artifact", ""),
+        free("foundry", Choices.FOUNDRY, "Artifact",
+            "{0}: Create a 1/1 colorless Thopter artifact creature token with flying.\nSacrifice a creature: You gain 1 life."),
         free("pup", Choices.PUP, "Creature — Elemental Dog", "", "1", "1"),
         free("hauberk", Choices.HAUBERK, "Artifact — Equipment", "Equipped creature gets +4/+2.\nEquip—Sacrifice a creature."),
         Invented(DefinitionFace("rebuke", Choices.REBUKE, typeLine = "Sorcery", manaCost = "{3}{R}", rulesText = REBUKE_TEXT),
@@ -510,7 +520,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         p.copy(definitions = (listOf(spark.submitted, mountain.submitted) + listOfNotNull(cub.submitted.takeIf { creatures }) +
             listOfNotNull(herald.submitted.takeIf { heralds }) + listOfNotNull(stride.submitted.takeIf { extraTurns }) +
             listOfNotNull(hound.submitted.takeIf { declaring }, oracle.submitted.takeIf { declaring }) +
-            listOfNotNull(map.submitted.takeIf { dungeons }) + aliceChoices.map { it.submitted } + bobChoices.map { it.submitted } + outside)
+            listOfNotNull(map.submitted.takeIf { dungeons }) + (aliceChoices + bobChoices + handPlaces.values).map { it.submitted } + outside)
             .distinctBy { it.digest }.sortedBy { it.digest },
             board = p.board.copy(cards = cards, stackEffects = emptyList(), combat = null, engineRecords = emptyList(),
                 containers = p.board.containers.map { c ->

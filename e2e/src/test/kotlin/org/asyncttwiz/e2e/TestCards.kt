@@ -352,6 +352,14 @@ object TestCards {
     val raider = card("Ember Raider", "Creature — Elemental", "{0}", "Haste\nWhenever this creature attacks, it deals 1 damage to any target.", "1", "3")
     /** An instant with kicker, so its cast panel opens on its way before its target (ZON-113; owner playtest 2026-11-21). */
     val jab = card("Ember Jab", "Instant", "{R}", "Kicker {1}\nEmber Jab deals 1 damage to any target.")
+    /** Problem report N6J6XR: a free creature copying its controller's instants and sorceries on a won coin flip, with new targets, a sorcery
+     * whose targets are the cards of its caster's graveyard its X allows, and a second instant for it to target beside an Ember Jab. */
+    val gambler = card("Ember Gambler", "Legendary Creature — Goblin Wizard", "{0}", "Whenever you cast an instant or sorcery spell, flip a coin. " +
+        "If you lose the flip, return that spell to its owner's hand. If you win the flip, copy that spell, and you may choose new targets for the copy.", "2", "2")
+    val finale = card("Ember Finale", "Sorcery", "{X}{R}", "You may cast up to one target instant card and/or up to one target sorcery card from your " +
+        "graveyard each with mana value X or less without paying their mana costs. If a spell cast this way would be put into your graveyard, exile it " +
+        "instead. If X is 10 or more, copy each of those spells twice. You may choose new targets for the copies.")
+    val tonic = card("Ember Tonic", "Instant", "{R}", "You gain 3 life.")
     /** A free creature whose own trigger goes on the Stack when it dies (no target: nothing to choose). */
     val martyr = card("Ember Martyr", "Creature — Elemental", "{0}", "When this creature dies, you gain 2 life.", "1", "1")
     /** A free board wipe (HIS-112: several Ember Martyrs dying at once, their triggers shown one after another). */

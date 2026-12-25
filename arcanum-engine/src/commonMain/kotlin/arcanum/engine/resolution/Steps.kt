@@ -453,7 +453,8 @@ internal object Steps {
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options &&
                     act.state.obj(it)?.zone.let { z -> z != null && z != arcanum.api.Zone.Battlefield && z != arcanum.api.Zone.Stack } }.distinct()
                 val chosen = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
-                    step.text ?: arcanum.engine.decision.Texts.sentence(scope.cause.item, "choose", "")
+                    // "You may choose new targets for the copies." asks for no objects (problem report N6J6XR)
+                    step.text ?: arcanum.engine.decision.Texts.sentence(scope.cause.item, "choose(?! new targets?\\b)", "")
                         .ifEmpty { arcanum.engine.decision.Texts.sentence(scope.cause.item, "may", "Choose") }, hidden, others, among = from != null)
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }
                 // "with different powers": no two chosen share the quality (D32: a rule-breaking answer is refused)

@@ -380,19 +380,23 @@ class SharedFlowController(
         val pick = pick ?: return null
         pickTextOf?.let { (of, now, text) -> if (of === pick.decision && now == picked) return text }
         val announcing = org.asyncttwiz.automatum.PickText.announcing(flow.state.pending?.continuation, pick.decision, flow.state)
-        val source = when (val what = announcing?.what) {
+        // STK-047 (owner, 2026-12-25): a copy's new targets (CR 707.10c) are picked in the text of the spell or ability it copies, on the Stack
+        val copied = (pick.decision as? Decision.Targets)?.source?.let { flow.state.stackItems[it] }
+        val resolving = flow.state.pending?.continuation as? arcanum.engine.decision.Continuation.Resolving
+        val source = if (announcing == null) copied?.source else when (val what = announcing.what) {
             is arcanum.engine.decision.Announced.Ability -> what.source
             is arcanum.engine.decision.Announced.Trigger -> what.trigger.source
             is arcanum.engine.decision.Announced.Spell -> what.card
-            null -> null
         }
-        val text = announcing?.let {
-            runCatching { org.asyncttwiz.automatum.PickText.of(flow.state, it, pick.decision, emptyList(), picked,
-                source?.let { s -> rulesTextOf(play, atwCard(s)) }) }
-                .onFailure { problem -> AppLog.warn("decision", "No pick text for ${pick.decision.id.value}: $problem") }.getOrNull()
-        }
+        val rules = source?.let { s -> rulesTextOf(play, atwCard(s)) }
+        val text = runCatching {
+            if (announcing != null) org.asyncttwiz.automatum.PickText.of(flow.state, announcing, pick.decision, emptyList(), picked, rules)
+            else if (copied != null && resolving != null)
+                org.asyncttwiz.automatum.PickText.ofCopy(flow.state, copied, resolving, pick.decision as Decision.Targets, picked, rules)
+            else null
+        }.onFailure { problem -> AppLog.warn("decision", "No pick text for ${pick.decision.id.value}: $problem") }.getOrNull()
         if (pickTextOf?.first !== pick.decision) AppLog.info("decision", "Pick text for ${pick.decision.id.value} (${pick.decision.kind}, " +
-            "${if (flow.state.pending?.continuation is arcanum.engine.decision.Continuation.PlacingTriggers) "placing triggers" else "other"}, source $source): " +
+            "${if (flow.state.pending?.continuation is arcanum.engine.decision.Continuation.PlacingTriggers) "placing triggers" else if (announcing == null && copied != null) "new targets of ${copied.id}, X ${copied.announced}, targets now ${copied.targets}" else "other"}, source $source): " +
             (text?.let { t -> "now \"${t.now}\", ${t.parts.size} parts, roles ${t.roles.map { it.second }}" } ?: "none"))
         pickTextOf = Triple(pick.decision, picked, text)
         return text
@@ -625,6 +629,15 @@ class SharedFlowController(
         if (org.asyncttwiz.automatum.LastKnown.public(flow.state, id)) return true
         val deciding = flow.decision?.player?.value == viewer
         val obj = flow.state.obj(id)
+        // STK-181, STK-178 (problem report N6J6XR, CR 608.2g, 601.2): a spell cast while something resolves asks its own questions (its
+        // kicker, its targets), but the state still holds its card where it was cast from: its caster sees it, others where that is public
+        if (obj == null && id is ObjectId.Card && id == flow.decision?.source) {
+            val before = flow.state.objects.values.firstOrNull { it.card == id.card }
+            val sees = before != null && (deciding || before.id in flow.value.visible)
+            if (loggedMade.add("source/${flow.decision?.id?.value}/$id/$sees")) AppLog.info("decision", "Choice ${flow.decision?.id?.value} is asked by $id, made in the " +
+                "same step (${before?.definition?.faces?.firstOrNull()?.name ?: "no such card"}, now ${before?.zone}): ${if (sees) "shown" else "hidden"}")
+            if (sees) return true
+        }
         if (obj == null && deciding && id is ObjectId.Card && (flow.decision as? Decision.ChooseObjects)?.options?.contains(id) == true) {
             val before = flow.state.objects.values.firstOrNull { it.card == id.card }
             val own = before != null && before.owner.value == viewer && before.zone !in PUBLIC_ZONES

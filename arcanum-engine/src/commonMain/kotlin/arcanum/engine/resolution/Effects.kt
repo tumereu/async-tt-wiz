@@ -1331,7 +1331,7 @@ internal object Effects {
                 val provisional = ObjectId.StackItem("copy:${act.state.nextTimestamp()}")
                 val legal = scope.objects(each).filter { candidate ->
                     val ref = TargetRef.Object(candidate)
-                    slots.isNotEmpty() && slots.all { s -> ref in Targeting.options(act, s, controller, original.source, original.names, self = provisional) }
+                    slots.isNotEmpty() && slots.all { s -> ref in Targeting.options(act, s, controller, original.source, original.names, self = provisional, item = original) }
                 }
                 // The copies go on the Stack in the order of their controller's choice (CR 707.10d, 405.3): first chosen, lowest
                 act.order(controller, scope.self, legal, "Order the copies: the first one chosen goes on the Stack first").forEach { candidate ->
@@ -1357,7 +1357,9 @@ internal object Effects {
                 for ((slot, chosen) in targets) {
                     val s = slots.firstOrNull { it.name == slot } ?: enchantSlotOf(act, id, slot) ?: continue
                     val names = now.entries.filter { it.key != slot }.fold(original.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }
-                    val options = Targeting.options(act, s, controller, original.source, names, chosen = now, self = copyId)
+                    // Among what its text allows as it stands on the spell or ability it copies: its X, the event it triggered on (CR 707.10;
+                    // problem report N6J6XR: X read as 0, so nothing was legal and nothing asked)
+                    val options = Targeting.options(act, s, controller, original.source, names, chosen = now, self = copyId, item = original)
                     // Asked only when another target could be chosen (a single other legal target counts)
                     now[slot] = if (options.all { it in chosen } || !act.yesNo(controller, asking, "Choose new targets for the copy?")) chosen
                         // mkm fixes: within the slot's limits on each other, as when first chosen (CR 707.10c, 601.2c)
@@ -1781,9 +1783,9 @@ internal object Effects {
                 val s = slots.firstOrNull { it.name == slot } ?: return@mapValues chosen
                 if (fixed != null) {
                     val ref = TargetRef.Object(fixed)
-                    if (Targeting.legal(act, s, ref, item.controller, item.source, item.names)) listOf(ref) else chosen
+                    if (Targeting.legal(act, s, ref, item.controller, item.source, item.names, item)) listOf(ref) else chosen
                 } else {
-                    val legal = Targeting.options(act, s, item.controller, item.source, item.names, self = id)
+                    val legal = Targeting.options(act, s, item.controller, item.source, item.names, self = id, item = item)
                     // mh2: "The new targets can't be you or a permanent you control"
                     val options = effect.notTo?.let { not -> legal.filter { ref -> !excluded(scope, not, ref) } } ?: legal
                     if (options.isEmpty() || (effect.optional && !act.yesNo(chooser, id, "Choose new targets?"))) chosen

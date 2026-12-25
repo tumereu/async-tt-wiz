@@ -290,7 +290,7 @@ fun askedAbilities(text: String?, decision: Decision): String? {
         is Decision.Announce -> listOf(decision.name)
         is Decision.Divide -> listOf("divide", "distribute")
         is Decision.ChooseNumber -> listOf("number")
-        // STK-166: a choice that offers colourless is of a type of mana ("one mana of any type that land produced")
+        // STK-287: a choice that offers colourless is of a type of mana ("one mana of any type that land produced")
         is Decision.ChooseColor -> if (decision.colorless) listOf("type") else listOf("color", "colour")
         is Decision.ChooseColors -> listOf("color", "colour")
         is Decision.ChooseSubtype -> listOf("type")

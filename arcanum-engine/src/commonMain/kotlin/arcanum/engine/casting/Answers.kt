@@ -110,8 +110,12 @@ internal object Answers {
                 }
                 c.copy(names = c.names.with(Plan.OBJECTS + q.key, NamedValue.Objects(chosen)))
             }
-            // ogw fixes: colorless chosen (CR 106.1b): answered, with no colour
-            is Question.ManaColor -> if (q.colorless && answer == Answer.Colorless) c.copy(names = c.names.with(q.key, NamedValue.Colors(emptyList()))) else {
+            is Question.ManaColor -> {
+                // CR 106.7: colourless said: no colour, which makes the mana colourless ([arcanum.engine.mana.Mana.units])
+                if (answer is Answer.Colorless) {
+                    if (!q.colorless) refuse("It can't make colourless mana")
+                    return c.copy(names = c.names.with(q.key, NamedValue.Colors((c.names[q.key] as? NamedValue.Colors)?.colors.orEmpty())))
+                }
                 val color = (answer as? Answer.ColorChoice)?.color ?: refuse("Expected a colour")
                 if (color !in q.among) refuse("It can't make $color")
                 val before = (c.names[q.key] as? NamedValue.Colors)?.colors.orEmpty()

@@ -361,20 +361,24 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     var colorsAhead: MutableList<Color?>? = null
 
     fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color =
-        checkNotNull(chooseManaType(player, source, among)) { "Colorless isn't a colour (CR 105.4)" }
+        checkNotNull(chooseManaType(player, source, among, colorless = false)) { "Colorless isn't a colour (CR 105.4)" }
 
-    // ogw fixes
-    /** Chooses a type of mana among [among], null for colorless (CR 106.1b): for an effect that says "type", never "color" (CR 105.4). */
-    fun chooseManaType(player: PlayerId, source: ObjectId?, among: List<Color?>): Color? {
+    /** rna fixes: a type of mana among [among] and colourless when [colorless] ("one mana of any type that a land you control could
+     * produce", "… that land produced", CR 106.1b, 106.7): null is colourless; the only one there is without asking, unless the player is
+     * asked every choice. */
+    fun chooseManaType(player: PlayerId, source: ObjectId?, among: List<Color>, colorless: Boolean): Color? {
+        val types: List<Color?> = if (colorless) among + null else among
         // A payment asks nothing new ([asksEvery] is for choices of their own)
-        if (among.size == 1 && (colorsAhead != null || !asksEvery(player))) return among.single()
+        if (types.size == 1 && (colorsAhead != null || !asksEvery(player))) return types.single()
         colorsAhead?.let { ahead ->
             // Colorless said ahead goes first: only a choice of a type can take it, a colour any choice
-            val said = if (null in among && null in ahead) ahead.indexOf(null) else ahead.indexOfFirst { it in among }
+            val said = if (colorless && null in ahead) ahead.indexOf(null) else ahead.indexOfFirst { it in types }
             if (said >= 0) return ahead.removeAt(said)
         }
-        val answer = ask { Decision.ChooseColor(it, player, source, among.filterNotNull(), colorless = null in among) }
-        return if (answer == Answer.Colorless) null else (answer as Answer.ColorChoice).color
+        return when (val answer = ask { Decision.ChooseColor(it, player, source, among, colorless) }) {
+            is Answer.Colorless -> null
+            else -> (answer as Answer.ColorChoice).color
+        }
     }
 
     /**

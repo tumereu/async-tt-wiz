@@ -1,7 +1,26 @@
 package arcanum.engine.sets.emn
 
+import arcanum.api.Ability
+import arcanum.api.CardDefinition
+import arcanum.api.CardType
+import arcanum.api.Condition
 import arcanum.api.CounterKind
+import arcanum.api.Effect
+import arcanum.api.EventPattern
+import arcanum.api.EventRole
+import arcanum.api.FaceDefinition
+import arcanum.api.Instructions
+import arcanum.api.Layout
+import arcanum.api.ManaCost
+import arcanum.api.ObjectFilter
+import arcanum.api.Objects
+import arcanum.api.PlayerFilter
+import arcanum.api.Players
+import arcanum.api.Step
+import arcanum.api.Trigger
 import arcanum.api.TurnStep
+import arcanum.api.Value
+import arcanum.api.Zone
 import arcanum.engine.cards.Cards
 import arcanum.engine.cards.face
 import arcanum.engine.decision.Answer
@@ -509,5 +528,383 @@ class EmnSweepScenariosTest {
         alice.castsWithoutCosts(bear)
         resolveAll()
         expect { alice.life shouldBe 22 }
+    }
+
+    // CR 608.2c, 702.33d: the target's kicker, on the battlefield, as it was exiled and as a spell countered; the spell itself has none
+    @Test
+    fun ifItWasKickedAsksTheTarget() = scenario {
+        val herald = Cards.invent("Emn Sweep Kicked Herald", "{W}", "Creature — Human", "Kicker {2}", "1/1")
+        val rouse = Cards.invent("Emn Sweep Rouse", "{U}", "Instant", "Untap target creature. If it was kicked, you gain 2 life.")
+        val banish = Cards.invent("Emn Sweep Banishing", "{W}", "Instant", "Exile target creature. If it was kicked, you gain 2 life.")
+        val rebuff = Cards.invent("Emn Sweep Rebuff", "{U}", "Instant", "Counter target creature spell. If it was kicked, you gain 2 life.")
+        alice.battlefield(bear)
+        alice.hand(herald, herald, rouse, rouse, banish, rebuff)
+        fun gains(life: Int, spell: String, target: String) {
+            alice.castsWithoutCosts(spell, target = target)
+            resolve()
+            expect { alice.life shouldBe life }
+        }
+        alice.castsWithoutCosts(herald, kicked = 1)
+        resolveAll()
+        gains(20, rouse, bear)
+        gains(22, rouse, herald)
+        gains(24, banish, herald)
+        alice.castsWithoutCosts(herald, kicked = 1)
+        gains(26, rebuff, herald)
+    }
+
+    // ---- 10. Several replacements of where a discarded card goes, one after another (CR 616.1, 616.1f)
+
+    private val college = Cards.invent("Emn Sweep College", null, "Land",
+        "If a spell or ability an opponent controls causes you to discard a card, you may reveal that card and put it on top of your library instead of putting it anywhere else.")
+    private val salute = Cards.invent("Emn Sweep Salute", "{4}{R}", "Sorcery", "You gain 4 life.\nMadness {R}")
+    private val colossus = Cards.invent("Emn Sweep Colossus", "{2}{G}{G}", "Creature — Beast",
+        "If a spell or ability an opponent controls causes you to discard this card, put it onto the battlefield instead of putting it into your graveyard.", "4/4")
+    private val veil = Cards.invent("Emn Sweep Veil", "{1}{W}", "Enchantment", "If a card or token would be put into a graveyard from anywhere, exile it instead.")
+    private val leyline = Cards.invent("Emn Sweep Leyline", "{2}{B}{B}", "Enchantment", "If a card would be put into an opponent's graveyard from anywhere, exile it instead.")
+    private val voidline = Cards.invent("Emn Sweep Voidline", "{2}{B}", "Enchantment",
+        "If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.")
+    private val warden = Cards.invent("Emn Sweep Gatewarden", "{1}{W}", "Creature — Human", "If a nontoken creature would enter and it wasn't cast, exile it instead.", "2/2")
+    private val sentry = Cards.invent("Emn Sweep Sentry", "{1}{W}", "Creature — Human", "Creatures your opponents control enter tapped.", "2/2")
+    private val gorger = Cards.invent("Emn Sweep Gorger", "{R}", "Creature — Vampire",
+        "Each Vampire creature card you own that isn't on the battlefield has madness. The madness cost is equal to its mana cost.", "2/1")
+    private val fledgling = Cards.invent("Emn Sweep Fledgling", "{B}", "Creature — Vampire", "Madness {2}", "1/1")
+    private val ditch = Cards.invent("Emn Sweep Ditching", "{B}", "Sorcery", "Target player discards two cards.")
+    private val ditchAll = Cards.invent("Emn Sweep Shared Ditching", "{B}", "Sorcery", "Each player discards a card.")
+
+    private fun Scenario.bobDiscards(vararg cards: String) {
+        bob.hand(*cards)
+        bob.library(giant)
+        alice.hand(ditch)
+        alice.castsWithoutCosts(ditch, target = "bob")
+        resolve()
+    }
+
+    /** Bob, whose card it is, is offered exactly the replacements of [sources] and applies that of [first] (CR 616.1). */
+    private fun Scenario.applies(first: String, vararg others: String) {
+        val open = decision<Decision.ChooseReplacement>()
+        assertEquals(bob.id, open.player)
+        fun name(o: arcanum.engine.state.ObjectId?) = o?.let { nameOf(state.objOrThrow(it)) }
+        assertEquals((others.toList() + first).sorted(), open.options.map { name(it.source)!! }.sorted())
+        answer(Answer.Replacement(open.options.first { name(it.source) == first }.index))
+    }
+
+    // CR 616.1f: exiled by the Veil, only the College still applies ("instead of putting it anywhere else"); madness doesn't
+    @Test
+    fun theTopOfTheLibraryAfterAnExile() = scenario(players = 3) {
+        carol.battlefield(veil)
+        bob.battlefield(college)
+        bobDiscards(salute)
+        applies(veil, college, salute)
+        may(true)
+        expect {
+            bob.library.names shouldBe listOf(salute, giant)
+            bob.exile.isEmpty()
+        }
+        assertNull(pending)
+        assertTrue(state.stack.isEmpty())
+    }
+
+    // CR 616.1f, 702.35a: the College declined, the choice among the others is still Bob's
+    @Test
+    fun theOthersAreStillAChoiceOnceOneIsDeclined() = scenario(players = 3) {
+        carol.battlefield(veil)
+        bob.battlefield(college)
+        bobDiscards(salute)
+        applies(college, salute, veil)
+        may(false)
+        applies(salute, veil)
+        expect { bob.exile has salute }
+        assertEquals(1, state.stack.size)
+    }
+
+    // CR 616.1f: put onto the battlefield, the card's entering is replaced in its turn: exiled by the Gatewarden, and tapped
+    @Test
+    fun aDiscardedCreatureEnteringIsReplacedAgain() {
+        scenario(players = 3) {
+            carol.battlefield(warden)
+            alice.battlefield(veil)
+            bobDiscards(colossus)
+            applies(colossus, veil)
+            expect {
+                bob.exile has colossus
+                bob.battlefield lacks colossus
+            }
+            assertNull(pending)
+        }
+        scenario(players = 3) {
+            carol.battlefield(sentry)
+            bobDiscards(colossus)
+            expect {
+                bob.battlefield has colossus
+                assertTrue(state.objOrThrow(card(colossus).id).tapped)
+            }
+        }
+    }
+
+    // CR 616.1f: on its way to the battlefield, the College may still put it on top of the library; neither exile nor the graveyard then
+    @Test
+    fun aDiscardedCreatureOnItsWayToTheBattlefieldGoesOnTop() = scenario(players = 3) {
+        carol.battlefield(warden)
+        bob.battlefield(college)
+        bobDiscards(colossus)
+        applies(colossus, college)
+        applies(college, warden)
+        may(true)
+        expect {
+            bob.library.names shouldBe listOf(colossus, giant)
+            bob.exile.isEmpty()
+        }
+    }
+
+    // CR 616.1: two cards discarded at once: each has its own replacements and its own choice
+    @Test
+    fun eachOfTwoDiscardedCardsHasItsOwnChain() = scenario(players = 3) {
+        carol.battlefield(veil)
+        bobDiscards(salute, colossus)
+        repeat(2) {
+            val own = decision<Decision.ChooseReplacement>().options.map { nameOf(state.objOrThrow(it.source!!)) }
+            if (salute in own) applies(veil, salute) else applies(colossus, veil)
+        }
+        expect {
+            bob.exile.names shouldBe listOf(salute)
+            bob.battlefield has colossus
+        }
+        assertTrue(state.stack.isEmpty())
+    }
+
+    // CR 616.1f: one of two effects that exile it differently: Bob chooses, the other has nothing left to replace; Alice's own card goes to her graveyard,
+    // Carol's madness card is hers to choose for
+    @Test
+    fun oneOfTwoExilesIsChosenByEachDiscardingPlayer() = scenario(players = 3) {
+        alice.battlefield(leyline, voidline)
+        alice.hand(ditchAll, ogre)
+        bob.hand(bear)
+        carol.hand(idol)
+        alice.castsWithoutCosts(ditchAll)
+        resolve()
+        val asked = mutableListOf<arcanum.engine.state.PlayerId>()
+        while (pending is Decision.ChooseReplacement) {
+            val open = decision<Decision.ChooseReplacement>()
+            asked += open.player
+            assertEquals(2, open.options.size)
+            val name = if (open.player == bob.id) voidline else leyline
+            answer(Answer.Replacement(open.options.first { nameOf(state.objOrThrow(it.source!!)) == name }.index))
+        }
+        assertEquals(listOf(bob.id, carol.id), asked)
+        expect {
+            alice.graveyard has ogre
+            bob.exile has bear
+            carol.exile has idol
+        }
+        assertEquals(listOf(1, 0), listOf(bear, idol).map { state.objOrThrow(card(it)).counters.sumOf { c -> c.count } })
+    }
+
+    // CR 702.35a, 616.1f: with madness twice, printed and given, one of them exiles the card and the other no longer applies: one trigger, its own cost
+    @Test
+    fun oneOfTwoMadnessAbilitiesApplies() = scenario(players = 3) {
+        bob.battlefield(gorger, "Swamp")
+        bobDiscards(fledgling)
+        val open = decision<Decision.ChooseReplacement>()
+        assertEquals(2, open.options.size)
+        answer(Answer.Replacement(open.options.first().index))
+        expect { bob.exile has fledgling }
+        assertNull(pending)
+        assertEquals(1, state.stack.size)
+    }
+
+    // ---- 11. One ability's triggers about identical tokens, whatever the event (STK-185, CR 603.3b)
+
+    private val pair = Cards.invent("Emn Sweep Pair", "{1}{W}", "Sorcery", "Create two 1/1 white Soldier creature tokens.")
+    private val tapBoth = Cards.invent("Emn Sweep Tap Both", "{U}", "Instant", "Tap two target creatures.")
+    private val untapAll = Cards.invent("Emn Sweep Rally", "{U}", "Instant", "Untap all creatures you control.")
+    private val bounceAll = Cards.invent("Emn Sweep Tides", "{U}", "Sorcery", "Return all creatures to their owners' hands.")
+    private val wrath = Cards.invent("Emn Sweep Wrath", "{W}", "Sorcery", "Destroy all creatures.")
+    private val pinged = Cards.invent("Emn Sweep Embers", "{R}", "Sorcery", "Emn Sweep Embers deals 1 damage to each creature.")
+    private val edict = Cards.invent("Emn Sweep Edict", "{B}", "Sorcery", "Target player sacrifices two creatures of their choice.")
+
+    private val Scenario.tokens get() = state.battlefield.filter { state.objOrThrow(it).token }
+
+    /** Alice's enchantment with [text] and two Soldier tokens, [hand] in her hand. */
+    private fun Scenario.twoTokensUnder(name: String, text: String, vararg hand: String) {
+        alice.hand(*hand)
+        players.forEach { it.library("Island", "Island", "Island", "Island", "Island", "Island") }
+        alice.hand(pair)
+        alice.battlefield(Cards.invent("Emn Sweep $name", "{1}{W}", "Enchantment", text))
+        makesTwo(alice)
+        resolveAll()
+    }
+
+    private fun Scenario.makesTwo(player: arcanum.engine.scenario.ScenarioPlayer) {
+        player.castsWithoutCosts(pair)
+        resolve()
+    }
+
+    private fun Scenario.casts(spell: String, targets: List<TargetRef> = emptyList()) {
+        if (targets.isEmpty()) alice.castsWithoutCosts(spell) else { perform(arcanum.engine.input.Input.Cast(alice.id, card(spell))); answer(Answer.Targets(targets)) }
+    }
+
+    private fun Scenario.notOrdered(count: Int = 2) {
+        assertNull(pending)
+        assertEquals(count, state.stack.size)
+    }
+
+    private fun Scenario.ordered(count: Int = 2) = assertEquals(count, decision<Decision.OrderTriggers>().triggers.size)
+
+    private fun Scenario.attack(vararg defenders: arcanum.engine.state.PlayerId) {
+        advanceTo(TurnStep.DeclareAttackers, turn = players.size + 1)
+        perform(arcanum.engine.input.Input.DeclareAttackers(alice.id, tokens.zip(defenders).map { (t, p) -> arcanum.engine.input.Attack(t, TargetRef.Player(p)) }))
+    }
+
+    @Test
+    fun tokensSacrificedTogetherAreNotOrdered() = scenario {
+        twoTokensUnder("Blood Altar", "Whenever you sacrifice a creature, you gain life equal to its power.", edict)
+        alice.castsWithoutCosts(edict, target = "alice")
+        resolve()
+        notOrdered()
+    }
+
+    @Test
+    fun tokensThatLeaveTogetherAreNotOrdered() = scenario {
+        twoTokensUnder("Farewell", "Whenever a creature you control leaves the battlefield, you gain life equal to its toughness.", bounceAll)
+        casts(bounceAll)
+        resolve()
+        notOrdered()
+    }
+
+    @Test
+    fun tokensTappedAndUntappedTogetherAreNotOrdered() = scenario(players = 3) {
+        twoTokensUnder("Drill", "Whenever a creature you control becomes tapped, put a +1/+1 counter on it.\nWhenever a creature you control becomes untapped, put a +1/+1 counter on it.",
+            untapAll)
+        attack(bob.id, carol.id)
+        notOrdered()
+        resolveAll()
+        casts(untapAll)
+        resolve()
+        notOrdered()
+        resolveAll()
+        tokens.forEach { assertEquals(2, state.objOrThrow(it).counters.sumOf { c -> c.count }) }
+    }
+
+    @Test
+    fun tokensDealtDamageTogetherAreNotOrdered() = scenario {
+        twoTokensUnder("Grudge", "Whenever a creature you control is dealt damage, you gain that much life.", pinged)
+        casts(pinged)
+        resolve()
+        notOrdered()
+    }
+
+    // CR 603.3b: "that player" is one player or two
+    @Test
+    fun tokensDamagingPlayersAreOrderedWhenThePlayersDiffer() {
+        val text = "Whenever a creature you control deals combat damage to a player, that player loses 1 life."
+        scenario(players = 3) {
+            twoTokensUnder("Toll", text)
+            attack(carol.id, carol.id)
+            untilStep(TurnStep.CombatDamage)
+            notOrdered()
+            resolveAll()
+            expect { carol.life shouldBe 16 }
+        }
+        scenario(players = 3) {
+            twoTokensUnder("Toll", text)
+            attack(bob.id, carol.id)
+            untilStep(TurnStep.CombatDamage)
+            ordered()
+        }
+    }
+
+    // CR 603.3b: alike but for who controls them: "its controller" is another player
+    @Test
+    fun tokensOfTwoPlayersAreOrdered() {
+        scenario(players = 3) {
+            players.forEach { it.library("Island") }
+            alice.battlefield(Cards.invent("Emn Sweep Requiem", "{1}{B}", "Enchantment", "Whenever a creature dies, its controller loses 1 life."))
+            alice.hand(muster, wrath)
+            bob.hand(muster)
+            alice.castsWithoutCosts(muster)
+            resolve()
+            bob.castsWithoutCosts(muster)
+            resolve()
+            alice.castsWithoutCosts(wrath)
+            resolve()
+            ordered()
+        }
+    }
+
+    /** "Whenever a creature you control dies, you gain 2 life if [it did this] this turn.", written in the model: the parser doesn't read these yet. */
+    private fun memorial(name: String, did: ObjectFilter) = Cards.define("Emn Sweep $name", CardDefinition(Layout.Normal, listOf(FaceDefinition(
+        "Emn Sweep $name", ManaCost.parse("{1}{W}"), types = listOf(CardType.Enchantment),
+        abilities = listOf(Ability.Triggered(
+            Trigger.On(listOf(EventPattern.ZoneChange(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You))),
+                from = Zone.Battlefield, to = Zone.Graveyard))),
+            Instructions(steps = listOf(Step.If(Condition.ObjectMatches(Objects.EventObject(EventRole.Before), did),
+                listOf(Step.Do(Effect.GainLife(Players.You, Value.Fixed(2))))))),
+        )),
+    ))))
+    private val attacked = memorial("Memorial", ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any)))
+    private val entered = memorial("Cradle", ObjectFilter.ThisTurn(EventPattern.ZoneChange(ObjectFilter.Any, to = Zone.Battlefield), EventRole.After))
+
+    // 0/1 tokens of one maker: those that attacked dealt no damage, and nothing else about them tells them apart
+    private val pen = Cards.invent("Emn Sweep Goat Pen", "{2}", "Artifact", "{T}: Create two 0/1 white Goat creature tokens.")
+
+    // CR 603.3b, 608.2h: what each did this turn isn't in its characteristics: when only one of them attacked, only one trigger gives life
+    @Test
+    fun tokensOfWhichOneAttackedAreOrdered() {
+        for (attackers in 1..2) scenario {
+            players.forEach { it.library("Island", "Island", "Island", "Island", "Island", "Island") }
+            alice.battlefield(attacked, pen)
+            alice.hand(untapAll, wrath)
+            alice.activates(pen)
+            resolveAll()
+            attack(*Array(attackers) { bob.id })
+            advanceTo(TurnStep.PostcombatMain)
+            casts(untapAll)
+            resolve()
+            casts(wrath)
+            resolve()
+            if (attackers == 1) ordered() else notOrdered()
+            resolveAll()
+            expect { alice.life shouldBe 20 + 2 * attackers }
+        }
+    }
+
+    // CR 603.3b: nor is when it entered
+    @Test
+    fun tokensThatEnteredOnOtherTurnsAreOrdered() = scenario {
+        players.forEach { it.library("Island", "Island", "Island", "Island", "Island", "Island") }
+        alice.battlefield(entered, pen)
+        alice.hand(wrath)
+        alice.activates(pen)
+        resolveAll()
+        advanceTo(TurnStep.PrecombatMain, turn = 3)
+        alice.activates(pen)
+        resolveAll()
+        casts(wrath)
+        resolve()
+        ordered(4)
+        resolveAll()
+        expect { alice.life shouldBe 24 }
+    }
+
+    // CR 115.1, 603.3b: both targets of one spell
+    @Test
+    fun tokensTargetedTogetherAreNotOrdered() = scenario {
+        alice.battlefield("Island")
+        twoTokensUnder("Aegis", "Whenever a creature you control becomes the target of a spell, put a +1/+1 counter on it.", tapBoth)
+        casts(tapBoth, tokens.map { TargetRef.Object(it) })
+        (pending as? Decision.ManaPayment)?.let { answer(Answer.ManaPayment(it.suggestion)) }
+        notOrdered(3)
+    }
+
+    // CR 509.3c, 603.3b: one blocker each; what blocks them isn't read
+    @Test
+    fun tokensBlockedTogetherAreNotOrdered() = scenario {
+        bob.battlefield(bear, ogre)
+        twoTokensUnder("Phalanx", "Whenever a creature you control becomes blocked, it gets +1/+1 until end of turn.")
+        attack(bob.id, bob.id)
+        advanceTo(TurnStep.DeclareBlockers)
+        perform(arcanum.engine.input.Input.DeclareBlockers(bob.id, tokens.zip(listOf(card(bear), card(ogre))).map { (t, b) -> arcanum.engine.input.Block(b, t) }))
+        notOrdered()
     }
 }

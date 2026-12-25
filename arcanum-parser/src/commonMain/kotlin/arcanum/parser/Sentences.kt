@@ -5561,6 +5561,19 @@ internal class Sentences(
             context.copied = true
             return listOf(Step.May(listOf(Step.Do(Effect.CopySpell(Objects.Self, controller = player, newTargets = true))), player = player))
         }
+        // vcube chunk 08: Memory Jar: every hand at once, face down for everyone (CR 406.3, 608.2f), then the draws, in turn order (CR 121.2c)
+        Vcube.EACH_PLAYER_EXILES_HAND_DRAWS.matchEntire(sentence)?.let { m ->
+            return listOf(
+                Step.Do(Effect.Move(Objects.Each(ObjectFilter.InZone(Zone.Hand)), Destination(Zone.Exile, faceDown = m.groupValues[1].isNotEmpty()), postBind = "exiled")),
+                Step.Do(Effect.Draw(Players.Each(PlayerFilter.Any), Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null))))
+        }
+        // Memory Jar's end step: every hand is discarded, then each card this ability exiled that is still in exile goes to the hand of the player
+        // who exiled it, its owner (CR 400.3, 603.7c)
+        if (Vcube.EACH_PLAYER_DISCARDS_HAND_RETURNS_EXILED.matches(sentence)) {
+            return listOf(
+                Step.Do(Effect.Discard(Players.Each(PlayerFilter.Any), objects = Objects.Each(ObjectFilter.InZone(Zone.Hand)), count = Value.Fixed(1), filter = ObjectFilter.Any)),
+                Step.Do(Effect.Move(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), Destination(Zone.Hand))))
+        }
         return null
     }
 
@@ -11311,10 +11324,12 @@ internal class Sentences(
                 "color" -> arcanum.api.SharedQuality.Color
                 else -> return null
             }
-            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            // vcube chunk 08: also with nothing done in between ("If two cards that share a color were milled this way, repeat this process.")
+            val then = if (m.groupValues[2].isEmpty()) emptyList() else effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             val milled = Objects.Bound("milled")
             val shared = arcanum.api.Condition.ObjectMatches(Objects.Where(milled, ObjectFilter.Shares(quality, milled)), ObjectFilter.Any)
-            return steps.dropLast(1) + Step.RepeatWhile(listOf(Step.Do(mill.copy(postBind = "milled")), Step.If(shared, then = then)), shared)
+            return steps.dropLast(1) + Step.RepeatWhile(listOf(Step.Do(mill.copy(postBind = "milled"))) +
+                (if (then.isEmpty()) emptyList() else listOf(Step.If(shared, then = then))), shared)
         }
         // dsk gaps: "Copy them." after exiling cards: copies of those cards (CR 707.12), named for the casting that follows
         // trk chunk 07: also "Copy that card X times, where X is …."
@@ -22833,7 +22848,7 @@ internal class Sentences(
         val PT_COLOR_TYPE_IN_ADDITION = Regex("""it's an? (\d+)/(\d+) (\w+) (\w+)( creature)? in addition to its other colors and types(?: and it has (.+))?""")
         val BECOME_COPIES_OF_IT_UNTIL_NEXT_END_STEP = Regex("""(.+) become copies of it until the next end step\.""")
         // dsk gaps
-        val REPEAT_IF_MILLED_SHARE = Regex("""If two cards that share a (card type|color) were milled this way, (.+) and repeat this process\.""")
+        val REPEAT_IF_MILLED_SHARE = Regex("""If two cards that share a (card type|color) were milled this way, (?:(.+) and )?repeat this process\.""")
         val EXILE_ANY_NUMBER_FROM_YOUR_GRAVEYARD = Regex("""Exile any number of target (.+) from your graveyard\.""")
         val CAST_THE_COPIES = Regex("""You may cast (?:any number of the copies|the copy|the copies)( without paying (?:their mana costs|its mana cost))?(?: by paying (.+?) rather than paying (?:their mana costs|its mana cost))?\.""")
         val COPY_THAT_CARD_TIMES = Regex("""Copy (?:that card|it) (X|\w+) times\.""")
@@ -24881,10 +24896,13 @@ internal class Sentences(
                 ObjectFilter.ControlledBy(PlayerFilter.You)).toTypedArray())))
         }
         // tla chunk 04: "Sokka and at least one other creature attack" (CR 508.1)
-        Tla.AND_AT_LEAST_ONE_OTHER_ATTACK.matchEntire(events)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+        // vcube chunk 08: "equipped creature and at least one other creature attack" (the creature this is attached to, CR 301.5)
+        Tla.AND_AT_LEAST_ONE_OTHER_ATTACK.matchEntire(events)?.let { m ->
+            val attacker = if (isSelf(m.groupValues[1])) Objects.Self
+                else if (m.groupValues[1] == "equipped creature" || m.groupValues[1] == "enchanted creature") Objects.AttachedTo(Objects.Self) else return@let
             // znr chunk 07b: "at least one other Warrior" (an attacking creature of that subtype)
             val others = if (m.groupValues[2] == "creature") null else Filters.noun(m.groupValues[2]) ?: return null
-            return arcanum.api.Trigger.On(EventPattern.Attack(ObjectFilter.Is(Objects.Self), withOthers = 1, others = others))
+            return arcanum.api.Trigger.On(EventPattern.Attack(ObjectFilter.Is(attacker), withOthers = 1, others = others))
         }
         return null
     }

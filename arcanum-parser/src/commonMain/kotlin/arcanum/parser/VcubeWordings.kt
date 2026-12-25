@@ -88,6 +88,10 @@ internal object Vcube {
     val ITS_OWNER_SHUFFLES_GRAVEYARD_IN = Regex("""[Ii]ts owner shuffles their graveyard into their library\.""")
     // vcube chunk 07: Coalition Relic, "Add one mana of any color for each charge counter removed this way."
     val ADD_ANY_COLOR_FOR_EACH_REMOVED = Regex("""[Aa]dd one mana of any color for each (\S+) counter removed this way\.""")
+    // vcube chunk 08: Memory Jar, "Each player exiles all cards from their hand face down and draws seven cards."
+    val EACH_PLAYER_EXILES_HAND_DRAWS = Regex("""[Ee]ach player exiles all cards from their hand( face down)? and draws (\w+) cards\.""")
+    // vcube chunk 08: Memory Jar, "each player discards their hand and returns to their hand each card they exiled this way."
+    val EACH_PLAYER_DISCARDS_HAND_RETURNS_EXILED = Regex("""[Ee]ach player discards their hand and returns to their hand each card they exiled this way\.""")
     // vcube chunk 01: Ginger, a token's keywords and quoted abilities ("haste, "{1}: …," and "{2}, {T}, …"")
     val QUOTED = Regex(""""([^"]+)"""")
     val LIST_SEPARATORS = Regex(""",\s*(?:and\s+)?|\s*\band\s+""")

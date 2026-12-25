@@ -211,7 +211,9 @@ internal object Fin {
     val COUNTER_ON_SELF_AND_IT = Regex("""Put an? (\S+) counter on (.+?) and it (.+)\.""")
     val SACRIFICE_SELF_AND_DEALS_THAT_MUCH = Regex("""Sacrifice (.+?) and it deals that much damage to each opponent\.""")
     // dom chunk 03: also "add that much mana in any combination of {R} and/or {G}"
-    val ADD_X_ANY_COMBINATION = Regex("""[Aa]dd (X|that much|\w+) mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}\.""")
+    // vcube chunk 07: also three or more colours, "in any combination of {U}, {B}, and/or {R}"
+    val ADD_X_ANY_COMBINATION = Regex("""[Aa]dd (X|that much|\w+) mana in any combination of (\{[WUBRG]\}(?:(?:, \{[WUBRG]\})+,)? and/or \{[WUBRG]\})\.""")
+    val COLOR_SYMBOL = Regex("""\{([WUBRG])\}""")
     // fin chunk 07
     val MAY_RETURN_TO_HAND = Regex("""You may return (another .+?) to its owner's hand\.""")
     // khm chunk 08: also "Attach any number of Equipment you control to it." (the creature chosen before)

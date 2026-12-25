@@ -1041,7 +1041,9 @@ internal object Events {
         // blb chunk 04: "this enchantment enters and whenever you expend 4"
         ENTERS_AND_WHENEVER.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
-            return listOf(EventPattern.ZoneChange(subject, to = Zone.Battlefield), event(m.groupValues[2], self) ?: return null)
+            // vcube chunk 06: "When [this] enters and whenever it deals combat damage to a player": "it" is this object
+            val second = m.groupValues[2].let { if (it.startsWith("it ") && subject == ObjectFilter.Is(Objects.Self)) m.groupValues[1] + it.removePrefix("it") else it }
+            return listOf(EventPattern.ZoneChange(subject, to = Zone.Battlefield), event(second, self) ?: return null)
         }
         // dsk chunk 01: "an enchantment you control enters and whenever you fully unlock a Room": one ability, two events
         if (text.contains(" and whenever ")) return text.split(" and whenever ").flatMap { events(it, self) ?: return null }
@@ -1364,6 +1366,8 @@ internal object Events {
         }
         // chunk 25: "you play a land" (CR 305.1)
         if (text == "you play a land") return EventPattern.PlayLand(players = PlayerFilter.You, lands = ObjectFilter.Any)
+        // vcube chunk 07: City of Traitors, "you play another land" (not this land itself; a land put onto the battlefield isn't played, CR 305.4)
+        if (text == "you play another land") return EventPattern.PlayLand(players = PlayerFilter.You, lands = ObjectFilter.Not(ObjectFilter.Is(Objects.Self)))
         // chunk 14: "a player casts an instant or sorcery spell", "a player taps an Island for mana", "an opponent gains life"
         // neo chunk 10: "you activate a ninjutsu ability" (an ability of that keyword's expansion, granted ones too, CR 702.49a)
         ACTIVATES_KEYWORD_ABILITY.matchEntire(text)?.let { m ->
@@ -2259,6 +2263,8 @@ internal object Conditions {
         }
         // blb chunk 09: "this spell was cast from a graveyard"
         if (text == "this spell was cast from a graveyard") return Condition.CastFrom(Zone.Graveyard, Objects.Self)
+        // vcube chunk 06: "this spell was cast from exile" (foretold or any other way, CR 601.2a)
+        if (text == "this spell was cast from exile") return Condition.CastFrom(Zone.Exile, Objects.Self)
 
         // blb chunk 08: "you don't control a Snail"
         DONT_CONTROL_A.matchEntire(text)?.let { m ->

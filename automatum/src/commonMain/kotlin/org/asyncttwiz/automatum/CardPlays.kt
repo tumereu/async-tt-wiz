@@ -67,9 +67,11 @@ data class CardPlay(
         @Serializable @SerialName("timing") data object Timing : Refusal
         /** A loyalty ability: once each turn, as a sorcery (CR 606.3). */
         @Serializable @SerialName("loyalty") data object Loyalty : Refusal
-        /** It was used as often as it may be [per] its limit's period: this turn ("only twice each turn", a land play, CR
-         * 602.5b, 305.2), this game (a once-per-game special action) or at all ("Activate only once"). */
+        /** It was used as often as it may be [per] its limit's period: this turn ("only twice each turn", CR 602.5b), this game (a
+         * once-per-game special action) or at all ("Activate only once"). */
         @Serializable @SerialName("used") data class Used(val per: UsePeriod = UsePeriod.Turn) : Refusal
+        /** A land, its player having played as many as they may this turn (CR 305.2): one at least. */
+        @Serializable @SerialName("land-played") data object LandPlayed : Refusal
         /** The card belongs to (or is controlled by) another player: only they may play it. */
         @Serializable @SerialName("not-yours") data object NotYours : Refusal
         /** A {T} ability of a permanent already tapped (CR 107.5). */
@@ -112,9 +114,8 @@ data class CardPlay(
         @Serializable @SerialName("no-mode") data object NoMode : Refusal
         /** A turn-face-up action of a permanent an effect says can't be turned face up. */
         @Serializable @SerialName("cant-turn-face-up") data object CantTurnFaceUp : Refusal
-        /** Anything else: a cost that can't be paid, no legal target, a condition not met. [detail]: the engine's own refusal,
-         * or null when it would begin it and the engine's options still leave it out (a target or a cost it can't have), for
-         * the report a catch-all reason makes (LOB-090, TBL-123). */
+        /** Anything else, a spell also when it isn't known exactly what stops it (TBL-123: no reason rather than a wrong one). [detail]: the
+         * engine's own refusal, or null when it gives none, for the report a catch-all reason makes (LOB-090, TBL-123). */
         @Serializable @SerialName("other") data class Other(val detail: String? = null) : Refusal
     }
 
@@ -158,7 +159,9 @@ class CardPlays private constructor(
 
         private fun of(state: GameState, ids: CardIds, viewer: String, view: View, visible: Set<ObjectId>): CardPlays {
             val me = PlayerId(viewer)
-            val options = Engine.options(state, me, view, EnginePreferences.of(state))
+            // TBL-123: why what the search tried isn't offered, from the search itself (nothing is tried twice)
+            val leftOut = HashMap<Input, String>()
+            val options = Engine.options(state, me, view, EnginePreferences.of(state), leftOut)
             val byCard = LinkedHashMap<String, MutableList<CardPlay>>()
             fun add(id: ObjectId.Card, play: CardPlay) { byCard.getOrPut(ids.atw(id.card)) { mutableListOf() } += play }
 
@@ -180,20 +183,14 @@ class CardPlays private constructor(
                 val characteristics = shown.characteristics ?: continue
                 val mine = (shown.controller ?: o.owner) == me
                 // The viewer's own hand card no cast or play is offered for: greyed, with the engine's reason
-                if (o.zone == Zone.Hand && o.owner == me && byCard[ids.atw(id.card)].isNullOrEmpty()) {
-                    val land = CardType.Land in characteristics.types
-                    val input = if (land) Input.PlayLand(me, id) else Input.Cast(me, id)
-                    add(id, CardPlay(if (land) CardPlay.Kind.Play else CardPlay.Kind.Cast, if (land) "Play" else "Cast", null, refusal(state, view, input)))
-                }
+                if (o.zone == Zone.Hand && o.owner == me && byCard[ids.atw(id.card)].isNullOrEmpty())
+                    add(id, greyed(state, view, me, id, CardType.Land in characteristics.types, HandCasts.castWays(view, me, id, o.definition), leftOut))
                 // ZON-107, TBL-118 (prod fault TP6NRM: a flashback card in the graveyard shook without a reason): a card outside the
                 // hand that a permission lets the viewer cast or play (their hand row's, ZON-105), with no cast or play offered now:
                 // greyed, with the engine's reason, as a hand card is
                 if (o.zone != Zone.Hand && byCard[ids.atw(id.card)].isNullOrEmpty() &&
-                    shown.statuses.any { s -> s is arcanum.engine.state.ObjectStatus.Playable && s.by.any { it.player == me && it.how != null } }) {
-                    val land = CardType.Land in characteristics.types
-                    val input = if (land) Input.PlayLand(me, id) else Input.Cast(me, id)
-                    add(id, CardPlay(if (land) CardPlay.Kind.Play else CardPlay.Kind.Cast, if (land) "Play" else "Cast", null, refusal(state, view, input)))
-                }
+                    shown.statuses.any { s -> s is arcanum.engine.state.ObjectStatus.Playable && s.by.any { it.player == me && it.how != null } })
+                    add(id, greyed(state, view, me, id, CardType.Land in characteristics.types, HandCasts.ownPermissions(view, me, o), leftOut))
                 val instantOrSorcery = CardType.Instant in characteristics.types || CardType.Sorcery in characteristics.types
                 val listed = mutableSetOf<AbilityOrigin>()
                 for (instance in characteristics.abilities) {
@@ -205,7 +202,7 @@ class CardPlays private constructor(
                     val refusal = when {
                         legal != null -> null
                         !mine -> CardPlay.Refusal.NotYours
-                        else -> refusal(state, view, Input.Activate(me, id, instance.origin), ability)
+                        else -> Input.Activate(me, id, instance.origin).let { refusal(state, view, it, ability, leftOut[it]) }
                     }
                     add(id, CardPlay(kind(ability), text(o.definition, instance, characteristics.name.orEmpty(), ids.atw(id.card)), legal, refusal))
                 }
@@ -216,9 +213,41 @@ class CardPlays private constructor(
                     ?: Faults.placeholder("CardPlays", "special action without text", "Special action", mapOf("card" to ids.atw(id.card), "ability" to input.ability.toString())), input))
                 }
             }
-            preparedSpells(state, ids, me, view, visible, byCard)
+            preparedSpells(state, ids, me, view, visible, byCard, leftOut)
             return CardPlays(byCard)
         }
+
+        /** The greyed row of [id], a card with no cast (a [land]: no play) offered now, with why: [ways], the ways to cast it that are known, with
+         * those the option search tried ([leftOut]); its plain cast when there are none. */
+        private fun greyed(state: GameState, view: View, me: PlayerId, id: ObjectId.Card, land: Boolean, ways: List<Input.Cast>,
+            leftOut: Map<Input, String>): CardPlay =
+            if (land) CardPlay(CardPlay.Kind.Play, "Play", null, refusal(state, view, Input.PlayLand(me, id)))
+            else CardPlay(CardPlay.Kind.Cast, "Cast", null, castRefusal(state, view, me, id, ways, leftOut))
+
+        /** Why [id] can't be cast now: what [ways], and the casts of it the option search tried ([leftOut]), have in common ([ofWays]). */
+        private fun castRefusal(state: GameState, view: View, me: PlayerId, id: ObjectId, ways: List<Input.Cast>, leftOut: Map<Input, String>): CardPlay.Refusal =
+            ofWays(state, view, (ways + leftOut.keys.filterIsInstance<Input.Cast>().filter { it.card == id }).distinct().ifEmpty { listOf(Input.Cast(me, id)) }, leftOut)
+
+        /**
+         * TBL-252 (owner, 2026-12-24: the reason only where it is known exactly, a generic message is far better than a false one): why none of
+         * [ways], the ways to cast one card, can be done now: the reason they all have, else none in particular ([CardPlay.Refusal.Other]). A way
+         * the card doesn't have now ([noSuchWay]) is passed over. [leftOut]: the engine's words for those already tried.
+         */
+        internal fun ofWays(state: GameState, view: View, ways: List<Input.Cast>, leftOut: Map<Input, String> = emptyMap()): CardPlay.Refusal {
+            val reasons = LinkedHashSet<CardPlay.Refusal>()
+            for (way in ways) {
+                if (state.priority.holder != way.player) return refusal(state, view, way)
+                val words = leftOut[way] ?: CastScreen.refusal(state, way, view)
+                if (words == null || !noSuchWay(words)) reasons += refusal(state, view, way, known = words)
+            }
+            return reasons.singleOrNull() ?: CardPlay.Refusal.Other("its ways to cast: " +
+                reasons.joinToString("; ") { (it as? CardPlay.Refusal.Other)?.detail ?: it.toString() }.ifEmpty { "none" })
+        }
+
+        /** Whether the engine's [message] says the card doesn't have that way to be cast as things are: an alternative cost whose condition isn't met or
+         * for another zone (CR 118.9), an aftermath half elsewhere than in a graveyard (CR 702.127a), both halves of a split card without fuse. */
+        private fun noSuchWay(message: String): Boolean = "no such alternative cost" in message || "that alternative cost is only for" in message ||
+            "that half is cast only from a graveyard" in message || "it has no fuse" in message
 
         /**
          * SYS-207 (owner playtest 2026-11-19, N24): each prepared permanent's prepare spell (its copy in exile, CR 723.3c) is
@@ -226,7 +255,7 @@ class CardPlays private constructor(
          * engine offers, or greyed with why. The copy keeps its own casts (its exile pile's menu).
          */
         private fun preparedSpells(state: GameState, ids: CardIds, me: PlayerId, view: View, visible: Set<ObjectId>,
-            byCard: LinkedHashMap<String, MutableList<CardPlay>>) {
+            byCard: LinkedHashMap<String, MutableList<CardPlay>>, leftOut: Map<Input, String>) {
             for (o in state.objects.values) {
                 if (o.zone != Zone.Exile) continue
                 val copy = o.id as? ObjectId.Card ?: continue
@@ -242,7 +271,7 @@ class CardPlays private constructor(
                 val plays = if (casts.isNotEmpty()) casts.map { cast ->
                     CardPlay(CardPlay.Kind.Prepared, if (casts.size == 1 || cast.text == "Cast") text else "$text · ${cast.text}", cast.input)
                 } else listOf(CardPlay(CardPlay.Kind.Prepared, text, null,
-                    if (o.owner != me) CardPlay.Refusal.NotYours else refusal(state, view, Input.Cast(me, copy))))
+                    if (o.owner != me) CardPlay.Refusal.NotYours else castRefusal(state, view, me, copy, emptyList(), leftOut)))
                 byCard.getOrPut(ids.atw(host.card)) { mutableListOf() } += plays
             }
         }
@@ -272,21 +301,22 @@ class CardPlays private constructor(
             else -> null
         }
 
-        /** Why the engine refuses [input] now: the refusal [Engine.perform] gives before anything is done, asked without
-         * performing it ([CastScreen.refusal], on [view], [state]'s view); one it may still begin
-         * (refused later, if at all: a target or a cost it can't have) is [CardPlay.Refusal.Other]. */
-        private fun refusal(state: GameState, view: View, input: Input, ability: Ability? = null): CardPlay.Refusal {
+        /** Why the engine refuses [input] now, or what stops it once begun ([CastScreen.leftOut], on [view], [state]'s view, tried on a copy).
+         * [known]: the engine's words for that when the caller has them already, so it isn't tried again. */
+        internal fun refusal(state: GameState, view: View, input: Input, ability: Ability? = null, known: String? = null): CardPlay.Refusal {
             val player = when (input) { is Input.Activate -> input.player; is Input.Cast -> input.player; is Input.PlayLand -> input.player; else -> null }
             // Every cast, land play, activation and special action needs priority (CR 117.1, 116.2)
             if (state.priority.holder != player) return CardPlay.Refusal.Priority(state.priority.holder?.value, declaring(state))
             // LOB-090, TBL-123 (prod faults 8M35M6, WCT9GA, HMZSXN: a catch-all for an ability with all its mana sources tapped):
-            // an activation the engine would begin says what then stops it, asked on a copy (casts keep their own words)
-            val message = CastScreen.refusal(state, input, view)
-                ?: (if (input is Input.Activate) CastScreen.leftOut(state, input, view, EnginePreferences.of(state)) else null)
-                ?: return CardPlay.Refusal.Other()
+            // an activation the engine would begin says what then stops it, and so does a spell (owner, 2026-12-24)
+            val message = known ?: (if (input is Input.PlayLand) CastScreen.refusal(state, input, view)
+                else CastScreen.leftOut(state, input, view, EnginePreferences.of(state))) ?: return CardPlay.Refusal.Other()
             val loyalty = (ability as? Ability.Activated)?.cost?.parts?.any { it is CostPart.Loyalty } == true
+            if (input is Input.Activate) return activation(message, loyalty).also { logged(state, input, message, it) }
             if (input is Input.Cast) castLogged(state, view, input, message)
-            return if (input is Input.Activate) activation(message, loyalty).also { logged(state, input, message, it) } else legacy(message, loyalty)
+            // (the reasons every hand card has turn after turn, which say all the engine did, would only push other lines out of the log)
+            return casting(message).also {
+                if (it != CardPlay.Refusal.Mana && it != CardPlay.Refusal.Timing && it != CardPlay.Refusal.LandPlayed) logged(state, input, message, it) }
         }
 
         /** Problem-report rule (SQNUTD): a cast a rule prohibits ("… can't cast it", CR 101.2), logged with each such rule's source and the
@@ -306,16 +336,58 @@ class CardPlays private constructor(
         @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
         private val loggedRefusals = kotlin.concurrent.atomics.AtomicReference<Set<String>>(emptySet())
 
-        /** Problem-report rule (S9FE4U): which engine message became an activation's refusal, once per source, ability and message
-         * (the last 500 kept; the menus are worked out often), so a report about a reason shows the engine's own words behind it. */
+        /** Problem-report rule (S9FE4U): which engine message became the refusal of an activation, a cast or a land play, once per card, ability
+         * or way, and message (the last 500 kept; the menus are worked out often), so a report about a reason shows the engine's own words. */
         @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-        private fun logged(state: GameState, input: Input.Activate, message: String, refusal: CardPlay.Refusal) {
-            val key = "${input.source}|${input.ability}|$message"
+        private fun logged(state: GameState, input: Input, message: String, refusal: CardPlay.Refusal) {
+            val (what, id, how) = when (input) {
+                is Input.Activate -> Triple("activation", input.source, input.ability.toString())
+                is Input.Cast -> Triple("cast", input.card, input.way.toString())
+                is Input.PlayLand -> Triple("land play", input.card, "")
+                else -> return
+            }
+            val key = "$id|$how|$message"
             val seen = loggedRefusals.load()
             if (key in seen) return
             loggedRefusals.store((seen + key).toList().takeLast(500).toSet())
-            val card = state.obj(input.source)?.definition?.faces?.joinToString(" // ") { it.name } ?: input.source.toString()
-            AutomatumLog.refusal("", "activation", "$card (${input.source}) ${input.ability}: engine \"${message.take(200)}\" -> $refusal")
+            val card = state.obj(id)?.definition?.faces?.joinToString(" // ") { it.name } ?: id.toString()
+            AutomatumLog.refusal("", what, "$card ($id) $how: engine \"${message.take(200)}\" -> $refusal")
+        }
+
+        /**
+         * TBL-252 (owner, 2026-12-24): a cast's or a land play's refusal from the engine's [message] ([CastScreen.refusal], [CastScreen.leftOut]): each
+         * reason those words prove, as an ability's is told; anything else (none of its choices leading to an end, a target missing while another
+         * may be there, a way the card doesn't have, a cost nothing ever pays) is [CardPlay.Refusal.Other], which says no more than that it can't be done.
+         */
+        internal fun casting(message: String): CardPlay.Refusal = when {
+            // CR 307.1, 307.5, 305.1
+            "only as a sorcery" in message || "in your main phase with an empty Stack" in message -> CardPlay.Refusal.Timing
+            "no land plays left" in message -> CardPlay.Refusal.LandPlayed
+            message.startsWith("Not enough mana") -> CardPlay.Refusal.Mana
+            message.startsWith("Not enough legal targets") && message.endsWith(CastScreen.NOTHING_TO_TARGET) -> CardPlay.Refusal.NoTarget
+            // "Cast this spell only …" (CR 601.3e)
+            "its casting condition isn't met" in message -> CardPlay.Refusal.Condition
+            // CR 101.2: a rule or effect says this player can't cast it, or can't play that land
+            message.endsWith("can't cast it") || message.endsWith("can't cast it face down") || "an effect says" in message -> CardPlay.Refusal.Stopped
+            else -> cost(message) ?: CardPlay.Refusal.Other(message.take(300))
+        }
+
+        /** The refusal the engine's [message] says of a mode or a part of a cost nothing can be chosen for (CR 601.2c, 601.2h, 602.2b, 700.2); null when
+         * it is about something else. */
+        private fun cost(message: String): CardPlay.Refusal? = when {
+            message.startsWith("No mode can be chosen") -> CardPlay.Refusal.NoMode
+            // ("remove counters from", "put counters on": without the objects, no sentence ends so; a choice's own sentence, its period once)
+            message.startsWith("Not enough to ") -> CardPlay.Refusal.CostObjects(message.removePrefix("Not enough to ").substringBefore(":").trim().lowercase()
+                .removeSuffix(".").removeSuffix(" from").removeSuffix(" on"))
+            "its cost can't be paid" in message || (message.startsWith("None of ") && message.endsWith(" can be paid")) ||
+                (message.startsWith("Not ") && " different " in message && " among them" in message) ||
+                (message.startsWith("Their total ") && " can't reach " in message) ||
+                // Problem report S9FE4U (Reckoner Bankbuster without charge counters, CR 602.2b): a cost part with nothing to pay it
+                message.startsWith("Can't pay ") || message.startsWith("No choice adds up to a total ") ||
+                // the same with no mana to pay first: the payment itself finds the counters missing
+                message.startsWith("Not enough counters on ") ||
+                message.startsWith("No object can pay two parts of the cost") -> CardPlay.Refusal.Cost
+            else -> null
         }
 
         /**
@@ -342,17 +414,8 @@ class CardPlays private constructor(
             "it can't be sacrificed" in message -> CardPlay.Refusal.CantSacrifice
             "can't pay that life" in message -> CardPlay.Refusal.Life
             "it can't be turned face up" in message -> CardPlay.Refusal.CantTurnFaceUp
-            message.startsWith("No mode can be chosen") -> CardPlay.Refusal.NoMode
-            message.startsWith("Not enough to ") -> CardPlay.Refusal.CostObjects(message.removePrefix("Not enough to ").substringBefore(":").trim().lowercase())
-            "its cost can't be paid" in message || "an unpayable cost" in message || (message.startsWith("None of ") && message.endsWith(" can be paid")) ||
-                (message.startsWith("Not ") && " different " in message && " among them" in message) ||
-                (message.startsWith("Their total ") && " can't reach " in message) ||
-                // Problem report S9FE4U (Reckoner Bankbuster without charge counters, CR 602.2b): a cost part with nothing to pay it
-                message.startsWith("Can't pay ") || message.startsWith("No choice adds up to a total ") ||
-                // the same with no mana to pay first: the payment itself finds the counters missing
-                message.startsWith("Not enough counters on ") ||
-                message.startsWith("No object can pay two parts of the cost") -> CardPlay.Refusal.Cost
-            else -> legacy(message, loyalty)
+            "an unpayable cost" in message -> CardPlay.Refusal.Cost
+            else -> cost(message) ?: legacy(message, loyalty)
         }
 
         /** A zone as the engine names it ("Graveyard") in words ("the graveyard"); null for one it doesn't name. */
@@ -368,15 +431,14 @@ class CardPlays private constructor(
             else -> null
         }
 
-        /** The refusals told by words common to casts, land plays and activations: timing, uses (each in its period), else
-         * [CardPlay.Refusal.Other]. Internal for its tests. */
+        /** An activation's refusals told by its timing or its uses (each in its period), else [CardPlay.Refusal.Other]. Internal for its tests. */
         internal fun legacy(message: String, loyalty: Boolean): CardPlay.Refusal = when {
             loyalty && "loyalty ability" in message -> CardPlay.Refusal.Loyalty
             "as a sorcery" in message || "main phase" in message || "sorcery" in message -> CardPlay.Refusal.Timing
             // Each limit in its own period: "only once each game" (a once-per-game special action) before
             // "only once" (an "Activate only once" ability)
             "only once each game" in message -> CardPlay.Refusal.Used(CardPlay.UsePeriod.Game)
-            "time(s) each turn" in message || "no land plays left" in message -> CardPlay.Refusal.Used(CardPlay.UsePeriod.Turn)
+            "time(s) each turn" in message -> CardPlay.Refusal.Used(CardPlay.UsePeriod.Turn)
             "only once" in message -> CardPlay.Refusal.Used(CardPlay.UsePeriod.Ever)
             else -> CardPlay.Refusal.Other(message.take(300))
         }

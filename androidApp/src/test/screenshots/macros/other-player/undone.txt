@@ -1,0 +1,1 @@
+Bob pressed Undo: he is back at once where he last pressed Resolve, in the 11th round, with the same choices again and Alice asked nothing.

@@ -33,9 +33,11 @@ object Engine {
         Options.of(state, player, prefs = prefs)
 
     /** [options] with [view], [state]'s view ([Engine.view] of [state] as it is now) when the caller already has it: the same
-     * list without working the layers out again for the search. A view of another state gives wrong results. */
-    fun options(state: GameState, player: PlayerId, view: View?, prefs: Preferences = Preferences()): List<Input> =
-        Options.of(state, player, view, prefs)
+     * list without working the layers out again for the search. A view of another state gives wrong results. [leftOut], when given, gets
+     * why each cast and activation the search tried isn't listed, in [CastScreen.leftOut]'s words, so a host greying them out needn't
+     * try them again; one that can't even be begun isn't tried ([CastScreen.refusal] says why). */
+    fun options(state: GameState, player: PlayerId, view: View?, prefs: Preferences = Preferences(), leftOut: MutableMap<Input, String>? = null): List<Input> =
+        Options.of(state, player, view, prefs, leftOut)
 
     /**
      * Performs [input] on a copy of [state] and returns what changed, up to the next decision (D58): after every input
@@ -162,16 +164,18 @@ data class Pending(
 }
 
 /** What [CastScreen.selection] says of an open choice of targets or objects: the [candidates] that may be picked with what is picked
- * so far, and whether the picks so far are a selection that is [done]: legal and able to be paid. */
-data class Selection(val candidates: List<arcanum.engine.state.TargetRef>, val done: Boolean)
+ * so far, and whether the picks so far are a selection that is [done]: legal and able to be paid. [unpayable]: the options that aren't
+ * candidates only because of what they would cost (CR 601.2f): legal with the picks so far, but no selection with them can be paid. */
+data class Selection(val candidates: List<arcanum.engine.state.TargetRef>, val done: Boolean, val unpayable: List<arcanum.engine.state.TargetRef> = emptyList())
 
 /**
  * What [CastScreen.castCosts] says of an open cast or activation: [least] the lowest mana cost among the ways through its open choices
  * that can be paid now (the lowest of all when none can; null when it costs no mana), [several] whether it can have other costs or
  * the search couldn't finish, [asks] whether anything is asked before the payment, [castable] the same answer as
- * [CastScreen.finishable], [suggestion] Autotap's sources for [least], [answers] the answers leading to [least].
+ * [CastScreen.finishable], [suggestion] Autotap's sources for [least], [answers] the answers leading to [least], [refusal] why it isn't
+ * [castable], in [CastScreen.leftOut]'s words (null when it is).
  */
 data class CastCosts(
     val least: arcanum.api.ManaCost?, val several: Boolean, val asks: Boolean, val castable: Boolean,
-    val suggestion: List<arcanum.engine.decision.ManaUse>, val answers: List<arcanum.engine.decision.Answer>,
+    val suggestion: List<arcanum.engine.decision.ManaUse>, val answers: List<arcanum.engine.decision.Answer>, val refusal: String? = null,
 )

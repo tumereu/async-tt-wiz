@@ -22,7 +22,7 @@ object CastScreen {
      * selection is payable right now, since a cost can fall as more are picked. A search bound keeps a candidate listed;
      * [Selection.done] is for [picked] itself, false until a total the choice asks is reached (at any later point too, CR 701.59a:
      * [arcanum.engine.decision.Decision.ChooseObjects.total]). Blocking: run it off the main thread. Picked candidates stay listed
-     * (they can be taken back).
+     * (they can be taken back). What only its cost leaves out is told apart ([Selection.unpayable]), so a host can say why.
      */
     fun selection(state: GameState, picked: List<arcanum.engine.state.TargetRef>): Selection = Options.selection(state, picked)
 
@@ -48,13 +48,18 @@ object CastScreen {
 
     /**
      * Whether [value], announced for the open announcement of a cost (an X, CR 107.3, 601.2b), might still be paid: its mana
-     * found, or paid at the most every cost reduction could take (CR 601.2f). False is proof that neither it nor any larger
-     * value can be paid; true is no promise ([finishableWith] tells exactly).
+     * found, or paid at the most every cost reduction could take (CR 601.2f) with all mana a choice may let be spent on it (CR 106.6), and as much of anything else as it asks ("Discard X cards"). False
+     * is proof that neither it nor any larger value can be paid; true is no promise ([finishableWith] tells exactly).
      */
     fun announcedMayPay(state: GameState, value: Int): Boolean = Options.announcedMayPay(state, value)
 
-    /** Whether a reduction may come to apply to the open cast or activation as its choices are made: then what it costs needn't rise with an X (CR 202.3e, 601.2f). */
-    fun anyReduction(state: GameState): Boolean = Options.anyReduction(state)
+    /** Whether a bigger X may be possible where a smaller one isn't, for the open cast or activation: a reduction may come to apply as its choices are made, there is mana that may be spent on
+     * it only then ("only to cast spells with mana value 4 or greater"; CR 106.6, 202.3e, 601.2f), X says what may be chosen for it ("target permanent with mana value X", CR 601.2b, c), or
+     * a rule prohibits spells of some mana values (CR 601.3a). */
+    fun payableWithGaps(state: GameState): Boolean = Options.payableWithGaps(state)
+
+    /** Why [value] can't be announced for the open announcement where another value may be ([payableWithGaps]), as far as X itself says it; null when it doesn't ([finishableWith] tells exactly). */
+    fun announcedRefusal(state: GameState, value: Int): AnnouncedRefusal? = Options.announcedRefusal(state, value)
 
     /**
      * Why [Engine.perform] would refuse [input] at once, worked out without performing it (no copy of [state] is made; with
@@ -92,8 +97,9 @@ object CastScreen {
     /**
      * Why [Engine.options] doesn't list [input], a cast or an activation (special actions included), for a host that greys it
      * out: [refusal]'s reason when it can't be begun; else, tried on a copy of [state] (blocking: as long as one trial cast
-     * of the options' search), what refuses it as it is begun, word for word (not enough legal targets, CR 601.2c; nothing
-     * to pay a cost with, CR 601.2h; an unpayable cost, CR 118.6), "Not enough mana: …" ([MANA_UNPAYABLE]) when no
+     * of the options' search, whose own reasons [Engine.options] hands out), what refuses it as it is begun, word for word (not enough legal
+     * targets, CR 601.2c, ending with [NOTHING_TO_TARGET] when nothing is; nothing to pay a cost with, CR 601.2h; an unpayable cost,
+     * CR 118.6), "Not enough mana: …" ([MANA_UNPAYABLE]; [MANA_BARRED] for a spell only some mana, or none, may be spent on) when no
      * payment may exist for its mana cost as it stands, or [NO_WAY] when none of its choices leads to its end. Null when
      * [Engine.options] would list it, and for any other input. [prefs] as for [Engine.options].
      */
@@ -103,6 +109,23 @@ object CastScreen {
     /** [leftOut]'s words when no payment may exist for the mana cost as it stands; they begin "Not enough mana". */
     const val MANA_UNPAYABLE: String = Options.MANA_UNPAYABLE
 
+    /** [leftOut]'s words when no payment may exist for the mana cost of a spell no mana, or only some, may be spent on: more mana needn't help. */
+    const val MANA_BARRED: String = Options.MANA_BARRED
+
     /** [leftOut]'s words when none of the choices of a cast or activation begun leads to its end. */
     const val NO_WAY: String = Options.NO_WAY
+
+    /** How [leftOut]'s "Not enough legal targets …" ends when its only target slot finds none, so nothing at all is a legal target (CR 601.2c);
+     * without it there may be some: too few of them, or for another of its targets. */
+    const val NOTHING_TO_TARGET: String = Options.NOTHING_TO_TARGET
+}
+
+/** What rules out one value of an X (or another number announced for a cost, CR 107.3, 601.2b), but not every other ([CastScreen.announcedRefusal]). */
+sealed interface AnnouncedRefusal {
+    /** There aren't targets enough with it ("target permanent with mana value X", CR 601.2c). */
+    data object Targets : AnnouncedRefusal
+    /** There is nothing to pay with that has it ("Sacrifice a creature with mana value X", CR 601.2h). */
+    data object Objects : AnnouncedRefusal
+    /** The spell is prohibited with it: X counts in its mana value (CR 202.3e, 601.2e). */
+    data object Prohibited : AnnouncedRefusal
 }

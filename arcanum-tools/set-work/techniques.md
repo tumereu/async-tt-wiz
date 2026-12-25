@@ -266,6 +266,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   zone named = `AlternativeCost(Cost(empty), withoutPaying = true)` over `WasCast()`.
 - Adventure cards parse per face; "a creature spell that has an Adventure" = `ObjectFilter.HasAdventure`. "Your commander"
   = `ObjectFilter.CommanderOf(You)` (matches nothing: no commanders).
+- "You may <cost> rather than pay ~'s crew/equip/... cost" = `Mechanic.AbilityAlternativeCost(AbilityOf(source = Is(Self),
+  keyword), cost)`. "N damage to A and M damage to B" is one `DealDamage` with `also` (CR 608.2f). "[A] unless [player] has
+  ~ deal N damage to them" = `Choice.Option("damage", ...)` + `If(Chose)`.
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -404,6 +407,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   judged with the board just before the deaths as well (CR 603.10a): a doubler dying in the same wrath still doubles.
 - Adamant and other mana-spent conditions follow exactly the lands put out: give exactly the lands the cost needs. An
   order of several cards onto the top or bottom of a library is answered with `alice.chooses(top, next, ...)`.
+- One permanent pays once: for mana in one of the ways that could tap it (`Mana.oncePerObject`), and for one part of a cost
+  paid as something resolves (CR 118.3); probe both with a single object that fits two parts. An optional extra cost that
+  can't be met is `Decision.May.payable == false`. "Left under your control" judges the last controller, not the owner.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one
@@ -433,3 +439,5 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   source calling `arcanum.parser.OracleParser.INSTANCE.parse(new arcanum.parser.OracleCard(name, cost, type, text, p, t,
   null, null, null))` and printing it, run with `java` from `arcanum-tools/build/explain-java.txt` on `explain-classpath.txt`
   with `arcanum-parser/build/classes/kotlin/jvm/main` in place of its parser jar (the jar is stale between explain runs).
+- Tests compile on Kotlin/Wasm too (the merge gate does it, `set-tests.sh --full` only main code): give a shared
+  `listOf(CardType.A, CardType.B)` val its type, `List<CardType>`.

@@ -109,7 +109,8 @@ fun ObjectLocateGlow(scene: TableScene, current: Set<String>, locate: BoardLocat
                 }
             })
         } finally {
-            locate?.peeking = false
+            // A newer blink that replaced this one keeps the panel aside until it ends itself
+            if (locate?.blinking == blinking) locate?.peeking = false
         }
     }
     if (currentItems.isEmpty() && blinkItems.isEmpty()) return

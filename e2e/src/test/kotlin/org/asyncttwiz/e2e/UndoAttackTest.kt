@@ -27,7 +27,8 @@ class UndoAttackTest : E2e() {
             waitUntil("Alice's Pup $i", along = listOf(bob)) { alice.field("Ash Pup").size == i && alice.inOwnMain() && alice.engine { device.session.pending.isEmpty() } }
         }
         alice.hold("To combat")
-        waitUntil("Alice's turn 3", along = listOf(bob)) { alice.inOwnMain() && alice.state.turn.number == 3 }
+        // Their passes up to there on the server too: where Bob's phone was first with them the board goes back and comes again, and in Control Alice would stop on the way
+        waitUntil("Alice's turn 3", along = listOf(bob)) { alice.inOwnMain() && alice.state.turn.number == 3 && alice.engine { device.session.pending.isEmpty() } }
         if (mode != alice.shown.settings.mode) {
             alice.game!!.settings(alice.shown.settings.copy(mode = mode))
             waitUntil("Alice's $mode") { alice.shown.settings.mode == mode && alice.settled(this) }

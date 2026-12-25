@@ -218,6 +218,10 @@ internal object Applier {
                 check((change.player in state.emptyDraws) == change.before) { "Empty draw of ${change.player} isn't ${change.before}" }
                 state._emptyDraws = if (change.after) state.emptyDraws + change.player else state.emptyDraws - change.player
             }
+            is Change.AskedEveryChoice -> {
+                check((change.player in state.askedEveryChoice) == change.before) { "${change.player} asked every choice isn't ${change.before}" }
+                state._askedEveryChoice = if (change.after) state.askedEveryChoice + change.player else state.askedEveryChoice - change.player
+            }
             is Change.SpentCounted -> {
                 check(state.spent[change.player] == change.before) { "Spent on spells of ${change.player} isn't ${change.before}" }
                 state._spent = if (change.after == null) state._spent - change.player else state._spent + (change.player to change.after)

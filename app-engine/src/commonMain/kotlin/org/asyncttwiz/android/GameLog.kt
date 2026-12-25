@@ -72,7 +72,9 @@ class GameLog(gameId: String, private val me: PlayerId) {
             // STK-229: a pile choice's piles, a face-down one's cards by id only
             is Decision.ChooseOption -> "${d.options}" + d.piles?.let { piles -> " piles " +
                 "${piles.first.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }} / " +
-                if (piles.secondFaceDown) "face down ${piles.second}" else "${piles.second.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }}" }.orEmpty()
+                if (piles.secondFaceDown) "face down ${piles.second}" else "${piles.second.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }}" }.orEmpty() +
+                // STK-284: the ways to pay that can't be paid now
+                if (d.unpayable.isEmpty()) "" else ", can't be paid now: ${d.unpayable}"
             else -> ""
         }
         // 6QKG9L: a decision asked once per object ("for each creature … unless they pay"): the object it is about, and the answers
@@ -155,13 +157,13 @@ class GameLog(gameId: String, private val me: PlayerId) {
             put("life", listOf(mine.life.toString()))
             put("hand", mine.hand.map { name(s, it) })
             put("library", listOf("${mine.library.size} cards"))
-            put("battlefield", s.battlefield.filter { s.obj(it)?.controller == me }.map { onTable(s, it) })
+            put("battlefield", s.battlefield.filter { s.obj(it)?.heldBy == me }.map { onTable(s, it) })
             put("graveyard", mine.graveyard.map { name(s, it) })
             other?.let { o ->
                 put("their life", listOf(o.life.toString()))
                 put("their hand", listOf("${o.hand.size} cards"))
                 put("their library", listOf("${o.library.size} cards"))
-                put("their battlefield", s.battlefield.filter { s.obj(it)?.controller == o.id }.map { onTable(s, it) })
+                put("their battlefield", s.battlefield.filter { s.obj(it)?.heldBy == o.id }.map { onTable(s, it) })
                 put("their graveyard", o.graveyard.map { name(s, it) })
             }
             put("exile", s.exile.map { name(s, it) })

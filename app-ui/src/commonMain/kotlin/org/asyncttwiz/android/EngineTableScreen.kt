@@ -335,7 +335,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
         if (shown.ownStepComes && shown.version != applied.cueWithheld) {
             applied.cueWithheld = shown.version
             AppLog.info("game", "Your move cue: none on board v${shown.version}, the phone makes the next step itself (" +
-                "${shown.settings.mode::class.simpleName}${if (shown.show != null) ", after the play shown" else ""})")
+                "${shown.mode::class.simpleName}${if (shown.show != null) ", after the play shown" else ""})")
         }
         if (cue && reviewPlay == null) {
             routes.moveCue++
@@ -356,8 +356,9 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     val held = toolkit.peek != null
     LaunchedEffect(held) { if (held && routes.review != null) routes.reviewPlaying = false }
     // HIS-023 (owner playtest 2026-11-05): the centre text goes at once when tapped, before the engine thread publishes
-    // the playing board
-    var watchTappedAt by remember(game.id) { mutableStateOf<Long?>(null) }
+    // the playing board, and stays away over the boards published before the tap was taken in (HIS-160; owner, 2026-12-25: with the
+    // other player still making moves it came back on each of them, until the tap's turn came)
+    var watchTapped by remember(engine) { mutableStateOf(engine.watchAsked) }
     val back = remember(game.id) { TableBackStateMachine() }
     // WEB-015: the desktop layout's table: the global top row, seat headers, the right dock and the action area; the dock is
     // personal UI, open until folded away (WEB-017), and the chat in it counts as open (LOB-138's reading)
@@ -542,7 +543,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                     EngineReviewPanel(routes, timeline, accountId, landscape, playbackPause, reviewBeat) { playbackSettingsOpen = true }
                 }
                 val rewindPanel: @Composable (@Composable () -> Unit) -> Unit = { _ -> EngineRewindPanel(landscape) }
-                val watch = { watchTappedAt = shown.version; engine.startPlayback(); controller.engineSent() }
+                val watch = { watchTapped = engine.startPlayback(); controller.engineSent() }
                 val pausePlayback = { engine.pause(); controller.engineSent() }
                 // WEB-090: the dock's focus modifier made once (web frame rate, owner 2026-11-20: a new one each composition
                 // composed the dock and its chat again whenever the table did)
@@ -586,7 +587,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                             rewindingBranch -> rewindPanel
                             else -> null
                         },
-                        centreAction = if (reviewPlay == null && (catchUp || pausedStop) && !takingBack && watchTappedAt != shown.version)
+                        centreAction = if (reviewPlay == null && (catchUp || pausedStop) && !takingBack && watchTapped <= shown.watched)
                             // HIS-094, HIS-106, HIS-108: what waits: a take-back held on the return, or the other player's moves
                             TableCentreAction(if (shown.branchStop) "${routes.opponentName} responded differently from here · ${PointerWords.tap(desktopLayout)} to continue"
                             else when (shown.takeBack?.undo) {

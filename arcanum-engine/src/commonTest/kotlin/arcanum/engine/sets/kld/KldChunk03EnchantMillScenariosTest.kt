@@ -65,6 +65,7 @@ class KldChunk03EnchantMillScenariosTest {
     """.trimIndent())
     private val expire = Cards.invent("Expire Early", "{1}{B}", "Sorcery",
         "Choose target creature. You get {E}{E} (two energy counters), then you may pay any amount of {E}. The creature gets -1/-1 until end of turn for each {E} paid this way.")
+    private val hall = Cards.invent("Kld Sheltered Hall", "{2}{W}", "Enchantment", "Prevent all damage that would be dealt to creatures you control.")
     private val flicker = Cards.invent("Flicker of Invention", "{R}", "Sorcery",
         "Choose target creature. Exile the top card of your library. You may have Flicker of Invention deal damage to that creature equal to the exiled card's mana value. If you don't, you may play that card until end of turn.")
 
@@ -480,5 +481,53 @@ class KldChunk03EnchantMillScenariosTest {
             Plain.bear.zone shouldBe Zone.Battlefield
             Plain.ogre.zone shouldBe Zone.Battlefield
         }
+    }
+
+    // aer fixes, CR 118.12, 615.1: Bob's enchantment prevents the damage; Alice still chose to have it dealt, so she may not play the Ogre
+    @Test
+    fun flickerOfInventionsPreventedDamageWasStillChosen() = scenario {
+        alice.battlefield("Mountain", "Mountain", "Mountain", "Mountain")
+        alice.hand(flicker)
+        alice.library(Plain.ogre, "Forest")
+        bob.battlefield(Plain.bear, hall)
+        alice.casts(flicker, target = Plain.bear)
+        resolveAll()
+        may(true)
+        resolveAll()
+        expect {
+            Plain.bear.zone shouldBe Zone.Battlefield
+            Plain.ogre.zone shouldBe Zone.Exile
+        }
+        assertFailsWith<IllegalArgumentException> { alice.casts(Plain.ogre) }
+    }
+
+    // aer fixes, CR 118.12, 118.5, 120.8: a land's mana value is 0 and no damage is dealt, but Alice chose to have it dealt: she may not play the land
+    @Test
+    fun flickerOfInventionsZeroDamageWasStillChosen() = scenario {
+        alice.battlefield("Mountain")
+        alice.hand(flicker)
+        alice.library("Forest", "Island")
+        bob.battlefield(Plain.bear)
+        alice.casts(flicker, target = Plain.bear)
+        resolveAll()
+        may(true)
+        resolveAll()
+        expect { "Forest".zone shouldBe Zone.Exile }
+        assertFailsWith<IllegalArgumentException> { alice.plays("Forest") }
+    }
+
+    // CR 608.2c, 305.1: declining, she may play the exiled land this turn
+    @Test
+    fun flickerOfInventionDeclinedLetsYouPlayTheExiledLand() = scenario {
+        alice.battlefield("Mountain")
+        alice.hand(flicker)
+        alice.library("Forest", "Island")
+        bob.battlefield(Plain.bear)
+        alice.casts(flicker, target = Plain.bear)
+        resolveAll()
+        may(false)
+        resolveAll()
+        alice.plays("Forest")
+        expect { "Forest".zone shouldBe Zone.Battlefield }
     }
 }

@@ -56,7 +56,7 @@ internal object TriggerOrders {
         if (d.triggers.size > MOST) return WhoActs.QuickJudgement(null, "${d.triggers.size} triggers, more than $MOST to compare")
         val s = model.engine
         if (s.pending?.decision?.id != d.id) return WhoActs.QuickJudgement(null, "not the open decision")
-        val key = listOf(s.pending, s.timestampCounter, s.turn, s.priority, s.combat, s.statuses, s.players.toList(), s.objects.toMap(),
+        val key = listOf(s.pending, s.askedEveryChoice, s.timestampCounter, s.turn, s.priority, s.combat, s.statuses, s.players.toList(), s.objects.toMap(),
             s.battlefield.toList(), s.stack.toList(), s.exile.toList(), s.command.toList(), s.stackItems.toMap(), s.effects.toMap(),
             s.delayedTriggers.toMap())
         last?.let { (k, made) -> if (k == key) return made }

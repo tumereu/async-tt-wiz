@@ -10,6 +10,7 @@ import arcanum.engine.setup.GameResult
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.StackItemKind
 import arcanum.engine.turn.LoopKey
 import org.asyncttwiz.protocol.EngineRewindRequest
 import org.asyncttwiz.protocol.EngineSnapshot
@@ -321,6 +322,9 @@ class GameDevice(
     /** The targets of the player's own undos shown on this device before the server's rewind came ([undoLocally]), in
      * the order they were sent. */
     private val localUndos = mutableListOf<String>()
+    /** The target of an undo of the player's on its way to the server whose effect this device couldn't show at once ([undoLocally]): another tap for the same asks for
+     * nothing more, so it takes back nothing a second time (HIS-297: the other player's line may stand again after it by then). */
+    private var undoing: String? = null
     private val outbox = mutableListOf<GameAction>()
     private val notes = mutableListOf<Note>()
     private var reported: String? = null
@@ -452,6 +456,23 @@ class GameDevice(
         data class Refused(val reason: String) : Acted
     }
 
+    /**
+     * The response mode this device acts in: the player's own ([PlaySettings.mode]), but Control while they record a macro (owner,
+     * 2026-12-24): every point where they could act waits for them and every choice is theirs to make, so whatever the round holds is a
+     * step they made (STK-277). What they set stays as it is and counts again once the recording ends. So does another device of theirs with the game open
+     * ([askedElsewhere]): it leaves every point to them too.
+     */
+    val mode: ResponseMode get() = if (recording != null || askedElsewhere) ResponseMode.FullControl else settings.mode
+
+    /** Whether the player is asked every choice (STK-277) for a macro recorded or repeated on another device of theirs, or here before the app was closed: until
+     * their next action here, or on that device once it is done. */
+    val askedElsewhere: Boolean get() = !askedHere && me in model.engine.askedEveryChoice
+    /** Whether it is this device that has the player asked every choice, by a macro recorded or repeated on it ([open]); kept for as long as they are. */
+    private var askedHere = false
+
+    /** The other player's response mode on [s]: Control too while they are asked every choice, as they record or repeat a macro (STK-277). */
+    private fun theirMode(s: GameState): ResponseMode = Stops.mode(s, opponent, opponentMode)
+
     /** Where the game is for this player now. */
     val status: Status get() {
         if (needsReload) return Status.Reload
@@ -459,7 +480,7 @@ class GameDevice(
         if (session.drafting) return Status.Drafting
         if (session.behind) {
             val next = session.buffered.first()
-            val decision = stopAt(next, settings.mode)
+            val decision = stopAt(next, mode)
             // HIS-094, HIS-095 (owner playtest 2026-11-06): playback standing at a decision of the player's own has nothing
             // to watch before it: leaving the app, coming back or loading the game again never pauses it for the centre
             // text there ("has made moves"), whatever of the other player's follows; the stop shows, live
@@ -495,20 +516,20 @@ class GameDevice(
      * tip names it: the state at an event is the same however it was reached, and nothing is decided while a draft is
      * open; its open decision is compared too, by identity, as a cheap guard against a state changed in place): the table
      * state (the other player's table-only events slip in under the device's own pending events without moving the tip),
-     * the player's settings, the other player's response mode, the game's assume reveal settings, an End turn going on and
-     * the head a free undo held at. While none of it changes, the status at the head ([status]) and the device's own step
+     * the player's settings and the response mode the device acts in, the other player's response mode, the game's assume reveal
+     * settings, an End turn going on and the head a free undo held at. While none of it changes, the status at the head ([status]) and the device's own step
      * there ([automaticStep]) stay the same, so each is worked out once per point: a tick at an unchanged point does no
      * engine search.
      */
-    private class PointKey(val tip: String, val pending: Any?, val table: TableState, val settings: PlaySettings,
+    private class PointKey(val tip: String, val pending: Any?, val table: TableState, val settings: PlaySettings, val mode: ResponseMode,
         val endTurn: Int?, val holdAt: String?, val opponentMode: ResponseMode, val reveals: org.asyncttwiz.protocol.AssumeReveals,
         val chain: Boolean) {
         fun same(other: PointKey?): Boolean = other != null && tip == other.tip && pending === other.pending && table === other.table &&
-            settings == other.settings && endTurn == other.endTurn && holdAt == other.holdAt && opponentMode == other.opponentMode &&
+            settings == other.settings && mode == other.mode && endTurn == other.endTurn && holdAt == other.holdAt && opponentMode == other.opponentMode &&
             reveals == other.reveals && chain == other.chain
     }
 
-    private fun pointKey() = PointKey(session.tip, model.engine.pending, model.table, settings, endTurn, holdAt, opponentMode, assumeReveals, chain)
+    private fun pointKey() = PointKey(session.tip, model.engine.pending, model.table, settings, mode, endTurn, holdAt, opponentMode, assumeReveals, chain)
 
     /** The status at the head worked out last, with its point ([PointKey]). */
     private var headStatus: Pair<PointKey, Status>? = null
@@ -580,7 +601,7 @@ class GameDevice(
 
     /** [settledAtHead] worked out last: at the shown point ([PointKey]) or, while playback is behind, at the head. */
     private var settledShown: Pair<PointKey, Boolean>? = null
-    private data class HeadKey(val head: String, val settings: PlaySettings, val opponentMode: ResponseMode, val endTurn: Int?,
+    private data class HeadKey(val head: String, val settings: PlaySettings, val mode: ResponseMode, val opponentMode: ResponseMode, val endTurn: Int?,
         val chain: Boolean, val holdAt: String?, val opponentAssume: AssumeResolves?)
     private var settledHead: Pair<HeadKey, Boolean>? = null
 
@@ -599,7 +620,7 @@ class GameDevice(
             settledShown?.takeIf { key.same(it.first) }?.let { return it.second }
             return !makesItself(model, session.tip).also { settledShown = key to !it }
         }
-        val key = HeadKey(session.head, settings, opponentMode, endTurn, chain, holdAt, opponentAssume)
+        val key = HeadKey(session.head, settings, mode, opponentMode, endTurn, chain, holdAt, opponentAssume)
         settledHead?.takeIf { it.first == key }?.let { return it.second }
         val settled = runCatching { !makesItself(session.headModel(), session.head) }.getOrDefault(true)
         settledHead = key to settled
@@ -718,11 +739,15 @@ class GameDevice(
     /** Ends the catch-up pause: playback starts. */
     fun play() {
         if (catchUp) remember("catch-up: play, ${session.buffered.size} to show from ${session.localHead.take(8)}, ${viewState()}")
+        left = false
         catchUp = false
+        // Macros: a skip kept over a load ([carryMacros]) goes on with the playback
+        skipOn()
     }
 
     /** HIS-006: the player entered timeline mode while playback ran: it waits paused ([Status.CatchUp]) until [play]. */
     fun holdPlayback() {
+        endSkip("timeline mode")
         if (session.behind && !opening && status is Status.Playing) { catchUp = true; remember("catch-up: held (timeline), ${viewState()}") }
     }
 
@@ -731,11 +756,16 @@ class GameDevice(
      * arrives meanwhile waits: coming back with the other player's events past the local head starts paused
      * ([Status.CatchUp]) until [play], as a fresh load does; [returned] ends it when there is nothing to catch up on.
      */
-    fun away() { catchUp = true; remember("catch-up: away, ${viewState()}") }
+    fun away() { endSkip("you left the game"); left = true; catchUp = true; remember("catch-up: away, ${viewState()}") }
+
+    /** Whether the player is [away] (until they are back, [returned], or let it play on, [play]). */
+    var left = false
+        private set
 
     /** The player is back and the device has everything the server had: with nothing of the other player's past the
      * local head the game is live again (HIS-006); else it stays paused for Play. */
     fun returned() {
+        left = false
         if (session.buffered.none { it.author != session.me.value && !okOnly(it) }) catchUp = false
         remember("catch-up: back, ${if (catchUp) "paused for Play" else "live"}, ${viewState()}")
     }
@@ -831,7 +861,7 @@ class GameDevice(
             return null
         }
         if (viewHolds()) { playbackHeld("view held: ${viewState()}"); return null }
-        stopAt(session.buffered.first())?.let { playbackHeld("decision stop at the assumed $it (mode ${settings.mode}${if (pausing) ", paused" else ""}), main button shown"); return null }
+        stopAt(session.buffered.first())?.let { playbackHeld("decision stop at the assumed $it (mode $mode${if (pausing) ", paused" else ""}), main button shown"); return null }
         playbackHeld(null)
         var shown: GameEvent
         do shown = session.showNext() while (opening && session.behind && !viewHolds() && stopAt(session.buffered.first()) == null)
@@ -938,6 +968,7 @@ class GameDevice(
             return false
         }
         val gone = revealsOpen.removeAt(at)
+        if (session.events.any { it.id == gone.event && it.macro != null }) revealsAgain += gone.key
         // STK-244: a choice panel dismissed with its answer shown: the move that answer makes shows nothing more (HIS-114)
         withAnswer(gone).choice?.takeIf { it.chosen != null }?.decision?.let { d ->
             answersSeen += d
@@ -946,6 +977,8 @@ class GameDevice(
         }
         remember("reveal dismissed in ${gone.event}, panel ${gone.index + 1} of the event; " +
             "${revealsOpen.count { it.event == gone.event }} more of it open, ${revealsOpen.size} open in all")
+        // Macros: a skip that waited for it goes on
+        skipOn()
         return true
     }
 
@@ -961,7 +994,7 @@ class GameDevice(
         showsOpen.replaceEach { moment -> if (moment.event != mine) moment else when (moment) {
             is PlayShow -> moment.copy(event = theirs)
             is CombatHold -> moment.copy(event = theirs)
-        } }
+        }.also { remember("${if (it is CombatHold) "combat ${it.label}" else "play shown in ${theirs.take(8)}"} goes on, now of their same event (was ${mine.take(8)})") } }
         if (revealsTip == mine) revealsTip = theirs
     }
 
@@ -975,10 +1008,20 @@ class GameDevice(
      * table was live, at the server's local head of this player, which can lag behind what [old] had already shown (its
      * reports refused, or not sent yet, when the device's own events lost a race). The main-line events up to [old]'s local
      * head show again at once, opening no reveal, play shown or combat hold (they were shown before), so they don't play
-     * back a second time. Returns how many.
+     * back a second time. Returns how many. Macros (owner 2026-12-23): not when the player went back inside the other player's repeat
+     * on another device meanwhile (the server's local head is before the one [old] knew, with nothing but the repeat between): this
+     * one stays there with them.
      */
     fun showAlreadySeen(old: GameDevice): Int {
         val upTo = session.indexOf(old.session.localHead) ?: return 0
+        val known = old.heads[me]?.let(session::indexOf) ?: -1
+        val from = session.indexOf(session.localHead) ?: -1
+        if (known > from && StepBack.refusal(session.events.subList(from + 1, known + 1), me) == null) {
+            macroLog("loaded again at ${session.localHead.take(8)}, ${known - from} events before the local head the device knew (${old.heads[me]?.take(8)}): this player " +
+                "went back inside the other player's repeat on another device, what was shown since isn't shown again (it stood at ${old.session.localHead.take(8)})")
+            leapt = true
+            return 0
+        }
         var shown = 0
         while (session.behind && !session.drafting && session.pending.isEmpty() && (session.indexOf(session.localHead) ?: -1) < upTo) {
             session.showNext()
@@ -991,6 +1034,19 @@ class GameDevice(
         if (session.buffered.none { it.author != session.me.value && !okOnly(it) }) catchUp = false
         remember("loaded again: $shown events this device had shown shown again at once, ${viewState()}")
         return shown
+    }
+
+    /** HIS-297: events of this player's own after the point the game opened at are there only on a line that stands again, as they made it before an answer the
+     * other player took back since: seen, they show at once. */
+    private fun showOwn() {
+        if (opening) return
+        val last = session.buffered.lastOrNull { e -> e.author == me.value && e.engine?.steps.orEmpty().any { it.input != null } } ?: return
+        val from = session.localHead
+        var shown = 0
+        while (session.localHead != last.id) { session.showNext(); shown++ }
+        session.events.take((session.indexOf(session.localHead) ?: -1) + 1).mapTo(revealsSeen) { it.id }
+        revealsTip = session.tip
+        remember("loaded at ${from.take(8)} with own events after it, on a line that stands again: $shown events shown at once, up to ${last.id.take(8)}")
     }
 
     fun carryReveals(old: GameDevice) {
@@ -1010,8 +1066,13 @@ class GameDevice(
     private val revealsOpen = ArrayList<Reveal>()
     /** The shown events already looked at for reveals (those shown before the device was made count as looked at). */
     private val revealsSeen = HashSet<String>()
+    /** HIS-297: the events taken back while a panel of theirs was open: it opens again if their line stands again ([standAgain]). */
+    private val revealsCut = LinkedHashSet<String>()
     /** The tip [syncReveals] last looked at: the shown line is the same while the tip is (each event names its parent). */
     private var revealsTip: String? = null
+    /** The panels ([Reveal.key]) of other players' repeats the player closed: shown again after they went back inside the repeat
+     * ([stepBack]), those events open none of them again. */
+    private val revealsAgain = HashSet<String>()
 
     init {
         // A game opened (or loaded again) opens no panel for what was shown before
@@ -1045,7 +1106,7 @@ class GameDevice(
             ids += session.lineStart
             val gone = revealsOpen.filter { it.event !in ids }
             revealsOpen.removeAll(gone)
-            gone.forEach { revealsSeen.remove(it.event); remember("reveal closed, taken back: ${it.event}") }
+            gone.forEach { revealsSeen.remove(it.event); revealsCut += it.event; remember("reveal closed, taken back: ${it.event}") }
             val goneShows = showsOpen.filter { it.event !in ids }
             showsOpen.removeAll(goneShows)
             goneShows.forEach { revealsSeen.remove(it.event) }
@@ -1069,7 +1130,8 @@ class GameDevice(
             revealsSeen += e.id
             // HIS-110, HIS-233 (problem report E9UCDK): each panel of the event has its own place in it, so one OK closes one
             var opened = 0
-            fun openPanel(r: Reveal) { revealsOpen += r.copy(index = opened++) }
+            // Macros (owner 2026-12-23): a panel closed before the view went back inside a repeat doesn't open a second time
+            fun openPanel(r: Reveal) { r.copy(index = opened++).let { if (it.key !in revealsAgain) revealsOpen += it } }
             val hands = { id: ObjectId -> model.engine.objects[id]?.takeIf { it.zone == arcanum.api.Zone.Hand }?.owner }
             val plain = revealsIn(e, { id -> stackItemOf(id, e, line) }, hands)
             // HIS-282 (problem report SG6MC4): a decision left open with the reveals its step made on the way to it
@@ -1120,7 +1182,8 @@ class GameDevice(
                 if (ended.answers.rows.all { it.decision.player == me }) remember("per-object answers in ${e.id} all this player's own, no panel: $rows")
                 else { openPanel(r); remember("per-object answers open (panel $opened of the event) by ${r.sourceName ?: r.source?.value?.take(8)}: $rows") }
             }
-            if (showPlays && e.macro == null) momentsIn(e, me).let { moments ->
+            // Macros: this player's own repeat holds no view of theirs; the other player's shows its plays as in normal play
+            if (showPlays && (e.macro == null || e.author != me.value)) momentsIn(e, me).let { moments ->
                 if (moments.isNotEmpty()) {
                     showsOpen += moments
                     remember("view holds open in ${e.id.take(8)}: ${moments.map { m -> when (m) {
@@ -1449,10 +1512,20 @@ class GameDevice(
      */
     @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("play") data class PlayShow(override val event: String, val by: PlayerId, val entry: ObjectId, val kind: PlayKind,
         val card: arcanum.engine.state.CardId?, val from: arcanum.api.Zone? = null,
-        val ability: arcanum.engine.view.AbilityOrigin? = null) : ViewMoment
+        val ability: arcanum.engine.view.AbilityOrigin? = null, override val made: String = event) : ViewMoment {
+        /** Whichever player's event it now is of ([ViewMoment.made]). */
+        override fun equals(other: Any?): Boolean = other is PlayShow && made == other.made && by == other.by && entry == other.entry && kind == other.kind &&
+            card == other.card && from == other.from && ability == other.ability
+        override fun hashCode(): Int = 31 * made.hashCode() + entry.hashCode()
+    }
 
-    /** A moment of the shown event [event] that holds this player's view until it is done (HIS-112, HIS-113). */
-    @kotlinx.serialization.Serializable sealed interface ViewMoment { val event: String }
+    /**
+     * A moment of the shown event [event] that holds this player's view until it is done (HIS-112, HIS-113). [made]: the event it
+     * came with, this device's own when the other player's same event has taken its place since ([adoptMoments]). It is still the
+     * same moment then, equal to what it was (SYS-134, push review 2026-12-24: the table started a play over, or took a combat's hold for
+     * the next one's, once [event] had changed), so what times or draws it just goes on.
+     */
+    @kotlinx.serialization.Serializable sealed interface ViewMoment { val event: String; val made: String }
 
     /**
      * HIS-113 (owner, 2026-11-08, 2026-11-25): a combat holds this player's view as a play shown does, for the same time
@@ -1464,9 +1537,12 @@ class GameDevice(
      * never timed the second and froze the view on it).
      */
     @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("combat") data class CombatHold(override val event: String, val kind: CombatMoment,
-        val index: Int = 0) : ViewMoment {
+        val index: Int = 0, override val made: String = event) : ViewMoment {
         /** For the log: "Damage 2 in 9f5c7d3f" (its place counted from 1). */
         val label: String get() = "${kind::class.simpleName} ${index + 1} in ${event.take(8)}"
+        /** Whichever player's event it now is of ([ViewMoment.made]). */
+        override fun equals(other: Any?): Boolean = other is CombatHold && made == other.made && kind == other.kind && index == other.index
+        override fun hashCode(): Int = 31 * made.hashCode() + index
     }
 
     /** What a combat holds the view on (HIS-113). */
@@ -1598,17 +1674,19 @@ class GameDevice(
     }
 
     /** The assumed input of [event] where this player's playback stops before it under [mode] (HIS-095: their current
-     * response mode, [PlaySettings.mode]), else null (§7); while paused ([pausing]) wherever Full control stops (§27); and
+     * response mode, [GameDevice.mode]), else null (§7); while paused ([pausing]) wherever Full control stops (§27); and
      * always at the assumption that took the place of a move of theirs lost in a race ([lateAnswerAt]). */
-    private fun stopAt(event: GameEvent, mode: ResponseMode = if (pausing) ResponseMode.FullControl else settings.mode,
+    private fun stopAt(event: GameEvent, mode: ResponseMode = if (pausing) ResponseMode.FullControl else this.mode,
         /** The state before [event]: the shown one, or one worked out ahead of it ([rest]). */
         s: GameState = model.engine): Input? {
         val step = event.assumed ?: return null
         if (step.assumedBy == me || Acceptance.assumedAbout(step, event, players) != me) return null
         if (remaking.isNotEmpty() && event.id == lateAnswerAt()) return step.input
-        // Macros (owner 2026-12-06, spec point 9): the other player's repeat plays back as one band, stopping only where its Stop
-        // here asked (their point of yours there: acting at it shortens the repeat, a branch)
-        if (event.macro != null && event.author != me.value) return step.input.takeIf { event.id == stopHereAt }
+        // Macros (owner 2026-12-23): the other player's repeat always stops this player at its first point of theirs, where they are
+        // told of it, and where a skip or an Undo inside it left them ([holdAt]); its other points stop them as in normal play
+        // (an End turn tapped at that very point goes on from it)
+        if (event.macro != null && event.author != me.value &&
+            (event.macro.first && (endTurn == null || endTurnAt != event.parentId) || holdsAt(event.parentId))) return step.input
         // TRN-017 (owner 2026-11-07): a Resolve chain presses Resolve there: the other player's assumption of that press
         // over the Stack shows (and so is confirmed) instead of stopping
         if (chain && !pausing && step.input is Input.PassPriority && s.stack.isNotEmpty()) return null
@@ -1672,43 +1750,48 @@ class GameDevice(
      * TRN-163, TRN-164: where the view would come to rest ([Rest]) when it isn't the shown point: playback behind the head and
      * not standing at its stop already; null otherwise (and while a take-back is held, a draft or the device's own events are
      * open, in the opening, which is never played back). A reveal on the way isn't foreseen: the skip stops at its panel
-     * ([skipToRest]). Worked out anew whenever the shown point, the head or a setting it reads changed.
+     * ([skipToRest]). Worked out anew whenever the shown point or a setting it reads changed, and on from where it was when the line
+     * only grew. Inside another player's repeat of a macro only the round shown and the next one are judged: the later ones are alike
+     * (CR 733.2a), so what stops this player is foreseen a round ahead (playback itself judges every point).
      */
     fun rest(): Rest? {
         if (!session.behind || needsReload || holding || session.drafting || session.pending.isNotEmpty() || opening) return null
-        val key = listOf(session.head, session.lineStart, settings, pausing, chain, endTurn, endTurnShown, opponentMode,
-            opponentAssume, request, holdAt, remaking.size)
+        val repeat = nextOfRepeat()?.macro
+        val read = listOf(session.lineStart, settings, mode, pausing, chain, endTurn, endTurnShown, opponentMode, opponentAssume, request, holdAt,
+            remaking.size, repeat?.run, repeat?.round)
         val tip = session.tip
-        restMemo?.takeIf { it.first == key }?.let { (_, was, from) ->
-            if (from == tip) return was
+        val now = session.indexOf(tip) ?: -1
+        val was = restMemo?.takeIf { it.read == read && (it.from == tip || (session.indexOf(it.from) ?: Int.MAX_VALUE) <= now) }
+        val ahead = was?.rest?.takeIf { (session.indexOf(it.at) ?: -1) > now }
+        if (was != null && was.head == session.head) {
+            if (was.from == tip) return was.rest
             // Playback stepping toward the same rest point keeps it (the events up to it and their stops are the same)
-            val at = was?.let { session.indexOf(it.at) }
-            val now = session.indexOf(tip)
-            if (was != null && at != null && now != null && now < at && (session.indexOf(from) ?: -2) <= now) {
-                restMemo = Triple(key, was, tip)
-                return was
-            }
+            if (ahead != null) { restMemo = RestMemo(was.head, read, ahead, tip); return ahead }
         }
-        val buffered = session.buffered
-        if (stopAt(buffered.first()) != null) return null.also { restMemo = Triple(key, null, tip) }
-        val m = model.copy()
-        var at = tip
+        fun kept(rest: Rest?): Rest? = rest.also { restMemo = RestMemo(session.head, read, it, tip) }
+        if (stopAt(session.ahead.first()) != null) return kept(null)
+        // The line only grew: the events up to the rest point worked out last are the same (a reveal among them may be shown by now)
+        val on = ahead?.takeIf { !it.revealOnWay }
+        val m = (on?.model ?: model).copy()
+        var at = on?.at ?: tip
         var reveal = false
-        for (next in buffered) {
-            val decision = stopAt(next, settings.mode, m.engine)
+        for (next in session.events.drop((session.indexOf(at) ?: now) + 1)) {
+            val alike = repeat != null && !pausing && next.macro?.run == repeat.run && next.macro.round > repeat.round + 1
+            val decision = if (alike) null else stopAt(next, mode, m.engine)
             val stop = if (pausing) stopAt(next, s = m.engine) else decision
-            if (stop != null) return Rest(at, Status.Stopped(next, stop, paused = decision == null), m, reveal).also { restMemo = Triple(key, it, tip) }
+            if (stop != null) return kept(Rest(at, Status.Stopped(next, stop, paused = decision == null), m, reveal))
             m.apply(next)
             at = next.id
             // DE-2: a reveal of the other player's on the way (an own one may show nothing new: counted too, the skip then
             // simply goes on)
             if (!reveal) reveal = runCatching { revealsIn(next).any { it.by != me || it.looked != null } }.getOrDefault(false)
         }
-        return Rest(at, restAtHead(m), m, reveal).also { restMemo = Triple(key, it, tip) }
+        return kept(Rest(at, restAtHead(m), m, reveal))
     }
 
-    /** [rest] worked out last: what it read besides the shown point, the rest point, and the shown point it was worked out at. */
-    private var restMemo: Triple<List<Any?>, Rest?, String>? = null
+    /** [rest] worked out last: the head and what else it read ([read]), the rest point, and the shown point it was worked out at ([from]). */
+    private class RestMemo(val head: String, val read: List<Any?>, val rest: Rest?, val from: String)
+    private var restMemo: RestMemo? = null
 
     /** TRN-164: what the player is offered at the head reached ahead of the shown point, state [m] (the head's part of [status]). */
     private fun restAtHead(m: GameModel): Status {
@@ -1951,8 +2034,9 @@ class GameDevice(
         // wait until it is done, so a spell shown isn't resolved under it by this device (the other player's device goes
         // on as ever)
         // Macros (owner 2026-12-06): a repeat going on makes its rounds (view holds don't keep it: its events open none)
+        endUntold?.let { tellEnd(it) }
         macroStep()?.let { return it }
-        if (showHolds()) return false
+        if (showHolds() || insideRepeat() || asking()) return false
         // Nothing to make here was already found at this point (no search again while it lasts)
         val key = pointKey()
         if (key.same(idleAt)) return false
@@ -1980,6 +2064,7 @@ class GameDevice(
     private fun ownStepComes(): Boolean {
         if (needsReload || holding || session.drafting || session.behind || requestHolds || locked || queuedUndo != null) return false
         if (run != null) return true
+        if (insideRepeat() || asking()) return false
         val key = pointKey()
         stepHeldAt?.let { (at, held) -> if (key.same(at)) return held }
         val s = model.engine
@@ -2014,10 +2099,10 @@ class GameDevice(
         val s = model.engine
         if (Engine.result(s) != null || s.pending?.decision != null) return false
         val holder = s.priority.holder ?: return false
-        if (Host.decider(s, holder) != me) return false
+        if (Host.decider(s, holder) != me || asksAbout(session.drafted)) return false
         if (endTurn == s.turn.number) return true
         val check by lazy { model.passCheck(holder) }
-        return (Stops.passes(settings.mode, s, holder) { check.ownSkipOn } && !actedInStep(s, holder)) ||
+        return (Stops.passes(mode, s, holder) { check.ownSkipOn } && !actedInStep(s, holder)) ||
             (check.asSet && !Stops.stop(s, holder))
     }
 
@@ -2085,6 +2170,7 @@ class GameDevice(
      */
     fun startChain(since: Int): Boolean {
         if (since != opponentInputs || needsReload || model.engine.stack.isEmpty()) return false
+        endSkip("you pressed Resolve")
         chain = true
         holdAt = null
         remember("chain")
@@ -2114,7 +2200,9 @@ class GameDevice(
      * other player's points are assumed, automatic or waited for as usual. */
     fun endTurn(now: Long) {
         endChain("end turn")
-        run?.let { endRun("you ended the turn", null) }
+        endSkip("you ended your turn")
+        goesOnFrom("End turn")
+        stopRun(MacroCause.Acted(me))
         endTurn = model.engine.turn.number
         endTurnAt = session.tip
         endTurnFirst = null
@@ -2219,7 +2307,7 @@ class GameDevice(
      * 2026-12-23: [TriggerOrders]). Never a selection up to a total (CR 701.59a): the engine lists a working sample of them, and
      * which cards go is theirs to confirm. SYS-209: a mana payment of several ways only with Autotap on (its suggestion). */
     private fun oneAnswer(s: GameState, d: Decision, m: GameModel = model): Input? =
-        if (settings.mode != ResponseMode.AutoSkip) null else quickJudged(m, d, "the player's own", autotap = settings.autotap)
+        if (mode != ResponseMode.AutoSkip) null else quickJudged(m, d, "the player's own", autotap = settings.autotap)
 
     /**
      * SYS-063, item a819b9ffdd (owner 2026-11-19): the only answer to the other player's [d] on [m] while their response mode is
@@ -2229,7 +2317,7 @@ class GameDevice(
      * refused once ([make]: remembered) and left to their own device.
      */
     private fun theirOneAnswer(d: Decision, m: GameModel = model): Input.Answer? {
-        if (opponentMode != ResponseMode.AutoSkip || Host.decider(m.engine, d.player) != opponent) return null
+        if (theirMode(m.engine) != ResponseMode.AutoSkip || Host.decider(m.engine, d.player) != opponent) return null
         return quickJudged(m, d, "the other player's")
     }
 
@@ -2255,22 +2343,22 @@ class GameDevice(
 
     /** The players on Quick as this device knows (itself, and the other player's [opponentMode]): any device may answer their
      * one-answer questions (SYS-063). */
-    private fun quickPlayers(): Set<PlayerId> = setOfNotNull(me.takeIf { settings.mode == ResponseMode.AutoSkip },
+    private fun quickPlayers(): Set<PlayerId> = setOfNotNull(me.takeIf { mode == ResponseMode.AutoSkip },
         opponent.takeIf { opponentMode == ResponseMode.AutoSkip })
 
     /** Each player's autoplay as this device counts it (owner 2026-12-06: none of a player in Control, SYS-071): its own
      * [PlaySettings.autoplay] and [opponentAutoplay]. */
     private fun autoplayPlayers(): Map<PlayerId, Autoplay> =
-        Autoplays.counted(mapOf(me to (settings.mode to settings.autoplay), opponent to (opponentMode to opponentAutoplay)))
+        Autoplays.counted(mapOf(me to (mode to settings.autoplay), opponent to (opponentMode to opponentAutoplay)))
 
     /** Autoplay (owner 2026-12-06): the player's own remembered answer to their [d] on [m], or null (none, or in Control). */
-    private fun ownAutoplay(m: GameModel, d: Decision): Input.Answer? = autoplayed(m, d, me, settings.mode, settings.autoplay, "the player's own")
+    private fun ownAutoplay(m: GameModel, d: Decision): Input.Answer? = autoplayed(m, d, me, mode, settings.autoplay, "the player's own")
 
     /** Autoplay (owner 2026-12-06): the other player's remembered answer to their [d] on [m], which this device gives for them
      * (their own answer, as the device running the step), or null (none, or they are in Control). */
     private fun theirAutoplay(d: Decision, m: GameModel = model): Input.Answer? {
         if (Host.decider(m.engine, d.player) != opponent) return null
-        return autoplayed(m, d, opponent, opponentMode, opponentAutoplay, "the other player's")
+        return autoplayed(m, d, opponent, theirMode(m.engine), opponentAutoplay, "the other player's")
     }
 
     /** [Autoplays.answer] of [player]'s [autoplay] for [d] on [m] (none in Control), said once per judgement in the device's
@@ -2310,7 +2398,7 @@ class GameDevice(
      */
     private fun actedInStep(s: GameState, player: PlayerId, building: EventBuilder? = null): Boolean {
         val top = s.stack.lastOrNull()
-        if (top != null && (s.stackItems[top]?.controller ?: s.obj(top)?.controller) == player) return false
+        if (top != null && StackControl.of(s, top) == player) return false
         return actedInStep(session.events + session.pending, player, building?.engineSteps.orEmpty(), me.value.takeIf { building != null })
     }
 
@@ -2318,7 +2406,7 @@ class GameDevice(
      * at their own main phases, owner smoke 2026-11-04, STK-036) or an End turn. */
     private fun modePasses(s: GameState, player: PlayerId, check: arcanum.engine.PassCheck? = null): Boolean {
         if (endTurn == s.turn.number) return true
-        return Stops.passes(settings.mode, s, player) { check?.ownSkipOn ?: NextStop.passesWithOwnCards(s, player) }
+        return Stops.passes(mode, s, player) { check?.ownSkipOn ?: NextStop.passesWithOwnCards(s, player) }
     }
 
     /** What the device does at the other player's point (§4). */
@@ -2378,7 +2466,7 @@ class GameDevice(
      * began, the setting doesn't count: where their mode stops, the device waits for them.
      */
     private fun assumesAtOnce(s: GameState, holder: PlayerId, m: GameModel = model): Boolean {
-        if (Stops.passes(opponentMode, s, holder) { m.passCheck(holder).ownSkipOn } && !actedInStep(s, holder)) return true
+        if (Stops.passes(theirMode(s), s, holder) { m.passCheck(holder).ownSkipOn } && !actedInStep(s, holder)) return true
         if (pointOwner(session.events + session.pending, s) != me) return false
         return settingAssumes(settings.assume, s, holder, me) { noMana(s, holder, m) }
     }
@@ -2465,8 +2553,9 @@ class GameDevice(
      * 2026-11-06); only who made it differs: its loss in a race goes quietly (SYS-012) and Undo goes back past it. */
     private fun act(input: Input, table: List<TableChange>, follow: (GameModel) -> Input?, replay: ArrayDeque<Input>?,
         performed: (() -> Unit)? = null, automatic: Boolean = false): Acted {
-        if (!automatic) { endChain("own action"); run?.let { endRun("you acted", null) } }
+        if (!automatic) { endChain("own action"); endSkip("you acted") }
         refusal(input)?.let { return Acted.Refused(it) }
+        if (!automatic) stopRun(MacroCause.Acted(me))
         if (!session.behind) return make(input, assumed = false, follow = follow, table = table, player = !automatic, performed = performed)
         val stop = status as? Status.Stopped
         // An answer of the player's own ends a pause (§27): playback goes on by their mode after it
@@ -2631,6 +2720,7 @@ class GameDevice(
     /** The player's answer equal to the assumed input at their stop: sent (the server confirms it, I-D56 §8), and
      * playback goes on past it. */
     private fun confirm(input: Input) {
+        goesOnFrom("Resolve")
         val submission = Submission(ids(), session.localHead, listOf(Act.Perform(input)))
         confirming += submission.id
         send(GameAction.Submit(submission))
@@ -2647,8 +2737,9 @@ class GameDevice(
      */
     fun begin(): EventBuilder? {
         endChain("own action")
-        run?.let { endRun("you acted", null) }
+        endSkip("you acted")
         if (refusal(null) != null) return null
+        stopRun(MacroCause.Acted(me))
         val stop = if (session.behind) status as? Status.Stopped ?: return null else null
         draftBefore = informationRule { if (tentative()) InformationRule.Before.of(model) else null }
         val builder = open()
@@ -2703,6 +2794,9 @@ class GameDevice(
         val branch = newLine != null || lineBranch
         val reshuffle = assumeReveals.reshuffles(branch)
         return session.begin(ids(), line, reapplies, reshuffle).also { builder ->
+            // STK-277: while they record or repeat a macro the game asks this player every choice, as this event's first input is made
+            builder.everyChoice = everyChoice || run != null
+            if (builder.everyChoice == true) askedHere = true
             // HIS-042: what a new line's reshuffle moved, and what it was made under (report DH3QX6)
             if (line != null) remember("line $line starts (${if (branch) "a branch's" else "an undo's"}, " +
                 "${if (reshuffle) "reshuffling" else "the libraries kept: the game's switch is off"}): cards moved per library " + builder.changes
@@ -2775,13 +2869,15 @@ class GameDevice(
         }
         openDraft = null; draftStop = null; draftBefore = null
         // Each event records the response mode it was made under; an assumption the other player's (owner 2026-11-06)
-        builder.mode = if (own) settings.mode else opponentMode
+        builder.mode = if (own) mode else theirMode(model.engine)
         val first = builder.inputs.firstOrNull()
         val ended = own && endTurnMade && (first == Input.PassPriority(me) || (first as? Input.DeclareAttackers)?.player == me)
         // HIS-101: only an End turn's first pass records it; one that begins with a declaration is a real input as it is
         builder.press = if (ended && first is Input.PassPriority) MainPress.EndTurn else press
         val folded = builder.inputs.getOrNull(madeSoFar)
         val event = session.sendEvent()
+        // For the problem report: what the player wasn't asked or offered, and why. Not for a repeat's events ([MacroMark]), whose rounds would say the same over and over
+        builder.notes.forEach { remember("engine, by itself in ${event.id}: $it") }
         if (player) byPlayer += event.id
         if (player && folded != null) {
             foldedPress[event.id] = folded
@@ -2796,7 +2892,7 @@ class GameDevice(
             if (ended) { endTurnMade = false; endTurnFirst = event.id }
             if (origins.size > MAX_ORIGINS) origins.remove(origins.keys.first())
         }
-        send(GameAction.Submit(Submission.of(event)))
+        send(GameAction.Submit(session.submission(event)))
         return Acted.Sent(event)
     }
 
@@ -2837,8 +2933,11 @@ class GameDevice(
      * With [guard] (the state before the event, on a tentative line) it also stops before a pass of the player's own that
      * would show them something the information rule holds back (§5): the pass is taken back and the player holds
      * priority there, as their device's own steps leave it ([automaticStep]), instead of the whole action being refused.
+     * STK-268 (owner, 2026-12-23): nothing of the player's own is folded in after a choice they are asked about ([asksAbout]).
      */
     private fun fold(builder: EventBuilder, own: Boolean, guard: InformationRule.Before? = null) {
+        var asked: Boolean? = null
+        fun waits(): Boolean = asked ?: asksAbout(builder.engineSteps).also { asked = it }
         val start = model.engine.turn.number
         val forcedSeen = mutableSetOf<LoopKey>()
         val yielded = mutableSetOf<LoopKey>()
@@ -2854,7 +2953,7 @@ class GameDevice(
                     return@repeat
                 }
                 val answer = WhoActs.automaticAnswer(model, d)
-                    ?: if (own && Host.decider(s, d.player) == me) ownAutoplay(model, d) ?: oneAnswer(s, d) else null
+                    ?: if (own && Host.decider(s, d.player) == me && !waits()) ownAutoplay(model, d) ?: oneAnswer(s, d) else null
                 if (answer == null) {
                     // SYS-063 (owner 2026-11-19): the other player's one-answer question while they are on Quick, unless what it
                     // shows is what the information rule holds back on a tentative line (their remembered answer, Autoplay, is an
@@ -2868,12 +2967,13 @@ class GameDevice(
                     return@repeat
                 }
                 builder.perform(answer)
+                asked = null
                 return@repeat
             }
             val holder = s.priority.holder ?: return
             val mine = Host.decider(s, holder) == me
             // After an assumed input only engine-automatic answers fold: the player's own inputs are their own event
-            if (mine && !own) return
+            if (mine && (!own || waits())) return
             // One search of the holder's options answers both the forced pass and their own mode's (playtest 2026-11-04),
             // kept with the state (the device's next point there reads it again)
             val check = model.passCheck(holder)
@@ -2962,7 +3062,7 @@ class GameDevice(
         if (session.drafting) return Acted.Refused("drafting")
         if (!session.behind) {
             val builder = open()
-            builder.mode = settings.mode
+            builder.mode = mode
             try { changes.forEach(builder::table) } catch (e: RuntimeException) { session.abandon(); return Acted.Refused("inapplicable") }
             val event = session.sendEvent()
             send(GameAction.Submit(Submission.of(event)))
@@ -2979,7 +3079,7 @@ class GameDevice(
      * player is behind it. */
     private fun atHead(model: GameModel, changes: List<TableChange>): Acted {
         val builder = EventBuilder(model, ids(), session.head, me.value)
-        builder.mode = settings.mode
+        builder.mode = mode
         Rewind.lineDue(model, lines)?.let { builder.startLine(it, assumeReveals.reshuffles(lineBranch)) }
         try { changes.forEach(builder::table) } catch (e: RuntimeException) { return Acted.Refused("inapplicable") }
         val event = builder.build()
@@ -3074,16 +3174,21 @@ class GameDevice(
         sentSettings.addLast(new to settings)
         if (new.autoplay != settings.autoplay) { autoplaySent += new.autoplay; while (autoplaySent.size > MAX_SENT_SETTINGS) autoplaySent.removeAt(0) }
         while (sentSettings.size > MAX_SENT_SETTINGS) sentSettings.removeAt(0)
-        if (new.mode != settings.mode) when (val now = status) {
-            is Status.Stopped -> if (!now.paused) keptAt = session.tip
-            Status.YourMove -> keptAt = session.tip
-            else -> {}
-        }
+        if (new.mode != settings.mode) keepStop()
         // Autoplay (owner 2026-12-06): what was remembered or cleared, for a report of this game
         for (line in Autoplays.changes(settings.autoplay, new.autoplay)) remember("own autoplay: $line").also { autoplayAnswers?.invoke("own autoplay: $line") }
         settings = new
         reveals.clear()
         send(GameAction.EngineSettings(new))
+    }
+
+    /** The response mode is about to change ([settings], the end of a recording): the stop the player stands at stays until they answer it. */
+    private fun keepStop() {
+        when (val now = status) {
+            is Status.Stopped -> if (!now.paused) keptAt = session.tip
+            Status.YourMove -> keptAt = session.tip
+            else -> {}
+        }
     }
 
     /**
@@ -3130,8 +3235,9 @@ class GameDevice(
     /** HIS-273: the turn-based actions Undo midway goes back before ([UndoEntries]): all of them. */
     private val midway: Set<EntryStep> = setOf(EntryStep.Attackers, EntryStep.Blockers, EntryStep.Damage, EntryStep.Cleanup, EntryStep.Untap)
 
-    /** Where Undo goes now ([target]) and why ([why], for the record). */
-    private class Aim(val target: String, val why: String)
+    /** Where Undo goes now ([target]) and why ([why], for the record); [stepBack]: only this player's view goes there, back
+     * inside another player's repeat ([stepBack]). */
+    private class Aim(val target: String, val why: String, val stepBack: Boolean = false)
 
     private var aimMemo: Pair<List<Any?>, Aim?>? = null
     private var entriesMemo: Pair<List<Any?>, Map<String, EntryStep>>? = null
@@ -3148,9 +3254,9 @@ class GameDevice(
         val decision = model.engine.pending?.decision?.id
         val older = olderEvents
         val key = listOf(session.localHead, session.head, session.tip, session.pending.size, decision, model.table.line.number,
-            older.size, older.firstOrNull()?.id)
+            older.size, older.firstOrNull()?.id, steppedFrom.size)
         aimMemo?.let { (k, a) -> if (k == key) return a }
-        val result = shownLine()?.let { shownEvents ->
+        val result = stepBackAim() ?: shownLine()?.let { shownEvents ->
             // Fault SGR8DR: the entry of a midway undo may lie before the device's own line, in the older history it holds: the
             // search runs over both (the plain point stays on the shown line)
             val events = joined(older, shownEvents)
@@ -3163,8 +3269,7 @@ class GameDevice(
             // Macros (owner 2026-12-06, spec point 8): Undo takes back a whole repeat as one step, to where it began
             val repeat = events.getOrNull(latest)?.takeIf { it.author == me.value }?.macro
             when {
-                repeat != null -> Aim(repeat.run, "your macro repeat after ${repeat.run.take(8)} (its round ${repeat.round} of ${repeat.rounds}, " +
-                    "${repeat.steps} steps): taken back whole")
+                repeat != null -> repeatAim(repeat)
                 awaited != null -> midwayAim(events, UndoEntries.runStart(events, shown, awaited, me, ::realInput, ::undoPoint, awaited = true), awaited, plain,
                     "the state awaits your $awaited", key)
                 grouped != null -> midwayAim(events, UndoEntries.runStart(events, latest, grouped, me, ::realInput, ::undoPoint), grouped, plain,
@@ -3216,6 +3321,10 @@ class GameDevice(
         }
     }
 
+    /** HIS-281: where Undo goes from any event of the player's own repeat ([mark]): to where it began. */
+    private fun repeatAim(mark: MacroMark) = Aim(mark.run, "your macro repeat after ${mark.run.take(8)} (its round ${mark.round} of ${mark.rounds}, " +
+        "${mark.steps} steps): taken back whole")
+
     /** What Undo point [e] is, for the record. */
     private fun pointKind(e: GameEvent): String = if (assumedBlocks(e)) "assumed blocks ${e.id.take(8)} for " +
         "${(e.assumed?.input as? Input.DeclareBlockers)?.player?.value?.take(8)}: back to placing them" else e.press?.let { "press $it ${e.id.take(8)}" }
@@ -3224,6 +3333,8 @@ class GameDevice(
     /** Where Undo goes for the player's own Undo point [event] on the line [line] (the queued and sent Undo, HIS-107): just
      * before it, or, when it is part of a turn-based action of theirs, before its entry (HIS-273), with why. */
     private fun targetFor(event: GameEvent, line: List<GameEvent>): Aim {
+        // HIS-281: an event of the player's own repeat goes with the whole of it, also while its last ones are still being sent
+        event.macro?.takeIf { event.author == me.value }?.let { return repeatAim(it) }
         val step = UndoEntries.groupOf(event, me, ::realInput)?.takeIf { it in midway } ?: return Aim(event.parentId, "your ${pointKind(event)}")
         val at = line.indexOfFirst { it.id == event.id }.takeIf { it >= 0 } ?: return Aim(event.parentId, "your ${pointKind(event)} (not on the line)")
         return midwayAim(line, UndoEntries.runStart(line, at, step, me, ::realInput, ::undoPoint), step, Aim(event.parentId, "your ${pointKind(event)}"),
@@ -3289,11 +3400,18 @@ class GameDevice(
     fun undo(target: String? = undoTarget(), why: String? = null): Undo {
         val from = where()
         // Macros (spec point 8): an Undo ends a repeat going on (the line it would go on from is taken back)
-        run?.let { r -> macroLog("Undo during the repeat after ${r.from.take(8)} at round ${r.round}/${r.rounds} (target ${target?.take(8)})"); endRun("you undid", null) }
+        undoEndsRun(target)
         recording?.let { macroLog("Undo during a recording begun after ${it.start.take(8)} (target ${target?.take(8)})") }
         undoWhy = null
         val aimed = why ?: aimMemo?.second?.takeIf { it.target == target }?.why ?: "a point the player chose in the Undo dialog"
         return undoTo(target).also { remember("undo asked to $target ($aimed) from $from: $it") }
+    }
+
+    /** An Undo ([target], null: the button's tap) ends a repeat going on: no more rounds are made. */
+    private fun undoEndsRun(target: String?) {
+        val r = run ?: return
+        macroLog("Undo during the repeat after ${r.from.take(8)} at round ${r.round}/${r.rounds} (target ${target?.take(8) ?: "worked out as it is made"})")
+        endRun(stopped(MacroCause.ByHand(me)))
     }
 
     private fun undoTo(target: String?): Undo {
@@ -3302,8 +3420,12 @@ class GameDevice(
         // TRN-065: a final result ended the game: nothing goes back any more
         if (isFinal()) return Undo.Unavailable("final")
         if (target == null) return Undo.Unavailable("nothing")
+        // Macros (owner 2026-12-23): inside the other player's repeat only this player's view goes back, asking nobody
+        stepBackTo(target)?.let { return stepBack(it) }
         if (requestHoldsUndo()) return Undo.Unavailable(REWIND_REQUESTED)
         if (session.drafting || session.pending.isNotEmpty()) return Undo.Unavailable("sending")
+        if (onItsWay(target)) return Undo.Queued(target)
+        endSkip("you undid")
         val after = undoLine(target) ?: return Undo.Request(target, "unknown")
         if (after.isEmpty()) return Undo.Unavailable("nothing")
         val at = (reach(target) as? Reach.State)?.model ?: return Undo.Request(target, "unknown")
@@ -3355,7 +3477,7 @@ class GameDevice(
      */
     private fun undoLocally(target: String) {
         when (val r = session.undoLocally(target)) {
-            null -> remember("undo to $target shown when the server's rewind comes")
+            null -> { undoing = target; remember("undo to $target shown when the server's rewind comes") }
             GameSession.Received.Reload -> { needsReload = true; remember("reload at own undo to $target: ${followed()}") }
             is GameSession.Received.Changed -> {
                 r.dropped.forEach { byPlayer.remove(it.id) }
@@ -3363,12 +3485,17 @@ class GameDevice(
                 // The rewind starts a new line, counted as the server will count it (§9): the next event starts it
                 lines++; lineBranch = false
                 endTurnTakenBack(target)
+                repeatCut(r.discarded + r.dropped, me)
                 holdAt = session.head
                 remember("undo to $target shown: ${r.discarded.size} taken back, ${r.dropped.size} pending")
             }
             else -> {}
         }
     }
+
+    /** Whether the player's undo to [target] is on its way already with nothing shown of it yet ([undoing]). */
+    private fun onItsWay(target: String): Boolean = (undoing == target).also {
+        if (it) remember("undo to $target is on its way already, not shown yet: not asked again (${where()})") }
 
     /**
      * The Undo button's tap (HIS-084, HIS-107): [undo] back to just before the player's latest own action. While
@@ -3393,6 +3520,8 @@ class GameDevice(
         if (requestHoldsUndo()) return Undo.Unavailable(REWIND_REQUESTED)
         if (session.drafting) return Undo.Unavailable("drafting")
         if (session.pending.isEmpty() && remaking.isEmpty()) return undo()
+        endSkip("you undid")
+        undoEndsRun(null)
         sentUndo()?.let { return it }
         // HIS-273: nothing of the player's on its way is an Undo point (their pass into a step where their turn-based action
         // is asked, To blockers, say): where Undo goes is worked out as the tap's own ([aim]) once it is all in
@@ -3422,8 +3551,10 @@ class GameDevice(
         val latest = session.pending.lastOrNull(::undoPoint) ?: return null
         // HIS-273: part of a turn-based action of theirs: its entry is further back; the undo waits for it ([settleQueuedUndo])
         if (UndoEntries.groupOf(latest, me, ::realInput) in midway) return null
-        val target = latest.parentId
+        // HIS-281: an event of the player's own repeat goes with the whole of it
+        val target = latest.macro?.run ?: latest.parentId
         if (target != session.localHead) return null
+        if (onItsWay(target)) return Undo.Queued(target)
         val after = (lineAfter(target) ?: return null) + session.pending
         val at = (reach(target) as? Reach.State)?.model ?: return null
         if (judged(at, target, after).reason != null) return null
@@ -3572,6 +3703,12 @@ class GameDevice(
         if (needsReload) return
         if (update != null && update.lines > lines) { lines = update.lines; lineBranch = update.lineBranch }
         val target = update?.target
+        var elsewhere: GameEvent? = null
+        if (update?.reload == true) {
+            needsReload = true
+            remember("reload at the rewind to $target by ${update.rewoundBy}: the line that stands again is too long to send (${where()})")
+            return
+        }
         if (target != null) {
             val by = update?.rewoundBy ?: events.firstOrNull()?.author
             // TRN-017: a rewind changes the line under a Resolve chain: it ends
@@ -3579,34 +3716,63 @@ class GameDevice(
             // SYS-025: the player's own undo this device showed already ([undoLocally]): nothing more to take back
             val own = by == me.value && localUndos.firstOrNull() == target
             if (own) localUndos.removeAt(0)
+            if (by == me.value && undoing == target) undoing = null
+            // HIS-297: the line their answer had left stands again after it
+            val again = Rewind.standsAgain(events)
             if (own && events.isEmpty() && (localUndos.isNotEmpty() || session.head == target)) {
                 remember("own undo to $target already shown")
                 if (localUndos.isEmpty()) session.undone()
             }
+            else if (own && again && localUndos.isNotEmpty()) {
+                session.ignore(events)
+                remember("own undo to $target already shown, and gone back past since (to ${localUndos.last().take(8)}): the line standing again there " +
+                    "(${events.size} events) isn't followed")
+            }
             // HIS-115: their rewind inside their opening re-applied this player's line resting on the assumed keep about them
             else if (by != null && rewoundReapplying(target, PlayerId(by), events)) {}
-            else when (val r = session.rewound(target, events)) {
-                GameSession.Received.Reload -> { needsReload = true; remember("reload at rewind $target: ${followed()}") }
-                is GameSession.Received.Changed -> {
-                    remember("rewind to $target by $by: taken back ${r.takenBack.map { it.id.take(8) }}, " +
-                        "discarded ${r.discarded.size}, own pending dropped ${r.dropped.size}")
-                    remember("rewind done, now ${where()}, open ${openDecision()}")
-                    if (r.takenBack.isNotEmpty() && by != me.value && by != null) {
-                        note(Note.TakenBack(PlayerId(by), r.takenBack))
-                        undoShown = true
+            else {
+                // What the line standing again shares with this one after the target, the passes up to the answer taken back, stays as it is
+                val same = if (again && by != me.value) session.after(target)?.let { Rewind.shared(it, events) } ?: 0 else 0
+                val at = if (same == 0) target else events[same - 1].id
+                val was = session.localHead
+                when (val r = session.rewound(at, events.drop(same))) {
+                    GameSession.Received.Reload -> { needsReload = true; remember("reload at rewind $target: ${followed()}") }
+                    is GameSession.Received.Changed -> {
+                        remember("rewind to $target by $by: taken back ${r.takenBack.map { it.id.take(8) }}, " +
+                            "discarded ${r.discarded.size}, own pending dropped ${r.dropped.size}")
+                        if (again) remember("the line their answer had left stands again after ${at.take(8)} ($same of its events shared): " +
+                            "${events.size - same} events, ${events.first().id.take(8)} to ${events.last().id.take(8)}")
+                        remember("rewind done, now ${where()}, open ${openDecision()}")
+                        if (r.takenBack.isNotEmpty() && by != me.value && by != null) {
+                            note(Note.TakenBack(PlayerId(by), r.takenBack))
+                            undoShown = true
+                        }
+                        // An End turn begun since the undo was shown goes on over the line that stands again, up to what the other player did in it (TRN-168)
+                        if (!own) endTurnTakenBack(at)
+                        else if (again) events.filter { it.author == opponent.value && it.assumed == null }.forEach(::endTurnInterrupted)
+                        skipCut(r.discarded, "an undo took the repeat back")
+                        if (by == me.value) {
+                            // What an undo shown at once took back is gone already ([undoTo]): what waits to be made again was done since
+                            if (!own) forgetRemakes()
+                            // What they did there since, while the undo was on its way, was made with nothing after the point: it is their answer to
+                            // the other player's assumption there, or that assumption's own input
+                            if (again) { endTurnDropped(r.dropped); lostMoves(r.dropped) { it in byPlayer } }
+                        } else if (again) standAgain(at, was, animated = r.takenBack.isNotEmpty())
+                        repeatCut(r.discarded + r.dropped, PlayerId(by ?: me.value))
                     }
-                    endTurnTakenBack(target)
+                    else -> {}
                 }
-                else -> {}
             }
             // The player's own undo lands where they act next: their device waits for them there (§10); what it took back
             // isn't made again
-            holdAt = if (by == me.value) session.head else null
-            if (by == me.value) forgetRemakes()
+            // (an own undo's rewind that comes after they went back further inside a repeat leaves them there)
+            if (by != me.value || steppingBack.isEmpty()) holdAt = if (by != me.value) null else if (again) target else session.head
+            if (by == me.value && !again && !own) forgetRemakes()
         } else if (reapplied(events)) {
             // HIS-115, HIS-116: handled
         } else for (event in events) {
             val r = session.received(event)
+            if (madeElsewhere(event) && (r is GameSession.Received.Applied || r is GameSession.Received.Changed)) elsewhere = event
             // TRN-017 (owner 2026-11-07): the other player's real input ends a Resolve chain at once, so the chain never
             // presses over it: the device's next step sees it first (their same event taking the place of this device's
             // own, SYS-077, is that press, not a new input)
@@ -3622,13 +3788,22 @@ class GameDevice(
                     if (r.takenBack.isNotEmpty() && r.discarded.isNotEmpty())
                         note(Note.Branched(PlayerId(event.author), r.discarded.first(), r.takenBack, r.takenBack.filter(::realInput)))
                     endTurnTakenBack(event.parentId)
+                    skipCut(r.discarded, "the line branched inside the repeat")
+                    repeatCut(r.discarded + r.dropped, PlayerId(event.author), answer = event, unsent = r.dropped)
                 }
-                is GameSession.Received.Applied -> { endTurnDropped(r.dropped); lostOpening(r.dropped) || lostMoves(r.dropped) { it in byPlayer } }
+                is GameSession.Received.Applied -> {
+                    endTurnDropped(r.dropped)
+                    if (!lostOpening(r.dropped)) lostMoves(r.dropped) { it in byPlayer }
+                    // Once it is known which moves are made again: a recording keeps what was said of those
+                    repeatCut(r.dropped, PlayerId(event.author), answer = event, unsent = r.dropped)
+                }
                 // Owner 2026-11-07 (SYS-077): the other player's event is the device's own pending one but for who made it
                 // (their assumption of this answer, or their own answer this device assumed): it takes its place, the board
                 // and anything open on it untouched; the server drops the pending event as its duplicate
                 is GameSession.Received.Adopted -> {
-                    remember("adopted ${event.id} for ${r.mine.id}")
+                    remember("adopted ${event.id} for ${r.mine.id}" + (r.mine.everyChoice?.let { on -> ", which had said that every choice is ${if (on) "" else "no longer "}asked: " +
+                        (session.pending.firstOrNull { it.everyChoice == on }?.let { "${it.id.take(8)}, made on it, says so now" } ?: "their next event says so") } ?: "") +
+                        (event.everyChoice?.let { on -> ", which says that the other player is ${if (on) "" else "no longer "}asked every choice" } ?: ""))
                     adoptMoments(r.mine.id, event.id)
                     byPlayer.remove(r.mine.id)
                     if (endTurnFirst == r.mine.id) endTurnFirst = event.id
@@ -3644,21 +3819,62 @@ class GameDevice(
         update?.assumes?.let(::assumes)
         update?.autoplays?.let(::autoplays)
         if (update != null) {
-            for ((account, head) in update.localHeads) heads[PlayerId(account)] = head
+            // What the server says of this player while a step back of theirs is on its way is older than their view ([stepBack])
+            for ((account, head) in update.localHeads) if (account != me.value || steppingBack.isEmpty()) heads[PlayerId(account)] = head
+            update.steppedBack?.let { by -> steppedBack(PlayerId(by), update.localHeads[by]) }
             reportAgain()
             if (request != update.rewindRequest) remember("undo request now: ${asked(update.rewindRequest)} (was ${asked(request)})")
             request = update.rewindRequest
             if (cancelling != request) cancelling = null
             // The server confirmed where this device branched: it can't follow (the rules agree, so only after a fault)
-            if (update.confirmed?.let(session::supersedes) == true) { needsReload = true; remember("reload: ${update.confirmed} superseded") }
+            // (one confirmed before a step back of the player's own still on its way is where they branched after it)
+            if (steppingBack.isEmpty() && update.confirmed?.let(session::supersedes) == true) { needsReload = true; remember("reload: ${update.confirmed} superseded") }
         }
         events.forEach { byPlayer.remove(it.id) }
+        elsewhere?.let(::actedElsewhere)
         checkDraft()
         if (needsReload) return
         followServer()
         showResultOks()
+        skipOn()
         trim()
         settleQueuedUndo()
+    }
+
+    /** Whether the player made [event], an input, on another device of theirs: what is made on this one is in [origins]. */
+    private fun madeElsewhere(event: GameEvent): Boolean =
+        event.author == me.value && event.assumed == null && event.id !in origins && event.engine?.steps.orEmpty().any { it.input != null }
+
+    /** STK-277: the player made [event] on another device of theirs: where every choice is asked of them from here on, it is for a macro recorded or repeated there, not here ([askedHere]). It
+     * stays this device's as long as they act only here, though the other player's response ends it: their rounds may stand again, with it (HIS-297). */
+    private fun actedElsewhere(event: GameEvent) {
+        if (!askedHere) return
+        askedHere = false
+        if (askedElsewhere) macroLog("every choice is asked for another device of the player's from ${event.id.take(8)} on: Control here too until it ends (set: ${settings.mode::class.simpleName})")
+    }
+
+    /**
+     * HIS-297 (owner, 2026-12-24): the other player took back the answer that had taken this player's line back, which stands again after [base]:
+     * what this player had seen of it shows again at once, up to their own last event of it, or to [was], where they stood, when that is further on. It opens
+     * nothing a second time but a panel the answer had closed; what comes after plays as anything new.
+     */
+    private fun standAgain(base: String, was: String, animated: Boolean) {
+        syncReveals()
+        val upTo = Rewind.standsAt(me, was, base, session.buffered)
+        var shown = 0
+        if (session.buffered.any { it.id == upTo }) while (session.localHead != upTo) {
+            val next = session.showNext()
+            shown++
+            // What it showed was seen before
+            if (next.id !in revealsCut) { revealsSeen += next.id; revealsTip = session.tip } else syncReveals()
+        }
+        revealsCut.clear()
+        if (!session.behind) pausing = false
+        if (!left && catchUp && session.buffered.none { it.author != me.value && !okOnly(it) }) catchUp = false
+        // The undo itself animates once from the board it took back to the one shown now; with nothing of it shown, there is nothing to animate
+        if (shown > 0 && !animated) leapt = true
+        remember("what this player had seen of the line that stands again shows at once: $shown events after ${base.take(8)}, up to ${upTo.take(8)}, " +
+            "${session.buffered.size} more to show, ${viewState()}")
     }
 
     /**
@@ -3758,7 +3974,8 @@ class GameDevice(
     /** The server refused [action] for [reason]. */
     fun refused(action: GameAction, reason: String) {
         remember("refused ${action::class.simpleName} ${(action as? GameAction.Submit)?.submission?.id ?: (action as? GameAction.EngineSeen)?.eventId
-            ?: (action as? GameAction.EngineRewind)?.target ?: (action as? GameAction.EngineRequestRewind)?.target} $reason")
+            ?: (action as? GameAction.EngineRewind)?.target ?: (action as? GameAction.EngineRequestRewind)?.target
+            ?: (action as? GameAction.EngineStepBack)?.eventId} $reason")
         when (action) {
             is GameAction.Submit -> {
                 val submission = action.submission
@@ -3789,9 +4006,19 @@ class GameDevice(
                 checkDraft()
             }
             is GameAction.EngineRewind -> {
+                if (undoing == action.target) undoing = null
                 // SYS-025: an undo this device showed already isn't the server's: the game loads again
                 if (localUndos.remove(action.target)) { needsReload = true; localUndos.clear(); remember("reload: own undo to ${action.target} refused, $reason") }
-                note(if (reason == "requestNeeded") Note.RequestNeeded(action.target) else Note.Refused(reason))
+                // The player stands there and nothing of theirs is after it: the undo was made already, or what it was to take back never reached the server
+                if (reason == "noChange") remember("own undo to ${action.target}: nothing of the player's is left there to take back")
+                else note(if (reason == "requestNeeded") Note.RequestNeeded(action.target) else Note.Refused(reason))
+            }
+            is GameAction.EngineStepBack -> {
+                steppingBack.remove(action.eventId)
+                // Its place left the line meanwhile (an undo, a branch): the view followed that already
+                if (!session.knows(action.eventId)) macroLog("step back to ${action.eventId.take(8)} refused ($reason): its place is gone from the line (${where()})")
+                else { needsReload = true; macroLog("reload: step back to ${action.eventId.take(8)} refused, $reason (${where()})") }
+                note(Note.Refused(reason))
             }
             // The player's seat isn't before it there. A refusal changes nothing on the server and brings no revision, so
             // sending it again by itself would only repeat at the speed of the network ([reportAgain] says when it goes again)
@@ -3893,6 +4120,17 @@ class GameDevice(
         // spell while holding priority in Control) branches (HIS-097)
         var answered = false
         val late = lateAnswerAt()
+        if (late != null && session.buffered.none { it.id == late }) {
+            // HIS-297: the view went past it already: the server took the move as the answer it assumed (a pass made right after an undo, before the
+            // line it brought back was here), or the player answered there on another device
+            remaking.removeAt(0)
+            if (!assumedAlready(first.parent, first.inputs)) {
+                remember("remake dropped: ${first.inputs.firstOrNull()} at $late, already answered${if (remaking.isEmpty()) "" else ", ${remaking.size} more with it"}")
+                note(Note.Refused("stale"))
+                remaking.clear()
+            } else remember("remake ${first.inputs.firstOrNull()}: the server took it as the answer assumed in $late")
+            return false
+        }
         if (late != null) {
             // Wait for playback to reach it
             if (!session.behind || session.buffered.first().id != late) return false
@@ -4074,7 +4312,14 @@ class GameDevice(
      * older history was loaded ([older]) they join it instead, so what was reached stays reachable. */
     private fun trim() {
         // HIS-110: never past an open reveal's event: a panel is closed only by its OK or by the reveal being taken back
-        val earliest = (listOfNotNull(session.localHead, heads[opponent]) + revealsOpen.map { it.event }).mapNotNull(session::indexOf).minOrNull() ?: return
+        // Macros (owner 2026-12-23): nor past what either player may still go back over inside a repeat ([StepBack])
+        val line = session.events
+        val repeats = listOf(me to session.localHead, opponent to heads[opponent]).mapNotNull { (who, head) ->
+            val at = head?.let(session::indexOf) ?: return@mapNotNull null
+            StepBack.reach(line.subList(0, at + 1), who).takeIf { it > 0 }?.let { at - it }
+        }
+        val earliest = ((listOfNotNull(session.localHead, heads[opponent]) + revealsOpen.map { it.event }).mapNotNull(session::indexOf) + repeats)
+            .minOrNull() ?: return
         val cut = earliest - KEPT_EVENTS
         if (cut < 0) return
         val from = session.lineStart
@@ -4152,7 +4397,7 @@ class GameDevice(
 
     /** HIS-084: after the player's own undo to a point before this device's line (a reload brought it here), the device
      * passes nothing for them at the head until they act, as after any undo of theirs. */
-    fun holdAtHead() { holdAt = session.head }
+    fun holdAtHead() { holdAt = session.localHead }
 
     /** What the device sends now (drained): its actions in order, and a local-head report when the shown head moved
      * (at once where playback stops or reaches the head, else at most every [SEEN_EVERY_MS]). */
@@ -4181,7 +4426,7 @@ class GameDevice(
         }
         if (local != reported && local != server && ahead && (urgent || now - reportedAt >= SEEN_EVERY_MS)) {
             remember("out EngineSeen $local")
-            outbox += GameAction.EngineSeen(local)
+            outbox += GameAction.EngineSeen(local, from = server)
             reported = local; reportedAt = now
         }
     }
@@ -4201,9 +4446,12 @@ class GameDevice(
 
     private fun send(action: GameAction) {
         // The server takes assumptions only from a local head it knows (I-D56 §6, §11): the shown head's report goes first
-        if (action is GameAction.Submit) { report(now, urgent = true); catchUp = false }
+        // (an undo is judged from there too: what of the line the player has been shown)
+        if (action is GameAction.Submit || action is GameAction.EngineRewind) report(now, urgent = true)
+        if (action is GameAction.Submit) catchUp = false
         remember("out ${action::class.simpleName}${(action as? GameAction.Submit)?.submission?.let { " ${it.id} on ${it.parentId}" }
             ?: (action as? GameAction.EngineRewind)?.let { " ${it.target}" } ?: (action as? GameAction.EngineRequestRewind)?.let { " ${it.target}" }
+            ?: (action as? GameAction.EngineStepBack)?.let { " ${it.eventId}" }
             ?: (action as? GameAction.EngineAnswerRewind)?.let { " ${it.accept}" } ?: ""}")
         outbox += action
     }
@@ -4265,15 +4513,35 @@ class GameDevice(
         while (record.size > MAX_RECORD) record.removeAt(0)
     }
 
-    // ---- Macros (owner 2026-12-06, TBL-, TRN-, HIS- entries; docs/features/table.md "Macros")
+    // ---- Macros (owner 2026-12-06, 2026-12-23; docs/features/priority-and-choices.md "Macros", history.md, undo.md)
 
-    /** A recording: begun after event [start] on [model] (a copy of the state there); [end]: the tip it was stopped at (the
-     * review), null while it goes on; [overrides]: the qualifiers the player chose on chips, by step and slot (−1: the answer). */
-    private class Recording(val start: String, val model: GameModel, var end: String? = null,
-        val overrides: LinkedHashMap<Pair<Int, Int>, Qualifier> = LinkedHashMap())
+    /**
+     * A recording going on: begun after event [start] on [model] (a copy of the state there). [events]: those read so far into
+     * [recorder], in order (kept here: the line may be trimmed, or loaded again from a later point). [said]: what the player said
+     * they mean by a step's choices ([MacroAsk]), by the step's place and only while that step is the very input it was said of
+     * (a step taken back takes it along: made again, it is asked about again, STK-268).
+     */
+    private class Recording(var start: String, val model: GameModel) {
+        val events = mutableListOf<GameEvent>()
+        var recorder: Macros.Recorder? = null
+        val said = HashMap<Int, Said>()
+    }
+
+    /** What the player said of [input]'s choices: a qualifier by slot (−1: its answer). */
+    private class Said(val input: Input, val slots: Map<Int, Qualifier>)
+
+    /** The macro under review, a saved one (a round just recorded is saved as its review opens), its changes saved as they are made. [rounds]: how many Table actions' Macros
+     * asked for, whose Repeat opened it at the choices still to be said. */
+    private class Reviewed(val macro: Macro, val rounds: Int? = null)
 
     private var recording: Recording? = null
-    private var draftMemo: Pair<List<Any?>, List<MacroStep>>? = null
+    private var review: Reviewed? = null
+    /** Whether the game asks the player every choice of theirs as they act next (STK-277: they record a macro); what a table works out ahead of that asks alike
+     * ([EngineView.acting]). */
+    val everyChoice: Boolean get() = recording != null
+    /** What the player is told of their macros, until they close it. */
+    private var macroNotice: MacroNotice? = null
+    private var draftMemo: Pair<String, MacroDraft>? = null
 
     /**
      * A repeat going on (spec points 6, 7): [macro] ×[rounds], begun after event [from] (every event it makes carries it as its
@@ -4284,24 +4552,78 @@ class GameDevice(
      */
     private class Run(val macro: Macro, val rounds: Int, val from: String) {
         var round = 1
+        /** The other players told of the repeat already, at its first event assumed about them ([MacroMark.first]). */
+        val told = mutableSetOf<PlayerId>()
         var at: String = from
         var events = 0
         var ahead: Plan? = null
         var aheadAt: String? = null
+        /** The line [ahead]'s first event starts ([plan]'s due), when one was due. */
+        var aheadDue: Int? = null
         var started = 0L
     }
 
+    /** The player's own repeat of [macro] over, for its band until they close it: the marks' [run], [made] rounds made and how it [end]ed; [answer]: another player's
+     * response inside it, in round [made]. [rest]: what is left of it after that (owner, 2026-12-24). */
+    private class Ended(val macro: Macro, val run: String, val rounds: Int, val made: Int, val end: MacroEnd, val answer: Response? = null, val rest: RoundsLeft? = null)
+
+    /** [by] responded inside the player's repeat with [event], at the shown event [at]; the first of the repeat's events the server hadn't taken by then was of round
+     * [unsentRound] (null: it had them all). */
+    private class Response(val by: PlayerId, val event: String, val at: String, val unsentRound: Int?)
+
+    /** The [rounds] left of a repeat of [macro] (STK-252) once its round [round], cut short at the shown event [at] ([from]: the state there, for the player [me]), is
+     * finished: of its steps, those at the places [actions] were still to do; [stack]: how much may lie on the Stack then ([Macros.waiting]), as at the round's end (null:
+     * unknown). */
+    private class RoundsLeft(val rounds: Int, val round: Int, val at: String, private val from: GameModel, private val macro: Macro, private val actions: List<Int>, val stack: Int?,
+        private val me: PlayerId) {
+        private var finishing = begin()
+        private var read = at
+        private fun begin() = Macros.Finishing(from.copy(), macro.steps, actions, me)
+
+        /** The places of the round's actions still to do, read event by event as the shown [line] (after event [start]) grows; null when the point it was cut at left it. */
+        fun left(line: List<GameEvent>, start: String): List<Int>? {
+            fun after(id: String): Int? = if (id == start) 0 else line.indexOfLast { it.id == id }.takeIf { it >= 0 }?.plus(1)
+            // What was read last was taken back since: read again from the point the round was cut at
+            val next = after(read) ?: (after(at) ?: return null).also { finishing = begin(); read = at }
+            for (event in line.subList(next, line.size)) { finishing.add(event); read = event.id }
+            return finishing.left
+        }
+    }
+
     private var run: Run? = null
-    /** How a repeat ended, for the own band until the player closes it. */
-    private var runEnded: MacroRunShown? = null
+    /** The player's own repeats over, each as it ended, by their marks' run: another player may still respond in one whose band is closed, or in one before the last ([repeatCut]). */
+    private val ran = LinkedHashMap<String, Ended>()
+    /** Which of [ran] the own band tells of, until the player closes it. */
+    private var toldRun: String? = null
+    /** How a repeat ended, as the own band tells it. */
+    private var runEnded: Ended?
+        get() = toldRun?.let(ran::get)
+        set(ended) {
+            toldRun = ended?.run
+            if (ended != null) keep(ended)
+        }
+
+    private fun keep(ended: Ended) {
+        ran.remove(ended.run)
+        ran[ended.run] = ended
+        if (ran.size > MAX_RAN) ran.remove(ran.keys.first())
+    }
+
+    private fun forget(run: String) {
+        ran.remove(run)
+        if (toldRun == run) toldRun = null
+    }
+
+    /** What an event of the player's repeat [run] of [macro] ×[rounds] carries in round [round]. */
+    private fun markOf(macro: Macro, run: String, rounds: Int, round: Int, end: MacroEnd? = null, first: Boolean = false) =
+        MacroMark(run, Macros.count(macro.steps), rounds, round, end, first, macro.id)
+
+    /** The end of the player's own repeat still to be told in the game log (HIS-280): the game was loaded again in the middle of it. */
+    private var endUntold: MacroMark? = null
     /** How many rounds of a repeat one [advance] still makes (the board is published between). */
     private var macroBudget = 0
-    /** Spec point 9: the event playback stops before for the band's "Stop here" (the next point of the player's inside the
-     * other player's repeat), or null. */
-    private var stopHereAt: String? = null
-
     /** Macros: told each macro line of the record (recording, qualifiers, each round tried, applied or stopped and why, skips,
-     * Stop here, an undo of a repeat). The host logs it. */
+     * steps back, an undo of a repeat). The host logs it. */
     var macroSaid: ((line: String) -> Unit)? = null
 
     private fun macroLog(line: String) {
@@ -4315,160 +4637,817 @@ class GameDevice(
 
     /** What the table shows of macros now ([MacroShown]), or null for nothing. */
     fun macroShown(): MacroShown? {
-        val draft = recording?.let { rec -> draftSteps(rec)?.let { MacroDraft(it, rec.end != null) } }
-        val own = run?.let { MacroRunShown(it.macro.steps.size, it.rounds, it.round) } ?: runEnded
+        val draft = recording?.let(::draft) ?: review?.let { r ->
+            MacroDraft(r.macro.steps, true, askedNow(r.macro.open), refused = if (r.macro.open.isEmpty()) cantNow(r.macro) else null, saved = r.macro.id, rounds = r.rounds) }
+        val own = run?.let { MacroRunShown(Macros.count(it.macro.steps), it.rounds, it.round) }
+            ?: runEnded?.let { MacroRunShown(Macros.count(it.macro.steps), it.rounds, it.made, it.end, it.answer?.by, restNow()) }
         val playback = macroPlayback()
-        return if (draft == null && own == null && playback == null) null else MacroShown(draft, own, playback)
+        val notice = macroNotice
+        return if (draft == null && own == null && playback == null && notice == null && !askedElsewhere) null else MacroShown(draft, own, playback, notice, askedElsewhere)
     }
 
-    /** Spec point 9: the other player's repeat whose event playback shows next, or null. */
+    // ---- The other player's repeat (owner 2026-12-23): told of at its first point, skipped N rounds at a time, gone back in
+
+    /** The other player's repeat this player stands in: the one its next event to show belongs to, or, everything shown, the
+     * one a skip still waits for more rounds of. */
     private fun macroPlayback(): MacroPlayback? {
-        if (!session.behind) return null
-        val next = session.buffered.first()
-        val mark = next.macro ?: return null
-        if (next.author == me.value) return null
-        val stopping = stopHereAt?.let { at -> session.buffered.any { it.id == at } } == true
-        return MacroPlayback(next.author, mark.steps, mark.rounds, mark.round, stopping)
+        val next = nextOfRepeat()
+        val mark = next?.macro
+        if (next != null && mark != null) return MacroPlayback(next.author, mark.run, mark.steps, mark.rounds, mark.round, skipping = skipGoal != null)
+        // Everything that came is shown: told of while a skip waits for more rounds, or where the player is asked something meanwhile
+        val last = insideRepeatAt()?.takeIf { skipGoal != null || Attention.of(model.engine) == me } ?: return null
+        return last.macro?.let { MacroPlayback(last.author, it.run, it.steps, it.rounds, it.round, skipping = skipGoal != null, more = false) }
     }
 
-    /** The player's macro [command]: whether it did something (a refusal is logged with why). */
+    /** The other player's repeat this player stands in with everything of it shown that came, while it goes on: its last event, or null.
+     * The rounds still to come bring this player's passes, so their device makes none by itself there and the player is told of the
+     * repeat at its first point (their own press stays theirs to make). */
+    private fun insideRepeatAt(): GameEvent? = if (session.behind) null else session.shownView().lastOrNull { it.engine != null || it.macro != null }
+        ?.takeIf { it.macro != null && it.macro.end == null && it.author != me.value }
+
+    private fun insideRepeat(): Boolean = insideRepeatAt() != null
+
+    /** The next event to show when it is part of another player's repeat (table-only events before it looked past), or null. */
+    private fun nextOfRepeat(): GameEvent? = session.ahead.firstOrNull { it.engine != null || it.macro != null }
+        ?.takeIf { it.macro != null && it.author != me.value }
+
+    /** Where this player pressed Resolve or a skip inside other players' repeats (their local head then), oldest first: Undo goes
+     * back to the latest of them ([stepBackAim]). Kept on the device only. */
+    private val steppedFrom = ArrayList<String>()
+
+    /** The steps back sent and not answered yet, oldest first ([stepBack]). */
+    private val steppingBack = mutableListOf<String>()
+
+    /**
+     * Where a skip of the other player's repeat [run] lands: the same place of the round, [asked] rounds on: before the
+     * [point]th (from 0) event of round [round] assumed about this player, or, where no such point follows in the round it was
+     * pressed in, before the round's [event]th event. [round] null: the repeat's end. [from]: the local head it was pressed at.
+     */
+    private class SkipGoal(val run: String, val asked: Int?, val round: Int?, val point: Int?, val event: Int, val from: String, val fromRound: Int)
+
+    /** The skip going on, until it lands: over more rounds as they arrive, and past a reveal once it is closed. */
+    private var skipGoal: SkipGoal? = null
+
+    /** Whether the board shown last came from a skip or a step back, not from playback ([jumped]). */
+    private var leapt = false
+
+    /** Whether the view leapt since this was asked last (a skip going on, a step back): the host shows the new board without
+     * animating what lies between. */
+    fun jumped(): Boolean = leapt.also { leapt = false }
+
+    /** The player goes on from the point they stand at ([how]: Resolve or a skip): inside another player's repeat, Undo comes back
+     * here. */
+    private fun goesOnFrom(how: String) {
+        val next = nextOfRepeat() ?: return
+        val at = session.localHead
+        val here = session.indexOf(at) ?: -1
+        steppedFrom.removeAll { (session.indexOf(it) ?: Int.MAX_VALUE) >= here }
+        steppedFrom += at
+        if (steppedFrom.size > MAX_STEPPED) steppedFrom.removeAt(0)
+        if (holdAt == at) holdAt = null
+        macroLog("$how at round ${next.macro?.round}/${next.macro?.rounds} of their repeat after ${next.macro?.run?.take(8)}: goes on from ${at.take(8)}, " +
+            "Undo comes back here (${steppedFrom.size} such points)")
+    }
+
+    /** Ends a skip still going on, for [why]. */
+    private fun endSkip(why: String) {
+        val goal = skipGoal ?: return
+        skipGoal = null
+        macroLog("skip from round ${goal.fromRound} of the repeat after ${goal.run.take(8)} ends at ${session.localHead.take(8)}: $why")
+    }
+
+    /** Events left the line ([gone]), for [why]: a skip over their repeat ends. One made again from the same place has the same id (the
+     * event it begins after), and is another repeat: this player is told of it at its first point. */
+    private fun skipCut(gone: List<GameEvent>, why: String) {
+        val goal = skipGoal ?: return
+        if (gone.any { it.macro?.run == goal.run }) endSkip(why)
+    }
+
+    /** How many of its round's events assumed about this player, and how many of its events, come before [event] of a repeat; and
+     * whether one assumed about them comes at or after it in the round. */
+    private class Place(val points: Int, val events: Int, val follows: Boolean)
+
+    private fun placeOf(event: GameEvent): Place {
+        val mark = event.macro
+        val line = session.events
+        val at = line.indexOfFirst { it.id == event.id }
+        fun round(e: GameEvent) = e.engine == null || e.macro?.run == mark?.run && e.macro?.round == mark?.round
+        val before = line.subList(0, at).asReversed().takeWhile(::round).filter { it.engine != null }
+        return Place(before.count { assumedAboutMe(it) != null }, before.size,
+            line.subList(at, line.size).asSequence().takeWhile(::round).any { assumedAboutMe(it) != null })
+    }
+
+    /** "Skip N" ([rounds] rounds on) or "Skip to end" (null) of the other player's repeat ([SkipGoal]). Personal: nothing is sent but
+     * how far the player is shown. */
+    private fun skipMacro(rounds: Int?): Boolean {
+        fun no(why: String): Boolean { macroLog("skip ${rounds ?: "to the end"} refused: $why (${where()})"); return false }
+        if (rounds != null && rounds !in 1..Macros.MAX_ROUNDS) return no("1 to ${Macros.MAX_ROUNDS} rounds")
+        if (needsReload || holding || session.drafting || session.pending.isNotEmpty()) return no("not now: ${viewState()}")
+        val next = nextOfRepeat() ?: return no("no repeat of the other player's here")
+        val mark = next.macro ?: return no("no repeat here")
+        endChain("skip")
+        endSkip("another skip")
+        goesOnFrom(if (rounds == null) "Skip to end" else "Skip $rounds")
+        val place = placeOf(next)
+        val round = rounds?.let { mark.round + it }?.takeIf { it <= mark.rounds }
+        skipGoal = SkipGoal(mark.run, rounds, round, place.points.takeIf { place.follows }, place.events, session.localHead, mark.round)
+        macroLog("skip ${rounds?.let { "$it rounds" } ?: "to the end"} of their repeat after ${mark.run.take(8)} asked at ${session.localHead.take(8)}, round " +
+            "${mark.round}/${mark.rounds}: to " + (round?.let { "round $it, " + if (place.follows) "point ${place.points + 1} of this player's in it" else "event ${place.events + 1} of it" }
+                ?: "its end"))
+        catchUp = false
+        pausing = false
+        syncReveals()
+        showsOpen.clear()
+        skipOn()
+        return true
+    }
+
+    /** Whether the skip [goal] has landed with [next] the event to show next: why, for the log, or null. */
+    private fun landed(goal: SkipGoal, next: GameEvent): String? {
+        val mark = next.macro?.takeIf { it.run == goal.run }
+            ?: return if (next.engine == null) null else "the repeat is over, ${next.id.take(8)} isn't part of it"
+        val round = goal.round ?: return null
+        if (mark.round != round) return if (mark.round > round) "round $round is over" else null
+        val here = placeOf(next)
+        return if (goal.point != null) "round $round, the same point".takeIf { assumedAboutMe(next) != null && here.points >= goal.point }
+            else "round $round, the same place".takeIf { here.events >= goal.event }
+    }
+
+    /** Goes on with the skip going on, if any: every event up to where it lands shown at once, a reveal panel on the way first
+     * (HIS-110: none is passed unseen). It waits when more of the repeat's rounds have still to come. */
+    private fun skipOn() {
+        val goal = skipGoal ?: return
+        if (needsReload || holding || catchUp || session.drafting || session.pending.isNotEmpty()) return
+        var shown = 0
+        var why: String? = null
+        syncReveals()
+        while (why == null && revealsOpen.isEmpty()) {
+            val next = session.ahead.firstOrNull() ?: break
+            why = landed(goal, next)
+            if (why != null) break
+            session.showNext()
+            shown++
+            syncReveals()
+            // What the skipped events would show (their plays, their combat) isn't shown; their reveals are
+            showsOpen.clear()
+            if (next.macro?.run == goal.run && next.macro.end != null) why = "the repeat's end"
+            else if (Engine.result(model.engine) != null) why = "the game's result"
+        }
+        if (shown > 0) leapt = true
+        if (why != null) {
+            skipGoal = null
+            // It lands at the player's own point: they are asked there whatever their response mode
+            if (nextOfRepeat()?.let(::assumedAboutMe) != null) holdAt = session.localHead
+            showResultOks()
+        }
+        if (shown > 0 || why != null) macroLog("skip from round ${goal.fromRound} of the repeat after ${goal.run.take(8)}: $shown events shown at once, " +
+            (why?.let { "landed at ${session.localHead.take(8)} ($it)" } ?: if (revealsOpen.isNotEmpty()) "waits for a reveal panel's OK" else "waits for more rounds") +
+            ", now ${nextOfRepeat()?.macro?.let { "round ${it.round}/${it.rounds}" } ?: "past the repeat"}; ${viewState()}")
+        if (!session.behind) { pausing = false; catchUp = false }
+    }
+
+    /**
+     * Where Undo goes inside another player's repeat, while that is free ([StepBack]): the latest point this player pressed
+     * Resolve or a skip at, or, with none known on this device (the game was opened again), the point of theirs before the one
+     * they stand at; null outside a repeat and at its first point.
+     */
+    private fun stepBackAim(): Aim? {
+        if (session.pending.isNotEmpty() || session.drafting) return null
+        val shown = session.shownView()
+        val reach = StepBack.reach(shown, me)
+        if (reach == 0) return null
+        // What they put on the table after all of it (a suggestion, an early answer) is their latest action: Undo takes that back first
+        if (!session.behind && shown.asReversed().takeWhile { it.macro == null }.any(::undoPoint)) return null
+        val from = shown.size - reach
+        val pressed = steppedFrom.lastOrNull { id -> (session.indexOf(id) ?: return@lastOrNull false) in from - 1 until shown.size - 1 }
+        if (pressed != null) return Aim(pressed, "back inside the other player's repeat, to where you last pressed Resolve or a skip", stepBack = true)
+        val point = (shown.size - 1 downTo from).firstOrNull { shown[it].macro != null && assumedAboutMe(shown[it]) != null } ?: return null
+        return Aim(shown[point].parentId, "back inside the other player's repeat, to your point before this one (round ${shown[point].macro?.round})", stepBack = true)
+    }
+
+    /** The step back to [target], Undo's own point or one chosen in the Undo dialog, when all shown after it is another player's
+     * repeat ([StepBack]); else null (the undo rules decide). */
+    private fun stepBackTo(target: String): Aim? {
+        aim()?.takeIf { it.stepBack && it.target == target }?.let { return it }
+        if (session.pending.isNotEmpty() || session.drafting) return null
+        val shown = session.shownView()
+        val at = session.indexOf(target) ?: return null
+        if (at + 1 > shown.size || StepBack.refusal(shown.subList(at + 1, shown.size), me) != null) return null
+        return Aim(target, "back inside the other player's repeat, to a point chosen in the Undo dialog", stepBack = true)
+    }
+
+    /** Whether an Undo to [target] only takes this player's view back inside another player's repeat ([stepBack]): free, and the game
+     * itself stays as it is. */
+    fun stepsBack(target: String): Boolean = stepBackTo(target) != null
+
+    /**
+     * Macros (owner 2026-12-23): the player's Undo inside another player's repeat: only their view goes back to [aim]'s point
+     * ([GameSession.stepBack]), at once and asking nobody; the server moves their local head back with it
+     * ([GameAction.EngineStepBack]), the line stays, and they stand at their decision there again whatever their response mode.
+     */
+    private fun stepBack(aim: Aim): Undo {
+        val target = aim.target
+        fun no(why: String, reason: String): Undo { macroLog("step back to ${target.take(8)} refused: $why (${where()})"); return Undo.Unavailable(reason) }
+        if (requestHolds) return no("an undo request is open", REWIND_REQUESTED)
+        if (session.drafting || session.pending.isNotEmpty()) return no("own events on their way", "sending")
+        val shown = session.shownView()
+        val at = session.indexOf(target) ?: return no("not on this device's line", "nothing")
+        StepBack.refusal(shown.subList(at + 1, shown.size), me)?.let { return no(it, "nothing") }
+        endSkip("you went back")
+        val from = where()
+        val local = session.localHead
+        // The server must know they were shown this far before it takes them back
+        report(now, urgent = true)
+        // TRN-137, HIS-200: their OK on the result goes with it, as with any Undo past it, and so does their open suggestion: the game can't end
+        // while they look at the repeat again
+        val head = session.headModel()
+        val standing = StepBack.standing(head.table, me)
+        if (standing.isNotEmpty()) {
+            val made = atHead(head, standing)
+            if (made !is Acted.Sent) return no("what they put on the table can't be taken back ($standing): $made", "nothing")
+            macroLog("taken back first, with the step back to ${target.take(8)}: $standing, by ${made.event.id.take(8)} on ${made.event.parentId.take(8)}")
+        }
+        send(GameAction.EngineStepBack(target))
+        steppingBack += target
+        heads[me] = target
+        val back = goBackTo(target)
+        macroLog("Undo inside the repeat, from ${local.take(8)} to ${target.take(8)} (${aim.why}): " +
+            (back?.let { "${it.size} events go back over, rounds ${it.last { e -> e.macro != null }.macro?.round} to ${it.first { e -> e.macro != null }.macro?.round}" }
+                ?: "can't go back exactly here, the game loads again") + "; was $from, now ${where()}")
+        return Undo.Free(target)
+    }
+
+    /** The view goes back to [target] (a step back of this player's, here or on another device of theirs): the events gone back
+     * over, or null when this device can't follow (it loads the game again). They show again as they did, but for the reveal
+     * panels closed already. */
+    private fun goBackTo(target: String): List<GameEvent>? {
+        // Everything shown so far looked at first: what goes back isn't looked at any more
+        syncReveals()
+        val back = session.stepBack(target)
+        if (back == null) { needsReload = true; return null }
+        // TRN-057: an End turn (a Resolve chain) of theirs would pass the very points they went back to look at
+        endChain("you went back inside the other player's repeat")
+        if (endTurn != null || endTurnShown != null) {
+            endTurnSaid?.invoke("ends (turn ${endTurn ?: endTurnShown?.first}): the player went back inside the other player's repeat to ${target.take(8)}")
+            endTurn = null; endTurnAt = null; endTurnFirst = null; endTurnShown = null
+        }
+        val ids = back.mapTo(HashSet()) { it.id }
+        revealsSeen -= ids
+        revealsOpen.removeAll { it.event in ids }
+        showsOpen.clear()
+        revealsTip = session.tip
+        reported = null; reportRefused = null
+        catchUp = false
+        leapt = true
+        // Their decision there stops them whatever their mode; a place between two of them plays on to the next, and stops there
+        if (nextOfRepeat()?.let(::assumedAboutMe) != null) holdAt = target else pausing = true
+        return back
+    }
+
+    /** The server moved [player]'s local head back inside a repeat ([GameAction.EngineStepBack]) to [head]. */
+    private fun steppedBack(player: PlayerId, head: String?) {
+        if (player != me) { macroLog("the other player went back inside the repeat to ${head?.take(8)}, round ${session.after(head ?: "")?.firstNotNullOfOrNull { it.macro }?.round}"); return }
+        if (head == null) return
+        if (steppingBack.isNotEmpty()) {
+            // This device's own, as shown here already; one of another device of theirs meanwhile gives way to it
+            if (steppingBack.first() == head) steppingBack.removeAt(0)
+            if (steppingBack.isEmpty()) heads[me] = head
+            macroLog("step back to ${head.take(8)} is on the server, ${steppingBack.size} more on their way (${where()})")
+            return
+        }
+        val at = session.indexOf(head)
+        val local = session.indexOf(session.localHead) ?: -1
+        if (at != null && at >= local || session.drafting || session.pending.isNotEmpty()) {
+            macroLog("this player went back to ${head.take(8)} on another device: not followed here (${where()})")
+            return
+        }
+        endSkip("you went back on another device")
+        val back = if (at == null) null.also { needsReload = true } else goBackTo(head)
+        macroLog("this player went back to ${head.take(8)} on another device: " + (back?.let { "followed over ${it.size} events" } ?: "the game loads again") + " (${where()})")
+    }
+
+    /** This device replaces [old] while the player stays in the game (the game loaded again): their recording, the macro they review and what
+     * they are told stay (a repeat of theirs going on ends); where they pressed Resolve or a skip inside another player's
+     * repeat stays known, and a skip going on goes on. */
+    fun carryMacros(old: GameDevice) {
+        // STK-277: every choice is still asked for this device unless the player acted on another one meanwhile. One asleep for long hears of that only here, by what the line holds past what it had;
+        // where it is sent nothing that reaches back so far, nobody can tell, and it leaves every point to them
+        val had = (old.session.events + old.session.pending).mapTo(HashSet()) { it.id }.also { it += old.session.lineStart }
+        val line = session.events
+        val since = if (session.lineStart in had || line.any { it.id in had }) line.takeLastWhile { it.id !in had } else null
+        askedHere = old.askedHere && (old.recording != null || since != null && since.none(old::madeElsewhere))
+        if (old.askedHere && askedElsewhere) macroLog("every choice is asked for another device of the player's in the game loaded again: Control here too until it ends (" +
+            (since?.first(old::madeElsewhere)?.let { "${it.id.take(8)} was made there" } ?: "the line sent begins at ${session.lineStart.take(8)}, past all this device had") + ")")
+        macroNotice = old.macroNotice
+        review = old.review
+        ran.putAll(old.ran)
+        toldRun = old.toldRun
+        recording = old.recording?.also { rec ->
+            macroLog("the recording begun after ${rec.start.take(8)} goes on in the game loaded again: ${rec.events.size} events read, the last " +
+                "${(rec.events.lastOrNull()?.id ?: rec.start).take(8)} (${where()}, line from ${session.lineStart.take(8)})")
+        }
+        endUntold = old.endUntold
+        old.run?.let { r ->
+            val last = session.shownView().lastOrNull { it.macro?.run == r.from && it.author == me.value }
+            // A round whose last events never reached the server isn't counted
+            val cut = last != null && old.session.shownView().let { line -> line.getOrNull(line.indexOfFirst { it.id == last.id } + 1) }
+                ?.macro?.let { it.run == r.from && it.round == last.macro?.round } == true
+            val made = last?.macro?.round?.let { if (cut) it - 1 else it }
+            val end = stopped(MacroCause.Reloaded)
+            if (made != null) {
+                runEnded = Ended(r.macro, r.from, r.rounds, made, end)
+                endUntold = markOf(r.macro, r.from, r.rounds, made, end)
+            }
+            macroLog("the repeat after ${r.from.take(8)} at round ${r.round}/${r.rounds} ends as the game was loaded again: ${made ?: "no"} rounds of it on the line" +
+                (if (cut) " and part of the next" else ""))
+        }
+        // HIS-297: the response inside it was taken back while the game was loaded again
+        answerGone()
+        steppedFrom += old.steppedFrom.filter { session.knows(it) }
+        revealsAgain += old.revealsAgain
+        old.holdAt?.takeIf { it == session.localHead && nextOfRepeat() != null }?.let { holdAt = it }
+        // The skip goes on over the same repeat, also with nothing new of it come: the last event of it shown is still on the line (a repeat made
+        // again from the same place has the same id, [skipCut])
+        skipGoal = old.skipGoal?.takeIf { goal ->
+            val seen = old.session.shownView().lastOrNull { it.macro?.run == goal.run }?.id ?: goal.from
+            session.knows(seen) && (nextOfRepeat() ?: insideRepeatAt())?.macro?.run == goal.run
+        }
+        if (steppedFrom.isNotEmpty() || old.skipGoal != null) macroLog("loaded again inside the other player's repeat: ${steppedFrom.size} points to go back to kept" +
+            (if (skipGoal != null) ", the skip goes on" else if (old.skipGoal != null) ", the skip ends: its repeat is over or was taken back" else "") + " (${where()})")
+        skipOn()
+    }
+
+    /** The player's macro [command]: whether it did something (a refusal is logged with why, and told where the player asked). */
     fun macro(command: MacroCommand): Boolean {
         fun no(why: String): Boolean { macroLog("${command::class.simpleName} refused: $why"); return false }
+        /** The Repeat asked for can't begin for [cause]: the review it was asked in says so already ([cantNow]), else the band does. */
+        fun cant(cause: MacroCause, detail: String? = null): Boolean {
+            if (review == null || command !is MacroCommand.Repeat) macroNotice = MacroNotice.CantRepeat(cause)
+            return no(Macros.plain(cause) + (detail?.let { " ($it)" } ?: "") + "; nothing of it made (${where()})")
+        }
         when (command) {
             MacroCommand.Record -> {
-                if (recording != null) return no("a recording goes on")
-                if (run != null) return no("a repeat goes on")
-                if (needsReload || holding || session.drafting || session.behind) return no("not at the head (${where()})")
+                notNow()?.let { cause ->
+                    macroNotice = MacroNotice.CantRecord(cause)
+                    return no("${Macros.plain(cause)} (${where()})")
+                }
+                if (review != null) closeReview()
+                // Control from here on: nothing goes on passing for them (STK-277)
+                endChain("a recording begins")
+                endSkip("you began a recording")
+                endTurn?.let { turn ->
+                    endTurn = null; endTurnAt = null; endTurnFirst = null; endTurnShown = null
+                    endTurnSaid?.invoke("ends (turn $turn): the player records a macro from ${session.tip.take(8)}")
+                    macroLog("the End turn of turn $turn ends: the recording begins")
+                }
                 recording = Recording(session.tip, model.copy())
+                runEnded = null
+                macroNotice = null
                 draftMemo = null
-                macroLog("recording begins after ${session.tip.take(8)} (turn ${model.engine.turn.number} ${model.engine.turn.step}, ${where()})")
+                macroLog("recording begins after ${session.tip.take(8)} (turn ${model.engine.turn.number} ${model.engine.turn.step}, ${where()}); " +
+                    "Control and every choice asked until it ends (set: ${settings.mode::class.simpleName})")
             }
             MacroCommand.StopRecording -> {
                 val rec = recording ?: return no("no recording")
-                if (rec.end != null) return no("already stopped")
-                rec.end = session.tip
-                draftMemo = null
-                val steps = draftSteps(rec)
-                if (steps.isNullOrEmpty()) {
-                    recording = null
-                    macroLog("recording stopped at ${session.tip.take(8)} with no steps of yours: dropped")
+                // Its start taken back: dropped, and told
+                val draft = draft(rec) ?: return true
+                val open = unsaid(rec, draft.steps)
+                endRecording()
+                val notice = if (draft.tooLong) MacroNotice.TooLong else if (draft.steps.isEmpty()) MacroNotice.Empty else null
+                if (notice != null) {
+                    macroNotice = notice
+                    macroLog("recording stopped at ${session.tip.take(8)} and dropped: ${notice::class.simpleName}, ${draft.steps.size} steps")
                     return true
                 }
-                macroLog("recording stopped at ${session.tip.take(8)}: ${steps.size} steps: ${Macros.describe(Macro("draft", steps))}")
+                val macro = Macro(ids(), draft.steps, open)
+                review = Reviewed(macro)
+                // Kept from here on, however the review is left: the app may be closed with it open (STK-249)
+                change(SettingsChange.SaveMacro(macro))
+                macroLog("recording stopped at ${session.tip.take(8)}: ${Macros.count(draft.steps)} steps (${draft.steps.size} with the passes), ${open.size} choices still " +
+                    "to say what is meant; saved as macro ${macro.id.take(8)} and opened for review: ${Macros.describe(macro)}")
             }
-            MacroCommand.CancelRecording -> {
-                recording ?: return no("no recording")
-                recording = null
-                draftMemo = null
-                macroLog("recording cancelled: nothing saved, what was played stays")
-            }
+            MacroCommand.CloseReview -> if (review == null) return no("no macro under review") else closeReview()
             is MacroCommand.SetQualifier -> {
-                val rec = recording ?: return no("no recording")
-                val steps = draftSteps(rec) ?: return no("the recording is gone")
-                val step = steps.getOrNull(command.step) ?: return no("no step ${command.step}")
-                val allowed = if (command.slot < 0) step.answerChoices else step.slots.getOrNull(command.slot)?.choices.orEmpty()
-                if (command.qualifier !in allowed) return no("${Macros.label(command.qualifier)} isn't offered at step ${command.step + 1} slot ${command.slot}")
-                val was = if (command.slot < 0) step.answer else step.slots[command.slot].qualifier
-                rec.overrides[command.step to command.slot] = command.qualifier
-                draftMemo = null
-                macroLog("step ${command.step + 1} (${step.text}) ${if (command.slot < 0) "answer" else "slot ${command.slot} ${step.slots[command.slot].name}"}: " +
-                    "${was?.let(Macros::label)} → ${Macros.label(command.qualifier)}")
+                val rec = recording
+                val under = review
+                val steps = (if (rec != null) draft(rec)?.steps else under?.macro?.steps) ?: return no("nothing recorded or under review")
+                val step = steps.getOrNull(command.step) ?: return no("no step ${command.step + 1}")
+                val answer = command.slots.isEmpty()
+                val wanted = if (answer) 1 else command.slots.size
+                if (command.qualifiers.size != wanted) return no("${command.qualifiers.size} qualifiers for ${command.slots.size} choices")
+                val said = if (answer) mapOf(-1 to command.qualifiers.single()) else command.slots.zip(command.qualifiers).toMap()
+                for ((slot, q) in said) {
+                    val offered = if (slot < 0) step.answerChoices else step.slots.getOrNull(slot)?.choices.orEmpty()
+                    if (q !in offered) return no("${Macros.label(q)} isn't offered at step ${command.step + 1} choice $slot")
+                }
+                macroLog("step ${Macros.numbered(steps, command.step)} (${step.text}) " + (if (answer) "answer: ${step.answer?.let { Macros.answerLabel(step, it) }}" else step.slots[command.slots.first()].let { slot ->
+                    "choice of ${slot.name} ×${command.slots.size} (of ${slot.copies}): ${Macros.label(command.slots.map { step.slots[it].qualifier }, steps)}" }) +
+                    " → ${Macros.label(command.qualifiers, steps)}")
+                if (rec != null) {
+                    rec.said[command.step] = Said(step.input, rec.said[command.step]?.takeIf { it.input == step.input }?.slots.orEmpty() + said)
+                    draftMemo = null
+                } else if (under != null) {
+                    val changed = under.macro.copy(steps = steps.mapIndexed { i, st -> if (i == command.step) st.said(said) else st },
+                        open = under.macro.open.filterNot { it.step == command.step && said.keys.containsAll(it.slots) })
+                    review = Reviewed(changed, under.rounds)
+                    change(SettingsChange.SaveMacro(changed))
+                }
+            }
+            is MacroCommand.Review -> {
+                if (recording != null) return no("a recording goes on")
+                val macro = settings.macros.firstOrNull { it.id == command.id } ?: return no("no macro ${command.id}")
+                if (review != null) closeReview()
+                openReview(macro, "to look at it")
             }
             is MacroCommand.Repeat -> {
                 if (command.rounds !in 1..Macros.MAX_ROUNDS) return no("1 to ${Macros.MAX_ROUNDS} rounds")
-                val rec = recording ?: return no("no recording")
-                if (rec.end == null) return no("the recording goes on")
-                val steps = draftSteps(rec) ?: return no("the recording is gone")
-                val macro = Macro(ids(), steps)
-                Macros.problem(macro)?.let { return no(it) }
-                recording = null
-                draftMemo = null
-                change(SettingsChange.SaveMacro(macro))
-                macroLog("macro ${macro.id.take(8)} saved: ${Macros.describe(macro)}")
-                return startRun(macro, command.rounds)
+                val under = review ?: return no("no macro under review")
+                if (under.macro.open.isNotEmpty()) return no("${under.macro.open.size} choices are still to be said")
+                return startRun(under.macro, command.rounds, ::cant) { review = null }
             }
             is MacroCommand.RepeatSaved -> {
+                if (command.rounds !in 1..Macros.MAX_ROUNDS) return no("1 to ${Macros.MAX_ROUNDS} rounds")
                 val macro = settings.macros.firstOrNull { it.id == command.id } ?: return no("no macro ${command.id}")
-                return startRun(macro, command.rounds)
+                if (recording != null) return cant(MacroCause.Busy)
+                if (review != null) closeReview()
+                if (macro.open.isNotEmpty()) {
+                    openReview(macro, "${macro.open.size} choices are to be said before it is repeated ×${command.rounds}", command.rounds)
+                    return true
+                }
+                return startRun(macro, command.rounds, ::cant)
+            }
+            MacroCommand.RepeatRest -> {
+                val ended = runEnded ?: return no("no repeat")
+                val rounds = restNow() ?: return no("nothing left to repeat now ($restTold)")
+                macroLog("the $rounds rounds left of the repeat after ${ended.run.take(8)} (${ended.rounds} rounds, ${ended.answer?.by?.value?.take(8) ?: "someone"} responded in it) follow")
+                return startRun(ended.macro, rounds, ::cant)
             }
             is MacroCommand.Delete -> {
                 if (settings.macros.none { it.id == command.id }) return no("no macro ${command.id}")
+                if (review?.macro?.id == command.id) review = null
                 change(SettingsChange.DeleteMacro(command.id))
                 macroLog("macro ${command.id.take(8)} deleted")
             }
             MacroCommand.StopRun -> {
-                if (run == null) {
-                    if (runEnded == null) return no("no repeat")
-                    runEnded = null
+                // What the player is told stands before their repeat's band: its Close closes it alone
+                val notice = macroNotice
+                if (notice != null) {
+                    macroNotice = null
+                    macroLog("notice closed: ${notice::class.simpleName}" + if (run != null) ", the repeat goes on" else if (runEnded != null) ", the repeat's band is back" else "")
                     return true
                 }
-                endRun("you stopped it", null)
-            }
-            MacroCommand.StopHere -> {
-                val mark = session.buffered.firstOrNull()?.macro ?: return no("no repeat played back")
-                val at = session.buffered.firstOrNull { e -> e.macro?.run == mark.run && assumedAboutMe(e) != null }
-                    ?: return no("no point of yours left in it")
-                stopHereAt = at.id
-                pausing = false
-                macroLog("Stop here in the other player's repeat after ${mark.run.take(8)} at round ${mark.round}/${mark.rounds}: " +
-                    "playback stops before ${at.id.take(8)} (round ${at.macro?.round}, their assumed ${at.assumed?.input})")
+                if (run != null) { stopRun(MacroCause.ByHand(me)); return true }
+                if (runEnded == null) return no("no repeat")
+                runEnded = null
             }
             is MacroCommand.Skip -> return skipMacro(command.rounds)
         }
         return true
     }
 
-    /** The recording's steps (with the chips' choices), worked out once per tip; null when its start left the line (an undo or a
-     * branch took it back: the recording is dropped). */
-    private fun draftSteps(rec: Recording): List<MacroStep>? {
-        val line = session.shownView()
-        val from = if (rec.start == session.lineStart) 0 else line.indexOfFirst { it.id == rec.start }.let { if (it < 0) -1 else it + 1 }
-        if (from < 0) {
-            macroLog("recording dropped: its start ${rec.start.take(8)} left the line (${where()})")
-            recording = null
-            draftMemo = null
-            return null
+    /** The recording going on, if any, is over: the device acts in the response mode the player set again, from their next point on. */
+    private fun endRecording() {
+        if (recording == null) return
+        if (settings.mode != ResponseMode.FullControl) {
+            keepStop()
+            macroLog("${settings.mode::class.simpleName} counts again from the next point on" + (keptAt?.takeIf { it == session.tip }?.let { ": the player's stop at ${it.take(8)} stays theirs" } ?: ""))
         }
-        val end = rec.end
-        val to = if (end == null) line.size else if (end == rec.start) from else line.indexOfFirst { it.id == end }.let { if (it < 0) line.size else it + 1 }
-        val key = listOf(rec.start, line.getOrNull(to - 1)?.id, to - from, rec.overrides.toList(), end != null)
-        draftMemo?.let { (k, steps) -> if (k == key) return steps }
-        val steps = runCatching { Macros.record(rec.model.copy(), line.subList(from, to), me, marks = end != null) }
-            .getOrElse { e -> macroLog("recording couldn't be read: $e"); emptyList() }
-            .mapIndexed { i, step ->
-                val answer = rec.overrides[i to -1]?.takeIf { step.answer != null } ?: step.answer
-                step.copy(answer = answer, slots = step.slots.mapIndexed { j, slot -> rec.overrides[i to j]?.let { slot.copy(qualifier = it) } ?: slot })
-            }
-        draftMemo = key to steps
-        return steps
+        recording = null
+        draftMemo = null
     }
 
-    /** Starts repeating [macro] ×[rounds] at the head (spec point 6). */
-    private fun startRun(macro: Macro, rounds: Int): Boolean {
-        if (rounds !in 1..Macros.MAX_ROUNDS) { macroLog("repeat ×$rounds refused: 1 to ${Macros.MAX_ROUNDS} rounds"); return false }
-        if (run != null) { macroLog("repeat refused: one goes on"); return false }
-        if (needsReload || holding || session.drafting || session.behind || requestHolds) { macroLog("repeat refused: not at the head (${where()})"); return false }
+    /** The review closes: its macro stays saved as it is, its open questions with it (owner, 2026-12-24). */
+    private fun closeReview() {
+        val under = review ?: return
+        review = null
+        macroLog("review of macro ${under.macro.id.take(8)} closed, ${under.macro.open.size} choices still to be said in it")
+    }
+
+    /** The saved [macro] opened for review, for [why]; [rounds]: how many were asked for. */
+    private fun openReview(macro: Macro, why: String, rounds: Int? = null) {
+        review = Reviewed(macro, rounds)
+        macroLog("the saved macro ${macro.id.take(8)} opened for review ($why): ${Macros.describe(macro)}")
+    }
+
+    /**
+     * Why the next round of [macro] can't be made here now, or null (owner, 2026-12-24: the review says so at once, and "Repeat N more" is offered only where it can be):
+     * the round worked out whole on a copy, once per point and setting.
+     */
+    private fun cantNow(macro: Macro): MacroCause? {
+        notNow()?.let { return it }
+        val due = Rewind.lineDue(model, lines)
+        val key = listOf(session.tip, due, settings, opponentMode, opponentAutoplay, assumeReveals, tentative())
+        if (cantAt != key) { cantAt = key; cantMemo.clear() }
+        if (macro in cantMemo) return cantMemo[macro]
+        val worked = runCatching { plan(model.copy(), macro, due, tentative()) }
+            .onFailure { Faults.report("GameDevice", "macro round couldn't be worked out", mapOf("round" to "looked at only", "error" to it.toString())) }.getOrNull()
+        val cause = if (worked == null) MacroCause.Failed else (worked.end as? RoundEnd.Stop)?.why
+        macroLog("a round of ${macro.id.take(8)} here: ${(worked?.end as? RoundEnd.Stop)?.said ?: if (cause == null) "it can be made" else Macros.plain(cause)} (${where()})")
+        cantMemo[macro] = cause
+        return cause
+    }
+
+    /** What [cantNow] found of each macro at the point and with the settings [cantAt]. */
+    private val cantMemo = HashMap<Macro, MacroCause?>()
+    private var cantAt: List<Any?>? = null
+
+    /**
+     * STK-252 (owner, 2026-12-24): how many rounds "Repeat N more" makes here: those left of the player's repeat another player responded in, once that response is dealt with
+     * (no spell or ability of another player's on the Stack), the round it cut is finished (the actions it still held done since, in any order, and no more on the Stack
+     * than as a round ends) and the next one can be made. Null until then; why not, told the log once each.
+     */
+    private fun restNow(): Int? {
+        val ended = runEnded ?: return null
+        val rest = ended.rest ?: return null
+        val left = if (notNow() != null) emptyList() else try { rest.left(session.shownView(), session.lineStart) } catch (e: RuntimeException) {
+            Faults.report("GameDevice", "what is left of a cut round couldn't be read", mapOf("round" to "${rest.round}/${ended.rounds}", "error" to e.toString()))
+            runEnded = Ended(ended.macro, ended.run, ended.rounds, ended.made, ended.end, ended.answer)
+            return null
+        }
+        val s = model.engine
+        val why = notNow()?.let(Macros::plain) ?: when {
+            left == null -> "the point the round was cut at is gone"
+            left.isNotEmpty() -> "round ${rest.round} still has ${left.joinToString { "step ${Macros.numbered(ended.macro.steps, it)} (${ended.macro.steps[it].text})" }}"
+            s.stack.any { id -> s.stackItems[id]?.let { StackControl.of(s, id) != me && it.kind !is StackItemKind.Triggered } == true } -> "a spell or ability of another player's is on the Stack"
+            rest.stack != null && Macros.waiting(s, me) > rest.stack -> "${Macros.waiting(s, me)} objects on the Stack, ${rest.stack} as the round ends"
+            Attention.of(s) != me -> "the game waits for another player"
+            else -> cantNow(ended.macro)?.let(Macros::plain)
+        }
+        val said = why ?: "${rest.rounds} more can be repeated"
+        if (restTold != said) { restTold = said; macroLog("the rest of the repeat after ${ended.run.take(8)}: $said (${where()})") }
+        return if (why == null) rest.rounds else null
+    }
+
+    private var restTold: String? = null
+
+    /** Why no recording or repeat can begin here now, or null. */
+    private fun notNow(): MacroCause? = when {
+        recording != null || run != null -> MacroCause.Busy
+        session.drafting -> MacroCause.Drafting
+        needsReload || holding || session.behind -> MacroCause.Behind
+        requestHolds -> MacroCause.RequestOpen
+        else -> null
+    }
+
+    /** [this] step with what the player [said] of its choices (−1: its answer). */
+    private fun MacroStep.said(said: Map<Int, Qualifier>): MacroStep = copy(answer = answer?.let { said[-1] ?: it },
+        slots = slots.mapIndexed { i, slot -> said[i]?.let { slot.copy(qualifier = it) } ?: slot })
+
+    /**
+     * The round recorded so far, each step with what the player said they mean, and what they are asked now. Read event by event as
+     * the line grows; null when its start left the line (an undo or a branch took it back: the recording is dropped, and the
+     * player told).
+     */
+    private fun draft(rec: Recording): MacroDraft? {
+        val line = session.shownView()
+        val tip = line.lastOrNull()?.id ?: session.lineStart
+        draftMemo?.let { (at, d) -> if (at == tip) return d }
+        fun drop(why: String): MacroDraft? {
+            // As with any change of the response mode, a point of theirs they stand at stays theirs to answer ([keepStop])
+            if (Attention.of(model.engine) == me) keptAt = session.tip
+            recording = null
+            draftMemo = null
+            macroNotice = MacroNotice.Dropped
+            macroLog("recording begun after ${rec.start.take(8)} dropped: $why (${where()}, line from ${session.lineStart.take(8)})")
+            return null
+        }
+        fun after(id: String): Int = if (id == session.lineStart) 0 else line.indexOfLast { it.id == id }.let { if (it < 0) -1 else it + 1 }
+        // The last event read that still stands, and where the line goes on after it
+        var stands = rec.events.size
+        var next: Int
+        while (true) {
+            next = after(if (stands == 0) rec.start else rec.events[stands - 1].id)
+            if (next >= 0 || stands == 0) break
+            stands--
+        }
+        if (next < 0) {
+            // SYS-077: the other player's own same event took the place of the one it began after, the board as it was
+            val same = adoptedAs(rec.start) ?: return drop("its start left the line")
+            next = after(same)
+            if (next < 0) return drop("its start, become ${same.take(8)}, left the line")
+            macroLog("recording begun after ${rec.start.take(8)}: that became the other player's same ${same.take(8)} (SYS-077)")
+            rec.start = same
+        }
+        val gone = rec.events.drop(stands).map { it.id }
+        try {
+            val going = rec.recorder?.takeIf { stands == rec.events.size }
+            rec.recorder = null
+            val reader = going ?: Macros.Recorder(rec.model.copy(), me).also { again ->
+                if (rec.events.isNotEmpty()) macroLog("recording read again from its start: ${rec.events.size - stands} of ${rec.events.size} events left the line")
+                while (rec.events.size > stands) rec.events.removeAt(rec.events.lastIndex)
+                rec.events.forEach(again::add)
+            }
+            for (e in line.subList(next, line.size).toList()) { reader.add(e); rec.events += e }
+            rec.recorder = reader
+        } catch (e: RuntimeException) {
+            Faults.report("GameDevice", "a recorded round couldn't be read", mapOf("start" to rec.start, "error" to e.toString()))
+            return drop("it couldn't be read ($e)")
+        }
+        val reader = rec.recorder ?: return null
+        // What was said of a step taken back goes with it, unless their device makes it again by itself (lost in a race, SYS-011)
+        val said = rec.said.keys.filter { it >= reader.steps.size }
+        if (gone.isNotEmpty() && said.isNotEmpty()) {
+            val again = gone.any { id -> id in lost || remaking.any { it.event == id } }
+            macroLog("step(s) ${said.joinToString { "${it + 1}" }} left the line: what was said of them " + if (again) "stays, as they are made again (SYS-011)" else "is forgotten")
+            if (!again) said.forEach { rec.said.remove(it) }
+        }
+        val steps = reader.steps.mapIndexed { i, step -> rec.said[i]?.takeIf { it.input == step.input }?.let { step.said(it.slots) } ?: step }
+        val ask = askedNow(unsaid(rec, steps))
+        if (ask != null && draftMemo?.second?.ask != ask) steps[ask.step].let { step -> macroLog("asked what is meant at step ${Macros.numbered(steps, ask.step)} (${step.text}): " +
+            "${step.slots[ask.slots.first()].name} ×${ask.slots.size} of ${step.slots[ask.slots.first()].copies}: " +
+            step.picks.first { it.slots == ask.slots }.readings.joinToString { Macros.label(it, steps) }) }
+        return MacroDraft(steps, reviewing = false, ask, tooLong = reader.over > 0).also { draftMemo = tip to it }
+    }
+
+    /** What the player is still to say they mean in the recorded [steps]: the choices that can be meant in several ways
+     * ([MacroPick.asks]) and weren't answered. */
+    private fun unsaid(rec: Recording, steps: List<MacroStep>): List<MacroAsk> = steps.withIndex().flatMap { (i, step) ->
+        val said = rec.said[i]?.takeIf { it.input == step.input }?.slots.orEmpty()
+        step.picks.filter { pick -> pick.asks && pick.slots.any { it !in said } }.map { MacroAsk(i, it.slots) }
+    }
+
+    /** The question asked now of the [open] ones. */
+    private fun askedNow(open: List<MacroAsk>): MacroAsk? = open.firstOrNull()?.copy(more = open.size - 1)
+
+    /** Whether the player is asked what they mean by a choice just recorded: their device makes nothing by itself meanwhile (their
+     * own actions, Undo and Stop recording stay theirs to make). */
+    private fun asking(): Boolean = recording?.let(::draft)?.ask != null
+
+    /** [asking], or whether they will be asked once the event being made, [made] its engine steps so far, is one of the round. */
+    private fun asksAbout(made: List<EngineStep>): Boolean {
+        val rec = recording ?: return false
+        return draft(rec)?.ask != null || rec.recorder?.asks(made) == true
+    }
+
+    /**
+     * Starts repeating [macro] ×[rounds] at the head (spec point 6), after [begins], when its next round can be made (owner,
+     * 2026-12-23): else [cant] is told why, and nothing is made, saved or put in the log.
+     */
+    private fun startRun(macro: Macro, rounds: Int, cant: (MacroCause, String?) -> Boolean, begins: () -> Unit = {}): Boolean {
+        notNow()?.let { return cant(it, null) }
+        val due = Rewind.lineDue(model, lines)
+        val first = runCatching { plan(model.copy(), macro, due, tentative()) }.getOrElse { e ->
+            Faults.report("GameDevice", "macro round couldn't be worked out", mapOf("round" to "1/$rounds", "error" to e.toString()))
+            return cant(MacroCause.Failed, "$e")
+        }
+        (first.end as? RoundEnd.Stop)?.let { return cant(it.why, "the first round, worked out to step ${Macros.numbered(macro.steps, it.step)} of ${Macros.count(macro.steps)}${it.log?.let { l -> ", $l" } ?: ""}") }
+        begins()
         endChain("macro")
+        endSkip("your own repeat")
         holdAt = null
         runEnded = null
-        run = Run(macro, rounds, session.tip).also { it.started = clock?.invoke() ?: 0L }
+        // One begun at the same place before has the same id
+        forget(session.tip)
+        macroNotice = null
+        run = Run(macro, rounds, session.tip).also { it.started = clock?.invoke() ?: 0L; it.ahead = first; it.aheadAt = session.tip; it.aheadDue = due }
         macroLog("repeat of ${macro.id.take(8)} ×$rounds begins after ${session.tip.take(8)} (turn ${model.engine.turn.number} ${model.engine.turn.step}): " +
             Macros.describe(macro))
         return true
     }
 
-    /** Ends the repeat going on for [why]; [made]: the rounds it made (its last round's when null). */
-    private fun endRun(why: String, end: MacroEnd?) {
+    /** A repeat's end for [cause], with its words for the logs. */
+    private fun stopped(cause: MacroCause) = MacroEnd.Stopped(Macros.plain(cause), cause)
+
+    /** Ends the repeat going on, as [end] says; the rounds made are those before the one it was at that are still on the line (all of
+     * them when done). */
+    private fun endRun(end: MacroEnd) {
         val r = run ?: return
         run = null
-        val done = if (end == MacroEnd.Done) r.rounds else r.round - 1
-        val text = when (end) {
-            MacroEnd.Done -> "Repeated ${r.rounds} ${if (r.rounds == 1) "time" else "times"}"
-            else -> "Stopped after $done of ${r.rounds}: $why"
-        }
-        runEnded = MacroRunShown(r.macro.steps.size, r.rounds, done, ended = text)
+        val stands = session.shownView().lastOrNull { it.macro?.run == r.from && it.author == me.value }?.macro?.round ?: 0
+        val made = if (end == MacroEnd.Done) r.rounds else minOf(r.round - 1, stands)
+        runEnded = Ended(r.macro, r.from, r.rounds, made, end)
         val ms = clock?.invoke()?.let { (it - r.started) / 1_000_000 }
-        macroLog("repeat after ${r.from.take(8)} ends: $text; ${r.events} events made${ms?.let { ", $it ms" }.orEmpty()} (${where()})")
+        macroLog("repeat after ${r.from.take(8)} ends: " + (if (end is MacroEnd.Stopped) "stopped after $made of ${r.rounds}, ${end.reason}" else "repeated $made times") +
+            "; ${r.events} events made${ms?.let { ", $it ms" }.orEmpty()} (${where()})")
+    }
+
+    /** The player ends their repeat going on for [cause] (Stop, an action of theirs, End turn): the game log says so on an event of its
+     * own (HIS-280), when rounds were made and one can be made here. */
+    private fun stopRun(cause: MacroCause) {
+        val r = run ?: return
+        val end = stopped(cause)
+        endRun(end)
+        val why = if (r.events == 0) "no round made" else if (needsReload || holding || session.drafting || session.behind || requestHolds) "not at the head" else
+            makePlanned(Planned(assumed = false), markOf(r.macro, r.from, r.rounds, r.round - 1, end))
+        if (why != null) macroLog("the stop has no event of its own: $why (${where()})")
+    }
+
+    /** The end of a repeat no event on the line tells ([mark]: the game was loaded again in the middle of it, or another player took back what had ended it) told in the
+     * game log, while nothing came after it. */
+    private fun tellEnd(mark: MacroMark) {
+        endUntold = null
+        val last = session.shownView().lastOrNull { it.engine != null || it.macro != null }?.macro
+        val why = if (last == null || last.run != mark.run || last.end != null) "the game went on" else makePlanned(Planned(assumed = false), mark)
+        macroLog("the end of the repeat after ${mark.run.take(8)}, after round ${mark.round}: ${why?.let { "not told ($it)" } ?: "told"} (${where()})")
+    }
+
+    /** The marks of the events of the player's own repeats among [events]. */
+    private fun ownMarks(events: List<GameEvent>): List<MacroMark> = events.mapNotNull { e -> e.macro?.takeIf { e.author == me.value } }
+
+    /**
+     * Events of the player's own repeats left the line ([gone], the last ones [unsent]: the server hadn't taken them): [by] responded inside the first of them (with
+     * [answer]), or an undo of [by]'s took them back. The band says so (owner, 2026-12-23), after a response also where the player had closed it or had made another repeat
+     * since, or goes when nothing of the repeat is left. A recording going on is read at once: a step made again in the place of one of [gone] is a new one, asked about
+     * anew (STK-268).
+     */
+    private fun repeatCut(gone: List<GameEvent>, by: PlayerId, answer: GameEvent? = null, unsent: List<GameEvent> = emptyList()) {
+        if (gone.isNotEmpty()) recording?.let(::draft)
+        if (answer == null) answerGone()
+        val cut = ownMarks(gone)
+        val mark = cut.firstOrNull() ?: return
+        run?.takeIf { r -> cut.any { it.run == r.from } }?.let { endRun(stopped(if (answer != null) MacroCause.Acted(by) else MacroCause.ByHand(by))) }
+        val stands = ownMarks(session.shownView())
+        val left = stands.lastOrNull { it.run == mark.run }
+        macroLog("${cut.count { it.run == mark.run }} events of the repeat after ${mark.run.take(8)} left the line, from round ${mark.round}/${mark.rounds} on: " +
+            (if (answer != null) "${by.value.take(8)} responded there" else "an undo by ${by.value.take(8)}") + "; ${left?.let { "it stands up to round ${it.round}" } ?: "nothing of it left"}" +
+            (cut.map { it.run }.distinct().size - 1).let { if (it > 0) ", $it later repeats gone with it" else "" } + " (${where()})")
+        // A later repeat the band told of went with it
+        if (toldRun != mark.run && stands.none { it.run == toldRun }) toldRun = null
+        val ended = ran[mark.run] ?: if (answer == null) null else endedBefore(cut.last { it.run == mark.run })
+        when {
+            ended == null -> {}
+            answer != null -> {
+                // Stopped by the player themselves, no more of it was wanted than was made
+                val wanted = when ((ended.end as? MacroEnd.Stopped)?.cause) { MacroCause.ByHand(me), MacroCause.Acted(me) -> ended.made; else -> ended.rounds }
+                runEnded = Ended(ended.macro, ended.run, ended.rounds, mark.round, ended.end,
+                    Response(by, answer.id, answer.parentId, ownMarks(unsent).firstOrNull { it.run == mark.run }?.round),
+                    rest(ended.macro, mark.run, wanted, mark.round, answer.parentId))
+                // An answer to something before it began: nothing of it is there to tell of
+                if (left == null && answer.parentId != mark.run) toldRun = null
+            }
+            left == null -> forget(mark.run)
+            else -> {
+                val now = Ended(ended.macro, ended.run, ended.rounds, left.round, stopped(MacroCause.TakenBack(by)))
+                if (toldRun == mark.run) runEnded = now else keep(now)
+            }
+        }
+    }
+
+    /** The player's repeat over before the game was opened on this device, [mark] its last event's, or null where its macro isn't in their list any more. */
+    private fun endedBefore(mark: MacroMark): Ended? {
+        val macro = settings.macros.firstOrNull { it.id == mark.macro }
+        macroLog("the repeat after ${mark.run.take(8)} was made before the game was opened here: " + if (macro == null) "its macro ${mark.macro?.take(8)} isn't in the list any more" else "macro ${macro.id.take(8)}")
+        return macro?.let { Ended(it, mark.run, mark.rounds, mark.round, mark.end ?: MacroEnd.Done) }
+    }
+
+    /** How many actions of the player's the shown line holds of round [round] of their repeat [run]. */
+    private fun actionsMade(run: String, round: Int): Int = session.shownView()
+        .filter { it.macro?.run == run && it.macro.round == round && it.author == me.value && it.assumed == null }
+        .sumOf { e -> e.engine?.steps.orEmpty().count { s -> s.input?.let(Macros::action) == true } }
+
+    /** What is left of the player's repeat [run] of [macro] ×[rounds] after its round [round], cut short at the shown event [at], or null for nothing. */
+    private fun rest(macro: Macro, run: String, rounds: Int, round: Int, at: String): RoundsLeft? {
+        val first = session.shownView().firstOrNull { it.macro?.run == run && it.macro.round == round && it.author == me.value }
+        val more = rounds - round + if (first == null) 1 else 0
+        if (more < 1) return null
+        val from = session.stateAt(at) ?: return null.also { macroLog("nothing more of the repeat after ${run.take(8)} is offered: the state at ${at.take(8)} isn't here") }
+        // A round it had not begun has nothing to finish; else what lay on the Stack as it began, and how much more its last step leaves there
+        val stack = if (first == null) Macros.waiting(from.engine, me)
+            else session.stateAt(first.parentId)?.let { Macros.waiting(it.engine, me) + macro.steps.first().before + macro.steps.last().left }
+        // It was made in order: what the line holds of it are its first actions
+        val left = if (first == null) emptyList() else Macros.actions(macro.steps).drop(actionsMade(run, round)).let { Macros.toFinish(macro.steps, it) }
+        macroLog("$more rounds left of the repeat after ${run.take(8)} once round $round is finished: ${left.size} actions still to do" +
+            (if (first == null) " (it hadn't begun)" else "") + ", at most ${stack ?: "any number"} on the Stack")
+        return RoundsLeft(more, round, at, from, macro, left, stack, me)
+    }
+
+    /**
+     * HIS-297 (owner, 2026-12-24): the response that had cut the player's repeat is no longer on the line. Where its rounds stand again, the band says how the repeat ended as
+     * it had before; where the response had come while it went on, that it was interrupted, and the game log is told so (the others' devices would wait for its next
+     * rounds). Where they are gone for good, the band says how many stand. The rounds left can be repeated either way.
+     */
+    private fun answerGone() {
+        val gone = ran.values.filter { it.answer != null && it.run != run?.from && !session.knows(it.answer.event) }
+        for (ended in gone) answerGone(ended, ended.answer ?: continue)
+        // Of several that stand again the band tells of the last, as it did before
+        if (gone.any { it.run == toldRun }) ownMarks(session.shownView()).lastOrNull()?.run?.takeIf { it in ran }?.let { toldRun = it }
+    }
+
+    private fun answerGone(ended: Ended, answer: Response) {
+        val line = session.shownView()
+        // The point it was made at went too: whoever took that back is told of ([repeatCut])
+        val at = if (answer.at == session.lineStart) -1 else line.indexOfLast { it.id == answer.at }.takeIf { it >= 0 } ?: return
+        val lastAt = line.indexOfLast { it.macro?.run == ended.run && it.author == me.value }
+        val mark = line.getOrNull(lastAt)?.macro
+        val interrupted = stopped(MacroCause.Interrupted(answer.by))
+        val now = when {
+            mark == null -> null
+            lastAt <= at -> Ended(ended.macro, ended.run, ended.rounds, ended.made - 1, interrupted, rest = ended.rest)
+            mark.end != null -> Ended(ended.macro, ended.run, ended.rounds, mark.round, mark.end)
+            // Of the round it was at some events may never have reached the server
+            else -> (mark.round == answer.unsentRound).let { part ->
+                Ended(ended.macro, ended.run, ended.rounds, if (part) mark.round - 1 else mark.round, interrupted,
+                    rest = rest(ended.macro, ended.run, ended.rounds, mark.round, line[lastAt].id))
+            }
+        }
+        restTold = null
+        if (now != null) runEnded = now else forget(ended.run)
+        if (now != null && now.end == interrupted) endUntold = markOf(now.macro, now.run, now.rounds, now.made, interrupted)
+        macroLog("the response of ${answer.by.value.take(8)} in round ${ended.made}/${ended.rounds} of the repeat after ${ended.run.take(8)} left the line: " + when {
+            now == null -> "nothing of the repeat is left"
+            lastAt <= at -> "its later rounds are gone, ${now.made} stand"
+            else -> "its rounds stand again up to round ${mark?.round}, " + (if (mark?.end != null) "ended as before" else "${now.made} whole")
+        } + " (${where()})")
     }
 
     /**
@@ -4484,7 +5463,7 @@ class GameDevice(
             // SYS-077: the other player's own same event took the place of the run's last one (their pass for its assumption of it)
             val adoptedBy = adoptedAs(r.at)?.takeIf(::known)
             if (adoptedBy == null) {
-                endRun("its rounds were taken back (an undo or the other player's answer)", null)
+                endRun(stopped(MacroCause.TakenBack(null)))
                 return null
             }
             macroLog("round ${r.round}/${r.rounds}: its last event ${r.at.take(8)} became the other player's same ${adoptedBy.take(8)} (SYS-077)")
@@ -4497,7 +5476,7 @@ class GameDevice(
             val acted = after.firstOrNull { e -> e.author == opponent.value && e.assumed == null &&
                 e.engine?.steps.orEmpty().any { s -> s.input != null && s.input !is Input.Answer && s.input !is Input.PassPriority } }
             if (acted != null) {
-                endRun("the other player acted", null)
+                endRun(stopped(MacroCause.Acted(PlayerId(acted.author))))
                 return null
             }
             macroLog("round ${r.round}/${r.rounds}: ${after.size} event(s) of passes or answers came after its last one: it goes on from them")
@@ -4507,22 +5486,27 @@ class GameDevice(
         if (macroBudget <= 0) return false
         macroBudget--
         val due = if (session.behind) null else Rewind.lineDue(model, lines)
-        val plan = r.ahead?.takeIf { r.aheadAt == session.tip && due == null }
+        val plan = r.ahead?.takeIf { r.aheadAt == session.tip && r.aheadDue == due }
             ?: runCatching { plan(model.copy(), r.macro, due, tentative()) }.getOrElse { e ->
                 Faults.report("GameDevice", "macro round couldn't be worked out", mapOf("round" to "${r.round}/${r.rounds}", "error" to e.toString()))
-                endRun("its round couldn't be worked out ($e)", null)
+                endRun(stopped(MacroCause.Failed))
                 return false
             }
         r.ahead = null
         when (val end = plan.end) {
             is RoundEnd.Stop -> {
-                macroLog("round ${r.round}/${r.rounds} stops before it is made: ${end.why} (worked out to step ${end.step + 1} of " +
-                    "${r.macro.steps.size}; nothing of it made)")
-                // HIS-280: the game log says why on an event of its own (no event of the repeat carries the stop: none was made, or
-                // the stop wasn't foreseen as the round before it was made)
-                val mark = MacroMark(r.from, r.macro.steps.size, r.rounds, r.round - 1, MacroEnd.Stopped(end.why))
+                macroLog("round ${r.round}/${r.rounds} stops before it is made: ${end.said} (worked out to step ${Macros.numbered(r.macro.steps, end.step)} of " +
+                    "${Macros.count(r.macro.steps)}; nothing of it made)")
+                endRun(stopped(end.why))
+                // No round made: nothing for the game log, the band says why it can't begin
+                if (r.events == 0) {
+                    runEnded = null
+                    macroNotice = MacroNotice.CantRepeat(end.why)
+                    return false
+                }
+                // HIS-280: the game log says why on an event of its own (the stop wasn't foreseen as the round before it was made)
+                val mark = markOf(r.macro, r.from, r.rounds, r.round - 1, stopped(end.why))
                 makePlanned(Planned(assumed = false), mark)?.let { macroLog("the stop's own event couldn't be made: $it") }
-                endRun(end.why, MacroEnd.Stopped(end.why))
                 return false
             }
             RoundEnd.Done -> {
@@ -4532,25 +5516,29 @@ class GameDevice(
                 val stopAhead = next?.end as? RoundEnd.Stop
                 val mark = when {
                     r.round >= r.rounds -> MacroEnd.Done
-                    stopAhead != null -> MacroEnd.Stopped(stopAhead.why)
+                    stopAhead != null -> stopped(stopAhead.why)
                     else -> null
                 }
                 if (!apply(r, plan.events, mark)) return false
-                macroLog("round ${r.round}/${r.rounds}: ${plan.events.size} events (${plan.events.sumOf { it.inputs.size }} inputs) made; next " +
+                val inputs = plan.events.sumOf { it.inputs.size }
+                // A long round counts as several: the board is shown, and Stop heard, in between
+                macroBudget -= inputs / MACRO_ROUND_INPUTS
+                macroLog("round ${r.round}/${r.rounds}: ${plan.events.size} events ($inputs inputs) made; next " +
                     when {
                         next == null -> "none (the last)"
-                        stopAhead != null -> "round ${r.round + 1} would stop (worked out to step ${stopAhead.step + 1}): ${stopAhead.why}"
+                        stopAhead != null -> "round ${r.round + 1} would stop (worked out to step ${Macros.numbered(r.macro.steps, stopAhead.step)}): ${stopAhead.said}"
                         else -> "fits"
                     })
                 when (mark) {
-                    MacroEnd.Done -> { endRun("", MacroEnd.Done); return true }
-                    is MacroEnd.Stopped -> { r.round++; endRun(mark.reason, mark); return true }
+                    MacroEnd.Done -> { endRun(MacroEnd.Done); return true }
+                    is MacroEnd.Stopped -> { r.round++; endRun(mark); return true }
                     null -> {}
                 }
                 r.round++
                 r.at = session.tip
                 r.ahead = next
                 r.aheadAt = session.tip
+                r.aheadDue = null
                 return true
             }
         }
@@ -4560,11 +5548,13 @@ class GameDevice(
      * line's), [end] on the last; whether all were made (else the repeat ends). */
     private fun apply(r: Run, events: List<Planned>, end: MacroEnd?): Boolean {
         for ((i, planned) in events.withIndex()) {
-            val mark = MacroMark(r.from, r.macro.steps.size, r.rounds, r.round, end.takeIf { i == events.lastIndex })
+            val about = planned.inputs.firstOrNull()?.takeIf { planned.assumed }?.let { WhoActs.playerOf(model.engine, it) }
+            val mark = markOf(r.macro, r.from, r.rounds, r.round, end.takeIf { i == events.lastIndex },
+                first = about != null && r.told.add(about))
             val why = makePlanned(planned, mark)
             if (why != null) {
                 macroLog("round ${r.round}/${r.rounds}: event ${i + 1} of ${events.size} (${planned.inputs}) couldn't be made: $why")
-                endRun("a step couldn't be made ($why)", null)
+                stopRun(MacroCause.Failed)
                 return false
             }
             r.events++
@@ -4588,14 +5578,14 @@ class GameDevice(
             return "refused by the engine: ${e.message}"
         }
         if (before != null && shows(before, builder) != null) { session.abandon(); return "it would show a card held back" }
-        builder.mode = if (planned.assumed) opponentMode else settings.mode
+        builder.mode = if (planned.assumed) theirMode(model.engine) else mode
         builder.macro = mark
         val event = session.sendEvent()
         if (!planned.assumed) {
             origins[event.id] = true
             if (origins.size > MAX_ORIGINS) origins.remove(origins.keys.first())
         }
-        send(GameAction.Submit(Submission.of(event)))
+        send(GameAction.Submit(session.submission(event)))
         return null
     }
 
@@ -4607,8 +5597,11 @@ class GameDevice(
     private sealed interface RoundEnd {
         data object Done : RoundEnd
         /** The round can't be made as recorded, now or by waiting: the repeat stops before it (spec point 6; owner, 2026-12-12:
-         * a repeat runs deterministically, so where a round would wait it stops). [step]: the step it was worked out to. */
-        data class Stop(val why: String, val step: Int) : RoundEnd
+         * a repeat runs deterministically, so where a round would wait it stops). [step]: the step it was worked out to; [log]:
+         * more of it for the logs. */
+        data class Stop(val why: MacroCause, val step: Int, val log: String? = null) : RoundEnd {
+            val said: String get() = Macros.plain(why) + (log?.let { " ($it)" } ?: "")
+        }
     }
 
     /** A round worked out: its [events] up to [end], the state after them ([model]) and whether the line is tentative there. */
@@ -4616,7 +5609,7 @@ class GameDevice(
 
     /**
      * Works out a round of [macro] on [m] (a copy, used up): the player's steps by their qualifiers ([Macros.resolve]); the other
-     * player's passes assumed wherever they may be (CR 732.2a, as premoves), forced passes made for them; engine-automatic
+     * player's passes assumed wherever they may be (CR 733.2a, as premoves), forced passes made for them; engine-automatic
      * answers and the line's random answers as ever. Each event checked by the information rule while the line is (or becomes)
      * tentative. Anything the round would wait for stops it (owner, 2026-12-12: a macro automates the player's own actions):
      * any question of the other player's (even one their remembered answers or Quick would answer), a pass of theirs that
@@ -4624,8 +5617,17 @@ class GameDevice(
      */
     private fun plan(m: GameModel, macro: Macro, due: Int?, tentative0: Boolean): Plan {
         val steps = macro.steps
+        val round = Macros.round(m, steps)
         var step = 0
-        val made = mutableListOf<MutableList<ObjectId>>()
+        // How many steps it made (those that have nothing to do this time are left out)
+        var made = 0
+        /** What lies on the Stack under the round where its step to make comes: what [MacroStep.left] counts from. */
+        fun under(): Int = Macros.waiting(m.engine, me) - (if (step == 0) 0 else steps[step - 1].left)
+        // As the first step is made ([mine]); until then the recorded round's by how the Stack was as it began
+        var base = Macros.waiting(m.engine, me) + steps.first().before
+        // Whether the recorded round went on in the turn; the turn steps begun since the step before ([MacroStep.came])
+        val turns = Macros.turns(steps)
+        val came = mutableListOf(m.engine.turn.step)
         val events = mutableListOf<Planned>()
         var tentative = tentative0
         var open: OpenEvent? = null
@@ -4638,7 +5640,6 @@ class GameDevice(
             if (o.before != null && shownBy(o.before, o.builder, m) != null) {
                 o.builder.abandon()
                 step = o.step
-                made.clear(); o.made.forEach { made += it.toMutableList() }
                 return false
             }
             o.builder.build()
@@ -4646,15 +5647,20 @@ class GameDevice(
             if (o.planned.assumed) tentative = true
             return true
         }
-        /** Where the round is, for a stop's reason: the step it would make next. */
-        fun at() = if (step < steps.size) "step ${step + 1}" else "after step ${steps.size}"
-        fun stop(why: String): Plan {
+        /** The last step made, for a stop's reason (null: none yet). */
+        fun last(): Int? = (step - 1).takeIf { it >= 0 }
+        fun stop(why: MacroCause, log: String? = null): Plan {
             open?.builder?.abandon().also { open = null }
-            return Plan(events, RoundEnd.Stop(if (random) "$why (after a random result)" else why, step), m, tentative)
+            return Plan(events, RoundEnd.Stop(Macros.counted(why, steps), step, listOfNotNull(log, "after a random result".takeIf { random }).joinToString().ifEmpty { null }), m, tentative)
         }
         // TRN-067: the information rule holds a step back (the open event is taken back, [step] with it)
-        fun held() = stop("${at()}, it would show you a card the other player hasn't let you see yet")
-        fun done(): Plan = if (!close()) held() else Plan(events, RoundEnd.Done, m, tentative)
+        fun held() = stop(MacroCause.Hidden(step.coerceAtMost(steps.lastIndex), opponent))
+        fun done(): Plan = when {
+            !close() -> held()
+            // Every step was left out (a pass over what isn't there this time): nothing would be repeated
+            made == 0 -> stop(MacroCause.NotAllowed(0, Macros.doing(steps.first(), round)), "no step of the round has anything to do")
+            else -> Plan(events, RoundEnd.Done, m, tentative)
+        }
         /** Begins an event ([assumed]: the other player's input first) after ending the open one; false when the information
          * rule held that one back. */
         fun begin(assumed: Boolean): OpenEvent? {
@@ -4663,7 +5669,23 @@ class GameDevice(
             val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
             val b = EventBuilder(m, "~macro", "~macro", me.value)
             line?.let { b.startLine(it, assumeReveals.reshuffles(lineBranch)); line = null }
-            return OpenEvent(b, Planned(assumed), before, step, made.map { it.toList() }).also { open = it }
+            // STK-277: every choice asked, as in the recorded round
+            b.everyChoice = true
+            return OpenEvent(b, Planned(assumed), before, step).also { open = it }
+        }
+        /** The turn steps by which the recorded round came to the step to make, or to its end. */
+        fun way(): List<TurnStep> = if (step < steps.size) steps[step].came else steps.last().went
+        /** The round doesn't come to where the recorded one was; one without a step yet has begun somewhere else in the turn. */
+        fun wentOn(s: GameState): Plan {
+            val from = steps.first().came.lastOrNull()?.takeIf { step == 0 }
+            return stop(if (from != null) MacroCause.Elsewhere(ResumePoints.position(from), ResumePoints.position(s.turn.step))
+                else MacroCause.WentOn(last(), ResumePoints.position(s.turn.step)), "turn steps $came, recorded ${way()}")
+        }
+        /** What [b] made from its engine step [from] on: the objects of the step before, the turn steps begun. */
+        fun follow(b: EventBuilder, from: Int) {
+            val changes = b.engineSteps.drop(from).flatMap { it.changes }
+            round.made.lastOrNull()?.let { list -> Macros.newObjects(changes).forEach { if (it !in list) list += it } }
+            came += Macros.begun(changes)
         }
         /** The open event to add the player's own or an automatic input to (a new one after an assumed input when [own]). */
         fun ownEvent(own: Boolean): OpenEvent? = open?.takeIf { !own || !it.planned.assumed } ?: begin(false)
@@ -4678,110 +5700,162 @@ class GameDevice(
                 if (b.engineSteps.size > k) random = true
             } catch (e: RuntimeException) { b.takeBack(mark); return e.message ?: "refused" }
             o.planned.inputs += input
-            made.lastOrNull()?.let { list -> Macros.newObjects(b.engineSteps.drop(from0).flatMap { it.changes }).forEach { if (it !in list) list += it } }
+            follow(b, from0)
             return null
         }
         /** The player's own step at their decision or priority: null to go on, else how the round ends. */
         fun mine(): Plan? {
             if (step >= steps.size) return done()
             val s = steps[step]
-            when (val r = Macros.resolve(s, step, m, me, made)) {
-                is Macros.Resolution.Failed -> return stop("step ${step + 1}, ${r.why}")
+            if (made == 0) base = under()
+            when (val r = Macros.resolve(s, step, m, me, round)) {
+                is Macros.Resolution.Failed -> return stop(r.why)
                 is Macros.Resolution.Made -> {
                     val o = ownEvent(own = true) ?: return held()
-                    made += mutableListOf<ObjectId>()
-                    perform(o, r.input, false)?.let { made.removeAt(made.lastIndex); return stop("step ${step + 1}, ${s.text.lowercase()} can't be done now") }
+                    val from = o.builder.engineSteps.size
+                    val payment = m.engine.pending?.decision as? Decision.ManaPayment
+                    round.next(r.chosen)
+                    came.clear()
+                    perform(o, r.input, false)?.let { return stop(MacroCause.NotAllowed(step, Macros.doing(s, round)), "${r.input}: $it") }
+                    // Owner, 2026-12-24: autotapped anew each round, but never taking more from the player than the recorded payment took
+                    if (payment != null && s.answer != Qualifier.SameAnswer) {
+                        val changes = o.builder.engineSteps.drop(from).firstOrNull { it.input != null }?.changes.orEmpty()
+                        Macros.costlier(step, s, r.input, changes, payment.player, m, round)?.let { return stop(it, "recorded ${s.price}, autotapped ${r.input}") }
+                    }
                     step++
+                    made++
                     return null
                 }
             }
         }
-        val cap = 64 + steps.size * 16
+        /** The game is over on [s], or over for this player (CR 800.4a): the round is made up to there (owner, 2026-12-24), unless they would lose by
+         * it, or nobody would win; with nothing of it made yet there is no round any more. */
+        fun over(s: GameState): Plan {
+            val result = Engine.result(s)
+            if (made == 0 && events.isEmpty() && open == null) return stop(MacroCause.GameOver, "$result")
+            // CR 104.4a: every player losing at once is a draw
+            val lost = result != GameResult.Draw && (s.player(me).lost || result is GameResult.Won && result.winner != me)
+            if (lost || result !is GameResult.Won) return stop(MacroCause.GameEnds(last(), me.takeIf { lost }), "$result")
+            return if (close()) Plan(events, RoundEnd.Done, m, tentative) else held()
+        }
         var n = 0
         while (true) {
-            if (++n > cap) return stop("more than $cap inputs in one round")
+            if (++n > MAX_ROUND_INPUTS) return stop(MacroCause.Endless, "more than $MAX_ROUND_INPUTS inputs in one round")
             val s = m.engine
-            if (Engine.result(s) != null) return if (step >= steps.size) done() else stop("the game ended")
+            if (Engine.result(s) != null || s.player(me).lost) return over(s)
             val d = s.pending?.decision
             if (d != null) {
                 if (d is Decision.Random) {
                     val o = ownEvent(own = false) ?: return held()
+                    val from = o.builder.engineSteps.size
                     o.builder.answerRandoms()
+                    follow(o.builder, from)
                     random = true
                     continue
                 }
                 if (d is Decision.NamedCard) {
                     val named = (if (Host.decider(s, d.player) == me) namedCard(d) else null)
-                        ?: return stop("${at()}, a card to name whose data isn't loaded")
+                        ?: return stop(MacroCause.NotLoaded(last()), "$d")
                     val o = ownEvent(own = true) ?: return held()
-                    perform(o, named, false)?.let { return stop(it) }
+                    perform(o, named, false)?.let { return stop(MacroCause.Failed, "$named: $it") }
+                    continue
+                }
+                if (Host.decider(s, d.player) == me) {
+                    // The recorded round passed first to let its question come: here that was done before the round began
+                    if (made == 0 && step == 0) repeat(Macros.beginsAt(steps, m, d, round) ?: 0) { round.next(); came.clear(); step++ }
+                    if (if (step < steps.size) !Macros.answers(steps[step], m, d, round) else !Macros.endsAt(steps, m, d, round)) {
+                        // Another question than the recorded round's: one they answered before it came, or one with a single possible answer, leaves
+                        // them nothing to decide (a payment does: it takes something from them; so does the only way left to pay a cost that the game asks
+                        // about all the same, STK-283)
+                        val pays = d is Decision.ManaPayment || d is Decision.ChooseOption && d.unpayable.isNotEmpty()
+                        val only = WhoActs.automaticAnswer(m, d) ?: (if (pays) null else WhoActs.quickAnswer(m, d))
+                            ?: return stop(Macros.newQuestion(minOf(step, steps.lastIndex), m, d, round, after = step >= steps.size))
+                        val o = ownEvent(own = true) ?: return held()
+                        perform(o, only, false)?.let { return stop(MacroCause.Failed, "$only: $it") }
+                        continue
+                    }
+                    mine()?.let { return it }
                     continue
                 }
                 WhoActs.automaticAnswer(m, d)?.let { a ->
                     val o = ownEvent(own = false) ?: return held()
-                    perform(o, a, false)?.let { return stop(it) }
+                    perform(o, a, false)?.let { return stop(MacroCause.Failed, "$a: $it") }
                     continue
                 }
-                if (Host.decider(s, d.player) == me) { mine()?.let { return it }; continue }
                 // Owner, 2026-12-12: the other player's decisions are left out of macros, so their question stops the round
-                return stop("${at()}, the other player would be asked a question")
+                return stop(MacroCause.TheirChoice(last(), Host.decider(s, d.player)), "${d.kind} ${d.id.value}")
             }
-            val holder = s.priority.holder ?: return if (step >= steps.size) done() else stop("the game went on to " + s.turn.step.toString().replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase())
+            val holder = s.priority.holder
+            val next = steps.getOrNull(step)?.input
+            val declares = next is Input.DeclareAttackers || next is Input.DeclareBlockers
+            // How many turn steps the recorded round went through from here to the step to make, or to its end (null: it went another way)
+            val ahead = if (step == 0) Macros.ahead(way(), s.turn.step) else Macros.ahead(way(), came)
+            if (holder == null) {
+                if (step >= steps.size && ahead != null && ahead <= 0) return done()
+                // CR 508.1, 509.1: attackers or blockers are awaited. The player's own are a step of theirs; the other player's blocks are theirs
+                // to choose, as any question
+                val awaited = s.players.firstNotNullOfOrNull { p -> Engine.options(s, p.id, m.keptView(), EnginePreferences.of(s))
+                    .firstOrNull { it is Input.DeclareAttackers || it is Input.DeclareBlockers }?.let { Host.decider(s, p.id) to it } }
+                if (awaited != null && awaited.first != me) return stop(MacroCause.TheirChoice(last(), awaited.first), "attackers or blockers, ${s.turn.step}")
+                if (awaited == null || declares && step > 0 && ahead != 0 || !declares && step == 0 && ahead == null) return wentOn(s)
+                if (!declares) return stop(MacroCause.NewQuestion(minOf(step, steps.lastIndex), if (awaited.second is Input.DeclareAttackers) "attackers" else "blockers",
+                    after = step >= steps.size), "turn steps $came, recorded ${way()}")
+                mine()?.let { return it }
+                continue
+            }
             if (Host.decider(s, holder) == me) {
-                // The next step answers a question still to come over the Stack (the recorded round's pass here was made for the
-                // player by the other device's assumption of it, or folded in elsewhere): the player's pass lets it come
-                val awaits = step < steps.size && steps[step].input is Input.Answer && s.stack.isNotEmpty()
-                if (step < steps.size && (Stops.forcedPass(m, holder) || awaits)) {
+                // The round goes through the turn steps of the recorded one ([MacroStep.came]) and by the Stack as it had it
+                // ([MacroStep.left]), whoever could do what at each pass there and here (a forced pass is no step, STK-246): what lies on the
+                // Stack beyond it resolves before the next step, all of it before a pass that was made with nothing there, and a question still
+                // to come over the Stack is let come (the one the round begins with from all that lies there)
+                val more = s.stack.size - base - (if (step == 0) 0 else steps[step - 1].left)
+                val over = s.stack.isNotEmpty() && (more > 0 || next is Input.Answer && (made == 0 || s.stack.size > base) || next is Input.PassPriority && steps[step].idle)
+                // Whether the round's first step has its place in the turn: the recorded one went on in the turn from there, or it is the turn's own
+                // (an attack, blocks, a pass with nothing on the Stack)
+                val bound = step > 0 || turns || declares || next is Input.PassPriority && steps[0].idle
+                val passes = when {
+                    // Any other is made where the round begins, wherever the recording was begun, or where they can first do something
+                    !bound && next !is Input.Answer -> if (s.stack.isNotEmpty()) over else ahead != 0 && Stops.forcedPass(m, holder)
+                    // Never by itself past their own main phase, where the recorded round had a step (their pass there is one)
+                    ahead != null && ahead > 0 -> if (Stops.stop(s, holder)) return wentOn(s) else true
+                    ahead == 0 || ahead != null && step >= steps.size || !bound && s.stack.isNotEmpty() -> over
+                    step > 0 -> return wentOn(s)
+                    // A round begun elsewhere in the turn goes on to where the recorded one began: while they can do nothing, over what lies on the Stack,
+                    // to the attack or the blocks it begins with (CR 507.2, 508.2), or out of the combat phase the round before ended in
+                    Stops.forcedPass(m, holder) -> true
+                    !bound -> false
+                    s.stack.isNotEmpty() || turns && Macros.combat(s.turn.step) || next is Input.DeclareAttackers && s.turn.step == TurnStep.BeginningOfCombat ||
+                        next is Input.DeclareBlockers && s.turn.step == TurnStep.DeclareAttackers -> true
+                    else -> return wentOn(s)
+                }
+                if (passes) {
                     val o = ownEvent(own = true) ?: return held()
-                    perform(o, Input.PassPriority(holder), false)?.let { return stop(it) }
+                    perform(o, Input.PassPriority(holder), false)?.let { return stop(MacroCause.Failed, "the player's pass: $it") }
                     continue
                 }
+                // A pass over something that isn't there this time: made, it would let something else resolve or move the game on
+                val nothingThere = next is Input.PassPriority && !steps[step].idle && (more < 0 || s.stack.isEmpty())
+                // Attacking with nothing where nothing could attack this time: the game didn't ask (CR 508.8)
+                if (nothingThere || next is Input.DeclareAttackers && next.attacks.isEmpty()) { round.next(); came.clear(); step++; continue }
                 mine()?.let { return it }
                 continue
             }
             if (Stops.forcedPass(m, holder)) {
                 val o = ownEvent(own = false) ?: return held()
-                perform(o, Input.PassPriority(holder), false)?.let { return stop(it) }
+                perform(o, Input.PassPriority(holder), false)?.let { return stop(MacroCause.Failed, "a forced pass: $it") }
                 continue
             }
-            // CR 732.2a, I-D57: the other player's pass assumed, as a premove's
+            // CR 733.2a, I-D57: the other player's pass assumed, as a premove's
             val pass = Input.PassPriority(holder)
-            if (!assumable(pass, m)) return stop("${at()}, the other player's pass can't be assumed there")
+            if (!assumable(pass, m)) return stop(MacroCause.TheirMove(last(), Host.decider(s, holder)))
             val o = begin(true) ?: return held()
-            perform(o, pass, true)?.let { return stop("their pass can't be assumed ($it)") }
+            perform(o, pass, true)?.let { return stop(MacroCause.TheirMove(last(), Host.decider(s, holder)), it) }
         }
     }
 
     /** The event a round being worked out has open: its [builder], what it makes ([planned]), the state before it when the
-     * information rule judges it ([before]), and the round's [step] and [made] when it began (taken back with it). */
-    private class OpenEvent(val builder: EventBuilder, val planned: Planned, val before: InformationRule.Before?, val step: Int,
-        val made: List<List<ObjectId>>)
-
-    /** Spec point 9: "Skip 10" ([rounds]) or "Skip to end" (null) of the other player's repeat played back: its events shown at
-     * once up to that round, a stop of the player's or a reveal panel. Personal: nothing is sent. */
-    private fun skipMacro(rounds: Int?): Boolean {
-        val mark = session.buffered.firstOrNull()?.macro ?: run { macroLog("skip refused: no repeat played back"); return false }
-        val until = rounds?.let { mark.round + it }
-        var shown = 0
-        syncReveals()
-        catchUp = false
-        while (session.behind && !needsReload && !holding && !session.drafting && session.pending.isEmpty() && revealsOpen.isEmpty()) {
-            val e = session.buffered.first()
-            val m = e.macro
-            if (m == null || m.run != mark.run || (until != null && m.round >= until)) break
-            if (stopAt(e) != null) break
-            session.showNext()
-            shown++
-            syncReveals()
-            showsOpen.clear()
-        }
-        showResultOks()
-        if (!session.behind) { pausing = false; catchUp = false }
-        macroLog("${if (rounds == null) "Skip to end" else "Skip $rounds"} of the repeat after ${mark.run.take(8)} from round ${mark.round}/${mark.rounds}: " +
-            "$shown events shown at once, now ${session.buffered.firstOrNull()?.macro?.let { "round ${it.round}" } ?: "past it"}" +
-            "${if (revealsOpen.isNotEmpty()) ", stopped at a reveal" else ""}; ${viewState()}")
-        return true
-    }
+     * information rule judges it ([before]), and the round's [step] when it began (taken back with it). */
+    private class OpenEvent(val builder: EventBuilder, val planned: Planned, val before: InformationRule.Before?, val step: Int)
 
     /** The device's reproduction bundle (I-D43) on the engine-state model, with [codec] (the game's definitions). */
     fun repro(codec: EngineJson): GameRepro {
@@ -4833,9 +5907,17 @@ class GameDevice(
          * from the server). */
         const val KEPT_EVENTS = 64
         private const val MAX_ORIGINS = 256
+        /** Macros: how many points inside other players' repeats Undo can go back to ([steppedFrom]). */
+        private const val MAX_STEPPED = 2000
+        /** How many of the player's repeats over are kept ([ran]). */
+        private const val MAX_RAN = 20
         private const val MAX_AUTOMATIC_EVENTS = 200
-        /** Macros: the rounds of a repeat one [advance] makes at most (the board is published between, so its band counts on). */
+        /** Macros: the inputs one round is worked out to at most: twenty creatures' triggers a few times over are some hundreds. */
+        private const val MAX_ROUND_INPUTS = 1000
+        /** Macros: the rounds of a repeat one [advance] makes at most (the board is published between, so its band counts on), one of more than
+         * [MACRO_ROUND_INPUTS] inputs counted as several. */
         const val MACRO_ROUNDS_PER_ADVANCE = 20
+        private const val MACRO_ROUND_INPUTS = 20
         /** TRN-119 (owner 2026-12-04): how many steps made by itself a [landing] follows before it says it can't foresee it. */
         const val MAX_LANDING_STEPS = 16
         /** The id a [landing]'s points are named by after its first step (no event of the game: foreseen only). */
@@ -5106,7 +6188,8 @@ class GameDevice(
          * HIS-114 (owner playtest 2026-11-09): the cards [change] of [step] in [event] moved out of a public pile (a graveyard,
          * or exile face up) into a hidden zone (a hand, a library), one [Reveal] per player who moved them, pile and zone,
          * with [Reveal.left]. Who moved them: the controller of what made the move, else the player of the step's input
-         * (a cost), else the card's owner. Tokens are left out (they cease to exist there).
+         * (a cost), else the card's owner. Tokens are left out (they cease to exist there). Cards put into a library are listed by
+         * name: its owner doesn't reveal the order they went in (HIS-062, CR 401.4; push review 2026-12-24).
          */
         private fun leftPiles(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change.ZoneChange,
             items: (ObjectId) -> arcanum.engine.state.StackItem?): List<Reveal> {
@@ -5121,7 +6204,9 @@ class GameDevice(
             }.groupBy { m -> Triple(change.by?.controller ?: inputPlayer ?: m.before.owner, m.from to m.to, m.after.owner) }
                 .map { (key, moves) ->
                     val (mover, zones, owner) = key
-                    Reveal(event.id, mover, moves.map { it.before.card }.distinct(), sourceOf(step, change.by), change.by?.name,
+                    val listed = if (zones.second != arcanum.api.Zone.Library) moves
+                        else moves.sortedWith(compareBy({ it.before.definition.faces.first().name }, { it.before.card.value }))
+                    Reveal(event.id, mover, listed.map { it.before.card }.distinct(), sourceOf(step, change.by), change.by?.name,
                         LeftPile(zones.first, zones.second, owner), item = change.by?.item?.let(items))
                 }
         }
@@ -5212,7 +6297,7 @@ class GameDevice(
          */
         fun sameEndTurn(seen: GameState, now: GameState, me: PlayerId): Boolean = sameDecision(seen, now) ||
             (seen.turn.active == me && now.turn.active == me && seen.turn.number == now.turn.number &&
-                now.stack.all { it in seen.stack || now.stackItems[it]?.controller == me })
+                now.stack.all { it in seen.stack || StackControl.of(now, it) == me })
 
         /**
          * TRN-027, SYS-135 (merge gate 2026-11-21, e2e CatchUpPlaybackTest): whether [me]'s opening declaration (Keep, Mulligan,
@@ -5269,7 +6354,7 @@ class GameDevice(
                         lineBranch = snapshot.lineBranch)
                 } to codec
             }
-            return device(GameSession(base, baseId, events, local, me)) to codec
+            return device(GameSession(base, baseId, events, local, me)).also { it.showOwn() } to codec
         }
     }
 }

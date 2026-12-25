@@ -1,0 +1,69 @@
+package org.asyncttwiz.android
+
+import arcanum.api.Zone
+import org.asyncttwiz.android.EngineScene.Card
+import org.asyncttwiz.android.EngineScene.Companion.ALICE
+import org.asyncttwiz.protocol.PlayZone
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * WEB-144 (owner, 2026-12-24): under the desktop overlay of a cast that shows its payment the cards that can pay stay bright and take their
+ * clicks: those with a mana ability usable now, exactly where they are seen.
+ */
+class PromptOpeningsTest {
+    // WEB-144, CR 605.1a, 702.51a: a ready Shard; not one tapped already, nor a Censer whose ability makes mana but moves a card from a library (no mana
+    // ability), nor a creature that could only be tapped for convoke, which the payment itself does take (STK-024)
+    @Test fun onlyAManaAbilityUsableNowCanPayThroughTheDimming() {
+        val scene = EngineScene()
+        val shard = Card("Ember Shard", type = "Artifact", text = "{T}: Add {R}.")
+        val (ready) = scene.put(ALICE, Zone.Battlefield, shard)
+        scene.put(ALICE, Zone.Battlefield, shard) { it.copy(tapped = true) }
+        scene.put(ALICE, Zone.Battlefield, Card("Ember Censer", type = "Artifact", text = "{T}, Mill a card: Add {R}."))
+        val (scout) = scene.put(ALICE, Zone.Battlefield, Card("Ember Scout", "{R}", "Creature — Goblin", power = "1", toughness = "1"))
+        val (rally) = scene.put(ALICE, Zone.Hand, Card("Ember Rally", "{X}{R}", "Sorcery", "Convoke\nYou gain X life."))
+        val play = scene.board(ALICE)
+        val cast = CastController(ALICE, { play }, { }, engineSend = { null })
+        assertEquals(emptySet(), cast.manaSources(), "nothing is cast")
+        assertTrue(cast.start(rally.card.value))
+        assertTrue(cast.paying, "its X panel shows the payment")
+        assertEquals(setOf(ready.card.value, scout.card.value), cast.payableSources())
+        assertEquals(setOf(ready.card.value), cast.manaSources())
+    }
+
+    private fun card(id: String, bounds: TableBounds, visible: List<TableBounds> = listOf(bounds), viewport: String = "battlefield/$ALICE", leaving: Boolean = false) =
+        TableItem("$viewport/$id", bounds, id, "", owner = ALICE, zone = PlayZone.BATTLEFIELD, kind = TableItemKind.CARD, viewport = viewport, cardId = id,
+            visible = visible, leaving = leaving)
+
+    // WEB-144, STK-024: the whole card with room for its amber outline is bright, its corner chip too; clicks go through on just the card and the chip;
+    // nothing of another card, its copy on the combat band or a card on its way out
+    @Test fun aCardThatCanPayIsOpenWithItsChip() {
+        val at = TableBounds(100f, 100f, 40f, 56f)
+        val chip = TableBounds(130f, 92f, 20f, 16f)
+        val shard = card("shard", at)
+        val scout = card("scout", TableBounds(200f, 100f, 40f, 56f))
+        val scene = TableScene(listOf(shard, scout, card("shard", TableBounds(100f, 300f, 40f, 56f), viewport = "combat"),
+            card("shard", TableBounds(100f, 400f, 40f, 56f), leaving = true)), emptyList())
+        val open = DimOpenings.of(scene, setOf("shard"), mapOf(shard.id to chip, scout.id to TableBounds(230f, 92f, 20f, 16f)))
+        assertEquals(setOf(at, chip), open.touch.toSet())
+        assertEquals(setOf(TableBounds(93f, 93f, 54f, 70f), chip), open.bright.map { it.first }.toSet())
+        assertTrue(DimOpenings.of(scene, emptySet(), emptyMap()).none)
+    }
+
+    // WEB-144: of a card another one partly covers only what is seen is open: a click on the covering card doesn't go through, nor is its edge bright
+    @Test fun whatCoversACardThatCanPayStaysDimmed() {
+        val seen = TableBounds(100f, 100f, 25f, 56f)
+        val scene = TableScene(listOf(card("shard", TableBounds(100f, 100f, 40f, 56f), visible = listOf(seen)),
+            card("aura", TableBounds(125f, 100f, 40f, 56f))), emptyList())
+        val open = DimOpenings.of(scene, setOf("shard"), emptyMap())
+        assertEquals(listOf(seen), open.touch)
+        assertEquals(TableBounds(93f, 93f, 32f, 70f), open.bright.single().first)
+    }
+
+    // WEB-144: a card wholly covered or out of the battlefields' room has no opening
+    @Test fun aCardNotSeenHasNoOpening() {
+        val scene = TableScene(listOf(card("shard", TableBounds(100f, 100f, 40f, 56f), visible = emptyList())), emptyList())
+        assertTrue(DimOpenings.of(scene, setOf("shard"), emptyMap()).none)
+    }
+}

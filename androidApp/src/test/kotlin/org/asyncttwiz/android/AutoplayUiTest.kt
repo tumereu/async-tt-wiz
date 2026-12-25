@@ -88,6 +88,28 @@ class AutoplayUiTest {
         refresh()
     }
 
+    // STK-176, STK-233 (push review 2026-12-24): Remember turned on is still on after the panel's eye hid it and showed it again, and OK
+    // remembers the group of triggers
+    @Test fun rememberStaysOnThroughTheEye() {
+        render()
+        kit.opening()
+        castTwin()
+        assertIs<Decision.OrderTriggers>(pending(), "the Twin's two triggers to order")
+        fun eye(action: String) {
+            compose.onNode(hasContentDescription("$action Automatum panel") and hasClickAction(), useUnmergedTree = true).performClick()
+            compose.mainClock.advanceTimeBy(400)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithContentDescription("Remember").assertIsOff().performClick()
+        eye("Hide")
+        compose.onNodeWithContentDescription("Remember").assertDoesNotExist()
+        eye("Show")
+        compose.onNodeWithContentDescription("Remember").assertIsOn()
+        compose.onNodeWithText("OK").performClick()
+        refresh()
+        assertIs<Remembered.Order>(remembered().single(), "the group remembered")
+    }
+
     // STK-232, STK-233, STK-239, STK-183, STK-185, TRN-010 (Autoplay, owner 2026-12-06): Remember on the order of Alice's triggers and on her "you may"
     // remembers them; Table actions → Autoplay lists both with their cards; clearing the "you may" asks it again next time
     // while the remembered order goes on by itself

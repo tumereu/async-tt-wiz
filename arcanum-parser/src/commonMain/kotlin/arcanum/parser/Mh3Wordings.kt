@@ -183,7 +183,7 @@ internal object Mh3 {
     /** "Create a Spellgorger Weird token." (a token named only here, defined by the card's reminder text) */
     val CREATE_NAMED_TOKEN = Regex("""Create an? ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*) token\.""")
     /** The reminder that defines it: "Create a Spellgorger Weird token. (It's a {2}{R} 2/2 Weird creature with "…")" */
-    val REMINDER_TOKEN_IN_TEXT = Regex("""Create an? ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*) token\. \(It's an? ([^)]+?)\.?\)""")
+    val REMINDER_TOKEN_IN_TEXT = Regex("""[Cc]reate an? ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*) token\. \(It's an? ([^)]+?)\.?\)""")
     /** The reminder's description: "{2}{R} 2/2 Weird creature with "…"" (mana cost, P/T, colours, types, abilities) */
     val REMINDER_TOKEN = Regex("""(?:((?:\{[^}]+\})+) )?(\d+/\d+) (?:((?:white|blue|black|red|green|colorless)(?: and (?:white|blue|black|red|green))?) )?((?:[A-Z]\w+ )*(?:artifact )?creature)(?: with (.+))?""")
     /** "Whenever …, choose one that hasn't been chosen this turn. Create a creature token with those characteristics." */

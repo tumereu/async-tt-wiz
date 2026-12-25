@@ -316,6 +316,8 @@ internal object EventMatcher {
         is EventPattern.Attach -> {
             fun attached(id: ObjectId, onto: TargetRef): TriggerEvent? {
                 val to = (onto as? TargetRef.Object)?.id
+                // vcube chunk 02: nor is a card in a graveyard an Aura enchants (CR 109.2)
+                if (to != null && e.board.state.obj(to)?.let { it.zone != Zone.Battlefield } == true) return null
                 // cr 21: a player isn't "a creature" or "a permanent" (a Curse put onto one)
                 return if (e.matches(pattern.objects, id) && (if (to == null) pattern.to == ObjectFilter.Any else e.matches(pattern.to, to)))
                     TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))) + listOfNotNull(to?.let { RoleObjects(EventRole.To, listOf(it)) })) else null
@@ -381,6 +383,10 @@ internal object EventMatcher {
         // CR 309.7
         is EventPattern.CompletesDungeon -> ((change as? Change.Happened)?.event as? GameEvent.CompletedDungeon)
             ?.takeIf { e.matches(pattern.players, it.player) }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+        // vcube: CR 726.1, 726.3: also as the monarch leaves the game (726.4)
+        is EventPattern.BecomesMonarch -> (change as? Change.PlayerStatusChanged)
+            ?.takeIf { it.before == null && it.after == arcanum.engine.state.PlayerStatus.Designated(arcanum.api.Designation.Monarch) && e.matches(pattern.players, it.player) }
+            ?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
         is EventPattern.BecomesLevel -> ((change as? Change.Happened)?.event as? GameEvent.BecameLevel)
             ?.takeIf { it.level == pattern.level && e.matches(pattern.objects, it.id) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))))) }.orEmpty()
@@ -671,6 +677,8 @@ internal object EventMatcher {
     private fun unattached(e: Evaluator, change: Change, pattern: EventPattern.Unattach): List<TriggerEvent> {
         fun unattachedFrom(id: ObjectId, from: TargetRef): TriggerEvent? {
             val fromId = (from as? TargetRef.Object)?.id
+            // vcube chunk 02: a card in a graveyard an Aura enchanted isn't a permanent (CR 109.2)
+            if (fromId != null && e.board.state.obj(fromId)?.let { it.zone != Zone.Battlefield } == true) return null
             if (!e.matches(pattern.objects, id) || (fromId != null && !e.matches(pattern.from, fromId))) return null
             return TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))) + listOfNotNull(fromId?.let { RoleObjects(EventRole.From, listOf(it)) }))
         }

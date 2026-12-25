@@ -377,6 +377,22 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
     set -- "-Pkotlin.daemon.jvmargs=-Xmx7g -Datw.kotlin.daemon=merge-gate" "$@"
     run_slot "$@"
     rc=$?
+    # A Kotlin daemon killed mid-compile (the build slice's memory cap) makes the plugin fall back to compiling without
+    # it, and that compile can succeed with no classes at all: the test task after it then runs no tests and the build
+    # still passes (2026-12-24). So a run whose log says so runs once more, with the Kotlin caches and compiled classes
+    # cleared (or the empty output counts as up to date); losing the daemon again fails the stage.
+    if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
+        say "[$name] the Kotlin daemon was lost mid-compile after $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s (its fallback compile can leave no classes and run no tests): clearing build/kotlin and build/classes and running the stage once more"
+        mv "$out" "$out.daemon-lost"
+        pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon' | xargs -r kill
+        find "$wt" \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
+        run_slot "$@"
+        rc=$?
+        if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
+            say "[$name] the Kotlin daemon was lost mid-compile again: failing the stage, as its tests may not have run"
+            [ $rc != 0 ] || rc=1
+        fi
+    fi
     # The kept worktree's Kotlin incremental caches can go stale after a large merge ("Incremental compilation failed");
     # that says nothing about the branch, so the caches are cleared and the stage runs once more, its time included.
     if [ $rc != 0 ] && grep -q 'Incremental compilation failed' "$out"; then

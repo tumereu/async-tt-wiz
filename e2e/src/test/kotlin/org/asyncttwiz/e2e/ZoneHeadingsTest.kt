@@ -20,7 +20,7 @@ import kotlin.test.assertTrue
 class ZoneHeadingsTest : E2e() {
     private val inChoice = hasAnyAncestor(hasContentDescription("Automatum choice"))
 
-    // STK-285, STK-224, STK-244: Bob's hand and graveyard each under a heading, the Mountain of his hand that can't be chosen dimmed in the
+    // STK-286, STK-224, STK-244: Bob's hand and graveyard each under a heading, the Mountain of his hand that can't be chosen dimmed in the
     // hand's row, no "Other cards"; Bob's own panel says "Your hand" and "Your graveyard"; the Cub picked from his hand is exiled
     @Test fun cardsOfTwoZonesAreUnderAHeadingEach() {
         startGame(TestDeck("Remorses", listOf(TestCards.mountain to 10, TestCards.remorse to 15, TestCards.erosion to 15)),

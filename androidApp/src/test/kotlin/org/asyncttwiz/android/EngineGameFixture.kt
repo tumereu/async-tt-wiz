@@ -89,7 +89,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val EXPOSURE = "Ember Exposure"
         /** ZON-144 (problem report PPNPF6): a free look at its caster's top card that asks about it only when it's a creature card. */
         const val AUGUR = "Ember Augur"
-        /** STK-285 (problem report 39RUB9): a free choice of a card of a revealed hand or of a graveyard. */
+        /** STK-286 (problem report 39RUB9): a free choice of a card of a revealed hand or of a graveyard. */
         const val REMORSE = "Ember Remorse"
         /** Mills each opponent three cards for free, to fill a graveyard. */
         const val EROSION = "Ember Erosion"

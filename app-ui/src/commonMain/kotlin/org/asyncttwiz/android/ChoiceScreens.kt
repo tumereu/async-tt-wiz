@@ -422,7 +422,7 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                     ((if (shape.search) engine?.let { searchedOthers(it, decision) }.orEmpty() else emptyList()) + among).distinct()
                 }
                 val otherCards = others.map { it to choiceCardOf(flow, play, viewer, it) }.sortedBy { it.second.name }
-                // STK-285: cards of several zones under a heading per zone, those that can't be chosen dimmed after the others there
+                // STK-286: cards of several zones under a heading per zone, those that can't be chosen dimmed after the others there
                 val parts = zoneParts(shownCards, otherCards.map { it.first }) { id -> engine?.obj(id)?.let { ZonePlace.of(it.zone, it.owner.value) } }
                 androidx.compose.runtime.LaunchedEffect(decision.id, parts) {
                     AppLog.info("decision", "Choice ${decision.id.value} by zone: ${zonePartsLog(parts) { cards[it.toString()]?.name ?: "$it" }}")

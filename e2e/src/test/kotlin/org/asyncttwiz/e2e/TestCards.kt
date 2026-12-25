@@ -311,7 +311,7 @@ object TestCards {
     /** ZON-144 (problem report PPNPF6, Frost Augur's wording): a look at the caster's own top card that asks about it only when it's a creature card. */
     val augur = card("Ember Augur", "Sorcery", "{0}",
         "Look at the top card of your library. If it's a creature card, you may reveal it and put it into your hand.")
-    /** STK-285 (problem report 39RUB9, Agonizing Remorse's wording): a choice from a revealed hand or a graveyard. */
+    /** STK-286 (problem report 39RUB9, Agonizing Remorse's wording): a choice from a revealed hand or a graveyard. */
     val remorse = card("Ember Remorse", "Sorcery", "{0}", "Target opponent reveals their hand. You choose a nonland card from it or a card " +
         "from their graveyard. Exile that card. You lose 1 life.")
     /** Fills the opponent's graveyard before an Ember Remorse. */

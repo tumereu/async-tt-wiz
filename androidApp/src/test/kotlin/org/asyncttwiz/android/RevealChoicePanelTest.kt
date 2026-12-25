@@ -187,7 +187,7 @@ class RevealChoicePanelTest {
             "border of a pick beside the other two.")
     }
 
-    // STK-285, STK-224, STK-244 (problem report 39RUB9): Alice mills Bob and casts an Ember Remorse: her choice has his hand's cards under "Bob's
+    // STK-286, STK-224, STK-244 (problem report 39RUB9): Alice mills Bob and casts an Ember Remorse: her choice has his hand's cards under "Bob's
     // hand", the Mountains she can't choose dimmed after the Pups there, and his graveyard's under "Bob's graveyard"; Bob's panel says "Your …"
     @Test fun cardsOfTwoZonesAreUnderAHeadingEach() {
         val (g, alice) = aliceCasts(EngineGameFixture.Choices.EROSION, listOf(EngineGameFixture.Choices.PUP, "Mountain", "Mountain"),

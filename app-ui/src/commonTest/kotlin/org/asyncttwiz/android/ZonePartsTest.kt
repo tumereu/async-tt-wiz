@@ -6,14 +6,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** STK-285, ZON-144 (problem reports 39RUB9, PPNPF6): a choice panel's cards by zone, and the words of a look at a library. */
+/** STK-286, ZON-144 (problem reports 39RUB9, PPNPF6): a choice panel's cards by zone, and the words of a look at a library. */
 class ZonePartsTest {
     private val names = mapOf("a" to "Alice", "b" to "Bob", "c" to "Carol")
     private val at = mapOf("cub" to ZonePlace.of(Zone.Hand, "b"), "mountain" to ZonePlace.of(Zone.Hand, "b"),
         "old cub" to ZonePlace.of(Zone.Graveyard, "b"), "hers" to ZonePlace.of(Zone.Graveyard, "c"),
         "gone 1" to ZonePlace.of(Zone.Exile, "b"), "gone 2" to ZonePlace.of(Zone.Exile, "c"))
 
-    // STK-285: a part per zone, the hand first, each with the cards to choose and then those that can't be
+    // STK-286: a part per zone, the hand first, each with the cards to choose and then those that can't be
     @Test fun eachZoneHasAPartOfItsOwn() {
         val parts = assertNotNull(zoneParts(listOf("old cub", "cub"), listOf("mountain"), at::get))
         assertEquals(listOf("Bob's hand", "Bob's graveyard"), parts.map { zoneHeading(it.place, "a", names) })
@@ -21,7 +21,7 @@ class ZonePartsTest {
         assertEquals(listOf(listOf("cub") to listOf("mountain"), listOf("old cub") to emptyList<String>()), parts.map { it.options to it.others })
     }
 
-    // STK-285: with three players each one's graveyard is a part of its own; exile is everyone's
+    // STK-286: with three players each one's graveyard is a part of its own; exile is everyone's
     @Test fun eachPlayersOwnZonesAreApart() {
         val parts = assertNotNull(zoneParts(listOf("old cub", "hers", "gone 1", "gone 2"), emptyList(), at::get))
         assertEquals(listOf("Bob's graveyard", "Carol's graveyard", "Exile"), parts.map { zoneHeading(it.place, "a", names) })

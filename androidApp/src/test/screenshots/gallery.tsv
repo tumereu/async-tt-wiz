@@ -713,5 +713,5 @@ number	item	screenshot	catalog	decisions	sequence
 1118	Paying through the dimming: under the cast panel's overlay on the desktop table the cards that can pay stay bright and take clicks (her Censer makes mana, but not with a mana ability)	desktop/pay-through-dimming.png	WEB-144 WEB-080 STK-024
 1119	A tapped greyed chip above a raised hand card shakes, saying why; the card stays raised	chips/greyed-chip-says-why.png	ZON-112 TBL-252 TBL-212
 1120	Question: a cost only a loyalty counter can pay now, asked in Normal and Control, the way that can't be paid greyed	cast-panel/loyalty-counter-asked.png	STK-283 STK-284	ChooseOption
-1121	A look at the top of your library that asks nothing about the card shows it in a panel, to you alone	engine/library-look.png	ZON-144 ZON-127
-1122	A choice whose cards lie in several zones: a heading per zone, the cards you can't choose dimmed after the others in the same row	engine/choice-two-zones.png	STK-285 STK-190 STK-224
+1125	A look at the top of your library that asks nothing about the card shows it in a panel, to you alone	engine/library-look.png	ZON-144 ZON-127
+1126	A choice whose cards lie in several zones: a heading per zone, the cards you can't choose dimmed after the others in the same row	engine/choice-two-zones.png	STK-286 STK-190 STK-224

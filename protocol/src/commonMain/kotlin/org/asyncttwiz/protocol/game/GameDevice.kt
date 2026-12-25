@@ -921,7 +921,7 @@ class GameDevice(
         val forced: Boolean = false, val quick: Boolean = false, val decision: String? = null,
         /** STK-244: shown in the place of a reveal of its cards (its panel is titled by that reveal, [Reveal.by] the revealing player). */
         val merged: Boolean = false,
-        /** STK-285 (problem report 39RUB9): where each card of the group lay as the choice was made; empty when that isn't known. */
+        /** STK-286 (problem report 39RUB9): where each card of the group lay as the choice was made; empty when that isn't known. */
         val places: List<CardPlace> = emptyList()) {
         /** How it was answered, in words for the log. */
         val how: String get() = when {
@@ -932,7 +932,7 @@ class GameDevice(
         }
     }
 
-    /** STK-285: a card of a choice's group, its [zone] and whose card it is ([GroupChoice.places]). */
+    /** STK-286: a card of a choice's group, its [zone] and whose card it is ([GroupChoice.places]). */
     @kotlinx.serialization.Serializable data class CardPlace(val card: arcanum.engine.state.CardId, val zone: arcanum.api.Zone, val owner: PlayerId)
 
     /** ZON-127 (owner, 2026-12-01), ZON-144 (problem report PPNPF6): [Reveal.by] looked at cards in [owner]'s hand or library ([zone]),
@@ -1379,7 +1379,7 @@ class GameDevice(
         val randoms = steps.mapIndexedNotNull { i, step -> randomPicked(step).takeIf { it.isNotEmpty() }?.let { i to it } }
         fun randomAfter(i: Int, group: List<arcanum.engine.state.CardId>) = randoms.filter { it.first > i }.flatMap { it.second }.filter { it in group }.distinct()
         val firstInput = steps.indexOfFirst { it.input != null }
-        // STK-285: where the cards lie at that moment
+        // STK-286: where the cards lie at that moment
         fun placesOf(ids: List<ObjectId>): List<CardPlace> = if (stale) emptyList() else ids.mapNotNull { id ->
             state.obj(id)?.let { o -> CardPlace(o.card, o.zone, o.owner) } }
         val found = ArrayList<FoundChoice>()

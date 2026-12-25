@@ -86,7 +86,7 @@ fun ChoiceRevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Revea
     val options = cards.filter { it.first in choice.options }
     val others = cards.filter { it.first !in choice.options }.sortedBy { it.second.name }
     val chosen = choice.chosen.orEmpty().toSet()
-    // STK-285: cards of several zones under a heading per zone, by where they lay as the choice was made
+    // STK-286: cards of several zones under a heading per zone, by where they lay as the choice was made
     val placed = choice.places.associate { it.card to ZonePlace.of(it.zone, it.owner.value) }
     val parts = zoneParts(options, others) { placed[it.first] }
     val title = choicePanelTitle(viewer, reveal, name, ownerName, chooserName, cards.map { it.second.name }, sourceName)

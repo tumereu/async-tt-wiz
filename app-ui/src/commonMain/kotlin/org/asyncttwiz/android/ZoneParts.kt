@@ -29,7 +29,7 @@ data class ZonePlace(val zone: Zone, val owner: String?) {
 data class ZonePart<T>(val place: ZonePlace, val options: List<T>, val others: List<T>)
 
 /**
- * STK-285 (problem report 39RUB9: "panel doesnt tell what are hand cards here"; owner, 2026-12-25): the parts of a choice's panel whose
+ * STK-286 (problem report 39RUB9: "panel doesnt tell what are hand cards here"; owner, 2026-12-25): the parts of a choice's panel whose
  * cards lie in more than one zone ("a nonland card from it or a card from their graveyard"), a part per zone (hands, libraries,
  * graveyards, exile, the others), each player's own zones apart. Null when they all lie in one zone, or where one lies isn't known:
  * the panel then has no headings (STK-190, STK-224).
@@ -43,7 +43,7 @@ fun <T> zoneParts(options: List<T>, others: List<T>, placeOf: (T) -> ZonePlace?)
 
 private val ZONE_ORDER = listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Battlefield)
 
-/** STK-285: a part's heading for [viewer]: "Bob's hand", "Your graveyard", "Exile". */
+/** STK-286: a part's heading for [viewer]: "Bob's hand", "Your graveyard", "Exile". */
 fun zoneHeading(place: ZonePlace, viewer: String, names: Map<String, String>): String {
     val zone = when (place.zone) {
         Zone.Hand -> "hand"
@@ -59,7 +59,7 @@ fun zoneHeading(place: ZonePlace, viewer: String, names: Map<String, String>): S
     return if (owner == null || owner == viewer) "Your $zone" else "${PlayerNames.of(names, owner, "The other player", "ZoneParts")}'s $zone"
 }
 
-/** STK-285: each of [parts] under its heading, its cards in one row: those that can be chosen, then the others ([card] draws them dimmed). */
+/** STK-286: each of [parts] under its heading, its cards in one row: those that can be chosen, then the others ([card] draws them dimmed). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> ZonePartRows(parts: List<ZonePart<T>>, viewer: String, card: @Composable (T, dimmed: Boolean) -> Unit) {
@@ -77,7 +77,7 @@ fun <T> ZonePartRows(parts: List<ZonePart<T>>, viewer: String, card: @Composable
     }
 }
 
-/** STK-285: what [parts] show, for the problem report's log. */
+/** STK-286: what [parts] show, for the problem report's log. */
 fun <T> zonePartsLog(parts: List<ZonePart<T>>?, said: (T) -> String): String = parts?.joinToString("; ") { p ->
     "${p.place.zone}${p.place.owner?.let { " of ${it.take(8)}" } ?: ""}: to choose ${p.options.map(said)}, dimmed ${p.others.map(said)}"
 } ?: "one zone, no headings"

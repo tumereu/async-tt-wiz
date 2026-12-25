@@ -24,7 +24,8 @@ internal object Gtc {
     val RETURN_ALL_TO_HAND = Regex("""Return all (.+) to their owners?'s? hands?\.""")
     val EXILE_ALL = Regex("""Exile all (.+)\.""")
     val DRAW_CARDS_EQUAL_TO = Regex("""Draw cards equal to (.+)\.""")
-    val TAP_X_TARGETS = Regex("""Tap X target (.+)\.""")
+    // vcube chunk 07: also "Untap X target lands."
+    val TAP_X_TARGETS = Regex("""(Tap|Untap) X target (.+)\.""")
     // vow chunk 08: also "Target creature doesn't untap during its controller's next untap step."
     // akh chunk 03: also "Up to three target lands don't untap during their controller's next untap step."; aer chunk 02, emn chunk 03: "That land"
     val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|That land|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?|Up to (\w+) target ([a-z]+(?: [a-z]+)*?)) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")

@@ -86,6 +86,8 @@ internal object Vcube {
     val CAN_BE_YOUR_COMMANDER = Regex("""(.+) can be your commander\.""")
     // vcube chunk 05: Emrakul, "its owner shuffles their graveyard into their library."
     val ITS_OWNER_SHUFFLES_GRAVEYARD_IN = Regex("""[Ii]ts owner shuffles their graveyard into their library\.""")
+    // vcube chunk 07: Coalition Relic, "Add one mana of any color for each charge counter removed this way."
+    val ADD_ANY_COLOR_FOR_EACH_REMOVED = Regex("""[Aa]dd one mana of any color for each (\S+) counter removed this way\.""")
     // vcube chunk 01: Ginger, a token's keywords and quoted abilities ("haste, "{1}: …," and "{2}, {T}, …"")
     val QUOTED = Regex(""""([^"]+)"""")
     val LIST_SEPARATORS = Regex(""",\s*(?:and\s+)?|\s*\band\s+""")

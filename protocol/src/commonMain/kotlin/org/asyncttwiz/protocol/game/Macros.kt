@@ -62,8 +62,9 @@ sealed interface Qualifier {
      * an artifact recycled through the graveyard; CR 400.7), or that token while it exists (CR 704.5d). [id]: as recorded. */
     @Serializable @SerialName("exact") data class ThisExact(val id: ObjectId) : Qualifier
     /** "Made this round": of the objects named [name] (any, with no name) that entered a zone after step [step]'s input and before
-     * the next step's, in the order they appeared, the [nth] from 0 (a token it created, a card it returned), in the same round. */
-    @Serializable @SerialName("made") data class MadeThisRound(val step: Int, val nth: Int, val name: String = "") : Qualifier
+     * the next step's, in the order they appeared, the [nth] from 0 (a token it created, a card it returned), in the same round. [place], from 0, tells it to the player: which of
+     * those the step as they count them made ([Macros.number]: what the passes after it let resolve is its too). */
+    @Serializable @SerialName("made") data class MadeThisRound(val step: Int, val nth: Int, val name: String = "", val place: Int = nth) : Qualifier
     /** "As chosen in step N": what the choice [slot] of step [step] came to in the same round: a division goes to the targets just
      * chosen for the same spell or ability (CR 601.2c, 601.2d), nothing is chosen anew. */
     @Serializable @SerialName("as-chosen") data class AsChosen(val step: Int, val slot: Int) : Qualifier
@@ -737,7 +738,10 @@ object Macros {
         val slots = ids.mapIndexed { i, id ->
             val existed = when (id) { is ObjectId.Card -> id.card in before; is ObjectId.StackItem -> id in stackBefore }
             val madeBy = made.withIndex().lastOrNull { id in it.value }?.let { (k, list) ->
-                Qualifier.MadeThisRound(k, list.filter { nameOf(m, it) == names[i] }.indexOf(id), names[i]) }
+                // The passes after a step are counted with it, so what they let be made before is too
+                fun number(step: Int) = earlier.take(step + 1).count { !pass(it) }
+                val sooner = (0 until k).filter { number(it) == number(k) }.sumOf { j -> made[j].count { nameOf(m, it) == names[i] } }
+                list.filter { nameOf(m, it) == names[i] }.indexOf(id).let { Qualifier.MadeThisRound(k, it, names[i], place = sooner + it) } }
             val at = stood[id]
             MacroSlot(id, targeted[id] ?: if (existed || madeBy == null) Qualifier.ThisExact(id) else madeBy, names[i], (id as? ObjectId.Card)?.card?.value,
                 s.obj(id)?.token == true, madeBy, existed, at?.asks == true, at?.newest, at?.oldest, at?.copies ?: 1,
@@ -1364,17 +1368,19 @@ object Macros {
     fun label(q: Qualifier, steps: List<MacroStep> = emptyList()): String = label(listOf(q), steps)
 
     /** One reading of a choice of one of [steps] as the question and its chip say it: how a later round chooses the objects chosen together, by
-     * [qualifiers], one each ([MacroPick.readings]): "The 2nd newest", "The 3 oldest", "Made this round, by step 2". */
+     * [qualifiers], one each ([MacroPick.readings]): "The 2nd newest", "The 3 oldest", "The 1st made this round, by step 2". */
     fun label(qualifiers: List<Qualifier>, steps: List<MacroStep> = emptyList()): String {
         val n = qualifiers.size
         return when (val q = qualifiers.first()) {
             is Qualifier.ThisExact -> if (n == 1) "Exactly this one" else "Exactly these $n"
             is Qualifier.MadeThisRound -> {
-                val made = qualifiers.filterIsInstance<Qualifier.MadeThisRound>()
-                // What a pass let resolve is made by the step before it; by a pass before the first step, only this round
-                val by = made.map { number(steps, it.step) }.filter { it > 0 }.distinct().sorted()
-                "Made this round" + (if (by.isEmpty()) "" else ", by ${if (by.size == 1) "step" else "steps"} ${listed(by.map { "$it" })}") +
-                    if (n == 1 && q.nth > 0) " (the ${ordinal(q.nth + 1)})" else ""
+                // What a pass let resolve is made by the step before it; by a pass before the first step, only this round. Always which of
+                // them, also of a single one (owner, 2026-12-25)
+                val made = qualifiers.filterIsInstance<Qualifier.MadeThisRound>().groupBy { number(steps, it.step) }.toList().sortedBy { it.first }
+                    .map { (step, of) -> "the ${listed(of.map { it.place }.sorted().map { ordinal(it + 1) })}" to step }
+                val (which, by) = made.first()
+                "The ${which.removePrefix("the ")} made this round" + (if (by > 0) ", by step $by" else "") +
+                    made.drop(1).let { more -> if (more.isEmpty()) "" else ", and " + listed(more.map { (others, step) -> "$others by step $step" }) }
             }
             is Qualifier.AsChosen -> "As chosen in step ${number(steps, q.step)}"
             is Qualifier.Newest -> ranked(qualifiers.map { (it as? Qualifier.Newest)?.rank ?: 1 }, "newest")

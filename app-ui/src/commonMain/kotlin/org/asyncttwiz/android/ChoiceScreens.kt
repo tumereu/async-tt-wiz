@@ -90,6 +90,8 @@ data class ObjectsShape(
     val orderSecond: Boolean = false,
     /** A search (STK-056): the searched zones' other cards show in an unselectable "Other cards" section. */
     val search: Boolean = false,
+    /** An order of spells to cast or copies (STK-054): a top-down list of rows dragged by their handles, as triggers are ordered. */
+    val rows: Boolean = false,
 ) {
     enum class Shape { Places, Order, Pick }
 
@@ -126,7 +128,10 @@ data class ObjectsShape(
                         "on the Stack first" in text -> Triple("Order the copies", "Order", "goes on the Stack first, so it resolves last")
                         else -> Triple("Order", "Top", "goes on top")
                     }
-                    ObjectsShape(Shape.Order, title, "Drag the cards into order, or ${tap.lowercase()} them in order: 1 $one.", area)
+                    // Owner, 2026-12-25 (gallery 1112, 1113): casts and copies are rows, as triggers to order are
+                    val rows = title != "Order"
+                    ObjectsShape(Shape.Order, title, if (rows) "Drag them by their handles into order, then OK: 1 $one."
+                        else "Drag the cards into order, or ${tap.lowercase()} them in order: 1 $one.", area, rows = rows)
                 }
                 // STK-056: a search is titled by what is searched, up to the sentence's first comma ("Search your
                 // library for a basic land card"), an activated ability's cost left out
@@ -194,9 +199,10 @@ fun questionText(d: Decision.ChooseObjects, names: Map<String, String>): String 
     d.named { org.asyncttwiz.automatum.PlayerNames.of(names, it.value, "the other player", "ChoiceScreens") }
 
 /** STK-260 (owner, 2026-12-17): a choice's title ([choiceWhat]), except that a question naming another player ("… they (Bob) control.")
- * is the title whole, however long: who the permanents are chosen for is said nowhere else. */
-fun choiceTitle(decision: Decision, names: Map<String, String>): String =
-    (decision as? Decision.ChooseObjects)?.takeIf { it.they.isNotEmpty() }?.let { questionText(it, names) } ?: choiceWhat(decision)
+ * is the title whole, however long: who the permanents are chosen for is said nowhere else. STK-285: a yes or no asked by the ability of a
+ * [keyword] is titled by it. */
+fun choiceTitle(decision: Decision, names: Map<String, String>, keyword: String? = null): String =
+    (decision as? Decision.May)?.let { MayTitles.of(it, keyword) } ?: (decision as? Decision.ChooseObjects)?.takeIf { it.they.isNotEmpty() }?.let { questionText(it, names) } ?: choiceWhat(decision)
 
 /** What an open decision is, in a few words, for a choice's title (I-D47): "Scry 2", "Choose a colour", "Divide 3". */
 fun choiceWhat(decision: Decision): String = when (decision) {
@@ -208,7 +214,8 @@ fun choiceWhat(decision: Decision): String = when (decision) {
     }
     is Decision.Announce -> "Choose ${decision.name}"
     is Decision.ManaPayment -> "Pay ${decision.cost}"
-    is Decision.May -> if (decision.cost != null) "You may pay" else "You may"
+    // STK-285: "Cast it?", "Pay {2}?", a keyword's name
+    is Decision.May -> MayTitles.of(decision)
     is Decision.ChooseObjects -> ObjectsShape.of(decision).title
     // I-D52: the engine's own question says what it is about (the loop choice: Continue / Draw)
     is Decision.ChooseOption -> if (decision.options == listOf(arcanum.engine.decision.LoopStop.CONTINUE, arcanum.engine.decision.LoopStop.DRAW)) "Loop"
@@ -357,6 +364,7 @@ fun mergedFaces(state: arcanum.engine.state.GameState?, options: List<ObjectId>)
 fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects) {
     val desktop = desktopLayout()
     val shape = remember(decision, desktop) { ObjectsShape.of(decision, desktop) }
+    if (shape.rows) { OrderCardsSection(cast, flow, play, decision, shape); return }
     val viewer = LocalChoiceFrame.current.viewer
     val faces = remember(decision.id) { mergedFaces(flow.engine, decision.options) }
     val cards = decision.options.associate { it.toString() to choiceCardOf(flow, play, viewer, it, face = faces[it] ?: it) }

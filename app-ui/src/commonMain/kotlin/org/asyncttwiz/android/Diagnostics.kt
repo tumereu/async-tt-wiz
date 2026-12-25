@@ -55,15 +55,7 @@ interface ReportHooks {
     /** Starts the platform's own watchers once reports are recorded: [DebugLatency.appBackgrounded] when the app goes to
      * the background, and the screens' frames for [DebugJank] ([DebugJank.track], [DebugJank.frame]). */
     fun start()
-    /** How the app's earlier runs ended where no crash handler of the app ran (Android: the system closed it as not responding, a
-     * native crash), newest first, as the platform keeps them; none elsewhere. */
-    fun exits(): List<ProcessExit> = emptyList()
 }
-
-/** An earlier run of the app that ended without its crash handler (prod 2026-12-24: a frozen table closed by Android at each Resolve
- * left no crash report): when ([at], milliseconds since the epoch), the platform's [reason] and [description], and the [trace] it kept
- * (the threads' stacks of a run closed as not responding), cut short. */
-data class ProcessExit(val at: Long, val reason: String, val description: String, val trace: String)
 
 /** Asked once, on the main menu or the Games list after sign-in: never over a game, pod or another prompt. */
 object ReportPrompt {

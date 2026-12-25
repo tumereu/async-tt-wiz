@@ -35,26 +35,6 @@ class CrashReportsTest {
         assertEquals(10, directory.listFiles()!!.size)
     }
 
-    // LOB-291 (prod 2026-12-24: a table that froze at each Resolve, closed by Android, left nothing on the server): each run the system
-    // closed or that crashed natively becomes one crash report with its reason, trace and the app log's end; a later start doesn't repeat it
-    @Test fun earlierRunsTheSystemClosedBecomeCrashReportsOnce() {
-        val directory = temporary.newFolder()
-        val store = CrashReportStore(directory)
-        val now = Instant.parse("2026-12-24T18:00:00Z").toEpochMilli()
-        val anr = ProcessExit(now - 60_000, "closed as not responding (ANR)", "Input dispatching timed out", "\"main\" prio=5 tid=1 Waiting")
-        val old = ProcessExit(now - 3 * 24 * 60 * 60 * 1000L, "native crash", "signal 11", "")
-        store.recordExits(listOf(anr, old), "0.3.11 (43) release", "Android test device", "I/engine: Own pass on board v12", now)
-        val sent = store.pending().map { AccountJson.format.decodeFromString<CrashReport>(it.readText()) }
-        val report = sent.single()
-        assertEquals("crash", report.kind)
-        assertEquals("2026-12-24T17:59:00Z", report.reportedAt)
-        for (part in listOf("closed as not responding (ANR)", "Input dispatching timed out", "\"main\" prio=5", "Own pass on board v12"))
-            assertTrue(part in report.body, "$part in ${report.body}")
-        assertTrue(AppLog.text().contains("closed as not responding (ANR)"), "named in the app log")
-        CrashReportStore(directory).recordExits(listOf(anr, old), "0.3.11 (43) release", "Android test device", "", now + 1_000)
-        assertEquals(1, store.pending().size, "recorded once")
-    }
-
     @Test fun jankBufferSurvivesReopeningWithoutEnteringCrashUploadQueue() {
         val directory = temporary.newFolder()
         val store = CrashReportStore(directory)

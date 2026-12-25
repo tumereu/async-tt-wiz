@@ -221,4 +221,45 @@ class PickTextTest {
         val item = state.stackItems.getValue(assertNotNull(pick.source))
         assertEquals("Pick Copied Spark deals 1 damage to [target creature].", assertNotNull(PickText.ofCopy(state, item, resolving, pick)).shown { "?" })
     }
+
+    // STK-288, STK-047, CR 700.2d, 707.10c: a mode chosen twice is picked for twice, the copy's second pick shown as the cast's second was
+    @Test fun aCopysNewTargetsOfAModeChosenTwiceReadAsTheCasts() {
+        val sparks = Cards.invent("Pick Twice Sparks", "{0}", "Sorcery",
+            "Choose two. You may choose the same mode more than once.\n• Pick Twice Sparks deals 1 damage to target creature.\n• You gain 2 life.")
+        val echo = Cards.invent("Pick Twice Echo", "{0}", "Instant", "Copy target instant or sorcery spell. You may choose new targets for the copy.")
+        table.put(alice, Zone.Battlefield, "Elvish Seer", "Thicketwood Elves")
+        val (first) = table.put(alice, Zone.Hand, sparks)
+        val (second) = table.put(alice, Zone.Hand, echo)
+        val state = table.state()
+        fun perform(input: Input) = arcanum.engine.Engine.perform(state, input, org.asyncttwiz.protocol.game.EnginePreferences.of(state)).changes.forEach(state::apply)
+        val shown = mutableListOf<Pair<String, String>>()
+        fun pick(d: Decision.Targets) {
+            val text = when (val c = state.pending?.continuation) {
+                is arcanum.engine.decision.Continuation.Announcing -> PickText.of(state, c, d, emptyList())
+                is arcanum.engine.decision.Continuation.Resolving -> PickText.ofCopy(state, state.stackItems.getValue(assertNotNull(d.source)), c, d)
+                else -> null
+            }
+            shown += d.slot to assertNotNull(text).shown { "?" }
+            perform(Input.Answer(d.id, Answer.Targets(listOf(d.options.first()))))
+        }
+        fun answered() = repeat(8) {
+            when (val d = state.pending?.decision) {
+                is Decision.Modes -> perform(Input.Answer(d.id, Answer.Modes(listOf(0, 0))))
+                is Decision.Targets -> pick(d)
+                is Decision.ManaPayment -> perform(Input.Answer(d.id, Answer.ManaPayment(d.suggestion)))
+                else -> {}
+            }
+        }
+        perform(Input.Cast(PlayerId(alice), table.obj(first)))
+        answered()
+        val cast = shown.toList()
+        assertEquals(2, cast.map { it.first }.distinct().size, "a slot for each time: $cast")
+        perform(Input.Cast(PlayerId(alice), table.obj(second)))
+        answered()
+        shown.clear()
+        repeat(4) { if (state.pending == null) state.priority.holder?.let { perform(Input.PassPriority(it)) } }
+        perform(Input.Answer(assertIs<Decision.May>(state.pending?.decision, "asked about new targets").id, Answer.YesNo(true)))
+        answered()
+        assertEquals(cast, shown.toList())
+    }
 }

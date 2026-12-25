@@ -415,8 +415,11 @@ internal object Triggers {
     private fun damagedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
         if (trigger.events.all { it is arcanum.api.EventPattern.Damage }) unit.objects.firstOrNull { it.role == EventRole.Object }?.ids else null
 
-    /** What a [Trigger.On.batchPerPlayer] batch is about: its player, or the object (battle) it was dealt damage to (CR 310.6). */
-    private fun batchKey(trigger: Trigger.On, unit: TriggerEvent): Any? = unit.players.firstOrNull() ?: damagedObject(trigger, unit)
+    /** What a [Trigger.On.batchPerPlayer] batch is about: its player, or the object (battle) it was dealt damage to (CR 310.6);
+     * vcube chunk 04: for cards put into a library, whose library it is: their owner's, whoever controlled them (CR 400.3). */
+    private fun batchKey(e: Evaluator, trigger: Trigger.On, unit: TriggerEvent): Any? =
+        unit.takeIf { trigger.events.all { it is arcanum.api.EventPattern.ZoneChange && it.to == arcanum.api.Zone.Library } }
+            ?.objects?.firstOrNull { it.role == EventRole.After }?.ids?.firstNotNullOfOrNull { e.board.state.obj(it)?.owner } ?: unit.players.firstOrNull() ?: damagedObject(trigger, unit)
 
     /** The instances of [trigger] in [change] (CR 603.2): one per event, or one per batch ([Trigger.On.oneOrMore], CR
      * 603.2c by wording), the nth this turn only ([Trigger.On.nthThisTurn], counting the same units: earlier instances,
@@ -435,7 +438,7 @@ internal object Triggers {
                     !trigger.oneOrMore -> all
                     all.isEmpty() -> emptyList()
                     // mom: damage to a battle has no player: one batch per battle dealt damage ("to a player or battle", CR 310.6)
-                    trigger.batchPerPlayer -> all.groupBy { u -> batchKey(trigger, u) }.values.map { batch(it) }
+                    trigger.batchPerPlayer -> all.groupBy { u -> batchKey(e, trigger, u) }.values.map { batch(it) }
                     else -> listOf(batch(all))
                 }
                 // hob: "with creatures with total power 12 or greater": only a batch whose objects add up to it (CR 603.2c)
@@ -475,7 +478,7 @@ internal object Triggers {
                 if (!trigger.oneOrMore) now.filterIndexed { i, unit -> nth(earlier.count { same(it, unit) } + now.take(i).count { same(it, unit) } + 1) }
                 // mom: counted per batch key, so each battle dealt damage has its own first time ("to a player or battle", CR 603.2c, 310.6)
                 else now.filter { unit ->
-                    nth(earlier.count { !trigger.batchPerPlayer || batchKey(trigger, it) == batchKey(trigger, unit) } + 1)
+                    nth(earlier.count { !trigger.batchPerPlayer || batchKey(e, trigger, it) == batchKey(e, trigger, unit) } + 1)
                 }
             } ?: now
             counted.filter {

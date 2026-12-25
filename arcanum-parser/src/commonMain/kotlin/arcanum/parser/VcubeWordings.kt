@@ -64,6 +64,26 @@ internal object Vcube {
     // the fewest, then sacrifices the rest. Players discard cards and sacrifice creatures the same way."
     val EACH_KEEPS_AS_MANY_AS_THE_FEWEST = Regex("""[Ee]ach player chooses a number of ([^.,]+?) they control equal to the number of \1 controlled by the player who controls the fewest, then sacrifices the rest\.""")
     val PLAYERS_THE_SAME_WAY = Regex("""Players discard cards(?: and sacrifice ([^.,]+?))? the same way\.""")
+    // vcube chunk 04: Jace, "You may put that card on the bottom of that player's library." (after looking at the top card of it)
+    val MAY_PUT_THAT_CARD_ON_BOTTOM = Regex("""[Yy]ou may put that card on the bottom of (?:that player's|their) library\.""")
+    // vcube chunk 04: Jace, "Exile all cards from target player's library, then that player shuffles their hand into their library."
+    val EXILE_TARGETS_LIBRARY_SHUFFLE_HAND_IN = Regex("""[Ee]xile all cards from target (player|opponent)'s library, then that player shuffles their hand into their library\.""")
+    // vcube chunk 04: Dack Fayden's emblem, "gain control of those permanents." (the ones the cast spell targets)
+    val GAIN_CONTROL_OF_THOSE = Regex("""[Gg]ain control of those ([a-z]+)s\.""")
+    // vcube chunk 04: Fractured Identity, "Each player other than its controller creates a token that's a copy of it."
+    val EACH_PLAYER_BUT_ITS_CONTROLLER_CREATES = Regex("""[Ee]ach player other than its controller creates (.+)""")
+    // vcube chunk 04: Wan Shi Tong, "target nonland permanent's owner puts it into their library second from the top or on the bottom."
+    val TARGETS_OWNER_PUTS_SECOND_OR_BOTTOM = Regex("""[Tt]arget (.+?)'s owner puts it into their library second from the top or on the bottom\.""")
+    // vcube chunk 04: Wan Shi Tong, "one or more cards are put into a library from anywhere"
+    val CARDS_PUT_INTO_A_LIBRARY = Regex("""one or more (.*?)cards are put into a library from anywhere""")
+    // vcube chunk 04: Unexpectedly Absent, "Put target nonland permanent into its owner's library just beneath the top X cards of that library."
+    val PUT_BENEATH_THE_TOP = Regex("""[Pp]ut target (.+?) into its owner's library just beneath the top (\w+) cards of that library\.""")
+    // vcube chunk 04: Chain of Smog, "That player may copy this spell and may choose a new target for that copy."
+    val THAT_PLAYER_MAY_COPY_THIS_SPELL = Regex("""That player may copy this spell and may choose a new target for (?:that|the) copy\.""")
+    // vcube chunk 04: Hullbreacher, "If an opponent would draw a card except the first one they draw in each of their draw steps, instead you …"
+    val OPPONENT_DRAW_EXCEPT_FIRST_INSTEAD_YOU = Regex("""If an opponent would draw a card except the first one they draw in each of their draw steps, instead (you .+)""")
+    // vcube chunk 04: Minsc & Boo, "Minsc & Boo, Timeless Heroes can be your commander." (CR 903.3a)
+    val CAN_BE_YOUR_COMMANDER = Regex("""(.+) can be your commander\.""")
     // vcube chunk 01: Ginger, a token's keywords and quoted abilities ("haste, "{1}: …," and "{2}, {T}, …"")
     val QUOTED = Regex(""""([^"]+)"""")
     val LIST_SEPARATORS = Regex(""",\s*(?:and\s+)?|\s*\band\s+""")

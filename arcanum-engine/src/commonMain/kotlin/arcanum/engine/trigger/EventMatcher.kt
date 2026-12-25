@@ -100,7 +100,9 @@ internal object EventMatcher {
             // left the Stack, was a spell as it was cast (CR 601.2a)
             val spell = if (e.board.state.stackItems.containsKey(item.id)) pattern.spell else castAsSpell(pattern.spell)
             // dmu fixes: and the objects it targeted as it was cast, read later as last known if they have left (CR 601.2c, 608.2h)
-            val targeted = item.targets.values.flatten().mapNotNull { (it as? TargetRef.Object)?.id }.distinct()
+            // ogw sweep: only those the event is about ("a spell that targets a creature you control": not the other targets it has)
+            val about = ((pattern.spell as? ObjectFilter.And)?.all ?: listOf(pattern.spell)).mapNotNull { (it as? ObjectFilter.Targets)?.objects }.map { e.objects(it).toSet() }
+            val targeted = item.targets.values.flatten().mapNotNull { (it as? TargetRef.Object)?.id }.distinct().filter { id -> about.all { id in it } }
             // vow chunk 01: a named object ("you play a card exiled with this creature") is the card that was cast, before it moved to the
             // Stack (CR 400.7)
             val before = (item.id as? ObjectId.Card)?.takeIf { pattern.spell is ObjectFilter.Is && it.zoneChanges > 0 }?.let { ObjectId.Card(it.card, it.zoneChanges - 1) }

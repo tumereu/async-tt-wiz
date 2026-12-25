@@ -188,6 +188,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val leaving = mutableSetOf<ObjectId>()
         // ogw fixes: what it needs where it is for something else (counters to remove from it, a card to reveal)
         val needed = mutableSetOf<ObjectId>()
+        // ogw sweep, CR 116.2: a special action is about its source, which is still there when it's done: the creature turned face up, the card plotted, the door unlocked
+        if (isSpecialAction) needed += sourceId
         var life = 0
         total.parts.forEach { kp ->
             val chosen = (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty()

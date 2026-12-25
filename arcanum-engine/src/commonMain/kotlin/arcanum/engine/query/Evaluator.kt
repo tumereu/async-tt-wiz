@@ -764,7 +764,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
-            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana, id)
+            is ObjectFilter.CouldProduce -> c != null && (couldProduceNow(id, filter.mana) ?: couldProduce(c, filter.mana, id))
             // mh2: its mana cost is exactly that (CR 202.1)
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
@@ -996,6 +996,20 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is CardTypeRef.Literal -> listOf(ref.cardType)
         is CardTypeRef.Chosen -> listOfNotNull((ctx.names[ref.name] as? NamedValue.CardTypeValue)?.cardType)
         is CardTypeRef.Remembered -> listOfNotNull((selfMemory(ref.key) as? NamedValue.CardTypeValue)?.cardType)
+    }
+
+    // ogw sweep
+    /** Whether [id], on the battlefield, could produce [mana], one symbol: what its mana abilities would make now, replaced as it would be (CR 106.7); null where that can't be worked
+     * out: elsewhere, or while the game's view is being made. */
+    private fun couldProduceNow(id: ObjectId, mana: arcanum.api.ManaCost): Boolean? {
+        val view = (board as? ViewBoard)?.view ?: (board as? arcanum.engine.casting.ViewBoard)?.view ?: return null
+        if (state.obj(id)?.zone != arcanum.api.Zone.Battlefield || view[id] == null) return null
+        val wanted = when (val symbol = mana.symbols.singleOrNull()) {
+            is arcanum.api.ManaSymbol.Colored -> symbol.color
+            is arcanum.api.ManaSymbol.Colorless -> null
+            else -> return false
+        }
+        return wanted in arcanum.engine.mana.Mana.couldProduce(arcanum.engine.casting.Snapshot(state) { view }, this, listOf(id))
     }
 
     /** mh2: whether one of [c]'s mana abilities (those its basic land types give included, CR 305.6) adds mana of [mana]'s kind, one symbol:

@@ -79,6 +79,9 @@ internal object Mana {
         val leaves: Set<ObjectId> = emptySet(),
         /** The answers its activation asks, in order, beside a colour (what its cost uses, an amount). */
         val answers: List<Answer> = emptyList(),
+        // ogw sweep
+        /** The answers its mana asks as it is made, after a colour: the order of what replaces it, where that decides its type (CR 616.1). */
+        val order: List<Answer.Replacement> = emptyList(),
         /** How many times it can be used in one payment (counters, energy, a limit each turn). */
         val limit: Int = 1,
         val bonus: List<Yield> = emptyList(),
@@ -346,14 +349,23 @@ internal object Mana {
         return ability.instructions.steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.flatMap { add -> yieldsOf(snap, eval, add.mana, snow) }
     }
 
-    /** What [ability] of [id] adds when [player] activates it: [produced], with what replaces it as the permanent is tapped for mana (CR 106.12b). [gone]: what its cost takes away. */
-    fun yields(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY, gone: Set<ObjectId> = emptySet()): List<Yield> {
+    /** What [ability] of [id] adds when [player] activates it: [produced], with what replaces it as the permanent is tapped for mana (CR 106.12b); where the order of the replacements
+     * decides the type (CR 616.1), one of the ways it may turn out ([yieldsEach]). [gone]: what its cost takes away. */
+    fun yields(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY, gone: Set<ObjectId> = emptySet()): List<Yield> =
+        yieldsEach(snap, player, id, ability, names, gone).first().second
+
+    // ogw sweep
+    /** What [ability] of [id] may add when [player] activates it, one for each type the order of what replaces it can give (CR 106.7, 106.12b, 616.1), with the answers that say that order. */
+    fun yieldsEach(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY, gone: Set<ObjectId> = emptySet()):
+        List<Pair<List<Answer.Replacement>, List<Yield>>> {
         val made = produced(snap, player, id, ability, names)
-        val became = tapReplacements(snap, player, id, ability, gone = gone)?.of(made.sumOf { it.amount }) ?: return made
-        val base = if (became.instead == null) made
-            // ogw chunk 01: every limit on what the mana is spent on stays (CR 106.6): what else a restricted one may pay too
-            else yieldsOf(snap, snap.evaluator(player, self = id, names = names), limitsOf(made.first().production, became.instead), made.first().snow)
-        return if (became.factor == 1) base else base.map { it.copy(amount = it.amount * became.factor, each = it.each * became.factor) }
+        val each = tapReplacements(snap, player, id, ability, gone = gone)?.each(made.sumOf { it.amount }) ?: return listOf(emptyList<Answer.Replacement>() to made)
+        return each.map { became ->
+            val base = if (became.instead == null) made
+                // ogw chunk 01: every limit on what the mana is spent on stays (CR 106.6): what else a restricted one may pay too
+                else yieldsOf(snap, snap.evaluator(player, self = id, names = names), limitsOf(made.first().production, became.instead), made.first().snow)
+            became.order to if (became.factor == 1) base else base.map { it.copy(amount = it.amount * became.factor, each = it.each * became.factor) }
+        }
     }
 
     /** [instead] with only the limits on spending of [production] (CR 106.6, 106.12b: produced instead of it). */
@@ -369,38 +381,65 @@ internal object Mana {
         else production.words
 
     // ogw fixes
-    /**
-     * What replaces the mana a permanent tapped for mana produces (CR 106.12, 106.12b, 614.1a): [factors] multiply it ("it produces three times as much of that mana instead", woe), and
-     * [instead] make it other mana when they apply to the amount it is then ("If a land is tapped for two or more mana, it produces {C} instead of any other type and amount", dmr).
-     */
-    class TapReplacements(private val factors: List<Int>, private val instead: List<Pair<ManaCost, (Int) -> Boolean>>) {
-        /** [instead] of the mana when given, then [factor] times as much. */
-        class Became(val instead: ManaCost?, val factor: Int)
+    /** One effect that replaces the mana a permanent tapped for mana produces: [factor] times as much of it, or [instead] of it; it [applies] to that amount of mana. [alike]: equal for
+     * effects that do the same (two copies of one card), which aren't told apart in a choice. */
+    class TapReplacement(val source: ObjectId?, val text: String?, val factor: Int, val instead: ManaCost?, val alike: Any, val applies: (Int) -> Boolean)
 
-        /** What [amount] mana becomes: each applies once, and to what the ones before it left (CR 614.5, 616.1f), in the order that loses its controller the least (CR 616.1). */
-        fun of(amount: Int): Became {
-            if (amount <= 0) return Became(null, 1)
-            var now = amount
-            var made: ManaCost? = null
-            var factor = 1
-            val left = instead.toMutableList()
-            fun replace() {
-                while (true) {
-                    val next = left.firstOrNull { it.second(now) } ?: return
-                    left.remove(next)
-                    made = next.first
-                    factor = 1
-                    now = next.first.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 1 }
-                }
+    /**
+     * What replaces the mana a permanent tapped for mana produces (CR 106.12, 106.12b, 614.1a): some multiply it ("it produces three times as much of that mana instead", woe), and
+     * some make it other mana when they apply to the amount it is then ("If a land is tapped for two or more mana, it produces {C} instead of any other type and amount", dmr).
+     * Each applies once, and to what the ones before it left (CR 614.5, 616.1f).
+     */
+    class TapReplacements(private val effects: List<TapReplacement>) {
+        /** [instead] of the mana when given, then [factor] times as much; [amount] in all. [order]: what the player answers for it, where they are asked. */
+        class Became(val instead: ManaCost?, val factor: Int, val amount: Int, val order: List<Answer.Replacement> = emptyList()) {
+            /** The types it is, null for those the ability makes. */
+            val types: List<String>? = instead?.symbols?.map { "$it" }?.sorted()
+        }
+
+        private fun next(now: Became, e: TapReplacement): Became =
+            if (e.instead != null) Became(e.instead, 1, e.instead.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 1 })
+            else Became(now.instead, now.factor * e.factor, now.amount * e.factor)
+
+        private fun applying(now: Became, left: List<TapReplacement>): List<TapReplacement> = left.filter { now.amount > 0 && it.applies(now.amount) }.distinctBy { it.alike }
+
+        /** The ways [now] can end up in, one for each type of mana: with the most of it. */
+        private fun ends(now: Became, left: List<TapReplacement>): List<Became> = applying(now, left).ifEmpty { return listOf(now) }
+            .flatMap { ends(next(now, it), left - it) }.groupBy { it.types }.map { (_, same) -> same.maxBy { it.amount } }
+
+        /**
+         * What [amount] mana becomes, its player choosing with [choose] which effect applies next where the order decides the type of the mana (CR 616.1). Where it decides only how
+         * much there is they aren't asked: they get the most.
+         */
+        fun of(amount: Int, choose: (List<TapReplacement>) -> Int): Became {
+            var now = Became(null, 1, amount)
+            var left = effects
+            while (true) {
+                val can = applying(now, left).ifEmpty { return now }
+                val end = ends(now, left)
+                val pick = if (end.size > 1 && can.size > 1) can[choose(can)] else can.first { e -> ends(next(now, e), left - e).any { it.types == end.first().types && it.amount == end.first().amount } }
+                now = next(now, pick)
+                left = left - pick
             }
-            replace()
-            factors.sorted().forEach { factor *= it; now *= it; replace() }
-            return Became(made, factor)
+        }
+
+        /** What [amount] mana may become, one for each type of mana, with the answers [of] asks for it. */
+        fun each(amount: Int): List<Became> {
+            val found = mutableListOf<Became>()
+            fun follow(order: List<Int>) {
+                var asked = 0
+                var open = 0
+                val became = of(amount) { can -> order.getOrNull(asked++) ?: 0.also { if (open == 0) open = can.size } }
+                if (open == 0) found += Became(became.instead, became.factor, became.amount, order.map { Answer.Replacement(it) })
+                else repeat(open) { follow(order + it) }
+            }
+            follow(emptyList())
+            return found.groupBy { it.types }.map { (_, same) -> same.maxBy { it.amount } }
         }
 
         /** [units], all the mana one activation makes, as they become. */
-        fun of(units: List<ManaUnit>): List<ManaUnit> {
-            val became = of(units.size)
+        fun of(units: List<ManaUnit>, choose: (List<TapReplacement>) -> Int): List<ManaUnit> {
+            val became = of(units.size, choose)
             val made = became.instead?.let { cost ->
                 val first = units.first()
                 val limits = limitsOf(ManaProduction(ManaKind.Fixed(cost), restriction = first.restriction, spellGets = first.spellGets, keptUntil = first.keptUntil,
@@ -417,30 +456,34 @@ internal object Mana {
      * before its cost was paid, where a source its cost took away is still what was tapped (CR 608.2h). [gone]: objects its cost takes away, whose replacements are gone too. */
     fun tapReplacements(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, before: Snapshot = snap, gone: Set<ObjectId> = emptySet()): TapReplacements? {
         if (CostPart.TapSelf !in ability.cost.parts) return null
-        val factors = mutableListOf<Int>()
-        val instead = mutableListOf<Pair<ManaCost, (Int) -> Boolean>>()
+        val effects = mutableListOf<TapReplacement>()
         snap.view.game.rules.forEach { applied ->
             val r = applied.mechanic as? Mechanic.Replacement ?: return@forEach
             val tap = r.event as? arcanum.api.EventPattern.Tap ?: return@forEach
-            if (tap.forMana != true || r.optional || r.instead != null || applied.source in gone && applied.source != id) return@forEach
+            if (tap.forMana != true || r.optional || r.instead != null || applied.source in gone) return@forEach
             val other = (r.modify.singleOrNull() as? arcanum.api.Modification.ProducesInstead)?.mana
             if (other == null && (r.modify.isEmpty() || r.modify.any { it !is arcanum.api.Modification.MultiplyAmount })) return@forEach
             val e = before.evaluator(applied.controller, self = applied.source, names = applied.names)
             if (!e.matches(tap.objects, id) || (tap.by != null && !e.matches(tap.by!!, player))) return@forEach
-            if (other == null) r.modify.forEach { factors += (it as arcanum.api.Modification.MultiplyAmount).factor }
-            else instead += other to { amount -> r.condition?.let { e.with(e.ctx.copy(event = arcanum.engine.state.TriggerEvent(amount = amount))).holds(it) } != false }
+            val factor = if (other != null) 1 else r.modify.fold(1) { n, m -> n * (m as arcanum.api.Modification.MultiplyAmount).factor }
+            val text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { snap.view[it]?.characteristics })
+            effects += TapReplacement(applied.source, text, factor, other, listOf(factor, other, r.condition, applied.controller, applied.names)) { amount ->
+                r.condition?.let { e.with(e.ctx.copy(event = arcanum.engine.state.TriggerEvent(amount = amount))).holds(it) } != false }
         }
-        return if (factors.isEmpty() && instead.isEmpty()) null else TapReplacements(factors, instead)
+        return if (effects.isEmpty()) null else TapReplacements(effects)
     }
 
     /** rna chunk 04: the types of mana (null: colorless) the objects [filter] matches, read by [eval], could produce (CR 106.7): what each
      * of their mana abilities would make, read as its controller's, with the replacements that would apply to it; through another such
      * "could produce" ability among them too (a sacrificed Reflecting Pool: what the other lands could produce; an opponent's Exotic
      * Orchard: what your lands could), each object read once, so a loop of them adds nothing. */
-    fun couldProduce(snap: Snapshot, eval: Evaluator, filter: ObjectFilter): List<Color?> {
+    fun couldProduce(snap: Snapshot, eval: Evaluator, filter: ObjectFilter): List<Color?> = couldProduce(snap, eval, eval.each(filter))
+
+    /** The types of mana (null: colorless) [objects] could produce (CR 106.7). */
+    fun couldProduce(snap: Snapshot, eval: Evaluator, objects: List<ObjectId>): List<Color?> {
         val types = LinkedHashSet<Color?>()
         val read = HashSet<ObjectId>()
-        val queue = ArrayDeque(eval.each(filter))
+        val queue = ArrayDeque(objects)
         while (queue.isNotEmpty()) {
             val id = queue.removeAt(0)
             if (!read.add(id)) continue
@@ -448,7 +491,7 @@ internal object Mana {
             manaAbilities(snap, id).forEach { inst ->
                 val a = inst.ability as Ability.Activated
                 val further = a.instructions.steps.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind as? ManaKind.AsCouldProduce }
-                if (further.isEmpty()) yields(snap, controller, id, a).forEach { types += it.colors }
+                if (further.isEmpty()) yieldsEach(snap, controller, id, a).forEach { (_, made) -> made.forEach { types += it.colors } }
                 else snap.evaluator(controller, self = id).let { its -> further.filter { its.value(it.amount) > 0 }.forEach { queue += its.each(it.filter) } }
             }
         }
@@ -504,12 +547,19 @@ internal object Mana {
         }
     }
 
-    /** The mana abilities [player] can use now to pay, one [Source] per use of what its cost asks, cheapest first (§7.8): on the
-     * battlefield and in their hand (CR 113.6: "exile this card from your hand: add {R}"). */
+    // ogw sweep
+    /** Where [player] may have mana abilities to use: the battlefield, their hand, and the objects anywhere else one works from ("exile this card from your graveyard: add {R}", an
+     * emblem's, CR 113.6, 114.4). */
+    private fun manaPlaces(snap: Snapshot, player: PlayerId): List<ObjectId> = (snap.state.battlefield + snap.state.player(player).hand).let { usual ->
+        usual + (Legality.abilitySources(snap.state, player) - usual.toSet()).filter { id -> manaAbilities(snap, id).any { functionsFor(snap, player, id, it.ability as Ability.Activated) } }
+    }
+
+    /** The mana abilities [player] can use now to pay, one [Source] per use of what its cost asks, cheapest first (§7.8), wherever they work
+     * ([manaPlaces]: CR 113.6, "exile this card from your hand: add {R}"). */
     fun sources(snap: Snapshot, player: PlayerId, reserved: Reserved = Reserved.NONE): List<Source> {
         val result = mutableListOf<Source>()
         val triggers = manaTriggers(snap, player)
-        (snap.state.battlefield + snap.state.player(player).hand).forEach { id ->
+        manaPlaces(snap, player).forEach { id ->
             val abilities = manaAbilities(snap, id)
             if (abilities.isEmpty()) return@forEach
             if (snap.board.controller(id) != player && snap.state.obj(id)?.owner != player && abilities.none { activatableByOthers(it) }) return@forEach
@@ -716,7 +766,7 @@ internal object Mana {
             if (min > max) return emptyList()
             picked = picked.flatMap { p -> (min..max).map { n -> p + (step.bind to options.take(n)) } }
         }
-        return combos.flatMap { combo -> picked.map { combo to it } }.mapNotNull { (combo, choices) ->
+        return combos.flatMap { combo -> picked.map { combo to it } }.flatMap { (combo, choices) ->
             // An amount it announces: its colours are read with one mana (the search leaves it out: [Source.unknown])
             var names = ability.instructions.announced.fold(granted) { b, name -> b.with(name, NamedValue.Number(1)) }
             val taps = mutableSetOf<ObjectId>()
@@ -726,15 +776,16 @@ internal object Mana {
                 if (part is CostPart.TapObjects) taps.addAll(ids) else away.addAll(ids)
             }
             choices.forEach { (name, ids) -> names = names.with(name, NamedValue.Objects(ids)) }
-            val ys = yields(snap, player, id, ability.copy(instructions = ability.instructions.copy(steps = ability.instructions.steps.map { withChosenColors(ability, it) })), names, gone = away)
+            yieldsEach(snap, player, id, ability.copy(instructions = ability.instructions.copy(steps = ability.instructions.steps.map { withChosenColors(ability, it) })), names, gone = away).mapNotNull each@{ (order, ys) ->
             // Mana only inside other steps ("you may pay {1}; if you do, add {G}{G}") can't be read here
             val cantRead = unknown || ability.instructions.steps.none { (it as? Step.Do)?.effect is Effect.AddMana }
             // Nothing from the objects tried, but another may make some (a Treasure's mana value, then a real artifact's): kept, not searched
-            if (ys.isEmpty() && !cantRead && !readsObjects) return@mapNotNull null
+            if (ys.isEmpty() && !cantRead && !readsObjects) return@each null
             Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = own, life = life, damage = damage, tier = tier, taps = taps, leaves = away,
-                answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, limit = if (exclusive) 1 else limit,
+                answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, order = order, limit = if (exclusive) 1 else limit,
                 bonus = if (tapsSelf) triggeredMana(snap, id, ys, triggers) else emptyList(), unknown = cantRead || ys.isEmpty(), partial = partial,
                 readsObjects = readsObjects, energy = energy, gainsLife = gainsLife, needsItself = parts.any { arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self })
+            }
         }
     }
 
@@ -829,7 +880,7 @@ internal object Mana {
             }
         }
         (inst.ability as Ability.Activated).cost.parts.forEach { costFills(id, it) }
-        (snap.state.battlefield + snap.state.player(player).hand).forEach { other ->
+        manaPlaces(snap, player).forEach { other ->
             val theirs = snap.board.controller(other) == player || snap.state.obj(other)?.owner == player
             manaAbilities(snap, other).forEach { each ->
                 if (other == id && each.origin == inst.origin || !theirs && !activatableByOthers(each)) return@forEach
@@ -1133,7 +1184,7 @@ internal object Mana {
     /** The mana [player] has, or a mana ability of theirs could add, that may be spent on some things only ([ManaUnit.restriction], [ManaUnit.onlyCostsWithX], CR 106.6): one unit for each ability
      * that adds some, only its limits and its source filled in, whether it can be used now or not. */
     fun limited(snap: Snapshot, player: PlayerId): List<ManaUnit> =
-        snap.state.player(player).manaPool.filter(::isLimited) + (snap.state.phasedIn + snap.state.player(player).hand).flatMap { id ->
+        snap.state.player(player).manaPool.filter(::isLimited) + manaPlaces(snap, player).filter { snap.state.obj(it)?.phasedOut != true }.flatMap { id ->
             val theirs = snap.board.controller(id) == player || snap.state.obj(id)?.owner == player
             snap.view[id]?.characteristics?.abilities.orEmpty().flatMap { inst ->
                 when (val a = inst.ability) {
@@ -1356,7 +1407,7 @@ internal object Mana {
         // war chunk 04: mana of different colours: its colours are one answer (CR 106.1a); any other combination's a colour each
         val different = s.yields.any { it.choice && it.combination && it.different }
         val colors = if (different && p.combination.isNotEmpty()) listOf(Answer.Colors(p.combination)) else p.combination.map { Answer.ColorChoice(it) }
-        return ManaUse.Ability(s.id, s.origin, if (s.yields.any { it.choice }) p.color else s.colors.singleOrNull(), answers = s.answers + colors, triggered = p.triggered)
+        return ManaUse.Ability(s.id, s.origin, if (s.yields.any { it.choice }) p.color else s.colors.singleOrNull(), answers = s.answers + colors + s.order, triggered = p.triggered)
     }
 
     private fun colorsOf(unit: ManaUnit, any: AsAnyColor, anyType: Boolean = false): Set<Color?> = when {

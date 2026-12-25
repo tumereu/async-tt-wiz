@@ -36,6 +36,7 @@ import arcanum.engine.change.Meaning
 import arcanum.engine.change.Recorder
 import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
+import arcanum.engine.decision.ReplacementOption
 import arcanum.engine.decision.ManaUse
 import arcanum.engine.mana.Mana
 import arcanum.engine.state.Bindings
@@ -96,7 +97,7 @@ internal object Payment {
     }
 
     /** [nested]: a mana ability activated while another payment is made (CR 605.3a): it resolves at once and its asks go on [act]. */
-    private fun pay(act: Act, c: Continuation.Announcing, uses: List<ManaUse>, nested: Boolean = false, triggered: List<Color?> = emptyList()): Progress {
+    private fun pay(act: Act, c: Continuation.Announcing, uses: List<ManaUse>, nested: Boolean = false, triggered: List<Color?> = emptyList(), order: List<Answer.Replacement> = emptyList()): Progress {
         val recorder = act.recorder
         val plan = Plan(recorder.state, c)
         // emn: what the caster sacrifices from here on, for a cost of the spell or a mana ability, they sacrifice while casting it (CR 601.2g, h)
@@ -130,7 +131,7 @@ internal object Payment {
         total.parts.mapNotNull { it.doneAs }.forEach { recorder.record(Change.Happened(GameEvent.KeywordActionDone(it, plan.player))) }
         val names = Bindings(bound)
         return when {
-            plan.isManaAbility -> finishManaAbility(act, plan, names, nested, triggered)
+            plan.isManaAbility -> finishManaAbility(act, plan, names, nested, triggered, order)
             plan.isSpecialAction -> finishSpecialAction(act, plan, names)
             plan.isSpell -> finishSpell(recorder, plan, names, snapshots, spent, paidWith)
             else -> finishAbility(recorder, plan, names, snapshots, spent)
@@ -333,7 +334,9 @@ internal object Payment {
         if (!Mana.canActivate(snap, player, use.source, inst)) refuse("${use.source} can't be activated for mana now")
         if (Legality.manaUsesLeft(snap, use.source, inst) <= 0) refuse("${use.source} can't be activated for mana again")
         // ogw fixes: one an effect makes cost mana is paid for as any other (CR 601.2f, 602.2b)
-        if (Mana.isSimple(ability) && use.answers.isEmpty() && Mana.activationMana(snap, player, use.source, inst, null) == null) return Readied(null)
+        if (Mana.isSimple(ability) && use.answers.isEmpty() && Mana.activationMana(snap, player, use.source, inst, null) == null &&
+            // ogw sweep: nor one whose mana the order of its replacements decides (CR 616.1)
+            Mana.yieldsEach(snap, player, use.source, ability, arcanum.engine.query.GrantedMemory.names(snap.state, use.source, inst.origin)).size == 1) return Readied(null)
         val id = "m${recorder.state.nextTimestamp()}${if (nth > 0) "+$nth" else ""}.${use.source}"
         var c = Continuation.Announcing(player, arcanum.engine.decision.Announced.Ability(use.source, use.ability, ability), arcanum.engine.decision.AnnounceStage.Modes,
             arcanum.engine.decision.Choices(item = id))
@@ -383,7 +386,7 @@ internal object Payment {
         val before = recorder.state.player(player).manaPool.size
         if (next.continuation != null) {
             val spent = next.spent
-            pay(act, next.continuation, spent.map { ManaUse.Pool(it) }, nested = true, triggered = use.triggered)
+            pay(act, next.continuation, spent.map { ManaUse.Pool(it) }, nested = true, triggered = use.triggered, order = use.answers.filterIsInstance<Answer.Replacement>())
             val kept = funds.filter { it !in spent }.map { i -> i - spent.count { it < i } }
             return kept + ((before - spent.size) until recorder.state.player(player).manaPool.size)
         }
@@ -999,7 +1002,7 @@ internal object Payment {
      * if something holds) happens right after its mana is added, as resolution steps would (CR 608.2c); what that asks stops the
      * activation, which is redone with the answers so far (D29). The triggered mana abilities follow all of it (CR 605.4a).
      */
-    private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color?>): Progress {
+    private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color?>, order: List<Answer.Replacement>): Progress {
         val recorder = outer.recorder
         val ability = plan.ability as Ability.Activated
         val snap = recorder.snapshot()
@@ -1061,7 +1064,12 @@ internal object Payment {
         }
         outer.producing?.let { made ->
             outer.producing = null
-            addMana(recorder, made.player ?: plan.player, replacements!!.of(made.units))
+            var asked = 0
+            addMana(recorder, made.player ?: plan.player, replacements!!.of(made.units) { effects ->
+                // ogw sweep, CR 616.1: which applies first decides the type of the mana: said already in a payment, else asked (the payment redone with the answer, D29)
+                (order.getOrNull(asked++) ?: outer.ask { id -> Decision.ChooseReplacement(id, plan.player, plan.sourceId, effects.mapIndexed { i, e -> ReplacementOption(i, e.source, e.text) }) } as Answer.Replacement)
+                    .index.also { require(it in effects.indices) { "No replacement $it" } }
+            })
         }
         arcanum.engine.trigger.Triggers.resolveManaTriggers(outer, triggered)
         return Progress.Done

@@ -772,7 +772,7 @@ class DesktopTableScreenshotTest {
     }
 
     // TBL-250, TBL-251, WEB-019 (owner, 2026-12-24): paying with Autotap off, the cast panel is a strip at the battlefields' bottom centre, over her land
-    // row in the opening view: its top edge glows violet with how many of the lands she could tap it covers. SYS-212, SYS-214: with "Pan to show
+    // row in the opening view: its edges glow violet (owner, 2026-12-25), the top one with how many of the lands she could tap it covers. SYS-212, SYS-214: with "Pan to show
     // choices" on the table pans until they stand above it, and back to the opening view once the cast is cancelled
     @Test fun aStripOverTheCardsToPickGlowsAtItsTopEdge() {
         val kit = EngineTableKit()
@@ -796,7 +796,7 @@ class DesktopTableScreenshotTest {
         assertTrue(badge.bottom <= strip.top && badge.bottom > strip.top - 12f && badge.center.x > strip.left && badge.center.x < strip.right,
             "just above the strip ($strip): $badge")
         captureShot("$SCREENSHOTS/desktop/hidden-choices.png",
-            "Alice casts an Ember Cub with Autotap off on the desktop table: the cast panel, a strip at the bottom centre of the battlefields, stands over the two Mountains she could tap, so its top edge glows violet with \"+2\".")
+            "Alice casts an Ember Cub with Autotap off on the desktop table: the cast panel, a strip at the bottom centre of the battlefields, stands over the two Mountains she could tap, so its top, left and right edges glow violet, with \"+2\" at the top.")
         cancel()
         glow.assertDoesNotExist()
         val setting = PanToChoicesPreferences(org.asyncttwiz.appui.AppPlatform.current)

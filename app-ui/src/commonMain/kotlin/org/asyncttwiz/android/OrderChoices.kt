@@ -291,3 +291,36 @@ fun ReplacementOrderSection(cast: FlowQuestions, flow: FlowQuestions, play: Tabl
     }
     ChoiceInspection(inspector, play, viewer)
 }
+
+/**
+ * STK-054, CR 608.2g, 707.10d (owner, 2026-12-25): several spells to cast one after another, or copies to put on the Stack, in order: the
+ * list triggers are ordered in, a row for each with its card and the card's text, 1 at the top. OK answers them from the top down: the
+ * first is cast, or goes on the Stack, first.
+ */
+@Composable
+fun OrderCardsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects, shape: ObjectsShape) {
+    val viewer = LocalChoiceFrame.current.viewer
+    val inspector = remember(decision.id) { ChoiceInspector() }
+    // STK-176, STK-055: saved, so hiding the panel with the eye keeps the order arranged, and asked again on a new board it is kept
+    val asked = cast.asked(decision)
+    var kept by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "rows/${asked.value}") {
+        mutableStateOf(decision.options.map { it.toString() }) }
+    val ids = decision.options.associateBy { it.toString() }
+    val order = kept.filter { it in ids }.let { it + (ids.keys - it.toSet()) }
+    KeptInput("order of ${decision.id.value} (the first at the top)", order)
+    val cards = remember(decision.id, IdentityKey(play)) { ids.mapValues { (_, id) -> choiceCardOf(flow, play, viewer, id) } }
+    // A card without words of its own reads as its name
+    val lines = remember(decision.id, IdentityKey(play)) { ids.mapValues { (key, id) ->
+        if (!flow.shown(id)) cards.getValue(key).name else spellText(rulesTextOf(play, flow.atwCard(id))) ?: cards.getValue(key).name } }
+    LaunchedEffect(decision.id) {
+        AppLog.info("decision", "${shape.title} ${decision.id.value}: " + decision.options.joinToString("; ") { "$it ${cards.getValue(it.toString()).name}" })
+    }
+    Section(shape.title, shape.instruction) {
+        DragOrderList(order, { from, to -> kept = order.moved(from, to) },
+            describe = { key -> "${cards.getValue(key).name}: ${lines.getValue(key)}" }) { key, place ->
+            OrderRowContent(cards.getValue(key), lines.getValue(key), inspector, "row ${place + 1} of ${shape.title}")
+        }
+        OkRow(decision, true) { cast.answerWith(Answer.Objects(order.map(ids::getValue)), emptyList()) }
+    }
+    ChoiceInspection(inspector, play, viewer)
+}

@@ -46,7 +46,26 @@ class ChoiceWindowTest {
         assertEquals(listOf(under), window.glows(listOf(card("under", 100f, 280f))).single().lines)
         assertEquals(listOf(beside), window.glows(listOf(card("below", 600f, 360f))).single().lines)
         val both = window.glows(listOf(card("under", 100f, 280f), card("below", 600f, 360f), card("below too", 700f, 360f))).single()
-        assertEquals(BorderGlow(WindowSide.Bottom, 3, listOf(under, beside), beside.center), both, "one count for the side, where most lie")
+        val edge = PanelEdge(WindowSide.Left, TableBounds(420f, 250f, 0f, 100f))
+        assertEquals(BorderGlow(WindowSide.Bottom, 3, listOf(under, beside), beside.center, around = listOf(edge)), both, "one count for the side, where most lie")
+    }
+
+    // TBL-250 (owner, 2026-12-25): cards behind a panel that leaves the table free beside it glow from each of its sides, but where the
+    // Stack lies on one; a panel as wide as the table has only its top edge, and cards past the table's own border none of a panel's
+    @Test fun thePanelGlowsOnEverySideTheTableShowsBeside() {
+        val room = TableBounds(0f, 50f, 1100f, 700f)
+        val strip = TableBounds(240f, 440f, 640f, 310f)
+        val under = card("under", 500f, 600f)
+        fun sides(window: ChoiceWindow, vararg cards: ChoicePlaces) = window.glows(cards.toList()).single().around
+        val left = PanelEdge(WindowSide.Right, TableBounds(240f, 440f, 0f, 310f)); val right = PanelEdge(WindowSide.Left, TableBounds(880f, 440f, 0f, 310f))
+        assertEquals(listOf(left, right), sides(ChoiceWindow(room, strip), under))
+        assertEquals(listOf(left, right.copy(line = TableBounds(880f, 540f, 0f, 210f))),
+            sides(ChoiceWindow(room, strip, covers = listOf(TableBounds(890f, 440f, 100f, 100f))), under), "the Stack beside it stays free")
+        assertEquals(listOf(left.copy(line = TableBounds(240f, 440f, 0f, 200f)), right.copy(line = TableBounds(880f, 440f, 0f, 200f)),
+            PanelEdge(WindowSide.Top, TableBounds(240f, 640f, 640f, 0f))), sides(ChoiceWindow(room, strip.copy(height = 200f)), under), "standing clear of the bottom")
+        assertEquals(emptyList(), sides(ChoiceWindow(room, strip.copy(x = 0f, width = 1100f)), under))
+        assertEquals(emptyList(), sides(ChoiceWindow(room, strip), card("below the panel", 500f, 760f)))
+        assertEquals(emptyList(), sides(ChoiceWindow(room, strip), card("below the table", 100f, 760f)))
     }
 
     // TBL-250, TBL-251: a tall panel in landscape, with less than a card's room above it, stands beside the window

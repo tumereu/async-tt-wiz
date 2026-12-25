@@ -346,7 +346,8 @@ private fun DecisionPanel(flows: SharedFlowController, flow: SharedShown, play: 
             "${decision.player.value.take(8)}: ${chooser.said}")
     }
     DecisionPanelContent(flows, flows.hidden, flows::toggleHidden, play, names, decision, source,
-        askedLine(flows, flow, play, decision, source), about, otherName.takeIf { forOther }, copy = forCopy(flow, decision), perObject = chooser)
+        askedLine(flows, flow, play, decision, source), about, otherName.takeIf { forOther }, copy = forCopy(flow, decision), perObject = chooser,
+        keyword = item?.let(org.asyncttwiz.automatum.StackAbilityText::keywordName))
 }
 
 /**
@@ -424,7 +425,7 @@ private fun askedLine(flows: FlowQuestions, flow: SharedShown, play: TableBoard,
 @Composable
 fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden: () -> Unit, play: TableBoard,
     names: Map<String, String>, decision: Decision, source: ChoiceCardData?, line: String?, about: List<ObjectId> = emptyList(),
-    forOther: String? = null, copy: Boolean = false, perObject: PerObjectChooser? = null) {
+    forOther: String? = null, copy: Boolean = false, perObject: PerObjectChooser? = null, keyword: String? = null) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
     // UI review round 2 N3: the choice's own buttons sit in the dock's bottom row beside the eye, as in the cast panel
@@ -450,9 +451,10 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
     val pileChoice = (decision as? Decision.ChooseOption)?.piles != null
     val asked = shownText?.let { if (pileChoice) AskedPart.sentence(it, AskedPart.PILE_CHOICE, "the choice of a pile")
         else AskedPart.clauses(it, askedWords) }
+    val title = remember(decision.id, keyword, payment?.id) { payment?.let(::choiceWhat) ?: choiceTitle(decision, names, keyword) }
     LaunchedEffect(decision.id) {
         // STK-181 (owner 2026-11-25): what text the panel showed, so a report of it explains itself
-        AppLog.info("decision", "Choice panel of ${decision.id.value} (${decision.kind}): from ${words?.name ?: "no source named"}" +
+        AppLog.info("decision", "Choice panel of ${decision.id.value} (${decision.kind}), titled \"$title\"${if (decision is Decision.May) " (keyword ${keyword ?: "none"}, asked \"${decision.text.take(160)}\")" else ""}: from ${words?.name ?: "no source named"}" +
             (if (copy) " (for a copy)" else "") + ", ability text ${abilityText?.let { "\"${it.take(160)}\"" } ?: if (words?.text == null) "none" else "as its question"}" +
             ", line ${shownLine?.let { "\"${it.take(160)}\"" } ?: "none"}" +
             (if (askedLine != null && shownLine == null || ownRepeats) ", question repeats the ability text: not shown" else "") +
@@ -463,7 +465,7 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
     AutomatumDockPanel("Automatum choice", hidden, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
         CompositionLocalProvider(LocalDockSlot provides slot) {
         // I-D47, STK-030: the title says only what the choice is ("Scry 2"); its source is the card at the right
-        ChoiceHead(payment?.let(::choiceWhat) ?: choiceTitle(decision, names), source, inspector) {
+        ChoiceHead(title, source, inspector) {
             if (forOther != null) Text("Choosing for $forOther", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = AutomatumViolet)
             if (words != null) ChoiceSourceName(words.name)
             abilityText?.let { AskedText(it, asked.takeIf { _ -> it == shownText }, "Ability") }

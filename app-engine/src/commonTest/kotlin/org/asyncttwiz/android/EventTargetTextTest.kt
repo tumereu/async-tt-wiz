@@ -3,8 +3,11 @@
 package org.asyncttwiz.android
 
 import arcanum.api.CardDefinition
+import arcanum.api.Duration
 import arcanum.api.FaceDefinition
 import arcanum.api.Layout
+import arcanum.api.Mechanic
+import arcanum.api.Players
 import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.change.Change
@@ -12,6 +15,9 @@ import arcanum.engine.change.Move
 import arcanum.engine.input.Attack
 import arcanum.engine.input.Input
 import arcanum.engine.state.CardId
+import arcanum.engine.state.ControlSince
+import arcanum.engine.state.EffectId
+import arcanum.engine.state.EffectObject
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.LoggedChange
@@ -232,5 +238,44 @@ class EventTargetTextTest {
             "Ember Bones in Alice's graveyard" to "alice"), pieces(cast(card(inGraveyard)), "bob"))
         assertEquals("You cast Storm Spark targeting Alice's Ash Pup", text(cast(card(gone)), "bob"))
         assertEquals("Bob cast Storm Spark targeting your Ash Pup", text(cast(card(gone)), "alice"))
+    }
+
+    /** Bob's Storm Spark cast at [target] in the event [id], with what else happened in it. */
+    private fun castIn(id: String, target: ObjectId, vararg more: Change) = GameEvent(id, "p", "bob", EnginePart(0, listOf(EngineStep(Input.Cast(bob, spark),
+        listOf(Change.StackItemAdded(item(spark, StackItemKind.Spell, spark, card(target)), null)) + more))))
+
+    // HIS-244, HIS-240, CR 613.1b (push review 2026-12-24): a creature Alice gained control of was Bob's up to the event that took it, and is hers
+    // in the events after it, whenever the text is made
+    @Test fun aCreatureTakenOverIsItsControllersAtEachEvent() {
+        val hers = state.objects.getValue(bobCub).copy(controlSince = ControlSince(alice, 3))
+        val now = GameState.of(players = state.players, objects = state.objects + (bobCub to hers), battlefield = state.battlefield,
+            stack = state.stack, turn = state.turn)
+        val before = castIn("before", bobCub)
+        val taking = castIn("taking", bobCub, Change.ControlStart(bobCub, ControlSince(bob, 1), ControlSince(alice, 3)))
+        val after = castIn("after", bobCub)
+        val departed = Departed.of(listOf(before, taking, after))
+        fun read(event: GameEvent, viewer: String) = EngineEventText.of(event, now, viewer, names, departed)
+        assertEquals("Bob cast Storm Spark targeting Bob's Ember Cub", read(before, "alice"))
+        assertEquals("Bob cast Storm Spark targeting Bob's Ember Cub", read(taking, "alice"), "his when it was targeted")
+        assertEquals("Bob cast Storm Spark targeting your Ember Cub", read(after, "alice"))
+        assertEquals("You cast Storm Spark targeting Alice's Ember Cub", read(after, "bob"))
+        assertTrue(EventTextMark("your Ember Cub", "alice") in EngineEventText.marks(after, now, "alice", names, departed), "in her colour")
+    }
+
+    // HIS-244, CR 112.2 (push review 2026-12-24): so is a spell on the Stack: hers to whoever targets it once she controls it
+    @Test fun aSpellTakenOverIsItsControllersAtEachEvent() {
+        val tithe = id("bob.tithe")
+        val spell = item(tithe, StackItemKind.Spell, tithe)
+        val effect = EffectObject(EffectId("taken"), listOf(Mechanic.ControlledBy(Players.You)), affects = null, locked = listOf(tithe), source = null,
+            controller = alice, timestamp = 60, createdTurn = 3, duration = Duration.Indefinitely)
+        val now = GameState.of(players = state.players, objects = state.objects + (tithe to card(tithe, bob, Zone.Stack, "Lent Tithe", 32)),
+            battlefield = state.battlefield, stack = listOf(tithe, spark), stackItems = mapOf(tithe to spell), effects = mapOf(effect.id to effect), turn = state.turn)
+        val cast = GameEvent("cast", "p", "bob", EnginePart(0, listOf(EngineStep(Input.Cast(bob, tithe), listOf(Change.StackItemAdded(spell, null))))))
+        val taking = castIn("taking", tithe, Change.EffectAdded(effect))
+        val after = castIn("after", tithe)
+        val departed = Departed.of(listOf(cast, taking, after))
+        assertEquals("Bob cast Storm Spark targeting Bob's Lent Tithe", EngineEventText.of(taking, now, "alice", names, departed), "his when it was targeted")
+        assertEquals("Bob cast Storm Spark targeting your Lent Tithe", EngineEventText.of(after, now, "alice", names, departed))
+        assertEquals("You cast Storm Spark targeting Alice's Lent Tithe", EngineEventText.of(after, now, "bob", names, departed))
     }
 }

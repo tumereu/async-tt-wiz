@@ -205,20 +205,22 @@ object EngineProjection {
         for (id in state.stack.reversed()) {
             val item = state.stackItems[id] ?: continue
             val entryId = "entry:$id"
-            val mtg = EngineCodec.stackItem(item, ::ref)
+            // CR 112.2, 109.5 (push review 2026-12-24): whose entry it is, "you" in its text and its colours: its controller now, not who cast it
+            val controller = (org.asyncttwiz.protocol.game.StackControl.of(state, id) { view } ?: item.controller).value
+            val mtg = EngineCodec.stackItem(item, ::ref).copy(controller = controller)
             val shown = shownObjects.stackItem(item, cardIds)
             val frozen = shown.frozen
             if (frozen == null && shown.sourceCard != null) {
-                effects += StackEffect(entryId, shown.sourceCard, controller = item.controller.value,
+                effects += StackEffect(entryId, shown.sourceCard, controller = controller,
                     faceDown = (id as? ObjectId.Card)?.let { state.objects[it] }?.faceDown == true, isCopy = shown.copy, item = mtg)
             } else if (frozen != null) {
                 // A spell copy shows the face of the spell it copies that is up
                 val faces = frozen.definition.faces
                 val up = ((item.kind as? StackItemKind.SpellCopy)?.copied as? ObjectId.Card)?.let { state.obj(it)?.face } ?: 0
-                val card = PlayCard("ability:$id", frozen.digest, item.controller.value, stackContainer.id,
+                val card = PlayCard("ability:$id", frozen.digest, controller, stackContainer.id,
                     (faces.getOrNull(up) ?: faces.first()).faceId, covered = false, token = true)
                 shownAbilities += card
-                effects += StackEffect(entryId, card.id, frozen = card, controller = item.controller.value, isCopy = shown.copy, item = mtg)
+                effects += StackEffect(entryId, card.id, frozen = card, controller = controller, isCopy = shown.copy, item = mtg)
             }
         }
 

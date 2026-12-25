@@ -161,12 +161,12 @@ internal object Answers {
         }
     }
 
-    /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid, objects that
-     * must all be used. Targets, modes and payments are always asked. */
+    /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid (but for one that is
+     * [askedAnyway]), objects that must all be used. Targets, modes and payments are always asked. */
     fun automatic(plan: Plan, q: Question): Answer? = when (q) {
         is Question.OneOf -> {
             val payable = q.part.options.indices.filter { i -> payable(plan, q.part.options[i].parts) }
-            if (payable.size == 1) Answer.Option(q.labels[payable.single()]) else null
+            payable.singleOrNull()?.takeIf { i -> !askedAnyway(q.part.options[i].parts) }?.let { i -> Answer.Option(q.labels[i]) }
         }
         is Question.Objects -> {
             val ch = q.choice
@@ -183,6 +183,11 @@ internal object Answers {
         is Question.ManaColors -> if (q.among.size <= q.count) Answer.Colors(q.among) else null
         else -> null
     }
+
+    /** aer fixes: whether a way to pay taking [parts] is asked about also when it is the only one of its cost's that can be paid now, rather than taken
+     * for its payer (P5): announcing how they pay is the player's (CR 601.2b, 602.2b), who may rather not pay at all. Only removing a loyalty
+     * counter is, for now: which ways are is decided here alone. */
+    fun askedAnyway(parts: List<CostPart>): Boolean = parts.any { it is CostPart.RemoveCounters && it.kind == arcanum.api.CounterKind.Loyalty }
 
     /** Whether the optional additional cost [parts] could be paid now ([payable]), as far as it is known before its own choices: a cost
      * that asks a choice of its own ("choose a creature type and behold two creatures of that type", CR 601.2f) counts as payable, what
@@ -214,6 +219,12 @@ internal object Answers {
                 is arcanum.api.CostObjects.These -> sacrificable(plan, plan.eval.objects(what.objects))
                 is arcanum.api.CostObjects.Choose -> choosable(plan, part)
             }
+            // cr 25: nor counters put on what can't get them (CR 118.3, 614.17b)
+            is CostPart.PutCounters -> when (val on = part.on) {
+                arcanum.api.CostObjects.Self -> takesCounters(plan, part, listOf(plan.sourceId))
+                is arcanum.api.CostObjects.These -> takesCounters(plan, part, plan.eval.objects(on.objects))
+                is arcanum.api.CostObjects.Choose -> choosable(plan, part)
+            }
             // aer chunk 01: one that can be paid in several ways, when one of them can; a keyword action as the cost it stands for ("you may collect
             // evidence 6": not with less in the graveyard, CR 701.59b; foraging is either of two costs, CR 701.61a)
             is CostPart.OneOf -> part.options.any { payable(plan, it.parts) }
@@ -231,6 +242,10 @@ internal object Answers {
      * [Costs.sacrificeBarred]). */
     private fun sacrificable(plan: Plan, ids: List<arcanum.engine.state.ObjectId>): Boolean =
         ids.none { id -> Costs.sacrificeBarred(plan.snap, plan.player, id, !plan.isSpecialAction, plan.isManaAbility) }
+
+    /** Whether the counters [part] puts can be put on each of [ids] ([Costs.countersBarred]). */
+    private fun takesCounters(plan: Plan, part: CostPart.PutCounters, ids: List<arcanum.engine.state.ObjectId>): Boolean =
+        plan.eval.value(part.amount) <= 0 || Costs.countersBarred(plan.snap, plan.player, plan.sourceId).let { barred -> ids.none { barred(it, part.kind) } }
 
     /** Whether each of [ids] has the counters [part] removes (of its kind; mh3 sweep: else of any kinds, CR 118.3). */
     private fun enoughCounters(plan: Plan, part: CostPart.RemoveCounters, ids: List<arcanum.engine.state.ObjectId>): Boolean {

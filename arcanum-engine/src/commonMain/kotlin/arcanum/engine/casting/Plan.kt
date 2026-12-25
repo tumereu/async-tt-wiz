@@ -95,7 +95,7 @@ internal sealed interface Question {
      * grn fixes: also one announced before the targets that depend on it ([arcanum.api.Instructions.announcedChoices], [stage] Targets,
      * CR 601.2c). */
     data class CostChoice(val key: String, val part: CostPart.Choose, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
-    /** mh3 sweep: the next counter a "remove N counters" cost of no one kind takes, among [labels] ([CounterCosts], CR 118.3). */
+    /** mh3 sweep: the next counter a "remove N counters" cost whose payer picks them takes, among [labels] ([CounterCosts], CR 118.3). */
     data class CounterPick(val key: String, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Pay(val cost: ManaCost) : Question { override val stage get() = AnnounceStage.Mana }
     /** Assist (CR 702.132a): the caster may choose another player among [among] to help pay. */
@@ -406,11 +406,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         }
         val c = plain.view[itemId]?.characteristics ?: return null
         if (!c.isType(CardType.Enchantment) || c.subtypes.none { it.name == "Aura" }) return null
-        val enchant = c.keywords.filterIsInstance<Keyword.Enchant>().firstOrNull() ?: return null
+        val enchant = arcanum.engine.resolution.Effects.enchants(c.keywords) ?: return null
         // m21: "You can't choose an untapped creature as this spell's target as you cast it" (CR 601.2c)
         val notChosen = snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
             .filterIsInstance<Mechanic.CantChooseAsTarget>().map { it.what }.let { if (it.isEmpty()) null else ObjectFilter.Or(it) }
-        return TargetSlot(ENCHANT_SLOT, enchant.what, Value.Fixed(1), Value.Fixed(1), notChosen = notChosen)
+        return TargetSlot(ENCHANT_SLOT, enchant, Value.Fixed(1), Value.Fixed(1), notChosen = notChosen)
     }
 
     // ---- Costs
@@ -948,8 +948,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                 if (choices.names[PLAYER + kp.key] == null) return Question.Player(kp.key, snap.state.playersFrom(player).filter { eval.matches(part.filter, it) })
                 return@forEach
             }
-            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3)
-            if (part is CostPart.RemoveCounters && part.kind == null)
+            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3); aer fixes: and
+            // from which of the chosen objects each of those it takes from among them comes
+            if (part is CostPart.RemoveCounters && picksCounters(part))
                 (counterProgress(kp.key, part) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
             val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) } ?: return@forEach
             if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
@@ -967,7 +968,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         return null
     }
 
-    /** mh3 sweep: where choosing the counters of [part] (a "remove N counters" cost of no one kind, keyed [key]) stands; null before its
+    /** Whether the payer picks the counters [part] removes one by one where there is a choice (CR 118.3, 601.2h): of which kinds when it names
+     * none, from which of the objects when it takes them from among several. */
+    fun picksCounters(part: CostPart.RemoveCounters): Boolean = part.kind == null || part.distributed
+
+    /** mh3 sweep: where choosing the counters of [part] (a cost whose payer picks them, [picksCounters], keyed [key]) stands; null before its
      * objects are chosen. */
     fun counterProgress(key: String, part: CostPart.RemoveCounters): CounterCosts.Progress? {
         val ids = when (val from = part.from) {
@@ -976,7 +981,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             is arcanum.api.CostObjects.Choose -> (choices.names[OBJECTS + key] as? NamedValue.Objects)?.ids ?: return null
         }
         val picks = (choices.names[COUNTERS + key] as? NamedValue.Names)?.names.orEmpty()
-        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks) { id ->
+        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks, part.kind) { id ->
             snap.view[id]?.characteristics?.name ?: id.toString()
         }
     }
@@ -1015,9 +1020,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * checked here.
      */
     fun blocker(next: Question? = next()): String? {
-        if (next is Question.Target && next.options.size < next.min) {
-            return "Not enough legal targets for ${next.slot.key}: ${next.options.size} of ${next.min}"
-        }
+        if (next is Question.Target && next.options.size < next.min) return tooFewTargets(next)
         if (next is Question.Modes && !someModeWorks(next)) return "No mode can be chosen with what it needs (CR 700.2, 601.2c)"
         total.parts.forEach { kp ->
             val part = kp.part
@@ -1040,6 +1043,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         if (!distinctObjectsSuffice()) return "No object can pay two parts of the cost (CR 601.2h)"
         return null
     }
+
+    /** That [next] has too few legal targets (CR 601.2c), in the words a host reads; they say so when nothing at all is one: its only target
+     * slot finds none ([arcanum.engine.CastScreen.NOTHING_TO_TARGET]). */
+    fun tooFewTargets(next: Question.Target): String = "Not enough legal targets for ${next.slot.key}: ${next.options.size} of ${next.min}" +
+        if (next.options.isEmpty() && next.slot.slot.perPlayer == null && targetSlots().size == 1) ", ${arcanum.engine.CastScreen.NOTHING_TO_TARGET}" else ""
 
     /** Why no pick among the objects [choice] offers can pay its cost part (CR 118.3, 601.2h): too few of them, or all together don't have what
      * it asks of the picked ones (different qualities, a total); null when one can. */
@@ -1129,6 +1137,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * its parts' names where there are no words for it. */
     private fun labels(part: CostPart.OneOf): List<String> = arcanum.engine.decision.Texts.toldApart(part.options.map { way ->
         arcanum.engine.decision.CostWords.of(way) { eval.value(it) } ?: way.parts.joinToString(", ") { label(it) } })
+
+    /** aer fixes: the ways of [q] that can't be paid now (CR 118.3), by what they take ([Answers.payable]) or by their mana (no payment may exist,
+     * [arcanum.engine.Options.payableYet]), when one of its ways is [Answers.askedAnyway]; else none is said ([Decision.ChooseOption.unpayable]). */
+    private fun unpayableWays(q: Question.OneOf): List<String> =
+        if (q.part.options.none { Answers.askedAnyway(it.parts) }) emptyList()
+        else q.labels.filterIndexed { i, label ->
+            !Answers.payable(this, q.part.options[i].parts) ||
+                !arcanum.engine.Options.payableYet(Plan(base, c.copy(choices = Answers.apply(this, q, arcanum.engine.decision.Answer.Option(label)))))
+        }
 
     /** aer chunk 01: the name of a cost part [arcanum.engine.decision.CostWords] has no words for: [Costs.describe], but the counters a cost removes
      * named with their number ("Remove a loyalty counter"), and a total to tap for ("Tap creatures", crew) said of what is tapped. */
@@ -1258,7 +1275,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         is Question.Target -> if (q.slot.slot.atRandom) Decision.Random(id, player, sourceId, arcanum.engine.decision.RandomKind.Die(q.options.size, 1))
             else Decision.Targets(id, q.chooser ?: player, sourceId, q.slot.key + (q.forPlayer?.let { ":$it" } ?: ""), q.options, q.min, q.max)
         is Question.Divide -> Decision.Divide(id, player, sourceId, q.amount, q.among, minEach = 1)
-        is Question.OneOf -> Decision.ChooseOption(id, player, sourceId, q.labels)
+        is Question.OneOf -> Decision.ChooseOption(id, player, sourceId, q.labels, unpayable = unpayableWays(q))
         is Question.CounterPick -> Decision.ChooseOption(id, player, sourceId, q.labels, "Choose a counter to remove")
         is Question.Objects -> Decision.ChooseObjects(id, player, sourceId, q.choice.options, q.choice.min, q.choice.max, q.choice.text,
             q.choice.total?.let { arcanum.api.Total(it.property, arcanum.api.Value.Fixed(eval.value(it.atLeast)), it.exactly) },

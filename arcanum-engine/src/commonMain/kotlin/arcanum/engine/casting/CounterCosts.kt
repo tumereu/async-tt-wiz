@@ -5,10 +5,11 @@ import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 
 /**
- * mh3 sweep: the counters a "remove N counters" cost of no one kind takes ("Remove two counters from this creature", "Remove three
- * counters from among creatures you control"): any counters, of whichever kinds the payer chooses (CR 118.3, 601.2h, 602.2b). The payer
- * picks one counter at a time where there is a choice; where every remaining counter must go, or only one kind is left, they are taken
- * without asking.
+ * mh3 sweep: the counters a "remove N counters" cost takes when the payer chooses them: of whichever kinds when it names none ("Remove two
+ * counters from this creature", "Remove three counters from among creatures you control"), and as many from each object as they like when it
+ * takes them from among several ("Remove two +1/+1 counters from among creatures you control") (CR 118.3, 601.2h, 602.2b). The payer picks
+ * one counter at a time where there is a choice; where every remaining counter must go, or all are of one kind on one object, they are
+ * taken without asking.
  */
 internal object CounterCosts {
     /** Where paying stands after the [picks] so far. */

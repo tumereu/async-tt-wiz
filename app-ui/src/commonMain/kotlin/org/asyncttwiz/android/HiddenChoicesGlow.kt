@@ -56,7 +56,7 @@ fun HiddenChoicesGlow(picks: Set<String>, sceneNow: State<LaidScene>, panels: Do
     val cards = rememberUpdatedState(picks)
     val now = rememberUpdatedState(sceneNow)
     val glows by remember(panels) { derivedStateOf {
-        // WEB-019: nothing on the table can be picked under a centred overlay
+        // WEB-080, WEB-144: under a centred overlay only the cards that can pay take clicks; those out of view get no glow
         if (cards.value.isEmpty() || panels.blocking) emptyList() else now.value.value.scene.let { scene ->
             ChoiceWindow.of(scene, panels.covering)?.glows(scene.choicePlaces(cards.value)).orEmpty() }
     } }

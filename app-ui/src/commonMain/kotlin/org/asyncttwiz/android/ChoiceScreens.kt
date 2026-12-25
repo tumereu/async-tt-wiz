@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.status
 
 /**
  * Who looks at a choice and how it is framed (I-D47, I-D48): [viewer] for the cards' outlines and Inspect; [headed]: the
@@ -159,6 +160,11 @@ data class ObjectsShape(
             else -> "$min to $max"
         }
 
+        /** "+1/+1 counters", or "counters" of any kinds. */
+        private fun countersOf(property: arcanum.api.NumericProperty.Counters): String = property.kind
+            ?.let { org.asyncttwiz.automatum.ComputedBoard.counterName(it).removeSuffix(" counter") + " counters" }
+            ?: "counters"
+
         /** A choice up to a total says the total: "at least 1" would read as if one card were enough (CR 701.59a, 702.122a). */
         private fun reaching(total: arcanum.api.Total): String? {
             val amount = (total.atLeast as? arcanum.api.Value.Fixed)?.value ?: return null
@@ -167,6 +173,8 @@ data class ObjectsShape(
                 // Crew and saddle count power by their own rule (CR 702.122a, 702.171a)
                 arcanum.api.NumericProperty.Power, is arcanum.api.NumericProperty.PowerFor -> "power"
                 arcanum.api.NumericProperty.Toughness -> "toughness"
+                // "Remove two +1/+1 counters from among creatures you control" (CR 118.3): the counters together, not the cards
+                is arcanum.api.NumericProperty.Counters -> return "cards with $amount or more ${countersOf(total.property as arcanum.api.NumericProperty.Counters)} among them"
                 else -> return null
             }
             return "cards with total $what $amount or more"
@@ -309,9 +317,36 @@ fun areaIcon(label: String): ImageVector = when (label) {
     else -> Icons.Outlined.Layers
 }
 
-/** The card of engine object [id] in a choice, as the viewer may see it. */
-fun choiceCardOf(flow: FlowQuestions, play: TableBoard, viewer: String, id: ObjectId, tapped: Boolean = false): ChoiceCardData =
-    choiceCard(play, viewer, id.toString(), flow.atwCard(id), flow.shown(id), objectName(flow, play, id), tapped)
+/**
+ * HIS-062, CR 402.3 (push review 2026-12-24): whether a question may draw [id], which only comes with it (an object of a trigger's event),
+ * as a card of its own: one the viewer may see, or one lying covered where everyone sees it lie (a face-down creature: a card back). A card
+ * of a hand or a library they may not see is left out: even its back would tell what the trigger is about.
+ */
+fun drawnBeside(flow: FlowQuestions, id: ObjectId): Boolean {
+    if (flow.shown(id)) return true
+    val state = flow.engine ?: return false
+    val zone = state.obj(id)?.zone ?: arcanum.engine.Inspect.lastKnown(state, id)?.zone
+    return zone != null && zone !in HIDDEN_ZONES
+}
+private val HIDDEN_ZONES = setOf(arcanum.api.Zone.Hand, arcanum.api.Zone.Library, arcanum.api.Zone.Outside)
+
+/** The card of engine object [id] in a choice, as the viewer may see it: drawn and inspected as the table's card of [face] (its own, or
+ * for a card of a merged creature the one that carries its picture there, [mergedFaces]). */
+fun choiceCardOf(flow: FlowQuestions, play: TableBoard, viewer: String, id: ObjectId, tapped: Boolean = false, face: ObjectId = id): ChoiceCardData =
+    choiceCard(play, viewer, id.toString(), flow.atwCard(face), flow.shown(id), objectName(flow, play, id), tapped)
+
+/**
+ * SYS-074, STK-054 (CR 731.3a; push review 2026-12-24): of [options], the cards of one merged creature whose pictures are swapped on the
+ * table, each with the other one: the creature's own card and its topmost other one, so that the card in front shows the creature
+ * ([org.asyncttwiz.automatum.EngineProjection]). Offered side by side, as their owner orders them into a library, each is drawn as itself;
+ * a merged creature offered as one shows as it does on the table.
+ */
+fun mergedFaces(state: arcanum.engine.state.GameState?, options: List<ObjectId>): Map<ObjectId, ObjectId> = buildMap {
+    for (id in options) {
+        val top = state?.obj(id)?.statuses?.status<arcanum.engine.state.ObjectStatus.Merged>()?.above?.firstOrNull()?.id ?: continue
+        if (top in options) { put(id, top); put(top, id) }
+    }
+}
 
 /**
  * Choosing cards ([Decision.ChooseObjects], I-D48): the cards drawn like battlefield cards. A choice between two places is
@@ -323,7 +358,8 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
     val desktop = desktopLayout()
     val shape = remember(decision, desktop) { ObjectsShape.of(decision, desktop) }
     val viewer = LocalChoiceFrame.current.viewer
-    val cards = decision.options.associate { it.toString() to choiceCardOf(flow, play, viewer, it) }
+    val faces = remember(decision.id) { mergedFaces(flow.engine, decision.options) }
+    val cards = decision.options.associate { it.toString() to choiceCardOf(flow, play, viewer, it, face = faces[it] ?: it) }
     val ids = decision.options.associateBy { it.toString() }
     val inspector = remember(decision.id) { ChoiceInspector() }
     // STK-224: a choice from among cards revealed, looked at or exiled shows the group's cards it can't choose beside it
@@ -331,9 +367,12 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
     Section(shape.title, shape.instruction) {
         when (shape.shape) {
             ObjectsShape.Shape.Places, ObjectsShape.Shape.Order -> {
-                // STK-176: saved, so hiding the panel with the eye keeps where the cards were put
-                val state = androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), saver = TwoAreas.Saver, key = "areas/${decision.id.value}") {
-                    TwoAreas(decision.options.map { it.toString() }) }
+                // STK-176: saved, so hiding the panel with the eye keeps where the cards were put; STK-055: asked again on a new board, those it
+                // still offers stay there (a cost's discard)
+                val asked = cast.asked(decision)
+                val keys = decision.options.map { it.toString() }
+                val kept = androidx.compose.runtime.saveable.rememberSaveable(asked.value, saver = TwoAreas.Saver, key = "areas/${asked.value}") { TwoAreas(keys) }
+                val state = remember(kept, keys) { kept.also { it.fit(keys) } }
                 KeptInput("cards placed of ${decision.id.value}", "${state.first} | ${state.second}")
                 val places = shape.shape == ObjectsShape.Shape.Places
                 TwoAreaChoice(state, cards, ChoiceArea(shape.first, areaIcon(shape.first), ordered = !places || shape.orderFirst),
@@ -352,14 +391,18 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
             }
             ObjectsShape.Shape.Pick -> {
                 // Saved, so the picks survive hiding the panel with the eye and showing it again (STK-044, STK-056)
-                var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "picks/${decision.id.value}") { mutableStateOf(listOf<String>()) }
+                val asked = cast.asked(decision)
+                var picks by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "picks/${asked.value}") { mutableStateOf(listOf<String>()) }
+                // STK-055: a card a new board no longer offers is no longer picked
+                fun chosenNow() = picks.filter { it in ids }
+                val chosen = chosenNow()
                 KeptInput("cards picked of ${decision.id.value}", chosen)
                 // Castability §3: in a cast or activation only what can be paid with the picks so far is offered
                 var selection by remember(decision.id) { mutableStateOf<arcanum.engine.Selection?>(null) }
                 androidx.compose.runtime.LaunchedEffect(decision.id, chosen) { cast.selectionOf(chosen.let { objectsOf(ids, it) }) { selection = it } }
                 // What a report needs of a pick gone missing: the panel left the table with it
                 androidx.compose.runtime.DisposableEffect(decision.id) {
-                    onDispose { if (chosen.isNotEmpty()) AppLog.info("decision", "Choice ${decision.id.value}'s panel left the table with $chosen picked") }
+                    onDispose { if (picks.isNotEmpty()) AppLog.info("decision", "Choice ${decision.id.value}'s panel left the table with $picks picked") }
                 }
                 // STK-231 (owner playtest 2026-11-29, Postmortem Professor's "Exile an instant or sorcery card from your graveyard"):
                 // what the choice offered before any pick stays shown beside the picks, unpicked, so a pick is seen among the others
@@ -375,13 +418,14 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                     AppLog.info("decision", "Choice ${decision.id.value} shows ${shownCards.size} of ${decision.options.size} cards, $chosen picked")
                 }
                 CardPicks(shownCards.mapNotNull { cards[it.toString()] }, chosen, inspector) { key ->
-                    chosen = when {
-                        key in chosen -> chosen - key
+                    val before = chosenNow()
+                    picks = when {
+                        key in before -> before - key
                         decision.max == 1 -> listOf(key)
-                        else -> chosen + key
+                        else -> before + key
                     }
                     // Report DH3QX6: each tap on a card of a choice
-                    AppLog.info("decision", "Card tapped in ${decision.id.value}: ${cards[key]?.name} ($key); chosen now $chosen of ${decision.min}..${decision.max}")
+                    AppLog.info("decision", "Card tapped in ${decision.id.value}: ${cards[key]?.name} ($key); chosen now $picks of ${decision.min}..${decision.max}")
                 }
                 val engine = flow.engine
                 val others = remember(decision.id, engine) {
@@ -389,7 +433,7 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                 }
                 if (others.isNotEmpty()) OtherCards(others.map { choiceCardOf(flow, play, viewer, it) }.sortedBy { it.name }, inspector)
                 OkRow(decision, chosen.size >= decision.min && decision.max.let { it == null || chosen.size <= it } && selection?.done != false) {
-                    cast.answer(Answer.Objects(chosen.let { objectsOf(ids, it) }))
+                    cast.answer(Answer.Objects(objectsOf(ids, chosenNow())))
                 }
             }
         }

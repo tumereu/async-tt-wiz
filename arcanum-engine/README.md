@@ -10,7 +10,7 @@ app. Design: `docs/specs/arcanum-automatum.md` §4.1 and §7 (§7.0 is the API, 
 ```kotlin
 // the core
 Engine.view(state): View                         // characteristics after layers (CR 613), rules in force
-Engine.options(state, player[, view], prefs): List<Input> // what a player may do now: exact (every input listed is accepted)
+Engine.options(state, player[, view], prefs[, leftOut]): List<Input> // what a player may do now: exact (every input listed is accepted); leftOut gets why each cast and activation tried isn't listed
 Engine.perform(state, input[, view], prefs, trace?): Outcome // Outcome(changes, pending); never writes `state`; trace: see Tracing
 Engine.newGame(seats, startingLife, skipFirstDraw): GameState // a game before it begins; Input.StartGame starts it (CR 103)
 Engine.result(state): GameResult?                // Won(player) or Draw once the game is over (CR 104)
@@ -21,12 +21,12 @@ CastScreen.finishable(state): Boolean // whether the open cast or activation can
 CastScreen.finishableWith(state, answer): Boolean // finishable once answer is given to the open decision
 CastScreen.anyReduction(state): Boolean // whether a reduction may come to apply to the open cast as its choices are made (what it costs needn't rise with X then)
 CastScreen.announcedMayPay(state, value): Boolean // false: proof that this X and every larger one can't be paid, even at the most every reduction could take
-CastScreen.selection(state, picked): Selection // the candidates that may be picked with these picked, and whether these are a finished selection, a total reached (CR 601.2c, 601.2f, 701.59a)
-CastScreen.castCosts(state): CastCosts // the smallest cost among the ways through the open choices, whether there can be others, Autotap's sources for it, the way to it
+CastScreen.selection(state, picked): Selection // the candidates that may be picked with these picked, those only their cost leaves out, and whether these are a finished selection, a total reached (CR 601.2c, 601.2f, 701.59a)
+CastScreen.castCosts(state): CastCosts // the smallest cost among the ways through the open choices, whether there can be others, Autotap's sources for it, the way to it, and why it can't be cast
 CastScreen.fillPayment(state, pinned, removed, exact): List<ManaUse> // the open payment around a player's picks: pinned sources stay (their colour free), exact uses stay as given, removed aren't used, Autotap's order fills in the rest
 CastScreen.refusal(state, input[, view]): String?    // why perform refuses a land play, cast or activation at once, without performing it
 CastScreen.prohibitions(state, input[, view]): List<String> // for a host's log when a cast is refused with "can't cast it": each rule prohibiting it (CR 101.2), its source card and the spells it names
-CastScreen.leftOut(state, input[, view, prefs]): String? // why options leaves out a cast or activation: its refusal, what refuses it as it is begun (targets, cost objects), "Not enough mana" (MANA_UNPAYABLE), or no choices lead to its end (NO_WAY)
+CastScreen.leftOut(state, input[, view, prefs]): String? // why options leaves out a cast or activation: its refusal, what refuses it as it is begun (targets, NOTHING_TO_TARGET when there is none at all; cost objects), "Not enough mana" (MANA_UNPAYABLE; MANA_BARRED when only some mana, or none, may be spent on it), or no choices lead to its end (NO_WAY)
 
 // combat declarations
 CombatDeclarations.attackCosts(state, attacks[, view]): List<CombatCost> // the costs a declaration of attackers asks, each attacker's, X worked out (CR 508.1h)
@@ -289,6 +289,10 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
 - **The pile choice** (two separated piles, an `Effect.SeparatePiles`) is a `Decision.ChooseOption` with options "first" and
   "second" and `piles` naming both piles' cards, `secondFaceDown` when the second is face down: a host shows the face-up piles'
   cards and only the count of a face-down one, whose cards only the separator has seen.
+- **A way to pay that is the only one** ("you may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost",
+  too weak to crew it) is taken without asking, but for one that removes a loyalty counter (`casting/Answers.askedAnyway`): the player is asked
+  with every way as an option, `Decision.ChooseOption.unpayable` naming those that can't be paid now, which are refused. A host may answer it
+  itself for a player who doesn't want to be asked, and an activation is cancelled rather than answered to pay nothing.
 - **A card by name:** "create a copy of the card with the chosen name" asks the host for that card
   (`Decision.NamedCard`, answered `Answer.NamedCard(definition)`, like a random result): the engine has no cards of its own.
 - Foretelling (CR 702.143) is a special action the rules give a card in a hand (`AbilityOrigin.Rule("foretell")`), taken
@@ -400,7 +404,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   with new ids, last known information and "as enters" steps, counters a permanent or token enters
   with put on it through counter replacements (CR 122.6, one entry per kind), damage with
   protection, prevention effects and shields (amounts left, "can't be prevented"), infect, wither,
-  deathtouch, lifelink, toxic and excess; life (paying life is losing it, through life-loss replacements, CR 119.4), counters, tapping, tokens (D35 ids), draws,
+  deathtouch, lifelink, toxic and excess, all that one instruction deals being one event, a recipient of two of its amounts dealt their
+  sum (CR 608.2f, 614.5); life (paying life is losing it, through life-loss replacements, CR 119.4), counters, tapping, tokens (D35 ids), draws,
   mills, discards (cards put into one library position together in their owner's order, CR
   401.4), host-ordered shuffles (D25; the random decision names the whole library as it is shuffled, `RandomKind.Objects.library`); mana costs paid while resolving
   ("unless … pays", ward) with a payment decision, not asked when they can't be paid (CR

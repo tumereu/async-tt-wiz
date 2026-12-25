@@ -644,11 +644,13 @@ class ComputedBoard private constructor(
         private fun signed(n: Int) = if (n < 0) "−${-n}" else "+$n"
 
         /** A typed counter kind as players read it: "+1/+1", "Flying counter", "charge". */
-        fun counterName(kind: String): String = when (val k = runCatching { EngineCodec.counterKind(kind) }.getOrNull()) {
-            is CounterKind.Keyword -> "${k.keyword.text} counter"
-            is CounterKind.Named -> k.name
-            null -> kind
-            else -> EngineCodec.counterName(k)
+        fun counterName(kind: String): String = runCatching { EngineCodec.counterKind(kind) }.getOrNull()?.let { counterName(it) } ?: kind
+
+        /** [kind] as players read it, for an engine question about counters of that kind (STK-061). */
+        fun counterName(kind: CounterKind): String = when (kind) {
+            is CounterKind.Keyword -> "${kind.keyword.text} counter"
+            is CounterKind.Named -> kind.name
+            else -> EngineCodec.counterName(kind)
         }
 
         /** A card's counters, each kind once, as the table shows them: bubbles on the battlefield and in exile (owner,

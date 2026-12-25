@@ -736,6 +736,10 @@ object TestCards {
     /** STK-183 (owner, 2026-12-23): a free enchantment whose one ability triggers once for each attacking creature, about that creature:
      * their order is asked (CR 603.3b), in Normal and Control. */
     val gale = card("Wearying Gale", "Enchantment", "{0}", "Whenever a creature attacks, it gets -1/-0 until end of turn.")
+    /** STK-283 (owner, 2026-12-24): a free Vehicle whose crew cost a loyalty counter of a planeswalker (the Sage's) can pay instead. */
+    val galley = card("Ember Galley", "Artifact — Vehicle", "{0}", "Crew 3 (Tap any number of creatures you control with total power 3 or more: This " +
+        "Vehicle becomes an artifact creature until end of turn.)\nYou may remove a loyalty counter from a planeswalker you control rather than pay this " +
+        "Vehicle's crew cost.", "4", "4")
 
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

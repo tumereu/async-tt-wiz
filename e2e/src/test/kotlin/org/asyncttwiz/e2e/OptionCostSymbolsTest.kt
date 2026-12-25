@@ -1,7 +1,10 @@
 package org.asyncttwiz.e2e
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import org.junit.Test
 import kotlin.test.assertFalse
@@ -37,6 +40,13 @@ class OptionCostSymbolsTest : E2e() {
         waitUntil("the Feast's additional cost asked: ${alice.screen()}") { alice.showsText("Pay {1}{R}") }
         assertTrue(alice.drawsSymbols("Pay {1}{R}"), "the option's cost as mana symbols: ${alice.screen()}")
         alice.text("Pay {1}{R}").performClick()
+        // STK-023 (push review 2026-12-24): in the raised card's panel the option shows what pays, and Cast sends it
+        waitUntil("the Geode paying, Cast usable: ${alice.screen()}") {
+            alice.shows(hasContentDescription("Payment: Paid with Ember Geode")) &&
+                alice.shows(hasTestTag("main-button") and hasContentDescription("Cast") and isEnabled())
+        }
+        assertTrue(alice.state.stack.isEmpty() && "Ember Feast" in alice.state.player(alice.me).hand.map { cardName(alice.state, it) }, "nothing sent yet")
+        alice.tap("Cast")
         waitUntil("the Feast resolved, paid by the Geode", along = listOf(bob)) {
             alice.state.stack.isEmpty() && alice.inOwnMain() && alice.field("Ash Pup").size == 1 &&
                 alice.state.obj(alice.field("Ember Geode").single())?.tapped == true &&

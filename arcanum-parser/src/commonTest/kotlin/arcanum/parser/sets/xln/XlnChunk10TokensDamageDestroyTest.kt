@@ -20,6 +20,7 @@ import arcanum.api.Timing
 import arcanum.api.Trigger
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -116,8 +117,7 @@ class XlnChunk10TokensDamageDestroyTest {
         text = "When this creature enters, it deals 3 damage to target opponent or planeswalker and 3 damage to up to one target creature.",
     ) parsesTo abilities(
         triggered(entersSelf,
-            damage(3, Recipients(target = "opponent or planeswalker")),
-            damage(3, toObjects(target("creature"))),
+            atOnce(damage(3, Recipients(target = "opponent or planeswalker")), damage(3, toObjects(target("creature")))),
             targets = listOf(
                 TargetSlot("opponent or planeswalker", TargetKind.Either(ObjectFilter.Type(CardType.Planeswalker), PlayerFilter.Opponent),
                     min = n(1), max = n(1)),

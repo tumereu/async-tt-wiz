@@ -110,4 +110,23 @@ class EngineSharedFlowTest {
         assertEquals(Zone.Exile, flow.state.obj(named.single())?.zone)
         assertEquals(emptyList(), SharedFlow.resolutionObjects(cast, item.id), "not resolving yet")
     }
+
+    // STK-030, HIS-062 (CR 701.20e): "Look at the top card of your library. If it's a creature card, you may …": while the question about it
+    // waits, the card is shown to the player who looked at it, never to the other one (push review 2026-12-24)
+    @Test fun aCardLookedAtIsShownToItsLookerWhileTheQuestionAboutItWaits() {
+        val glance = arcanum.engine.cards.Cards.invent("Hopeful Sidelong Glance", "{0}", "Sorcery",
+            "Look at the top card of your library. If it's a creature card, you may reveal it and put it into your hand.")
+        val (top) = table.put(alice, Zone.Library, arcanum.engine.cards.Cards.invent("Sidelong Scout", "{0}", "Creature — Elf Scout", "", "1/1"), "Island")
+        table.put(bob, Zone.Library, "Island")
+        val (spell) = table.put(alice, Zone.Hand, glance)
+        val state = table.state()
+        val cast = CastFlow.start(table.source(state), alice, HandPlays.of(state, alice, null).of(spell).first(), CastFlow.Seeds(table::seed)).sending(null).cast.working
+        val flow = table.flow(table.flow(table.flow(cast).pass(alice).working).pass(bob).working)
+        assertIs<Decision.May>(flow.decision)
+        val card = table.obj(top)
+        assertTrue(card in flow.visible(alice), "to the one who looked")
+        assertTrue(card in org.asyncttwiz.automatum.boundary.SharedFlowValue.of(flow, alice, 0).visible, "and in what their panel is drawn from")
+        assertTrue(card !in flow.visible(bob), "not to the other player")
+        assertTrue(card !in table.flow(cast).visible(alice), "nor to anyone before the look")
+    }
 }

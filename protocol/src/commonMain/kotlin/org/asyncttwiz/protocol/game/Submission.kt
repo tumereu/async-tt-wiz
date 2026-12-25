@@ -553,11 +553,11 @@ object Stops {
         }
     }
 
-    /** [player]'s pause on [state]: the other player's spell or ability on top of the Stack, the other player's attack,
-     * blocks (both players), the other player's end step. */
+    /** [player]'s pause on [state]: the other player's spell or ability on top of the Stack (whoever controls it now, [StackControl]: CR
+     * 112.2), the other player's attack, blocks (both players), the other player's end step. */
     fun pause(state: GameState, player: PlayerId): Boolean {
         val top = state.stack.lastOrNull()
-        if (top != null) return (state.stackItems[top]?.controller ?: state.obj(top)?.controller) != player
+        if (top != null) return StackControl.of(state, top) != player
         val attacking = state.combat?.attackers?.isNotEmpty() == true
         return when (state.turn.step) {
             arcanum.api.TurnStep.DeclareAttackers -> attacking && state.turn.active != player

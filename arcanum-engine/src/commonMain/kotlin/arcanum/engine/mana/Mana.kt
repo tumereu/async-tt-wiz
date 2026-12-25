@@ -541,6 +541,8 @@ internal object Mana {
                 is CostPart.PayLife -> { life += eval.value(part.amount); tier = maxOf(tier, 1) }
                 is CostPart.PayEnergy -> eval.value(part.amount).let { n -> if (n > 0) limit = minOf(limit, you.counters(arcanum.api.CounterKind.Energy) / n); tier = maxOf(tier, 1) }
                 is CostPart.PutCounters -> if (part.on != CostObjects.Self) unknown = true
+                    // cr 25: counters that can't be put on it can't pay (CR 118.3, 614.17b)
+                    else if (arcanum.engine.casting.Costs.countersBarred(snap, player, id)(id, part.kind)) return emptyList()
                 is CostPart.RemoveCounters -> if (part.from == CostObjects.Self) {
                     val n = eval.value(part.amount)
                     val o = snap.state.obj(id)
@@ -608,7 +610,9 @@ internal object Mana {
             when (val effect = (step as? Step.Do)?.effect) {
                 is Effect.AddMana -> Unit
                 // CR 120: to the player who activates it, whichever way the definition says "you"
-                is Effect.DealDamage -> if (effect.to.players == arcanum.api.Players.You && effect.to.objects == null && effect.to.target == null) damage += eval.value(effect.amount) else unknown = true
+                is Effect.DealDamage -> effect.parts.forEach { (to, amount) ->
+                    if (to.players == arcanum.api.Players.You && to.objects == null && to.target == null) damage += eval.value(amount) else unknown = true
+                }
                 is Effect.LoseLife -> if (effect.players == arcanum.api.Players.You) damage += eval.value(effect.amount)
                 // mh3 fixes: revealing what a choice chose changes nothing a payment reads
                 is Effect.Reveal -> if (effect.objects !is arcanum.api.Objects.Bound) unknown = true
@@ -980,6 +984,24 @@ internal object Mana {
             }
         }
 
+    /** aer chunk 04: each object in one way only: tapped once, an artifact creature pays for one mana though it could both convoke and improvise
+     * (CR 601.2h, 702.51a, 702.126a). The way kept is the player's own pick ([pinned]), else the one that pays the most kinds of mana, so
+     * nothing payable is lost. */
+    private fun oncePerObject(payers: List<Payer>, pinned: List<ManaUse>): List<Payer> {
+        val kept = payers.groupBy { (it.use as ManaUse.Special).objects }.values.map { same ->
+            same.firstOrNull { it.use in pinned } ?: same.minBy { reach((it.use as ManaUse.Special).way) }
+        }.toSet()
+        return payers.filter { it in kept }
+    }
+
+    /** Lower for a way that pays everything the ways after it pay: any mana, generic mana and a colour, generic mana, a waterbend cost's. */
+    private fun reach(way: ManaPaymentWay): Int = when (way) {
+        ManaPaymentWay.TapCreaturesForAnyMana -> 0
+        ManaPaymentWay.TapCreatures -> 1
+        ManaPaymentWay.TapArtifacts, ManaPaymentWay.ExileFromGraveyard -> 2
+        ManaPaymentWay.Waterbend -> 3
+    }
+
     /** tla: at most as many waterbend payers as the waterbend cost has generic mana (CR 701.67b). */
     private fun capped(payers: List<Payer>, ways: List<ManaPaymentWay>): List<Payer> {
         val cap = ways.count { it == ManaPaymentWay.Waterbend }
@@ -1158,7 +1180,7 @@ internal object Mana {
         private val phyrexian = lifeSymbols(snap, player, cost, lifeBarred)
         private val mustLife = pinned.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
         private val noLife = removed.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
-        private val specials: List<Payer> = capped(specialPayers(snap, player, ways, reserved.tapped).filter { p -> removed.none { it == p.use } }, ways)
+        private val specials: List<Payer> = capped(oncePerObject(specialPayers(snap, player, ways, reserved.tapped).filter { p -> removed.none { it == p.use } }, pinned), ways)
         /** Anything that may change what a source's damage does to its controller means its damage can't deny anything (CR 615, 616, 702.15,
          * 702.16e): a replacement of damage, prevention (static or an effect's, a shield too, CR 615.7), a player's protection, lifelink on a source. */
         val damageSure = snap.view.game.rules.none { it.mechanic is Mechanic.Prevention || (it.mechanic as? Mechanic.Replacement)?.event is arcanum.api.EventPattern.Damage } &&

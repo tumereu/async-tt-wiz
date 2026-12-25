@@ -84,6 +84,8 @@ internal object Vcube {
     val OPPONENT_DRAW_EXCEPT_FIRST_INSTEAD_YOU = Regex("""If an opponent would draw a card except the first one they draw in each of their draw steps, instead (you .+)""")
     // vcube chunk 04: Minsc & Boo, "Minsc & Boo, Timeless Heroes can be your commander." (CR 903.3a)
     val CAN_BE_YOUR_COMMANDER = Regex("""(.+) can be your commander\.""")
+    // vcube chunk 05: Emrakul, "its owner shuffles their graveyard into their library."
+    val ITS_OWNER_SHUFFLES_GRAVEYARD_IN = Regex("""[Ii]ts owner shuffles their graveyard into their library\.""")
     // vcube chunk 01: Ginger, a token's keywords and quoted abilities ("haste, "{1}: …," and "{2}, {T}, …"")
     val QUOTED = Regex(""""([^"]+)"""")
     val LIST_SEPARATORS = Regex(""",\s*(?:and\s+)?|\s*\band\s+""")

@@ -3411,7 +3411,8 @@ internal class Sentences(
             else if (it.groupValues[1] == "it had no counters on it")
                 arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(that(trigger), ObjectFilter.HasCounter(null, atLeast = 1)))
             // woe chunk 10: "When this creature enters, if it isn't a token, …" (the object of the event, CR 603.4, 111.1)
-            else if (it.groupValues[1] == "it isn't a token")
+            // vcube chunk 05: Vaultborn Tyrant, "When this creature dies, if it's not a token, …"
+            else if (it.groupValues[1] == "it isn't a token" || it.groupValues[1] == "it's not a token")
                 arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(that(trigger), ObjectFilter.Category(arcanum.api.ObjectCategory.Token)))
             // iko chunk 04: Mythos of Illuna's token: "When this token enters, if it's a creature, …" (a copy of a noncreature permanent isn't, CR 603.4)
             else if (Iko.ITS_A_TYPE.matches(it.groupValues[1])) arcanum.api.Condition.ObjectMatches(that(trigger),
@@ -5221,6 +5222,11 @@ internal class Sentences(
         return null
     }
 
+    /** vcube chunk 05: what a copy of [of] copies: the object of a trigger on leaving the battlefield is copied as it last existed there, not as
+     * the card it became (CR 400.7, 603.10a, 608.2h, 707.2). */
+    private fun copiedAsItDied(of: Objects, context: Context): Objects =
+        if (of == Objects.EventObject(EventRole.After) && (context.event as? EventPattern.ZoneChange)?.from == Zone.Battlefield) Objects.EventObject(EventRole.Before) else of
+
     /** vcube: single-sentence effects; regexes in [Vcube]. */
     private fun vcubeEffect(sentence: String, context: Context): List<Step>? {
         // vcube chunk 01: CR 726.1
@@ -5328,6 +5334,12 @@ internal class Sentences(
         Vcube.EACH_PLAYER_RETURNS_ALL_THEY_OWN_EXILED_WITH.matchEntire(sentence)?.takeIf { it.groupValues[1] == "it" || isSelf(it.groupValues[1]) }?.let {
             val cards = Objects.Remembered(EXILED_WITH)
             return listOf(Step.Do(Effect.Move(cards, Destination(Zone.Battlefield, controller = Players.OwnerOf(cards)))))
+        }
+        // vcube chunk 05: Emrakul: the owner of the object put there, whoever controlled it (CR 404.2, 701.24a)
+        if (Vcube.ITS_OWNER_SHUFFLES_GRAVEYARD_IN.matches(sentence)) {
+            val owner = Players.OwnerOf(gapIt(context) ?: return null)
+            return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(owner)))), Destination(Zone.Library))),
+                Step.Do(Effect.Shuffle(owner)))
         }
         // vcube chunk 03: Balance: as many as the player with the fewest has are kept, chosen in turn order, then all the rest go at once (CR 101.4)
         vcubeLibraryAndControl(sentence, context)?.let { return it }
@@ -14192,7 +14204,11 @@ internal class Sentences(
                 // to its mana value.": "its" is the moved target, as it last existed (CR 608.2h)
                 ((st.singleOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.postBind == null && it.objects is Objects.Target && move == null &&
                     Thb.ITS_NUMBER.containsMatchIn(m.groupValues[2]) }?.let { context.it = it.objects; context.lastKnown = it.objects to it.objects }
-                if (move == null) st else { context.it = Objects.Bound("exiled"); listOf(Step.Do(move.copy(postBind = "exiled"))) }
+                // vcube chunk 05: Barrowgoyf, "you may mill that many cards. If you do, you may put a creature card from among them into your hand.":
+                // "them" are the cards milled (CR 701.17c)
+                val mill = ((st.singleOrNull() as? Step.Do)?.effect as? Effect.Mill)?.takeIf { it.postBind == null && "from among them" in m.groupValues[2] }
+                if (mill != null) { context.seen = "milled"; listOf(Step.Do(mill.copy(postBind = "milled"))) }
+                else if (move == null) st else { context.it = Objects.Bound("exiled"); listOf(Step.Do(move.copy(postBind = "exiled"))) }
             }
             // otj chunk 03: "you may sacrifice a creature …. If you do, draw X cards, …, where X is the sacrificed creature's power": the
             // sacrifice names the object the effect reads, as it last existed (CR 608.2h); mh3 chunk 10: so does "that creature" ("you may
@@ -18631,7 +18647,9 @@ internal class Sentences(
         // blb chunk 11: "Create a token that's a copy of this creature." (CR 707.2)
         // bro chunk 03: "create two tokens that are copies of it" ("it": the object that entered, as it last existed, CR 608.2h)
         Blb.CREATE_COPY_OF.matchEntire(sentence)?.let { m ->
-            val of = if (isSelf(m.groupValues[2])) Objects.Self else if (m.groupValues[2] == "it") context.it ?: return@let else return@let
+            // vcube chunk 05: Vaultborn Tyrant: in a dies trigger, the creature as it last existed on the battlefield, not its card (it may have been a
+            // copy itself, CR 603.10a, 608.2h, 707.2)
+            val of = if (isSelf(m.groupValues[2])) Objects.Self else if (m.groupValues[2] == "it") context.it?.let { copiedAsItDied(it, context) } ?: return@let else return@let
             val count = if (m.groupValues[1] == "a token that's a copy") 1 else Numbers.count(m.groupValues[1].substringBefore(' ')) ?: return@let
             val except = if (m.groupValues[3].isEmpty()) emptyList() else copyExceptions(m.groupValues[3]) ?: return@let
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of, except), count = Value.Fixed(count), controller = Players.You,
@@ -31302,12 +31320,15 @@ internal class Sentences(
         // order." (one if there is one, CR 609.3; the rest is every other card revealed)
         Dmu.PUT_A_CARD_FROM_AMONG_REST.matchEntire(sentence)?.let { m ->
             val seen = context.seen ?: return null
-            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            // vcube chunk 05: Torsten, "Put any number of creature and/or land cards from among them into your hand and the rest …"
+            val anyNumber = m.groupValues[1] == "any number of"
+            val filter = Filters.noun(m.groupValues[2]) ?: return null
             context.picked = "kept"
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(1), max = Value.Fixed(1), from = Objects.Bound(seen)), bind = "kept", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("kept"), if (m.groupValues[2] == "into your hand") Destination(Zone.Hand)
-                    else Destination(Zone.Battlefield, tapped = m.groupValues[3].isNotEmpty()))),
-                Step.Do(Effect.Move(Objects.Except(Objects.Bound(seen), Objects.Bound("kept")), if (m.groupValues[4] == "into your graveyard") Destination(Zone.Graveyard)
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(if (anyNumber) 0 else 1), max = if (anyNumber) null else Value.Fixed(1),
+                from = Objects.Bound(seen)), bind = "kept", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("kept"), if (m.groupValues[3] == "into your hand") Destination(Zone.Hand)
+                    else Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty()))),
+                Step.Do(Effect.Move(Objects.Except(Objects.Bound(seen), Objects.Bound("kept")), if (m.groupValues[5] == "into your graveyard") Destination(Zone.Graveyard)
                     else Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
         }
         // dmu chunk 07: Soul of Windgrace, "you may put a land card from a graveyard onto the battlefield tapped under your control." (any
@@ -32583,12 +32604,12 @@ internal class Sentences(
         // exiled, which the token keeps (CR 607.2a)
         Inr.CREATE_COPY_OF_THAT.matchEntire(sentence)?.let { m ->
             val exiledKey = exiledThisWay
-            val lastKnown = exiledKey != null && " copy of that creature" in sentence && context.it == Objects.EventObject(arcanum.api.EventRole.After)
+            // vcube chunk 05: Ratadrabik, Vaultborn Tyrant: also with nothing exiled (what died may have been a copy or a token); "that card" is the card
+            val that = context.it?.let { if (" copy of that card" in sentence) it else copiedAsItDied(it, context) }
             val of = if (m.groupValues[2].isNotEmpty()) Objects.AttachedTo(Objects.Self)
-                else if (lastKnown) Objects.EventObject(arcanum.api.EventRole.Before)
                 // iko chunk 04: Mythos of Illuna, "If {R}{G} was spent to cast this spell, instead create a token that's a copy of that permanent":
                 // the target an earlier sentence named (CR 608.2c)
-                else context.it ?: context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects && " copy of that " in sentence }?.let { Objects.Target(it.name) }
+                else that ?: context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects && " copy of that " in sentence }?.let { Objects.Target(it.name) }
                     ?: return null
             val keeps = exiledKey != null && "the exiled card" in m.groupValues[3]
             val except = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { copyExceptions(it, exiled = if (keeps) Objects.Remembered(exiledKey!!) else null) ?: return null }.orEmpty()

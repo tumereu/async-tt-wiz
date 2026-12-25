@@ -264,7 +264,7 @@ internal object TdmPhrases {
     private val SPELLS_CAST_THIS_TURN = Regex("""the number of (other )?((?:\w+ and )?\w+ )?spells (you've|they've) cast this turn""")
     private val OR_A_SPELL_YOU_CONTROL = Regex("""(.+? you control) or an? (\w+) spell you control""")
     // tdm chunk 13: "permanent that's one or more colors" (not colorless, CR 105.2c)
-    private val ONE_OR_MORE_COLORS = Regex("""(.+?) that's one or more colors""")
+    private val ONE_OR_MORE_COLORS = Regex("""(.+?) that(?:'s| are) one or more colors""") // vcube chunk 05: "spells that are"
     // tdm chunk 04: "you've cast both a creature spell and a noncreature spell this turn"
     private val CAST_BOTH_THIS_TURN = Regex("""you've cast both an? (.+?) spell and an? (.+?) spell this turn""")
     // tdm chunk 14: "creatures you control have total toughness 10 or greater"

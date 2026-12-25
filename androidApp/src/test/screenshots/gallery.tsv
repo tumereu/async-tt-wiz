@@ -711,5 +711,5 @@ number	item	screenshot	catalog	decisions	sequence
 1122	The match won: the middle filled teal, the winner's number in gold	pod-best-of/score-won.png	LOB-284 DRF-343		Match score bar
 1125	A look at the top of your library that asks nothing about the card shows it in a panel, to you alone	engine/library-look.png	ZON-144 ZON-127
 1126	A choice whose cards lie in several zones: a heading per zone, the cards you can't choose dimmed after the others in the same row	engine/choice-two-zones.png	STK-286 STK-190 STK-224
-1127	Back at a game the admin rewound: the centre text says so	history/admin-rewound.png	HIS-299 HIS-158		The admin's rewind
-1128	The game log's line for the admin's rewind	history/admin-rewound-log.png	HIS-298		The admin's rewind
+1130	Back at a game the admin rewound: the centre text says so	history/admin-rewound.png	HIS-299 HIS-158		The admin's rewind
+1131	The game log's line for the admin's rewind	history/admin-rewound-log.png	HIS-298		The admin's rewind

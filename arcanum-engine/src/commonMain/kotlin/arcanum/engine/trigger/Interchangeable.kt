@@ -23,9 +23,17 @@ import kotlinx.serialization.json.JsonPrimitive
  * refer to the same objects ("return that card" of two creatures that died are two different abilities to order).
  */
 internal object Interchangeable {
-    fun are(act: Act, a: WaitingTrigger, b: WaitingTrigger): Boolean =
+    fun are(act: Act, a: WaitingTrigger, b: WaitingTrigger): Boolean = samePlayerBecomesMonarch(act, a, b) ||
         a.ability == b.ability && a.source == b.source && sameNames(act, a.names, b.names) &&
             (a.event == b.event || sameEvent(act, a.ability as? Ability.Triggered ?: return false, a.event, b.event))
+
+    /** vcube chunk 01: the monarch dealt combat damage by several creatures one player controls (CR 726.2): whichever resolves first, that player
+     * becomes the monarch. */
+    private fun samePlayerBecomesMonarch(act: Act, a: WaitingTrigger, b: WaitingTrigger): Boolean {
+        if (a.origin != arcanum.engine.turn.Monarch.RULE || a.origin != b.origin || a.ability != b.ability) return false
+        fun controllers(t: WaitingTrigger) = t.event.objects.flatMap { it.ids }.map { act.controllerOf(it) }
+        return controllers(a).let { null !in it && it == controllers(b) }
+    }
 
     private fun sameEvent(act: Act, ability: Ability.Triggered, a: TriggerEvent, b: TriggerEvent): Boolean {
         val read = mutableSetOf<String>()

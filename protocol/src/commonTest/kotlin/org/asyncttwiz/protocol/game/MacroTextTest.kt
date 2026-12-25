@@ -26,8 +26,8 @@ class MacroTextTest {
     // STK-247, STK-248, STK-266, STK-267: each way a later round may choose, for one object and for several chosen together
     @Test fun theMeaningsOfAChoice() {
         assertEquals("Exactly this one", Macros.label(Qualifier.ThisExact(id("a"))))
-        assertEquals("Made this round, by step 2", Macros.label(Qualifier.MadeThisRound(1, 0, "Thopter")))
-        assertEquals("Made this round, by step 2 (the 2nd)", Macros.label(Qualifier.MadeThisRound(1, 1, "Thopter")))
+        assertEquals("The 1st made this round, by step 2", Macros.label(Qualifier.MadeThisRound(1, 0, "Thopter")))
+        assertEquals("The 2nd made this round, by step 2", Macros.label(Qualifier.MadeThisRound(1, 1, "Thopter")))
         assertEquals(listOf("The newest", "The 2nd newest", "The 3rd newest", "The 4th newest", "The 11th newest", "The 22nd newest"),
             listOf(1, 2, 3, 4, 11, 22).map { Macros.label(Qualifier.Newest(it, "Thopter")) })
         assertEquals("The 3rd oldest", Macros.label(Qualifier.Oldest(3, "Thopter")))
@@ -37,7 +37,8 @@ class MacroTextTest {
         assertEquals("Exactly these 2", Macros.label(listOf(Qualifier.ThisExact(id("a")), Qualifier.ThisExact(id("b")))))
         assertEquals("The 2 newest", Macros.label(listOf(Qualifier.Newest(2, "Thopter"), Qualifier.Newest(1, "Thopter"))))
         assertEquals("The newest and the 3rd newest", Macros.label(listOf(Qualifier.Newest(1, "Thopter"), Qualifier.Newest(3, "Thopter"))))
-        assertEquals("Made this round, by steps 2 and 4", Macros.label(listOf(Qualifier.MadeThisRound(1, 0), Qualifier.MadeThisRound(3, 0))))
+        assertEquals("The 1st made this round, by step 2, and the 1st by step 4", Macros.label(listOf(Qualifier.MadeThisRound(3, 0), Qualifier.MadeThisRound(1, 0))))
+        assertEquals("The 1st and 3rd made this round, by step 2", Macros.label(listOf(Qualifier.MadeThisRound(1, 2), Qualifier.MadeThisRound(1, 0))))
         assertEquals("Any 2 named Thopter", Macros.label(listOf(Qualifier.Named("Thopter"), Qualifier.Named("Thopter"))))
         assertEquals("Any 2 that fit", Macros.label(listOf(Qualifier.AnyFits, Qualifier.AnyFits)))
         val payment = MacroStep(Input.PassPriority(alice), "ManaPayment", answer = Qualifier.AnyFits)
@@ -96,9 +97,12 @@ class MacroTextTest {
         assertEquals(listOf("1 Pass: Opal Chime's ability resolves (0)", "2 Pass: Opal Chime's ability resolves (1)"), lines(*alone.toTypedArray()))
         assertEquals(2, Macros.count(alone))
         // What a pass let resolve was made by the step before it
-        assertEquals("Made this round, by step 1", Macros.label(Qualifier.MadeThisRound(2, 0, "Thopter"), steps))
-        assertEquals("Made this round, by steps 1 and 2", Macros.label(listOf(Qualifier.MadeThisRound(3, 0), Qualifier.MadeThisRound(6, 0)), steps))
-        assertEquals("Made this round", Macros.label(Qualifier.MadeThisRound(0, 0, "Thopter"), steps))
+        assertEquals("The 1st made this round, by step 1", Macros.label(Qualifier.MadeThisRound(2, 0, "Thopter"), steps))
+        assertEquals("The 1st made this round, by step 1, and the 1st by step 2", Macros.label(listOf(Qualifier.MadeThisRound(3, 0), Qualifier.MadeThisRound(6, 0)), steps))
+        // The second pass after step 1 let a second one be made: the 2nd of step 1's, though the first of that pass's (owner, 2026-12-25)
+        assertEquals("The 2nd made this round, by step 1", Macros.label(Qualifier.MadeThisRound(3, 0, "Thopter", place = 1), steps))
+        assertEquals("The 1st made this round", Macros.label(Qualifier.MadeThisRound(0, 0, "Thopter"), steps))
+        assertEquals("The 1st made this round, and the 1st by step 2", Macros.label(listOf(Qualifier.MadeThisRound(0, 0), Qualifier.MadeThisRound(6, 0)), steps))
         assertEquals("As chosen in step 2", Macros.label(Qualifier.AsChosen(5, 0), steps))
         fun told(cause: MacroCause) = why(Macros.counted(cause, steps))
         assertEquals("step 2, the Thopter is gone", told(MacroCause.Gone(5, "Thopter")))

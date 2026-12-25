@@ -111,6 +111,8 @@ internal object Triggers {
         found += additional(state, now, change, found, before?.let { b -> ViewBoard(b, beforeView!!.value) })
         // CR 727.2: the initiative's inherent triggered abilities
         found += arcanum.engine.dungeon.Dungeons.inherent(state, now, change)
+        // CR 726.2: the monarch's inherent triggered abilities
+        found += arcanum.engine.turn.Monarch.inherent(state, change)
         // CR 702.179d: speed's inherent triggered ability
         found += arcanum.engine.turn.Speed.inherent(state, now, change)
         val delayedFired = mutableListOf<arcanum.engine.state.DelayedTrigger>()
@@ -178,7 +180,32 @@ internal object Triggers {
     fun addWaiting(recorder: Recorder, triggers: List<WaitingTrigger>) {
         if (triggers.isEmpty()) return
         val before = recorder.state.triggered.toList()
-        recorder.record(Change.TriggersWaiting(before, before + triggers))
+        val state = recorder.state
+        recorder.record(Change.TriggersWaiting(before, before + triggers.map { t ->
+            if (!untilEvent((t.ability as? Ability.Triggered)?.instructions)) t
+            else t.copy(names = t.names.with(TRIGGERED_AT, arcanum.engine.state.NamedValue.Number(state.eventsOf(state.turn.number).size)))
+        }))
+    }
+
+    /** vcube: how many events of the turn had happened as an ability that moves something "until" an event triggered (CR 610.3b). */
+    internal const val TRIGGERED_AT = "\$triggered-at"
+
+    /** Whether [instructions] move something until an event ([arcanum.api.Effect.Move.untilEvent]). */
+    private fun untilEvent(instructions: arcanum.api.Instructions?): Boolean {
+        fun waits(steps: List<arcanum.api.Step>): Boolean = steps.any { s ->
+            when (s) {
+                is arcanum.api.Step.Do -> (s.effect as? arcanum.api.Effect.Move)?.untilEvent != null
+                is arcanum.api.Step.May -> waits(s.steps)
+                is arcanum.api.Step.Pay -> waits(s.steps)
+                is arcanum.api.Step.Simultaneously -> waits(s.steps)
+                is arcanum.api.Step.If -> waits(s.then) || waits(s.otherwise)
+                is arcanum.api.Step.ForEach -> waits(s.steps)
+                is arcanum.api.Step.Repeat -> waits(s.steps)
+                is arcanum.api.Step.RepeatWhile -> waits(s.steps)
+                else -> false
+            }
+        }
+        return instructions != null && (waits(instructions.steps) || instructions.modes?.options.orEmpty().any { untilEvent(it.instructions) })
     }
 
     // fra

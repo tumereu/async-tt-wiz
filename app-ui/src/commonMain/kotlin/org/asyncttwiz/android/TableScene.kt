@@ -112,6 +112,11 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     currentRuntime.centreAction?.run?.invoke()
                 } else if (currentRuntime.boardTap != null) {
                     // HIS-095: while playback runs a tap on the table only pauses it
+                    AppLog.info("game", "Tap on the table while playback runs pauses it (HIS-165): " + when {
+                        intent is TableIntent.Actions -> "on ${if (owner.tapOnHand) "hand card" else "item"} ${intent.itemId}"
+                        owner.tapOnHand -> "on the hand"
+                        else -> "on the empty table"
+                    })
                     currentRuntime.boardTap?.invoke()
                 } else if (intent is TableIntent.Actions) {
                     val captured = owner.capturedActions ?: intent

@@ -1,0 +1,95 @@
+package arcanum.parser
+
+import arcanum.api.Condition
+import arcanum.api.Designation
+import arcanum.api.EventPattern
+import arcanum.api.ObjectFilter
+import arcanum.api.Objects
+import arcanum.api.PlayerFilter
+import arcanum.api.Players
+import arcanum.api.RecipientFilter
+import arcanum.api.Value
+import arcanum.api.Zone
+
+/** VCUBE (the MTGO Vintage Cube's cards) wordings, read by the vcube rules in [Sentences]. */
+internal object Vcube {
+    // vcube chunk 01: "you become the monarch", "target opponent becomes the monarch" (CR 726.1)
+    val BECOMES_THE_MONARCH = Regex("""(You|you|[Tt]arget (?:opponent|player)|[Tt]hat player) becomes? the monarch\.""")
+    // vcube chunk 01: Palace Jailer, "exile target creature an opponent controls until an opponent becomes the monarch."
+    val EXILE_TARGET_UNTIL_EVENT = Regex("""[Ee]xile target ([^.]+?) until (an opponent becomes the monarch)\.""")
+    // vcube chunk 01: Okoye, "Whenever that creature attacks the monarch this turn, it gains double strike and trample until end of turn."
+    val WHENEVER_THAT_CREATURE_ATTACKS_THIS_TURN = Regex("""Whenever that creature (attacks(?: [a-z ]+?)?) this turn, (.+)""")
+    // vcube chunk 01: Generous Plunderer, "target opponent creates a tapped Treasure token."
+    val TARGET_PLAYER_CREATES = Regex("""[Tt]arget (opponent|player) creates (.+? tokens?)\.""")
+    // vcube chunk 01: Generous Plunderer, "it deals damage to defending player equal to the number of artifacts they control."
+    val DEALS_DAMAGE_TO_DEFENDING_EQUAL_TO_THEIR = Regex("""(.+?) deals damage to defending player equal to the number of (.+?) they control\.""")
+    // vcube chunk 01: Coveted Jewel, "that player draws three cards and gains control of this artifact." (after an event of an opponent's attackers)
+    val THAT_PLAYER_DRAWS_AND_GAINS_CONTROL_OF_SELF = Regex("""[Tt]hat player draws (\w+) cards? and gains control of (.+?)\.""")
+    // vcube chunk 01: Myr Battlesphere, "you may tap X untapped Myr you control. If you do, this creature gets +X/+0 until end of turn and deals X
+    // damage to the player or planeswalker it's attacking."
+    val MAY_TAP_X_GETS_AND_DEALS = Regex("""[Yy]ou may tap X untapped (.+?)\. If you do, (.+?) gets \+X/\+0 until end of turn and deals X damage to the player or planeswalker it's attacking\.""")
+    // vcube chunk 01: Ursine Monstrosity, "mill a card and choose an opponent at random."
+    val AND_CHOOSE_OPPONENT_AT_RANDOM = Regex("""(?:(.+?) and )?[Cc]hoose an opponent at random\.""")
+    val ATTACKS_THAT_PLAYER_THIS_COMBAT = Regex("""(.+?) attacks that player this combat if able\.""")
+    // vcube chunk 01: Ursine Monstrosity, "Until end of turn, this creature gains indestructible and gets +1/+1 for each card type among cards in your
+    // graveyard."
+    val UNTIL_EOT_SELF_GAINS_AND_GETS_FOR_EACH = Regex("""Until end of turn, (.+?) gains ([a-z ,]+?) and gets ([+-]\d+)/([+-]\d+) for each (.+)\.""")
+    // vcube chunk 01: Headliner Scarlett, "creatures target player controls can't block this turn."
+    val CREATURES_TARGET_PLAYER_CONTROLS_CANT_BLOCK = Regex("""[Cc]reatures target (player|opponent) controls can't block this turn\.""")
+    // vcube chunk 01: Headliner Scarlett, "You may look at and play that card this turn." (after exiling it face down)
+    val MAY_LOOK_AT_AND_PLAY_THIS_TURN = Regex("""You may look at and play (those cards|that card) this turn\.""")
+    // vcube chunk 02: Mind Twist, "target player discards X cards at random."
+    val TARGET_PLAYER_DISCARDS_AT_RANDOM = Regex("""([Tt]arget (?:opponent|player)) discards (\w+) cards? at random\.""")
+    // vcube chunk 02: Exhume, "each player puts a creature card from their graveyard onto the battlefield."
+    val EACH_PLAYER_PUTS_FROM_ONTO_BATTLEFIELD = Regex("""[Ee]ach (player|opponent) puts (\w+) ([^.]+? cards?) from their (graveyard|hand) onto the battlefield\.""")
+    // vcube chunk 02: Animate Dead, "it loses "enchant creature card in a graveyard" and gains "enchant creature put onto the battlefield with this
+    // Aura." Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield,
+    // that creature's controller sacrifices it."; Necromancy, "it becomes an Aura with "enchant …"" and a target card
+    val ENCHANTS_WHAT_IT_PUTS_ONTO_BATTLEFIELD = Regex("""It (?:loses "(enchant [^"]+?)" and gains|(becomes an Aura) with) "(enchant [^"]+?) put onto the battlefield with ([^".]+)\." """ +
+        """([^."]+? battlefield(?: tapped)? under your control) and attach ([^."]+?) to it\. When ([^."]+?) leaves the battlefield, that creature's controller sacrifices it\.""")
+    val ENCHANTED_CARD_TO_BATTLEFIELD = Regex("""Return enchanted ([^.]+? card) to the battlefield( tapped)? under your control""")
+    // vcube chunk 01: Ginger, a token's keywords and quoted abilities ("haste, "{1}: …," and "{2}, {T}, …"")
+    val QUOTED = Regex(""""([^"]+)"""")
+    val LIST_SEPARATORS = Regex(""",\s*(?:and\s+)?|\s*\band\s+""")
+}
+
+/** vcube: phrases read by [Phrases]. */
+internal object VcubePhrases {
+    // Coveted Jewel, "one or more creatures an opponent controls attack you and aren't blocked"
+    private val ATTACK_YOU_AND_ARENT_BLOCKED = Regex("""(?:one or more )?(.+?) attacks? you and (?:aren't|isn't) blocked""")
+    private val ATTACKS_THE_MONARCH = Regex("""(.+?) attacks? the monarch""")
+    private val monarch = PlayerFilter.Has(Designation.Monarch)
+
+    /** An event a trigger watches; [subject] reads who does it. */
+    fun event(text: String, subject: (String) -> ObjectFilter?): EventPattern? {
+        // CR 726.1
+        when (text) {
+            "you become the monarch" -> return EventPattern.BecomesMonarch(PlayerFilter.You)
+            "an opponent becomes the monarch" -> return EventPattern.BecomesMonarch(PlayerFilter.Opponent)
+            "a player becomes the monarch" -> return EventPattern.BecomesMonarch(PlayerFilter.Any)
+        }
+        // CR 509.3g: attacking you, not a planeswalker you control
+        ATTACK_YOU_AND_ARENT_BLOCKED.matchEntire(text)?.let { m ->
+            return EventPattern.AttacksUnblocked(subject(m.groupValues[1]) ?: Filters.noun(m.groupValues[1]) ?: return null, target = RecipientFilter(players = PlayerFilter.You))
+        }
+        ATTACKS_THE_MONARCH.matchEntire(text)?.let { m ->
+            return EventPattern.Attack(subject(m.groupValues[1]) ?: return null, target = RecipientFilter(players = monarch))
+        }
+        return null
+    }
+
+    // Otharri, "for each experience counter you have" (CR 122.1)
+    private val PLAYER_COUNTERS_YOU_HAVE = Regex("""(?:the number of )?(experience) counters? you have""")
+
+    fun value(text: String): Value? = PLAYER_COUNTERS_YOU_HAVE.matchEntire(text)?.let { m ->
+        Value.PlayerCounters(Players.You, Counters.kind(m.groupValues[1]) ?: return null)
+    }
+
+    fun condition(text: String): Condition? = when (text) {
+        // CR 603.4: an enters trigger that does nothing once its permanent has left
+        "it's on the battlefield" -> Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Battlefield))
+        "you're the monarch" -> Condition.PlayerMatches(Players.You, monarch)
+        "you have the initiative" -> Condition.PlayerMatches(Players.You, PlayerFilter.Has(Designation.Initiative))
+        else -> null
+    }
+}

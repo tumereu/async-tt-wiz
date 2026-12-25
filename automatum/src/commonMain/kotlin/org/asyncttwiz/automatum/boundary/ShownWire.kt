@@ -89,6 +89,8 @@ class ShownWire(
     /** STK-261: on an own action's early board the device answers the player's open question next (the app's
      * `EngineGame.Shown.answerFollows`). */
     val answerFollows: Boolean = false,
+    /** HIS-159: the last tap on the centre text the device had taken in (the app's `EngineGame.Shown.watched`). */
+    val watched: Int = 0,
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)

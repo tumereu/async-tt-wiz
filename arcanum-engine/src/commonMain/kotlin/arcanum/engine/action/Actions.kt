@@ -160,8 +160,9 @@ internal object Actions {
         val granting by lazy { grantsEntering(act.view()) }
         // reaudit cr 07, CR 614.17c, 614.15: a move onto the battlefield that can't happen ("Permanent cards in graveyards can't enter the
         // battlefield") is replaced by self-replacement effects only: no "as enters" step, shield or "exile it instead" applies, and it doesn't happen
-        val cantEnter = planned.filter { it.to == Zone.Battlefield && act.view()[it.id]?.has { m -> m == Mechanic.CantEnterBattlefield } == true }
-            .map { it.id }.toSet()
+        // cr 24, CR 614.17d: judged as the permanent it would be there with what has modified how it enters so far (a face-down 2/2 creature, CR
+        // 701.40f, 701.58f)
+        val prohibitions = enteringProhibitions(act)
         // reaudit cr 07, CR 614.13a, b: while this event's replacements are applied, its objects are left out of choices and of cards milled or
         // exiled from the top of a library
         val outerChanging = act.changingZones
@@ -235,7 +236,7 @@ internal object Actions {
                 skip = { r, m -> isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
-                    m.to == Zone.Battlefield && pm.id in cantEnter && !r.own || lost(r, m) ||
+                    m.to == Zone.Battlefield && !r.own && prohibited(m, prohibitions, asEntering) || lost(r, m) ||
                     // emn: "you may … put it on top of your library instead" of a card already going there changes nothing: not asked again
                     r.mechanic.optional && r.mechanic.modify.size == 1 && sendsTo(r)?.let { it.to == arcanum.api.Destination(m.to, libraryPosition = it.to.libraryPosition) &&
                         m.position == it.to.libraryPosition?.let { p -> libraryPosition(p) } && m.reveal == it.reveal && it.remember == null } == true ||
@@ -256,7 +257,9 @@ internal object Actions {
         Replacements.endEvent(act, eventUses)
         // CR 303.4f, g, i: what each Aura put onto the battlefield (not resolving as an Aura spell) will enchant
         // one: "Permanent cards in graveyards can't enter the battlefield": such a card stays where it is (CR 101.2)
-        val final = replaced.filterNot { it.to == Zone.Battlefield && act.view()[it.id]?.has { m -> m == Mechanic.CantEnterBattlefield } == true }
+        val final = enteringProhibitions(act).let { now -> replaced.filterNot { m -> m.to == Zone.Battlefield && prohibited(m, now) {
+                EnteringBoard(act.board(), it.id, it.controller ?: act.state.objOrThrow(it.id).owner) {
+                    entered(act, act.state.objOrThrow(it.id), it)?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch)[id] } } } } }
             .filterNot { underLeftPlayer(act, it) }
             .mapNotNull { pm -> faceEntering(pm, act.state.objOrThrow(pm.id)) }
             .mapNotNull { auraEntering(act, it) }
@@ -478,7 +481,10 @@ internal object Actions {
         val enchant = face.abilities.filterIsInstance<Keyword.Enchant>().map { it.what }
         fun legal(host: TargetRef) = !creature && arcanum.engine.sba.StateBasedActions.canEnchant(act, id, controller, enchant, host, board)
         if (named != null) return if (legal(named)) Entering(true, named) else Entering(false, null)
-        val objects = act.state.phasedIn.filter { legal(TargetRef.Object(it)) }
+        // vcube chunk 02: also cards of a zone its enchant ability names ("enchant creature card in a graveyard")
+        val elsewhere = (arcanum.engine.sba.StateBasedActions.enchantedZones(enchant) - Zone.Battlefield)
+            .flatMap { zone -> act.state.players.flatMap { act.state.zone(zone, it.id) }.distinct() }
+        val objects = (act.state.phasedIn + elsewhere).filter { legal(TargetRef.Object(it)) }
         val players = act.state.players.map { it.id }.filter { legal(TargetRef.Player(it)) }
         val chosen = when {
             objects.isEmpty() && players.isEmpty() -> null
@@ -618,6 +624,31 @@ internal object Actions {
         scratch.apply(Change.ZoneChange(listOf(moved)))
         return scratch to moved.after.id
     }
+
+    // cr 24
+    /** An ability in force saying that cards ("Creature cards in graveyards and libraries") can't enter the battlefield (CR 614.17d): which ones, for whom. */
+    private class EnteringProhibition(val cards: Objects, val context: Context)
+
+    private fun enteringProhibitions(act: Act): List<EnteringProhibition> = act.view().objects.values.filter { it.obj?.phasedOut != true }.flatMap { ov ->
+        ov.characteristics?.abilities.orEmpty().mapNotNull { inst ->
+            val a = inst.ability as? arcanum.api.Ability.Static ?: return@mapNotNull null
+            val cards = (a.affects as? arcanum.api.Affected.Objects)?.objects ?: return@mapNotNull null
+            if (Mechanic.CantEnterBattlefield !in a.mechanics || ov.zone !in (a.functionsIn ?: setOf(Zone.Battlefield))) return@mapNotNull null
+            val context = Context(you = ov.controller ?: ov.owner, self = ov.id, names = arcanum.engine.query.GrantedMemory.names(act.state, ov.id, inst.origin))
+            if (a.condition?.let { Evaluator(act.board(), context).holds(it) } == false) null else EnteringProhibition(cards, context)
+        }
+    }
+
+    /** cr 24, CR 614.17d: whether one of [prohibitions] keeps the object [m] moves from entering the battlefield: the card where it is, with the
+     * characteristics it would have there ([entering]). */
+    private fun prohibited(m: PlannedMove, prohibitions: List<EnteringProhibition>, entering: (PlannedMove) -> arcanum.engine.query.Board): Boolean =
+        prohibitions.isNotEmpty() && entering(m).let { board -> prohibitions.any { p ->
+            val e = Evaluator(board, p.context)
+            when (val cards = p.cards) {
+                is Objects.Each -> e.matches(cards.filter, m.id)
+                else -> m.id in e.objects(cards)
+            }
+        } }
 
     /** cr 41: what of [m] decides what the object will be on the battlefield ([entered]), what has modified how it enters so far included (CR 614.12). */
     private fun shape(m: PlannedMove): List<Any?> = listOf(m.controller, m.tapped, m.counters, m.countersBy, m.faceDown, m.faceDownAs, m.transformed, m.melding,

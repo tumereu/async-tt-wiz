@@ -144,7 +144,7 @@ class MacroFlowTest : E2e() {
         if (!asked.add(ask.step to ask.slots)) return
         val way = Macros.label(draft.steps[ask.step].picks.single { it.slots == ask.slots }.readings.first(), draft.steps)
         waitUntil("the question what she means") { alice.showsText("Which one each round?") && alice.showsText(way) }
-        assertTrue(way.startsWith("Made this round, by step "), way)
+        assertTrue(way.startsWith("The 1st made this round, by step "), way)
         if (!says) return
         alice.text(way).performClick()
         waitUntil("the question answered") { alice.macros()?.recording?.ask == null }

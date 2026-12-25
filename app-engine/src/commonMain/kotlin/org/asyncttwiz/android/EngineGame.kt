@@ -257,7 +257,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         /** STK-261, SYS-025 (problem report 6NTXY5): on an own action's early board ([ownActionShown]), the device answers the
          * player's own question open on it by itself next, in the action's event ([GameDevice.ownAnswerFollows]: their
          * remembered answer, Quick's only answer, their early answer): its panel doesn't open for it. */
-        val answerFollows: Boolean = false) {
+        val answerFollows: Boolean = false,
+        /** HIS-159, HIS-160 (owner, 2026-12-25): the last tap on the centre text the device had taken in when it published this
+         * board ([startPlayback]'s number): a board from before the tap doesn't bring the text back. */
+        val watched: Int = 0) {
         /** What the engine thread worked out with [board]: its computed card values, the player's
          * hand plays (on an own action's early board right after it is published, before the action's follow-up work,
          * [EngineBoardValues.promisePlays]) and, when first asked, the card menus' plays (on an own action's board with its
@@ -343,6 +346,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             // Live, a take-back the head brings plays at once, as a live revision's does
             val first = !this::device.isInitialized
             val holdTakeBack = first || away
+            // HIS-160 (owner, 2026-12-25): back at the table before everything the server had was in, the player already tapped the
+            // centre text: the playback they started goes on over this load (a take-back it brings still waits for their tap)
+            val tappedBack = away && !first && !device.left
             AppLog.info("engine", "Game ${gameId.take(8)} ${if (first) "opens" else "loads again"} from head ${snapshot.headId.take(8)}" +
                 " (server's local head of this player ${snapshot.localHeads[me]?.take(8)}, window of ${snapshot.events.size} events from " +
                 "${if (snapshot.baseId == null) "the head" else if (snapshot.baseId == snapshot.rootId) "the game's start" else snapshot.baseId?.take(8)}, " +
@@ -368,7 +374,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                 // with no centre-text pause. Loaded again while away or paused, the catch-up's pause stays (HIS-033, HIS-035)
                 val why = when {
                     !live -> "a load not from the open game's stream (a reopening)"
-                    away -> "the app away"
+                    away && !tappedBack -> "the app away"
                     device.holding -> "a take-back held"
                     device.catchUp -> "in the catch-up's pause or timeline mode"
                     else -> null
@@ -392,7 +398,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                 // The player's recording, review and what they are told of macros, and where they are inside the other player's repeat
                 loaded.carryMacros(device)
                 AppLog.info("engine", "Loaded again " + if (why == null) "while the table was live: it stays live, " +
-                    "${loaded.session.buffered.size} events to show${if (loaded.catchUp) " (no catch-up pause)" else ""}"
+                    "${loaded.session.buffered.size} events to show${if (loaded.catchUp) " (no catch-up pause)" else ""}" +
+                    (if (tappedBack) ", the app still away but the player tapped to watch since" else "")
                     else "with $why: ${if (loaded.catchUp) "the catch-up pause stays" else "nothing to catch up on"}")
                 if (why == null) loaded.play()
             }
@@ -585,7 +592,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             ownStepComes = status == GameDevice.Status.YourMove && device.ownStepNext, engine = engine,
             rest = rest, landing = landingRest?.copyWith(rest), landingUnknown = landing != null && landingRest == null,
             requestHeld = requestHeldBack(), entries = device.entries(), macros = macros,
-            macroTokens = goneTokens(macros, play), coins = coinFeed)
+            macroTokens = goneTokens(macros, play), coins = coinFeed, watched = watched)
         lastShown = shown
         timing?.let { it.boardEnd = clock(); it.version = shown.version; play.values?.promisePlays() }
         worker.main {
@@ -846,7 +853,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
             ownStepHeld = last.ownStepHeld || stepFollows, ownStepComes = last.ownStepComes || stepFollows, coming = comingShows(last.moments),
             engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld, entries = last.entries, macros = last.macros,
-            macroTokens = goneTokens(last.macros, play), coins = last.coins, answerFollows = answerFollows)
+            macroTokens = goneTokens(last.macros, play), coins = last.coins, answerFollows = answerFollows, watched = watched)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {
@@ -934,6 +941,13 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     /** HIS-106 (owner 2026-11-08): the take-back stops at the branch point until the player's tap (engine thread;
      * [Shown.branchStop]). */
     private var branchStop = false
+
+    /** The taps on the centre text so far ([startPlayback]; main thread). */
+    var watchAsked = 0
+        private set
+    /** The last of them taken in ([Shown.watched]), and when ([clock]); engine thread. */
+    private var watched = 0
+    private var watchedAt = 0L
 
     private var transitions = 0L
     /** TBL-249: the coins flipped in the events shown lately ([Shown.coins]; engine thread) and the serial of the last. */
@@ -1824,7 +1838,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         }
         if (line == loggedStatus) return
         loggedStatus = line
-        if (status !is GameDevice.Status.Waiting) AppLog.info("game", "Status: $line; move ${device.move?.value?.take(8)}, tip ${device.session.tip.take(8)}, head ${device.session.head.take(8)}")
+        // Owner, 2026-12-25 (the centre text back right after the tap): a pause that shows it says how long after the last tap on it
+        val centreText = status == GameDevice.Status.CatchUp || (status as? GameDevice.Status.Stopped)?.paused == true
+        val sinceTap = if (centreText && watched > 0) ", ${(clock() - watchedAt) / 1_000_000} ms after tap $watched on the centre text started playback" else ""
+        if (status !is GameDevice.Status.Waiting) AppLog.info("game", "Status: $line$sinceTap; move ${device.move?.value?.take(8)}, tip ${device.session.tip.take(8)}, head ${device.session.head.take(8)}")
     }
 
     /** The device's reproduction bundle (I-D43) for a problem report; null while it can't be made. */
@@ -2038,10 +2055,28 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     /** The centre text "<name> has made moves · Tap to watch" (HIS-094): the catch-up's paused start, or a stop the
      * player's pause made, ends and playback goes on, its first step right away (HIS-023): the first board published
      * after it already shows the next event (owner playtest 2026-11-05: nothing waited for after the tap). Over a held
-     * take-back ([Held]) the take-back plays first ([releaseHeld]). */
-    fun startPlayback() = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.StartPlayback(it) } ?: worker.run {
-        AppLog.info("game", "Centre text tapped: ${device.viewState()}${if (heldWork != null) ", a take-back held" else ""}")
-        if (heldWork != null) { releaseHeld(); return@run }
+     * take-back ([Held]) the take-back plays first ([releaseHeld]). Main thread; returns the tap's number: the first board
+     * with it ([Shown.watched]) is the first published after the tap was taken in. */
+    fun startPlayback(): Int {
+        val tap = ++watchAsked
+        val at = clock()
+        val on = shown?.version
+        remote?.let { r ->
+            AppLog.info("game", "Tap $tap on the centre text, on board v$on: sent to the worker")
+            r.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.StartPlayback(it) }
+            return tap
+        }
+        worker.run { playbackTapped(tap, at, on) }
+        return tap
+    }
+
+    /** Tap [tap] on the centre text, made at [at] on board [on], taken in (engine thread). */
+    private fun playbackTapped(tap: Int, at: Long, on: Long?) {
+        watched = tap
+        watchedAt = clock()
+        AppLog.info("game", "Centre text tapped: tap $tap on board v$on, taken in after ${(watchedAt - at) / 1_000_000} ms (the newest board v$published), " +
+            "${device.viewState()}${if (heldWork != null) ", a take-back held" else ""}")
+        if (heldWork != null) { releaseHeld(); return }
         // HIS-106 (owner 2026-11-08): from the stop at the branch point the other player's new events play back as a plain
         // catch-up, with its stops
         if (branchStop) { branchStop = false; takingBack = false }
@@ -2161,7 +2196,12 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
     /** A tap on the table while playback runs (HIS-095): it goes on to the next point where Full control stops and stops
      * there ([GameDevice.pausing]). */
-    fun pause() = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Pause(it) } ?: worker.call({ device.pausing = true; publish(); Unit }) {}
+    fun pause() = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Pause(it) } ?: worker.call({
+        device.pausing = true
+        AppLog.info("game", "Table tapped during playback: it pauses at the next point with priority" +
+            (if (watched > 0) " (${(clock() - watchedAt) / 1_000_000} ms after tap $watched on the centre text started it)" else "") + ", ${device.viewState()}")
+        publish(); Unit
+    }) {}
 
     /** Timeline mode entered while playback runs (HIS-006): playback waits paused for the centre text. */
     fun holdPlayback() = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.HoldPlayback(it) } ?: worker.call({ device.holdPlayback(); publish(); Unit }) {}

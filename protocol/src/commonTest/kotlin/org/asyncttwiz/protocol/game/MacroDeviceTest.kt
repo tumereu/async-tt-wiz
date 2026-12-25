@@ -72,7 +72,7 @@ internal class MacroDeviceTest : MacroTable() {
         assertEquals("ChooseObjects", step.kind)
         val name = step.slots.single().name
         assertEquals(listOf("The newest", "The oldest", "Exactly this one", "Any $name", "Anything that fits"), readings(sim).map(Macros::label).drop(1))
-        assertTrue(Macros.label(readings(sim).first()).startsWith("Made this round, by step "), "${readings(sim).map(Macros::label)}")
+        assertTrue(Macros.label(readings(sim).first()).startsWith("The 1st made this round, by step "), "${readings(sim).map(Macros::label)}")
         // Her device makes nothing for her: the ability and the trigger of its cost wait on the Stack, the priority hers
         sim.server.state().engine.let { held -> assertEquals(2 to sim.alice, held.stack.size to held.priority.holder) }
         assertNull(sim.server.line().last().assumed)

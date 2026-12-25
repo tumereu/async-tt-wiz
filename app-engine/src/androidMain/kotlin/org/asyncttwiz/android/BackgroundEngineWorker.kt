@@ -19,7 +19,8 @@ actual object BackgroundEngineWorker : EngineWorker {
 
     /** [wait] on the main thread, logged when it takes long (with the engine thread's stack while it goes on, and its time once done). */
     private fun <T> watched(what: String, wait: () -> T): T {
-        if (!isMainThread()) return wait()
+        // Plain JVM unit tests have no main looper to ask (EngineCallbackFormsTest): there nothing waits on a main thread
+        if (!runCatching { isMainThread() }.getOrDefault(false)) return wait()
         val engine = thread
         val started = System.nanoTime()
         val checks = waitLogsMs.map { ms ->

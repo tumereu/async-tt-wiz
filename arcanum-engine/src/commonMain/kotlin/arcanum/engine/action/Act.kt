@@ -400,10 +400,10 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     }
 
     /** [player] looks at [ids], or everyone sees them when [public]: a [Change.Shown] of those not public already (a
-     * search, scry, look or reveal; what a host shows each player, [arcanum.engine.Host.revealed]). */
-    fun show(player: PlayerId, ids: List<ObjectId>, public: Boolean = false) {
+     * search, scry, look or reveal; what a host shows each player, [arcanum.engine.Host.revealed]). [look]: [Change.Shown.look]. */
+    fun show(player: PlayerId, ids: List<ObjectId>, public: Boolean = false, look: Boolean = false) {
         val hidden = ids.distinct().filter { id -> state.obj(id)?.let { !Knowledge.public(it) } == true }
-        if (hidden.isNotEmpty()) record(Change.Shown(if (public) null else player, hidden))
+        if (hidden.isNotEmpty()) record(Change.Shown(if (public) null else player, hidden, look))
     }
 
     /** Ids for "[count] of [among] at random"; [library]: the whole library a shuffle is of ([RandomKind.Objects.library]). */

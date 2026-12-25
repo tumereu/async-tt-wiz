@@ -143,6 +143,6 @@ internal object Dmu {
 
     /** "time it was kicked", "the number of times this spell was kicked": how many of its kicker costs were paid (CR 702.33d). */
     fun timesKicked(text: String, isSelf: (String) -> Boolean): Value? = TIMES_KICKED.matchEntire(text)
-        ?.takeIf { it.groupValues[1] == "it" || isSelf(it.groupValues[1]) }
+        ?.takeIf { it.groupValues[1] in setOf("it", "he", "she") || isSelf(it.groupValues[1]) }
         ?.let { Value.TimesPaid(arcanum.api.Keyword.Kicker.Kind, Objects.Self) }
 }

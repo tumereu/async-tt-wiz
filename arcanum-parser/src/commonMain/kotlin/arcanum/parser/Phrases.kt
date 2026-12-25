@@ -1041,7 +1041,9 @@ internal object Events {
         // blb chunk 04: "this enchantment enters and whenever you expend 4"
         ENTERS_AND_WHENEVER.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
-            return listOf(EventPattern.ZoneChange(subject, to = Zone.Battlefield), event(m.groupValues[2], self) ?: return null)
+            // vcube chunk 06: "When [this] enters and whenever it deals combat damage to a player": "it" is this object
+            val second = m.groupValues[2].let { if (it.startsWith("it ") && subject == ObjectFilter.Is(Objects.Self)) m.groupValues[1] + it.removePrefix("it") else it }
+            return listOf(EventPattern.ZoneChange(subject, to = Zone.Battlefield), event(second, self) ?: return null)
         }
         // dsk chunk 01: "an enchantment you control enters and whenever you fully unlock a Room": one ability, two events
         if (text.contains(" and whenever ")) return text.split(" and whenever ").flatMap { events(it, self) ?: return null }
@@ -2259,6 +2261,8 @@ internal object Conditions {
         }
         // blb chunk 09: "this spell was cast from a graveyard"
         if (text == "this spell was cast from a graveyard") return Condition.CastFrom(Zone.Graveyard, Objects.Self)
+        // vcube chunk 06: "this spell was cast from exile" (foretold or any other way, CR 601.2a)
+        if (text == "this spell was cast from exile") return Condition.CastFrom(Zone.Exile, Objects.Self)
 
         // blb chunk 08: "you don't control a Snail"
         DONT_CONTROL_A.matchEntire(text)?.let { m ->

@@ -710,19 +710,12 @@ internal object Payment {
 
     /** rna chunk 04: the [arcanum.api.Condition.AsCast] conditions of the spell's triggered and static abilities ("When this Aura enters, if
      * you cast it during your main phase"): answered as it's cast like its instructions' (CR 601.2i), for the permanent it becomes, which
-     * reads them from that spell (CR 400.7d). The spell is looked at as it is now only when a face of [card] has such an ability printed:
-     * its view, after the cast was counted, is a full layer run, which every cast paid otherwise. No wording grants a spell or a
-     * permanent such an ability (CR 400.7a, b would carry it over); one that does needs looking for here too. */
-    private fun permanentAsCastConditions(recorder: Recorder, id: ObjectId, card: arcanum.api.CardDefinition): List<arcanum.api.Condition> =
-        if (card.faces.none { face -> face.abilities.any { abilityAsCast(it).isNotEmpty() } }) emptyList()
-        else recorder.snapshot().view[id]?.characteristics?.abilities.orEmpty().flatMap { abilityAsCast(it.ability) }
-
-    /** The [arcanum.api.Condition.AsCast] conditions of [a], a triggered ability's (in its conditions and instructions) or a static one's. */
-    private fun abilityAsCast(a: Ability): List<arcanum.api.Condition> = when (a) {
-        is Ability.Triggered -> listOfNotNull(a.interveningIf, a.triggersOnlyIf).flatMap(::asCastIn) + asCastConditions(a.instructions)
-        is Ability.Static -> listOfNotNull(a.condition).flatMap(::asCastIn)
-        else -> emptyList()
-    }
+     * reads them from that spell (CR 400.7d). rna fixes 2: an ability the spell or the permanent is granted asks them too (CR 400.7a, b;
+     * "Creatures you control have \"When this creature enters, if you cast it during your main phase, ...\""), so they are the ones
+     * of every card in the game, in any zone, wherever they sit in it ([arcanum.api.FaceDefinition.asCastConditions], worked out once per
+     * face): any card that could grant one, now or before the permanent's ability asks. No layer run: the spell's view isn't needed. */
+    private fun permanentAsCastConditions(s: arcanum.engine.state.GameState): List<arcanum.api.Condition> =
+        s.objects.values.flatMap { o -> o.definition.faces.flatMap { it.asCastConditions } }.distinct()
 
     /** The [arcanum.api.Condition.AsCast] conditions in [instructions], wherever they are nested (woe, otj). */
     private fun asCastConditions(instructions: arcanum.api.Instructions): List<arcanum.api.Condition> {
@@ -758,7 +751,7 @@ internal object Payment {
         recorder.record(Change.Ledger(plan.player, arcanum.engine.query.Evaluator.SPELLS_CAST, castBefore, castBefore + 1))
         // woe, otj: CR 601.2i: "if you controlled a Faerie as you cast this spell", "if you controlled a Mount as you cast this spell" are
         // answered now, once, with the spell's choices
-        val asCast = (asCastConditions(plan.instructions) + permanentAsCastConditions(recorder, id, o.definition)).distinct().let { conditions ->
+        val asCast = (asCastConditions(plan.instructions) + permanentAsCastConditions(s)).distinct().let { conditions ->
             if (conditions.isEmpty()) emptyList()
             else recorder.snapshot().evaluator(plan.player, self = id, names = names, stackItem = plan.item).let { e -> conditions.filter { e.holds(it) } }
         }

@@ -613,6 +613,10 @@ data class Destination(
      * artifact creatures."), its only ones and its copiable values while it stays face down (CR 708.2); null: a 2/2 creature with no
      * text, name, subtypes or mana cost (CR 708.2a). */
     val faceDownAs: FaceDefinition? = null,
+    // vcube chunk 04
+    /** Into the library just beneath this many cards from its top ("just beneath the top X cards of that library", 0: on top), in place of
+     * [libraryPosition]; on the bottom of a library with no more cards than that (CR 401.7). */
+    val beneathTop: Value? = null,
 )
 
 /** [amount] counters of [kind]. */

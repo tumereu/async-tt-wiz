@@ -607,7 +607,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().map { it.id } == listOf(id)
             // msh: a target of one of these spells or abilities (CR 115.1)
             is ObjectFilter.TargetedBy -> objects(filter.objects).any { item ->
-                state.stackItems[item]?.targets?.values.orEmpty().any { refs -> refs.any { it == TargetRef.Object(id) } }
+                state.stackItems[item]?.targets?.values?.any { refs -> refs.any { it == TargetRef.Object(id) } }
+                    // vcube chunk 04: the spell a cast trigger is about, once it has left the Stack: what it targeted as it was cast (CR 608.2h)
+                    ?: ctx.event?.objects.orEmpty().let { roles -> roles.any { it.role == arcanum.api.EventRole.Object && item in it.ids } &&
+                        roles.any { it.role == arcanum.api.EventRole.Targeted && id in it.ids } }
             }
             // hob: the condition read with this object as the tested one
             is ObjectFilter.Where -> with(ctx.copy(tested = id)).holds(filter.condition)

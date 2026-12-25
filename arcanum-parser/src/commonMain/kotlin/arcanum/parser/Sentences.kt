@@ -393,14 +393,15 @@ internal class Sentences(
     /**
      * An ability that acts only during a draft (CR 905.2: "Some cards have abilities that function during the draft"): "Draft
      * [this card] face up." (CR 905.2c), "As you draft a card, …" with its "If you do, …" (Cogwork Librarian). It does nothing in a
-     * game: an ability that works in no zone.
+     * game: an ability that works in no zone. vcube chunk 04: so does "[This card] can be your commander.", which works before the game
+     * (deck construction, CR 903.3a, 113.6n).
      */
     private fun draftLine(line: String): Ability? {
         val draft = DRAFT_FACE_UP.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) } ?: AS_YOU_DRAFT.matchEntire(line)?.takeIf {
             // The card put back is read off the line, not the optional group (Kotlin/Wasm may keep a group's capture it backtracked out of)
             val put = line.substringAfter(" If you do, put ", "").substringBefore(" into that booster pack.")
             put.isEmpty() || isSelf(put)
-        }
+        } ?: Vcube.CAN_BE_YOUR_COMMANDER.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }
         return draft?.let { Ability.Static(emptyList(), affects = Affected.Objects(Objects.Self), functionsIn = emptyList()) }
     }
 
@@ -3796,6 +3797,7 @@ internal class Sentences(
         hobTrigger(events)?.let { return it to onlyIf } // hob
         fraTrigger(events)?.let { return it to onlyIf } // fra
         m20Trigger(events)?.let { return it to onlyIf } // m20
+        vcubeTrigger(events)?.let { return it to onlyIf } // vcube
         // stx chunk 08: Mila, "an opponent attacks one or more planeswalkers you control" (once for the declaration, CR 508.1b, 508.3d)
         // war chunk 06: Oath of Kaya, also "an opponent attacks a planeswalker you control with one or more creatures" (once for the declaration,
         // however many of them attack and however many such planeswalkers are attacked)
@@ -5328,6 +5330,7 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(cards, Destination(Zone.Battlefield, controller = Players.OwnerOf(cards)))))
         }
         // vcube chunk 03: Balance: as many as the player with the fewest has are kept, chosen in turn order, then all the rest go at once (CR 101.4)
+        vcubeLibraryAndControl(sentence, context)?.let { return it }
         Vcube.EACH_KEEPS_AS_MANY_AS_THE_FEWEST.matchEntire(sentence)?.let { m -> return listOf(vcubeKeepsAsTheFewest(m.groupValues[1]) ?: return null) }
         return null
     }
@@ -5347,6 +5350,64 @@ internal class Sentences(
         return Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", together = true, steps = listOf(
             Step.Choose(arcanum.api.Choice.Objects(theirs.filter, fewest, fewest), bind = "kept", chooser = Players.Bound("player"), text = question),
             Step.Do(rest(Objects.Except(theirs, Objects.Bound("kept"))))))
+    }
+
+    /** vcube chunk 04: single-sentence effects on libraries, copies and control. */
+    private fun vcubeLibraryAndControl(sentence: String, context: Context): List<Step>? {
+        // Jace: the card just looked at, of that player's library, which stays there otherwise (CR 401.2)
+        if (Vcube.MAY_PUT_THAT_CARD_ON_BOTTOM.matches(sentence)) {
+            val card = context.it as? Objects.LibraryCards ?: return null
+            return listOf(Step.May(listOf(Step.Do(Effect.Move(card, Destination(Zone.Library, libraryPosition = -1)))), player = Players.You))
+        }
+        // Jace: the library is shuffled with an empty hand too (CR 701.24d)
+        Vcube.EXILE_TARGETS_LIBRARY_SHUFFLE_HAND_IN.matchEntire(sentence)?.let { m ->
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            fun cardsIn(zone: Zone) = Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.Is(player))))
+            return listOf(Step.Do(Effect.Move(cardsIn(Zone.Library), Destination(Zone.Exile))),
+                Step.Do(Effect.Move(cardsIn(Zone.Hand), Destination(Zone.Library))), Step.Do(Effect.Shuffle(player)))
+        }
+        // Dack Fayden: the permanents the spell targeted as it was cast, also if it has left the Stack since (CR 601.2c, 608.2h, 611.2c)
+        Vcube.GAIN_CONTROL_OF_THOSE.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let { m ->
+            val those = Objects.Where(Objects.EventObject(EventRole.Targeted), Filters.noun(m.groupValues[1]) ?: return null)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(those), arcanum.api.Duration.Indefinitely)))
+        }
+        // Fractured Identity: its controller and what is copied as it last existed (CR 608.2h, 707.2); every token at once (CR 608.2f)
+        Vcube.EACH_PLAYER_BUT_ITS_CONTROLLER_CREATES.matchEntire(sentence)?.let { m ->
+            val that = gapIt(context) ?: return null
+            context.it = that
+            val create = (effect("Create ${m.groupValues[1]}", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
+            if (create.controller != Players.You) return null
+            return listOf(Step.Do(create.copy(controller = Players.Each(PlayerFilter.Not(PlayerFilter.Is(Players.ControllerOf(that)))))))
+        }
+        // Wan Shi Tong
+        Vcube.TARGETS_OWNER_PUTS_SECOND_OR_BOTTOM.matchEntire(sentence)?.let { m ->
+            return effect("The owner of target ${m.groupValues[1]} puts it into their library second from the top or on the bottom.", context)
+        }
+        // Unexpectedly Absent (CR 401.7: on the bottom of a library with fewer cards)
+        Vcube.PUT_BENEATH_THE_TOP.matchEntire(sentence)?.let { m ->
+            val noun = Filters.noun(m.groupValues[1]) ?: return null
+            val beneath = mechanicCount(m.groupValues[2]) ?: Numbers.count(m.groupValues[2])?.let { Value.Fixed(it) } ?: return null
+            return listOf(Step.Do(Effect.Move(context.target(Filters.slotName(m.groupValues[1]), noun), Destination(Zone.Library, beneathTop = beneath))))
+        }
+        // Chain of Smog: the targeted player decides and controls the copy (CR 707.10, 707.10c)
+        if (Vcube.THAT_PLAYER_MAY_COPY_THIS_SPELL.matches(sentence)) {
+            val player = Players.Target(context.targets.lastOrNull { it.what is TargetKind.Players }?.name ?: return null)
+            context.copied = true
+            return listOf(Step.May(listOf(Step.Do(Effect.CopySpell(Objects.Self, controller = player, newTargets = true))), player = player))
+        }
+        return null
+    }
+
+    /** vcube: trigger events. */
+    private fun vcubeTrigger(events: String): arcanum.api.Trigger.On? {
+        // vcube chunk 04: Wan Shi Tong: once for each library cards are put into at once (CR 603.2c); a card already in it isn't put into it by
+        // scrying, shuffling or moving it there (CR 400.7)
+        Vcube.CARDS_PUT_INTO_A_LIBRARY.matchEntire(events)?.let { m ->
+            val card = ObjectFilter.Category(arcanum.api.ObjectCategory.Card)
+            val cards = if (m.groupValues[1].isEmpty()) card else Filters.all(Filters.noun("${m.groupValues[1]}card") ?: return null, card)
+            return arcanum.api.Trigger.On(listOf(EventPattern.ZoneChange(cards, to = Zone.Library)), oneOrMore = true, batchPerPlayer = true)
+        }
+        return null
     }
 
     /** vcube: bodies of several sentences read as a whole. */
@@ -15424,6 +15485,12 @@ internal class Sentences(
         if (line == "If an opponent would draw a card except the first one they draw in each of their draw steps, instead that player skips that draw and you draw a card.")
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.Draw(PlayerFilter.Opponent, exceptFirstIn = arcanum.api.TurnStep.Draw),
                 instead = Instructions(steps = listOf(Step.Do(Effect.Draw(Players.You, Value.Fixed(1))))))), affects = self)
+        // vcube chunk 04: Hullbreacher, "… instead you create a Treasure token." (CR 614.1a, 614.11)
+        Vcube.OPPONENT_DRAW_EXCEPT_FIRST_INSTEAD_YOU.matchEntire(line)?.let { m ->
+            val instead = instructions(m.groupValues[1].replaceFirstChar { it.uppercase() })?.takeIf { it.targets.isEmpty() } ?: return null
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.Draw(PlayerFilter.Opponent, exceptFirstIn = arcanum.api.TurnStep.Draw), instead = instead)),
+                affects = self)
+        }
         // dgm: "As long as you have 30 or more life and an opponent has 10 or less life, this creature gets +6/+6 and has flying."
         Gtc.AS_LONG_AS_LIFE.matchEntire(line)?.let { m ->
             val objects = if (isSelf(m.groupValues[3])) Objects.Self else return null
@@ -35178,8 +35245,9 @@ internal class Sentences(
         }
         // msh chunk 09: "those creatures gain flying until end of turn" (the creatures the cast spell targets)
         Msh.THOSE_CREATURES_GAIN.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let { m ->
-            val targeted = Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.TargetedBy(Objects.EventObject(EventRole.Object)))
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(mshKeywords(m.groupValues[1]) ?: return null)), Affected.Objects(Objects.Each(targeted)),
+            // vcube chunk 04: those it targeted as it was cast, also once it has left the Stack or its targets changed (CR 601.2c, 608.2h)
+            val targeted = Objects.Where(Objects.EventObject(EventRole.Targeted), ObjectFilter.Type(CardType.Creature))
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(mshKeywords(m.groupValues[1]) ?: return null)), Affected.Objects(targeted),
                 arcanum.api.Duration.EndOfTurn)))
         }
         // msh chunk 09: "Gain control of up to two target creatures with total mana value 6 or less for as long as this Saga remains on the

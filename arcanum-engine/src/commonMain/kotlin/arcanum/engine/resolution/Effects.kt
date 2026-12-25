@@ -983,20 +983,23 @@ internal object Effects {
         // cr 04, CR 713.8a, 731.3a: the cards of a merged or melded permanent, which its owner arranges with the others ([arrangeMerged])
         fun components(id: ObjectId): List<ObjectId> = act.state.obj(id)?.let { it.mergedAbove + it.mergedBelow }.orEmpty().filterNot { it.token }.map { it.id }
         val arranged = mutableListOf<List<ObjectId>>()
+        val place = dest.beneathTop?.let { e.value(it).coerceAtLeast(0) } ?: dest.libraryPosition
         if (dest.randomOrder && ids.size > 1) {
             ordered = act.randomObjects(scope.actor, scope.self, ids, ids.size)
-        } else if (dest.zone == Zone.Library && dest.libraryPosition != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
+        } else if (dest.zone == Zone.Library && place != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
             // CR 401.4: cards put into one position of a library at once are arranged by their owner (first: topmost);
             // each move goes to the bottom below the last, or to the top above it
             ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
                 val cards = objects.flatMap { listOf(it) + components(it) }
-                val order = act.order(owner, scope.self, cards, if (dest.libraryPosition!! < 0) "Order on the bottom, first on top" else "Order, first on top")
+                // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
+                val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).size <= place
+                val order = act.order(owner, scope.self, cards, if (bottom) "Order on the bottom, first on top" else "Order, first on top")
                 if (cards.size > objects.size) arranged += order
                 val chosen = order.filter { it in objects }
-                if (dest.libraryPosition!! < 0) chosen else chosen.reversed()
+                if (bottom) chosen else chosen.reversed()
             }
         }
-        val position = dest.libraryPosition?.let { Actions.libraryPosition(it) }
+        val position = place?.let { Actions.libraryPosition(it) }
         val moves = ordered.map { id ->
             val from = act.state.obj(id)!!.zone
             // ecl: "under their owners' control": each card under its own owner's (CR 110.2)

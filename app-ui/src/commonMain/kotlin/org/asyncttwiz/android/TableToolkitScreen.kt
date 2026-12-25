@@ -83,6 +83,10 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     // TBL-104: the panels' Inspect is drawn here, outside their layout
     val inspectHost = remember { InspectHost() }
     CompositionLocalProvider(LocalInspectHost provides inspectHost, LocalMainSlot provides toolkit.mainSlot, LocalBoardLocate provides toolkit.locate) {
+    // Macros (owner 2026-12-06): the recording, the own repeat and the other player's, docked above the hand under the chips there and
+    // out of any other panel's way
+    val engine = LocalEngineRoutes.current
+    if (engine != null && scene != null && !reviewing) MacroBandsHost(engine, play, scene, names)
     // TBL-124: a battlefield card's ability chips when it has two or more abilities, one usable now
     PermanentAbilityChips(toolkit, play, scene, names)
     // WEB-027: on the desktop table, the hovered battlefield card's chips, faded
@@ -95,13 +99,10 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     HoveredCardChips(toolkit, play, scene)
     // Automatum (I2b): priority, resolution and trigger choices by the Stack
     SharedFlowHost(toolkit, play, scene, names, reviewing)
-    val engine = LocalEngineRoutes.current
     // I-D49: the opening's Keep / Bottom screen
     OpeningKeepHost(toolkit, play, scene)
     // I-D56 §14: the async play panels of a game on engine state
     if (engine != null) EngineAsyncHost(toolkit, engine, play, scene, names, LocalOpponentPresence.current, game, peekScroll, peekSwipe)
-    // Macros (owner 2026-12-06): the recording, the own repeat and the other player's played back, over the board
-    if (engine != null && scene != null && !reviewing) MacroBandsHost(engine, play, scene, names)
     // Automatum (I3): what combat allows and would do on this board, worked out in the background
     AutomatumCombatHost(toolkit, play)
     }
@@ -193,6 +194,8 @@ private fun refusalWords(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kin
         org.asyncttwiz.automatum.CardPlay.UsePeriod.Game -> "Already used this game."
         org.asyncttwiz.automatum.CardPlay.UsePeriod.Ever -> "Already used: it can be used only once."
     }
+    // TBL-252 (owner, 2026-12-24)
+    org.asyncttwiz.automatum.CardPlay.Refusal.LandPlayed -> "You've already played a land this turn."
     // TBL-123 (prod faults 2VLVQG, NNJWE3, S2AJML, 8M35M6, WCT9GA, HMZSXN, T3CN7C): the engine's own reason, not the catch-all
     org.asyncttwiz.automatum.CardPlay.Refusal.Tapped -> "$name is tapped."
     org.asyncttwiz.automatum.CardPlay.Refusal.Untapped -> "$name is untapped."

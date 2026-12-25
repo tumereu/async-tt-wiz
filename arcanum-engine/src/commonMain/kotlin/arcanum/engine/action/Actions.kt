@@ -1163,8 +1163,9 @@ internal object Actions {
         // CR 614.5: still part of the event, so with the replacements already applied to it, which don't apply again
         val redirected = mutableListOf<Pair<DamageDealt, Set<String>>>()
         val proposedParts = parts.filter { it.amount > 0 }
-        // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced
-        if (proposedParts.any { recipientExists(act, it.recipient) }) act.damageBegun++
+        // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced; aer fixes: 0 damage
+        // too, which deals none (CR 120.8) but was chosen as much as a cost of 0 is paid (CR 118.5)
+        if (parts.any { recipientExists(act, it.recipient) }) act.damageBegun++
         // cr 41, CR 122.1c, 615.13: a shield counter's prevention effect prevents all the damage dealt to its permanent at once, though the counter goes
         // with the first of it
         val counters = shieldCounters(act)
@@ -1732,25 +1733,26 @@ internal object Actions {
     /**
      * Removes [amount] counters from object [id]: of [kind], or, with [kind] null ("remove up to three counters from target
      * creature"), counters of any kinds [chooser] chooses one at a time as the effect applies (CR 608.2d, 609.3: no choice when
-     * one kind is there or every counter goes). Returns the number removed.
+     * one kind is there or every counter goes; [counted]: see [removeChosenCountersAmong]). Returns the number removed.
      */
     fun removeChosenCounters(act: Act, chooser: PlayerId, source: ObjectId?, id: ObjectId, kind: CounterKind?, amount: Int,
-                             meanings: List<Meaning> = emptyList()): Int {
+                             meanings: List<Meaning> = emptyList(), counted: Boolean = false): Int {
         if (kind != null) return removeCounters(act, TargetRef.Object(id), kind, amount, meanings)
         val total = act.obj(id)?.counters?.sumOf { maxOf(it.count, 0) } ?: 0
-        return removeChosenCountersAmong(act, chooser, source, listOf(id), minOf(amount, total), distributed = false, meanings)
+        return removeChosenCountersAmong(act, chooser, source, listOf(id), minOf(amount, total), distributed = false, meanings, counted = counted)
     }
 
     /**
      * Removes exactly [amount] counters of any kinds (rna: of [kind] only, when given) from each of [ids] (or, [distributed], from among
      * them), [chooser] picking each counter where there is a choice ([arcanum.engine.casting.CounterCosts], CR 118.3, 608.2d). Removes
-     * nothing when there aren't enough. Returns the number removed.
+     * nothing when there aren't enough. [counted]: the text says how many ("a counter", "two counters"), so a [chooser] who is asked every choice
+     * ([Act.asksEvery]) picks each, not when it says all of them. Returns the number removed.
      */
     fun removeChosenCountersAmong(act: Act, chooser: PlayerId, source: ObjectId?, ids: List<ObjectId>, amount: Int, distributed: Boolean,
-                                  meanings: List<Meaning> = emptyList(), kind: CounterKind? = null): Int {
+                                  meanings: List<Meaning> = emptyList(), kind: CounterKind? = null, counted: Boolean = false): Int {
         val picks = mutableListOf<String>()
         while (true) {
-            when (val progress = arcanum.engine.casting.CounterCosts.progress(act.state, ids, amount, distributed, picks, kind) { id ->
+            when (val progress = arcanum.engine.casting.CounterCosts.progress(act.state, ids, amount, distributed, picks, kind, counted && act.asksEvery(chooser)) { id ->
                 act.view()[id]?.characteristics?.name ?: id.toString()
             }) {
                 is arcanum.engine.casting.CounterCosts.Progress.Ask ->

@@ -335,7 +335,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
         if (shown.ownStepComes && shown.version != applied.cueWithheld) {
             applied.cueWithheld = shown.version
             AppLog.info("game", "Your move cue: none on board v${shown.version}, the phone makes the next step itself (" +
-                "${shown.settings.mode::class.simpleName}${if (shown.show != null) ", after the play shown" else ""})")
+                "${shown.mode::class.simpleName}${if (shown.show != null) ", after the play shown" else ""})")
         }
         if (cue && reviewPlay == null) {
             routes.moveCue++

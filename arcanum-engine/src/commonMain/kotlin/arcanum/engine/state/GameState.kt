@@ -48,6 +48,7 @@ data class GameState internal constructor(
     @SerialName("libraryPlaces") internal var _libraryPlaces: Map<PlayerId, Map<ObjectId, Int>> = emptyMap(),
     @SerialName("emptyDraws") internal var _emptyDraws: List<PlayerId> = emptyList(),
     @SerialName("spent") internal var _spent: Map<PlayerId, SpentOnSpells> = emptyMap(),
+    @SerialName("askedEveryChoice") internal var _askedEveryChoice: Set<PlayerId> = emptySet(),
 ) {
     /** In turn order (CR 101.4, D61). */
     val players: List<PlayerState> get() = _players
@@ -106,6 +107,14 @@ data class GameState internal constructor(
     internal val emptyDraws: List<PlayerId> get() = _emptyDraws
     /** The mana each player spent to cast spells this turn (CR 700.14), by the turn it was counted in. */
     internal val spent: Map<PlayerId, SpentOnSpells> get() = _spent
+    /** The players asked every choice of theirs, one with a single possible answer too ([arcanum.engine.Host.askEveryChoice]); for the others the
+     * engine makes such a choice itself (P5). */
+    val askedEveryChoice: Set<PlayerId> get() = _askedEveryChoice
+
+    /** Whether a choice of [player]'s with a single possible answer is asked all the same: who decides for them now (CR 724.5) is in [askedEveryChoice]. */
+    internal fun asksEvery(player: PlayerId): Boolean =
+        askedEveryChoice.isNotEmpty() && arcanum.engine.turn.Control.decider(this, player) in askedEveryChoice
+
     /** The starting player skips the draw step of turn 1 (CR 103.8a, two players); the host sets false where nobody
      * skips it (CR 103.8c). A setting of the game, not changed by play. */
     val skipFirstDraw: Boolean get() = _skipFirstDraw

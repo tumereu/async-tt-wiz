@@ -68,5 +68,13 @@ class GameWireTest {
         assertEquals(GameWire.digest(command), GameWire.digest(command.copy(streamId = id.replace("001", "002"), generation = "2")))
         val encoded = GameWire.json.encodeToString<GameClientMessage>(command)
         assertFails { GameWire.decodeClient(encoded.replace("\"eventId\":", "\"previous\":null,\"eventId\":")) }
+        // HIS-294: a report says where the player's local head was when it was made; one that knows none leaves it out
+        assertFalse("\"from\"" in encoded)
+        val from = command.copy(action = GameAction.EngineSeen(id, from = id.replace("001", "002")))
+        assertTrue(GameWire.valid(from))
+        assertEquals<GameClientMessage>(from, GameWire.decodeClient(GameWire.json.encodeToString<GameClientMessage>(from)))
+        assertFalse(GameWire.valid(command.copy(action = GameAction.EngineSeen(id, from = "somewhere"))))
+        assertTrue(GameWire.valid(command.copy(action = GameAction.EngineStepBack(id))))
+        assertFalse(GameWire.valid(command.copy(action = GameAction.EngineStepBack("somewhere"))))
     }
 }

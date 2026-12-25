@@ -256,8 +256,8 @@ object KeywordExpansions {
             Ability.Triggered(Trigger.On(EventPattern.Attack(ObjectFilter.Is(Objects.Self))),
                 steps(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.EndOfCombat, whose = PlayerFilter.Any)),
                     steps(Effect.Sacrifice(Objects.Self, by = Players.You))))))
-        // CR 702.124a: deck construction in Commander only
-        Keyword.Partner -> emptyList()
+        // CR 702.124a, k: deck construction in Commander only
+        Keyword.Partner, Keyword.ChooseABackground -> emptyList()
         // CR 702.28b: can't be blocked by creatures without shadow, and can block only creatures with shadow
         Keyword.Shadow -> static(Mechanic.CantBeBlockedBy(ObjectFilter.Not(has(Keyword.Shadow))), Mechanic.CanBlockOnly(has(Keyword.Shadow)))
         // CR 702.92a: "When this Equipment enters, create a 0/0 black Phyrexian Germ creature token, then attach this

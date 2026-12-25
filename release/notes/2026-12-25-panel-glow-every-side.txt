@@ -1,0 +1,1 @@
+3: In landscape and on the desktop, cards you can pick that are hidden behind a panel now make it glow from every side they hide behind, not only from its top.

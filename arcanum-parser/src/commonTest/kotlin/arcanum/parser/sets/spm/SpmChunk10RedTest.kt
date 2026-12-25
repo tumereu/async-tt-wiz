@@ -2,6 +2,7 @@ package arcanum.parser.sets.spm
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
@@ -239,8 +240,8 @@ class SpmChunk10RedTest {
         static(has(Keyword.FirstStrike), condition = Condition.YourTurn),
         triggered(
             on(EventPattern.ZoneChange(objects = ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)),
-            doing(Effect.DealDamage(to = Recipients(target("creature")), amount = n(2), source = Objects.Self)),
-            doing(Effect.DealDamage(to = Recipients(players = Players.ControllerOf(target("creature"))), amount = n(2), source = Objects.Self)),
+            atOnce(doing(Effect.DealDamage(to = Recipients(target("creature")), amount = n(2), source = Objects.Self)),
+                doing(Effect.DealDamage(to = Recipients(players = Players.ControllerOf(target("creature"))), amount = n(2), source = Objects.Self))),
             targets = listOf(slot("creature", creature)),
             abilityWord = "Vibro-Shock Gauntlets",
         ),

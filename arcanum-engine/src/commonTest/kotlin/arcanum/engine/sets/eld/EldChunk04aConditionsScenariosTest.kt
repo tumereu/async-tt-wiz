@@ -36,6 +36,7 @@ class EldChunk04aConditionsScenariosTest {
     """, loyalty = "4")
     private val squire = Cards.invent("Tallow Squire", "{1}{W}", "Creature — Human Knight", "", "2/2")
     private val warden = Cards.invent("Tallow Warden", "{1}{W}", "Creature — Human Soldier", "", "2/2")
+    private val hall = Cards.invent("Eld Sheltered Hall", "{2}{W}", "Enchantment", "Prevent all damage that would be dealt to creatures you control.")
     private val colossus = Cards.invent("Basalt Colossus", "{6}", "Artifact Creature — Golem", "", "7/7")
     private val trinket = Cards.invent("Brass Trinket", "{1}", "Artifact")
 
@@ -130,7 +131,8 @@ class EldChunk04aConditionsScenariosTest {
         }
     }
 
-    // CR 608.2c, 609.3: with no other creature, saying yes deals no damage, so nothing was done and no card is drawn
+    // CR 118.3, 118.12: with no other creature Alice can't have it deal the damage, whatever she says, so she draws nothing (aer fixes: the reason
+    // was "no damage was dealt", which prevented damage shows to be wrong)
     @Test
     fun stewardDrawsNothingWithoutAnotherCreature() = scenario {
         alice.battlefield("Swamp", "Swamp", "Swamp", "Swamp")
@@ -141,6 +143,21 @@ class EldChunk04aConditionsScenariosTest {
         expect {
             alice.battlefield has steward
             alice.hand.size shouldBe 0
+        }
+    }
+
+    // CR 118.12, 615.1: the damage to the Squire is prevented; "if you do" checks that Alice chose to have it dealt, not what happened, so she draws
+    @Test
+    fun stewardDrawsWhenItsDamageIsPrevented() = scenario {
+        alice.battlefield("Swamp", "Swamp", "Swamp", "Swamp", squire, hall)
+        alice.hand(steward)
+        alice.library("Plains")
+        alice.casts(steward)
+        playOut(squire)
+        expect {
+            alice.battlefield has squire
+            squire.view.obj?.damage shouldBe 0
+            alice.hand has "Plains"
         }
     }
 

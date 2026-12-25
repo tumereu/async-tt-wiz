@@ -1,12 +1,20 @@
 package org.asyncttwiz.android
 
+import arcanum.engine.Engine
+import arcanum.engine.Host
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
+import arcanum.engine.input.Input
 import org.asyncttwiz.protocol.game.EngineJson
+import org.asyncttwiz.protocol.game.EnginePreferences
 import org.asyncttwiz.protocol.game.GameDefinitions
 import org.asyncttwiz.protocol.game.GameDevice
+import org.asyncttwiz.protocol.game.MacroCommand
 import org.junit.After
 import org.junit.Test
 import java.util.IdentityHashMap
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -88,6 +96,7 @@ class ShownCodecTest {
         assertEquals(a.turnChange?.let { listOf(it.serial, it.player, it.event, it.at, it.forward) },
             b.turnChange?.let { listOf(it.serial, it.player, it.event, it.at, it.forward) }, "$at: turn change")
         assertTrue(a.engine == b.engine, "$at: the engine state")
+        assertEquals(listOf(a.macros, a.macroTokens), listOf(b.macros, b.macroTokens), "$at: macros and the gone tokens they name")
         board(a.board, b.board, channel, "$at board")
         val t = a.transition
         val u = b.transition
@@ -146,6 +155,48 @@ class ShownCodecTest {
     @Test fun asyncGamesCrossTheBoundary() {
         val totals = watched { EngineTwoDeviceTest().asyncGames() }
         assertTrue(totals.messages > 100, "$totals")
+    }
+
+    // STK-247, STK-250: a macro recorded, its Thopter used up and drawn as the board last had it, crosses the boundary unchanged with its picture's card data, while its review is open and with
+    // the macro in the list
+    @Test fun aRecordedMacroCrossesTheBoundary() {
+        var gone = 0
+        var listed = 0
+        val drawn = HashSet<Pair<String, String?>>()
+        val totals = watched {
+            val codec = EngineShownProbe.all!!
+            EngineShownProbe.all = { me, shown, notes ->
+                codec(me, shown, notes)
+                shown.macroTokens.values.forEach { drawn += it.definition.definition.name to it.values?.corner }
+                if (shown.macroTokens.isNotEmpty()) { if (shown.macros?.recording != null) gone++ else listed++ }
+            }
+            val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.SHARD), aliceHand = listOf(EngineGameFixture.Choices.FOUNDRY))))
+            kit.opening()
+            fun use(nth: Int) {
+                val s = kit.state().deepCopy()
+                val source = kit.field(EngineGameFixture.Choices.FOUNDRY).single()
+                val input = Engine.options(s, kit.me, EnginePreferences.of(s)).filterIsInstance<Input.Activate>().filter { it.source == source }.distinctBy { it.ability }[nth]
+                // The Thopter sacrificed is asked for while she records, though it is her only creature (STK-277)
+                Host.askEveryChoice(s, kit.me, kit.alice.device.everyChoice)?.let(s::apply)
+                Engine.perform(s, input, EnginePreferences.of(s)).changes.forEach(s::apply)
+                val answer = (s.pending?.decision as? Decision.ChooseObjects)?.let { Input.Answer(it.id, Answer.Objects(it.options.take(1))) }
+                assertIs<GameDevice.Acted.Sent>(kit.alice.send(listOfNotNull(input, answer)), "the Foundry's ability $nth")
+                kit.playOn("it resolved") {
+                    if (kit.state().stack.isNotEmpty() && kit.alice.device.status == GameDevice.Status.YourMove) kit.alice.pass()
+                    kit.aliceMain()
+                }
+            }
+            assertTrue(kit.toolkit.cast.start(kit.atw(kit.hand(EngineGameFixture.Choices.FOUNDRY).single())), "the Foundry is cast")
+            kit.playOn("the Foundry on the battlefield") { kit.field(EngineGameFixture.Choices.FOUNDRY).isNotEmpty() && kit.aliceMain() }
+            kit.alice.macro(MacroCommand.Record)
+            use(0); use(1)
+            kit.alice.macro(MacroCommand.StopRecording)
+            kit.alice.macro(MacroCommand.CloseReview)
+            assertEquals(1, kit.alice.device.settings.macros.size)
+            use(0)
+        }
+        assertEquals(setOf<Pair<String, String?>>("Thopter Token" to "1/1"), drawn)
+        assertTrue(gone > 1 && listed > 1, "$gone boards while recording and reviewing, $listed with the macro in the list: $totals")
     }
 
     // Mixed games' boards (undo, undo requests, results, reloads) cross the boundary unchanged

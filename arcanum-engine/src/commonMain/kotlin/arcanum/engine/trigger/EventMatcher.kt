@@ -381,6 +381,10 @@ internal object EventMatcher {
         // CR 309.7
         is EventPattern.CompletesDungeon -> ((change as? Change.Happened)?.event as? GameEvent.CompletedDungeon)
             ?.takeIf { e.matches(pattern.players, it.player) }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+        // vcube: CR 726.1, 726.3: also as the monarch leaves the game (726.4)
+        is EventPattern.BecomesMonarch -> (change as? Change.PlayerStatusChanged)
+            ?.takeIf { it.before == null && it.after == arcanum.engine.state.PlayerStatus.Designated(arcanum.api.Designation.Monarch) && e.matches(pattern.players, it.player) }
+            ?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
         is EventPattern.BecomesLevel -> ((change as? Change.Happened)?.event as? GameEvent.BecameLevel)
             ?.takeIf { it.level == pattern.level && e.matches(pattern.objects, it.id) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))))) }.orEmpty()

@@ -1,0 +1,1 @@
+3: While you put a spell together, a change on the table no longer clears the targets you've picked or the X and modes you've set. Only what no longer fits is dropped.

@@ -362,6 +362,23 @@ class AerChunk09CombatTokensDamageDestroyScenariosTest {
         }
     }
 
+    /** One instruction deals damage to both at once: a Cinders with lifelink makes Alice gain 5 life in one event, not 3 and then 2. */
+    // CR 608.2f (one action on several objects and players is simultaneous), 702.15b, 119.9
+    @Test
+    fun cindersGainLifeOnce() = scenario {
+        alice.battlefield(tithe, choir, *Array(3) { "Mountain" })
+        alice.hand(cinders)
+        bob.battlefield(ox)
+        alice.casts(cinders, targets = listOf(ox, "bob"))
+        resolveAll()
+        expect {
+            alice.life shouldBe 25
+            bob.life shouldBe 18
+            ox.view.obj?.damage shouldBe 3
+            choir.counters(CounterKind.PowerToughness(1, 1)) shouldBe 1
+        }
+    }
+
     // ---- Bold Teardown (Daring Demolition)
 
     /** A Vehicle nobody has crewed can be destroyed, an artifact that is neither can't. */

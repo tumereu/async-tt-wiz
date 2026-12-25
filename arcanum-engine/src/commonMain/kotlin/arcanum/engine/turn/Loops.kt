@@ -147,6 +147,8 @@ internal object Loops {
             _ledgers = emptyMap(),
             _emptyDraws = emptyList(),
             _spent = emptyMap(),
+            // How the host asks is no part of the position
+            _askedEveryChoice = emptySet(),
             _log = mutableListOf(),
             _timestampCounter = 0,
             _inputCount = 0,
@@ -276,6 +278,7 @@ internal object Loops {
             },
             _log = state.log.filter { it.turn == turn }.toMutableList(),
             _libraryPlaces = state._libraryPlaces.mapValues { (_, places) -> places.filterKeys { it !in gone } }.filterValues { it.isNotEmpty() },
+            _askedEveryChoice = emptySet(),
             _timestampCounter = 0,
             _inputCount = 0,
         )

@@ -189,4 +189,36 @@ class PickTextTest {
             "the cast by the effect is the announcement: source ${first.source} in ${first.source?.let { state.obj(it)?.zone }}"), first, emptyList()))
         assertEquals("[Target creature you control] fights target creature you don't control.", text.shown { "?" })
     }
+
+    // STK-287, STK-047, CR 707.10c (owner, 2026-12-25): a copy's new targets are picked in the text of the spell it copies, the phrase picked now
+    // shining, as when that spell was cast
+    @Test fun aCopysNewTargetsShowTheCopiedSpellsText() {
+        val spark = Cards.invent("Pick Copied Spark", "{0}", "Instant", "Pick Copied Spark deals 1 damage to target creature.")
+        val echo = Cards.invent("Pick Echo", "{0}", "Instant", "Copy target instant or sorcery spell. You may choose new targets for the copy.")
+        table.put(alice, Zone.Battlefield, "Elvish Seer", "Thicketwood Elves")
+        val (first) = table.put(alice, Zone.Hand, spark)
+        val (second) = table.put(alice, Zone.Hand, echo)
+        val state = table.state()
+        fun perform(input: Input) = arcanum.engine.Engine.perform(state, input, org.asyncttwiz.protocol.game.EnginePreferences.of(state)).changes.forEach(state::apply)
+        fun answered(target: (Decision.Targets) -> TargetRef) = repeat(6) {
+            when (val d = state.pending?.decision) {
+                is Decision.Targets -> perform(Input.Answer(d.id, Answer.Targets(listOf(target(d)))))
+                is Decision.ManaPayment -> perform(Input.Answer(d.id, Answer.ManaPayment(d.suggestion)))
+                else -> {}
+            }
+        }
+        perform(Input.Cast(PlayerId(alice), table.obj(first)))
+        answered { it.options.first() }
+        perform(Input.Cast(PlayerId(alice), table.obj(second)))
+        answered { it.options.first() }
+        repeat(4) { if (state.pending == null) state.priority.holder?.let { perform(Input.PassPriority(it)) } }
+        val may = assertIs<Decision.May>(state.pending?.decision, "asked about new targets")
+        assertEquals("Choose new targets for the copy?", may.text)
+        perform(Input.Answer(may.id, Answer.YesNo(true)))
+        val pick = assertIs<Decision.Targets>(state.pending?.decision)
+        assertEquals(2, pick.options.size, "both creatures, the present target too")
+        val resolving = assertIs<arcanum.engine.decision.Continuation.Resolving>(state.pending?.continuation)
+        val item = state.stackItems.getValue(assertNotNull(pick.source))
+        assertEquals("Pick Copied Spark deals 1 damage to [target creature].", assertNotNull(PickText.ofCopy(state, item, resolving, pick)).shown { "?" })
+    }
 }

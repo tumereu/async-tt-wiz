@@ -1532,7 +1532,7 @@ internal object Effects {
                 val provisional = ObjectId.StackItem("copy:${act.state.nextTimestamp()}")
                 val legal = scope.objects(each).filter { candidate ->
                     val ref = TargetRef.Object(candidate)
-                    slots.isNotEmpty() && slots.all { s -> ref in Targeting.options(act, s, controller, original.source, original.names, self = provisional) }
+                    slots.isNotEmpty() && slots.all { s -> ref in Targeting.options(act, s, controller, original.source, original.names, self = provisional, item = original) }
                 }
                 // The copies go on the Stack in the order of their controller's choice (CR 707.10d, 405.3): first chosen, lowest
                 act.order(controller, scope.self, legal, "Order the copies: the first one chosen goes on the Stack first").forEach { candidate ->
@@ -1555,23 +1555,27 @@ internal object Effects {
                 // inr sweep: a later slot sees the copy's targets so far, new ones included ("another target creature", "target creature
                 // that player controls", CR 707.10c, 115.3, 601.2c)
                 val now = LinkedHashMap(targets)
-                for ((slot, chosen) in targets) {
-                    val s = slots.firstOrNull { it.name == slot } ?: enchantSlotOf(act, id, slot) ?: continue
-                    val names = now.entries.filter { it.key != slot }.fold(original.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }
-                    val legal = Targeting.options(act, s, controller, original.source, names, chosen = now, self = copyId)
-                    val before = Targeting.options(act, s, controller, original.source,
-                        targets.entries.filter { it.key != slot }.fold(original.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }, chosen = targets, self = copyId)
-                    val e = act.evaluator(arcanum.engine.query.Context(controller, original.source, names, stackItem = original))
-                    // Asked only when another target could be chosen (a single other legal target counts); cr 05: a target may stay, even an
-                    // illegal one, unless the change made it so; never more targets asked than can be chosen (CR 707.10c, 115.7d)
-                    val next = newTargets(s, chosen, before, legal, now, e)
-                    now[slot] = if (next == null || next.options.isEmpty() || !act.yesNo(controller, asking, "Choose new targets for the copy?")) chosen
-                        // mkm fixes: within the slot's limits on each other, as when first chosen (CR 707.10c, 601.2c)
-                        else Targeting.choose(act, controller, asking, s, next.options, chosen.size, chosen.size, e)
+                // The slot's legal targets with the copy's targets as [set] has them: as the spell or ability it copies, so what its text reads
+                // of that one (its X, the event it triggered on) is the copy's too (CR 707.10; problem report N6J6XR: X read as 0)
+                fun legalWith(s: arcanum.api.TargetSlot, set: Map<String, List<TargetRef>>) = Targeting.options(act, s, controller, original.source,
+                    set.entries.filter { it.key != s.name }.fold(original.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }, chosen = set,
+                    self = copyId, item = original)
+                fun evaluator(slot: String) = act.evaluator(arcanum.engine.query.Context(controller, original.source,
+                    now.entries.filter { it.key != slot }.fold(original.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }, stackItem = original))
+                val changeable = targets.entries.mapNotNull { (slot, chosen) ->
+                    (slots.firstOrNull { it.name == slot } ?: enchantSlotOf(act, id, slot))?.let { Triple(slot, chosen, it) } }
+                // One question for the copy, asked only when some target of it could be another (a single other legal target counts; owner,
+                // 2026-12-25); then its targets are chosen one slot after another as a cast's are, the present ones among them (CR 707.10c)
+                val asked = changeable.count { (slot, chosen, s) -> legalWith(s, targets).let { newTargets(s, chosen, it, it, targets, evaluator(slot)) } != null }
+                if (asked > 0 && act.yesNo(controller, asking, "Choose new targets for the copy?")) for ((slot, chosen, s) in changeable) {
+                    val e = evaluator(slot)
+                    // cr 05: a target may stay, even an illegal one, unless the change made it so; never more targets asked than can be chosen
+                    // (CR 707.10c, 115.7d)
+                    val next = newTargets(s, chosen, legalWith(s, targets), legalWith(s, now), now, e, stays = asked > 1)
+                    // mkm fixes: within the slot's limits on each other, as when first chosen (CR 707.10c, 601.2c)
+                    if (next != null && next.options.isNotEmpty()) now[slot] = Targeting.choose(act, controller, asking, s, next.options, chosen.size, chosen.size, e)
                 }
                 // CR 115.7d, e: a choice leaving the final set illegal, or a target the change made illegal, isn't made
-                fun legalWith(s: arcanum.api.TargetSlot, set: Map<String, List<TargetRef>>) = Targeting.options(act, s, controller, original.source,
-                    set.entries.filter { it.key != s.name }.fold(original.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }, chosen = set, self = copyId)
                 val madeIllegal = now.any { (slot, refs) ->
                     val s = slots.firstOrNull { it.name == slot } ?: return@any false
                     val after = legalWith(s, now)
@@ -2059,7 +2063,7 @@ internal object Effects {
             fun allowed(refs: List<TargetRef>) = effect.notTo?.let { not -> refs.filter { ref -> !excluded(scope, not, ref) } } ?: refs
             // a slot sees the other slots' targets as they now are ("another target", "target creature that player controls", CR 115.7e)
             fun legal(s: arcanum.api.TargetSlot, now: Map<String, List<TargetRef>>) = allowed(Targeting.options(act, s, controller, item.source,
-                now.entries.filter { it.key != s.name }.fold(item.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }, chosen = now, self = id))
+                now.entries.filter { it.key != s.name }.fold(item.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }, chosen = now, self = id, item = item))
             val targets: Map<String, List<TargetRef>> = when {
                 fixed != null -> changeATargetTo(act, chooser, id, item, slots, TargetRef.Object(fixed), e, controller)
                 // mh2: "reselect the targets at random" (CR 115.7d): the host picks, a die with a side for each legal target
@@ -2113,15 +2117,16 @@ internal object Effects {
      * slot's legal targets with the other slots' targets as they were and as they are [now]: null when nothing can change there (no
      * question); no options when a target the change made illegal can't be replaced; else the legal targets, and in a slot of several
      * targets those that were illegal already, which may stay. A single target stays by declining; one the change made illegal
-     * ("another target" now the same, "that player" another) must change. A slot no target was chosen for has none to change.
+     * ("another target" now the same, "that player" another) must change. [stays]: a single target was asked about together with others, not by
+     * itself, so it stays by being chosen again, one illegal already too. A slot no target was chosen for has none to change.
      */
     private fun newTargets(s: arcanum.api.TargetSlot, chosen: List<TargetRef>, before: List<TargetRef>, after: List<TargetRef>,
-                           now: Map<String, List<TargetRef>>, e: Evaluator): NewTargets? {
+                           now: Map<String, List<TargetRef>>, e: Evaluator, stays: Boolean = false): NewTargets? {
         if (chosen.isEmpty()) return null
         val forced = chosen.any { it in before && it !in after }
         if (!forced && after.all { it in chosen }) return null
         val taken = s.distinctFrom.flatMap { now[it].orEmpty() }
-        val keep = if (chosen.size > 1) chosen.filter { it !in before && it !in taken } else emptyList()
+        val keep = if (chosen.size > 1 || stays) chosen.filter { it !in before && it !in taken } else emptyList()
         val options = (keep + after).distinct()
         return when {
             Targeting.possible(s, options, chosen.size, e) -> NewTargets(options, forced)

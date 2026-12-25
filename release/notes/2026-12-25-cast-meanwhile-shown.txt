@@ -1,0 +1,1 @@
+3: A spell you cast while another one resolves now shows its card, name and text when it asks about its kicker or its targets.

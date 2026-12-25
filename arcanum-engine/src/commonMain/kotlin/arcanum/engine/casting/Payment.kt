@@ -435,6 +435,8 @@ internal object Payment {
                 ?: refuse("Nothing chosen for ${Costs.describe(of.part)}")
         }
         fun check(ids: List<ObjectId>, zone: Zone?) = ids.forEach { id ->
+            // emn sweep, CR 109.1, 707.10a: a copy of a spell is a spell on the Stack too, though no card
+            if (zone == Zone.Stack && s.stackItems[id]?.kind is arcanum.engine.state.StackItemKind.SpellCopy) return@forEach
             val o = s.obj(id) ?: refuse("$id is gone")
             if (zone != null && o.zone != zone) refuse("$id isn't in $zone")
         }

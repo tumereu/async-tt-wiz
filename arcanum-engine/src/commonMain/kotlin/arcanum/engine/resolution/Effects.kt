@@ -965,6 +965,8 @@ internal object Effects {
             // CR 610.3a, 610.3b: if the object has already left the battlefield, nothing is exiled
             return
         }
+        // vcube: the same for "until an opponent becomes the monarch"
+        if (effect.untilEvent != null && happenedSinceTriggered(scope, effect.untilEvent!!)) return
         scope.bind(effect.preBind, NamedValue.Objects(ids))
         val from = ids.firstOrNull()?.let { act.state.obj(it)?.zone }
         val controller = dest.controller?.let { e.players(it).firstOrNull() } ?: scope.actor
@@ -1032,20 +1034,30 @@ internal object Effects {
         // battlefield under your control. It gains haste") are found there by the rest of the effect (CR 400.7, 608.2c)
         val bound = effect.objects as? Objects.Bound
         if (effect.postBind == null && bound != null && dest.zone == Zone.Battlefield && after.isNotEmpty()) scope.bind(bound.name, NamedValue.Objects(after))
-        effect.untilLeaves?.let { until ->
-            // CR 610.3: when that object leaves the battlefield, a second one-shot effect returns the cards right after
-            // that event, without the Stack (kept as a one-shot delayed trigger, D19)
-            val leaving = scope.objects(until)
-            if (after.isNotEmpty()) createDelayed(scope,
-                Trigger.On(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound(UNTIL_SOURCE)), from = Zone.Battlefield)),
-                Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Bound(UNTIL_RETURNED), arcanum.api.Destination(
-                    from ?: Zone.Battlefield,
-                    controller = Players.OwnerOf(Objects.Bound(UNTIL_RETURNED))), postBind = "returned"))) +
-                    // snc: "When an exiled card enters under your control this way, …" (CR 603.12)
-                    effect.whenReturned?.steps.orEmpty()),
-                duration = null, repeats = false,
-                extra = mapOf(UNTIL_SOURCE to NamedValue.Objects(leaving), UNTIL_RETURNED to NamedValue.Objects(after)), oneShot = true)
-        }
+        // CR 610.3: when that object leaves the battlefield, or that event happens, a second one-shot effect returns the cards right after that
+        // event, without the Stack (kept as a one-shot delayed trigger, D19)
+        fun returnWhen(event: EventPattern, sources: List<ObjectId>) = createDelayed(scope, Trigger.On(event),
+            Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Bound(UNTIL_RETURNED), arcanum.api.Destination(
+                from ?: Zone.Battlefield,
+                controller = Players.OwnerOf(Objects.Bound(UNTIL_RETURNED))), postBind = "returned"))) +
+                // snc: "When an exiled card enters under your control this way, …" (CR 603.12)
+                effect.whenReturned?.steps.orEmpty()),
+            duration = null, repeats = false,
+            extra = mapOf(UNTIL_SOURCE to NamedValue.Objects(sources), UNTIL_RETURNED to NamedValue.Objects(after)), oneShot = true)
+        if (after.isEmpty()) return
+        effect.untilLeaves?.let { returnWhen(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound(UNTIL_SOURCE)), from = Zone.Battlefield), scope.objects(it)) }
+        effect.untilEvent?.let { returnWhen(it, listOfNotNull(scope.self)) }
+    }
+
+    /** CR 610.3a, b: whether [event] has happened since the resolving triggered ability triggered, or since the resolving spell or activated ability
+     * was put on the Stack. */
+    private fun happenedSinceTriggered(scope: Scope, event: EventPattern): Boolean {
+        val state = scope.act.state
+        val events = state.eventsOf(state.turn.number)
+        val since = (scope.names[arcanum.engine.trigger.Triggers.TRIGGERED_AT] as? NamedValue.Number)?.value
+            ?: events.indexOfLast { c -> c is Change.StackItemAdded && c.item.id == scope.cause.item?.id }.takeIf { it >= 0 } ?: return false
+        val e = scope.eval()
+        return events.drop(since).any { arcanum.engine.trigger.EventMatcher.instances(e, event, it, history = true).isNotEmpty() }
     }
 
     /** cr 04, CR 713.8a, 731.3a, 401.4: a merged or melded permanent put into its owner's library became several cards there: with the others put

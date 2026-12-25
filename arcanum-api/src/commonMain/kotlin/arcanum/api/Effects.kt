@@ -78,6 +78,11 @@ sealed interface Effect {
         /** Cards the same action puts on top of their library ("put up to two of them back on top of your library in any order and the rest into your
          * graveyard"; their order is chosen by a following [Reorder]): a shuffle a replacement makes of this move leaves them there (CR 701.24g). */
         val keptOnTop: Objects? = null,
+        // vcube
+        /** "exile … until an opponent becomes the monarch": when this event happens, the moved cards return at once without using the Stack, wherever
+         * the object that moved them is by then; if it has already happened since this ability triggered (or since this spell or ability was put on
+         * the Stack), nothing is moved (CR 610.3, 610.3a, b). */
+        val untilEvent: EventPattern? = null,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,

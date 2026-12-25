@@ -313,6 +313,15 @@ object TestCards {
     /** A free sorcery whose caster chooses a card from the other player's revealed hand for them to discard (STK-030, ZON-001, ZON-127). */
     val extraction = card("Ember Extraction", "Sorcery", "{0}",
         "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card.")
+    /** Prod 2026-12-24 (Tidehollow Sculler's wording, free): its enter trigger has the target opponent reveal their hand, resolved on that
+     * player's device, and its controller choose a nonland card from it to exile. */
+    val sexton = card("Hollow Sexton", "Artifact Creature — Zombie", "{0}",
+        "When this creature enters, target opponent reveals their hand and you choose a nonland card from it. Exile that card.\n" +
+            "When this creature leaves the battlefield, return the exiled card to its owner's hand.", "2", "2")
+    /** Prod 2026-12-24 (March of Otherworldly Light's wording): an X spell whose own cost may exile cards from the hand to cost less. */
+    val procession = card("Procession of Ashen Dawn", "Instant", "{X}{W}",
+        "As an additional cost to cast this spell, you may exile any number of white cards from your hand. This spell costs {2} less to cast for each card exiled this way.\n" +
+            "Exile target artifact, creature, or enchantment with mana value X or less.")
     /** STK-241..STK-244 (prod report 5HZ5J7, Dread Fugue's wording, free): the caster chooses a nonland card with mana value 2 or less
      * from the target opponent's revealed hand, which they discard. */
     val inquisition = card("Ember Inquisition", "Sorcery", "{0}",

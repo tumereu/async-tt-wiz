@@ -29,6 +29,7 @@ import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.api.Choice
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -92,8 +93,8 @@ class M19Chunk10DamageDestroyDiscardDrawTest {
         text = "Branching Spark deals 3 damage to target player and 1 damage to each creature that player controls.",
     ) parsesTo abilities(
         spell(
-            damage(3, Recipients(players = Players.Target("player"))),
-            damage(1, toObjects(Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("player"))))))),
+            atOnce(damage(3, Recipients(players = Players.Target("player"))),
+                damage(1, toObjects(Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("player")))))))),
             targets = listOf(targetPlayer),
         ),
     )

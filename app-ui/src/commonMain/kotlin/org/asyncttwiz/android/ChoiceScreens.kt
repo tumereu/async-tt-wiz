@@ -160,6 +160,11 @@ data class ObjectsShape(
             else -> "$min to $max"
         }
 
+        /** "+1/+1 counters", or "counters" of any kinds. */
+        private fun countersOf(property: arcanum.api.NumericProperty.Counters): String = property.kind
+            ?.let { org.asyncttwiz.automatum.ComputedBoard.counterName(it).removeSuffix(" counter") + " counters" }
+            ?: "counters"
+
         /** A choice up to a total says the total: "at least 1" would read as if one card were enough (CR 701.59a, 702.122a). */
         private fun reaching(total: arcanum.api.Total): String? {
             val amount = (total.atLeast as? arcanum.api.Value.Fixed)?.value ?: return null
@@ -168,6 +173,8 @@ data class ObjectsShape(
                 // Crew and saddle count power by their own rule (CR 702.122a, 702.171a)
                 arcanum.api.NumericProperty.Power, is arcanum.api.NumericProperty.PowerFor -> "power"
                 arcanum.api.NumericProperty.Toughness -> "toughness"
+                // "Remove two +1/+1 counters from among creatures you control" (CR 118.3): the counters together, not the cards
+                is arcanum.api.NumericProperty.Counters -> return "cards with $amount or more ${countersOf(total.property as arcanum.api.NumericProperty.Counters)} among them"
                 else -> return null
             }
             return "cards with total $what $amount or more"

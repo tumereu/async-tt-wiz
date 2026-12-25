@@ -34,6 +34,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
@@ -372,8 +373,7 @@ class InrChunk01TransformTest {
         ) to abilities(
             Keyword.Trample,
             triggered(on(EventPattern.Transform(and(ObjectFilter.Is(Objects.Self), ObjectFilter.Named("Despoiler of the Moors")))),
-                damage(2, Recipients(target = "opponent or planeswalker")),
-                damage(2, toObjects(target("creature"))),
+                atOnce(damage(2, Recipients(target = "opponent or planeswalker")), damage(2, toObjects(target("creature")))),
                 targets = listOf(
                     TargetSlot("opponent or planeswalker", TargetKind.Either(ObjectFilter.Type(CardType.Planeswalker), PlayerFilter.Opponent), min = n(1), max = n(1)),
                     slot("creature", and(creature, ObjectFilter.ControlledBy(PlayerFilter.Or(listOf(

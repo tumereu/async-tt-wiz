@@ -20,6 +20,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
@@ -61,8 +62,7 @@ class RnaChunk11DamageTest {
             text = "Revelry deals 1 damage to target creature or planeswalker and 1 damage to that permanent's controller.",
         ) to abilities(
             spell(
-                damage(1, toObjects(target("permanent"))),
-                damage(1, toThatPermanentsController),
+                atOnce(damage(1, toObjects(target("permanent"))), damage(1, toThatPermanentsController)),
                 targets = listOf(slot("permanent", or(creature, planeswalker))),
             ),
         ),
@@ -131,7 +131,7 @@ class RnaChunk11DamageTest {
         pt = "2/3",
         text = "When this creature enters, it deals 1 damage to each opponent and 1 damage to each creature your opponents control.",
     ) parsesTo abilities(
-        triggered(entersSelf, damage(1, eachOpponent), damage(1, toObjects(Objects.Each(creatureOpponentControls)))),
+        triggered(entersSelf, atOnce(damage(1, eachOpponent), damage(1, toObjects(Objects.Each(creatureOpponentControls))))),
     )
 
     // CR 107.3a: X announced; CR 608.2g, 601.3e: a spell from your hand whose mana value as cast is X or less, without paying its mana cost
@@ -192,7 +192,7 @@ class RnaChunk11DamageTest {
         pt = "4/3",
         text = "When this creature enters, it deals 2 damage to target opponent and 2 damage to up to one target creature or planeswalker.",
     ) parsesTo abilities(
-        triggered(entersSelf, damage(2, toTargetOpponent), damage(2, toObjects(target("permanent"))),
+        triggered(entersSelf, atOnce(damage(2, toTargetOpponent), damage(2, toObjects(target("permanent")))),
             targets = listOf(targetOpponent, slot("permanent", or(creature, planeswalker), min = 0))),
     )
 

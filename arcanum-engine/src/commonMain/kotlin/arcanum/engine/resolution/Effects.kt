@@ -866,14 +866,23 @@ internal object Effects {
         }
     }
 
-    /** The damage [effect] would deal in [scope]: its source to each recipient (a divided share each, CR 601.2d). */
+    /**
+     * The damage [effect] would deal in [scope]: its source to each recipient (a divided share each, CR 601.2d), every amount it deals at once
+     * ([Effect.DealDamage.also], CR 608.2f). A recipient of two of the amounts ("2 damage to any target and 1 damage to each creature target
+     * opponent controls") is dealt their sum: one source's damage to one recipient, which a replacement effect changes once (CR 614.5).
+     */
     private fun damageParts(scope: Scope, effect: Effect.DealDamage): List<DamageDealt> {
         val source = scope.objects(effect.source).firstOrNull() ?: return emptyList()
         val divided = scope.cause.item?.divided.orEmpty()
-        return recipients(scope, effect.to).map { r ->
-            val share = divided.firstOrNull { it.target == r }?.amount
-            DamageDealt(source, r, scope.eval(dividedShare = share).value(effect.amount))
+        val parts = effect.parts.flatMap { part ->
+            recipients(scope, part.to).map { r ->
+                val share = divided.firstOrNull { it.target == r }?.amount
+                DamageDealt(source, r, scope.eval(dividedShare = share).value(part.amount))
+            }
         }
+        if (effect.also.isEmpty()) return parts
+        // CR 107.1b: an amount below 0 is 0, taking nothing from the other
+        return parts.groupBy { it.recipient }.map { (_, own) -> own.first().copy(amount = own.sumOf { it.amount.coerceAtLeast(0) }) }
     }
 
     /** rvr fixes, CR 608.2f: one action on several objects, "each deals damage …", is processed simultaneously: the damage of every

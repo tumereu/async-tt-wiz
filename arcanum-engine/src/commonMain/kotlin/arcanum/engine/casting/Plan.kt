@@ -96,7 +96,7 @@ internal sealed interface Question {
      * grn fixes: also one announced before the targets that depend on it ([arcanum.api.Instructions.announcedChoices], [stage] Targets,
      * CR 601.2c). */
     data class CostChoice(val key: String, val part: CostPart.Choose, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
-    /** mh3 sweep: the next counter a "remove N counters" cost of no one kind takes, among [labels] ([CounterCosts], CR 118.3). */
+    /** mh3 sweep: the next counter a "remove N counters" cost whose payer picks them takes, among [labels] ([CounterCosts], CR 118.3). */
     data class CounterPick(val key: String, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Pay(val cost: ManaCost) : Question { override val stage get() = AnnounceStage.Mana }
     /** Assist (CR 702.132a): the caster may choose another player among [among] to help pay. */
@@ -987,8 +987,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 if (choices.names[PLAYER + kp.key] == null) return Question.Player(kp.key, snap.state.playersFrom(player).filter { eval.matches(part.filter, it) })
                 return@forEach
             }
-            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3)
-            if (part is CostPart.RemoveCounters && part.kind == null)
+            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3); aer fixes: and
+            // from which of the chosen objects each of those it takes from among them comes
+            if (part is CostPart.RemoveCounters && picksCounters(part))
                 (counterProgress(kp.key, part, every && CounterCosts.counted(part.amount)) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
             val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) } ?: return@forEach
             if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
@@ -1006,8 +1007,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return null
     }
 
-    /** mh3 sweep: where choosing the counters of [part] (a "remove N counters" cost of no one kind, keyed [key]) stands; null before its
-     * objects are chosen. [every]: a counter that is the only one to pick is asked too. */
+    /** Whether the payer picks the counters [part] removes one by one where there is a choice (CR 118.3, 601.2h): of which kinds when it names
+     * none, from which of the objects when it takes them from among several. */
+    fun picksCounters(part: CostPart.RemoveCounters): Boolean = part.kind == null || part.distributed
+
+    /** mh3 sweep: where choosing the counters of [part] (a cost whose payer picks them, [picksCounters], keyed [key]) stands; null before its
+     * objects are chosen. [every]: a counter that is the only one to pick is asked too, where its kind or its object is theirs to say. */
     fun counterProgress(key: String, part: CostPart.RemoveCounters, every: Boolean = false): CounterCosts.Progress? {
         val ids = when (val from = part.from) {
             arcanum.api.CostObjects.Self -> listOf(sourceId)
@@ -1015,7 +1020,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             is arcanum.api.CostObjects.Choose -> (choices.names[OBJECTS + key] as? NamedValue.Objects)?.ids ?: return null
         }
         val picks = (choices.names[COUNTERS + key] as? NamedValue.Names)?.names.orEmpty()
-        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks, every = every) { id ->
+        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks, part.kind, every && (part.kind == null || ids.distinct().size > 1)) { id ->
             snap.view[id]?.characteristics?.name ?: id.toString()
         }
     }
@@ -1227,6 +1232,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     private fun labels(part: CostPart.OneOf): List<String> = arcanum.engine.decision.Texts.toldApart(part.options.map { way ->
         arcanum.engine.decision.CostWords.of(way) { eval.value(it) } ?: way.parts.joinToString(", ") { label(it) } })
 
+    /** aer fixes: the ways of [q] that can't be paid now (CR 118.3), by what they take ([Answers.payable]) or by their mana (no payment may exist,
+     * [arcanum.engine.Options.payableYet]), when one of its ways is [Answers.askedAnyway]; else none is said ([Decision.ChooseOption.unpayable]). */
+    private fun unpayableWays(q: Question.OneOf): List<String> =
+        if (q.part.options.none { Answers.askedAnyway(it.parts) }) emptyList()
+        else q.labels.filterIndexed { i, label ->
+            !Answers.payable(this, q.part.options[i].parts) ||
+                !arcanum.engine.Options.payableYet(Plan(base, c.copy(choices = Answers.apply(this, q, arcanum.engine.decision.Answer.Option(label)))))
+        }
+
     /** aer chunk 01: the name of a cost part [arcanum.engine.decision.CostWords] has no words for: [Costs.describe], but the counters a cost removes
      * named with their number ("Remove a loyalty counter"), and a total to tap for ("Tap creatures", crew) said of what is tapped. */
     private fun label(part: CostPart): String = when {
@@ -1366,8 +1380,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         is Question.Target -> if (q.slot.slot.atRandom) Decision.Random(id, player, sourceId, arcanum.engine.decision.RandomKind.Die(q.options.size, 1))
             else Decision.Targets(id, q.chooser ?: player, sourceId, q.slot.key + (q.forPlayer?.let { ":$it" } ?: ""), q.options, q.min, q.max)
         is Question.Divide -> Decision.Divide(id, player, sourceId, q.amount, q.among, minEach = 1)
-        // CR 118.3, 601.2h: an option that can't be paid isn't one
-        is Question.OneOf -> Decision.ChooseOption(id, player, sourceId, q.labels.filterIndexed { i, _ -> Answers.payable(this, q.part.options[i].parts) })
+        // CR 118.3, 601.2h: an option that can't be paid isn't one; aer fixes: but told where one is asked about though it may be the only one left
+        is Question.OneOf -> if (q.part.options.any { Answers.askedAnyway(it.parts) }) Decision.ChooseOption(id, player, sourceId, q.labels, unpayable = unpayableWays(q))
+            else Decision.ChooseOption(id, player, sourceId, q.labels.filterIndexed { i, _ -> Answers.payable(this, q.part.options[i].parts) })
         is Question.CounterPick -> Decision.ChooseOption(id, player, sourceId, q.labels, "Choose a counter to remove")
         is Question.Objects -> Decision.ChooseObjects(id, player, sourceId, q.choice.options, q.choice.min, q.choice.max, q.choice.text,
             q.choice.total?.let { arcanum.api.Total(it.property, arcanum.api.Value.Fixed(eval.value(it.atLeast)), it.exactly) },

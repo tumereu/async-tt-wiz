@@ -90,6 +90,9 @@ class AerChunk11ReplaceSearchTapScenariosTest {
     private val echo = Cards.invent("Aer11 Echo", "{2}{U}", "Sorcery", "Create a token that's a copy of target permanent you control.")
     private val muster = Cards.invent("Aer11 Grave Muster", "{4}{W}{W}", "Sorcery", "Return all creature cards from your graveyard to the battlefield.")
 
+    private val maw = Cards.invent("Aer11 Maw Drake", "{3}{B}{R}", "Creature — Dragon",
+        "Devour 2 (As this creature enters, you may sacrifice any number of creatures. It enters with twice that many +1/+1 counters on it.)", "3/3")
+
     private val p1p1 = CounterKind.PowerToughness(1, 1)
 
     /** Names the creature type an entering Impostor asks for. */
@@ -224,6 +227,38 @@ class AerChunk11ReplaceSearchTapScenariosTest {
             cub.counters(p1p1) shouldBe 3
             "Elf Warrior Token".counters(p1p1) shouldBe 3
             "Elf Warrior Token".subtypes.toSet() shouldBe setOf(Subtype("Elf"), Subtype("Warrior"), Subtype("Mutant"))
+        }
+    }
+
+    // CR 616.1e, 616.1f, 702.82a: what gives the Drake counters applies before its devour, an order its controller may choose, so the Impostor it then
+    // devours has given its counter and the Mentor counters for the power it had
+    @Test
+    fun whatIsDevouredHasGivenItsCountersFirst() {
+        scenario(players = 3) {
+            alice.battlefield("Forest", "Forest")
+            alice.hand(impostor, maw)
+            alice.casts(impostor)
+            allPass()
+            names("Dragon")
+            alice.castsWithoutCosts(maw)
+            resolve()
+            alice.chooses(impostor)
+            expect {
+                alice.graveyard has impostor
+                maw.counters(p1p1) shouldBe 3
+            }
+        }
+        scenario(players = 3) {
+            alice.battlefield(mentor)
+            alice.hand(maw)
+            alice.castsWithoutCosts(maw)
+            resolve()
+            alice.chooses(mentor)
+            expect {
+                alice.graveyard has mentor
+                maw.counters(p1p1) shouldBe 4
+                maw.subtypes.toSet() shouldBe setOf(Subtype("Dragon"), Subtype("Mutant"))
+            }
         }
     }
 

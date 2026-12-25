@@ -97,8 +97,10 @@ class CastMessagesTest {
         val chips = HandCasts.chips(table.source(table.state()), table.definitions, alice, flow.cardId,
             HandPlays.of(table.state(), alice, null).of(flow.cardId), CastFlow.Seeds(table::seed))
         val ops = listOf(
-            CastOp.Start(flow.cardId, flow.begin, listOf(1), autotap = false),
-            CastOp.FromHand(flow.cardId, chips),
+            // STK-283: a player on Quick says so as the cast begins
+            CastOp.Start(flow.cardId, flow.begin, listOf(1), autotap = false, quick = true),
+            CastOp.FromHand(flow.cardId, chips, quick = true),
+            CastOp.Begin(flow.cardId, flow.begin, quick = true),
             CastOp.Begin(flow.cardId, flow.begin),
             CastOp.HandChoice(1, listOf(0, 2), choices),
             CastOp.Update(CastChange.Give(Answer.Targets(listOf(TargetRef.Object(bear)))), choices),

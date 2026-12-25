@@ -1,5 +1,6 @@
 package org.asyncttwiz.protocol.game
 
+import arcanum.api.CounterKind
 import arcanum.api.TurnStep
 import arcanum.engine.Engine
 import arcanum.engine.Host
@@ -30,6 +31,11 @@ internal class MacroControlTest : MacroTable() {
     private val toll = Cards.invent("Opal Toll", "{0}", "Enchantment", "Whenever a creature you control dies, you may pay {1}. If you do, you gain 1 life.")
     private val cowl = Cards.invent("Opal Cowl", "{5}", "Creature — Spirit",
         "Morph {2} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)", "4/4")
+
+    private val regent = Cards.invent("Opal Regent", "{0}", "Legendary Planeswalker — Chandra", "[+1]: You gain 1 life.", loyalty = "3")
+    private val barge = Cards.invent("Opal Barge", "{0}", "Artifact — Vehicle", "Crew 1", "3/3")
+    private val galley = Cards.invent("Opal Galley", "{0}", "Artifact — Vehicle",
+        "Crew 1\nYou may remove a loyalty counter from a planeswalker you control rather than pay Opal Galley's crew cost.", "4/4")
 
     /** Alice's table with [cards] cast, in her main phase; [hand]: how many more cards she holds. */
     private fun table(cards: List<String>, hand: Int = 3): DeviceSim {
@@ -564,6 +570,49 @@ internal class MacroControlTest : MacroTable() {
             assertEquals(life + 2, life(sim, sim.alice))
             assertTrue(sim.server.state().let { m -> !m.engine.obj(onField(m, source))!!.tapped }, "nothing of the round made")
         }
+    }
+
+    // STK-283, STK-281, STK-279 (owner, 2026-12-24): a loyalty counter that pays in the recorded round pays in each later one, until there is none left. Where that round paid otherwise a
+    // repeat takes none: the next round's Vehicle, crewed by the same words, could only be crewed with one, so the game asks what it didn't ask then; and the way taken then can't be paid now
+    @Test
+    fun aLoyaltyCounterPaysInARepeatOnlyAsInTheRecordedRound() {
+        fun loyalty(sim: DeviceSim) = sim.server.state().let { m ->
+            m.engine.battlefield.firstOrNull { Macros.nameOf(m, it) == regent }?.let { m.engine.obj(it)!!.counters(CounterKind.Loyalty) } ?: 0 }
+        val sim = table(listOf(galley, regent))
+        record(sim) {
+            activate(sim, galley) { m -> (m.engine.pending?.decision as? Decision.ChooseOption)?.let { d -> Input.Answer(d.id, Answer.Option(d.options.single { "loyalty" in it })) }
+                ?: answers(sim, regent)(m) }
+        }
+        assertEquals(listOf("Activate", "ChooseOption", "ChooseObjects"), done(sim))
+        assertEquals(2, loyalty(sim))
+        assertTrue(sim.device(sim.alice).macro(MacroCommand.Repeat(10)), "${refused(sim)}")
+        sim.settle()
+        assertEquals("Stopped after 2 of 10: step 1, $galley's ability can't be activated", ended(sim))
+        assertEquals(0, loyalty(sim))
+        assertEquals(emptyList(), sim.equivalence())
+
+        val other = table(listOf(barge, galley, forge, pup, regent))
+        record(other) {
+            activate(other, barge, answers(other, pup))
+            activate(other, forge, answers(other, barge))
+        }
+        assertEquals(listOf("Activate", "ChooseObjects", "Activate", "ChooseObjects"), done(other))
+        val alices = other.device(other.alice)
+        assertTrue(alices.macro(MacroCommand.SetQualifier(0, listOf(0), listOf(Qualifier.AnyFits))), "${draft(other).first().picks}")
+        assertTrue(!alices.macro(MacroCommand.Repeat(10)))
+        assertEquals("step 2, the game asks for a choice for $galley at this point, which it didn't in the recorded round", refused(other))
+        assertEquals(3, loyalty(other), "none taken")
+
+        // Crewed by the Cub though the counter could have paid: with the Cub tapped only the counter still could
+        val third = table(listOf(galley, pup, regent))
+        record(third) {
+            activate(third, galley) { m -> (m.engine.pending?.decision as? Decision.ChooseOption)?.let { d -> Input.Answer(d.id, Answer.Option(d.options.single { "creatures" in it })) }
+                ?: answers(third, pup)(m) }
+        }
+        assertEquals(listOf("Activate", "ChooseOption", "ChooseObjects"), done(third))
+        assertTrue(!third.device(third.alice).macro(MacroCommand.Repeat(10)))
+        assertEquals("step 2, “${draft(third)[1].text}” isn't possible", refused(third))
+        assertEquals(3, loyalty(third), "none taken")
     }
 
     // STK-280, HIS-280, CR 104.3b (owner, 2026-12-24): the round that wins her the game is made, up to the win; one she would lose by, or that ends in a draw, isn't

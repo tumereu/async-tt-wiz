@@ -105,6 +105,9 @@ class CastController(
     private val lastTakeBack: () -> String = { "" },
     /** Of [takeBacks], those where the game itself went back (an undo or rewind, a branch; [EngineGame.rewinds]). */
     private val rewinds: () -> Long = { 0L },
+    /** STK-283: whether the player is on Quick now ([EngineRoutes.quick]): a cast begun then takes a loyalty counter without asking when that is
+     * the only way left to pay a cost ([org.asyncttwiz.automatum.CastFlow.quick]); else it asks. */
+    private val quick: () -> Boolean = { false },
     /** Where the cast's flow session runs: in-process on [work] unless said otherwise ([TableCastPort]: the
      * browser's engine worker when the game's device is there). */
     private val port: CastPort = LocalCastPort(viewer) { w, d -> work.run(w, d) },
@@ -350,7 +353,7 @@ class CastController(
         if (inHandRow(play, cardId, viewer) != true) { fail(NOT_YOURS); return false }
         val autotapOn = autotap
         opening(cardId, null)
-        return step(CastOp.Start(cardId, way, extras, autotapOn), play)
+        return step(CastOp.Start(cardId, way, extras, autotapOn, quick()), play)
     }
 
     /**
@@ -368,7 +371,7 @@ class CastController(
         if (inHandRow(play, cardId, viewer) != true) { fail(NOT_YOURS); return false }
         val autotapOn = autotap
         opening(cardId, null)
-        return step(CastOp.FromHand(cardId, known, autotapOn), play)
+        return step(CastOp.FromHand(cardId, known, autotapOn, quick()), play)
     }
 
     /** ZON-080, ZON-113 (owner 2026-11-07, 2026-12-24): a tap on way chip [index] of a hand card's cast panel: the cast goes on that way,
@@ -541,7 +544,7 @@ class CastController(
         if (play.flowOpen) { fail(SharedFlowController.BUSY); return false }
         val autotapOn = autotap
         opening(cardId, text.takeIf { input is Input.Activate })
-        return step(CastOp.Begin(cardId, input, autotapOn), play)
+        return step(CastOp.Begin(cardId, input, autotapOn, quick()), play)
     }
 
     /** Answers the open question. */

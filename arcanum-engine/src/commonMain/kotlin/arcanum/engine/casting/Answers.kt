@@ -251,12 +251,12 @@ internal object Answers {
         else (from..(if (again) among.lastIndex else among.size - size)).asSequence()
             .flatMap { i -> groups(among, size - 1, again, if (again) i else i + 1).map { rest -> listOf(among[i]) + rest } }
 
-    /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid, objects that
-     * must all be used. Targets, modes and payments are always asked. */
+    /** The answer when there is only one possible one (P5): an option of "A or B" that alone can be paid (but for one that is
+     * [askedAnyway]), objects that must all be used. Targets, modes and payments are always asked. */
     fun automatic(plan: Plan, q: Question): Answer? = when (q) {
         is Question.OneOf -> {
             val payable = q.part.options.indices.filter { i -> payable(plan, q.part.options[i].parts) }
-            if (payable.size == 1) Answer.Option(q.labels[payable.single()]) else null
+            payable.singleOrNull()?.takeIf { i -> !askedAnyway(q.part.options[i].parts) }?.let { i -> Answer.Option(q.labels[i]) }
         }
         is Question.Objects -> {
             val ch = q.choice
@@ -273,6 +273,11 @@ internal object Answers {
         is Question.ManaColors -> if (q.among.size <= q.count) Answer.Colors(q.among) else null
         else -> null
     }
+
+    /** aer fixes: whether a way to pay taking [parts] is asked about also when it is the only one of its cost's that can be paid now, rather than taken
+     * for its payer (P5): announcing how they pay is the player's (CR 601.2b, 602.2b), who may rather not pay at all. Only removing a loyalty
+     * counter is, for now: which ways are is decided here alone. */
+    fun askedAnyway(parts: List<CostPart>): Boolean = parts.any { it is CostPart.RemoveCounters && it.kind == arcanum.api.CounterKind.Loyalty }
 
     /** Whether the optional additional cost [parts] could be paid now ([payable]), as far as it is known before its own choices: a cost
      * that asks a choice of its own ("choose a creature type and behold two creatures of that type", CR 601.2f) counts as payable, what

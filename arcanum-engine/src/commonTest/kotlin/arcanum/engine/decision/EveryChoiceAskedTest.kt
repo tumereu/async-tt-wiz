@@ -263,6 +263,85 @@ class EveryChoiceAskedTest {
         }
     }
 
+    // CR 118.3, 601.2h, 602.2b: counters "from among creatures" as a cost: which creatures they come from is asked, and which of several each comes from. Of a single one chosen nothing is left to
+    // say, the counters being of one kind
+    @Test
+    fun whichOfSeveralEachCounterComesFromIsAsked() = scenario {
+        val siphon = Cards.invent("Quarry Siphon", "{0}", "Artifact", "Remove two +1/+1 counters from among creatures you control: You gain 1 life.")
+        alice.battlefield(siphon)
+        alice.battlefield(bear, counters = listOf(plusOne to 3))
+        alice.battlefield(golem, counters = listOf(plusOne to 1))
+        askEvery(alice)
+        alice.activates(siphon)
+        assertEquals(setOf(card(bear), card(golem)), decision<Decision.ChooseObjects>().options.toSet())
+        alice.chooses(bear)
+        assertNull(pending, "both from the Bear")
+        resolveAll()
+        expect { bear.counters(plusOne) shouldBe 1 }
+        alice.activates(siphon)
+        alice.chooses(bear, golem)
+        repeat(2) { said ->
+            val left = decision<Decision.ChooseOption>().options
+            assertEquals(2 - said, left.size, "$left")
+            answer(Answer.Option(left.first()))
+        }
+        assertNull(pending)
+        resolveAll()
+        expect {
+            bear.counters(plusOne) shouldBe 0
+            golem.counters(plusOne) shouldBe 0
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 118.3, 118.12, 608.2d: the same as a spell resolves
+    @Test
+    fun whichOfSeveralEachCounterComesFromIsAskedAsASpellResolves() {
+        val draining = Cards.invent("Quarry Draining", "{0}", "Sorcery", "You may remove two +1/+1 counters from among creatures you control. If you do, you gain 1 life.")
+        for (both in listOf(false, true)) scenario {
+            alice.battlefield(bear, counters = listOf(plusOne to 2))
+            alice.battlefield(golem, counters = listOf(plusOne to 1))
+            alice.hand(draining)
+            askEvery(alice)
+            alice.casts(draining)
+            resolveAll()
+            answer(Answer.YesNo(true))
+            assertEquals(setOf(card(bear), card(golem)), decision<Decision.ChooseObjects>().options.toSet())
+            if (both) alice.chooses(bear, golem) else alice.chooses(bear)
+            var asked = 0
+            while (pending is Decision.ChooseOption) { asked++; answer(Answer.Option(decision<Decision.ChooseOption>().options.first { "Bear" in it })) }
+            assertEquals(if (both) 2 else 0, asked, "of the Bear alone nothing is left to say")
+            assertNull(pending)
+            expect {
+                bear.counters(plusOne) shouldBe 0
+                golem.counters(plusOne) shouldBe 1
+                alice.life shouldBe 21
+            }
+        }
+    }
+
+    // CR 118.3, 602.2b: of a cost a loyalty counter can pay every way is told, those that can't be paid now as such; and the only planeswalker to give it is asked for too
+    @Test
+    fun aCostALoyaltyCounterCanPayTellsWhatCantBePaid() = scenario {
+        val castellan = Cards.invent("Quarry Castellan", "{2}{W}", "Legendary Planeswalker — Gideon", "[+1]: You gain 1 life.", loyalty = "3")
+        val galley = Cards.invent("Quarry Galley", "{2}", "Artifact — Vehicle",
+            "Crew 3\nYou may remove a loyalty counter from a planeswalker you control rather than pay Quarry Galley's crew cost.", "4/4")
+        alice.battlefield(galley, golem)
+        alice.battlefield(castellan, counters = listOf(CounterKind.Loyalty to 3))
+        askEvery(alice)
+        alice.activates(galley)
+        val ways = decision<Decision.ChooseOption>()
+        assertEquals(2, ways.options.size, "${ways.options}")
+        val counter = (ways.options - ways.unpayable.toSet()).single()
+        assertTrue("loyalty" in counter, counter)
+        assertFailsWith<IllegalArgumentException> { answer(Answer.Option(ways.unpayable.single())) }
+        answer(Answer.Option(counter))
+        assertEquals(listOf(card(castellan)), decision<Decision.ChooseObjects>().options)
+        alice.chooses(castellan)
+        assertNull(pending)
+        expect { castellan.counters(CounterKind.Loyalty) shouldBe 2 }
+    }
+
     // CR 122.5, 608.2d: "one or more counters" of the only one there is
     @Test
     fun theOnlyNumberOfCountersToMoveIsAsked() = scenario {

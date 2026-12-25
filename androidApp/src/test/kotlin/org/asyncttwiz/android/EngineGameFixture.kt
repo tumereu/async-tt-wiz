@@ -286,6 +286,11 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val PRIEST = "Ember Oracle-Priest"
         /** STK-034 (CR 509.1a, 510.1d): a free creature that can block two attackers, whose combat damage its controller then divides. */
         const val TWINGUARD = "Ember Twinguard"
+        /** STK-283 (owner, 2026-12-24): a free 4/4 Vehicle with crew 3, which a loyalty counter of a planeswalker can pay instead. */
+        const val GALLEY = "Ember Galley"
+        /** STK-283, STK-284: free planeswalkers, loyalty 3, "[+1]: You gain 1 life." */
+        const val REGENT = "Ember Regent"
+        const val PROPHET = "Ash Prophet"
     }
     private val EPIPHANY_TEXT = "Ember Epiphany deals 3 damage to any target.\nMiracle {R} (You may cast this card for its miracle cost when you " +
         "draw it if it's the first card you drew this turn.)"
@@ -302,9 +307,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         "When this creature enters, you may forage. If you do, put two +1/+1 counters on it. (To forage, exile three cards from your graveyard or sacrifice a Food.)"
     private val REWIND_TEXT = "Convoke\nReturn target nonland permanent with mana value X to its owner's hand."
     private val TRAIL_TEXT = "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield, then shuffle."
-    private fun free(id: String, name: String, typeLine: String, text: String, power: String = "", toughness: String = "") =
-        Invented(DefinitionFace(id, name, typeLine = typeLine, manaCost = "{0}", rulesText = text, power = power, toughness = toughness),
-            OracleCard(name, "{0}", typeLine, text, power.ifEmpty { null }, toughness.ifEmpty { null }))
+    private fun free(id: String, name: String, typeLine: String, text: String, power: String = "", toughness: String = "", loyalty: String = "") =
+        Invented(DefinitionFace(id, name, typeLine = typeLine, manaCost = "{0}", rulesText = text, power = power, toughness = toughness, loyalty = loyalty),
+            OracleCard(name, "{0}", typeLine, text, power.ifEmpty { null }, toughness.ifEmpty { null }, loyalty.ifEmpty { null }))
     private val choiceCards = listOf(
         free("divination", Choices.DIVINATION, "Sorcery", "Scry 2."),
         free("charm", Choices.CHARM, "Instant", "Choose one —\n• Cinder Charm deals 1 damage to any target.\n• You gain 2 life."),
@@ -452,6 +457,11 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",
             rulesText = BROODRAIDER_TEXT, power = "2", toughness = "2"),
             OracleCard(Choices.BROODRAIDER, "{2}{R}", "Creature — Elemental Warrior", BROODRAIDER_TEXT, "2", "2")),
+        free("galley", Choices.GALLEY, "Artifact — Vehicle", "Crew 3 (Tap any number of creatures you control with total power 3 or more: This Vehicle " +
+            "becomes an artifact creature until end of turn.)\nYou may remove a loyalty counter from a planeswalker you control rather than pay this " +
+            "Vehicle's crew cost.", "4", "4"),
+        free("regent", Choices.REGENT, "Legendary Planeswalker — Chandra", "[+1]: You gain 1 life.", loyalty = "3"),
+        free("prophet", Choices.PROPHET, "Legendary Planeswalker — Jace", "[+1]: You gain 1 life.", loyalty = "3"),
     ).associateBy { it.submitted.definition.name }
     private val aliceChoices = aliceCards.map { choiceCards[it] ?: if (it == "Mountain") mountain else error("no card $it") }
     private val bobChoices = bobCards.map { choiceCards[it] ?: when (it) { "Mountain" -> mountain; "Storm Spark" -> spark; else -> error("no card $it") } }

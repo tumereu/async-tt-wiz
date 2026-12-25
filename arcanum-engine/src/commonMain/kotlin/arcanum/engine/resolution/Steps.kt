@@ -6,6 +6,7 @@ import arcanum.api.Color
 import arcanum.api.Each
 import arcanum.api.Effect
 import arcanum.api.Modification
+import arcanum.api.Objects
 import arcanum.api.Step
 import arcanum.engine.CardSupport
 import arcanum.engine.action.Act
@@ -146,6 +147,7 @@ internal object Steps {
                 // three cards" with two there): not asked, the choice is no
                 val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
                 if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.cardsIn(arcanum.api.Zone.Library, player).size) return
+                if (nothingToCast(scope, step.steps)) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -327,6 +329,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
+                if (nothingToCast(sc, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
@@ -559,7 +562,8 @@ internal object Steps {
                 else -> { withActor(scope, payer) { chosenCost(scope, step) { Costs.pay(scope, payer, cost) } }; PayOutcome.Paid }
             }
         } else {
-            if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
+            if (nothingToCast(scope, step.steps)) PayOutcome.CouldNotPay
+            else if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
                 val draws = act.drawsBegun
@@ -573,6 +577,17 @@ internal object Steps {
                 if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.drawsBegun > draws || act.damageBegun > damage) PayOutcome.Paid
                 else PayOutcome.CouldNotPay
             }
+        }
+    }
+
+    /** aer fixes: whether [steps] only cast a card the text names ("You may cast that card without paying its mana cost.") and there is none: nothing was
+     * revealed or chosen before, or it has gone (CR 400.7). There is no choice then, so none is asked (CR 608.2d). A card that is there is asked about
+     * even when it can't be cast, and so are cards looked for in a zone ("a spell from your hand"): skipping those would tell what a hidden card is. */
+    private fun nothingToCast(scope: Scope, steps: List<Step>): Boolean {
+        val cast = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.Cast ?: return false
+        return when (cast.objects) {
+            is Objects.Each, is Objects.Where, is Objects.Except, is Objects.Union, is Objects.Random -> false
+            else -> scope.objects(cast.objects).none { scope.act.state.obj(it) != null }
         }
     }
 

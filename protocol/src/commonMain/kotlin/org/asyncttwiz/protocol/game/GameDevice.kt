@@ -5764,8 +5764,10 @@ class GameDevice(
                     if (made == 0 && step == 0) repeat(Macros.beginsAt(steps, m, d, round) ?: 0) { round.next(); came.clear(); step++ }
                     if (if (step < steps.size) !Macros.answers(steps[step], m, d, round) else !Macros.endsAt(steps, m, d, round)) {
                         // Another question than the recorded round's: one they answered before it came, or one with a single possible answer, leaves
-                        // them nothing to decide (a payment does: it takes something from them)
-                        val only = WhoActs.automaticAnswer(m, d) ?: (if (d is Decision.ManaPayment) null else WhoActs.quickAnswer(m, d))
+                        // them nothing to decide (a payment does: it takes something from them; so does the only way left to pay a cost that the game asks
+                        // about all the same, STK-283)
+                        val pays = d is Decision.ManaPayment || d is Decision.ChooseOption && d.unpayable.isNotEmpty()
+                        val only = WhoActs.automaticAnswer(m, d) ?: (if (pays) null else WhoActs.quickAnswer(m, d))
                             ?: return stop(Macros.newQuestion(minOf(step, steps.lastIndex), m, d, round, after = step >= steps.size))
                         val o = ownEvent(own = true) ?: return held()
                         perform(o, only, false)?.let { return stop(MacroCause.Failed, "$only: $it") }

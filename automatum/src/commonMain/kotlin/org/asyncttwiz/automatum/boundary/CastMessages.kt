@@ -34,17 +34,19 @@ import org.asyncttwiz.automatum.HandCastOptions
 data class CastRequest(val session: Long, val version: Long? = null, val board: Long? = null, val op: CastOp,
     val stacks: List<List<String>>? = null)
 
-/** What a [CastRequest] asks. The page's own choices travel with each step ([CastChoices]): the engine side keeps only the flows. */
+/** What a [CastRequest] asks. The page's own choices travel with each step ([CastChoices]): the engine side keeps only the flows. [Start.quick],
+ * [FromHand.quick] and [Begin.quick]: whether the player is on Quick, which the flow keeps (STK-283, [org.asyncttwiz.automatum.CastFlow.quick]). */
 @Serializable
 sealed interface CastOp {
     /** A hand card cast [way] (the first offered when null) with the extras [extras] (ZON-004, I-D50). */
     @Serializable @SerialName("start") data class Start(val cardId: String, val way: Input? = null, val extras: List<Int> = emptyList(),
-        val autotap: Boolean = true) : CastOp
+        val autotap: Boolean = true, val quick: Boolean = false) : CastOp
     /** A tap on a raised hand card (ZON-079, ZON-080): cast at once without a choice, else the panel. [known]: its chips. */
     @Serializable @SerialName("from-hand") data class FromHand(val cardId: String, val known: HandCastChips? = null,
-        val autotap: Boolean = true) : CastOp
+        val autotap: Boolean = true, val quick: Boolean = false) : CastOp
     /** What a card menu offers ([input]: a cast one way, a land play, an ability or special action), §3 I4. */
-    @Serializable @SerialName("begin") data class Begin(val cardId: String, val input: Input, val autotap: Boolean = true) : CastOp
+    @Serializable @SerialName("begin") data class Begin(val cardId: String, val input: Input, val autotap: Boolean = true,
+        val quick: Boolean = false) : CastOp
     /** A hand card's panel's way [way] with the extras [times] (ZON-080, ZON-082), on the board named; as it changes to another way, [times] are
      * the open way's, and the extras the new one has too stay on while they can be paid (ZON-113). */
     @Serializable @SerialName("hand-choice") data class HandChoice(val way: Int, val times: List<Int>, val choices: CastChoices,

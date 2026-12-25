@@ -100,6 +100,9 @@ interface EngineRoutes {
     /** Whether the viewer's response mode for this game is Control (STK-036): the step arrow's words depend on it (TRN-063). */
     fun control(): Boolean = false
 
+    /** STK-283: whether it is Quick: the mode they act in, so not while they record a macro (Control then, STK-277). */
+    fun quick(): Boolean = false
+
     /** HIS-110: whether the other player's reveal panel is open: it comes before any choice panel of the viewer's. */
     fun revealing(): Boolean = false
 
@@ -333,6 +336,8 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     fun status(): GameDevice.Status? = game()?.observedShown?.status
 
     override fun control(): Boolean = game()?.observedShown?.mode == ResponseMode.FullControl
+
+    override fun quick(): Boolean = game()?.observedShown?.mode == ResponseMode.AutoSkip
 
     override fun revealing(): Boolean = openReveal() != null
 

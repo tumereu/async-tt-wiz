@@ -464,7 +464,7 @@ internal object Options {
         is Decision.ChooseColor -> d.among.map { Answer.ColorChoice(it) }
         // Every set of different colours (at most the 31 of the five, CR 105.1)
         is Decision.ChooseColors -> selections(d.among, d.min, d.max).map { Answer.Colors(it) }.toList()
-        is Decision.ChooseOption -> d.options.map { Answer.Option(it) }
+        is Decision.ChooseOption -> (d.options - d.unpayable.toSet()).map { Answer.Option(it) }
         is Decision.ChoosePlayer -> d.options.map { Answer.Player(it) }
         // The least, and a few more ([announced] picks those that work in a cast or activation)
         is Decision.Announce -> (d.min..(d.max ?: Int.MAX_VALUE).coerceAtMost(d.min + NUMBERS - 1)).map { Answer.Number(it) }

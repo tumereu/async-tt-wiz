@@ -59,6 +59,11 @@ class CastFlow private constructor(
      * counts reach their own extras also where the extras before them differ (another permanent's extra offered or gone when
      * the board changed, [on]); null: by place. */
     val extraKeys: List<String>? = null,
+    /** STK-283: whether its player was on Quick as the cast was begun: the flow then takes the only way left to pay a cost itself where the engine
+     * asks about it all the same ([takeOnlyWay]), so that question is neither [pending] nor among [steps], as with [extras]. */
+    val quick: Boolean = false,
+    /** STK-283: the ways to pay the flow took itself, for the log. */
+    val taken: List<String> = emptyList(),
 ) {
     /** The open question of the cast or land play itself, or null when it is complete and can be sent ([plan]). A
      * decision after it (the order or targets of triggers it caused, the legend rule) belongs to the shared flow that
@@ -115,11 +120,11 @@ class CastFlow private constructor(
      * each is paid, in the engine's order), keeping the answers that still fit.
      * @throws IllegalArgumentException when the engine refuses to begin it so. */
     fun withChoice(input: Input, extras: List<Int>, keys: List<String>? = null): CastFlow =
-        replay(Context(source, player, seeds, extras, keys), input, answers, strict = false)
+        replay(context(extras = extras, extraKeys = keys), input, answers, strict = false)
 
     /** The flow replayed on [newPlay] (the board changed underneath, D32): the same answers while they still fit.
      * @throws IllegalArgumentException when the cast can't be begun there any more. */
-    fun on(newSource: Source): CastFlow = replay(Context(newSource, player, seeds, extras, extraKeys), begin, answers, strict = false)
+    fun on(newSource: Source): CastFlow = replay(context(newSource), begin, answers, strict = false)
 
     /** The board the flow was begun on. */
     val board: BoardState get() = source.board
@@ -166,7 +171,7 @@ class CastFlow private constructor(
             require(pending is Decision.ManaPayment) { "No payment is open" }
             answers + Answer.ManaPayment(payment)
         } else answers
-        val done = replay(Context(source, player, seeds, extras, extraKeys), begin, all, strict = true)
+        val done = replay(context(), begin, all, strict = true)
         require(done.complete) { "The cast isn't complete" }
         return Sending(done)
     }
@@ -193,8 +198,11 @@ class CastFlow private constructor(
     /** The ATW card of an engine object, when it is a card. */
     fun atwCard(id: ObjectId): String? = (id as? ObjectId.Card)?.let { call.ids.atw(it.card) }
 
-    private fun replayOn(begin: Input, answers: List<Answer>, strict: Boolean): CastFlow =
-        replay(Context(source, player, seeds, extras, extraKeys), begin, answers, strict)
+    private fun replayOn(begin: Input, answers: List<Answer>, strict: Boolean): CastFlow = replay(context(), begin, answers, strict)
+
+    /** What this flow is replayed with, but for the given. */
+    private fun context(source: Source = this.source, extras: List<Int>? = this.extras, extraKeys: List<String>? = this.extraKeys) =
+        Context(source, player, seeds, extras, extraKeys, quick)
 
     /**
      * Where a flow runs: the [board] of the game [gameId] it is begun on and a fresh engine run on it for each replay
@@ -227,12 +235,12 @@ class CastFlow private constructor(
     companion object {
         /**
          * Begins [begin] ([Input.Cast], [Input.PlayLand] or [Input.Activate]) for [player] on [source] (a game on engine
-         * state: [Source.engine]), then gives [answers] in order.
+         * state: [Source.engine]), then gives [answers] in order. [quick]: whether [player] is on Quick (STK-283).
          * @throws IllegalArgumentException when the engine refuses to begin it, or one of [answers].
          */
         fun start(source: Source, player: String, begin: Input, seeds: Seeds, answers: List<Answer> = emptyList(),
-            extras: List<Int>? = null, extraKeys: List<String>? = null): CastFlow =
-            replay(Context(source, player, seeds, extras, extraKeys), begin, answers, strict = true)
+            extras: List<Int>? = null, extraKeys: List<String>? = null, quick: Boolean = false): CastFlow =
+            replay(Context(source, player, seeds, extras, extraKeys, quick), begin, answers, strict = true)
 
         /** Whether [continuation] is part of casting or playing the card (CR 601.2, 305.1), which the caster's device
          * keeps to itself (I-D11), rather than what follows it. */
@@ -240,7 +248,20 @@ class CastFlow private constructor(
             continuation is Continuation.Announcing || continuation is Continuation.Event
 
         internal class Context(val source: Source, val player: String, val seeds: Seeds, val extras: List<Int>? = null,
-            val extraKeys: List<String>? = null)
+            val extraKeys: List<String>? = null, val quick: Boolean = false)
+
+        /**
+         * STK-283 (owner, 2026-12-24): what Quick does with a cost the engine asks about although only one way to pay it is left, since that way
+         * takes a loyalty counter ([Decision.ChooseOption.unpayable]; Normal and Control ask their player): it is paid that way. Null when that
+         * isn't what [call] waits for. Only the way: which planeswalker gives the counter is still asked when several could.
+         */
+        private fun takeOnlyWay(call: EngineRun): String? {
+            val open = call.pending?.takeIf { private(it.continuation) }?.decision as? Decision.ChooseOption ?: return null
+            if (open.unpayable.isEmpty()) return null
+            val way = (open.options - open.unpayable.toSet()).singleOrNull() ?: return null
+            call.perform(Input.Answer(open.id, Answer.Option(way)))
+            return way
+        }
 
         internal fun replay(c: Context, begin: Input, answers: List<Answer>, strict: Boolean): CastFlow {
             val call = c.source.run(c.seeds.reader())
@@ -254,7 +275,12 @@ class CastFlow private constructor(
             }
             val given = mutableListOf<Answer>()
             val steps = mutableListOf<Pair<Decision, Answer>>()
-            fun chosen() { if (c.extras != null) HandCasts.answerExtras(call, c.extras, c.extraKeys) }
+            val taken = mutableListOf<String>()
+            fun chosen() {
+                if (c.extras != null) HandCasts.answerExtras(call, c.extras, c.extraKeys)
+                // A cost's ways are asked after the extras (CR 601.2b): nothing of theirs follows
+                while (c.quick) taken += takeOnlyWay(call) ?: break
+            }
             chosen()
             for (answer in answers) {
                 val open = call.pending?.takeIf { private(it.continuation) }?.decision ?: break
@@ -269,7 +295,7 @@ class CastFlow private constructor(
                 steps += open to answer
                 chosen()
             }
-            return CastFlow(c.source, c.player, begin, given, c.seeds, call, steps, stackBefore, c.extras, c.extraKeys)
+            return CastFlow(c.source, c.player, begin, given, c.seeds, call, steps, stackBefore, c.extras, c.extraKeys, c.quick, taken)
         }
 
         /** Problem-report rule (SQNUTD): a cast refused because a rule says its player can't cast it ("… can't cast it", CR 101.2) is

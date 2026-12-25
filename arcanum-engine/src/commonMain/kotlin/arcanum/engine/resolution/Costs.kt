@@ -85,10 +85,8 @@ internal object Costs {
             // CR 118.3, 608.2g: mana abilities may be activated while paying; a cost is payable when a payment is found
             // An X nothing defines may be chosen as 0 (CR 107.3f)
             // mid chunk 10: "pay {2}{R} any number of times": paying it 0 times is always possible (CR 603.12a)
-            is CostPart.Mana, CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.Waterbend -> manaPayable(scope, payer, part)
+            is CostPart.Mana, CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.ManaCostOf, is CostPart.Waterbend -> manaPayable(scope, payer, part)
             is CostPart.Manual -> false
-            // isd: only an activation or casting cost names it (Plan works it out from the cost's choices); not met in a resolving cost
-            is CostPart.ManaCostOf -> false
             CostPart.TapSelf, CostPart.UntapSelf, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.Sacrifice, is CostPart.Discard,
             is CostPart.Exile, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary, is CostPart.Reveal, is CostPart.RemoveCounters,
             is CostPart.PutCounters -> suffices(scope, use(scope, payer, part)!!)
@@ -129,6 +127,7 @@ internal object Costs {
             mayPay(scope, payer, manaCost(scope, part, unknownX(part.cost, part.x).associateWith { 0 })!!, hasX(part.cost), reserved)
         CostPart.ItsManaCost -> itsManaCost(scope)?.let { mayPay(scope, payer, it, reserved = reserved) } ?: false
         is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { mayPay(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less), reserved = reserved) } ?: false
+        is CostPart.ManaCostOf -> manaCostOf(scope, part)?.let { mayPay(scope, payer, it, reserved = reserved) } ?: false
         // tla: CR 701.67a: tapping artifacts and creatures for its generic mana, the rest paid with mana
         is CostPart.Waterbend -> leastTaps(scope, payer, withX(scope, part.cost, part.x, unknownX(part.cost, part.x).associateWith { 0 })!!, reserved) != null
         else -> true
@@ -196,7 +195,7 @@ internal object Costs {
         if (parts.size < 2) return parts
         val rank = parts.mapIndexed { i, part ->
             val first = when (part) {
-                is CostPart.Mana, CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.Waterbend -> 0
+                is CostPart.Mana, CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.ManaCostOf, is CostPart.Waterbend -> 0
                 CostPart.TapSelf, CostPart.UntapSelf, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.Reveal -> 1
                 // what it takes is chosen without a look at the parts after it
                 is CostPart.Action -> if (arcanum.engine.casting.Costs.asCostPart(part) != part) 3 else 2
@@ -263,7 +262,7 @@ internal object Costs {
     }
 
     private fun isMana(part: CostPart): Boolean =
-        part is CostPart.Mana || part == CostPart.ItsManaCost || part is CostPart.ItsManaCostLess || part is CostPart.Waterbend
+        part is CostPart.Mana || part == CostPart.ItsManaCost || part is CostPart.ItsManaCostLess || part is CostPart.ManaCostOf || part is CostPart.Waterbend
 
     /** What the parts of [rest] could take that leaves a payment [payable] finds (CR 601.2g before 601.2h: what moves away may tap for mana first, but not
      * be sacrificed for it; what is tapped can't; life is paid after a mana ability's damage); null when nothing they could take does. A search stopped at
@@ -390,6 +389,15 @@ internal object Costs {
         return Mana.withX(cost, spell?.announced.orEmpty().mapNotNull { (k, v) -> k.singleOrNull()?.let { it to v } }.toMap())
     }
 
+    /** vcube chunk 03: the mana costs of what [part] names, as they are now or last were (CR 608.2h), an {X} in them 0 (CR 107.3h), its reduction
+     * taken off (CR 118.7); null (it can't be paid) when one has no mana cost (CR 118.6) or there is nothing named. */
+    private fun manaCostOf(scope: Scope, part: CostPart.ManaCostOf): ManaCost? {
+        val e = scope.eval()
+        val costs = scope.objects(part.objects).ifEmpty { return null }.map { e.characteristics(it)?.manaCost ?: return null }
+        val cost = Mana.withX(ManaCost(costs.flatMap { it.symbols }), emptyMap())
+        return part.less?.let { arcanum.engine.casting.Costs.reduce(cost, it) } ?: cost
+    }
+
     /** tla: untapped artifacts and creatures [payer] could tap for a waterbend cost (CR 701.67a). */
     private fun waterbendTappers(scope: Scope, payer: PlayerId): List<ObjectId> {
         val e = scope.eval()
@@ -458,8 +466,9 @@ internal object Costs {
             }
             CostPart.ItsManaCost -> itsManaCost(scope)?.let { payMana(scope, payer, it, later) }
             is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { payMana(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less), later) }
+            is CostPart.ManaCostOf -> manaCostOf(scope, part)?.let { payMana(scope, payer, it, later) }
             // Can't be paid (canPay), so never chosen
-            is CostPart.Manual, is CostPart.ManaCostOf -> Unit
+            is CostPart.Manual -> Unit
             CostPart.TapSelf -> scope.self?.let { Actions.tap(act, listOf(it), true, listOf(Meaning.Paid), cause) }
             CostPart.UntapSelf -> scope.self?.let { Actions.tap(act, listOf(it), false, listOf(Meaning.Paid)) }
             is CostPart.TapObjects -> {

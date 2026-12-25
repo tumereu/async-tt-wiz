@@ -5308,17 +5308,45 @@ internal class Sentences(
         // vcube chunk 02: "each player puts a creature card from their graveyard onto the battlefield." (each chooses theirs in turn order, then all of
         // them enter at once, each under the control of the player who put it there, CR 101.4, 110.2a)
         Vcube.EACH_PLAYER_PUTS_FROM_ONTO_BATTLEFIELD.matchEntire(sentence)?.let { m ->
-            val n = Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)
-            val noun = Filters.noun(m.groupValues[3]) ?: return null
-            val from = if (m.groupValues[4] == "hand") Zone.Hand else Zone.Graveyard
+            val n = Value.Fixed(Numbers.count(m.groupValues[3]) ?: return null)
+            // vcube chunk 03: "may put": none, or that many ("may put an X card"); a card chosen in a hand stays hidden until all have chosen (CR 101.4a)
+            val may = m.groupValues[2] == "may put"
+            if (may && n.value != 1) return null
+            val noun = Filters.noun(m.groupValues[4]) ?: return null
+            val from = if (m.groupValues[5] == "hand") Zone.Hand else Zone.Graveyard
             val player = Players.Bound("player")
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)),
                 "player", together = true, steps = listOf(
-                    Step.Choose(arcanum.api.Choice.Objects(Filters.all(noun, ObjectFilter.InZone(from), ObjectFilter.OwnedBy(PlayerFilter.Is(player))), n, n),
+                    Step.Choose(arcanum.api.Choice.Objects(Filters.all(noun, ObjectFilter.InZone(from), ObjectFilter.OwnedBy(PlayerFilter.Is(player))), if (may) Value.Fixed(0) else n, n),
                         bind = "chosen", chooser = player),
                     Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield))))))
         }
+        // vcube chunk 03: "each player returns to the battlefield all cards they own exiled with it." (all at once, each under its owner's control, CR
+        // 110.2a, 607.2a)
+        Vcube.EACH_PLAYER_RETURNS_ALL_THEY_OWN_EXILED_WITH.matchEntire(sentence)?.takeIf { it.groupValues[1] == "it" || isSelf(it.groupValues[1]) }?.let {
+            val cards = Objects.Remembered(EXILED_WITH)
+            return listOf(Step.Do(Effect.Move(cards, Destination(Zone.Battlefield, controller = Players.OwnerOf(cards)))))
+        }
+        // vcube chunk 03: Balance: as many as the player with the fewest has are kept, chosen in turn order, then all the rest go at once (CR 101.4)
+        Vcube.EACH_KEEPS_AS_MANY_AS_THE_FEWEST.matchEntire(sentence)?.let { m -> return listOf(vcubeKeepsAsTheFewest(m.groupValues[1]) ?: return null) }
         return null
+    }
+
+    /** vcube chunk 03: "Each player chooses a number of [plural] they control equal to the number of [plural] controlled by the player who controls
+     * the fewest, then sacrifices the rest." */
+    private fun vcubeKeepsAsTheFewest(plural: String): Step? {
+        val noun = Filters.noun(plural) ?: Filters.noun(plural.removeSuffix("s")) ?: return null
+        fun of(player: Players) = Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player))))
+        return vcubeKeepsAsTheFewest(of(Players.Bound("player")), Value.Count(of(Players.Tested)), "Choose the $plural you keep.") {
+            Effect.Sacrifice(it)
+        }
+    }
+
+    private fun vcubeKeepsAsTheFewest(theirs: Objects.Each, count: Value, question: String, rest: (Objects) -> Effect): Step {
+        val fewest = Value.LeastFor(Players.Each(PlayerFilter.Any), count)
+        return Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", together = true, steps = listOf(
+            Step.Choose(arcanum.api.Choice.Objects(theirs.filter, fewest, fewest), bind = "kept", chooser = Players.Bound("player"), text = question),
+            Step.Do(rest(Objects.Except(theirs, Objects.Bound("kept"))))))
     }
 
     /** vcube: bodies of several sentences read as a whole. */
@@ -5360,6 +5388,45 @@ internal class Sentences(
                 Step.Do(Effect.Attach(Objects.Self, Recipients(objects = put))),
                 Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield)),
                     Instructions(steps = listOf(Step.Do(Effect.Sacrifice(put, by = Players.ControllerOf(put))))))))
+        }
+        // vcube chunk 03: Flash: the mana cost of the creature as it is on the battlefield (its {X} is 0, CR 107.3h), its generic mana reduced (CR
+        // 118.7); it enters whether or not the cost is paid, so its enters and dies triggers happen (CR 118.12a, 603.3)
+        Vcube.MAY_PUT_SACRIFICE_UNLESS_PAY_ITS_MANA_COST.matchEntire(text)?.let { m ->
+            val put = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) ?: return null
+            val move = (put.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return null
+            val it = Objects.Bound("put")
+            context.it = it
+            val less = m.groupValues[2].takeIf { l -> l.isNotEmpty() }?.let { l -> ManaCost.parse(l) ?: return null }
+            return put.dropLast(1) + Step.Do(move.copy(postBind = it.name)) + Step.If(arcanum.api.Condition.NonEmpty(it.name),
+                then = unlessPays(Players.You, Cost(listOf(CostPart.ManaCostOf(it, less))), listOf(Step.Do(Effect.Sacrifice(it, by = Players.You)))))
+        }
+        // vcube chunk 03: Oath of Druids: "that player", "they" and "the first player" are the player whose step it is, who chooses the target (CR
+        // 603.3d, 601.2c) and may reveal; every other player is their opponent (CR 102.2, no teams). With no such card all of them go to the graveyard
+        Vcube.CHOOSES_TARGET_OPPONENT_WITH_MORE_MAY_REVEAL_UNTIL.matchEntire(text)?.takeIf { context.event is EventPattern.StepBegins }?.let { m ->
+            val more = Filters.noun(m.groupValues[1]) ?: Filters.noun(m.groupValues[1].removeSuffix("s")) ?: return null
+            val until = Filters.noun(m.groupValues[2]) ?: return null
+            val first = Players.EventPlayer
+            fun count(player: Players) = Value.Count(Objects.Each(Filters.all(more, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))))
+            context.targets += arcanum.api.TargetSlot("player", TargetKind.Players(PlayerFilter.And(listOf(PlayerFilter.Not(PlayerFilter.Is(first)),
+                PlayerFilter.Where(arcanum.api.Condition.Compare(count(Players.Tested), arcanum.api.Comparison.Greater, count(first)))))),
+                Value.Fixed(1), Value.Fixed(1), chosenBy = PlayerFilter.Is(first))
+            // Nothing is done to the target: it only has to be legal still (CR 608.2b)
+            return listOf(Step.If(arcanum.api.Condition.TargetsLegal(listOf("player")), then = listOf(Step.May(player = first, steps = listOf(
+                Step.Do(Effect.RevealUntil(until, first, Value.Fixed(1), reveal = true, foundBind = "found", restBind = "rest")),
+                Step.Simultaneously(listOf(Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, controller = first))),
+                    Step.Do(Effect.Move(Objects.Bound("rest"), Destination(Zone.Graveyard))))))))))
+        }
+        // vcube chunk 03: Balance: lands, then cards in hand, then creatures, each counted as its own step starts (CR 608.2c). The cards discarded are
+        // chosen in turn order too, unseen by the others (CR 101.4a)
+        Vcube.PLAYERS_THE_SAME_WAY.find(text)?.takeIf { it.range.last == text.lastIndex }?.let { m ->
+            val first = (effect(text.substring(0, m.range.first).trim(), context) ?: return null).takeIf { steps ->
+                steps.singleOrNull()?.let { ((it as? Step.ForEach)?.steps?.firstOrNull() as? Step.Choose)?.bind == "kept" } == true } ?: return null
+            val hand = Objects.Each(handOf(Players.Bound("player")))
+            val discards = vcubeKeepsAsTheFewest(hand, Value.HandSize(Players.Tested), "Choose the cards in your hand you keep.") {
+                Effect.Discard(Players.Bound("player"), Value.Fixed(1), ObjectFilter.Any, objects = it)
+            }
+            val sacrifices = if (m.groupValues[1].isEmpty()) null else vcubeKeepsAsTheFewest(m.groupValues[1]) ?: return null
+            return first + listOfNotNull(discards, sacrifices)
         }
         // vcube chunk 01: Ursine Monstrosity: "that player" after a choice at random is the one chosen, not the event's player
         if (text.contains("hoose an opponent at random. ")) {
@@ -23394,7 +23461,7 @@ internal class Sentences(
         const val CAST = "cast"
         val ADDITIONAL_SACRIFICE_ANY_NUMBER_REDUCTION = Regex("""As an additional cost to cast this spell, you may (sacrifice|tap) any number of (.+?)\. This spell costs ((?:\{[^}]+\})+) less to cast for each (?:permanent|creature|artifact) (?:sacrificed|tapped) this way\.""") // neo chunk 08: tap
         val FIRST_SPELL_EACH_TURN_COSTS_LESS = Regex("""The first (.+?) spell you cast each turn costs ((?:\{[^}]+\})+) less to cast(?: for each (.+))?\.""")
-        val ENTER_AS_COPY = Regex("""You may have (.+?) enter as a copy of any (.+?)(?:, except (.+))?\.""")
+        val ENTER_AS_COPY = Regex("""You may have (.+?) enter as a copy of any (.+?)(?:, except (.+))?(?:\.|(?<=\."))""") // vcube chunk 03: the exception may end with a quoted ability
         val ON_THE_BATTLEFIELD_WITH = Regex("""(.+?) on the battlefield(?: with (.+))?""")
         val MANA_VALUE_AT_MOST_MANA_SPENT = Regex("""mana value less than or equal to the amount of mana spent to cast (.+)""")
         val TYPE_IN_ADDITION_AND_HAS = Regex("""it's an? (\S+) in addition to its other types and it has (.+)""")

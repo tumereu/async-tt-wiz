@@ -1,0 +1,1 @@
+3: Cards that add mana of a type the tapped land made, such as Mirari's Wake, now look only at what that tap made, not at mana still unspent from an earlier one. A land whose ability made no mana no longer counts as tapped for mana.

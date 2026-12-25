@@ -961,7 +961,7 @@ internal object Payment {
     /**
      * CR 605.3b: a mana ability resolves at once. What else it does ("Each opponent gains 1 life", "you may …", mana added only
      * if something holds) happens right after its mana is added, as resolution steps would (CR 608.2c); what that asks stops the
-     * activation, which is redone with the answers so far (D29).
+     * activation, which is redone with the answers so far (D29). The triggered mana abilities follow all of it (CR 605.4a).
      */
     private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color>): Progress {
         val recorder = outer.recorder
@@ -995,7 +995,6 @@ internal object Payment {
         recorder.record(Change.Happened(GameEvent.Activated(plan.player, plan.sourceId, plan.origin!!.key, manaAbility = true,
             label = (plan.ability as? Ability.Activated)?.label)))
         countActivation(recorder, plan.sourceId, plan.origin, loyalty = false)
-        arcanum.engine.trigger.Triggers.resolveManaTriggers(outer, triggered)
         if (!nested) Casting.keepPriority(recorder, plan.player)
         // ecl: "Add one mana of any color. This creature becomes that color": the colour chosen for the mana is what its
         // choice step binds, so that step isn't asked again (CR 605.3b: the ability resolves as a whole)
@@ -1015,10 +1014,12 @@ internal object Payment {
             (it is Step.Do && it.effect is Effect.AddMana) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
                 (it is Step.Choose && it in chosenSteps)
         }
-        if (rest.isEmpty()) return Progress.Done
-        // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)
-        val cause = arcanum.engine.action.Cause(plan.player, plan.sourceId, key = "mana:${plan.sourceId}:${recorder.state.nextTimestamp()}")
-        arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(outer, cause, names, null), rest)
+        if (rest.isNotEmpty()) {
+            // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)
+            val cause = arcanum.engine.action.Cause(plan.player, plan.sourceId, key = "mana:${plan.sourceId}:${recorder.state.nextTimestamp()}")
+            arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(outer, cause, names, null), rest)
+        }
+        arcanum.engine.trigger.Triggers.resolveManaTriggers(outer, triggered)
         return Progress.Done
     }
 

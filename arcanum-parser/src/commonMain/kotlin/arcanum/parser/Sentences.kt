@@ -12924,6 +12924,8 @@ internal class Sentences(
             val kind = Counters.kind(m.groupValues[1]) ?: return null
             val on = m.groupValues[2]
             val objects = when {
+                // vcube chunk 06: also "that creature", the one target named before
+                on == "that creature" && context.targets.singleOrNull()?.max == Value.Fixed(1) -> Objects.Target(context.targets.single().name)
                 on == "those creatures" || on == "each of those creatures" -> Objects.Target(context.targets.lastOrNull()?.name ?: return null)
                 on.startsWith("target ") -> on.removePrefix("target ").let { context.target(Filters.slotName(it), Filters.noun(it) ?: return null) }
                 on.startsWith("each ") -> Objects.Each(Filters.noun(on.removePrefix("each ")) ?: return null)
@@ -32269,10 +32271,12 @@ internal class Sentences(
         Mom.GET_AN_ADDITIONAL.matchEntire(sentence)?.let { m -> return effect("${m.groupValues[1]} ${m.groupValues[2]}", context) }
         // mom chunk 11: Chandra, Hope's Beacon "Chandra deals X damage to each of up to two targets." (any targets, CR 115.4; X of the loyalty cost,
         // CR 107.3a)
-        Mom.DEALS_TO_EACH_OF_UP_TO_TARGETS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+        // vcube chunk 06: "he deals damage equal to his power to each of up to X targets, where X is the number of times he was kicked."
+        Mom.DEALS_TO_EACH_OF_UP_TO_TARGETS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) || it.groupValues[1].lowercase() in listOf("he", "she") }?.let { m ->
             // stx chunk 06: Crackle with Power: "five times X damage to each of up to X targets" (X announced before targets, CR 601.2b-c)
-            val x = if (isSpell || announcedX) Value.Announced(name = "X") else null
+            val x = context.definedX ?: if (isSpell || announcedX) Value.Announced(name = "X") else null
             val amount = if (m.groupValues[2] == "X") x ?: return null
+                else if (m.groupValues[2].isEmpty()) Value.Of(arcanum.api.NumericProperty.Power, Objects.Self, arcanum.api.Combine.Single)
                 else if (m.groupValues[2].endsWith(" times X")) Value.Times(x ?: return null, Numbers.count(m.groupValues[2].removeSuffix(" times X")) ?: return null)
                 else Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)
             val most = if (m.groupValues[3] == "X") x ?: return null else Value.Fixed(Numbers.count(m.groupValues[3]) ?: return null)
@@ -37951,7 +37955,7 @@ internal class Sentences(
                 mechanics += Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Protection(ObjectFilter.ControlledBy(PlayerFilter.Opponent))))
             // mkm chunk 03: "… and gains vigilance." (layer 6)
             else if (m.groupValues[7].isNotEmpty())
-                mechanics += Mechanic.GainAbilities(m.groupValues[7].removePrefix(" and gains ").split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return@let })
+                mechanics += Mechanic.GainAbilities(m.groupValues[7].removePrefix(" and gains ").removePrefix(", ").removePrefix(" and ").split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return@let })
             val becomes = Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely))
             if (m.groupValues[1].isEmpty()) return listOf(becomes)
             val type = m.groupValues[2].takeIf { it in RulesWords.subtypes } ?: return@let

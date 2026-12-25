@@ -22,8 +22,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "If you do" after a step that can fail (a mandatory exile, move or sacrifice): bind the moved objects (`postBind`) and
   check `Condition.NonEmpty`. A mandatory `Step.Pay` counts as paid even when nothing moved, so `Did` is wrong there.
 - "You may pay/sacrifice/discard ... If you do" = `Step.Pay(mandatory = false, ...)` + `Step.If(Did)`; audits calling it
-  unclear are false alarms. Its rest is read sentence by sentence, every later sentence belongs to it, and after
-  "create a ... token" a later "it" is the token (bound `token`, CR 608.2c).
+  unclear are false alarms. Its rest is read sentence by sentence, every later sentence belongs to it. After any sentence
+  creating exactly one token a later "it" is that token (bound `token`, CR 608.2c), the source of "It deals ..." too.
+- "<effect> unless you <cost>" = `Step.Pay(cost, payer = You, bind = "paid")` + `If(Not(Did("paid")), [effect])`. A cost
+  part choosing objects spans only the objects' phrase ("two creatures"): audits saying its verb is missing are false alarms.
 - A delayed trigger made by a triggered ability ("return it at the beginning of the next end step") has its own event:
   bind the outer event's object first (`Step.Bind(EventObject(After), "<name>")`) and use `Bound` inside (CR 603.7c);
   a step-begins delayed trigger does it itself (`Sentences.delayedEventReferences`: the target named before, else a
@@ -78,7 +80,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   replacement's exiles too (`ChangeDestination.remember`); on a transforming card every exile on either face links to
   "exiled with" on the other (one object, CR 607.1b). "target card exiled with <self>" needs `InZone(Exile)` or the engine
   looks only on the battlefield. A number kept for later ("the chosen number", noted as it enters) is `Effect.Note(key,
-  value)` read by `Value.Remembered(key)`.
+  value)` read by `Value.Remembered(key)`; "the chosen <noun>" after "As ... enters, choose <noun>" is
+  `Objects.Remembered("chosen")`. A card filter of a cost or a graveyard move needs no `Category(Card)`.
 - "that creature"/"it" in a damage trigger goes through `Sentences.damageThatRole` (the damaged one when this object dealt
   it, the source when only it is named a creature); in a block trigger it is `EventRole.OtherCombatant`. "Blocks a Y"
   triggers are `perAttacker`, "becomes blocked by a Y" `perBlocker` (CR 509.3b-c). "That player" of a permanent entering
@@ -285,7 +288,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - `casts(...)` answers targets in slot order, `modes`, `x`, `kicked` (0 declines; without it a kicker card stops at a May
   and later expectations can pass vacuously: assert the spell resolved), `option` ("A or B" costs), `choosing` (cost
   objects), `paying` ("name#1" = the second land of that name). Leftover decisions stay open for `answer(...)`.
-  `kicked = 2` answers both Mays of a two-kicker card; to kick only one, answer the Mays by hand. Several "up to one"
+  `kicked = 2` answers both Mays of a two-kicker card; to kick only one, answer the Mays by hand. With `kicked` and no
+  targets `Decision.Targets` stays open and shows only the slots of the version cast (CR 702.33g): check its `slot`. Several "up to one"
   slots: `while (pending is Decision.Targets) answer(Answer.Targets(emptyList()))`, then pay.
 - Casting never throws for missing mana, and `Engine.options` lists unaffordable activations: test "can't pay" with
   `decision<Decision.ManaPayment>().suggestion` empty. A spell
@@ -317,7 +321,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   `ManaPayment` suggestion); a one-of additional cost is a `ChooseOption` ("Tap", "Pay {1}").
 - Combat with a trampler or several blockers needs `divideAsSuggested()` once `pending is Decision.Divide` (pass until
   then); trample excess is power minus blocker toughness. An unblockable attacker skips the declare-blockers step.
-  Attack after `advanceTo(TurnStep.DeclareAttackers)`; check "can't block" with `assertFailsWith` on `blocks`.
+  Attack after `advanceTo(TurnStep.DeclareAttackers)`; check "can't block" with `assertFailsWith` on `blocks`. A defender
+  with no creatures gets no blockers decision (don't call `blocks`). "Assign as though it weren't blocked" asks
+  `Decision.Divide` with blocker and player in `among`: all to one, a split throws (CR 510.1c).
 - Names: `name.zone` needs a unique name; a card in several zones (a token copy sharing a name) is ambiguous. Library
   fillers are basic lands (only the five basic land types have test cards). Tokens are named "<Subtype> Token". A copied permanent keeps
   its own name in `battlefield.names`: read its characteristics instead.
@@ -325,10 +331,15 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   separator `ChooseObjects`, then the chooser `Answer.Option("first"/"second")`; several copies of a spell are ordered by
   their controller (`ChooseObjects`).
 - Several defenders: `perform(Input.DeclareAttackers(alice.id, listOf(Attack(card(a), TargetRef.Player(bob.id)), ...)))`;
-  `attach(curse, "bob")` attaches to a player. Random results: `random({ _ -> Answer.RandomObjects(listOf(card(x))) })`,
-  `random(Answer.CoinFlip(true))`.
+  `attach(curse, "bob")` attaches to a player; at a planeswalker `TargetRef.Object(card(pw, owner = bob))`, then answer
+  an attack tax's `ManaPayment`. "Each opponent sacrifices ... of their choice": `playOut(<name>)` answers each pick. Random results: `random({ _ -> Answer.RandomObjects(listOf(card(x))) })`,
+  `random(Answer.CoinFlip(true))` (heads; an uncalled heads/tails flip is won by nobody, CR 705.2).
 - A card with several ways to cast it (two flashback permissions): `casts(card, way = Engine.options(...).way)`;
-  `castsOf(player, name)` lists another player's ways.
+  `castsOf(player, name)` lists another player's ways. Pick a printed permission by `(way.permission?.ability as?
+  AbilityOrigin.Printed)?.index`; one granted by another card has `way.alternative is AbilityOrigin.FromAbility`.
+- "A source of your choice" may be a spell: `alice.chooses(spell)`. A damage source: `log mentions "<Name> dealt N
+  damage"`. Two same-named permanents: `card(name, 0/1)`. An exile-from-graveyard cost is chosen after the mana
+  payment: `activates`, then `playOut()`, not `choosing`. Flash over your own spell: `casts(a)`, then `casts(b)`.
 - Set support files hold shared drivers (`resolveAll`, `playOut`, `ownAlternative` for an alternative cost); import the
   one `helpers.md` lists under "Shared scenario drivers" (its package, file and line) rather than copying it.
 - Counters: proliferate is `decision<Decision.Targets>()` with slot "proliferate" (asks nothing when nothing has a

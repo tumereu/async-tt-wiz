@@ -139,7 +139,7 @@ class AnswerTextTest {
         assertEquals("Bob chose trample", one(Decision.ChooseOption(d, bob, wave, listOf("reach", "trample")), Answer.Option("trample")))
         assertEquals("Bob chose 3", one(Decision.ChooseNumber(d, bob, wave, 0, 5), Answer.Number(3)))
         assertEquals("Bob chose blue", one(Decision.ChooseColor(d, bob, wave, Color.all), Answer.ColorChoice(Color.Blue)))
-        // STK-166, CR 106.1b: a type of mana chosen, colorless
+        // STK-287, CR 106.7: colourless chosen as a type of mana
         assertEquals("Bob chose colorless", one(Decision.ChooseColor(d, bob, wave, listOf(Color.Green), colorless = true), Answer.Colorless))
         // STK-263: several colours chosen at once, each named
         assertEquals("Bob chose red and green", one(Decision.ChooseColors(d, bob, wave, Color.all, 2, 2), Answer.Colors(listOf(Color.Red, Color.Green))))

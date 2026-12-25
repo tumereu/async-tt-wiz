@@ -86,7 +86,7 @@ internal sealed interface Question {
     data class Divide(val key: String, val amount: Int, val among: List<TargetRef>) : Question { override val stage get() = AnnounceStage.Divide }
     data class OneOf(val key: String, val part: CostPart.OneOf, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Objects(val key: String, val choice: Costs.ObjectChoice) : Question { override val stage get() = AnnounceStage.Costs }
-    /** [colorless]: a type of mana is chosen and colorless is one offered ([Decision.ChooseColor.colorless], CR 106.1b). */
+    /** A colour among [among] for a mana ability's mana; [colorless]: colourless too ("any type … could produce", CR 106.7). */
     data class ManaColor(val key: String, val among: List<Color>, val colorless: Boolean = false) : Question { override val stage get() = AnnounceStage.Costs }
     /** war chunk 04: the [count] different colours of "two mana of different colors" among [among], chosen at once (CR 106.1a). */
     data class ManaColors(val key: String, val among: List<Color>, val count: Int) : Question { override val stage get() = AnnounceStage.Costs }
@@ -1354,7 +1354,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
             val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(choosing))),
                 manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
-            // ogw fixes: "any type that a land … could produce": colorless is one of the types (CR 106.1b, 106.7)
+            // CR 106.7: "any type … could produce": colourless is one of the types to choose from where it could make it
             val colorless = add.mana.kind is ManaKind.AsCouldProduce && yields.any { null in it.colors }
             val types = offered.size + if (colorless) 1 else 0
             // "Mana of the chosen color" has nothing left to choose

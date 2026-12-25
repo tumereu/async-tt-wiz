@@ -12,6 +12,7 @@ DOM Dominaria
 DSK Duskmourn: House of Horror
 ECL Lorwyn Eclipsed
 ELD Throne of Eldraine
+EMN Eldritch Moon
 EOE Edge of Eternities
 FDN Foundations
 FIN Final Fantasy

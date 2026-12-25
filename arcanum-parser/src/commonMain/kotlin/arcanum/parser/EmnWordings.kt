@@ -28,4 +28,7 @@ internal object Emn {
     val IF_IT = Regex("""\b[Ii]f it(?:'s| is| isn't| was| wasn't| has| had| doesn't have| didn't have)\b""")
     // emn sweep: a condition whose subject is "it" (Sentences.itsOfTheTriggerObject): "if it has flying", or the condition of an "if" alone
     val CONDITION_ON_IT = Regex("""(?:^|\b[Ii]f )it(?:'s| is| isn't| was| wasn't| has| had| doesn't have| didn't have)\b""")
+    // emn fixes: how "it" was cast (Sentences.howTheTargetBeforeWasCast): "if it was kicked", "for each time it was kicked", "if it wasn't cast"
+    val HOW_IT_WAS_CAST = Regex("""\bit (?:was|wasn't) (kicked|cast)\b""")
+    val KICKER_LINE = Regex("""(?m)^\s*(?:Kicker|Multikicker)\b""")
 }

@@ -1050,7 +1050,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val id = queue.removeAt(0)
             if (!read.add(id)) continue
             val c = characteristics(id) ?: continue
-            if (couldProduce(c, mana)) return true
+            if (couldProduceNow(id, mana) ?: couldProduce(c, mana)) return true
             c.abilities.forEach { inst ->
                 val a = inst.ability as? arcanum.api.Ability.Activated ?: return@forEach
                 if (!a.isManaAbility()) return@forEach

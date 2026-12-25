@@ -1437,7 +1437,7 @@ internal class MacroDeviceTest : MacroTable() {
         assertTrue(dogs().none { it in before }, "the two oldest of each round")
     }
 
-    // STK-166, STK-249, CR 106.1b: colorless chosen as the type of a mana ability's mana is a step in words, and chosen again each round
+    // STK-287, STK-249, CR 106.1b: colorless chosen as the type of a mana ability's mana is a step in words, and chosen again each round
     @Test
     fun colorlessIsChosenAgainEachRound() {
         val cards = listOf(fen, prism, spring)

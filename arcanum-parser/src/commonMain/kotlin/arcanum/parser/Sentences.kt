@@ -5299,6 +5299,25 @@ internal class Sentences(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(exiled),
                     arcanum.api.Duration.EndOfTurn)))
         }
+        // vcube chunk 02: "target player discards two cards at random." (CR 701.9b)
+        Vcube.TARGET_PLAYER_DISCARDS_AT_RANDOM.matchEntire(sentence)?.let { m ->
+            val count = tlaN(m.groupValues[2]) ?: return null
+            return listOf(Step.Do(Effect.Discard(playersIn(m.groupValues[1].replaceFirstChar { it.lowercase() }, context) ?: return null, count,
+                filter = ObjectFilter.Any, random = true)))
+        }
+        // vcube chunk 02: "each player puts a creature card from their graveyard onto the battlefield." (each chooses theirs in turn order, then all of
+        // them enter at once, each under the control of the player who put it there, CR 101.4, 110.2a)
+        Vcube.EACH_PLAYER_PUTS_FROM_ONTO_BATTLEFIELD.matchEntire(sentence)?.let { m ->
+            val n = Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)
+            val noun = Filters.noun(m.groupValues[3]) ?: return null
+            val from = if (m.groupValues[4] == "hand") Zone.Hand else Zone.Graveyard
+            val player = Players.Bound("player")
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)),
+                "player", together = true, steps = listOf(
+                    Step.Choose(arcanum.api.Choice.Objects(Filters.all(noun, ObjectFilter.InZone(from), ObjectFilter.OwnedBy(PlayerFilter.Is(player))), n, n),
+                        bind = "chosen", chooser = player),
+                    Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield))))))
+        }
         return null
     }
 
@@ -5318,6 +5337,30 @@ internal class Sentences(
                     Step.Do(Effect.DealDamage(Recipients(players = Players.AttackedBy(attacker),
                         objects = Objects.Where(Objects.AttackedBy(attacker), ObjectFilter.Type(CardType.Planeswalker))), x, Objects.Self)))))
         }
+        // vcube chunk 02: Animate Dead, Necromancy: the Aura can enchant only a creature it put onto the battlefield (kept as its card memory, so a new
+        // object starts afresh, CR 607.2, 400.7), then attaches to it if it can (CR 303.4j); the sacrifice is a delayed trigger about that creature
+        // (CR 603.7c)
+        Vcube.ENCHANTS_WHAT_IT_PUTS_ONTO_BATTLEFIELD.matchEntire(text)?.takeIf { m -> listOf(4, 6, 7).all { isSelf(m.groupValues[it]) } }?.let { m ->
+            fun enchant(words: String) = (OracleParser.keyword(words.replaceFirstChar { it.uppercase() }) as? arcanum.api.Keyword.Enchant)?.what as? TargetKind.Objects
+            if (m.groupValues[1].isNotEmpty() && enchant(m.groupValues[1]) == null) return null
+            val creature = enchant(m.groupValues[3])?.filter ?: return null
+            val move = Vcube.ENCHANTED_CARD_TO_BATTLEFIELD.matchEntire(m.groupValues[5])?.let { c ->
+                Effect.Move(Objects.AttachedTo(Objects.Self), Destination(Zone.Battlefield, tapped = c.groupValues[2].isNotEmpty(), controller = Players.You))
+            } ?: (effect(m.groupValues[5] + ".", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.Move ?: return null
+            val put = Objects.Bound("returned")
+            val becomes = if (m.groupValues[2].isEmpty()) Mechanic.LoseAbilities(arcanum.api.Keyword.Enchant.Kind)
+                else Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype("Aura"))))
+            val enchants = arcanum.api.Keyword.Enchant(TargetKind.Objects(Filters.all(creature, ObjectFilter.Is(Objects.Remembered(PUT_ONTO_BATTLEFIELD)))))
+            context.it = put
+            return listOf(
+                Step.Do(Effect.ApplyMechanics(listOf(becomes, Mechanic.GainAbilities(listOf(enchants))), Affected.Objects(Objects.Self),
+                    arcanum.api.Duration.Indefinitely)),
+                Step.Do(move.copy(postBind = put.name)),
+                Step.Do(Effect.Remember(PUT_ONTO_BATTLEFIELD, put)),
+                Step.Do(Effect.Attach(Objects.Self, Recipients(objects = put))),
+                Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield)),
+                    Instructions(steps = listOf(Step.Do(Effect.Sacrifice(put, by = Players.ControllerOf(put))))))))
+        }
         // vcube chunk 01: Ursine Monstrosity: "that player" after a choice at random is the one chosen, not the event's player
         if (text.contains("hoose an opponent at random. ")) {
             vcubeRandomOpponent = true
@@ -5329,6 +5372,9 @@ internal class Sentences(
         }
         return null
     }
+
+    /** vcube: card memory of what a permanent's own ability put onto the battlefield ("creature put onto the battlefield with this Aura"). */
+    private val PUT_ONTO_BATTLEFIELD = "put onto the battlefield"
 
     /** vcube: the name of the opponent chosen at random. */
     private val RANDOM_OPPONENT = "random opponent"

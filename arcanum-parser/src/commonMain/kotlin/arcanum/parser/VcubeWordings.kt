@@ -4,10 +4,12 @@ import arcanum.api.Condition
 import arcanum.api.Designation
 import arcanum.api.EventPattern
 import arcanum.api.ObjectFilter
+import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.RecipientFilter
 import arcanum.api.Value
+import arcanum.api.Zone
 
 /** VCUBE (the MTGO Vintage Cube's cards) wordings, read by the vcube rules in [Sentences]. */
 internal object Vcube {
@@ -36,6 +38,16 @@ internal object Vcube {
     val CREATURES_TARGET_PLAYER_CONTROLS_CANT_BLOCK = Regex("""[Cc]reatures target (player|opponent) controls can't block this turn\.""")
     // vcube chunk 01: Headliner Scarlett, "You may look at and play that card this turn." (after exiling it face down)
     val MAY_LOOK_AT_AND_PLAY_THIS_TURN = Regex("""You may look at and play (those cards|that card) this turn\.""")
+    // vcube chunk 02: Mind Twist, "target player discards X cards at random."
+    val TARGET_PLAYER_DISCARDS_AT_RANDOM = Regex("""([Tt]arget (?:opponent|player)) discards (\w+) cards? at random\.""")
+    // vcube chunk 02: Exhume, "each player puts a creature card from their graveyard onto the battlefield."
+    val EACH_PLAYER_PUTS_FROM_ONTO_BATTLEFIELD = Regex("""[Ee]ach (player|opponent) puts (\w+) ([^.]+? cards?) from their (graveyard|hand) onto the battlefield\.""")
+    // vcube chunk 02: Animate Dead, "it loses "enchant creature card in a graveyard" and gains "enchant creature put onto the battlefield with this
+    // Aura." Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield,
+    // that creature's controller sacrifices it."; Necromancy, "it becomes an Aura with "enchant …"" and a target card
+    val ENCHANTS_WHAT_IT_PUTS_ONTO_BATTLEFIELD = Regex("""It (?:loses "(enchant [^"]+?)" and gains|(becomes an Aura) with) "(enchant [^"]+?) put onto the battlefield with ([^".]+)\." """ +
+        """([^."]+? battlefield(?: tapped)? under your control) and attach ([^."]+?) to it\. When ([^."]+?) leaves the battlefield, that creature's controller sacrifices it\.""")
+    val ENCHANTED_CARD_TO_BATTLEFIELD = Regex("""Return enchanted ([^.]+? card) to the battlefield( tapped)? under your control""")
     // vcube chunk 01: Ginger, a token's keywords and quoted abilities ("haste, "{1}: …," and "{2}, {T}, …"")
     val QUOTED = Regex(""""([^"]+)"""")
     val LIST_SEPARATORS = Regex(""",\s*(?:and\s+)?|\s*\band\s+""")
@@ -74,6 +86,8 @@ internal object VcubePhrases {
     }
 
     fun condition(text: String): Condition? = when (text) {
+        // CR 603.4: an enters trigger that does nothing once its permanent has left
+        "it's on the battlefield" -> Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Battlefield))
         "you're the monarch" -> Condition.PlayerMatches(Players.You, monarch)
         "you have the initiative" -> Condition.PlayerMatches(Players.You, PlayerFilter.Has(Designation.Initiative))
         else -> null

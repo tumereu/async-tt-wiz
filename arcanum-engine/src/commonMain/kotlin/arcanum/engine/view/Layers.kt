@@ -657,7 +657,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             // spm: a keyword with an alternative cost given to spells is on the cards as the spells they would be (CR 601.2a, b)
             is Affected.Objects -> if (e.mechanics.isNotEmpty() && e.mechanics.all { grantsAlternativeCost(it) })
                 evaluator(board, e).let { ev -> ev.with(ev.ctx.copy(prospectiveCast = true)) }.objects(a.objects).filter { state.obj(it)?.zone != Zone.Battlefield }
-                else evaluator(board, e).objects(a.objects)
+                else permanentsOnly(a.objects, evaluator(board, e).objects(a.objects))
             else -> emptyList()
         }
         // reaudit cr 13: a followed spell's card applies only as the permanent it became
@@ -998,6 +998,11 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         return (o.statuses + arcanum.engine.state.ObjectStatus.ClassLevel(1)).sortedBy { it.key }
     }
 
+    // vcube chunk 02
+    /** "Enchanted creature gets …" is about a permanent (CR 109.2): a card in a graveyard an Aura enchants isn't affected. */
+    private fun permanentsOnly(objects: arcanum.api.Objects, ids: List<ObjectId>): List<ObjectId> =
+        if (objects is arcanum.api.Objects.AttachedTo) ids.filter { state.obj(it)?.zone == Zone.Battlefield } else ids
+
     /** The objects a rule applies to; a permission "any player may …" ([arcanum.api.Players.Holder]) to the cards each
      * player could use it for. */
     private fun placedOn(board: WorkBoard, e: ContinuousEffect, mechanic: Mechanic, objects: arcanum.api.Objects): List<ObjectId> {
@@ -1006,7 +1011,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         // (CR 601.2a), and on the spell being cast
         if (mechanic is Mechanic.AlternativeCost) return eval.with(eval.ctx.copy(prospectiveCast = true)).objects(objects)
             .filter { state.obj(it)?.zone != Zone.Battlefield }
-        if (mechanic !is Mechanic.MayPlay) return eval.objects(objects)
+        if (mechanic !is Mechanic.MayPlay) return permanentsOnly(objects, eval.objects(objects))
         return state.players.flatMap { p -> eval.with(eval.ctx.copy(holder = p.id)).objects(objects) }.distinct()
     }
 

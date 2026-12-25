@@ -96,7 +96,7 @@ class Review1CombatTest {
     }
 
     /** A blocked trampler whose blocker left assigns all its damage to the player. */
-    // CR 702.19e
+    // CR 702.19d
     @Test
     fun trampleWithTheBlockerGone() = scenario {
         cards()

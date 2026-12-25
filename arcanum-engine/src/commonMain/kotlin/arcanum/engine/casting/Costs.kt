@@ -530,7 +530,9 @@ internal object Costs {
         // aer fixes: the counters taken from among them, together (CR 118.3, 601.2h); none (X = 0) ask nothing of the chosen ones
         val total = choose.total ?: (part as? CostPart.RemoveCounters)?.takeIf { it.distributed && removed > 0 }
             ?.let { arcanum.api.Total(arcanum.api.NumericProperty.Counters(it.kind), arcanum.api.Value.Fixed(removed)) }
-        return if (total != null) ObjectChoice(sharing, 1, null, text, total, choose.shared, choose.distinct)
+        // cr 24, CR 701.59a: any number of cards with total mana value 0 or greater can be none; "one or more … with total mana value X" is exact
+        val none = total?.let { t -> !t.exactly && eval.value(t.atLeast) <= 0 } == true
+        return if (total != null) ObjectChoice(sharing, if (none) 0 else 1, null, text, total, choose.shared, choose.distinct)
             // lci: "one or more", "four or more" (craft, CR 702.167a)
             else ObjectChoice(sharing, if (choose.upTo) 0 else count ?: choose.atLeast ?: 0, count, text, null, choose.shared, choose.distinct)
     }

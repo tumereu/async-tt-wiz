@@ -108,6 +108,45 @@ class Reaudit5CrFixes24ScenariosTest {
         expect { alice.graveyard has ogre }
     }
 
+    private val desk = Cards.invent("Bare Desk C24", "{1}", "Artifact", "{T}, Collect evidence 0: Add {B}.")
+    private val watcher = Cards.invent("Lax Watcher C24", "{1}{W}", "Creature — Human", "Ward—Collect evidence 0.", "2/2")
+
+    // CR 701.59a: a mana ability's evidence 0 takes no card, with an empty graveyard and with cards in it
+    @Test
+    fun evidenceZeroOfAManaAbilityTakesNoCard() = listOf(false, true).forEach { cards ->
+        scenario(players = 3) {
+            alice.battlefield(desk)
+            if (cards) alice.graveyard(ogre)
+            alice.hand(Cards.invent("Dim Errand C24", "{B}", "Sorcery", "You gain 1 life."))
+            perform(arcanum.engine.input.Input.Cast(alice.id, card("Dim Errand C24")))
+            val use = decision<Decision.ManaPayment>().options.filterIsInstance<arcanum.engine.decision.ManaUse.Ability>().single()
+            assertEquals(listOf<Answer>(Answer.Objects(emptyList())), use.answers)
+            answer(Answer.ManaPayment(listOf(use)))
+            assertEquals(emptyList(), state.exile)
+        }
+    }
+
+    // CR 701.59a, 118.12: a cost paid as something resolves too
+    @Test
+    fun evidenceZeroOfWardTakesNoCard() = scenario(players = 3) {
+        bob.battlefield(watcher)
+        alice.battlefield("Mountain")
+        alice.graveyard(ogre)
+        alice.hand(zap)
+        alice.casts(zap, target = watcher)
+        payMana()
+        while (pending == null) passPriority()
+        assertIs<Decision.May>(pending)
+        answer(Answer.YesNo(true))
+        assertEquals(0, assertIs<Decision.ChooseObjects>(pending).min)
+        answer(Answer.Objects(emptyList()))
+        playOut()
+        expect {
+            alice.graveyard has ogre
+            bob.graveyard has watcher
+        }
+    }
+
     // ---- 3, 5. What can't enter the battlefield is judged as it would exist there (CR 614.17d, 701.40f, 701.58f)
 
     private val cage = Cards.invent("Grave Lock C24", "{1}", "Artifact", "Creature cards in graveyards and libraries can't enter the battlefield.")

@@ -702,7 +702,8 @@ internal object Costs {
         val leaving = if (judged) options.filter { leavesRest(listOf(it)) }.takeIf { it.size >= count(scope, what) } ?: options else options
         // aer sweep: only objects with enough others that share the quality; the chosen ones all share it (CR 118.3, 201.2)
         val sharing = what.shared?.let { q -> leaving.filter { a -> leaving.count { b -> b != a && e.shares(q, a, b) } >= (n ?: 1) - 1 } } ?: leaving
-        val chosen = if (total != null) scope.act.chooseReaching(payer, scope.self, sharing, 1, total.copy(atLeast = arcanum.api.Value.Fixed(scope.value(total.atLeast))), "Choose to $verb")
+        // cr 24, CR 701.59a: any number of cards with a total of 0 or more can be none
+        val chosen = if (total != null) scope.act.chooseReaching(payer, scope.self, sharing, if (!total.exactly && scope.value(total.atLeast) <= 0) 0 else 1, total.copy(atLeast = arcanum.api.Value.Fixed(scope.value(total.atLeast))), "Choose to $verb")
             else scope.act.chooseObjects(payer, scope.self, sharing, count(scope, what), n, "Choose to $verb", hidden)
         what.shared?.let { q -> require(chosen.all { a -> chosen.all { b -> a == b || e.shares(q, a, b) } }) { "The chosen objects must share $q" } }
         what.distinct?.let { d -> require(distinctEnough(scope, what, chosen)) { "They must have ${d.atLeast} or more different ${d.quality} among them" } }

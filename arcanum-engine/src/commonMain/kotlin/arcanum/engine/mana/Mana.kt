@@ -705,11 +705,11 @@ internal object Mana {
         val taken = mutableListOf<ObjectId>()
         var sum = 0
         for (o in free) {
-            if (sum >= need && taken.size >= maxOf(min, 1)) break
+            if (sum >= need && taken.size >= min) break
             taken += o
             sum += value(o)
         }
-        return taken.takeIf { sum >= need && it.size >= min && it.isNotEmpty() }
+        return taken.takeIf { sum >= need && it.size >= min } // none of a total of 0 (CR 701.59a)
     }
 
     /** The zones a cost part's choice of objects chooses from. */

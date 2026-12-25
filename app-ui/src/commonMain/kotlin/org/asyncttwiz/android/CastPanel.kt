@@ -92,7 +92,8 @@ fun CastPanelHost(toolkit: TableToolkitController, play: TableBoard, scene: Tabl
     // I-D48: the choices' cards know who looks at them (outlines, Inspect)
     // WEB-019: on the desktop table paying with permanents needs the board (a strip); ways, extras, X and modes don't (an overlay)
     // STK-135, STK-044 (owner, 2026-11-27): placed as every other Automatum panel, in landscape at most 420 dp from the left edge
-    AboveHand(handRow, if (flow.pending is Decision.ManaPayment) PromptPlace.Board else PromptPlace.Choice) {
+    // WEB-144 (owner, 2026-12-24): the sources of the payment it shows stay bright and clickable under the overlay
+    AboveHand(handRow, if (flow.pending is Decision.ManaPayment) PromptPlace.Board else PromptPlace.Choice, lit = cast::manaSources) {
         CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(toolkit.viewer)) {
             CastPanel(cast, flow, play, names, source)
         }
@@ -149,9 +150,13 @@ interface FlowQuestions {
     /** STK-024 (owner 2026-11-14): [value] is being set for the number [decision] asks (a cast's X): the table outlines what
      * would pay with it. Nothing is answered. */
     fun preview(decision: Decision, value: Int) {}
-    /** STK-052: whether [value] of the number [decision] asks may be answered: false for a value of a cast's X known not to
-     * be payable (a gap a reduction leaves), so an earlier choice is never a dead end. */
-    fun payable(decision: Decision, value: Int): Boolean = true
+    /** STK-052, STK-138: why [value] of the number [decision] asks can't be answered, as the panel says it, or null: a value of a
+     * cast's X known not to be payable (a gap a reduction leaves), to leave nothing to target ("target permanent with mana value
+     * X") or to be forbidden by a rule, where another may do. So an earlier choice is never a dead end. */
+    fun refused(decision: Decision, value: Int): String? = null
+    /** STK-055: the id what the player enters for [decision] in its panel is kept under: its own, or for a cast worked out again on a new
+     * board the one it had when first asked, so the same question asked again there keeps what was entered. */
+    fun asked(decision: Decision): arcanum.engine.decision.DecisionId = decision.id
 }
 
 /**
@@ -363,7 +368,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
                 written.forEach { (n, _) -> texts[n.key] = null }
                 cast.castWith(written.map { (n, to) -> n.index to Answer.Number(to) })
             }
-            else -> answering?.invoke() ?: cast.cast()
+            else -> cast.press(answering)
         }
         Unit
     }
@@ -456,6 +461,9 @@ const val CAST_WORKING = "Automatum is working this out."
 /** TRN-063, STK-024: why Cast on the main button is greyed: the mana chosen doesn't pay. */
 const val CAST_UNPAID = "The cost isn't paid yet: produce the mana on the board."
 
+/** STK-052: why a number or a "yes" can't be answered: its cost can't be paid. */
+const val NOT_PAYABLE_NOW = "It can't be paid now."
+
 /** I-D48: an icon-only control without a hold action of its own says what it does on hold. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -509,7 +517,8 @@ private fun AnsweredSection(cast: CastController, play: TableBoard, names: Map<S
             }
         }
         number != null -> Section((decision as? Decision.Announce)?.name ?: "Number") {
-            Stepper(number.value, number.min, number.max, texts, number.key) { cast.change(index, Answer.Number(it)) }
+            // STK-138: each step is answered at once, so a value that can't be is passed
+            Stepper(number.value, number.min, number.max, texts, number.key, skips = { cast.refused(decision, it) != null }) { cast.change(index, Answer.Number(it)) }
         }
         decision is Decision.Modes && answer is Answer.Modes && decision.max == 1 -> Section("Mode") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -552,7 +561,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
                 ChoiceButton("Yes", Icons.Outlined.Check, enabled = decision.payable, primary = true) {
                     if (cast.answer(Answer.YesNo(true))) keep?.answered(Answer.YesNo(true)) }
             }
-            if (!decision.payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
+            if (!decision.payable) Text(NOT_PAYABLE_NOW, fontSize = 11.sp, color = Color(0xff4b5a5f))
         }
         is Decision.Announce, is Decision.ChooseNumber -> {
             val min = (decision as? Decision.Announce)?.min ?: (decision as Decision.ChooseNumber).min
@@ -560,20 +569,21 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // the most the cast can be paid with)
             val max = cast.most(decision)
             // STK-176: saved, so hiding the panel with the eye keeps it
-            var value by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "number/${decision.id.value}") { mutableStateOf(min) }
+            val asked = cast.asked(decision)
+            var value by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "number/${asked.value}") { mutableStateOf(min) }
             // STK-139, STK-186: OK (Cast) takes the number as written in the numeric input, its check pressed or not
-            val texts = rememberNumberTexts(decision.id.value)
+            val texts = rememberNumberTexts(asked.value)
             val most = max?.coerceAtLeast(min)
             val number = texts.number(NUMBER, value, min, most)
             val problem = texts.problem(NUMBER, min, most)
             val name = "${(decision as? Decision.Announce)?.name ?: "number"} of ${decision.id.value}"
             KeptInput(name, texts[NUMBER]?.let { "$value, \"$it\" being written" } ?: value)
-            // STK-052: a value in a gap of what can be paid greys Cast too
-            val payable = (max == null || max >= min) && cast.payable(decision, number)
+            // STK-052: a value in a gap of what can be paid or targeted greys Cast too
+            val refused = if (number < min || max != null && number > max) NOT_PAYABLE_NOW else cast.refused(decision, number)
             Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
                 Stepper(value, min, most, texts, NUMBER, writing = { cast.preview(decision, it) }) { value = it; cast.preview(decision, it) }
-                if (!payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
-                OkRow(decision, payable && problem == null, refusal = problem) {
+                refused?.let { Text(it, fontSize = 11.sp, color = Color(0xff4b5a5f)) }
+                OkRow(decision, refused == null && problem == null, refusal = problem) {
                     texts[NUMBER]?.let { AppLog.info("decision", "The $name is taken as written: $number (set to $value)") }
                     cast.answer(Answer.Number(number))
                 }
@@ -588,17 +598,22 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             LaunchedEffect(decision.id) {
                 AppLog.info("decision", "Option choice ${decision.id.value} shown: ${decision.options.joinToString(" | ") { option ->
                     optionPlayer(flow, option)?.let { "$it as ${optionText(flow, names, option)}" }
-                        ?: (option + if (parseCardText(option).any { it is CardTextPart.Symbol }) " (in symbols)" else "") }.take(400)}")
+                        ?: (option + if (parseCardText(option).any { it is CardTextPart.Symbol }) " (in symbols)" else "") }.take(400)}" +
+                    if (decision.unpayable.isEmpty()) "" else "; can't be paid now: ${decision.unpayable.joinToString(" | ").take(400)}")
             }
-            NumberedOptions(decision.options.map { option -> { cast.answer(Answer.Option(option)) } })
+            // STK-284: a way to pay that can't be paid now is greyed with the reason, as STK-258's Yes is, and its number key does nothing
+            NumberedOptions(decision.options.map { option -> { if (option !in decision.unpayable) cast.answer(Answer.Option(option)) } })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (option in decision.options) {
                     // STK-186: a player among the options (assist, CR 702.132a: "you may choose another player") as any player to choose
                     val player = optionPlayer(flow, option)
                     if (player != null) PlayerChoiceButton(player, optionText(flow, names, option)) { cast.answer(Answer.Option(option)) }
-                    // STK-182: a way to pay says all it takes ("Tap an untapped artifact you control")
-                    else ChoiceButton(option.replaceFirstChar { it.uppercase() }, Icons.Outlined.RadioButtonUnchecked, whole = true) {
-                        cast.answer(Answer.Option(option)) }
+                    else Column {
+                        // STK-182: a way to pay says all it takes ("Tap an untapped artifact you control")
+                        ChoiceButton(option.replaceFirstChar { it.uppercase() }, Icons.Outlined.RadioButtonUnchecked,
+                            enabled = option !in decision.unpayable, whole = true) { cast.answer(Answer.Option(option)) }
+                        if (option in decision.unpayable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
+                    }
                 }
             }
         } }
@@ -622,11 +637,12 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // Pre-filled with the engine's suggestion when it has one (combat damage: lethal to each in turn, I-D29)
             val suggested = decision.suggested.associate { it.target to it.amount }
             // STK-176: each target's share in [Decision.Divide.among]'s order, saved, so hiding the panel with the eye keeps them
-            var amounts by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "divide/${decision.id.value}") {
+            val asked = cast.asked(decision)
+            var amounts by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "divide/${asked.value}") {
                 mutableStateOf(decision.among.map { suggested[it] ?: decision.minEach }) }
             val shares = decision.among.zip(amounts).toMap()
             // STK-139: OK divides as written in the shares' numeric inputs, their checks pressed or not
-            val texts = rememberNumberTexts(decision.id.value)
+            val texts = rememberNumberTexts(asked.value)
             fun key(target: TargetRef) = "${decision.among.indexOf(target)}"
             val division = shares.mapValues { (target, share) -> texts.number(key(target), share, decision.minEach, decision.amount) }
             val problem = decision.among.firstNotNullOfOrNull { texts.problem(key(it), decision.minEach, decision.amount) }
@@ -709,7 +725,14 @@ private fun ListedSection(cast: FlowQuestions, flow: FlowQuestions, play: TableB
 @Composable
 private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
     // STK-176: saved, so hiding the panel with the eye keeps them
-    var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "modes/${decision.id.value}") { mutableStateOf(listOf<Int>()) }
+    val asked = cast.asked(decision)
+    var tapped by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "modes/${asked.value}") { mutableStateOf(listOf<Int>()) }
+    // STK-055: a mode a new board no longer allows is no longer chosen
+    val open = decision.options.filter { it.available }.map { it.index }
+    fun chosenNow() = tapped.filter { it in open }
+    val chosen = chosenNow()
+    fun toggle(mode: Int) { chosenNow().let { now -> tapped = if (mode in now) now - mode else now + mode } }
+    fun add(mode: Int) { chosenNow().let { now -> if (now.size < decision.max) tapped = now + mode } }
     KeptInput("modes chosen of ${decision.id.value}", chosen)
     val pawprints = chosen.sumOf { i -> decision.options.firstOrNull { it.index == i }?.pawprints ?: 0 }
     val overLimit = decision.pawprintLimit?.let { pawprints > it } == true
@@ -717,27 +740,26 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
     // WEB-032: 1–9 tap the Nth mode, as a tap on its chip does
     NumberedOptions(decision.options.map { mode -> {
         if (!mode.available) Unit
-        else if (decision.repeatable) { if (chosen.size < decision.max) chosen = chosen + mode.index }
+        else if (decision.repeatable) add(mode.index)
         else if (decision.max == 1) cast.answer(Answer.Modes(listOf(mode.index)))
-        else chosen = if (mode.index in chosen) chosen - mode.index else chosen + mode.index
+        else toggle(mode.index)
     } })
     Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         if (decision.repeatable) {
             for (mode in decision.options) {
                 val count = chosen.count { it == mode.index }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(count > 0, { if (chosen.size < decision.max) chosen = chosen + mode.index },
+                    FilterChip(count > 0, { add(mode.index) },
                         modifier = Modifier.weight(1f), enabled = mode.available, leadingIcon = { ModeMark(count > 0) },
                         label = { ModeLabel(mode, count) })
                     if (count > 0) TipIconButton(Icons.Outlined.Remove, "Choose one fewer: ${modeText(mode)}") {
-                        chosen = chosen.toMutableList().also { it.removeAt(it.lastIndexOf(mode.index)) }
+                        tapped = chosenNow().toMutableList().also { now -> now.lastIndexOf(mode.index).let { if (it >= 0) now.removeAt(it) } }
                     }
                 }
             }
         } else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (mode in decision.options) FilterChip(mode.index in chosen, {
-                if (decision.max == 1) cast.answer(Answer.Modes(listOf(mode.index)))
-                else chosen = if (mode.index in chosen) chosen - mode.index else chosen + mode.index
+                if (decision.max == 1) cast.answer(Answer.Modes(listOf(mode.index))) else toggle(mode.index)
             }, enabled = mode.available, leadingIcon = { ModeMark(mode.index in chosen) }, label = { ModeLabel(mode, 0) })
         }
         decision.pawprintLimit?.let { limit ->
@@ -746,9 +768,9 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
         if (decision.max != 1) {
             val fits = chosen.size in decision.min..decision.max && !overLimit
             if (decision.repeatable) DockButtons {
-                ChoiceButton("Clear", Icons.Outlined.ClearAll, enabled = chosen.isNotEmpty()) { chosen = emptyList() }
-                ChoiceOk(decision, fits) { cast.answer(Answer.Modes(chosen)) }
-            } else OkRow(decision, fits) { cast.answer(Answer.Modes(chosen)) }
+                ChoiceButton("Clear", Icons.Outlined.ClearAll, enabled = chosen.isNotEmpty()) { tapped = emptyList() }
+                ChoiceOk(decision, fits) { cast.answer(Answer.Modes(chosenNow())) }
+            } else OkRow(decision, fits) { cast.answer(Answer.Modes(chosenNow())) }
         }
     }
 }
@@ -761,10 +783,17 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColorsSection(cast: FlowQuestions, decision: Decision.ChooseColors) {
-    var chosen by remember(decision.id) { mutableStateOf(listOf<arcanum.api.Color>()) }
+    // STK-176: their places in [Decision.ChooseColors.among], saved, so hiding the panel with the eye keeps them
+    val asked = cast.asked(decision)
+    var picked by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "colors/${asked.value}") { mutableStateOf(listOf<Int>()) }
+    fun chosenNow() = picked.mapNotNull { decision.among.getOrNull(it) }
+    val chosen = chosenNow()
+    fun said() = chosenNow().joinToString { it.symbol.toString() }
+    KeptInput("colours chosen of ${decision.id.value}", "[${said()}]")
     fun toggle(color: arcanum.api.Color) {
-        chosen = if (color in chosen) chosen - color else chosen + color
-        AppLog.info("decision", "Colours of ${decision.id.value} (${decision.min} to ${decision.max}): ${chosen.joinToString { it.symbol.toString() }}")
+        val place = decision.among.indexOf(color)
+        picked = if (place in picked) picked - place else picked + place
+        AppLog.info("decision", "Colours of ${decision.id.value} (${decision.min} to ${decision.max}): ${said()}")
     }
     NumberedOptions(decision.among.map { color -> { toggle(color) } })
     Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
@@ -776,7 +805,7 @@ private fun ColorsSection(cast: FlowQuestions, decision: Decision.ChooseColors) 
                 }
             }, trailingIcon = { ModeMark(color in chosen) }, label = { Text(colorName(color.symbol)) })
         }
-        OkRow(decision, chosen.size in decision.min..decision.max) { cast.answer(Answer.Colors(chosen)) }
+        OkRow(decision, chosen.size in decision.min..decision.max) { cast.answer(Answer.Colors(chosenNow())) }
     }
 }
 

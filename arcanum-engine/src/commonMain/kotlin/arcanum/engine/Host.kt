@@ -86,7 +86,8 @@ object Host {
      * the Stack (CR 701.20a: "Whenever you reveal …", miracle). A host shows a player what [state] knows
      * of these and nothing of the rest: of the others' cards, of [GameState.pending] decisions of other players over
      * cards not among these, and of [arcanum.engine.change.Change.Shown]s to other players. While [player] controls
-     * another player ([decider]), also what that player may see of objects in the game (CR 724.4).
+     * another player ([decider]), also what that player may see of objects in the game, those [arcanum.engine.change.Change.Shown] to them included
+     * (CR 724.4).
      */
     fun visible(state: GameState, player: PlayerId): Set<arcanum.engine.state.ObjectId> =
         arcanum.engine.action.Knowledge.visible(state, Engine.view(state), player)
@@ -100,7 +101,7 @@ object Host {
      * The cards whose identity [changes] (made on [before] in order, such as an [Outcome]'s) show [viewer] at some moment
      * that [visible] didn't give them in [before]: put where they may see them (a hand they own, a public zone face up),
      * turned face up or revealed (CR 701.20, 708.9), looked at ([Change.Shown]: a search, scry, look, the cards of a choice
-     * among hidden cards), or that they may look at once the changes are made (CR 401.5). Compared by card, so a card
+     * among hidden cards), also by the player [viewer] controls at that moment (CR 724.4), or that they may look at once the changes are made (CR 401.5). Compared by card, so a card
      * changing zones (a new object, CR 400.7) isn't new; cards that didn't exist in [before] (tokens, copies) were hidden
      * from nobody and aren't counted. Works on a copy: [before] isn't changed. A host uses it to keep a player from learning hidden cards
      * by going on (ATW's async play, I-D56) or to tell whether taking an event back would forget something seen.
@@ -149,8 +150,20 @@ object Host {
     }
 
     /**
-     * Whether [a] and [b] are the same game position: equal in everything but the tagged events they keep, the timestamp counter
-     * and the order of the libraries (the host's randomness, D25). Everything else the engine decides with (the objects, zones,
+     * Asks [player] every choice of theirs from now on ([on]), or as usual again: also one with a single possible answer, which the engine otherwise makes
+     * itself (P5). For a host where what a player chose matters as such, as when their play is recorded to be made again on another board, where the same
+     * choice may have more answers. Nothing is asked where there is nothing to choose, nor of the order of one thing, counters of one kind or damage
+     * that can be divided one way only; a payment's mana abilities ask nothing new. A [Change.AskedEveryChoice], kept in the state
+     * ([GameState.askedEveryChoice]) so that every copy of the game asks alike; null when it is so already, and while a decision is open (its step is redone
+     * from the start with the answers so far, D29, and has to ask the same). While another player controls [player] (CR 724), the controller's
+     * setting counts ([decider]).
+     */
+    fun askEveryChoice(state: GameState, player: PlayerId, on: Boolean): Change.AskedEveryChoice? =
+        if (state.pending != null || (player in state.askedEveryChoice) == on) null else Change.AskedEveryChoice(player, !on, on)
+
+    /**
+     * Whether [a] and [b] are the same game position: equal in everything but the tagged events they keep, the timestamp counter,
+     * which players are asked every choice ([askEveryChoice]) and the order of the libraries (the host's randomness, D25). Everything else the engine decides with (the objects, zones,
      * Stack, effects, turn, priority, statuses, the open decision, its bookkeeping, the input count) is compared: a host that
      * keeps a decision asked on one state for another asks this.
      */

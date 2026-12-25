@@ -48,7 +48,7 @@ private val GLOW_SIDES = listOf(WindowSide.Left, WindowSide.Top, WindowSide.Righ
 /**
  * TBL-250 (owner, 2026-12-24): while some of the cards the viewer can pick now ([picks], by id) lie out of the battlefields' window
  * ([ChoiceWindow]: past the table's edges, under an open panel or the Stack), a violet glow at the window's border on each side toward
- * them, with how many ("+3"). Drawn over the table and under its panels; it takes no touches. The camera is read only to work the
+ * them, with how many ("+3"); some behind a panel, from each of its edges the table shows beside. Drawn over the table and under its panels; it takes no touches. The camera is read only to work the
  * glows out, so a pan composes this again only as a count or a side changes.
  */
 @Composable
@@ -56,12 +56,12 @@ fun HiddenChoicesGlow(picks: Set<String>, sceneNow: State<LaidScene>, panels: Do
     val cards = rememberUpdatedState(picks)
     val now = rememberUpdatedState(sceneNow)
     val glows by remember(panels) { derivedStateOf {
-        // WEB-019: nothing on the table can be picked under a centred overlay
+        // WEB-080, WEB-144: under a centred overlay only the cards that can pay take clicks; those out of view get no glow
         if (cards.value.isEmpty() || panels.blocking) emptyList() else now.value.value.scene.let { scene ->
             ChoiceWindow.of(scene, panels.covering)?.glows(scene.choicePlaces(cards.value)).orEmpty() }
     } }
     // For a report of a wrong count, once it has stood a moment (a pan passes many)
-    val said = glows.joinToString { "${it.count} ${it.side.where}" }
+    val said = glows.joinToString { "${it.count} ${it.side.where}${if (it.around.isEmpty()) "" else " (around the panel: ${it.around.size + it.lines.size} edges)"}" }
     LaunchedEffect(said) {
         delay(500)
         if (said.isNotEmpty()) AppLog.info("table", "Cards to pick out of view: $said (of ${cards.value.size} to pick, " +
@@ -79,7 +79,10 @@ private fun SideGlow(side: WindowSide, glow: BorderGlow?) {
     if (glow != null) last[0] = glow
     val shown = last[0]?.takeIf { glow != null || visible } ?: return
     val scale = shown.scale
-    Canvas(Modifier.fillMaxSize()) { for (line in shown.lines) borderGlow(side, line, level.value, scale) }
+    Canvas(Modifier.fillMaxSize()) {
+        for (line in shown.lines) borderGlow(side, line, level.value, scale)
+        for (edge in shown.around) borderGlow(edge.side, edge.line, level.value, scale)
+    }
     Text("+${shown.count}", Modifier.layout { measurable, constraints ->
         val pill = measurable.measure(Constraints())
         val x = shown.badge.x.dp.toPx(); val y = shown.badge.y.dp.toPx(); val off = BADGE_OFF.dp.toPx() * scale

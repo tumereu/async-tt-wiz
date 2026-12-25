@@ -95,19 +95,22 @@ internal object Casts {
         // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden)
         if (ways.none) return null
         if (act.state.obj(id) == null) return null
+        val mark = act.recorder.changes.size
+        /** Nor one that can't be cast or played after all (its targets, its mana, CR 601.2c, 601.2h, 734.1). */
+        fun nothing(): ObjectId? = null.also { act.recorder.rollback(mark) }
         act.show(caster, listOf(id), public = true)
-        val c = act.view()[id]?.characteristics ?: return null
+        val c = act.view()[id]?.characteristics ?: return nothing()
         if (c.isType(CardType.Land)) {
             // CR 305.1: a land is played, not cast
-            if (effect.how != PlayKind.Play) return null
+            if (effect.how != PlayKind.Play) return nothing()
             // CR 305.2a-b, 305.3: playing a land during a resolution counts as a land play; ignored on another player's turn or with no
             // land plays left; bro sweep: nor when an effect says the player can't play that land ("can't play land cards from exile",
             // CR 101.2), as for any land play
             val turn = act.state.turn
             val played = turn.landsPlayed[caster] ?: 0
             val snap = arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() })
-            if (turn.active != caster || played >= arcanum.engine.casting.Legality.landPlays(snap, caster)) return null
-            if (arcanum.engine.casting.Legality.cantPlayLandBy(snap, caster, id)) return null
+            if (turn.active != caster || played >= arcanum.engine.casting.Legality.landPlays(snap, caster)) return nothing()
+            if (arcanum.engine.casting.Legality.cantPlayLandBy(snap, caster, id)) return nothing()
             act.record(arcanum.engine.change.Changes.step(act.state, turn.copy(landsPlayed = turn.landsPlayed + (caster to played + 1))))
             Actions.move(act, scope.cause, listOf(PlannedMove(id, Zone.Battlefield, controller = caster, meanings = listOf(Meaning.PlayedLand))))
             return null
@@ -122,7 +125,7 @@ internal object Casts {
         } }) }
         return arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
             effect.costChange, onlyFaces = ways.faces, keyword = effect.keyword, fusedAllowed = ways.fused, prototypedAllowed = ways.prototyped,
-            bestowedAllowed = ways.bestowed)
+            bestowedAllowed = ways.bestowed) ?: nothing()
     }
 
     /** cr 03: whether [id], a split card with fuse in [caster]'s hand, may be cast with both halves by this effect (CR 702.102a): the fused
@@ -283,7 +286,11 @@ internal object Casts {
                     // the others still do (CR 601.2c, 603.3d)
                     if (options.isEmpty()) continue
                     if ((!Targeting.possible(slot, options, min, pe) || (max != null && min > max)) && required) return null
-                    val chosen = if (options.size <= min) options else Targeting.choose(act, controller, source, slot, options, min, max, pe)
+                    val chosen = when {
+                        options.size > min -> Targeting.choose(act, controller, source, slot, options, min, max, pe)
+                        act.asksEvery(controller) -> act.chooseTargets(controller, source, slot.name, options, options.size, options.size)
+                        else -> options
+                    }
                     chosenAll += chosen
                     chosen.forEach { _ -> chosenFor += p }
                 }
@@ -301,16 +308,19 @@ internal object Casts {
             // CR 603.3d: too few legal targets, or no group of them within the slot's limits on each other (CR 601.2c), or a divided
             // amount too small to give each of the fewest targets one (CR 601.2d)
             if ((!Targeting.possible(slot, options, min, e) || (max != null && min > max)) && required) return null
-            // P5: no decision when every legal target must be chosen, nor when none can be ("up to X", X = 0)
+            // P5: no decision when every legal target must be chosen, nor when none can be ("up to X", X = 0); a player asked every
+            // choice is asked the first of these (Host.askEveryChoice): whoever chooses it
+            val choosers = slot.chosenBy?.let { by -> act.state.playersFrom(controller).filter { e.matches(by, it) }.ifEmpty { null } } ?: listOf(controller)
             val chosen = when {
                 max != null && max <= 0 -> emptyList()
-                options.size <= min -> options
+                options.size <= min -> if (options.isEmpty() || slot.atRandom || choosers.none { act.asksEvery(it) }) options
+                    else (act.whoChooses(controller, source, choosers) ?: controller).let { by ->
+                        if (act.asksEvery(by)) act.chooseTargets(by, source, slot.name, options, options.size, options.size) else options }
                 // dgm: "target … chosen at random": the host picks one (a die with a side for each legal target)
                 slot.atRandom -> listOfNotNull(options.getOrNull((act.random(controller, source,
                     arcanum.engine.decision.RandomKind.Die(options.size, 1)) as Answer.DieRolls).results.single() - 1))
                 // rvr fixes: "target … of an opponent's choice": the controller picks which opponent, who chooses it (CR 601.2c; 801.5a's example)
-                slot.chosenBy != null -> act.chooseTargets(act.choosePlayer(controller, source, act.state.playersFrom(controller).filter { e.matches(slot.chosenBy!!, it) })
-                    ?: controller, source, slot.name, options, min, max)
+                slot.chosenBy != null -> act.chooseTargets(act.whoChooses(controller, source, choosers) ?: controller, source, slot.name, options, min, max)
                 else -> act.chooseTargets(controller, source, slot.name, options, min, max)
             }
             // mkm fixes: one controller or owner, shared or different qualities, a total: as for a spell (CR 603.3d, 601.2c)

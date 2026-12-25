@@ -140,16 +140,29 @@ object Autoplays {
         else -> false
     }
 
-    /** The ability and question of "you may" [decision]: the spell or ability resolving that asks it ([resolving]). */
+    /** The ability and question of "you may" [decision]: the spell or ability resolving that asks it ([resolving]), or what asks
+     * for the reveal of a card being drawn ([revealing]), whose ability is the question's own sentence. */
     private fun mayKey(model: GameModel, decision: Decision.May): Pair<AbilityKey, String>? {
         val item = resolving(model.engine) ?: return null
+        revealing(model, decision, item)?.let { id -> return nameOf(model, id, item)?.let { AbilityKey(it, decision.text) to decision.text } }
         val source = itemSource(item)
         val name = nameOf(model, source, item) ?: return null
         val text = abilityText(item.ability) ?: item.origin?.key ?: return null
         return AbilityKey(name, text) to decision.text
     }
 
-    private fun mayCard(model: GameModel, decision: Decision.May): String? = resolving(model.engine)?.let(::itemSource)?.let(::cardOf)
+    private fun mayCard(model: GameModel, decision: Decision.May): String? =
+        resolving(model.engine)?.let { revealing(model, decision, it) ?: itemSource(it) }?.let(::cardOf)
+
+    /**
+     * What asks for the reveal of a card being drawn while [item] resolves, null when [decision] isn't that question: the card drawn
+     * itself, in the library until it is answered (miracle, CR 702.94a), or a permanent, about that card ([Decision.May.about]). It is
+     * no question of [item], which only draws: kept for [item], one card's remembered answer was given for every other miracle card
+     * [item] drew later (push review 2026-12-24).
+     */
+    private fun revealing(model: GameModel, decision: Decision.May, item: StackItem): ObjectId? = decision.source?.takeIf {
+        decision.about.isNotEmpty() || it != itemSource(item) && model.engine.obj(it)?.zone == arcanum.api.Zone.Library
+    }
 
     /** The spell or ability whose resolution the open decision on [state] is part of (CR 608.2), or null (a cast's question,
      * a trigger being put on the Stack, a turn-based action). */

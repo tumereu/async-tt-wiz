@@ -279,16 +279,19 @@ internal object Combat {
         if (updated != combat) recorder.record(Change.Combat(combat, updated))
         // CR 510.1, reaudit cr 16: 802.5: the active player's attackers first, then the blockers, their players' in APNAP order
         val apnap = s.apnap()
-        val ordered = dealers.filter { id -> updated.attackers.any { it.id == id } } +
+        // cr 25, CR 702.19b, 510.1e: an attacker with trample whose blocker blocks others too is asked after them, those with deathtouch first: what
+        // they assign to that blocker counts, in whatever order they were declared
+        val sharing = dealers.filter { id -> trample(snap, id) && updated.blockers.any { b -> id in b.attackers && b.attackers.size > 1 } }
+            .sortedBy { !has(snap, it, Mechanic.Deathtouch) }
+        val ordered = dealers.filter { id -> id !in sharing && updated.attackers.any { it.id == id } } + sharing +
             dealers.filter { id -> updated.blockers.any { it.id == id } && updated.attackers.none { it.id == id } }
                 .sortedBy { id -> apnap.indexOf(updated.blockers.first { it.id == id }.player ?: snap.board.controller(id)) }
         val assigned = mutableListOf<Assignment>()
         val toDecide = mutableListOf<ObjectId>()
         ordered.forEach { id ->
-            when (val plan = assignmentOf(snap, id, assigned)) {
-                is Plan.Fixed -> assigned += plan.assignments
-                is Plan.Choice -> toDecide += id
-            }
+            val plan = assignmentOf(snap, id, assigned)
+            // (after an open choice it waits for the answer)
+            if (plan is Plan.Fixed && (id !in sharing || toDecide.isEmpty())) assigned += plan.assignments else toDecide += id
         }
         return continueAssigning(recorder, TurnAction.CombatDamage(firstStep, assigned, toDecide))
     }
@@ -323,13 +326,16 @@ internal object Combat {
     }
 
     /** Lethal damage for [target] from [source] (CR 120.4a, 702.19b): toughness less damage already marked and damage
-     * other creatures assign to it in this step ([assigned]); any damage from a deathtouch source is lethal (CR 702.2c). */
+     * other creatures assign to it in this step ([assigned]); any damage from a deathtouch source is lethal (CR 702.2c), cr 25: also what
+     * another creature assigns to a creature. */
     private fun lethal(snap: Snapshot, source: ObjectId, target: ObjectId, assigned: List<Assignment>): Int {
-        val other = assigned.filter { it.source != source && it.target == TargetRef.Object(target) }.sumOf { it.amount }
+        val others = assigned.filter { it.source != source && it.target == TargetRef.Object(target) }
+        val other = others.sumOf { it.amount }
         // mh2: a planeswalker's lethal damage is its loyalty (CR 702.19c)
         val chars = snap.view[target]?.characteristics
         if (chars != null && chars.isType(CardType.Planeswalker) && !chars.isType(CardType.Creature))
             return ((snap.state.obj(target)?.counters(arcanum.api.CounterKind.Loyalty) ?: 0) - other).coerceAtLeast(0)
+        if (others.any { it.amount > 0 && has(snap, it.source, Mechanic.Deathtouch) }) return 0
         // iko: under "lethal damage ... is determined by their power" the blocker's power (CR 702.19b, 120.6)
         val remaining = ((snap.view[target]?.lethalDamageMeasure ?: 0) - (snap.state.obj(target)?.damage ?: 0) - other).coerceAtLeast(0)
         return if (remaining > 0 && has(snap, source, Mechanic.Deathtouch)) 1 else remaining

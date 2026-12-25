@@ -15,6 +15,7 @@ import arcanum.api.Players
 import arcanum.api.Step
 import arcanum.api.TurnStep
 import arcanum.api.Value
+import arcanum.engine.Host
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -30,6 +31,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
@@ -263,6 +265,18 @@ class EmnFixesScenariosTest {
         resolveAll()
         alice.activates(warden, x = 1)
         assertEquals(1, decision<Decision.Targets>().max)
+    }
+
+    // The same for a player asked every choice, also one with a single possible answer (Host.askEveryChoice): "X target creatures" with X = 0 leaves nothing to
+    // choose, though a creature is there (CR 601.2c, 602.2b)
+    @Test
+    fun aPlayerAskedEveryChoiceIsAskedForNoTargetsForZeroEither() = scenario(players = 3) {
+        alice.battlefield(warden, "Island")
+        bob.battlefield(squire)
+        change(assertNotNull(Host.askEveryChoice(state, alice.id, true)))
+        alice.activates(warden, x = 0)
+        assertNull(pending)
+        assertEquals(1, state.stack.size)
     }
 
     // CR 603.3d, 701.22d: scrying with no library looks at no card: "up to X target creatures" has none to choose

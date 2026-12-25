@@ -8,8 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import org.asyncttwiz.android.EngineGameFixture.Choices
 import org.asyncttwiz.protocol.PlayZone
 import org.junit.After
@@ -121,6 +125,11 @@ class CastabilityScreensTest {
         assertEquals(1, options.size, "only the tapped creature")
         captureShot("$SCREENSHOTS/castability/target-unaffordable.png",
             "Alice cast her Ember Rebuke with one Ember Geode out: the target bar is open, her tapped Drowsy Pup glows as a target she can pay for, and her untapped Ash Pup doesn't glow, its {3}{R} being more than she has.")
+        // TBL-118, TBL-212 (push review 2026-12-24): a tap on it shakes it, saying it costs too much; one on a card that is no target says that
+        kit.tap(kit.item(kit.atw(kit.field(Choices.PUP).single())))
+        assertEquals(CANT_PAY, toolkit.shaking?.reason)
+        kit.tap(kit.item(kit.atw(kit.field(Choices.GEODE).single())))
+        assertEquals(NOT_A_TARGET, toolkit.shaking?.reason)
     }
 
     // STK-047, STK-149, CR 601.2f: enough for both: both glow
@@ -171,6 +180,39 @@ class CastabilityScreensTest {
         refresh()
         captureShot("$SCREENSHOTS/castability/signet-chain.png",
             "Alice cast her Blue Note ({U}) with Autotap off, the table panned up, and tapped her Ember Signet and an Ember Shard: both are outlined in amber on the table and the panel names neither, the Shard paying the Signet's {1} and the Signet's {U} the Note.")
+    }
+
+    // STK-138, STK-052, CR 601.2c: "target nonland permanent with mana value X" with permanents of 0 and 2: at 1 the panel says that nothing can be targeted; with X answered and the payment open (STK-024: convoke), each
+    // step of its − and + is answered at once, so − passes 1 on its way to 0, whose targets are other ones
+    @Test fun anXWithNothingToTargetIsSaidAndPassed() {
+        dealt(listOf(Choices.REWIND, Choices.GEODE, Choices.HEDGE_CUB), Choices.REWIND, Choices.GEODE, Choices.GEODE, Choices.GEODE, Choices.HEDGE_CUB)
+        plays(Choices.GEODE, Choices.GEODE, Choices.GEODE, Choices.HEDGE_CUB)
+        assertTrue(toolkit.cast.start(kit.atw(kit.hand(Choices.REWIND).first())), "the cast begins: ${toolkit.error}")
+        render()
+        compose.onNodeWithText("Nothing to target with this X.").assertDoesNotExist()
+        compose.onNodeWithContentDescription("One more").performClick()
+        refresh()
+        compose.onNodeWithText("Nothing to target with this X.").assertExists()
+        compose.onNodeWithText("Cast").assertIsNotEnabled()
+        captureShot("$SCREENSHOTS/castability/x-nothing-to-target.png",
+            "Alice began casting Ember Rewind ({X}, convoke: returns a nonland permanent with mana value X), with permanents of mana value 0 and 2 out, and tapped + once: at X = 1 the cast panel says that there is nothing to target with this X and Cast is greyed; + goes on to 2.")
+        compose.onNodeWithContentDescription("One more").performClick()
+        refresh()
+        compose.onNodeWithText("Nothing to target with this X.").assertDoesNotExist()
+        compose.onNodeWithText("Cast").assertIsEnabled().performClick()
+        refresh()
+        val cub = kit.field(Choices.HEDGE_CUB).single()
+        fun targets() = toolkit.cast.pick!!.options.toList()
+        assertTrue(toolkit.cast.targeting, "X answered, the target is next")
+        assertEquals(listOf<arcanum.engine.state.TargetRef>(arcanum.engine.state.TargetRef.Object(cub)), targets())
+        kit.tap(kit.item(kit.atw(cub)))
+        refresh()
+        assertFalse(toolkit.cast.targeting, "the payment is open")
+        compose.onNodeWithContentDescription("Value 2").assertExists()
+        compose.onNodeWithContentDescription("Down to 0").performClick()
+        refresh()
+        assertTrue(toolkit.cast.targeting, "with another X the target is chosen again")
+        assertEquals(3, targets().size, "the Geodes")
     }
 
     // STK-024, STK-158 (owner 2026-11-08): a pick stays and Autotap fills in the rest

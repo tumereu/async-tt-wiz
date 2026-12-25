@@ -29,6 +29,7 @@ import arcanum.api.Trigger
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -200,9 +201,9 @@ class LtrChunk07RedTest {
         text = "Damage can't be prevented this turn. Flame, Fury, Foes! deals X damage to target creature and 1 damage to each other creature with the same controller.",
     ) parsesTo abilities(
         spell(doing(Effect.ApplyMechanics(listOf(Mechanic.DamageCantBePrevented(EventPattern.Damage(ObjectFilter.Any, RecipientFilter()))), null, Duration.EndOfTurn)),
-            damage(Value.Announced(name = "X"), toObjects(target("creature"))),
-            damage(1, toObjects(Objects.Each(and(creature, not(ObjectFilter.Is(target("creature"))),
-                ObjectFilter.ControlledBy(PlayerFilter.Is(Players.ControllerOf(target("creature")))))))),
+            atOnce(damage(Value.Announced(name = "X"), toObjects(target("creature"))),
+                damage(1, toObjects(Objects.Each(and(creature, not(ObjectFilter.Is(target("creature"))),
+                    ObjectFilter.ControlledBy(PlayerFilter.Is(Players.ControllerOf(target("creature"))))))))),
             targets = listOf(slot("creature", creature)), announced = listOf("X")),
     )
 

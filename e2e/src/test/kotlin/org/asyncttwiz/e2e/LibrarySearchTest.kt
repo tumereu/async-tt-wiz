@@ -67,6 +67,9 @@ class LibrarySearchTest : E2e() {
             if (alice.stepArrow() == "Resolve" || alice.stepArrow() == "Pass") alice.once { alice.tap(alice.stepArrow()!!) }
             alice.state.pending?.decision is Decision.May && alice.showsText("Yes")
         }
+        // STK-285 (owner, 2026-12-25): the yes or no is titled by what it asks, never "You may"
+        assertTrue(alice.shows(hasText("Search your library?") and isHeading()), "titled by its verb: ${alice.screen()}")
+        assertFalse(alice.shows(hasText("You may") and isHeading()), "no \"You may\" title: ${alice.screen()}")
         alice.text("Yes").performClick()
         waitUntil("Alice's search: ${alice.screen()}") {
             alice.state.pending?.decision is Decision.ChooseObjects && alice.shows(hasContentDescription("Ember Recruiter") and inPanel)

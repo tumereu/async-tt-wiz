@@ -111,6 +111,8 @@ internal object Triggers {
         found += additional(state, now, change, found, before?.let { b -> ViewBoard(b, beforeView!!.value) })
         // CR 727.2: the initiative's inherent triggered abilities
         found += arcanum.engine.dungeon.Dungeons.inherent(state, now, change)
+        // CR 726.2: the monarch's inherent triggered abilities
+        found += arcanum.engine.turn.Monarch.inherent(state, change)
         // CR 702.179d: speed's inherent triggered ability
         found += arcanum.engine.turn.Speed.inherent(state, now, change)
         val delayedFired = mutableListOf<arcanum.engine.state.DelayedTrigger>()
@@ -178,7 +180,32 @@ internal object Triggers {
     fun addWaiting(recorder: Recorder, triggers: List<WaitingTrigger>) {
         if (triggers.isEmpty()) return
         val before = recorder.state.triggered.toList()
-        recorder.record(Change.TriggersWaiting(before, before + triggers))
+        val state = recorder.state
+        recorder.record(Change.TriggersWaiting(before, before + triggers.map { t ->
+            if (!untilEvent((t.ability as? Ability.Triggered)?.instructions)) t
+            else t.copy(names = t.names.with(TRIGGERED_AT, arcanum.engine.state.NamedValue.Number(state.eventsOf(state.turn.number).size)))
+        }))
+    }
+
+    /** vcube: how many events of the turn had happened as an ability that moves something "until" an event triggered (CR 610.3b). */
+    internal const val TRIGGERED_AT = "\$triggered-at"
+
+    /** Whether [instructions] move something until an event ([arcanum.api.Effect.Move.untilEvent]). */
+    private fun untilEvent(instructions: arcanum.api.Instructions?): Boolean {
+        fun waits(steps: List<arcanum.api.Step>): Boolean = steps.any { s ->
+            when (s) {
+                is arcanum.api.Step.Do -> (s.effect as? arcanum.api.Effect.Move)?.untilEvent != null
+                is arcanum.api.Step.May -> waits(s.steps)
+                is arcanum.api.Step.Pay -> waits(s.steps)
+                is arcanum.api.Step.Simultaneously -> waits(s.steps)
+                is arcanum.api.Step.If -> waits(s.then) || waits(s.otherwise)
+                is arcanum.api.Step.ForEach -> waits(s.steps)
+                is arcanum.api.Step.Repeat -> waits(s.steps)
+                is arcanum.api.Step.RepeatWhile -> waits(s.steps)
+                else -> false
+            }
+        }
+        return instructions != null && (waits(instructions.steps) || instructions.modes?.options.orEmpty().any { untilEvent(it.instructions) })
     }
 
     // fra
@@ -269,11 +296,15 @@ internal object Triggers {
         fun on(e: Evaluator?, part: Change?) = if (e == null || part == null) emptyList() else EventMatcher.instances(e, pattern, part, door = door)
         if (change !is Change.ZoneChange) return if (looksBackFor(pattern, change)) on(sight.back, change) else on(sight.ahead, change)
         val fromAnywhere = pattern is arcanum.api.EventPattern.ZoneChange && pattern.from == null && pattern.to != Zone.Battlefield
-        val (back, ahead) = change.moves.partition { m ->
+        // cr 20, CR 603.6c, 731.3, 713.8: the cards of a merged or melded permanent each put into a zone "from anywhere": no look back, each as it is
+        // there, but never the move that made the ability's own object
+        val split = if (pattern is arcanum.api.EventPattern.ZoneChange && EventMatcher.eachCard(pattern)) change.moves.filter { it.parts.isNotEmpty() } else emptyList()
+        val cards = split.flatMap { EventMatcher.components(it) }.filter { it.after.id != sight.self }
+        val (back, ahead) = change.moves.filter { it !in split }.partition { m ->
             looksBack(m) && !(sight.self != null && fromAnywhere && m.after.id != sight.self) || leavesGraveyard(pattern, m)
         }
         fun part(moves: List<arcanum.engine.change.Move>) = if (moves.size == change.moves.size) change else moves.takeIf { it.isNotEmpty() }?.let { change.copy(moves = it) }
-        return on(sight.back, part(back)) + on(sight.ahead, part(ahead))
+        return on(sight.back, part(back)) + on(sight.ahead, if (cards.isEmpty()) part(ahead) else change.copy(moves = ahead + cards))
     }
 
     /** An event other than a zone change that looks back for [pattern]: control passing looks back for "loses control of" and "gains
@@ -592,6 +623,8 @@ internal object Triggers {
                 runOneShots(act)
                 return Progress.Done
             }
+            // cr 20, CR 725.1c, f: while the turn is being ended no triggered ability is put on the Stack: those that trigger wait for the cleanup step
+            if (recorder.state.turn.endingTurn) return Progress.Done
             recorder.record(Change.TriggersWaiting(waiting, emptyList()))
             // CR 603.3b: APNAP order: the active player's go on the Stack first, so they resolve last
             fun put(triggers: List<WaitingTrigger>) = act.state.apnap().forEach { player ->

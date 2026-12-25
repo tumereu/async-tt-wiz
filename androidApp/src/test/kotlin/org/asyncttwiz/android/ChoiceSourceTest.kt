@@ -336,10 +336,10 @@ class ChoiceSourceTest {
     @Test fun aCopysNewTargetsAskAboutTheAbilityItCopies() {
         val kit = copiedSeerTrigger()
         render(kit)
-        sourceAtTheRight("Automatum choice", "You may", Choices.SEER)
+        sourceAtTheRight("Automatum choice", "Choose new targets?", Choices.SEER)
         sourceIsAnAbilityToken("Triggered ability")
         // E12 (owner 2026-11-21): named as the copy, with the copied trigger's whole text
-        sourceNamed("Copy of ${Choices.SEER}'s triggered ability", "You may")
+        sourceNamed("Copy of ${Choices.SEER}'s triggered ability", "Choose new targets?")
         compose.onNodeWithText("When this creature enters, it deals 1 damage to any target.").assertExists()
         compose.onNodeWithText("Choose new targets for the copy?", substring = true).assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/choice-source/copy-new-targets.png",

@@ -52,6 +52,7 @@ class CastChipsTest {
     private val kit by lazy { EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = deck))) }
     private val toolkit get() = kit.toolkit
     private var version by mutableIntStateOf(0)
+    private val bubbles = RefusalBubbles()
 
     @After fun forget() = AutomatumBoards.reset()
 
@@ -59,12 +60,13 @@ class CastChipsTest {
         compose.setContent {
             MaterialTheme {
                 NoRipples {
-                    CompositionLocalProvider(LocalEngineRoutes provides kit.routes) {
+                    CompositionLocalProvider(LocalEngineRoutes provides kit.routes, LocalRefusalBubbles provides bubbles) {
                         Box(Modifier.fillMaxSize()) {
                             version
                             TableSurface(kit.f.game, kit.alice.play(), kit.f.a, false, Modifier.fillMaxSize(), connected = true,
                                 onIntent = toolkit::handle, toolkit = toolkit,
                                 runtime = TableRuntimeHooks(navigation = {}, chat = {}, undo = { kit.routes.undo() }, controlsConnected = true))
+                            RefusalBubbleOverlay(bubbles, Modifier.matchParentSize())
                         }
                     }
                 }
@@ -157,6 +159,83 @@ class CastChipsTest {
         assertTrue(preview.single() in setOf(mountain, shard))
         assertFalse(toolkit.cast.open, "nothing cast")
         assertEquals(card, toolkit.hand.raised)
+    }
+
+    // TBL-212, ZON-111 (review 2026-12-24): a greyed chip held says the engine's reason: Shattered Reason's cycling with no land out
+    @Test fun aHeldGreyedChipSaysWhy() {
+        deck = listOf(Choices.REASON, Choices.SHARD, "Mountain")
+        kit.opening()
+        val card = kit.atw(kit.hand(Choices.REASON).first())
+        render()
+        raise(card)
+        toolkit.hand.held = 1
+        refresh()
+        compose.onNodeWithText("Not enough mana.").assertExists()
+    }
+
+    // ZON-112, TBL-252 (owner, 2026-12-24): a tap on a greyed chip shakes it, the reason rising from it; the card stays raised with its chips and
+    // nothing is sent: Shattered Reason's cycling with no land out
+    @Test fun aTappedGreyedChipShakesSayingWhy() {
+        deck = listOf(Choices.REASON, Choices.SHARD, "Mountain")
+        kit.opening()
+        val card = kit.atw(kit.hand(Choices.REASON).first())
+        render()
+        raise(card)
+        refresh()
+        val greyed = toolkit.hand.chips!!.chips.single { !it.affordable }
+        val tip = kit.alice.device.session.tip
+        assertNull(bubbles.bubble)
+        val chip = compose.onNodeWithContentDescription("Way ${greyed.name} ${greyed.shownCost}")
+        val at = chip.fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = false
+        chip.performTouchInput { click() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        val bubble = assertNotNull(bubbles.bubble, "a bubble")
+        assertEquals("Not enough mana.", bubble.text)
+        assertEquals(at.center.x, assertNotNull(bubble.anchor).center.x, 4f, "it rises from the chip")
+        assertEquals(card, toolkit.hand.raised, "still raised")
+        assertFalse(toolkit.cast.open)
+        assertEquals(tip, kit.alice.device.session.tip, "nothing sent")
+        captureShot("$SCREENSHOTS/chips/greyed-chip-says-why.png",
+            "Alice raised Shattered Reason in her hand with no land out and tapped its greyed Cycling {R} chip: the chip only shook, a small dark bubble rises from it saying \"Not enough mana.\" for about two seconds, and the card stays raised with its chips.")
+    }
+
+    // ZON-080, ZON-112 (owner, 2026-12-24): a greyed chip held while the board changes (a Food of hers enters) stays held and lets go with the
+    // finger, its details closing; so does one the new board makes payable (a Mountain enters)
+    @Test fun aHeldGreyedChipLetsGoWithTheFingerOnANewBoard() {
+        deck = listOf(Choices.REASON, Choices.PIE, "Mountain")
+        kit.opening()
+        val card = kit.atw(kit.hand(Choices.REASON).first())
+        render()
+        raise(card)
+        refresh()
+        val chips = toolkit.hand.chips!!.chips
+        val greyed = chips.indexOfFirst { !it.affordable }
+        val chip = compose.onNodeWithContentDescription("Way ${chips[greyed].name} ${chips[greyed].shownCost}")
+        fun holdThrough(change: () -> Unit) {
+            chip.performTouchInput { down(center); advanceEventTime(1000); move() }
+            compose.waitForIdle()
+            assertEquals(greyed, toolkit.hand.held, "held")
+            val before = kit.alice.play()
+            change()
+            refresh()
+            assertTrue(before !== kit.alice.play(), "another board")
+            assertEquals(greyed, toolkit.hand.held, "still held on the new board")
+            chip.performTouchInput { up() }
+            compose.waitForIdle()
+            assertNull(toolkit.hand.held, "let go")
+            assertEquals(card, toolkit.hand.raised, "still raised")
+        }
+        holdThrough {
+            val pie = kit.atw(kit.hand(Choices.PIE).first())
+            assertTrue(toolkit.cast.start(pie), "the Food is cast: ${toolkit.error}")
+            kit.playOn("the Food on the battlefield") { pie in kit.field(Choices.PIE).map(kit::atw) && kit.aliceMain() }
+        }
+        assertFalse(toolkit.hand.chips!!.chips[greyed].affordable, "nothing pays it yet")
+        holdThrough { kit.playLand() }
+        assertTrue(toolkit.hand.chips!!.chips[greyed].affordable, "the Mountain pays it")
     }
 
     // ZON-080, ZON-110 (owner 2026-11-07): the Broodraider's eight complete ways show as one "Cast…" chip with its cheapest cost the

@@ -222,8 +222,7 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
                         modifier = Modifier.testTag("result-unseen"))
                 // LOB-284 (owner, 2026-12-14): a pod game's match score, a reminder only
                 game.podMatch?.let { match ->
-                    Text(PodBestOfText.lobby(match, accountId, game.opponent(accountId).accountId, gameNames(game)),
-                        Modifier.testTag("lobby-match-score"), style = MaterialTheme.typography.titleSmall)
+                    MatchScoreBar(match, if (game.inviter.accountId == accountId) game.inviter else game.recipient, game.opponent(accountId), gameNames(game))
                 }
                 val own: @Composable (Modifier) -> Unit = { modifier ->
                     OutlinedCard(modifier) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

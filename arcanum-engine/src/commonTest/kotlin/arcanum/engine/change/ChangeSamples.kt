@@ -135,6 +135,7 @@ internal object ChangeSamples {
             on(base, Change.PlayerStatusChanged(alice, null, arcanum.engine.state.PlayerStatus.Speed(2))),
             on(base, Change.GameStatusChanged(null, arcanum.engine.state.GameStatus.DayNight(night = true))),
             on(base, Change.EmptyLibraryDraw(bob, false, true)),
+            on(base, Change.AskedEveryChoice(bob, false, true)),
             on(base, Change.SpentCounted(alice, null, arcanum.engine.state.SpentOnSpells(1, 3))),
             on(base, Change.Shuffle(alice, library, library.reversed().map { it.copy(id = it.id.next()) })),
             on(base, Change.Reorder(Zone.Library, alice, base.player(alice).library, base.player(alice).library.reversed())),

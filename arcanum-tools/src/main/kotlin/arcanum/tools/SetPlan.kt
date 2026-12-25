@@ -13,12 +13,14 @@ import kotlinx.serialization.json.JsonObject
 /**
  * Plans the work on one set so a fresh worker per chunk can start from a small digest: every card's verdict, chunks of the cards
  * that need work, warnings about difficult ones and the audit packets. Writes outside the repository
- * (`set-plans/CODE/`); notes and audit results already there are kept. Args: the set's code. Stops when the set has no
+ * (`set-plans/CODE/`); notes and audit results already there are kept. Args: the set's code, or a [CardList]'s, whose groups
+ * are then the chunks. Stops when the set has no
  * cards to plan, saying why.
  */
 fun main(args: Array<String>) {
     val code = args.firstOrNull()?.uppercase() ?: error("Usage: setPlan CODE")
     var records: List<com.google.gson.JsonObject> = emptyList()
+    val list = orStop { CardList.of(code) }
     forEachPinnedSet(listOf(code)) { _, r -> records = r }
     noCardsReason(code, records)?.let { System.err.println(it); exitProcess(2) }
     val setCards = setCards(records)
@@ -28,7 +30,7 @@ fun main(args: Array<String>) {
         val keywords = card.faces.flatMap { face -> face.getAsJsonArray("keywords")?.map { it.asString }.orEmpty() }.distinct()
         planCard(card.name, card.layout, card.faces.map(::oracleCard), keywords, covered)
     }
-    val plan = SetPlanOutput(code, cards, index, covered.byId.values.joinToString("\n") { it.shape }.lowercase())
+    val plan = SetPlanOutput(code, cards, index, covered.byId.values.joinToString("\n") { it.shape }.lowercase(), list)
     val dir = File(ParserToolPaths.setPlans, code)
     plan.writeTo(dir)
     println("$code, parser version ${OracleParser.VERSION}: ${cards.size} cards, cold read ${plan.coldRead()}")
@@ -157,6 +159,10 @@ internal fun chunksOf(cards: List<PlannedCard>, mechanics: Set<String>): List<Ch
     return all.mapIndexed { i, (theme, group) -> Chunk(i + 1, theme, group) }
 }
 
+/** Cards of [list] that need work, as chunks: each of its groups one, in its order, themed with its title; a group left empty has none. */
+internal fun chunksOf(cards: List<PlannedCard>, list: CardList): List<Chunk> =
+    list.grouped(cards.filter { it.needsWork }) { it.name }.mapIndexed { i, (title, group) -> Chunk(i + 1, title, group) }
+
 /** The mechanics of a set: what MTGJSON lists on its cards that is no simple keyword, by how many cards name it. */
 internal fun setMechanics(cards: List<PlannedCard>): Map<String, Int> =
     cards.flatMap { it.keywords }.groupingBy { it }.eachCount().filterKeys { it.lowercase().replace(' ', '-') !in SIMPLE_KEYWORDS }
@@ -185,12 +191,12 @@ internal fun difficultCards(cards: List<PlannedCard>, index: RuleIndex, lacking:
 
 private const val SEVERAL_CLAUSES = 3
 
-/** All that a plan writes. [shapes]: every tested model, lower case, for what the API seems to know. */
-internal class SetPlanOutput(val code: String, val cards: List<PlannedCard>, val index: RuleIndex, shapes: String) {
+/** All that a plan writes. [shapes]: every tested model, lower case, for what the API seems to know. [list]: the card list planned, when it isn't a set. */
+internal class SetPlanOutput(val code: String, val cards: List<PlannedCard>, val index: RuleIndex, shapes: String, list: CardList? = null) {
     private val mechanics = setMechanics(cards)
     /** What the cards name that the API seems not to have, with how many cards name it. */
     val newMechanics: Map<String, Int> = mechanics.filterKeys { !knownMechanic(it, shapes) }
-    val chunks: List<Chunk> = chunksOf(cards, mechanics.filterValues { it >= 2 }.keys)
+    val chunks: List<Chunk> = list?.takeIf { it.grouped }?.let { chunksOf(cards, it) } ?: chunksOf(cards, mechanics.filterValues { it >= 2 }.keys)
     val difficult: List<DifficultCard> = difficultCards(cards, index, newMechanics.keys)
 
     fun coldRead(): String = "%.1f%% (%d of %d)".format(java.util.Locale.ROOT, 100.0 * cards.count { !it.unread } / maxOf(1, cards.size), cards.count { !it.unread }, cards.size)

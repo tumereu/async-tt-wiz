@@ -171,7 +171,7 @@ internal object Answers {
         is Question.Objects -> {
             val ch = q.choice
             // cr 24: nothing to choose, and nothing needed (evidence 0 from an empty graveyard, CR 701.59a)
-            if (ch.options.isEmpty() && ch.min == 0) Answer.Objects(emptyList())
+            if (ch.total != null && ch.options.isEmpty() && ch.min == 0) Answer.Objects(emptyList())
             else if (ch.total == null && ch.shared == null && ch.distinct == null && ch.max != null && ch.min == ch.max && ch.options.size == ch.min) Answer.Objects(ch.options) else null
         }
         is Question.Target -> if (q.options.isEmpty() && q.min == 0) Answer.Targets(emptyList()) else null

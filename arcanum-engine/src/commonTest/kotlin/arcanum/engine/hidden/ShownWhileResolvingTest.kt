@@ -66,4 +66,22 @@ class ShownWhileResolvingTest {
         assertEquals(alice.id, pending?.player, "asked to discard")
         for (player in players) assertEquals(emptySet(), shownTo(player), "to $player")
     }
+
+    // CR 701.20e, 701.22a: a look an instruction makes is marked as one ([Change.Shown.look]) and is its looker's alone; a scry's isn't
+    @Test
+    fun onlyALookAnInstructionMakesIsMarkedAsOne() = scenario(players = 3) {
+        val spy = Cards.invent("Shown01 Spy", "{0}", "Sorcery", "Look at the top card of target player's library.")
+        val scrying = Cards.invent("Shown01 Scrying", "{0}", "Sorcery", "Scry 1.")
+        alice.hand(spy, scrying)
+        alice.library("Elvish Seer", "Forest")
+        carol.library("Forest", "Elvish Seer")
+        val top = state.player(carol.id).library.first()
+        alice.casts(spy, target = "carol")
+        allPass()
+        fun shown() = applied.filterIsInstance<arcanum.engine.change.Change.Shown>()
+        assertEquals(listOf(arcanum.engine.change.Change.Shown(alice.id, listOf(top), look = true)), shown())
+        alice.casts(scrying)
+        allPass()
+        assertEquals(1, shown().count { it.look }, "the scry's isn't one")
+    }
 }

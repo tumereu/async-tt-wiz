@@ -163,7 +163,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A tap or sacrifice cost "an untapped creature you control" = `CostObjects.Choose(creature, n)`: control and untapped are
   implicit, not in the filter; a source tapped by the same cost's {T} can't also be the tapped creature (`tappedByCost`).
 - Ability words: `abilityWord = "<word>"` on the static, spell or triggered ability; a condition on a trigger is
-  `interveningIf` ("if you control ..."), a "while" on an attack trigger is `triggersOnlyIf`.
+  `interveningIf` ("if you control ..."), a "while" on an attack trigger is `triggersOnlyIf`. A spell's own ability-word
+  paragraph ("<Word> — If ..., X.") is a second spell ability with that `abilityWord` (the engine merges a spell's spell
+  abilities); "deals N instead if ..." is one `Step.If`. "target <subtype>" slots are named after the subtype.
 - "you may <a choice you make>" (put counters on a creature you control) = `Choose` zero-or-one, not `May` + `Choose`;
   when another player makes the choice ("you may have target opponent sacrifice") it stays `May` (CR 608.2d).
 - "you may look ... If you do, ..." is one `Step.May`: a `Step.Pay(steps = [LookAt])` never counts as done.
@@ -192,8 +194,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Damage triggers pick `EventPattern.Damage.per` (CR 603.2c): `Recipient` for "X is dealt damage", `Source` for "X deals
   [combat] damage" with no recipient, default `SourceAndRecipient` for "a source deals damage to Y".
 - "each other player" / "for each other player" is every player but you (`PlayerFilter.Not(You)`), never "opponent":
-  teammates are other players but not opponents (CR 102.3). "Two or more creatures died" counts objects once
-  (`Measure.Objects`), not events (CR 700.4).
+  teammates are other players but not opponents (CR 102.3). "Two or more creatures died" and "for each creature that
+  died this turn" count objects (`Measure.Objects`), not events: one zone change of several objects is one event, so
+  `Measure.Events` fits only "if ... this turn" conditions (CR 700.4).
+- "you cast it [from your hand]" = `Condition.CastFrom(zone, of, by = You[, owner = You])` (CR 601.2a; "your hand" is a
+  card you own, CR 400.3); a passive "it was cast" leaves both null. Cast events and statics: "from your hand"
+  `Filters.castFromOwn(spell)`, "anywhere other than your (their) hand" `Filters.notFromOwnHand(owner)`.
 - "secretly choose A, B, or C" = `Step.Choose(..., secret = true)` (the engine keeps who knows it); "Reveal the <choice>
   you chose" is a cost, `CostPart.RevealChoice`, unpayable without a choice.
 - A battle (Siege) test card is built with `OracleCard(name, cost, type, text, defense = "5")`: `card()` has no defense.
@@ -277,14 +283,15 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
   afterwards only `move(name, zone)`, which fires no triggers: kill a creature with a damage spell to see a dies trigger.
   Face-down in exile: `put(alice, listOf(x), Zone.Exile, faceDown = true)`; another player's permanent: `effect(carol,
-  Mechanic.ControlledBy(Players.You), on = listOf(x), duration = Duration.Indefinitely)`.
+  Mechanic.ControlledBy(Players.You), on = listOf(x), duration = Duration.Indefinitely)`; it is summoning sick for its new
+  controller (its `controlSince`): a second `effect(... GainAbilities(listOf(Keyword.Haste)) ...)` lets it attack.
 - `turn(step = Upkeep)` or `turn(step = End)` fires none of that step's triggers: start in `PrecombatMain` and
   `advanceTo(Upkeep, turn = n)` / `advanceTo(TurnStep.End)`. "In your opening hand": `table(cards(...))` + `startGame`. Going past
   turn 1 needs a library for each player who draws (an empty library loses the game).
 - Opponent's turn: `turn(number = 2, active = bob)`, or `priority = alice` to act in it. After any resolution the active
   player gets priority (CR 117.3b): on your turn `alice.passes()` before the opponent acts; with 3 players priority then
   goes in turn order from the active player (bob active: carol, then alice). `Engine.options(state, p.id)` is empty
-  without priority.
+  without priority: to act in another player's step, `while (state.priority.holder != carol.id) passPriority()` first.
 - `casts(...)` answers targets in slot order, `modes`, `x`, `kicked` (0 declines; without it a kicker card stops at a May
   and later expectations can pass vacuously: assert the spell resolved), `option` ("A or B" costs), `choosing` (cost
   objects), `paying` ("name#1" = the second land of that name). Leftover decisions stay open for `answer(...)`.
@@ -295,7 +302,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   `decision<Decision.ManaPayment>().suggestion` empty. A spell
   with no legal target throws `IllegalArgumentException`, as does casting without permission, a failed activation
   condition, or a cost with no object to sacrifice or discard; the refused cast or activation can leave its `Targets` or
-  `ManaPayment` open, so test one refusal per scenario. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
+  `ManaPayment` open, so test one refusal per scenario, as its last move. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
   itself (CR 107.3b): no `x`. Test a target limit through `decision<Decision.Targets>().max`, not by over-supplying targets.
 - Auto-answers: a cast's or a trigger's lone legal target (a trigger's May is then pending: `playOut(picks)`), a lone
   sacrifice or discard choice, a scry of a one-card library and a cast with one possible payment ask nothing; add a
@@ -405,7 +412,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   ability's choice of objects counting its mana is asked on activation.
 - Engine facts: a search for N plain cards in a hidden zone finds min(N, available) (CR 701.23d), so give the library
   more cards when the test needs the choice; a cost or effect moving a library card makes an ability no mana ability
-  (CR 605.1a); an "instead" replacement of one card in a multi-card move replaces only that card (CR 614.6).
+  (CR 605.1a); an "instead" replacement of one card in a multi-card move replaces only that card (CR 614.6); a resolving
+  instant that moves itself stays there, not in the graveyard (CR 608.2n); a card cast out of an until-leaves exile is a
+  new object, so the exiler leaving returns nothing (CR 400.7); a stolen spell's permanent is its new controller's while
+  `CastFacts.caster` stays (CR 110.2b); an Equipment that becomes a land falls off (CR 704.5n).
 - `castsWithoutCosts` skips target legality and doesn't use up "the next spell" effects: test those with `casts(name)` and
   `decision<Decision.Targets>().options`. Castability: `Engine.options(state, id).filterIsInstance<Input.Cast>()` (`casts`
   starts even an unaffordable cast); activatability: `.any { it is Input.Activate && it.source == card(x) }` while that

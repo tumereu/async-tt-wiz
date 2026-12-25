@@ -53,4 +53,5 @@ TRK Star Trek
 VOW Innistrad: Crimson Vow
 WAR War of the Spark
 WOE Wilds of Eldraine
+XLN Ixalan
 ZNR Zendikar Rising

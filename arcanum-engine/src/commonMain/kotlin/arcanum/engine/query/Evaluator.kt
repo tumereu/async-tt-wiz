@@ -210,7 +210,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         value is arcanum.api.Value.Count && (value.objects as? Objects.Each)?.filter?.let(::filterNamesTested) == true ||
         // reaudit2 fixes 05: the greatest of a value for the tested object's controller or owner ("the greatest power among creatures that
         // player controls", the player being the tested creature's controller, CR 603.10a)
-        value is arcanum.api.Value.GreatestFor && playersNameTested(value.players)
+        value is arcanum.api.Value.GreatestFor && playersNameTested(value.players) ||
+        value is arcanum.api.Value.LeastFor && playersNameTested(value.players)
 
     private fun filterNamesTested(filter: ObjectFilter): Boolean = when (filter) {
         is ObjectFilter.And -> filter.all.any(::filterNamesTested)
@@ -1150,6 +1151,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.If -> if (holds(value.condition)) value(value.then) else value(value.otherwise)
         // gtc chunk 05: the greatest of a value for each player ("the greatest number of cards a player discarded this way")
         is Value.GreatestFor -> players(value.players).maxOfOrNull { p -> with(ctx.copy(testedPlayer = p)).value(value.value) } ?: 0
+        is Value.LeastFor -> players(value.players).minOfOrNull { p -> with(ctx.copy(testedPlayer = p)).value(value.value) } ?: 0
     }
 
     private fun boundNumber(value: NamedValue?): Int = when (value) {

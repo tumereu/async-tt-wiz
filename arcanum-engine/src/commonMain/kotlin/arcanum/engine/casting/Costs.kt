@@ -109,7 +109,11 @@ internal object Costs {
                 CostPart.ItsManaCost -> if (itsManaCost == null) unpayable = true else symbols += withX(itsManaCost, x).symbols
                 // isd: the mana cost of the objects another part of this cost chose (CR 601.2f), unknown until they are chosen; its {X}
                 // is 0 (CR 107.3h)
-                is CostPart.ManaCostOf -> manaCostOf(part.objects)?.forEach { if (it == null) unpayable = true else symbols += withX(it, emptyMap()).symbols }
+                is CostPart.ManaCostOf -> manaCostOf(part.objects)?.let { costs ->
+                    if (costs.any { it == null }) unpayable = true
+                    val cost = ManaCost(costs.filterNotNull().flatMap { withX(it, emptyMap()).symbols })
+                    symbols += (part.less?.let { reduce(cost, it) } ?: cost).symbols
+                }
                 // CR 702.143d, 118.7: "its mana cost reduced by {2}"
                 is CostPart.ItsManaCostLess -> if (itsManaCost == null) unpayable = true else symbols += reduce(withX(itsManaCost, x), part.less).symbols
                 is CostPart.OneOf -> {

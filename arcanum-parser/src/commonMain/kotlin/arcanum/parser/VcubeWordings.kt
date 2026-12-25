@@ -41,13 +41,29 @@ internal object Vcube {
     // vcube chunk 02: Mind Twist, "target player discards X cards at random."
     val TARGET_PLAYER_DISCARDS_AT_RANDOM = Regex("""([Tt]arget (?:opponent|player)) discards (\w+) cards? at random\.""")
     // vcube chunk 02: Exhume, "each player puts a creature card from their graveyard onto the battlefield."
-    val EACH_PLAYER_PUTS_FROM_ONTO_BATTLEFIELD = Regex("""[Ee]ach (player|opponent) puts (\w+) ([^.]+? cards?) from their (graveyard|hand) onto the battlefield\.""")
+    // vcube chunk 03: Show and Tell, "each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield."
+    val EACH_PLAYER_PUTS_FROM_ONTO_BATTLEFIELD = Regex("""[Ee]ach (player|opponent) (puts|may put) (\w+) ([^.]+? cards?) from their (graveyard|hand) onto the battlefield\.""")
     // vcube chunk 02: Animate Dead, "it loses "enchant creature card in a graveyard" and gains "enchant creature put onto the battlefield with this
     // Aura." Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield,
     // that creature's controller sacrifices it."; Necromancy, "it becomes an Aura with "enchant …"" and a target card
     val ENCHANTS_WHAT_IT_PUTS_ONTO_BATTLEFIELD = Regex("""It (?:loses "(enchant [^"]+?)" and gains|(becomes an Aura) with) "(enchant [^"]+?) put onto the battlefield with ([^".]+)\." """ +
         """([^."]+? battlefield(?: tapped)? under your control) and attach ([^."]+?) to it\. When ([^."]+?) leaves the battlefield, that creature's controller sacrifices it\.""")
     val ENCHANTED_CARD_TO_BATTLEFIELD = Regex("""Return enchanted ([^.]+? card) to the battlefield( tapped)? under your control""")
+    // vcube chunk 03: Flash, "You may put a creature card from your hand onto the battlefield. If you do, sacrifice it unless you pay its mana cost
+    // reduced by {2}."
+    val MAY_PUT_SACRIFICE_UNLESS_PAY_ITS_MANA_COST = Regex("""([Yy]ou may put an? [^.]+? from your hand onto the battlefield\.) If you do, sacrifice it unless you pay its mana cost(?: reduced by ((?:\{[^{}]+\})+))?\.""")
+    // vcube chunk 03: Oath of Druids, "that player chooses target player who controls more creatures than they do and is their opponent. The first
+    // player may reveal cards from the top of their library until they reveal a creature card. If the first player does, that player puts that card
+    // onto the battlefield and all other cards revealed this way into their graveyard."
+    val CHOOSES_TARGET_OPPONENT_WITH_MORE_MAY_REVEAL_UNTIL = Regex("""[Tt]hat player chooses target player who controls more ([^.]+?) than they do and is their opponent\. """ +
+        """The first player may reveal cards from the top of their library until they reveal an? ([^.]+? card)\. """ +
+        """If the first player does, that player puts that card onto the battlefield and all other cards revealed this way into their graveyard\.""")
+    // vcube chunk 03: Parallax Wave, "each player returns to the battlefield all cards they own exiled with it."
+    val EACH_PLAYER_RETURNS_ALL_THEY_OWN_EXILED_WITH = Regex("""[Ee]ach player returns to the battlefield all cards they own exiled with (.+)\.""")
+    // vcube chunk 03: Balance, "Each player chooses a number of lands they control equal to the number of lands controlled by the player who controls
+    // the fewest, then sacrifices the rest. Players discard cards and sacrifice creatures the same way."
+    val EACH_KEEPS_AS_MANY_AS_THE_FEWEST = Regex("""[Ee]ach player chooses a number of ([^.,]+?) they control equal to the number of \1 controlled by the player who controls the fewest, then sacrifices the rest\.""")
+    val PLAYERS_THE_SAME_WAY = Regex("""Players discard cards(?: and sacrifice ([^.,]+?))? the same way\.""")
     // vcube chunk 01: Ginger, a token's keywords and quoted abilities ("haste, "{1}: …," and "{2}, {T}, …"")
     val QUOTED = Regex(""""([^"]+)"""")
     val LIST_SEPARATORS = Regex(""",\s*(?:and\s+)?|\s*\band\s+""")

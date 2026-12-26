@@ -4947,20 +4947,22 @@ internal class Sentences(
         return if (event == null && named != null) result.withThatPlayer(named) else result
     }
 
-    /** rna sweep: the one object steps from [stepsFrom] on had a player choose (exactly one) and then sacrificed, destroyed or moved off the
-     * battlefield or elsewhere ([nameTargetPutOntoBattlefield] names one put onto the battlefield); null: none, or not exactly one. */
+    /** rna sweep: the one object steps from [stepsFrom] on had a player choose (exactly one) and then sacrificed, destroyed or moved anywhere but
+     * onto the battlefield ([nameTargetPutOntoBattlefield] names one put there), with no new object bound for it; null: none, or not exactly one. */
     private fun chosenAndActedOn(steps: List<Step>, stepsFrom: Int): Objects? {
         val added = steps.drop(stepsFrom)
         val chosen = added.filterIsInstance<Step.Choose>().singleOrNull { st ->
             (st.choice as? arcanum.api.Choice.Objects)?.let { it.min == Value.Fixed(1) && it.max == Value.Fixed(1) } == true } ?: return null
         val bound = Objects.Bound(chosen.bind)
         val acted = added.any { st -> when (val e = (st as? Step.Do)?.effect) {
-            is Effect.Sacrifice -> e.objects == bound
-            is Effect.Destroy -> e.objects == bound
-            is Effect.Move -> e.objects == bound && e.to.zone != Zone.Battlefield
+            is Effect.Sacrifice -> e.objects == bound && e.postBind == null
+            is Effect.Destroy -> e.objects == bound && e.postBind == null
+            is Effect.Move -> e.objects == bound && e.to.zone != Zone.Battlefield && e.postBind == null
             else -> false
         } }
-        return bound.takeIf { acted }
+        // not when the sentence named the moved card itself (a bound new object, "You may cast that card for as long as it remains exiled",
+        // CR 400.7): what "it" is then is that rule's
+        return bound.takeIf { acted && added.none { st -> ((st as? Step.Do)?.effect as? Effect.Move)?.postBind != null } }
     }
 
     /** dom chunk 06: after a sentence that creates one token, the next sentence's "It deals …" is that token's damage ("III — Create an X/X black Nightmare Horror

@@ -268,7 +268,8 @@ class Reaudit2CrFixes22ScenariosTest {
         resolveAll()
         alice.castsWithoutCosts(tithe)
         resolveAll()
-        playOut(ox, idol, "Swamp")
+        // the Treasure is picked wherever it is offered
+        playOut(ox, "Treasure Token", idol, "Swamp")
         expect {
             alice.graveyard has ox
             alice.graveyard has idol

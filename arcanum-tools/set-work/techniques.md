@@ -212,8 +212,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   you chose" is a cost, `CostPart.RevealChoice`, unpayable without a choice.
 - A battle (Siege) test card is built with `OracleCard(name, cost, type, text, defense = "5")`: `card()` has no defense.
   `OracleCard` takes power and toughness separately: a "4/4" passed as power leaves toughness 0 (`inventFaces` refuses it).
-- "you may pay {X}. If you do, ... X ..." keeps `Pay(Mana {X})` with X chosen as it is paid (CR 107.3f); "search your
-  library and/or graveyard" = `Effect.Search(zonesChosen = true)` (the engine asks `ChooseOption` first, shuffles only a
+- "you may pay {X}. If you do, ... X ..." keeps `Pay(Mana {X})` with X chosen as it is paid (CR 107.3f), X life, lands or
+  cards too; in a trigger, X is the earlier cost's only when that cost had an X (`Sentences.choosesX`, CR 107.3m).
+  "search your library and/or graveyard" = `Effect.Search(zonesChosen = true)` (the engine asks `ChooseOption` first, shuffles only a
   searched library). "When you do, if ..." puts the same If on the reflexive trigger (CR 603.4).
 - "If that creature/it was a <noun>" in a leaves-the-battlefield trigger, or after returning a target to hand or library,
   reads last known information (`EventObject(Before)`, CR 603.10a, 608.2h); "If it was a <... card>" stays the card.
@@ -294,6 +295,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - In a spell or a noncreature permanent's ability, "Other ..." after an instruction on a group is other than that group as
   it was before the instruction: the group is bound first (`Sentences.otherThanTheGroupBefore`, CR 608.2c), and a group a
   later "those"/"they" names is bound the same way (`Sentences.namingTheGroupOnce`). Never repeat the group's filter.
+- "If you would create a token" = `OwnedBy(You)` (the creator owns it, CR 111.2); "would be created under your control" =
+  `ControlledBy(You)`. "The exiled cards" on either face of a double-faced card are linked to the exile on the other
+  (`OracleParser.rememberLinkedExiles`, CR 607.1b).
+- "If <condition>, instead only ..." replaces the whole sentence before it; "you may ... instead" keeps the old instruction
+  when declined (CR 608.2c).
 - A set's `<set>Effect`/`<set>Modify` hook sees "You may pay X. If you do, ..." as one merged sentence: keep a rule's groups
   free of "." and of a leading If/When, or it swallows the payment (CR 118.12).
 
@@ -466,6 +472,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   line in the table of `OgwTriggeredManaPlayedScenariosTest`. A source without such effects must cost the search nothing.
 - An "instead" that starts by moving the object itself (`Actions.goesOn`) happens in the same event: what leaves together
   sees each other leave. A one-use prevention covers everything its source deals in one event (CR 614.6, 615.8).
+- Several control or copy replacements on one entering card or token: the affected player orders them, and each still
+  applies (`Replacements.choose`, CR 616.1b, c, f).
 - A trigger with one legal target takes it without asking: give the board two to assert `Decision.Targets`. An unaffordable
   cast doesn't throw: assert through `Engine.options`.
 - `paying = listOf("Mountain")` is always the first one, even when tapped; the next is `"Mountain#1"`.

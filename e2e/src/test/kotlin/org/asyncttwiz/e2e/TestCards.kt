@@ -398,6 +398,9 @@ object TestCards {
     /** STK-292 (VCUBE chunk 10): a free search of one's library and graveyard for five cards, the rest exiled. */
     val winnowing = card("Ember Winnowing", "Sorcery", "{0}", "Search your library and graveyard for five cards and exile the rest. Put the " +
         "chosen cards on top of your library in any order. You lose half your life, rounded up.")
+    /** TBL-254 (VCUBE chunk 10): a free creature whose chosen colour every card is in addition to its other colours. */
+    val tinter = card("Ember Tinter", "Artifact Creature — Scarecrow", "{0}", "As this creature enters, choose a color.\nAll cards that aren't on " +
+        "the battlefield, spells, and permanents are the chosen color in addition to their other colors.", "1", "3")
     /** A free creature with a trigger of its own when another of its controller's creatures dies (with an Ember Martyr
      * dying: two different triggers, one of a source that has left the battlefield; problem report 3UE2NW). */
     val mourner = card("Ember Mourner", "Creature — Elemental", "{0}", "Whenever another creature you control dies, you gain 1 life.", "1", "1")

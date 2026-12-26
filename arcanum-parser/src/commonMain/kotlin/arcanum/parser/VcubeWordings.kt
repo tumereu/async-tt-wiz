@@ -31,6 +31,8 @@ internal object Vcube {
     // any order." (CR 701.23d, 401.4)
     val SEARCH_LIBRARY_AND_GRAVEYARD_EXILE_REST = Regex("""Search your library and graveyard for (\w+) cards and exile the rest\.""")
     val PUT_CHOSEN_CARDS_ON_TOP = "Put the chosen cards on top of your library in any order."
+    // vcube chunk 10: Painter's Servant (CR 105.3, 613.1e)
+    val EVERYTHING_IS_COLOR_TOO = Regex("""All cards that aren't on the battlefield, spells, and permanents are (the chosen color|\w+) in addition to their other colors\.""")
     // vcube chunk 10: Doomsday, "You lose half your life, rounded up." (CR 107.1a)
     val YOU_LOSE_HALF = Regex("""You lose half your life, rounded (up|down)\.""")
     // vcube chunk 01: Coveted Jewel, "that player draws three cards and gains control of this artifact." (after an event of an opponent's attackers)

@@ -49,4 +49,35 @@ class VcubeChunk10VotesAndColorsTest {
             Step.Do(Effect.LoseLife(Players.You, Value.Half(Value.LifeOf(Players.You), roundUp = true))),
         ),
     )
+
+    private val everything = Affected.Objects(EveryObject.objects)
+
+    // CR 105.3, 611.3, 613.1e: a colour added in every zone, to the cards anywhere but the battlefield, the spells and the permanents
+    @Test
+    fun strawTinter() = card(
+        name = "Straw Tinter",
+        cost = "{2}",
+        type = "Artifact Creature — Scarecrow",
+        pt = "1/3",
+        text = """
+            As this creature enters, choose a color.
+            All cards that aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors.
+        """,
+    ) parsesTo abilities(
+        Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
+            modify = listOf(Modification.AsEnters(listOf(Step.Choose(Choice.Color(), bind = "color", chooser = Players.You, remember = true)))))),
+            affects = Affected.Objects(Objects.Self)),
+        Ability.Static(listOf(Mechanic.SetColors(listOf(ColorRef.Remembered("color")), add = true)), affects = everything),
+    )
+
+    // CR 105.3: the same with a colour it names
+    @Test
+    fun indigoTide() = card(
+        name = "Indigo Tide",
+        cost = "{2}{U}",
+        type = "Enchantment",
+        text = "All cards that aren't on the battlefield, spells, and permanents are blue in addition to their other colors.",
+    ) parsesTo abilities(
+        Ability.Static(listOf(Mechanic.SetColors(listOf(ColorRef.Literal(Color.Blue)), add = true)), affects = everything),
+    )
 }

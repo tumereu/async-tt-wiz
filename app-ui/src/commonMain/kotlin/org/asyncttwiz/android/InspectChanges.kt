@@ -13,23 +13,28 @@ import org.asyncttwiz.protocol.PlayZone
  * source ("+3/+3 until end of turn", "Flying", "Becomes blue": [ComputedBoard.effects], the source kept for pinned mode),
  * what those effects tell it it can't or must do ("Can't block until end of turn", TBL-134), what it is attached to and
  * "Entered this turn". A card with none of them has no lines. A card in exile lists its states and counters (ZON-094, a
- * suspended card's time counters, ZON-091); a spell on the Stack what effects tell it (TBL-134); other cards off the
- * battlefield have none.
+ * suspended card's time counters, ZON-091); a spell on the Stack what effects tell it (TBL-134); any card off the battlefield
+ * the colour an effect adds to every card (TBL-254), and nothing else.
  */
 object InspectChanges {
     fun of(play: TableBoard, viewer: String, cards: List<PlayCard>, names: Map<String, String>): Map<String, List<InspectChange>> {
         val battlefield = play.board.containers.filter { it.zone == PlayZone.BATTLEFIELD }.flatMap { it.cards }.toSet()
         val exile = play.board.containers.filter { it.zone == PlayZone.EXILE }.flatMap { it.cards }.toSet()
         val computed = AutomatumBoards.compute(play, viewer)
+        // TBL-254: the colour an effect adds to every card, wherever this one is
+        val colors = computed.addedColors(cards.map { it.id }.filter { it !in battlefield }.distinct())
+        if (colors.isNotEmpty()) AppLog.info("inspect", "Inspect of ${colors.keys.joinToString()} by ${viewer.take(8)}, off the battlefield: colours added to every card $colors")
         val exiled = cards.filter { it.id in exile }.distinctBy { it.id }.associate { card ->
             card.id to buildList {
                 computed.exileStates[card.id].orEmpty().forEach { add(InspectChange(it)) }
                 counters(card)
+                colors[card.id].orEmpty().forEach { add(InspectChange(it.text, it.source)) }
             }
         }.filterValues { it.isNotEmpty() }
         // A spell on the Stack: its card stays in the zone it was cast from (STK-001); only a card on the Stack has lines here
         val spells = cards.filter { it.id !in exile && it.id !in battlefield }.distinctBy { it.id }.map { it.id }.let { ids ->
-            computed.restrictions(ids, viewer, names).mapValues { (_, lines) -> lines.map { InspectChange(it.text, it.source) } } }
+            val told = computed.restrictions(ids, viewer, names)
+            ids.associateWith { id -> (colors[id].orEmpty() + told[id].orEmpty()).map { InspectChange(it.text, it.source) } }.filterValues { it.isNotEmpty() } }
         val shown = cards.filter { it.id in battlefield }.distinctBy { it.id }
         if (shown.isEmpty()) return exiled + spells
         val ids = shown.map { it.id }

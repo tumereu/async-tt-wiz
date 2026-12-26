@@ -1,0 +1,91 @@
+package org.asyncttwiz.automatum
+
+import arcanum.api.Color
+import arcanum.api.Zone
+import arcanum.engine.Engine
+import arcanum.engine.cards.Cards
+import arcanum.engine.state.GameState
+import arcanum.engine.state.NamedValue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * TBL-254 (owner, 2026-12-25; Painter's Servant's wording): an effect that colours every card. Its permanent has a chip with the chosen
+ * colour, Inspect names the added colour on every card with what adds it, and no card's frame takes the colour (TBL-245).
+ */
+class EveryCardColoredTest {
+    private companion object {
+        const val TINTER = "Straw Tinter"
+        const val SAGE = "Tinted Sage"
+        const val GOLEM = "Tinted Golem"
+        init {
+            Cards.invent(TINTER, "{2}", "Artifact Creature — Scarecrow", "As this creature enters, choose a color.\n" +
+                "All cards that aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors.", "1/3")
+            Cards.invent(SAGE, "{W}", "Creature — Human", "", "1/1")
+            Cards.invent(GOLEM, "{1}", "Artifact Creature — Golem", "", "2/2")
+        }
+    }
+
+    private val table = EngineTable()
+    private val tinter = table.put(table.alice, Zone.Battlefield, TINTER).single().also { chosen(it, Color.Blue) }
+    private val sage = table.put(table.bob, Zone.Battlefield, SAGE).single()
+    private val inHand = table.put(table.alice, Zone.Hand, SAGE).single()
+    private val inGraveyard = table.put(table.bob, Zone.Graveyard, GOLEM).single()
+    private val inExile = table.put(table.bob, Zone.Exile, SAGE).single()
+    private val bobsHand = table.put(table.bob, Zone.Hand, GOLEM).single()
+
+    private fun chosen(card: String, color: Color) = table.update(card) { it.copy(linked = it.linked.with("color", NamedValue.Colors(listOf(color)))) }
+    private fun computed(state: GameState = table.state()) =
+        ComputedBoard.of(table.board(state, table.alice), table.base().definitions, table.definitions, table.alice, state, Engine.view(state))
+    private fun ComputedBoard.lines(card: String) = effects(listOf(card), table.alice)[card].orEmpty().map { it.text }
+    private fun ComputedBoard.added(card: String) = addedColors(listOf(card))[card].orEmpty().map { it.text }
+
+    // TBL-254
+    @Test
+    fun theChosenColorIsAChipOnItsPermanentOnly() {
+        val board = computed()
+        assertEquals(listOf("Blue"), board.cards.getValue(tinter).marks)
+        assertEquals(emptyList(), board.cards.getValue(sage).states)
+        // Another Tinter that chose red: each names its own choice, and is the other's colour too
+        val second = table.put(table.bob, Zone.Battlefield, TINTER).single().also { chosen(it, Color.Red) }
+        val both = computed()
+        assertEquals(listOf("Blue"), both.cards.getValue(tinter).states)
+        assertEquals(listOf("Red"), both.cards.getValue(second).marks)
+        assertEquals(listOf("White, also blue: $TINTER", "White and blue, also red: $TINTER"), both.lines(sage))
+    }
+
+    // TBL-113: every other permanent whose colours changed has them on its chip
+    @Test
+    fun everyOtherPermanentShowsItsChangedColors() =
+        assertEquals(listOf("white and blue"), computed().cards.getValue(sage).marks)
+
+    // TBL-254, TBL-104: the colours it had, the one added and what adds it; a card that is that colour already has no line
+    @Test
+    fun inspectNamesTheAddedColorInEveryZone() {
+        val board = computed()
+        assertEquals(listOf("White, also blue: $TINTER"), board.lines(sage))
+        assertEquals(TINTER, board.effects(listOf(sage), table.alice).getValue(sage).single().source)
+        assertEquals(listOf("Also blue: $TINTER"), board.lines(tinter))
+        assertEquals(listOf("White, also blue: $TINTER"), board.added(inHand))
+        assertEquals(listOf("Also blue: $TINTER"), board.added(inGraveyard))
+        assertEquals(listOf("White, also blue: $TINTER"), board.added(inExile))
+        chosen(tinter, Color.White)
+        assertEquals(emptyList(), computed().added(inHand))
+        // No colour chosen: nothing is added anywhere
+        table.update(tinter) { it.copy(linked = arcanum.engine.state.Bindings.EMPTY) }
+        val without = computed()
+        assertEquals(emptyList(), without.lines(sage) + without.added(inHand) + without.cards.getValue(tinter).marks + without.cards.getValue(sage).marks)
+    }
+
+    // TBL-254, TBL-245: the frames keep the tint of the colours the cards have without it, on the battlefield and off it
+    @Test
+    fun framesKeepTheirTint() {
+        val board = computed()
+        assertEquals(FrameTint.Mono('W'), board.cards.getValue(sage).frame)
+        assertEquals(FrameTint.Colorless, board.cards.getValue(tinter).frame)
+        assertEquals(FrameTint.Mono('W'), board.offBattlefield.getValue(inHand).frame)
+        assertEquals(FrameTint.Colorless, board.offBattlefield.getValue(inGraveyard).frame)
+        // Nothing is shown of the other player's hand
+        assertEquals(null, board.offBattlefield[bobsHand])
+    }
+}

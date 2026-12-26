@@ -537,3 +537,18 @@ sealed interface PlayerFilter {
      * player cast a spell or put a nontoken permanent onto the battlefield during their last turn"). */
     @Serializable @SerialName("last-turn") data class LastTurn(val event: EventPattern) : PlayerFilter
 }
+
+// vcube chunk 10
+/** Every object of the game that has characteristics, as "all cards that aren't on the battlefield, spells, and permanents" says it: cards in
+ * every zone, hidden ones too (CR 109.2a), spells and copies of spells on the Stack (CR 112.1), tokens on the battlefield. Not a card outside
+ * the game (CR 400.11c). */
+object EveryObject {
+    val objects: Objects = Objects.Union(listOf(
+        Objects.Each(ObjectFilter.And(listOf(
+            ObjectFilter.Category(ObjectCategory.Card),
+            ObjectFilter.Or(listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Stack, Zone.Command).map { ObjectFilter.InZone(it) }),
+        ))),
+        Objects.Each(ObjectFilter.Category(ObjectCategory.Spell)),
+        Objects.Each(ObjectFilter.Category(ObjectCategory.Permanent)),
+    ))
+}

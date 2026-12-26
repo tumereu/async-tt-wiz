@@ -121,6 +121,22 @@ The root serves the web client when `deploy/web-app` holds a build, else 404; it
 is not a health endpoint. HTTPS can be checked with `curl -i https://YOUR-HOST/account`
 (401 is expected without a token). Test a two-device game to verify the proxy's WebSocket path as well.
 
+### Take a stuck game back
+
+A running match an app bug left stuck can be taken back to an earlier event of its current line (SYS-215).
+The command reaches the running server through a socket file inside its container; no port is opened. First
+list the last 30 events with their ids, then see what a rewind would do, then do it:
+
+```sh
+rewind() { docker exec atw-selfhost-server-1 java -cp '/opt/async-tt-wiz/lib/*' org.asyncttwiz.server.ServiceCommand rewind "$@"; }
+rewind --play PLAY-ID --reason "why" --dry-run
+rewind --play PLAY-ID --to EVENT-ID --reason "why" --dry-run
+rewind --play PLAY-ID --to EVENT-ID --reason "why"
+```
+
+The players see that the admin rewound the game, never the reason. `--force-finished` takes back a result that
+still waits for the players' OKs; an ended match is never reopened. The server's log says what was done or refused.
+
 ## 4. Build and share the APK
 
 ```sh

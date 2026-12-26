@@ -45,6 +45,8 @@ public final class SpringService implements AutoCloseable {
     private final org.asyncttwiz.server.history.GameCleanup cleanup;
     private ConfigurableApplicationContext health;
     private ConfigurableApplicationContext publicApi;
+    /** SYS-215: the host's admin commands, null without ADMIN_SOCKET. */
+    private final AdminCommands admin;
     private boolean closed;
 
     public SpringService(ServiceSettings settings) {
@@ -71,6 +73,7 @@ public final class SpringService implements AutoCloseable {
         runtime.attachWorker(() -> games.validatePending(), games::available);
         activity = new ActivityDelivery(runtime, activityPush, java.time.Clock.systemUTC(), webPush);
         cleanup = new org.asyncttwiz.server.history.GameCleanup(runtime, java.time.Clock.systemUTC());
+        admin = settings.adminSocket() == null ? null : new AdminCommands(settings.adminSocket(), games);
     }
 
     public synchronized void start() { start((listener, port) -> {}); }
@@ -89,6 +92,7 @@ public final class SpringService implements AutoCloseable {
             activity.start();
             cleanup.start();
             runtime.start();
+            if (admin != null) admin.start();
             org.asyncttwiz.server.catalog.ServerCatalogs.preload(runtime);
         } catch (RuntimeException failure) { close(); throw failure; }
     }
@@ -223,6 +227,7 @@ public final class SpringService implements AutoCloseable {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        if (admin != null) admin.close();
         runtime.close();
         activity.close();
         cleanup.close();

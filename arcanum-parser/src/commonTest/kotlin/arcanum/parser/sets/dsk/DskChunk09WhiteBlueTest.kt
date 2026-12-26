@@ -217,7 +217,7 @@ class DskChunk09WhiteBlueTest {
             mechanics = listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(CounterKind.PowerToughness(-1, -1), Value.Fixed(2))))),
             affects = Affected.Objects(Objects.Self),
-            condition = Condition.CastFrom(Zone.Hand, Objects.Self),
+            condition = Condition.CastFrom(Zone.Hand, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You),
         ),
     )
 
@@ -470,7 +470,7 @@ class DskChunk09WhiteBlueTest {
         """,
     ) parsesTo abilities(
         Ability.Triggered(thisEnters, Instructions(steps = listOf(Step.Do(Effect.Draw(Players.You, Value.Fixed(5))))),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
         Ability.Static(listOf(Mechanic.NoMaximumHandSize, Mechanic.NoLossForZeroLife), affects = Affected.Players(Players.You)),
         Ability.Triggered(Trigger.On(EventPattern.GainLife(PlayerFilter.You)), Instructions(steps = listOf(Step.Do(Effect.Draw(Players.You, Value.EventAmount))))),
         Ability.Triggered(Trigger.On(EventPattern.LoseLife(PlayerFilter.You)), Instructions(steps = listOf(

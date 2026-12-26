@@ -51,7 +51,7 @@ internal class Retargeting(
     /** The slots it has targets for, in the order they were chosen. */
     private val targeted: List<SlotOf> = item.targets.filterValues { it.isNotEmpty() }.keys.mapNotNull { key -> slots.firstOrNull { it.key == key } }
 
-    /** "Choose new targets" (CR 115.7d, 707.10c): slot by slot, where another target could be chosen, [chooser] says whether to and which. Any
+    /** "Choose new targets" (CR 115.7d): slot by slot, where another target could be chosen, [chooser] says whether to and which. Any
      * target may stay, even an illegal one, but not one the change made illegal; without a legal set at the end all stay as they were. */
     fun chooseNew(chooser: PlayerId, asking: ObjectId, question: String): Chosen {
         var now = current
@@ -65,6 +65,22 @@ internal class Retargeting(
                 if (options.isEmpty()) return current
                 now = choose(chooser, asking, of, places, options, now)
             }
+        }
+        return if (refused(now)) current else now
+    }
+
+    /** "You may choose new targets for the copy" (CR 707.10c): as [chooseNew], but [chooser] says once, for the copy, whether to (owner, 2026-12-25), and then
+     * chooses its targets one slot after another as a cast's are, the present ones among them. Asked only when some target of it could be another. */
+    fun chooseNewForCopy(chooser: PlayerId, asking: ObjectId, question: String): Chosen {
+        val places = targeted.flatMap { of -> parts(of).map { of to it } }
+        val changeable = places.count { (of, at) -> mayBecome(of, at, current) != null }
+        if (changeable == 0 || !act.yesNo(chooser, asking, question)) return current
+        var now = current
+        for ((of, at) in places) {
+            // A target asked about together with others stays by being chosen again, one illegal already too
+            val options = mayBecome(of, at, now, stays = changeable > 1 || now != current) ?: continue
+            if (options.isEmpty()) return current
+            now = choose(chooser, asking, of, at, options, now)
         }
         return if (refused(now)) current else now
     }
@@ -90,8 +106,7 @@ internal class Retargeting(
             }
         }
         val refs = changes.map { it.first }.distinct()
-        val ref = if (refs.size <= 1) refs.firstOrNull() ?: return current
-            else act.chooseTargets(chooser, asking, Decision.Targets.CHANGED_TARGET, refs, 1, 1).single()
+        val ref = act.chooseOne(chooser, asking, Decision.Targets.CHANGED_TARGET, refs) ?: return current
         // The same object targeted in several places: the first of them (one change either way)
         return changes.first { it.first == ref }.second
     }
@@ -156,15 +171,16 @@ internal class Retargeting(
     /**
      * cr 05: what the targets at [places] of [of] may become when new ones are chosen (CR 115.7d, 707.10c): null when nothing can change there (no
      * question); nothing when a target the change made illegal ("another target" now the same, "that player" another) can't be replaced; else the
-     * legal targets, and in a slot of several targets those that were illegal already, which may stay. A single target stays by declining.
+     * legal targets, and in a slot of several targets those that were illegal already, which may stay. A single target stays by
+     * declining, unless it [stays] by being chosen again.
      */
-    private fun mayBecome(of: SlotOf, places: List<Int>, now: Chosen): Map<TargetRef, PlayerId?>? {
+    private fun mayBecome(of: SlotOf, places: List<Int>, now: Chosen, stays: Boolean = false): Map<TargetRef, PlayerId?>? {
         val refs = now.targets.getValue(of.key)
         val legal = legal(of, places, now)
         val lost = places.filter { isLegal(of, it, current) && !isLegal(of, it, now) }
         if (lost.isEmpty() && legal.keys.all { ref -> places.any { refs[it] == ref } }) return null
         val differs = differs(of, now)
-        val keep = if (refs.size < 2) emptyList() else places.filter { it !in lost && refs[it] !in legal && refs[it] !in differs }
+        val keep = if (refs.size < 2 && !stays) emptyList() else places.filter { it !in lost && refs[it] !in legal && refs[it] !in differs }
         val options = keep.associate { refs[it] to now.player(of.key, it) } + legal
         return if (possible(of, places, options, now)) options else if (lost.isNotEmpty()) emptyMap() else null
     }
@@ -176,7 +192,7 @@ internal class Retargeting(
     private fun choose(chooser: PlayerId, asking: ObjectId, of: SlotOf, places: List<Int>, options: Map<TargetRef, PlayerId?>, now: Chosen): Chosen {
         val player = options.values.distinct().singleOrNull()
         val picked = Targeting.choose(act, chooser, asking, of.slot, options.keys.toList(), places.size, places.size, evaluator(of, now, player),
-            label = of.key + (player?.let { ":$it" } ?: ""))
+            key = of.key + (player?.let { ":$it" } ?: ""))
         return now.with(of.key, places, picked.map { it to options[it] })
     }
 

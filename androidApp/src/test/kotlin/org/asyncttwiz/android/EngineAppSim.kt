@@ -149,9 +149,9 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
         }
     }
 
-    private fun broadcast(events: List<GameEvent>, author: String, target: String? = null, confirmed: String? = null) {
+    private fun broadcast(events: List<GameEvent>, author: String, target: String? = null, confirmed: String? = null, steppedBack: String? = null) {
         val update = EngineUpdate(events.drop(1).map(f.codec::encodeEvent), target, heads.toMap(), lines, request, confirmed,
-            rewoundBy = author.takeIf { target != null })
+            rewoundBy = author.takeIf { target != null }, steppedBack = steppedBack)
         val n = revision++
         for (p in players) inbox.getValue(p) += Delivery.Revision(GameRevision(f.game.id, "$n", "${n + 1}", DeviceRandom.uuid(), author,
             GameScope(f.game.id, playId = f.base.id), f.game, engineEvent = events.firstOrNull()?.let(f.codec::encodeEvent), engine = update))
@@ -207,6 +207,13 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
                 val after = MainLine.after(history, head, heads.getValue(p))
                 if (after == null || after.none { it.id == action.eventId }) refuse(p, action, "stale")
                 else { heads[p] = action.eventId; broadcast(emptyList(), p) }
+            }
+            is GameAction.EngineStepBack -> {
+                // Macros (owner 2026-12-23), as the server: only p's own local head goes back, inside the other player's repeat
+                val between = MainLine.after(history, heads.getValue(p), action.eventId)
+                if (between == null) refuse(p, action, "stale")
+                else if (between.isNotEmpty() && org.asyncttwiz.protocol.game.StepBack.refusal(between, me) != null) refuse(p, action, "inapplicable")
+                else { heads[p] = action.eventId; broadcast(emptyList(), p, steppedBack = p) }
             }
             is GameAction.EngineRewind -> when {
                 request != null -> refuse(p, action, "rewindRequested")

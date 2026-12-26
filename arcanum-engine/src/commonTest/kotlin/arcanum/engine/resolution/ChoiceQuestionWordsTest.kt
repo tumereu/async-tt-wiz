@@ -71,6 +71,18 @@ class ChoiceQuestionWordsTest {
         }
     }
 
+    // STK-285, CR 608.2d: only the first of two "you may" sentences is a yes or no (the second lets the card be played later): it asks in its own sentence
+    @Test fun aYesOrNoAsksInTheSentenceOfWhatItDoes() = scenario {
+        val scout = Cards.invent("Worded Test Scout", "{0}", "Creature — Human Scout",
+            "When this creature enters, you may exile the top card of your library. You may play that card this turn.", "1/1")
+        alice.hand(scout)
+        alice.library(cards[0], cards[1])
+        alice.casts(scout)
+        allPass()
+        allPass()
+        assertEquals("When this creature enters, you may exile the top card of your library.", decision<Decision.May>().text)
+    }
+
     // STK-260, CR 608.2c: what is drawn and discarded isn't what the later choice is about
     @Test fun aChoiceAfterADrawAsksInItsOwnSentence() = scenario {
         val frenzy = Cards.invent("Worded Test Frenzy", "{U}", "Instant", "Draw two cards, then discard two cards. Untap up to three lands.")

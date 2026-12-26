@@ -88,7 +88,7 @@ internal object Tmt {
     val LOOK_PUT_TOTAL_MANA_VALUE = Regex("""Look at the top (\w+) cards of your library\. Put (?:up to (\w+)|any number of) (.+?) with total mana value (\d+) or less from among them onto the battlefield(?: and the rest|\. Put the rest) on the bottom of your library in a random order\.""")
     // woe chunk 08: also "{X} less to activate, where X is …. This effect can't reduce the mana in that cost to less than one mana."; one chunk 09: "that target …"; mkm chunk 02: the floor of one mana
     val ACTIVATED_ABILITIES_COST_LESS = Regex("""Activated abilities of (.+?)(?: that target (.+?))? cost (\{\d+\}|\{X\}) less to activate(?:, where X is (.+?))?\.( This effect can't reduce the mana in that cost to less than one mana\.)?""")
-    val SEARCH_UP_TO_PUT_THEM_TAPPED = Regex("""Search your library for (?:up to )?(any number of|\w+) (.+?) cards( that each have [^,]+)?, put them (?:onto the battlefield( tapped)?|(into your graveyard)), then shuffle\.""") // dmu chunk 02: "land cards that each have a basic land type"; mom chunk 07: "for any number of Praetor cards"; fdn chunk 05: "for two" (fewer may be found, CR 701.23b), untapped; mh3 chunk 12: into your graveyard
+    val SEARCH_UP_TO_PUT_THEM_TAPPED = Regex("""Search your library for (?:up to )?(any number of|\w+) (.+?) cards( that each have [^,]+)?, put (?:them|those cards) (?:onto the battlefield( tapped)?|(into your graveyard)), then shuffle\.""") // dmu chunk 02: "land cards that each have a basic land type"; mom chunk 07: "for any number of Praetor cards"; fdn chunk 05: "for two" (fewer may be found, CR 701.23b), untapped; mh3 chunk 12: into your graveyard
     val ATTACH_WHEN_YOU_DO_FIGHTS = Regex("""[Aa]ttach it to target (.+?)\. When you do, equipped creature fights up to one target (.+)\.""")
     // bro chunk 01: "Each player who controls an artifact or enchantment creates ..."
     val EACH_PLAYER_CREATES = Regex("""[Ee]ach (player|opponent)(?: who controls (.+?))? creates (.+)\.""")
@@ -137,7 +137,6 @@ internal object Tmt {
 /** Phrases of Teenage Mutant Ninja Turtles (tmt) wordings: conditions and nouns. */
 internal object TmtPhrases {
     /** rna chunk 03: keywords whose cost the card's own triggered ability pays by casting it (CR 702.35a, 702.94a). */
-    private val CAST_BY_OWN_EFFECT = setOf("madness", "miracle")
 
     /** tmt chunk 02: "his sneak cost was paid", "if this spell's sneak cost was paid" (CR 702.190); "this turn": it entered this
      * turn too. rna chunk 03: any keyword's cost, "its spectacle cost was paid", "this creature's spectacle cost was paid": the
@@ -145,9 +144,8 @@ internal object TmtPhrases {
     fun condition(text: String, self: Set<String>): Condition? {
         Tmt.KEYWORD_COST_PAID.matchEntire(text)?.let { m ->
             if (m.groupValues[1].isNotEmpty() && m.groupValues[1] !in self && m.groupValues[1].replaceFirstChar { it.lowercase() } !in self) return null
-            // rna chunk 03: madness and miracle are cast by their own triggered ability's effect, which records no keyword as the cost it
-            // paid (CR 702.35a, 702.94a): left unread until it does
-            if (m.groupValues[2] in CAST_BY_OWN_EFFECT) return null
+            // rna fixes: madness and miracle too, cast by their own triggered ability's effect for that cost, which the engine records as
+            // the alternative cost paid (CR 702.35a-b, 702.94a, 601.2b)
             val paid = Condition.Paid(arcanum.api.KeywordKind.byId(m.groupValues[2]) ?: return null, times = 1, of = Objects.Self)
             if (m.groupValues[3].isEmpty()) return paid
             return Condition.And(listOf(paid, Condition.ObjectMatches(Objects.Self, ObjectFilter.ThisTurn(

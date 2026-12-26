@@ -13,8 +13,8 @@ import kotlin.test.Test
 class OtjChunk05CastTest {
     private val yourEndStep = stepBegins(TurnStep.End, PlayerFilter.You)
 
-    /** CR 601.2a: a spell cast from its caster's hand, counted for the whole turn. */
-    private val noSpellFromHand = Condition.Not(Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Hand),
+    /** CR 601.2a: a spell cast from its caster's hand (a card they own, CR 400.3; xln fixes), counted for the whole turn. */
+    private val noSpellFromHand = Condition.Not(Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.OwnedBy(PlayerFilter.You), PlayerFilter.You, from = Zone.Hand),
         atLeast = 1, measure = Measure.Events))
 
     // CR 603.4, 601.2a
@@ -201,7 +201,7 @@ class OtjChunk05CastTest {
     ) parsesTo abilities(
         Keyword.Flying,
         Keyword.Lifelink,
-        triggered(youCast(not(ObjectFilter.WasCast(Zone.Hand))),
+        triggered(youCast(not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))))),
             // reaudit fixes 12: the spell's types and mana value, judged on the face it is cast as (CR 601.3e; a permanent spell is never a
             // land, CR 110.4b)
             doing(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,

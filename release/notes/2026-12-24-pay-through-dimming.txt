@@ -1,0 +1,1 @@
+2: In the browser, the cards that can pay for a spell stay bright and can be clicked while its panel dims the table.

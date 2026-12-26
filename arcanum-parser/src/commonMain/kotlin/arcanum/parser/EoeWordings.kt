@@ -294,7 +294,7 @@ internal object Eoe {
     val ADD_X_ANY_ONE_COLOR_COUNTERS = Regex("""Add X mana of any one color, where X is the number of (\S+) counters on (.+)\.""")
     val TARGET_PLAYER_DRAWS_AND_GAINS = Regex("""Target player draws (\w+) cards and gains (\d+) life\.""")
     // mom chunk 01: also "they get that many poison counters" (the damage dealt, CR 120.3)
-    val THAT_PLAYER_GETS_POISON = Regex("""(That player|that player|They|they|Its controller|its controller|Target opponent|target opponent|Target player|target player|Each opponent|each opponent|Each player|each player|You|you) gets? (an additional|that many|\w+) (poison) counters?\.""")
+    val THAT_PLAYER_GETS_POISON = Regex("""(That player|that player|They|they|Its controller|its controller|Target opponent|target opponent|Target player|target player|Each opponent|each opponent|Each player|each player|You|you) gets? (an additional|that many|\w+) (poison|experience) counters?\.""")
     val CREATE_COPY_EXCEPT_LEGENDARY = Regex("""Create a token that's a copy of target (.+?), except it's legendary\.""")
     val EQUIPPED_GETS_AND_HAS_QUOTED = Regex("""Equipped creature gets ([+-]\d+)/([+-]\d+) and has "(.+?\.)"""")
     val TAP_X_UNTAPPED = Regex("""Tap X untapped (.+)""")

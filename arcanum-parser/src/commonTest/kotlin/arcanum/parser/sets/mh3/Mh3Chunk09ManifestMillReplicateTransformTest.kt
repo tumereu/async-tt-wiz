@@ -123,7 +123,7 @@ class Mh3Chunk09ManifestMillReplicateTransformTest {
                 interveningIf = Condition.Or(listOf(
                     Condition.ObjectMatches(Objects.EventObject(arcanum.api.EventRole.After), and(ObjectFilter.OwnedBy(PlayerFilter.You),
                         ObjectFilter.ThisTurn(EventPattern.ZoneChange(ObjectFilter.Any, from = Zone.Graveyard, to = Zone.Battlefield), role = arcanum.api.EventRole.After))),
-                    Condition.CastFrom(Zone.Graveyard, Objects.EventObject(arcanum.api.EventRole.After)),
+                    Condition.CastFrom(Zone.Graveyard, Objects.EventObject(arcanum.api.EventRole.After), by = PlayerFilter.You, owner = PlayerFilter.You),
                 ))),
         ),
         card(

@@ -77,26 +77,55 @@ class PodBestOfScreensTest {
         return game
     }
 
-    // LOB-284, DRF-342: a pod game's lobby shows the match score under its status line, and its Game settings card the pod's
-    // match length, greyed
+    /** The score bar's words as read out and its two numbers. */
+    private fun bar(words: String, mine: Int, theirs: Int) {
+        compose.onNodeWithTag("lobby-match-score").assertContentDescriptionContains(words)
+        compose.onNodeWithTag("match-wins-a", useUnmergedTree = true).assertTextEquals("$mine")
+        compose.onNodeWithTag("match-wins-b", useUnmergedTree = true).assertTextEquals("$theirs")
+    }
+
+    // LOB-284, LOB-292, DRF-342: a pod game's lobby shows the match score under its status line as a bar, its middle plain while the match is
+    // open, and its Game settings card the pod's match length, greyed
     @Test @Config(qualifiers = "w412dp-h1500dp-port-mdpi") fun theLobbyShowsTheMatchScore() {
         val game = podLobby(PodMatch(3, listOf(PodMatchGame("p1", "a"), PodMatchGame("p2", null), PodMatchGame("p3", "b"))))
         compose.setContent { ScreenTheme { NoRipples { WaitingLobby(fixtures.lobby, alex.accountId, null) } } }
-        compose.onNodeWithTag("lobby-match-score").assertTextEquals("Match (best of 3): You 1–1 ${game.opponent("a").username}")
+        bar("Match (best of 3): You 1–1 ${game.opponent("a").username}", 1, 1)
+        compose.onNodeWithText("Game 4 · Best of 3").assertIsDisplayed()
         compose.onNodeWithTag("lobby-match-length").performScrollTo()
         compose.onNodeWithTag("lobby-match-length-3", useUnmergedTree = true).assertIsSelected().assertIsNotEnabled()
         compose.onNodeWithText("Created", substring = true).performScrollTo()
         captureShot("$SCREENSHOTS/pod-best-of/lobby-score.png", "A pod game's lobby after three games (alex won one, riley " +
-            "one, one a draw): under its status line \"Match (best of 3): You 1–1 riley\"; its Game settings card starts with the " +
+            "one, one a draw): under its status line the score bar, alex at its left end and riley at its right, 1 – 1 on a plain middle and \"Game 4 · Best of 3\" on the tab under it; its Game settings card starts with the " +
             "pod's Match length, Best of 3, greyed.")
     }
+
+    /** The score bar alone of [match]. */
+    private fun scoreBar(match: PodMatch, name: String, caption: String) {
+        compose.setContent { ScreenTheme {
+            NoRipples { Surface(color = MaterialTheme.colorScheme.background) {
+                Box(Modifier.padding(16.dp)) { MatchScoreBar(match, alex, riley, mapOf("a" to alex.username, "b" to riley.username)) } } }
+        } }
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/pod-best-of/$name.png", caption)
+    }
+    private val open = PodMatch(3, listOf(PodMatchGame("p1", "a"), PodMatchGame("p2", "b")))
+    private val won = PodMatch(3, open.games + PodMatchGame("p3", "a"))
+
+    // LOB-284 (owner, 2026-12-25): the match open: a plain middle
+    @Test @Config(qualifiers = "w412dp-h140dp-land-xhdpi") fun theScoreBarOfAnOpenMatch() = scoreBar(open, "score-open",
+        "A pod game's match score while the match is open: alex (\"You\") at the bar's left end and riley at its right, each end edged in their colour, 1 – 1 in dark digits on its plain middle, and \"Game 3 · Best of 3\" on the tab under it.")
+
+    // LOB-284 (owner, 2026-12-25): decided: a teal middle, the winner's number in gold
+    @Test @Config(qualifiers = "w412dp-h140dp-land-xhdpi") fun theScoreBarOfAWonMatch() = scoreBar(won, "score-won",
+        "The same bar once alex has won the third game: its middle is filled teal, alex's 2 in gold beside riley's white 1, and the tab says \"Best of 3 · You won the match\".")
 
     // LOB-285: once riley has won the match, Alex's Ready asks first; Cancel leaves Alex not ready
     @Test fun readyAsksOnceTheMatchIsWon() {
         val game = podLobby(PodMatch(3, listOf(PodMatchGame("p1", "b"), PodMatchGame("p2", "a"), PodMatchGame("p3", "b"))))
         compose.setContent { ScreenTheme { NoRipples { WaitingLobby(fixtures.lobby, alex.accountId, null) } } }
         val riley = game.opponent("a").username
-        compose.onNodeWithTag("lobby-match-score").assertTextEquals("Match (best of 3): You 1–2 $riley · $riley won the match")
+        bar("Match (best of 3): You 1–2 $riley · $riley won the match", 1, 2)
+        compose.onNodeWithText("Best of 3 · $riley won the match").assertIsDisplayed()
         compose.onNodeWithTag("lobby-ready").assertIsEnabled().performClick()
         compose.onNodeWithText("$riley already won the match 2–1. Play another game anyway? It won't change the result.").assertIsDisplayed()
         compose.onNodeWithTag("match-decided-ready").assertIsDisplayed()

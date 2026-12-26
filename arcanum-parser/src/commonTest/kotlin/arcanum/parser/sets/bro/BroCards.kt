@@ -217,7 +217,8 @@ fun createPowerstone(count: Value = n(1), players: Players = Players.You): Step 
 /** "Prototype {1}{U}{U} — 2/1" */
 fun prototype(cost: String, power: Int, toughness: Int): Keyword = Keyword.Prototype(manaCost(cost), power, toughness)
 /** "if you cast it" of an enters trigger (CR 603.4) */
-val ifYouCastIt: Condition = Condition.CastFrom(null, Objects.Self)
+// xln fixes: you cast it (CR 601.2a)
+val ifYouCastIt: Condition = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)
 
 // ---- bro chunk 04: Auras, Equipment and meld (CR 303.4, 301.5, 701.42)
 /** "enchanted creature", "equipped creature", "enchanted permanent": what this Aura or Equipment is attached to */

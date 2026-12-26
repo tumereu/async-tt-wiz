@@ -186,8 +186,22 @@ class QuestionPanelsTest {
         val q = show(Decision.ChooseColor(id("color"), kit.me, spark(), arcanum.api.Color.all), line)
         compose.onRoot().captureShot("$SCREENSHOTS/questions/color.png",
             "Choosing a colour: the panel is titled \"Choose a colour\" with the sentence under it, \"Tap one.\", and a button with a swatch for each of the five colours.")
+        // STK-287, CR 105.4: colourless is no colour
+        compose.onNodeWithText("Colorless").assertDoesNotExist()
         compose.onNodeWithText("Green").performClick()
         assertEquals(listOf<Answer>(Answer.ColorChoice(arcanum.api.Color.Green)), q.answers)
+    }
+
+    // STK-287 (owner, 2026-12-23), CR 106.7: "one mana of any type that a land you control could produce" with a land that makes {C}: a
+    // {C} button after the colours, which answers colourless
+    @Test fun aColourOrColorless() {
+        kit.opening()
+        val line = "{T}: Add one mana of any type that a land you control could produce."
+        val q = show(Decision.ChooseColor(id("color-colorless"), kit.me, spark(), listOf(arcanum.api.Color.Blue, arcanum.api.Color.Green), colorless = true), line)
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/color-colorless.png",
+            "Choosing the type of mana a land could produce: the swatch buttons Blue and Green, then a {C} button, Colorless, after them.")
+        compose.onNodeWithText("Colorless").performClick()
+        assertEquals(listOf<Answer>(Answer.Colorless), q.answers)
     }
 
     // STK-263 (owner, 2026-12-23), CR 106.1a: two mana of different colours: one panel where two colours are tapped on, then OK; OK
@@ -530,20 +544,50 @@ class QuestionPanelsTest {
     @Test fun anOrderOfSpellsToCast() {
         val (q, cards) = showOrder("Order to cast, first cast first", "You may cast any number of spells from among them without paying their mana costs.")
         compose.onNode(hasText("Order to cast") and isHeading()).assertExists()
-        compose.onNodeWithText("Drag the cards into order, or tap them in order: 1 is cast first, so it resolves last.").assertExists()
+        compose.onNodeWithText("Drag them by their handles into order, then OK: 1 is cast first, so it resolves last.").assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/questions/order-to-cast.png",
-            "Several spells to cast one after another as something resolves: the panel is titled \"Order to cast\", its hint says \"1 is cast first, so it resolves last.\", the three cards numbered from 1 below.")
+            "Several spells to cast one after another as something resolves: the panel is titled \"Order to cast\", its hint says \"1 is cast first, so it resolves last.\", and the three spells are rows with their card and text, 1 at the top, each with a handle to drag it by.")
+        // The first row dragged under the second, by its handle
+        compose.onAllNodesWithContentDescription("Drag to reorder").onFirst().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 8f)) }; up() }
+        compose.waitForIdle()
         compose.onNodeWithText("OK").performClick()
-        assertEquals(listOf<Answer>(Answer.Objects(cards)), q.answers)
+        assertEquals(listOf<Answer>(Answer.Objects(listOf(cards[1], cards[0], cards[2]))), q.answers)
     }
 
     // STK-054, CR 707.10d (owner, 2026-12-24): several copies to put on the Stack, 1 the first there, so it resolves last
     @Test fun anOrderOfCopies() {
         showOrder("Order the copies: the first one chosen goes on the Stack first", "Copy target instant or sorcery spell for each other target it could have.")
         compose.onNode(hasText("Order the copies") and isHeading()).assertExists()
-        compose.onNodeWithText("Drag the cards into order, or tap them in order: 1 goes on the Stack first, so it resolves last.").assertExists()
+        compose.onNodeWithText("Drag them by their handles into order, then OK: 1 goes on the Stack first, so it resolves last.").assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/questions/order-copies.png",
-            "Several copies to put on the Stack: the panel is titled \"Order the copies\", its hint says \"1 goes on the Stack first, so it resolves last.\", the three cards numbered from 1 below.")
+            "Several copies to put on the Stack: the panel is titled \"Order the copies\", its hint says \"1 goes on the Stack first, so it resolves last.\", and there is a row for each copy with its card and text, 1 at the top, each with a handle to drag it by.")
+    }
+
+    // STK-289, STK-183, CR 404.3 (owner, 2026-12-25): the cards going to your graveyard together: the list triggers are ordered in, the top row the
+    // top of the graveyard; OK answers them from the top down
+    @Test fun anOrderOfAGraveyard() {
+        val (q, cards) = showOrder(Decision.ChooseObjects.ORDER_INTO_GRAVEYARD, "Destroy all creatures.")
+        compose.onNode(hasText("Order graveyard") and isHeading()).assertExists()
+        compose.onNodeWithText("Drag them by their handles into order, then OK: 1 is on top of your graveyard.").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard.png",
+            "Three of your cards go to your graveyard together: the panel is titled \"Order graveyard\", its hint says \"1 is on top of your graveyard.\", and there is a row for each card with its picture and text, in the order they would lie in by themselves, each with a handle.")
+        compose.onAllNodesWithContentDescription("Drag to reorder").onFirst().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 8f)) }; up() }
+        compose.waitForIdle()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard-dragged.png",
+            "The same panel after its first row was dragged down one place by its handle: the Ember Cub is now 1, on top of the graveyard, and the Storm Spark 2.")
+        compose.onNodeWithText("OK").performClick()
+        assertEquals(listOf<Answer>(Answer.Objects(listOf(cards[1], cards[0], cards[2]))), q.answers)
+    }
+
+    // STK-289, STK-178, CR 704.3: creatures that die together with no one card destroying them: the same panel without a source
+    @Test fun anOrderOfAGraveyardOfNoOneCard() {
+        kit.opening()
+        val library = kit.state().player(kit.me).library
+        val cards = kit.scenario.cards(kit.state(), kit.me, library, "Ember Cub").take(1) + kit.scenario.cards(kit.state(), kit.me, library, "Storm Spark").take(1)
+        show(Decision.ChooseObjects(id("order"), kit.me, null, cards, 2, 2, Decision.ChooseObjects.ORDER_INTO_GRAVEYARD), null, withSource = false)
+        compose.onNode(hasText("Order graveyard") and isHeading()).assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard-no-source.png",
+            "Two cards go to your graveyard together and no one card put them there (creatures dying of damage at the same time): the same \"Order graveyard\" list, with no source card at its right.")
     }
 
     // STK-182, CR 118.12 (owner, 2026-12-24): the ways to pay a cost say on their buttons what each takes, on as many lines as that needs (a button's

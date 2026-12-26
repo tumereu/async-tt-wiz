@@ -395,7 +395,9 @@ internal object Replacements {
         val id = r.effect ?: return
         val effect = act.state.effects[id] ?: return
         // neo fixes: a per-event shield covers every object of the event (CR 614.1, 616.1); it is used once, after the event's replacements
-        if (effect.usesPerEvent && eventUses != null) { eventUses += id; return }
+        // ogw chunk 02, CR 615.8: as "the next time … would deal damage" covers all the damage dealt at once, to however many recipients
+        // ogw sweep: whatever it does to that damage, preventing it or not
+        if ((effect.usesPerEvent || r.prevention != null || r.mechanic.event is arcanum.api.EventPattern.Damage) && eventUses != null) { eventUses += id; return }
         useUpEffect(act, id)
     }
 
@@ -440,6 +442,11 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
 
     override fun proposedZone(id: ObjectId): arcanum.api.Zone? = extra[id]?.zone ?: base.proposedZone(id)
 
+    override fun castFacts(id: ObjectId): arcanum.engine.state.CastFacts? = extra[id]?.cast ?: base.castFacts(id)
+
+    override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? =
+        extra[id]?.let { it.definition.faces.getOrNull(it.face)?.types } ?: base.enteringTypes(id)
+
     override fun createdBy(id: ObjectId): ObjectId? = extra[id]?.statuses?.filterIsInstance<arcanum.engine.state.ObjectStatus.CreatedBy>()?.firstOrNull()?.source
         ?: base.createdBy(id)
 
@@ -452,9 +459,14 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
  * out only when one of them reads it.
  */
 internal class EnteringBoard(
-    private val base: Board, private val id: ObjectId, private val player: PlayerId, there: () -> arcanum.engine.view.ObjectView?,
+    private val base: Board, private val id: ObjectId, private val player: PlayerId,
+    /** cr 14: its types there before type-changing effects ([Board.enteringTypes]), worked out when read; null: as printed. */
+    private val types: () -> List<arcanum.api.CardType>? = { null },
+    there: () -> arcanum.engine.view.ObjectView?,
 ) : Board by base {
     private val there by lazy(LazyThreadSafetyMode.NONE, there)
+
+    override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? = (if (id == this.id) types() else null) ?: base.enteringTypes(id)
 
     override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) there?.characteristics else null) ?: base.characteristics(id)
 

@@ -12,12 +12,14 @@ import arcanum.engine.state.PlayerId
 import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
+import arcanum.engine.state.status
 import org.asyncttwiz.protocol.HistoryIcon
 import org.asyncttwiz.protocol.PlayZone
 import org.asyncttwiz.protocol.TurnPosition
 import org.asyncttwiz.protocol.game.EntryStep
 import org.asyncttwiz.protocol.game.GameEvent
 import org.asyncttwiz.protocol.game.MainPress
+import org.asyncttwiz.protocol.game.StackControl
 import org.asyncttwiz.protocol.game.TableChange as GameTableChange
 import org.asyncttwiz.appui.bigIntegerOf
 import org.asyncttwiz.appui.minus
@@ -34,14 +36,16 @@ object EngineEventText {
 
     /**
      * Macros (owner 2026-12-06, spec point 6): [text] of an event of a repeat with, on its first event, who repeats what ("Alice repeats a
-     * 6-step macro ×100") and, on its last one, how it ended ("Stopped after 37 of 100: step 3, …", "Repeated 100 times").
+     * 6-step macro ×100") and, on its last one, how it ended, from the viewer's side ("Stopped after 37 of 100: step 3, …", "Stopped after 12 of
+     * 100: Alice stopped it", "Repeated 100 times").
      */
     private fun withMacro(text: String, event: GameEvent, viewer: String, names: Map<String, String>): String {
         val mark = event.macro ?: return text
-        val who = if (event.author == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, event.author, "The other player", "EngineEventText")
+        fun named(id: String) = org.asyncttwiz.automatum.PlayerNames.of(names, id, "The other player", "EngineEventText")
+        val who = if (event.author == viewer) "You" else named(event.author)
         val parts = listOfNotNull(text.takeIf { it.isNotEmpty() },
             "$who ${if (event.author == viewer) "repeat" else "repeats"} ${org.asyncttwiz.protocol.game.Macros.sized(mark.steps)} ×${mark.rounds}".takeIf { event.parentId == mark.run },
-            org.asyncttwiz.protocol.game.Macros.ended(mark))
+            org.asyncttwiz.protocol.game.Macros.ended(mark, PlayerId(viewer)) { named(it.value) })
         return parts.joinToString(" · ")
     }
 
@@ -113,6 +117,8 @@ object EngineEventText {
     /** What [event]'s acting input did, from [viewer]'s side (HIS-091). */
     private fun acted(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?): String {
         fun who(player: PlayerId) = if (player.value == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, player.value, "The other player", "EngineEventText")
+        // HIS-298: the server's admin is no player, so no name is looked for
+        adminRewind(event)?.let { return adminRewindText(it) }
         fun author() = if (event.author == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, event.author, "A player", "EngineEventText")
         fun card(id: ObjectId?): String = name(id, state, viewer, sight) ?: "a card"
         val step = event.engine?.steps?.firstOrNull { it.input != null }
@@ -199,8 +205,9 @@ object EngineEventText {
      * "Bob targeted your Ember Cub", "Bob kept Ember Cub", "Bob divided: 2 to your Ember Cub and 1 to you". A decision asked once
      * per object ([ObjectAnswers]) names each object with its answer: while its step still asks, those this event answered
      * ("Bob chose · Bob's Ember Cub: pay 4 life"); in the event that ends it, every object's ("You chose · Bob's Ember Cub: paid 4
-     * life · your Ember Sage: sacrificed"). A secret choice's answer is read only by its chooser (TBL-193); "<who> chose" without
-     * the decision in [step].
+     * life · your Ember Sage: sacrificed"). A secret choice's answer is read only by its chooser (TBL-193), and so are a "you may" of a
+     * card the reader couldn't see, declined (HIS-062, [hiddenSource]), and the order of a library's cards ("Bob ordered the cards",
+     * [hiddenOrder]); "<who> chose" without the decision in [step].
      */
     private fun answerText(event: GameEvent, input: Input.Answer, step: org.asyncttwiz.protocol.game.EngineStep?, state: GameState?,
         viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?, who: String, assumed: String): Answered {
@@ -209,12 +216,30 @@ object EngineEventText {
         val decision = before.decision
         val seen = lazy { seen(state, viewer, sight) }
         val named = ArrayList<Named>()
-        fun obj(id: ObjectId) = target(TargetRef.Object(id), state, viewer, names, decision.player, seen, departed, event.id).also { named += it }
+        val merged = mergedCards(decision, event, state, viewer, names, departed)
+        fun obj(id: ObjectId) = (merged[id] ?: target(TargetRef.Object(id), state, viewer, names, decision.player, seen, departed, event.id)).also { named += it }
         fun objects(ids: List<ObjectId>) = if (ids.isEmpty()) "nothing" else listed(ids.map { obj(it).text })
         val item = ObjectAnswers.item(before, state) ?: removedItem(event, before)
         fun player(id: PlayerId) = target(TargetRef.Player(id), state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text
         if (before.about.isNotEmpty()) return perObject(event, before, viewer, item, who, assumed, ::obj, ::player, named)
         if (before.secret && decision.player.value != viewer) return Answered("$who chose$assumed", emptyList())
+        // HIS-062, CR 402.3 (push review 2026-12-24): declining a "you may" of a card the reader couldn't see ("You may reveal this card as
+        // you draw it.", miracle, CR 702.94a) says only that a choice was made: the card's own words would tell what kind of card it is
+        if (who != "You" && decision.player.value != viewer && decision is Decision.May && decision.cost == null &&
+            (input.answer as? Answer.YesNo)?.yes == false && sight?.replay != true &&
+            hiddenSource(decision.source, event, state, viewer, seen, departed)) {
+            if (firstReveal("hidden/${event.id}/$viewer")) AppLog.info("game", "Declined \"${decision.text}\" in ${event.id} reads as a choice only " +
+                "for ${viewer.take(8)}: its card ${decision.source} is hidden from them")
+            return Answered("$who chose$assumed", emptyList())
+        }
+        // HIS-062, HIS-288 (owner, 2026-12-24), CR 401.4: the order of a library's cards only their chooser may know, in a replay too (HIS-263)
+        if (decision.player.value != viewer && hiddenOrder(decision)) return Answered("$who ordered the cards$assumed", emptyList())
+        // STK-289, CR 404.3: the graveyard's order from the top down, everyone's to read: "Bob ordered the cards going to their graveyard, from the
+        // top: Ember Cub, Hill Giant"
+        if (graveyardOrder(decision)) (input.answer as? Answer.Objects)?.let { a ->
+            return Answered("$who ordered the cards going to ${if (who == "You") "your" else "their"} graveyard$assumed, from the top: " +
+                a.chosen.joinToString { obj(it).card ?: "a card" }, named)
+        }
         val secretly = if (before.secret) " (secret)" else ""
         val text = when (val a = input.answer) {
             is Answer.YesNo -> when {
@@ -247,6 +272,59 @@ object EngineEventText {
             else -> "$who chose ${chosenWords(decision, a, ::objects, ::player)}$secretly$assumed"
         }
         return Answered(text, named)
+    }
+
+    /**
+     * HIS-062, HIS-288 (CR 401.4): whether [decision] puts cards in an order the other players may not know: every order the engine asks (cards
+     * going into a library or lying in one: scry, "in any order", a cost), but for the orders spells are cast and copies go on the Stack in and
+     * cards lie in a graveyard in (STK-289).
+     */
+    private fun hiddenOrder(decision: Decision): Boolean = decision is Decision.ChooseObjects && decision.text.startsWith("Order") &&
+        !decision.text.startsWith("Order to cast") && !decision.text.startsWith("Order the copies") && !graveyardOrder(decision)
+
+    /** STK-289, CR 404.3: whether [decision] orders the cards going to its player's graveyard at the same time. */
+    private fun graveyardOrder(decision: Decision): Boolean =
+        (decision as? Decision.ChooseObjects)?.text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD
+
+    /**
+     * HIS-288 (CR 731.3a, 713.8a; push review 2026-12-24): when [decision] offers the cards of one merged or melded permanent, as its owner
+     * orders them while they go into a library, each by its own card's name: the permanent's own card has the permanent's id (whose name is its
+     * topmost card's), and the others are objects only once they have left. The permanent as [event] moved it, as it is on the board, or as
+     * it left later ([departed]). Empty for any other choice.
+     */
+    private fun mergedCards(decision: Decision, event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>,
+        departed: Departed): Map<ObjectId, Named> {
+        val options = (decision as? Decision.ChooseObjects)?.options?.takeIf { it.size > 1 } ?: return emptyMap()
+        val moved = event.engine?.changes.orEmpty().filterIsInstance<Change.ZoneChange>().flatMap { it.moves }.associate { it.before.id to it.before }
+        val cards = HashMap<ObjectId, Named>()
+        for (id in options) {
+            val whole = moved[id] ?: state?.objects?.get(id) ?: departed[id]?.obj ?: continue
+            val merged = whole.statuses.status<arcanum.engine.state.ObjectStatus.Merged>() ?: continue
+            val parts = (merged.above + merged.below).filter { it.id in options }
+            if (parts.isEmpty()) continue
+            val holder = whole.heldBy.value
+            val whose = if (holder == viewer) "your" else org.asyncttwiz.automatum.PlayerNames.of(names, holder, "the other player", "EngineEventText") + "'s"
+            fun named(card: arcanum.api.CardDefinition): Named =
+                if (whole.faceDown && holder != viewer) Named("a card", null) else Named("$whose ${card.faces.first().name}", holder)
+            cards[id] = named(whole.definition)
+            parts.forEach { cards[it.id] = named(it.definition) }
+        }
+        return cards
+    }
+
+    /**
+     * HIS-062: whether the card a question came from ([source]) was hidden from [viewer] when it was asked: in a library, in another player's
+     * hand, or face down under another player ([departedVisible]). Looked up where it left in [event] itself (a card drawn as the question
+     * was answered), on the board ([state]), then as it was when it left later ([departed]).
+     */
+    private fun hiddenSource(source: ObjectId?, event: GameEvent, state: GameState?, viewer: String, seen: Lazy<Set<ObjectId>>, departed: Departed): Boolean {
+        val id = source as? ObjectId.Card ?: return false
+        event.engine?.changes.orEmpty().asSequence().filterIsInstance<Change.ZoneChange>().flatMap { it.moves }
+            .firstOrNull { it.before.id == id }?.let { return !departedVisible(it.before, viewer) }
+        state?.objects?.get(id)?.let { return it.id !in seen.value }
+        state?.let { arcanum.engine.Inspect.lastKnown(it, id) }?.let { known ->
+            return known.zone == arcanum.api.Zone.Library || known.zone == arcanum.api.Zone.Hand && known.owner.value != viewer }
+        return departed[id]?.let { !departedVisible(it.obj, viewer) } ?: false
     }
 
     /**
@@ -344,6 +422,8 @@ object EngineEventText {
         } ?: answer.chosen
         is Answer.Number -> (decision as? Decision.Announce)?.let { "${it.name} = ${answer.value}" } ?: "${answer.value}"
         is Answer.ColorChoice -> answer.color.toString().lowercase()
+        // STK-287, CR 106.7: "Bob chose colorless"
+        is Answer.Colorless -> "colorless"
         // STK-263: "Bob chose red and green", every colour named (five at most)
         is Answer.Colors -> answer.chosen.map { it.toString().lowercase() }.let { c ->
             if (c.size <= 1) c.firstOrNull() ?: "no colour" else c.dropLast(1).joinToString(", ") + " and " + c.last() }
@@ -501,8 +581,8 @@ object EngineEventText {
     }
 
     /** A target named in an event text as the viewer may see it ([text]), with whose its name is ([whose], an account id;
-     * null for a hidden card, whose words stay plain, HIS-240). */
-    private data class Named(val text: String, val whose: String?)
+     * null for a hidden card, whose words stay plain, HIS-240) and the [card]'s name alone where it is known to the viewer. */
+    private data class Named(val text: String, val whose: String?, val card: String? = null)
 
     /** HIS-243 (owner 2026-11-21): " targeting <targets>" after what was done, or nothing without targets. */
     private fun targeting(targets: List<Named>): String = if (targets.isEmpty()) "" else " targeting " + listed(targets.map { it.text })
@@ -558,7 +638,7 @@ object EngineEventText {
                 arcanum.api.Zone.Exile -> name?.let { "$it in exile" } ?: "a face-down card in exile"
                 else -> name?.let { "$of $it" } ?: "a card"
             }
-            return Named(text, owner.value.takeIf { name != null })
+            return Named(text, owner.value.takeIf { name != null }, name)
         }
         // Owner rule (2026-11-11): a stand-in shown because the target couldn't be named is a fault
         fun missing(what: String, standIn: String) = Named(org.asyncttwiz.protocol.Faults.placeholder("EngineEventText", what, standIn,
@@ -588,13 +668,17 @@ object EngineEventText {
                 name(source, s, viewer) ?: source?.let { departed[it] }?.takeIf { departedVisible(it.obj, viewer) }?.name } }
             if (recent == null && item != null) noteOnce("$event/$id") { "${event.take(8)}: Stack target $id named from the loaded " +
                 "events: ${item.kind} of ${item.source}, shown as ${shown ?: "nothing"}" }
-            return if (item != null && shown != null) Named(shown, item.controller.value) else missing("Stack target without a name", "a spell or ability")
+            return if (item != null && shown != null) Named(shown, (departed.controllerAt(id, event) ?: StackControl.of(s, id) ?: item.controller).value)
+                else missing("Stack target without a name", "a spell or ability")
         }
+        // CR 613.1b, 112.2 (push review 2026-12-24): its controller at [event]: the player it was taken from there or later, else [controller], who
+        // controls it now or did as it left
         fun whoseThere(zone: arcanum.api.Zone, owner: PlayerId, controller: PlayerId?) =
-            if (zone == arcanum.api.Zone.Battlefield || zone == arcanum.api.Zone.Stack) controller ?: owner else owner
+            if (zone == arcanum.api.Zone.Battlefield || zone == arcanum.api.Zone.Stack) departed.controllerAt(id, event) ?: controller ?: owner else owner
         s.objects[id]?.let { obj ->
             val name = obj.definition?.faces?.getOrNull(obj.face)?.name?.takeIf { obj.id in seen.value }
-            return placed(obj.zone, whoseThere(obj.zone, obj.owner, obj.controller), name, obj.faceDown)
+            val controller = if (obj.zone == arcanum.api.Zone.Stack) StackControl.of(s, id) else obj.heldBy
+            return placed(obj.zone, whoseThere(obj.zone, obj.owner, controller), name, obj.faceDown)
         }
         // Where it was when targeted, as it was there; a hand's card only to its owner, a library's to nobody (HIS-062)
         arcanum.engine.Inspect.lastKnown(s, id)?.let { known ->
@@ -613,7 +697,7 @@ object EngineEventText {
             val o = gone.obj
             val name = gone.name?.takeIf { departedVisible(o, viewer) }
             noteDeparted(event, id, gone)
-            return placed(o.zone, whoseThere(o.zone, o.owner, o.controller), name, o.faceDown)
+            return placed(o.zone, whoseThere(o.zone, o.owner, gone.seen?.controller ?: o.heldBy), name, o.faceDown)
         }
         return missing("target that is nowhere", "a card")
     }
@@ -648,6 +732,13 @@ object EngineEventText {
         }
         AppLog.debug("game", message())
     }
+
+    /** HIS-298: the admin's rewind [event] records, or null. */
+    fun adminRewind(event: GameEvent): GameTableChange.AdminRewind? = event.table.firstNotNullOfOrNull { it as? GameTableChange.AdminRewind }
+
+    /** HIS-298: "The game was rewound to T7 · Combat by the admin", the turn and step as the timeline's separators name them. */
+    private fun adminRewindText(rewind: GameTableChange.AdminRewind): String =
+        "The game was rewound to ${if (rewind.turn <= 0) "the opening" else separatorLabel(rewind.turn, rewind.step)} by the admin"
 
     /** What the table part of a table-only event says. */
     private fun tableText(event: GameEvent, author: String): String {
@@ -746,8 +837,10 @@ object EngineEventText {
     }
 
     /** HIS-005: a separator's label: "T3 · Combat" ("Opening" before the first turn). */
-    fun separatorLabel(turn: arcanum.engine.state.TurnState): String = if (turn.number <= 0) "Opening"
-        else "T${turn.number} · ${separatorStep(org.asyncttwiz.automatum.EngineProjection.position(turn.step))}"
+    fun separatorLabel(turn: arcanum.engine.state.TurnState): String = separatorLabel(turn.number, turn.step)
+
+    private fun separatorLabel(turn: Int, step: arcanum.api.TurnStep): String = if (turn <= 0) "Opening"
+        else "T$turn · ${separatorStep(org.asyncttwiz.automatum.EngineProjection.position(step))}"
 
     private fun separatorStep(position: org.asyncttwiz.protocol.TurnPosition): String = when (position) {
         org.asyncttwiz.protocol.TurnPosition.BEGIN_COMBAT -> "Combat"
@@ -764,6 +857,8 @@ object EngineEventText {
      * ([GameEvent.press]) "went to combat"; with no event, just who undid.
      */
     fun undid(event: GameEvent?, state: GameState?, viewer: String, by: String, names: Map<String, String>, entry: EntryStep? = null): String {
+        // HIS-299: the server's admin took it back
+        if (by == GameTableChange.AdminRewind.AUTHOR) return "The admin rewound the game"
         val subject = if (by == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, by, "The other player", "EngineEventText")
         val head = if (by == viewer) "Undid" else "$subject undid"
         val e = event ?: return head
@@ -1023,7 +1118,10 @@ object EngineEventText {
                 is ObjectId.Card -> name(id, state, viewer, sight)
                 else -> item.snapshots.firstOrNull { it.id == item.source }?.characteristics?.name ?: name(item.source, state, viewer, sight)
             } ?: item.copyOf?.let { name(it, state, viewer, sight) }
-            shown?.let { marks += EventTextMark(it, item.controller.value) }
+            // CR 112.2: its controller as it left the Stack, who may have gained control of the spell since it was cast
+            val controller = changes.asSequence().filterIsInstance<Change.ZoneChange>().flatMap { it.moves }
+                .firstOrNull { it.before.id == item.id }?.seen?.controller ?: item.controller
+            shown?.let { marks += EventTextMark(it, controller.value) }
         }
         // HIS-234: the cards exiled face up from a library are public: their owner's
         changes.filterIsInstance<Change.ZoneChange>().flatMap { it.moves }

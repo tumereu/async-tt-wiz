@@ -95,7 +95,12 @@ sealed interface Decision {
         val options: List<ModeOption>, val min: Int, val max: Int, val repeatable: Boolean = false,
         /** blb: the chosen modes' pawprints add up to at most this (CR 700.2i). */
         val pawprintLimit: Int? = null,
-    ) : Decision
+        /** cr 14: entwine (CR 702.42a): [min] to this many, or else all of them ([max]), no number between; null: any from [min] to [max]. */
+        val fewerThanAll: Int? = null,
+    ) : Decision {
+        /** Whether [count] modes may be chosen. */
+        fun allows(count: Int): Boolean = count in min..max && (fewerThanAll == null || count <= fewerThanAll || count == max)
+    }
 
     /** Announce the value of [name] ("X", CR 107.3a, 601.2b): at least [min], at most [max] when known. */
     @Serializable @SerialName("announce")
@@ -159,12 +164,24 @@ sealed interface Decision {
          * after it. Empty when its words name no other player. */
         val they: List<PlayerId> = emptyList(),
     ) : Decision {
+        /** Whether the answer puts all of [options] in an order, the first chosen first (CR 401.4, 404.3, 608.2g): as many answers as there are orders,
+         * though every one of them names the same objects. */
+        val orders: Boolean get() = options.size > 1 && min == options.size && max == options.size && text.startsWith(ORDER)
+
         /** [text] with [name]'s name for each of [they] in brackets after its first "they" ("… they (Bob) control."), the card's words
          * kept; as [text] when [they] is empty or it has no "they". */
         fun named(name: (PlayerId) -> String): String {
             if (they.isEmpty()) return text
             val word = THEY_WORD.find(text) ?: return text
             return text.substring(0, word.range.last + 1) + " (" + they.joinToString { name(it) } + ")" + text.substring(word.range.last + 1)
+        }
+
+        companion object {
+            /** What the [text] of every choice of an order ([orders]) begins with. */
+            const val ORDER = "Order"
+
+            /** The [text] of arranging cards put into their owner's graveyard at the same time (CR 404.3): the first chosen lies on top. */
+            const val ORDER_INTO_GRAVEYARD = "Order into your graveyard, first on top"
         }
     }
 
@@ -182,6 +199,10 @@ sealed interface Decision {
         /** For choosing one of two separated piles (options "first" and "second", CR 701.20 Fact or Fiction style): the piles'
          * cards, so a host can show them; null for other choices. */
         val piles: Piles? = null,
+        /** aer fixes: for a choice between ways to pay a cost (CR 601.2b, 602.2b) that is asked even when only one of them can be paid now, since
+         * that one takes something its payer may want to keep (a loyalty counter): those of [options] that can't be paid now (CR 118.3). They are
+         * refused; a host shows them as such, and may answer with the one left for a player who doesn't want to be asked. Empty for other choices. */
+        val unpayable: List<String> = emptyList(),
     ) : Decision
 
     /** The two piles of a pile choice ([ChooseOption.piles]): [first] answers "first", [second] "second". [secondFaceDown]: the
@@ -190,11 +211,14 @@ sealed interface Decision {
     @Serializable
     data class Piles(val first: List<ObjectId>, val second: List<ObjectId>, val secondFaceDown: Boolean = false)
 
-    /** Choose a colour among [among]. */
+    /** Choose a colour among [among], answered with [Answer.ColorChoice]; [colorless]: colourless is offered too, answered with
+     * [Answer.Colorless] ("one mana of any type that a land you control could produce", "… that land produced": a type
+     * includes colorless, CR 106.1b, 106.7); never for a choice of a colour (CR 105.4). */
     @Serializable @SerialName("color")
     data class ChooseColor(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val among: List<Color>,
+        val colorless: Boolean = false,
     ) : Decision
 
     /**
@@ -384,15 +408,17 @@ sealed interface ManaUse {
     /** The mana at [index] of the payer's pool. */
     @Serializable @SerialName("pool") data class Pool(val index: Int) : ManaUse
     /** Activate mana ability [ability] of [source], choosing [color] when it makes a choice; for an ability that makes one
-     * colour, [color] names it (telling a dual land's two abilities apart). */
+     * colour, [color] names it (telling a dual land's two abilities apart). Null where the choice is of a type of mana and
+     * colorless is chosen ("any type that a land you control could produce", CR 106.1b). */
     @Serializable @SerialName("ability") data class Ability(
         val source: ObjectId, val ability: arcanum.engine.view.AbilityOrigin, val color: Color? = null,
         /** What else its activation asks, in order (CR 605.3a): the objects its cost uses (the creature an altar sacrifices), an
          * amount it announces, each colour of a combination. Its own mana is paid from the mana the payment has by then. */
         val answers: List<Answer> = emptyList(),
         /** The colours for the triggered mana abilities it sets off that ask one (CR 605.1b, 605.4a: "an additional one mana of any
-         * color"), in the order they resolve; one not said here is asked. */
-        val triggered: List<Color> = emptyList(),
+         * color"), null for colorless where they ask a type of mana ("one mana of any type that land produced", CR 106.1b), in the
+         * order they resolve; one not said here is asked. */
+        val triggered: List<Color?> = emptyList(),
     ) : ManaUse
     /** Tap or exile [objects] another way ([arcanum.api.ManaPaymentWay]). */
     @Serializable @SerialName("special") data class Special(val way: arcanum.api.ManaPaymentWay, val objects: List<ObjectId>) : ManaUse

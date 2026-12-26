@@ -616,15 +616,13 @@ number	item	screenshot	catalog	decisions	sequence
 1007	Random pick border, candidate 1 of 3: amber (the one built)	engine/choice-random-1-amber.png	STK-245		Random pick border colour
 1008	Random pick border, candidate 2 of 3: teal	engine/choice-random-2-teal.png	STK-245		Random pick border colour
 1009	Random pick border, candidate 3 of 3: rose	engine/choice-random-3-rose.png	STK-245		Random pick border colour
-1010	Macro recording band with the chips of the choices	macros/recording.png	STK-246 STK-247		Macros
-1011	Macro review: steps with cards and chips, a choice worth a look outlined	macros/review.png	STK-249 STK-248	ChooseObjects	Macros
-1012	A qualifier chip opened in the review: its choices, This exact one to Any that fits	macros/chip-choices.png	STK-247 STK-248		Macros
-1013	The end of the review: rounds with − and +, Repeat ×N and Cancel	macros/review-rounds.png	STK-249		Macros
+1010	Macro recording bar: the steps counted, the latest in words, the choices with their cards and chips	macros/recording.png	STK-246 STK-271 STK-266		Macros
+1011	Macro review: steps in words with their cards and chips, the rounds and Repeat always in sight	macros/review.png	STK-249 STK-266	ChooseObjects	Macros
+1012	A chip opened in the review: every way a later round may choose	macros/chip-choices.png	STK-248 STK-266 STK-267		Macros
 1014	Own repeat ended: "Repeated 2 times"	macros/repeated.png	STK-252		Macros
-1016	Own repeat stopped: "Stopped after 0 of 10" naming the step and why, with Close	macros/stopped.png	STK-248 STK-252		Macros
-1017	Table actions → Macros: a saved macro with its cards, rounds, Repeat and Delete	macros/list.png	STK-250 TRN-010		Macros
+1016	Own repeat stopped after 2 of 10 rounds, naming the step and why, with Close	macros/stopped.png	STK-252		Macros
+1017	Table actions → Macros: a saved macro with its cards, rounds, Repeat, Review and Delete	macros/list.png	STK-250 STK-270 TRN-010		Macros
 1018	Table actions → Macros with none: how to record one	macros/list-empty.png	STK-250 TRN-010		Macros
-1019	The other player's repeat played back as one band with Skip to end, Skip 10, Stop here	macros/playback.png	HIS-279		Macros
 1020	An explore's nonland card: your reveal panel shows it while "Put it into your graveyard?" waits behind it	engine/reveal-panel-explore.png	HIS-282 HIS-110 HIS-153		Explore reveal
 1021	The other player's explore: their revealed card shows in your panel while their question still waits	engine/reveal-panel-explore-other.png	HIS-282 HIS-110 HIS-150		Explore reveal
 1022	The other player's coin flip on your table: a red chip with a coin in their field, "Bob lost"	engine/coin-flip-lost.png	TBL-249		Coin flip
@@ -666,31 +664,57 @@ number	item	screenshot	catalog	decisions	sequence
 1058	You choose for each player: the question names whose permanents, "they (Alice) control."	per-object/each-player-named.png	STK-260	ChooseObjects
 1059	In combat, by default: every creature on both battlefields shows its keyword badges as icons and words, none outside combat	keyword-badges/in-combat.png	CMB-064 CMB-104		Keyword badges in combat
 1060	"In combat" Icons: icon badges on every creature and on the attacker's copy as blockers are declared	keyword-badges/in-combat-icons.png	CMB-064 CMB-104 CMB-105		Keyword badges in combat
-1061	Scoreboard option A (mockup): a two-row board with lit digits, light	scoreboard-options/a-light.png	LOB-284		Scoreboard options (mockups)
-1062	Scoreboard option A (mockup): the two-row board, dark	scoreboard-options/a-dark.png	LOB-284		Scoreboard options (mockups)
-1063	Scoreboard option B (mockup): one bar, the score in its middle, light	scoreboard-options/b-light.png	LOB-284		Scoreboard options (mockups)
-1064	Scoreboard option B (mockup): the score bar, dark	scoreboard-options/b-dark.png	LOB-284		Scoreboard options (mockups)
-1065	Scoreboard option C (mockup): a compact pill, a dot for each game won, light	scoreboard-options/c-light.png	LOB-284		Scoreboard options (mockups)
-1066	Scoreboard option C (mockup): the compact pill, dark	scoreboard-options/c-dark.png	LOB-284		Scoreboard options (mockups)
 1067	Question: two different colours, picked at once	questions/colors-two.png	STK-263 STK-030	ChooseColors
 1068	Question: one or more colours	questions/colors-any.png	STK-263	ChooseColors
 1069	Deleting a game back in its lobby after a match: its finished matches stay in the stats	non-gameplay/delete-lobby-portrait.png	LOB-026
 1070	Question: order triggers, each row showing what its trigger is about	questions/trigger-order-about.png	STK-183	OrderTriggers	Trigger order: what each is about
 1071	A tap on a row's card: the panel steps aside and the card blinks on the battlefield	questions/trigger-order-flash.png	STK-262		Trigger order: what each is about
-1072	Revealing a miracle card as it is drawn: a yes or no about that card, the drawn card at the panel's right, No and Yes	engine/reveal-as-drawn.png	STK-265 STK-030	May
+1072	Revealing a miracle card as it is drawn: titled "Miracle", a yes or no about that card, the drawn card at the panel's right, No and Yes	engine/reveal-as-drawn.png	STK-285 STK-265 STK-030	May
+1073	Recording: asked which one a later round means, as the choice is made	macros/question.png	STK-247 STK-268		Macros: asked what a choice means
+1074	The same question in landscape, one of three Thopters chosen	macros/question-landscape.png	STK-247 STK-267		Macros: asked what a choice means
+1075	The same question on the desktop table	macros/question-desktop.png	STK-247 STK-267 WEB-019 WEB-032		Macros: asked what a choice means
+1076	The game asks something while recording: its panel alone, the recording bar back after it	macros/panel-while-recording.png	STK-271 STK-044		Macros: asked what a choice means
+1077	A repeat that can't begin: the review says why and marks the step	macros/cant-begin.png	STK-269 STK-249		
+1078	The other player's repeat told over the main button, with the skips	macros/other-player/told.png	HIS-279		Macros: the other player's repeat
+1079	Skip 10 rounds pressed: the same point of the 11th round	macros/other-player/skipped.png	HIS-292		Macros: the other player's repeat
+1080	Resolve pressed there: the next point of the same round	macros/other-player/resolved.png	HIS-279		Macros: the other player's repeat
+1081	Undo pressed: back where Resolve was pressed, nobody asked	macros/other-player/undone.png	HIS-294		Macros: the other player's repeat
+1082	A response there: the repeating player's bar says in which round	macros/other-player/responded.png	STK-252 HIS-279		Macros: the other player's repeat
+1083	The other player's repeat in landscape	macros/other-player/told-landscape.png	HIS-279 STK-044		Macros: the other player's repeat
+1084	The other player's repeat on the desktop table	macros/other-player/told-desktop.png	HIS-279 WEB-019		Macros: the other player's repeat
+1085	Recording a macro: the response mode is Control and can't be changed (holding its cell says why); Assume and Autotap show what is set, which the recording uses	macros/mode-while-recording.png	STK-277 TRN-059
+1086	Stopped before saying what a choice means: the review asks it at its step	macros/review-to-say.png	STK-249		Macros: a choice still to be said
+1087	That review closed: the macro kept, its line saying a choice is still to be said	macros/list-to-say.png	STK-250		Macros: a choice still to be said
+1088	The other player's response and its round dealt with: the rounds left offered	macros/rest.png	STK-282 STK-252
+1089	An X that leaves nothing to target: the panel says so and Cast is greyed	castability/x-nothing-to-target.png	STK-138 STK-052	Announce
 1101	Cards to pick under the cast panel: its top edge glows violet with how many of the lands she could tap it covers	hidden-choices/under-the-panel.png	TBL-250 TBL-251		Cards to pick out of view
 1102	The panel hidden with its eye, the table zoomed in: the battlefields' own borders glow, below and at the right	hidden-choices/panel-hidden.png	TBL-250 TBL-251		Cards to pick out of view
 1103	Targets left of a zoomed-in view: its left border glows	hidden-choices/targets-to-the-left.png	TBL-250		Cards to pick out of view
 1104	Targets above the view: its top border glows (choice: a card counts as out of view while less than half of it shows)	hidden-choices/targets-above.png	TBL-250 TBL-251		Cards to pick out of view
-1105	In landscape the cast panel is narrower than the table: only its own top edge glows	hidden-choices/landscape.png	TBL-250 TBL-251		Cards to pick out of view
-1106	On the desktop table the cast panel's strip glows at its top edge	desktop/hidden-choices.png	TBL-250 TBL-251 WEB-019		Cards to pick out of view
+1105	In landscape the cast panel is narrower than the table: it glows from its top and right edges	hidden-choices/landscape.png	TBL-250 TBL-251		Cards to pick out of view
+1106	On the desktop table the cast panel's strip glows from its top, left and right edges	desktop/hidden-choices.png	TBL-250 TBL-251 WEB-019		Cards to pick out of view
 1107	"Pan to show choices" on, before a cast: her lands at the bottom left	hidden-choices/pan-before.png	SYS-212		Cards to pick out of view
 1108	"Pan to show choices" on, the cast panel open: the table panned up by itself until her lands stand above it	hidden-choices/pan-after.png	SYS-212 SYS-213		Cards to pick out of view
 1109	Settings → Table: the "Pan to show choices" switch (off by default), turned on (choice: the line under it)	settings/pan-to-choices.png	SYS-212		Cards to pick out of view
 1110	"You may cast", card by card: the question once above the cards, a yes or no on each	per-object/cast-each.png	STK-259 STK-254	May
 1111	Your own division of combat damage given early, in a panel on the combat band, while the other player divides theirs	combat-band/early-division.png	STK-034 CMB-094 CMB-093
-1112	Question: several spells to cast, put in order: 1 is cast first, so it resolves last	questions/order-to-cast.png	STK-054	ChooseObjects	Order of casts and copies
-1113	Question: several copies for the Stack, put in order: 1 goes there first, so it resolves last	questions/order-copies.png	STK-054	ChooseObjects	Order of casts and copies
+1112	Question: several spells to cast, put in order as triggers are, a row each: 1 is cast first, so it resolves last	questions/order-to-cast.png	STK-054	ChooseObjects	Order of casts and copies
+1113	Question: several copies for the Stack, put in order as triggers are, a row each: 1 goes there first, so it resolves last	questions/order-copies.png	STK-054	ChooseObjects	Order of casts and copies
 1114	Declaring attackers: creatures that must attack and aren't staged yet carry the badge "must attack"	keyword-badges/must-attack.png	CMB-107 CMB-103 CMB-106		Must attack, must block
 1115	Declaring blockers: a creature that must block and doesn't yet carries "must block" (here with "In combat" Icons)	keyword-badges/must-block.png	CMB-107 CMB-103 CMB-106		Must attack, must block
 1116	Question: a cost with several ways to pay it, each button saying what its way takes	questions/ways-to-pay.png	STK-182	ChooseOption
+1117	Tokens on the two halves of one printed card: each shows its own half's art upright, on the table and as a panel's card	battlefield/token-halves.png	SYS-072
+1118	Paying through the dimming: under the cast panel's overlay on the desktop table the cards that can pay stay bright and take clicks (her Censer makes mana, but not with a mana ability)	desktop/pay-through-dimming.png	WEB-144 WEB-080 STK-024
+1119	A tapped greyed chip above a raised hand card shakes, saying why; the card stays raised	chips/greyed-chip-says-why.png	ZON-112 TBL-252 TBL-212
+1120	Question: a cost only a loyalty counter can pay now, asked in Normal and Control, the way that can't be paid greyed	cast-panel/loyalty-counter-asked.png	STK-283 STK-284	ChooseOption
+1121	A pod game's match score while the match is open: one bar, the score on its plain middle	pod-best-of/score-open.png	LOB-284 DRF-343		Match score bar
+1122	The match won: the middle filled teal, the winner's number in gold	pod-best-of/score-won.png	LOB-284 DRF-343		Match score bar
+1125	A look at the top of your library that asks nothing about the card shows it in a panel, to you alone	engine/library-look.png	ZON-144 ZON-127
+1126	A choice whose cards lie in several zones: a heading per zone, the cards you can't choose dimmed after the others in the same row	engine/choice-two-zones.png	STK-286 STK-190 STK-224
+1127	Question: a type of mana a land could produce, colorless after the colours	questions/color-colorless.png	STK-287 STK-030	ChooseColor
+1129	New targets for a copy after Yes: the target bar asks as it did for the ability copied, its text under it with the phrase picked now shining	choice-source/copy-new-targets-pick.png	STK-288 STK-047 STK-178
+1130	Back at a game the admin rewound: the centre text says so	history/admin-rewound.png	HIS-299 HIS-158		The admin's rewind
+1131	The game log's line for the admin's rewind	history/admin-rewound-log.png	HIS-298		The admin's rewind
+1132	Question: your cards going to your graveyard together, a row each in the order they would lie in: 1 is on top	questions/order-graveyard.png	STK-289	ChooseObjects	Order of your graveyard
+1133	The same question after dragging the first card down: the Ember Cub is now on top	questions/order-graveyard-dragged.png	STK-289	ChooseObjects	Order of your graveyard
+1134	The same question when no one card put them there (creatures dying together): no source at the right	questions/order-graveyard-no-source.png	STK-289	ChooseObjects	Order of your graveyard

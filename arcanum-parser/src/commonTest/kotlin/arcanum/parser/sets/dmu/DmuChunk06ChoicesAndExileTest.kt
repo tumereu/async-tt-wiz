@@ -358,7 +358,7 @@ class DmuChunk06ChoicesAndExileTest {
         val lesser = ObjectFilter.ManaValue(Comparison.Less, Value.Of(NumericProperty.ManaValue, Objects.EventObject(EventRole.Object), Combine.Single))
         abilities(
             static(Mechanic.ModifyPowerToughness(count(legendaryCreatures), count(legendaryCreatures)), affects = Objects.Each(legendaryCreatures)),
-            triggered(on(EventPattern.Cast(and(legendary, spellFilter), by = PlayerFilter.You, from = Zone.Hand)),
+            triggered(on(EventPattern.Cast(and(legendary, spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), by = PlayerFilter.You, from = Zone.Hand)),
                 doing(Effect.RevealUntil(and(legendary, nonland, lesser), Players.You, n(1), reveal = false, into = Zone.Exile, foundBind = "found",
                     restBind = "rest")),
                 Step.May(listOf(doing(Effect.Cast(Objects.Bound("found"), PlayKind.Cast, withoutPaying = true, caster = Players.You))), Players.You),

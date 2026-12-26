@@ -121,7 +121,8 @@ class Mh2Chunk11MulticoloredTest {
         Keyword.Lifelink,
         triggered(Trigger.On(listOf(
             EventPattern.ZoneChange(creatureYouControl, from = Zone.Graveyard, to = Zone.Battlefield),
-            EventPattern.ZoneChange(and(creature, you, ObjectFilter.WasCast(from = Zone.Graveyard)), to = Zone.Battlefield),
+            // xln fixes: one you cast (CR 601.2a)
+            EventPattern.ZoneChange(and(creature, you, ObjectFilter.WasCast(from = Zone.Graveyard, by = PlayerFilter.You)), to = Zone.Battlefield),
         )), counters(Objects.Self)),
     )
 

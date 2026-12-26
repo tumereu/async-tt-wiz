@@ -75,8 +75,8 @@ internal object Mh3 {
     val SELF_POWER = Regex("""(.+)'s power""")
     /** "Enchantment spells you cast have affinity for Auras." (CR 702.41a) */
     val SPELLS_HAVE_AFFINITY = Regex("""(.+? spells you cast) have affinity for (\w+)\.""")
-    /** "Target opponent exiles the top three cards of their library." */
-    val TARGET_OPPONENT_EXILES_TOP = Regex("""Target opponent exiles the top (\w+) cards? of their library\.""")
+    /** "Target opponent exiles the top three cards of their library."; ogw chunk 01: also "the top card". */
+    val TARGET_OPPONENT_EXILES_TOP = Regex("""Target opponent exiles the top (?:card|(\w+) cards?) of their library\.""")
     /** "… you may play those cards. If you cast a spell this way, mana of any type can be spent to cast it." (CR 609.4b) */
     val IF_CAST_THIS_WAY_ANY_TYPE = Regex("""(.+\.) If you cast a spell this way, mana of any type can be spent to cast it\.""")
     // mh3 chunk 06: "you may pay {1}{G} if this permanent is attached to a creature you control. If you do, create a token that's a copy of
@@ -183,7 +183,7 @@ internal object Mh3 {
     /** "Create a Spellgorger Weird token." (a token named only here, defined by the card's reminder text) */
     val CREATE_NAMED_TOKEN = Regex("""Create an? ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*) token\.""")
     /** The reminder that defines it: "Create a Spellgorger Weird token. (It's a {2}{R} 2/2 Weird creature with "…")" */
-    val REMINDER_TOKEN_IN_TEXT = Regex("""Create an? ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*) token\. \(It's an? ([^)]+?)\.?\)""")
+    val REMINDER_TOKEN_IN_TEXT = Regex("""[Cc]reate an? ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*) token\. \(It's an? ([^)]+?)\.?\)""")
     /** The reminder's description: "{2}{R} 2/2 Weird creature with "…"" (mana cost, P/T, colours, types, abilities) */
     val REMINDER_TOKEN = Regex("""(?:((?:\{[^}]+\})+) )?(\d+/\d+) (?:((?:white|blue|black|red|green|colorless)(?: and (?:white|blue|black|red|green))?) )?((?:[A-Z]\w+ )*(?:artifact )?creature)(?: with (.+))?""")
     /** "Whenever …, choose one that hasn't been chosen this turn. Create a creature token with those characteristics." */

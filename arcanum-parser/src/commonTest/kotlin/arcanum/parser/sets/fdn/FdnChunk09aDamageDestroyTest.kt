@@ -36,6 +36,7 @@ import arcanum.api.Zone
 import arcanum.api.Duration
 import arcanum.api.NumericProperty
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -57,8 +58,7 @@ class FdnChunk09aDamageDestroyTest {
         Keyword.Flying,
         triggered(
             attacksSelf,
-            damage(4, toAny),
-            damage(3, Recipients(target = "other")),
+            atOnce(damage(4, toAny), damage(3, Recipients(target = "other"))),
             targets = listOf(
                 anyTarget,
                 TargetSlot("other", TargetKind.Either(or(creature, ObjectFilter.Type(CardType.Planeswalker), ObjectFilter.Type(CardType.Battle)), PlayerFilter.Any),

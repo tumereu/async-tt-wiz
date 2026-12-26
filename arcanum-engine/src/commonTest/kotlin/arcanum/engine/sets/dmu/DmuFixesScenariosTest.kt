@@ -48,7 +48,8 @@ class DmuFixesScenariosTest {
         assertFailsWith<IllegalArgumentException> { answer(Answer.Targets(listOf(target(bear), target(ogre)))) }
     }
 
-    // CR 601.2d, 115.6: X = 0 damage can't go to any target; "any number of" allows choosing none
+    // CR 601.2d, 115.6: X = 0 damage can't go to any target; "any number of" allows choosing none, and as nothing can be chosen nothing is asked (owner,
+    // 2026-12-24: a question whose only answer is choosing nothing is skipped)
     @Test
     fun zeroToDivideMeansNoTargets() = scenario {
         alice.battlefield("Mountain")
@@ -56,8 +57,10 @@ class DmuFixesScenariosTest {
         bob.battlefield(bear)
         perform(Input.Cast(alice.id, card(volley)))
         announceX(0)
-        assertEquals(0, decision<Decision.Targets>().max)
-        assertFailsWith<IllegalArgumentException> { answer(Answer.Targets(listOf(target(bear)))) }
+        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+        assertEquals(emptyList(), state.stackItems.getValue(state.stack.single()).targets.values.flatten())
+        resolveAll()
+        assertEquals(0, view()[card(bear)]?.obj?.damage)
     }
 
     // CR 603.3d, 601.2d: a triggered ability's division too: one land, so one target at most

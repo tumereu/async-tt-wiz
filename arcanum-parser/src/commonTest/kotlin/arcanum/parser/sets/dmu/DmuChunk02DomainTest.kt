@@ -70,7 +70,7 @@ class DmuChunk02DomainTest {
                 then = listOf(move(target("card"), Zone.Battlefield)),
                 otherwise = listOf(move(target("card"), Zone.Hand))),
             targets = listOf(slot("card", inYourGraveyard(creature))),
-            interveningIf = Condition.CastFrom(null, Objects.Self)).domain(),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)).domain(),
     )
 
     // CR 305.6, 608.2h (counted once, as it resolves)

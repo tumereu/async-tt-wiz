@@ -109,6 +109,37 @@ class HandLookPanelTest {
         assertNull(kit.alice.shown?.reveal, "closed by her OK")
     }
 
+    // ZON-144, HIS-110 (problem report PPNPF6): Alice's Ember Augur looks at her top card, a Mountain it asks nothing about: her table shows it
+    // in a panel, "You look at the top card of your library", until her OK
+    @Test fun theLookerSeesTheTopCardOfTheirLibraryInAPanel() {
+        val g = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.AUGUR) + List(3) { "Mountain" })
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        val state = alice.device.model.engine
+        fun name(id: arcanum.engine.state.ObjectId) = state.obj(id)!!.definition.faces.first().name
+        val me = state.player(PlayerId(g.a))
+        assertEquals("Mountain", name(me.library.first()), "the dealt library's top card")
+        assertIs<GameDevice.Acted.Sent>(alice.send(listOf(Input.Cast(me.id, me.hand.first { name(it) == EngineGameFixture.Choices.AUGUR }))))
+        alice.tick(3_000)
+        val look = assertNotNull(alice.shown?.reveal, "the look's panel: ${alice.device.recentRecord(10)}")
+        val routes = EngineTableRoutes(g.a, { alice }, {}, { alice.play() }).apply { opponentName = "Bob" }
+        val toolkit = TableToolkitController(g.a, { alice.play() }, { routes.canAct() }, { action, _ -> routes.local(listOf(action)) },
+            playBatch = { actions, _ -> routes.local(actions) }, engine = routes)
+        compose.setContent { MaterialTheme { NoRipples { CompositionLocalProvider(LocalEngineRoutes provides routes) {
+            Box(Modifier.fillMaxSize()) {
+                TableSurface(g.game, alice.play(), g.a, false, Modifier.fillMaxSize(), onIntent = toolkit::handle, toolkit = toolkit,
+                    runtime = TableRuntimeHooks(navigation = {}, chat = {}, waitingLine = routes.waitingLine(alice.play())))
+            }
+        } } } }
+        compose.waitForIdle()
+        compose.onNodeWithText("You look at the top card of your library").assertExists()
+        compose.onNode(hasContentDescription("Mountain", substring = true) and hasAnyAncestor(hasContentDescription("Reveal"))).assertExists()
+        captureShot("$SCREENSHOTS/engine/library-look.png", "Alice's Ember Augur (\"Look at the top card of your library. If it's a creature " +
+            "card, …\") found a Mountain, so it asked her nothing: a panel above her hand, \"You look at the top card of your library\", shows it, " +
+            "with OK on her main button.")
+        alice.dismissReveal(look, 3_500L)
+        assertNull(alice.shown?.reveal, "closed by her OK")
+    }
+
     // ZON-127, HIS-110: Bob's table opens "Alice looks at your hand" with the cards she saw (choice: his own cards shown in it, as a
     // reveal panel shows them) until his OK
     @Test fun theHandsOwnerIsToldInAPanel() {

@@ -379,6 +379,13 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
                 if (x != CopyException.OwnPowerToughness) x
                 else CopyException.PowerToughness(own?.power ?: return@mapNotNull null, own.toughness ?: return@mapNotNull null)
             }
+        // akh chunk 04
+        /** [except] with each [CopyException.IfMarked] judged by [marks], those the object entering as the copy has as it enters: its exceptions
+         * when it has the mark ("if this creature was embalmed", CR 702.128b, 707.9b), else none. */
+        fun forMarks(except: List<CopyException>, marks: List<arcanum.api.ObjectMark>): List<CopyException> =
+            if (except.none { it is CopyException.IfMarked }) except else except.flatMap { x ->
+                if (x is CopyException.IfMarked) (if (x.mark in marks) forMarks(x.then, marks) else emptyList()) else listOf(x)
+            }
         /** [o]'s copiable values from its card alone (or its face-down values, CR 708.2a), before copy effects and the rest of layer 1:
          * what [arcanum.engine.state.ObjectSnapshot.copiable] is compared with. */
         fun plain(o: GameObject): CopiableValues =
@@ -514,9 +521,10 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
                     types = if (e.replaceTypes) e.add.distinct() else (f.types + e.add).distinct(),
                     // woe fixes: setting both card types and creature types ("it's a legendary Human Mercenary Villain creature") replaces the
                     // creature types too (CR 205.1a)
-                    subtypes = (if (e.replaceTypes) f.subtypes.filter { s -> Subtypes.kindOf(s).types.any { it in e.add } }
+                    // emn chunk 13: a type it already has is listed once (a Spirit copied as "a Spirit in addition to its other types", CR 205.1b)
+                    subtypes = ((if (e.replaceTypes) f.subtypes.filter { s -> Subtypes.kindOf(s).types.any { it in e.add } }
                         else f.subtypes).let { kept -> if (e.replaceSubtypes) kept.filter { Subtypes.kindOf(it) != SubtypeKind.Creature } else kept } +
-                        e.addSubtypes.mapNotNull { (it as? arcanum.api.SubtypeRef.Literal)?.subtype },
+                        e.addSubtypes.mapNotNull { (it as? arcanum.api.SubtypeRef.Literal)?.subtype }).distinct(),
                     supertypes = ((f.supertypes + e.addSupertypes).distinct() - e.removeSupertypes.toSet()),
                 )
                 // one chunk 07: the final colours are the copiable value, whatever the mana cost says (CR 707.9b)
@@ -534,6 +542,8 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
                 is CopyException.Loyalty -> (e.loyalty as? arcanum.api.Value.Fixed)?.let { f.copy(loyalty = PrintedNumber.Fixed(it.value)) } ?: f
                 // khm chunk 05: only when the copy is that type so far (CR 707.9b)
                 is CopyException.IfType -> if (e.cardType in f.types) exceptions(f, e.then) else f
+                // akh chunk 04: judged by the marks of the object entering as the copy as it enters ([forMarks]); none known here
+                is CopyException.IfMarked -> f
             }
         }
 

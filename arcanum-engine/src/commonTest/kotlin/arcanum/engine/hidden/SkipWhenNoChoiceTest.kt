@@ -60,6 +60,21 @@ class SkipWhenNoChoiceTest {
         )))),
     ))))
 
+    /** "Choose a creature card and a land card in your hand. Put them onto the battlefield." ({G} sorcery, written in the model.) */
+    private val pairing = Cards.define("Kinfolk Pairing F01", CardDefinition(Layout.Normal, listOf(FaceDefinition(
+        "Kinfolk Pairing F01", ManaCost.parse("{G}"), types = listOf(CardType.Sorcery),
+        abilities = listOf(Ability.Spell(Instructions(steps = listOf(
+            Step.Choose(Choice.Objects(ObjectFilter.And(listOf(
+                ObjectFilter.Or(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.Type(CardType.Land))), ObjectFilter.InZone(Zone.Hand),
+                ObjectFilter.OwnedBy(PlayerFilter.You))), min = Value.Fixed(2), max = Value.Fixed(2),
+                oneEach = listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.Type(CardType.Land))), bind = "chosen", chooser = Players.You),
+            Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield))),
+        )))),
+    ))))
+    private val pyre = Cards.invent("Hidden Pyre F01", "{2}{R}", "Instant",
+        "As an additional cost to cast this spell, you may exile any number of red cards from your hand. This spell costs {2} less to cast for each card exiled this way.\n" +
+            "You gain 3 life.")
+
     // ---- Priority (I-D3 through I-D18)
 
     /** alice casts Storm Spark at bob and passes; bob holds priority (CR 117.3c–d). */
@@ -259,6 +274,50 @@ class SkipWhenNoChoiceTest {
             alice.life shouldBe 21
             alice.hand.size shouldBe 1
         }
+    }
+
+    /** emn fixes: "a creature card and a land card in your hand" with neither there: off, asked with nothing to choose, since that no card fits is hers to know. */
+    // I-D18, CR 609.3
+    @Test
+    fun oneOfEachOfHiddenCardsWithNoneIsAskedWhenOff() = everyWay { on ->
+        alice.skipWhenNoChoice = on
+        alice.battlefield("Forest")
+        alice.hand(pairing, "Storm Spark")
+        alice.casts(pairing)
+        allPass()
+        if (!on) {
+            val choice = pending as? Decision.ChooseObjects ?: fail("Expected the choice to be asked: $pending")
+            assertTrue(choice.options.isEmpty())
+            alice.answers(Answer.Objects(emptyList()))
+        }
+        assertNull(pending, "on=$on")
+    }
+
+    /** emn fixes: a cost of "any number of red cards from your hand" with no red card there: on, no question (owner, 2026-12-24); off, asked with nothing to choose. */
+    // I-D18, STK-241, CR 601.2b, 601.2h
+    @Test
+    fun aCastsCostOfHiddenCardsWithNoneIsAskedWhenOff() = everyWay { on ->
+        alice.skipWhenNoChoice = on
+        alice.battlefield("Mountain", "Mountain", "Mountain")
+        alice.hand(pyre, "Elvish Seer")
+        perform(Input.Cast(alice.id, card(pyre)))
+        if (!on) {
+            val choice = pending as? Decision.ChooseObjects ?: fail("Expected the cards to be asked: $pending")
+            assertTrue(choice.options.isEmpty())
+            alice.answers(Answer.Objects(emptyList()))
+        }
+        assertTrue(pending is Decision.ManaPayment, "on=$on: $pending")
+    }
+
+    /** emn fixes: with no other card in hand everyone knows there is none to exile: not asked, setting or not. */
+    // I-D18, STK-241
+    @Test
+    fun aCastsCostOfHiddenCardsWithAnEmptyHandIsSkippedEitherWay() = everyWay { on ->
+        alice.skipWhenNoChoice = on
+        alice.battlefield("Mountain", "Mountain", "Mountain")
+        alice.hand(pyre)
+        perform(Input.Cast(alice.id, card(pyre)))
+        assertTrue(pending is Decision.ManaPayment, "on=$on: $pending")
     }
 
     /** The only creature card in hand is chosen by the rules (CR 609.3): off, alice is asked with it as the one answer. */

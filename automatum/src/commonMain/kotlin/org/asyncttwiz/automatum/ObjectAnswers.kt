@@ -54,6 +54,9 @@ object ObjectAnswers {
         when (part) {
             is CostPart.Mana -> part.cost.toString()
             is CostPart.PayLife -> amount(part.amount, item)?.let { "$it life" } ?: "life"
+            // "sacrifice it unless you pay its mana cost reduced by {2}"
+            is CostPart.ManaCostOf -> "its mana cost" + part.less?.let { " reduced by $it" }.orEmpty()
+            is CostPart.ItsManaCostLess -> "its mana cost reduced by ${part.less}"
             else -> CombatFlow.costLabel(Cost(listOf(part))).replaceFirstChar { it.lowercase() }
         }
     }

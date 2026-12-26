@@ -33,6 +33,7 @@ import arcanum.engine.mana.Mana
 import arcanum.engine.query.Evaluator
 import arcanum.engine.state.Bindings
 import arcanum.engine.state.GameState
+import arcanum.engine.state.ManaUnit
 import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
@@ -85,7 +86,8 @@ internal sealed interface Question {
     data class Divide(val key: String, val amount: Int, val among: List<TargetRef>) : Question { override val stage get() = AnnounceStage.Divide }
     data class OneOf(val key: String, val part: CostPart.OneOf, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Objects(val key: String, val choice: Costs.ObjectChoice) : Question { override val stage get() = AnnounceStage.Costs }
-    data class ManaColor(val key: String, val among: List<Color>) : Question { override val stage get() = AnnounceStage.Costs }
+    /** A colour among [among] for a mana ability's mana; [colorless]: colourless too ("any type … could produce", CR 106.7). */
+    data class ManaColor(val key: String, val among: List<Color>, val colorless: Boolean = false) : Question { override val stage get() = AnnounceStage.Costs }
     /** war chunk 04: the [count] different colours of "two mana of different colors" among [among], chosen at once (CR 106.1a). */
     data class ManaColors(val key: String, val among: List<Color>, val count: Int) : Question { override val stage get() = AnnounceStage.Costs }
     /** blb: a player chosen as a cost ("you may choose an opponent", gift, CR 702.174a). */
@@ -95,7 +97,7 @@ internal sealed interface Question {
      * grn fixes: also one announced before the targets that depend on it ([arcanum.api.Instructions.announcedChoices], [stage] Targets,
      * CR 601.2c). */
     data class CostChoice(val key: String, val part: CostPart.Choose, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
-    /** mh3 sweep: the next counter a "remove N counters" cost of no one kind takes, among [labels] ([CounterCosts], CR 118.3). */
+    /** mh3 sweep: the next counter a "remove N counters" cost whose payer picks them takes, among [labels] ([CounterCosts], CR 118.3). */
     data class CounterPick(val key: String, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Pay(val cost: ManaCost) : Question { override val stage get() = AnnounceStage.Mana }
     /** Assist (CR 702.132a): the caster may choose another player among [among] to help pay. */
@@ -111,7 +113,14 @@ internal sealed interface Question {
  * Stack item as chosen so far (put on a copy of the state, so filters that ask about "this spell" see it), its total
  * cost, and the next question. Recomputed on every call, so answers are read against the same question that was asked.
  */
-internal class Plan(private val base: GameState, val c: Continuation.Announcing) {
+internal class Plan(private val base: GameState, val c: Continuation.Announcing, every: Boolean? = null) {
+    /** Whether a question with a single possible answer is asked too: of a player asked every choice ([GameState.askedEveryChoice]), not for a mana ability
+     * that only pays for something (its answers come with the payment). */
+    val every: Boolean = every ?: base.asksEvery(c.player)
+
+    /** [every], of [who] instead: a player who chooses a target of it for its controller ([Question.Target.chooser]). */
+    fun asksEvery(who: PlayerId): Boolean = if (who == player) every else base.asksEvery(who)
+
     val player: PlayerId = c.player
     val choices = c.choices
     val isSpell = c.what is Announced.Spell
@@ -177,6 +186,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val reserved: Mana.Reserved get() {
         val tapped = mutableSetOf<ObjectId>()
         val leaving = mutableSetOf<ObjectId>()
+        // ogw fixes: what it needs where it is for something else (counters to remove from it, a card to reveal)
+        val needed = mutableSetOf<ObjectId>()
+        // ogw sweep, CR 116.2: a special action is about its source, which is still there when it's done: the creature turned face up, the card plotted, the door unlocked
+        if (isSpecialAction) needed += sourceId
         var life = 0
         total.parts.forEach { kp ->
             val chosen = (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty()
@@ -187,11 +200,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                 is CostPart.ReturnToHand -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.Exile -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PutOnBottomOfLibrary -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
+                is CostPart.Discard -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PayLife -> life += eval.value(part.amount)
-                else -> Unit
+                is CostPart.Loyalty -> needed += sourceId
+                else -> if (Costs.objectsOf(part) == arcanum.api.CostObjects.Self) needed += sourceId else needed += chosen
             }
         }
-        return Mana.Reserved(tapped, leaving, life)
+        return Mana.Reserved(tapped, leaving, needed, life)
     }
 
     val overloaded = alternative?.second?.keyword == Keyword.Overload.Kind
@@ -208,13 +223,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     data class Spliceable(val card: ObjectId, val name: String, val mechanic: Mechanic.SpliceOnto, val instructions: Instructions)
 
     /**
-     * The cards that can be spliced onto this spell, in hand order (CR 702.47a): each only once (702.47b), not for a
-     * spell cast by an effect. One whose target slots share a name with the spell's or an earlier card's isn't offered
+     * The cards that can be spliced onto this spell, in hand order (CR 702.47a): each only once (702.47b), also onto one an
+     * effect casts (CR 608.2g). One whose target slots share a name with the spell's or an earlier card's isn't offered
      * (its targets couldn't be kept apart).
      */
     val spliceable: List<Spliceable> by lazy {
         // cr 03: a fused split spell too (CR 702.102b, 709.4d: an instant or sorcery spell when its halves are)
-        if (!isSpell || byEffect || overloaded) return@lazy emptyList()
+        if (!isSpell || overloaded) return@lazy emptyList()
         val e = plain.evaluator(player, self = itemId)
         val main = spellAbilities().flatMap { (it.ability as Ability.Spell).instructions.targets.map { t -> t.name } }.toMutableSet()
         plain.state.player(player).hand.filter { it != itemId }.mapNotNull { id ->
@@ -376,17 +391,25 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                 announced = (halves + added).flatMap { it.announced }.distinct(), replacements = added.flatMap { it.replacements })
         }
         // CR 702.47b, c: the spliced cards' text follows the spell's own
-        val all = spellAbilities().map { (it.ability as Ability.Spell).instructions } + spliced.map { it.instructions }
+        // cr 19, CR 702.174j: a gift happens before any other spell ability of the card, its chosen modes too
+        val (gifts, others) = spellAbilities().partition(::isGift)
+        val given = gifts.map { (it.ability as Ability.Spell).instructions }
+        val all = given + others.map { (it.ability as Ability.Spell).instructions } + spliced.map { it.instructions }
+        val modes = all.firstNotNullOfOrNull { it.modes }
         return when (all.size) {
             0 -> Instructions()
             1 -> all.single()
             else -> Instructions(
-                targets = all.flatMap { it.targets }, modes = all.firstNotNullOfOrNull { it.modes },
-                steps = all.flatMap { it.steps }, announced = all.flatMap { it.announced }.distinct(),
+                targets = all.flatMap { it.targets }, modes = modes, stepsBeforeModes = if (modes == null) emptyList() else given.flatMap { it.steps },
+                steps = (if (modes == null) all else all.drop(given.size)).flatMap { it.steps }, announced = all.flatMap { it.announced }.distinct(),
                 replacements = all.flatMap { it.replacements },
             )
         }
     }
+
+    /** Whether spell ability [inst] is the gift keyword's (CR 702.174b). */
+    private fun isGift(inst: AbilityInstance): Boolean = (inst.origin as? AbilityOrigin.Expansion)?.keyword
+        ?.let { keyword -> snap0Abilities().any { it.origin == keyword && it.ability is Keyword.Gift } } == true
 
     private fun spellAbility(): Ability? = when {
         overloaded || fused || spliced.isNotEmpty() -> Ability.Spell(spellInstructions())
@@ -406,11 +429,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         }
         val c = plain.view[itemId]?.characteristics ?: return null
         if (!c.isType(CardType.Enchantment) || c.subtypes.none { it.name == "Aura" }) return null
-        val enchant = c.keywords.filterIsInstance<Keyword.Enchant>().firstOrNull() ?: return null
+        val enchant = arcanum.engine.resolution.Effects.enchants(c.keywords) ?: return null
         // m21: "You can't choose an untapped creature as this spell's target as you cast it" (CR 601.2c)
         val notChosen = snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
             .filterIsInstance<Mechanic.CantChooseAsTarget>().map { it.what }.let { if (it.isEmpty()) null else ObjectFilter.Or(it) }
-        return TargetSlot(ENCHANT_SLOT, enchant.what, Value.Fixed(1), Value.Fixed(1), notChosen = notChosen)
+        return TargetSlot(ENCHANT_SLOT, enchant, Value.Fixed(1), Value.Fixed(1), notChosen = notChosen)
     }
 
     // ---- Costs
@@ -458,8 +481,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     /** How often the optional cost of [inst] was chosen; null while not asked. */
     /** tdm: the spell could be cast now without an additional cost that gives it flash: sorcery timing apart from the spell itself on the
-     * Stack (CR 307.1), or an instant. */
+     * Stack (CR 307.1), or an instant; or one an effect casts, whose timing doesn't matter (CR 608.2g). */
     fun flashWithoutCost(): Boolean {
+        if (byEffect) return true
         val s = base
         val sorceryTime = s.turn.active == player && s.stack.all { it == itemId } &&
             (s.turn.step == arcanum.api.TurnStep.PrecombatMain || s.turn.step == arcanum.api.TurnStep.PostcombatMain)
@@ -495,7 +519,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                 val key = "add:${inst.origin.key}"
                 when {
                     m.optional -> optionalTimes(inst)?.takeIf { it > 0 }?.let { add(Costs.Contribution(key, m.cost, it, Costs.Printed(inst.origin))) }
-                    m.times != null -> eval.value(m.times!!).takeIf { it > 0 }?.let { add(Costs.Contribution(key, m.cost, it, Costs.Printed(inst.origin))) }
+                    m.times != null -> timesOf(m).takeIf { it > 0 }?.let { add(Costs.Contribution(key, m.cost, it, Costs.Printed(inst.origin))) }
                     else -> add(Costs.Contribution(key, m.cost, printed = Costs.Printed(inst.origin)))
                 }
             }
@@ -525,13 +549,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * What this activation (or special action) is paid with: its [own] cost or an alternative one (CR 118.9, 602.2b). hob: a free alternative
      * ("you may pay {0} rather than pay the equip cost") is never worse, so it is used. aer chunk 01: with any other ("you may remove a loyalty
      * counter from a planeswalker you control rather than pay ~'s crew cost") the player announces which one they pay (CR 601.2b): one part
-     * offering them all ([ALTERNATIVE]) until it is chosen, then the chosen cost alone.
+     * offering them all ([ALTERNATIVE]) until it is chosen, then the chosen cost alone. akh: each alternative takes the place of the cost of
+     * the keyword the ability stands for only ([keywordCostReplaced]).
      */
     private fun activationCost(own: Cost): Costs.Contribution {
         val printed = Costs.Contribution("base", own, printed = Costs.Printed(null))
-        val others = alternativeCosts()
-        others.firstOrNull { c -> c.parts.all { p -> p is CostPart.Mana && p.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } } }
-            ?.let { return Costs.Contribution("base", it) }
+        val alternatives = alternativeCosts()
+        alternatives.firstOrNull { c -> c.parts.all { p -> p is CostPart.Mana && p.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } } }
+            ?.let { return Costs.Contribution("base", keywordCostReplaced(own, it)) }
+        val others = alternatives.map { keywordCostReplaced(own, it) }
         if (others.isEmpty()) return printed
         val chosen = (choices.names["$ONE_OF$ALTERNATIVE.0.0"] as? NamedValue.Number)?.value
             ?: return Costs.Contribution(ALTERNATIVE, Cost(listOf(CostPart.OneOf(listOf(own) + others))))
@@ -557,6 +583,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             if (earlier > 0) return@mapNotNull null
         }
         m.cost
+    }
+
+    /** akh: [cost] with [alternative] paid rather than the cost of the keyword this ability stands for ("rather than pay cycling costs"): a
+     * cycling cost is the [Cost] of "[Cost], Discard this card", so the card is still discarded (CR 702.29a, 118.9); the whole cost when the
+     * keyword's cost is all of it (equip, CR 702.6a) or the ability is no keyword's. */
+    private fun keywordCostReplaced(cost: Cost, alternative: Cost): Cost {
+        val own = (keyword() as? arcanum.api.HasCost)?.cost?.parts ?: return alternative
+        if (own.isEmpty() || cost.parts.size <= own.size || cost.parts.take(own.size) != own) return alternative
+        return Cost(alternative.parts + cost.parts.drop(own.size))
     }
 
     /** The keyword whose expansion this activated ability is (cycling, crew), as the source is now. */
@@ -626,17 +661,81 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     }
 
     /**
-     * Whether the mana to pay may still fall with a choice not made yet (CR 601.2f comes after 601.2b-e; report KX8GYS):
-     * a question is still open before the payment, and the spell or ability has a reduction of its own (which may read its
+     * Whether the mana may be there with a choice not made yet though it isn't with what is chosen so far (CR 601.2f-h come after 601.2b-e; report KX8GYS):
+     * a question is still open before the payment, and it may cost less: the spell or ability has a reduction of its own (which may read its
      * targets or what its costs use: "costs {2} less if it targets a tapped creature", emerge, harmonize), any other object has a
      * reduction, whether it applies yet or not (its amount may read the target: "Equip abilities that target this creature cost
-     * {2} less", "costs {1} less for each target"), or another player may still assist (CR 702.132a). Which choice does it is for
-     * the caller to try.
+     * {2} less", "costs {1} less for each target"), or another player may still assist (CR 702.132a); or mana may then be spent on it that can't be yet
+     * ([manaMayOpen]). Which choice does it is for the caller to try.
      */
-    val costMayFall: Boolean get() {
-        if (!anyReduction) return false
+    val manaMayCome: Boolean get() {
+        if (!payableWithGaps) return false
         val q = next()
         return q != null && q !is Question.Pay
+    }
+
+    /** Whether the mana may be there with more chosen though it isn't now, so with a bigger X where it isn't with a smaller one: it may cost less ([anyReduction]), or more mana may be spent on it
+     * ([manaMayOpen]; CR 106.6, 202.3e, 601.2f). */
+    val payableWithGaps: Boolean get() = anyReduction || manaMayOpen
+
+    /** Whether what may be chosen for this depends on a value it announces ("target permanent with mana value X", "Sacrifice a creature with mana value X"), or whether it can be cast at all: with one
+     * value there may be nothing to choose, or a rule against it, where there isn't with another (CR 202.3e, 601.2b, c, e, h). */
+    val choicesByAnnounced: Boolean get() = targetsByAnnounced || prohibitedByAnnounced || total.parts.any { Costs.choosesByAnnounced(it.part) }
+
+    /** Whether what may be targeted depends on a value it announces, or that value can be too little for the targets asked ("X damage divided as you choose among one or two targets", CR 601.2d). How many
+     * targets it asks, or may have, otherwise only grows with it. */
+    private val targetsByAnnounced: Boolean get() = targetSlots().any { s ->
+        val none = Value.Fixed(0)
+        // With the least value it asks for none
+        val fromNone = s.slot.min == none || Costs.READS_ANNOUNCED in kotlinx.serialization.json.Json.encodeToString(Value.serializer(), s.slot.min)
+        Costs.READS_ANNOUNCED in written(s.slot.copy(min = none, max = s.slot.max.takeUnless { fromNone }, divided = s.slot.divided.takeUnless { fromNone }))
+    }
+
+    /** Whether a rule about some spells, or what lets this be cast now, may hold with one X and not with another: X counts in its mana value on the Stack (CR 202.3e, 601.3a). */
+    private val prohibitedByAnnounced: Boolean get() = isSpell && (permission?.first?.resultingSpell != null ||
+        snap.view.players[player]?.mechanics.orEmpty().any { it.mechanic is Mechanic.CantCast } ||
+        snap0Abilities().any { inst -> (inst.ability as? Ability.Static)?.let { it.condition != null && Mechanic.InstantSpeed in it.mechanics } == true })
+
+    /** Whether a value announced asks more of something than there is, where a bigger one only asks more of it ("Discard X cards", "Pay X life", "−X"): proof that no bigger one can be paid
+     * either (CR 118.3, 119.4, 601.2h, 606.6). */
+    val tooMuchAnnounced: Boolean get() = total.parts.any { Costs.growsWithAnnounced(it.part) && unpaid(it) != null }
+
+    /** Why the values announced can't be taken where others may be ([choicesByAnnounced]), or null when nothing says so before the rest is chosen. */
+    fun announcedRefusal(): arcanum.engine.AnnouncedRefusal? {
+        if (Legality.prohibitedAsProposed(this)) return arcanum.engine.AnnouncedRefusal.Prohibited
+        val next = next()
+        if (targetsByAnnounced && (untargeted(next) ?: slotWithoutTargets(next)) != null) return arcanum.engine.AnnouncedRefusal.Targets
+        return arcanum.engine.AnnouncedRefusal.Objects.takeIf { total.parts.any { kp -> Costs.choosesByAnnounced(kp.part) && unpaid(kp) != null } }
+    }
+
+    /** Whether the player has, or could make, mana that can't be spent on this with what is chosen so far but may be with more ([mayOpen]). */
+    val manaMayOpen: Boolean by lazy { Mana.limited(snap, player).any { !Mana.allowed(snap, player, it, itemId, total.hasX, total.hasColorless) && mayOpen(it) } }
+
+    /** Whether [unit] may be spent on this with what is still to be chosen (CR 106.6): its restriction reads some of that ("only to cast spells with mana value 4 or greater", "a kicked spell"), or it
+     * is for costs with {X} or {C} and one may still be added. An upper bound, as [mostFall]; an X already said counts as one that may yet be bigger. */
+    fun mayOpen(unit: ManaUnit): Boolean {
+        val e = snap.evaluator(player, self = unit.source)
+        return (!unit.onlyCostsWithX || total.hasX || undecidedCosts().any { Costs.mentionsX(listOf(Costs.Contribution("undecided", it))) }) &&
+            (unit.alsoCostsWithColorless && (total.hasColorless || undecidedCosts().any { Costs.mentionsColorless(it) }) ||
+                unit.restriction.let { r -> r == null || mayMatch(r) { e.matches(it, itemId) } })
+    }
+
+    /** The costs that what isn't chosen yet may add (CR 601.2b): the optional ones, those of cards that may be spliced onto it, what a mode costs more, each option of an "A or B". */
+    private fun undecidedCosts(): List<Cost> = additionalCosts.filter { (inst, m) -> m.optional && optionalTimes(inst) == null }.map { it.second.cost } +
+        spliceable.filter { choices.costs[spliceKey(it.card)] == null }.map { it.mechanic.cost } +
+        (if (choices.names[MODES_ASKED] != null) emptyList() else instructions.modes?.options.orEmpty().mapNotNull { it.extraCost }) +
+        total.parts.mapNotNull { it.part as? CostPart.OneOf }.flatMap { it.options }
+
+    /** Whether this spell or ability may match [f] with what is still to be chosen: the parts of [f] that nothing chosen changes as it [matches] them now, any other maybe. */
+    private fun mayMatch(f: ObjectFilter, matches: (ObjectFilter) -> Boolean): Boolean = when {
+        fixedBeforeChoices(f) -> matches(f)
+        f is ObjectFilter.And -> f.all.all { mayMatch(it, matches) }
+        f is ObjectFilter.Or -> f.any.any { mayMatch(it, matches) }
+        // No spell is an ability
+        f is ObjectFilter.AbilityOf && isSpell -> false
+        // CR 202.3e: only an X changes it
+        f is ObjectFilter.ManaValue -> Costs.mentionsX(contributions) || matches(f)
+        else -> true
     }
 
     /** Whether any reduction exists that may come to apply, whatever is left to choose (the cheap checks first: most cards a player can't pay have
@@ -663,8 +762,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     /**
      * The most the cost's mana can still fall by with what is known (CR 601.2f): every reduction that may come to apply, at its amount, or null when
-     * one can't be bounded (its amount reads a choice, another player may assist). A reduction whose filter reads nothing chosen and doesn't match
-     * this spell can't come to apply ([fixedBeforeChoices]: anything else may). An upper bound: a search may stop when even this doesn't pay (deny
+     * one can't be bounded (its amount reads a choice, another player may assist). A reduction whose filter this can't come to match ([mayMatch]) doesn't
+     * count, nor one that applies already by an amount that is fixed: it is in [total]. An upper bound: a search may stop when even this doesn't pay (deny
      * only with proof).
      */
     val mostFall: ManaCost? get() {
@@ -672,7 +771,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         val symbols = mutableListOf<ManaSymbol>()
         fun add(change: CostChange): Boolean {
             if (change is CostChange.More) return true
-            val times = (change.times as? Value.Fixed)?.value ?: return false
+            val times = when (val t = change.times) {
+                is Value.Fixed -> t.value
+                // "costs {2} less for each card exiled this way": at most as many as the spell's own cost may take
+                is Value.Count -> (t.objects as? arcanum.api.Objects.Bound)?.let { mostBoundByOwnCost(it.name) } ?: return false
+                else -> return false
+            }
             repeat(times.coerceAtLeast(0)) { symbols += change.mana.symbols }
             return true
         }
@@ -685,10 +789,43 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         snap.view.game.rules.forEach { applied ->
             val m = applied.mechanic as? Mechanic.CostChange ?: return@forEach
             if (m.change is CostChange.More) return@forEach
-            if (fixedBeforeChoices(m.what) && !snap.evaluator(applied.controller, self = applied.source, names = applied.names).matches(m.what, itemId)) return@forEach
+            val e = snap.evaluator(applied.controller, self = applied.source, names = applied.names)
+            if (!mayMatch(m.what) { e.matches(it, itemId) }) return@forEach
+            // As [changes] takes it off already (the spell's own are counted above)
+            if (applied.source != itemId && m.change.times is Value.Fixed && e.matches(m.what, itemId) && NextSpells.appliesTo(snap.state, applied.effect, e, itemId)) return@forEach
             if (!add(m.change)) return null
         }
         return ManaCost(symbols)
+    }
+
+    /**
+     * The most objects the spell's own additional costs can bind under [name] (CR 601.2b, 601.2f: "As an additional cost to cast this spell,
+     * you may exile any number of white cards from your hand. This spell costs {2} less to cast for each card exiled this way"): every card
+     * in the zones a part takes them from, whatever it may choose (an upper bound, never a count of what matches); null when a part binding
+     * [name] can't be bounded so (it takes from the battlefield or another player's zones, or is paid more than once). A spell
+     * whose cost was searched with this unbounded tried every X up to [arcanum.engine.Options]' limit with every target on each
+     * phone look at the hand (prod 2026-12-24: TjamTjam's March of Otherworldly Light froze the app at each Resolve).
+     */
+    private fun mostBoundByOwnCost(name: String): Int? {
+        var most = 0
+        var found = false
+        for ((_, m) in additionalCosts) for (part in m.cost.parts) {
+            val (what, zones) = when (part) {
+                is CostPart.Exile -> if (part.preBind == name || part.postBind == name) part.what to (listOf(part.from) + part.alsoFrom) else continue
+                is CostPart.Discard -> if (part.preBind == name || part.postBind == name) part.what to listOf(Zone.Hand) else continue
+                else -> continue
+            }
+            if (m.repeatable || m.times != null || zones.any { it != Zone.Hand && it != Zone.Graveyard && it != Zone.Library }) return null
+            val pool = zones.distinct().sumOf { z -> snap.state.zone(z, player).count { it != itemId } }
+            val fixed = ((what as? arcanum.api.CostObjects.Choose)?.count as? Value.Fixed)?.value
+            most += when (what) {
+                is arcanum.api.CostObjects.Choose -> if (fixed != null) minOf(fixed, pool) else pool
+                is arcanum.api.CostObjects.Self -> 1
+                is arcanum.api.CostObjects.These -> return null
+            }
+            found = true
+        }
+        return most.takeIf { found }
     }
 
     /** Whether a filter on the spell can't change with what is chosen while casting (an allow-list: its mana value can, with X, CR 202.3e; a term not
@@ -817,13 +954,20 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * this way", [Mechanic.AlternativeCost.manaFrom]): only mana from sources matching it pays its costs. */
     val manaFrom: arcanum.api.ObjectFilter? get() = alternative?.second?.manaFrom
 
+    // ogw chunk 01
+    /** The mana that may pay it, and as what (CR 106.6, 609.4b). */
+    val spending: Mana.Spending by lazy { spendingAt(snap) }
+
+    /** [spending] with the board as it is in [board], this still on the Stack (its mana abilities may have changed it since, CR 601.2g). */
+    fun spendingAt(board: Snapshot): Mana.Spending = Mana.Spending(board, player, itemId, manaAsAnyColor, total.hasX, manaFrom, total.hasColorless)
+
     /** "You can't spend mana to cast this spell": only its other ways pay (convoke, delve). */
     val cantSpendMana: Boolean = isSpell &&
         snap0Abilities().any { (it.ability as? Ability.Static)?.mechanics.orEmpty().any { m -> m == Mechanic.CantSpendMana } }
 
     /** ecl: the greatest X may be ("X can't be greater than the greatest toughness among creatures you control", CR 107.3a). */
     fun xMaximum(): Int? = if (xOnlyZero()) 0 else snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
-        .filterIsInstance<Mechanic.XAtMost>().minOfOrNull { eval.value(it.max) }
+        .filterIsInstance<Mechanic.XAtMost>().minOfOrNull { maxOf(0, eval.value(it.max)) } // CR 107.1b
 
     /** stx chunk 03: a spell with {X} in its mana cost cast while paying neither that mana cost nor a cost that includes X (an alternative cost
      * without X, or without paying its mana cost): the only legal choice for X is 0 (CR 107.3b). */
@@ -849,7 +993,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     private fun modesChooserQuestion(modes: arcanum.api.Modes): Question? {
         if (modes.chooser == arcanum.api.Players.You || choices.names[PLAYER + CHOOSER + MODES_ASKED] != null) return null
         val among = eval.players(modes.chooser)
-        return if (among.size > 1) Question.Player(CHOOSER + MODES_ASKED, among, AnnounceStage.Modes) else null
+        return if (among.size > 1 && !Answers.noModes(this, modes)) Question.Player(CHOOSER + MODES_ASKED, among, AnnounceStage.Modes) else null
     }
 
     /** Who chooses the modes (CR 700.2a, 700.2e): the controller unless the modes name another player. */
@@ -882,7 +1026,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             val forPlayers = slot.slot.perPlayer?.let { f -> snap.state.playersFrom(player).filter { eval.matches(f, it) } }
             if (forPlayers == null) {
                 // rvr fixes: a target of an opponent's choice: the controller first picks which opponent chooses it (CR 601.2c; 801.5a's example)
-                val chosenBy = slot.slot.chosenBy
+                val chosenBy = slot.slot.chosenBy?.takeIf { arcanum.engine.action.Targeting.maxTargets(slot.slot, eval) != 0 }
                 if (chosenBy != null && slot.key !in choices.targets && choices.names[PLAYER + CHOOSER + slot.key] == null) {
                     val among = snap.state.playersFrom(player).filter { eval.matches(chosenBy, it) }
                     if (among.isNotEmpty()) return Question.Player(CHOOSER + slot.key, among, AnnounceStage.Targets)
@@ -913,9 +1057,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                 if (choices.names[PLAYER + kp.key] == null) return Question.Player(kp.key, snap.state.playersFrom(player).filter { eval.matches(part.filter, it) })
                 return@forEach
             }
-            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3)
-            if (part is CostPart.RemoveCounters && part.kind == null)
-                (counterProgress(kp.key, part) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
+            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3); aer fixes: and
+            // from which of the chosen objects each of those it takes from among them comes
+            if (part is CostPart.RemoveCounters && picksCounters(part))
+                (counterProgress(kp.key, part, every && CounterCosts.counted(part.amount)) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
             val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) } ?: return@forEach
             if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
         }
@@ -932,16 +1077,20 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         return null
     }
 
-    /** mh3 sweep: where choosing the counters of [part] (a "remove N counters" cost of no one kind, keyed [key]) stands; null before its
-     * objects are chosen. */
-    fun counterProgress(key: String, part: CostPart.RemoveCounters): CounterCosts.Progress? {
+    /** Whether the payer picks the counters [part] removes one by one where there is a choice (CR 118.3, 601.2h): of which kinds when it names
+     * none, from which of the objects when it takes them from among several. */
+    fun picksCounters(part: CostPart.RemoveCounters): Boolean = part.kind == null || part.distributed
+
+    /** mh3 sweep: where choosing the counters of [part] (a cost whose payer picks them, [picksCounters], keyed [key]) stands; null before its
+     * objects are chosen. [every]: a counter that is the only one to pick is asked too, where its kind or its object is theirs to say. */
+    fun counterProgress(key: String, part: CostPart.RemoveCounters, every: Boolean = false): CounterCosts.Progress? {
         val ids = when (val from = part.from) {
             arcanum.api.CostObjects.Self -> listOf(sourceId)
             is arcanum.api.CostObjects.These -> eval.objects(from.objects)
             is arcanum.api.CostObjects.Choose -> (choices.names[OBJECTS + key] as? NamedValue.Objects)?.ids ?: return null
         }
         val picks = (choices.names[COUNTERS + key] as? NamedValue.Names)?.names.orEmpty()
-        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks) { id ->
+        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks, part.kind, every && (part.kind == null || ids.distinct().size > 1)) { id ->
             snap.view[id]?.characteristics?.name ?: id.toString()
         }
     }
@@ -980,31 +1129,45 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * checked here.
      */
     fun blocker(next: Question? = next()): String? {
-        if (next is Question.Target && next.options.size < next.min) {
-            return "Not enough legal targets for ${next.slot.key}: ${next.options.size} of ${next.min}"
-        }
+        untargeted(next)?.let { return it }
         if (next is Question.Modes && !someModeWorks(next)) return "No mode can be chosen with what it needs (CR 700.2, 601.2c)"
         total.parts.forEach { kp ->
-            val part = kp.part
             // ecl: the parts after a choice not made yet may depend on it ("behold two creatures of that type")
-            if (part is CostPart.Choose && choices.names[part.bind] == null) return null
-            if (part is CostPart.OneOf) {
-                if (part.options.none { option -> Answers.payable(this, option.parts) }) return "None of ${labels(part)} can be paid"
-                return@forEach
-            }
-            // tdm: objects a cost names by a value still to be announced ("Sacrifice a creature you control with mana value X") are
-            // checked once it is (CR 601.2b before 601.2h)
-            val unannounced = instructions.announced.any { it !in choices.announced } &&
-                kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part).contains("\"announced\"")
-            if (choices.names[OBJECTS + kp.key] == null && !unannounced) {
-                Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }
-                    ?.let(::shortfall)?.let { return it }
-            }
-            if (!unannounced && !Answers.payable(this, listOf(part))) return "Can't pay ${Costs.describe(part)}"
+            if (kp.part is CostPart.Choose && choices.names[kp.part.bind] == null) return null
+            unpaid(kp)?.let { return it }
         }
         if (!distinctObjectsSuffice()) return "No object can pay two parts of the cost (CR 601.2h)"
         return null
     }
+
+    /** Why the targets [next] asks can't be chosen (CR 601.2c), or null: too few are legal, or there is too little to divide among them (CR 601.2d). */
+    private fun untargeted(next: Question?): String? = when {
+        next !is Question.Target -> null
+        next.options.size < next.min -> tooFewTargets(next)
+        next.max != null && next.max < next.min -> "Too little to divide among the targets of ${next.slot.key}"
+        else -> null
+    }
+
+    /** Why the part [kp] of the cost can't be paid as far as it is known, or null. */
+    private fun unpaid(kp: KeyedPart): String? {
+        val part = kp.part
+        if (part is CostPart.OneOf) return if (part.options.none { option -> Answers.payable(this, option.parts) }) "None of ${labels(part)} can be paid" else null
+        // tdm: objects a cost names by a value still to be announced ("Sacrifice a creature you control with mana value X") are
+        // checked once it is (CR 601.2b before 601.2h)
+        val unannounced = instructions.announced.any { it !in choices.announced } &&
+            Costs.readsX(kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part))
+        if (unannounced) return null
+        if (choices.names[OBJECTS + kp.key] == null) {
+            Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }
+                ?.let(::shortfall)?.let { return it }
+        }
+        return if (Answers.payable(this, listOf(part))) null else "Can't pay ${Costs.describe(part)}"
+    }
+
+    /** That [next] has too few legal targets (CR 601.2c), in the words a host reads; they say so when nothing at all is one: its only target
+     * slot finds none ([arcanum.engine.CastScreen.NOTHING_TO_TARGET]). */
+    fun tooFewTargets(next: Question.Target): String = "Not enough legal targets for ${next.slot.key}: ${next.options.size} of ${next.min}" +
+        if (next.options.isEmpty() && next.slot.slot.perPlayer == null && targetSlots().size == 1) ", ${arcanum.engine.CastScreen.NOTHING_TO_TARGET}" else ""
 
     /** Why no pick among the objects [choice] offers can pay its cost part (CR 118.3, 601.2h): too few of them, or all together don't have what
      * it asks of the picked ones (different qualities, a total); null when one can. */
@@ -1024,53 +1187,46 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         return null
     }
 
-    /**
-     * lci: CR 601.2h: each object pays one part of the cost: one sacrificed, exiled, discarded or returned for a part is gone for
-     * the others, and one tapped for a part can't be tapped for another ("Craft with a Dinosaur, a Merfolk, …": a Dinosaur
-     * Merfolk is one of them). The group of [part] whose objects must differ, or null.
-     */
-    private fun distinctGroup(part: CostPart): Int? = when (part) {
-        is CostPart.Sacrifice, is CostPart.Exile, is CostPart.Discard, is CostPart.ReturnToHand -> 0
-        is CostPart.TapObjects -> 1
-        is CostPart.UntapObjects -> 2
-        else -> null
-    }
-
-    /** [choice] for [kp] without the objects already chosen for another part of its [distinctGroup]. */
+    /** [choice] for [kp] without the objects another part of its [Costs.usesOf] takes: those chosen for it, and (aer sweep) those it names
+     * ("Sacrifice this creature, Sacrifice a creature"). */
     private fun notUsedByOthers(kp: KeyedPart, choice: Costs.ObjectChoice): Costs.ObjectChoice {
-        val group = distinctGroup(kp.part) ?: return choice
-        val used = total.parts.filter { it.key != kp.key && distinctGroup(it.part) == group }
-            .flatMap { (choices.names[OBJECTS + it.key] as? NamedValue.Objects)?.ids.orEmpty() }.toSet()
+        val uses = Costs.usesOf(kp.part) ?: return choice
+        val used = total.parts.filter { it.key != kp.key && Costs.usesOf(it.part) == uses }.flatMap { other ->
+            when (val what = Costs.objectsOf(other.part)) {
+                arcanum.api.CostObjects.Self -> listOf(sourceId)
+                is arcanum.api.CostObjects.These -> if (Costs.mayBeNone(what.objects)) emptyList() else eval.objects(what.objects)
+                else -> (choices.names[OBJECTS + other.key] as? NamedValue.Objects)?.ids.orEmpty()
+            }
+        }.toSet()
         return if (used.isEmpty()) choice else choice.copy(options = choice.options.filter { it !in used })
     }
 
-    /** CR 601.2h: whether the parts still to choose objects for can each have their least number of different objects (a
-     * matching of their places to objects, each object used once within its [distinctGroup]). */
+    /** CR 601.2h: whether the parts still to choose objects for can each have their least number of different objects
+     * ([Costs.eachHasItsOwn], within each [Costs.usesOf]). */
     private fun distinctObjectsSuffice(): Boolean {
-        val open = total.parts.filter { kp -> distinctGroup(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
-        return open.groupBy { distinctGroup(it.part) }.values.all { parts ->
-            if (parts.size < 2) return@all true
-            val places = parts.flatMap { kp ->
+        val open = total.parts.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
+        return open.groupBy { Costs.usesOf(it.part) }.values.all { parts ->
+            parts.size < 2 || Costs.eachHasItsOwn(parts.flatMap { kp ->
                 val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }
                     ?: return@flatMap emptyList()
                 List(choice.min) { choice.options }
-            }
-            val holder = mutableMapOf<ObjectId, Int>()
-            fun place(i: Int, seen: MutableSet<ObjectId>): Boolean = places[i].any { o ->
-                seen.add(o) && (holder[o]?.let { place(it, seen) } ?: true).also { if (it) holder[o] = i }
-            }
-            places.indices.all { place(it, mutableSetOf()) }
+            })
         }
     }
 
     /**
      * CR 700.2a, 601.2b: a mode that couldn't choose its targets (a slot needing targets with too few legal ones) can't be chosen.
-     * A slot whose options can't be judged yet (it reads a value announced later) doesn't rule the mode out.
+     * A slot whose options can't be judged yet (it reads a value announced later) doesn't rule the mode out: "target creature with mana value X or less" is chosen before X is (CR 601.2b).
      */
-    private fun modeWithoutTargets(mode: arcanum.api.Mode): Boolean = mode.instructions.targets.any { slot ->
-        slot.perPlayer == null && (slot.onlyIf?.let { holdsAsCast(it) } ?: true) && runCatching {
-            targetQuestion(SlotOf(slot.name, slot, null), null)?.let { it.options.size < it.min } ?: false
-        }.getOrDefault(false)
+    private fun modeWithoutTargets(mode: arcanum.api.Mode): Boolean {
+        // Its targets depend on a choice announced after the modes (CR 601.2b, 601.2c)
+        if (mode.instructions.announcedChoices.isNotEmpty()) return false
+        val open = !xOnlyZero() && ((instructions.announced + mode.instructions.announced).any { it !in choices.announced } || Costs.mentionsX(contributions) && "X" !in choices.announced)
+        return mode.instructions.targets.any { slot ->
+            slot.perPlayer == null && !(open && Costs.READS_ANNOUNCED in written(slot)) && (slot.onlyIf?.let { holdsAsCast(it) } ?: true) && runCatching {
+                targetQuestion(SlotOf(slot.name, slot, null), null)?.let { it.options.size < it.min } ?: false
+            }.getOrDefault(false)
+        }
     }
 
     /** For modes of which one may be chosen: whether some available mode leaves the next question answerable. */
@@ -1083,6 +1239,45 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         }
     }
 
+    /**
+     * Why a target slot still to come can't have its targets whatever is chosen before it (CR 601.2c), or null: too few are legal, or they can't be chosen together. Only of
+     * slots that read neither the targets of an earlier slot nor a value not announced yet (those are seen as they come, [blocker]), once the modes and the optional
+     * costs are chosen ([next] is past them). A single slot that is [next] itself is left to [blocker].
+     */
+    fun slotWithoutTargets(next: Question?): String? {
+        if (next == null || next.stage == AnnounceStage.Modes) return null
+        // Nothing is judged before a choice the targets depend on is announced ("creatures of the creature type of your choice", CR 601.2c): that is [next] itself
+        if (next is Question.CostChoice && next.key.startsWith(ANNOUNCED_CHOICE)) return null
+        val open = targetSlots().filter { it.key !in choices.targets }
+        if (open.isEmpty() || open.size == 1 && next is Question.Target) return null
+        val announced = instructions.announced.all { it in choices.announced } && (!Costs.mentionsX(contributions) || "X" in choices.announced)
+        for (s in open) {
+            val reads = written(s.slot)
+            if (!announced && Costs.READS_ANNOUNCED in reads || open.any { it.key != s.key && isAboutSlot(reads, it.slot.name) }) continue
+            // One for each of several players: each is asked in turn (CR 601.2c)
+            s.slot.perPlayer?.let { f -> snap.state.playersFrom(player).filter { eval.matches(f, it) }.forEach { p -> untargeted(targetQuestion(s, p))?.let { return it } } }
+            if (s.slot.perPlayer != null) continue
+            val q = targetQuestion(s, null) ?: continue
+            untargeted(q)?.let { return it }
+            if (!arcanum.engine.action.Targeting.possible(s.slot, q.options, q.min, eval)) return "Not enough legal targets for ${s.key}: ${q.options.size} of ${q.min}"
+        }
+        return null
+    }
+
+    /** Whether a target slot still to come may have more to choose from the more is chosen for [q]: it is about the targets of [q]'s slot ("two target artifacts their controllers control"),
+     * or for an optional cost about how many times one was paid. */
+    fun opensLaterSlots(q: Question): Boolean = Targets.slots(instructions, choices.modes).any { s ->
+        s.key !in choices.targets && if (q is Question.Target) s.key != q.slot.key && isAboutSlot(written(s.slot), q.slot.slot.name) else "\"times-paid\"" in written(s.slot)
+    }
+
+    /** What [slot] is about, serialized. */
+    private fun written(slot: arcanum.api.TargetSlot): String =
+        kotlinx.serialization.json.Json.encodeToString(arcanum.api.TargetSlot.serializer(), slot.copy(name = "", distinctFrom = emptyList()))
+
+    /** Whether the serialized [slot] is about the targets of the slot named [name] ([arcanum.api.Objects.Target], [arcanum.api.Players.Target]), or about whether some slots' are legal
+     * ([arcanum.api.Condition.TargetsLegal]). The name alone says nothing: "creature" is a card type too. */
+    private fun isAboutSlot(slot: String, name: String): Boolean = "\"slot\":\"$name\"" in slot || "\"slots\":[" in slot
+
     /** CR 601.2d: a divided amount with a single target in its slot goes all to that target, without asking. */
     fun wholeShares(): List<arcanum.engine.state.DividedShare> = targetSlots().mapNotNull { slot ->
         val divided = slot.slot.divided ?: return@mapNotNull null
@@ -1094,6 +1289,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * its parts' names where there are no words for it. */
     private fun labels(part: CostPart.OneOf): List<String> = arcanum.engine.decision.Texts.toldApart(part.options.map { way ->
         arcanum.engine.decision.CostWords.of(way) { eval.value(it) } ?: way.parts.joinToString(", ") { label(it) } })
+
+    /** aer fixes: the ways of [q] that can't be paid now (CR 118.3), by what they take ([Answers.payable]) or by their mana (no payment may exist,
+     * [arcanum.engine.Options.payableYet]), when one of its ways is [Answers.askedAnyway]; else none is said ([Decision.ChooseOption.unpayable]). */
+    private fun unpayableWays(q: Question.OneOf): List<String> =
+        if (q.part.options.none { Answers.askedAnyway(it.parts) }) emptyList()
+        else q.labels.filterIndexed { i, label ->
+            !Answers.payable(this, q.part.options[i].parts) ||
+                !arcanum.engine.Options.payableYet(Plan(base, c.copy(choices = Answers.apply(this, q, arcanum.engine.decision.Answer.Option(label)))))
+        }
 
     /** aer chunk 01: the name of a cost part [arcanum.engine.decision.CostWords] has no words for: [Costs.describe], but the counters a cost removes
      * named with their number ("Remove a loyalty counter"), and a total to tap for ("Tap creatures", crew) said of what is tapped. */
@@ -1163,14 +1367,19 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // war chunk 04: "two mana of different colors": all of its colours are one answer (owner, 2026-12-23)
             val different = combination && (add.mana.kind as? ManaKind.Choose)?.different == true
             if (choices.names[key] != null && (!combination || different)) return@forEachIndexed
-            val yields = Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))), manaNames())
-            if (combination && chosen.size >= yields.sumOf { it.amount }) return@forEachIndexed
+            val choosing = Mana.withChosenColors(a, step)
+            val yields = Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(choosing))), manaNames())
+            if (combination && chosen.size >= yields.sumOf { it.choices }) return@forEachIndexed
             // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
-            val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))),
+            val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(choosing))),
                 manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
+            // CR 106.7: "any type … could produce": colourless is one of the types to choose from where it could make it
+            val colorless = add.mana.kind is ManaKind.AsCouldProduce && yields.any { null in it.colors }
+            val types = offered.size + if (colorless) 1 else 0
+            // "Mana of the chosen color" has nothing left to choose
+            if (types < 2 && (!every || types == 0 || Mana.colorSaid(choosing))) return@forEachIndexed
             // CR 106.1a: as many different colours as it makes mana (no more mana than colours to choose from, Mana.yields)
-            if (different) { if (offered.size > 1) return Question.ManaColors(key, offered, yields.sumOf { it.amount }) }
-            else if (offered.size > 1) return Question.ManaColor(key, offered)
+            return if (different) Question.ManaColors(key, offered, yields.sumOf { it.choices }) else Question.ManaColor(key, offered, colorless)
         }
         return null
     }
@@ -1190,6 +1399,21 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         if (pre != null && chosen != null) b.with(pre, chosen) else b
     }
 
+    /** cr 14: how often [m], an additional cost with [Mechanic.AdditionalCost.times], is paid. Entwine's is once when all modes are chosen instead of just
+     * the number the card says, which the expansion can't see (CR 702.42a, 601.2f). */
+    fun timesOf(m: Mechanic.AdditionalCost): Int =
+        if (m.keyword != Keyword.Entwine.Kind) eval.value(m.times!!)
+        else instructions.modes?.let { modes -> if (choices.modes.size == modes.options.size && choices.modes.size > printedModes(modes)) 1 else 0 } ?: 0
+
+    private fun moreModes(modes: arcanum.api.Modes): Boolean = modes.maxIf != null && holdsAsCast(modes.maxIf!!)
+
+    /** The most modes that may be chosen by what the card says, entwine aside. */
+    private fun printedModes(modes: arcanum.api.Modes): Int {
+        val printed = if (moreModes(modes)) modes.maxIfCount ?: modes.max else modes.max
+        // msh: "choose up to X"
+        return modes.maxCount?.let { minOf(printed, maxOf(modes.min, eval.value(it))) } ?: printed
+    }
+
     /** The decision that asks [q]. */
     fun decision(q: Question, id: DecisionId): Decision = when (q) {
         is Question.Modes -> {
@@ -1197,21 +1421,20 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // znr chunk 05: "{1}: Choose one that hasn't been chosen this turn —": the modes this object chose this turn (CR 700.2)
             val chosenThisTurn = if (!q.modes.onlyUnchosenThisTurn) emptySet() else snap.state.obj(sourceId)?.uses?.modeTurns.orEmpty()
                 .filter { it.turn == snap.state.turn.number }.mapNotNull { it.key.toIntOrNull() }.toSet()
-            val raised = q.modes.maxIf != null && holdsAsCast(q.modes.maxIf!!)
-            val printed = if (raised) q.modes.maxIfCount ?: q.modes.max else q.modes.max
-            // msh: "choose up to X"
-            val counted = q.modes.maxCount?.let { minOf(printed, maxOf(q.modes.min, eval.value(it))) } ?: printed
-            // CR 702.42a: entwine lets every mode be chosen (its cost is added once more than the printed number are)
+            val raised = moreModes(q.modes)
+            val counted = printedModes(q.modes)
+            // CR 702.42a: entwine lets every mode be chosen instead of the printed number ([timesOf]: then its cost is added)
             val entwine = additionalCosts.any { it.second.keyword == arcanum.api.Keyword.Entwine.Kind }
             val max = if (entwine) maxOf(counted, q.modes.options.size) else counted
             // ecl: "Choose one. If …, choose both instead": exactly that many
             // dsk backfill: "choose one or more instead" keeps the minimum (CR 700.2d)
             // reaudit fixes 02: "choose any number instead" may be none (CR 107.1c)
             val min = if (raised && q.modes.minIfCount != null) q.modes.minIfCount!!
-                else if (raised && q.modes.min == q.modes.max && !q.modes.upToMaxIf) max else q.modes.min
+                else if (raised && q.modes.min == q.modes.max && !q.modes.upToMaxIf) counted else q.modes.min
             Decision.Modes(id, modesChooser(), sourceId, q.modes.options.mapIndexed { i, m ->
                 ModeOption(i, m.text, available = !(q.modes.onlyUnchosen && i in chosenBefore) && i !in chosenThisTurn && !modeWithoutTargets(m), pawprints = m.pawprints)
-            }, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit)
+            }, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit,
+                fewerThanAll = counted.takeIf { max > it + 1 })
         }
         is Question.OptionalCost -> if (q.mechanic.repeatable) Decision.ChooseNumber(id, player, sourceId, 0, null)
             // CR 601.2b, 601.2h: a cost that can't be paid now (a kicker's sacrifice while sacrificing to cast is barred) can only be declined
@@ -1223,19 +1446,21 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         is Question.Target -> if (q.slot.slot.atRandom) Decision.Random(id, player, sourceId, arcanum.engine.decision.RandomKind.Die(q.options.size, 1))
             else Decision.Targets(id, q.chooser ?: player, sourceId, q.slot.key + (q.forPlayer?.let { ":$it" } ?: ""), q.options, q.min, q.max)
         is Question.Divide -> Decision.Divide(id, player, sourceId, q.amount, q.among, minEach = 1)
-        is Question.OneOf -> Decision.ChooseOption(id, player, sourceId, q.labels)
+        // CR 118.3, 601.2h: an option that can't be paid isn't one; aer fixes: but told where one is asked about though it may be the only one left
+        is Question.OneOf -> if (q.part.options.any { Answers.askedAnyway(it.parts) }) Decision.ChooseOption(id, player, sourceId, q.labels, unpayable = unpayableWays(q))
+            else Decision.ChooseOption(id, player, sourceId, q.labels.filterIndexed { i, _ -> Answers.payable(this, q.part.options[i].parts) })
         is Question.CounterPick -> Decision.ChooseOption(id, player, sourceId, q.labels, "Choose a counter to remove")
         is Question.Objects -> Decision.ChooseObjects(id, player, sourceId, q.choice.options, q.choice.min, q.choice.max, q.choice.text,
             q.choice.total?.let { arcanum.api.Total(it.property, arcanum.api.Value.Fixed(eval.value(it.atLeast)), it.exactly) },
             cost = total.parts.firstOrNull { it.key == q.key }?.at)
-        is Question.ManaColor -> Decision.ChooseColor(id, player, sourceId, q.among)
+        is Question.ManaColor -> Decision.ChooseColor(id, player, sourceId, q.among, q.colorless)
         is Question.ManaColors -> Decision.ChooseColors(id, player, sourceId, q.among, q.count, q.count)
         is Question.Player -> Decision.ChoosePlayer(id, player, sourceId, q.among)
         is Question.Assist -> Decision.ChooseOption(id, player, sourceId, listOf(NOBODY) + q.among.map { it.value }, "Choose a player to assist")
         is Question.AssistAmount -> Decision.ChooseNumber(id, q.player, sourceId, 0, q.max)
         // CR 702.132a, 106.6: the assisting player spends mana to cast this spell: mana restricted to such spells may pay
-        is Question.AssistPay -> Mana.suggestion(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom).let { s ->
-            Decision.ManaPayment(id, q.player, sourceId, q.cost, Mana.options(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom),
+        is Question.AssistPay -> Mana.suggestion(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom, colorlessCost = total.hasColorless).let { s ->
+            Decision.ManaPayment(id, q.player, sourceId, q.cost, Mana.options(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom, colorlessCost = total.hasColorless),
                 s.uses, keptOpen = s.keptOpen)
         }
         // eoe: objects chosen with the costs ("choose a creature you control or a warped creature card you own in exile", CR 601.2f)
@@ -1254,6 +1479,18 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                 costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
         }
     }
+
+    /** emn fixes, I-D18: whether [key]'s cost chooses cards of the payer's hand while there are any: that none of them fits is for the payer to say. */
+    fun choosesFromHand(key: String): Boolean = snap.state.cardsIn(arcanum.api.Zone.Hand, player).isNotEmpty() &&
+        when (val part = total.parts.firstOrNull { it.key == key }?.part) {
+            is CostPart.Discard, is CostPart.Reveal, is CostPart.Action -> true
+            is CostPart.Exile -> part.from == arcanum.api.Zone.Hand || arcanum.api.Zone.Hand in part.alsoFrom
+            is CostPart.PutOnBottomOfLibrary -> part.from == arcanum.api.Zone.Hand
+            else -> false
+        }
+
+    /** [choosesFromHand] of a choice made with the costs ([costChoiceObjects]). */
+    fun choosesFromHand(choice: arcanum.api.Choice.Objects): Boolean = eval.inZonesOf(choice.filter).any { snap.state.obj(it)?.zone == arcanum.api.Zone.Hand }
 
     /** eoe: the objects a [CostPart.Choose] of objects may choose, in the zones its filter names (the battlefield otherwise). */
     fun costChoiceObjects(choice: arcanum.api.Choice.Objects): List<ObjectId> =

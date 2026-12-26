@@ -1,0 +1,1 @@
+3: Mana is counted right in more cases: with effects that change what abilities cost or how much mana a tapped permanent makes, and when something is sacrificed for mana.

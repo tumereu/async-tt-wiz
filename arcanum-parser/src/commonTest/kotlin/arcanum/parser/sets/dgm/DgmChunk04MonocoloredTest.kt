@@ -36,6 +36,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.sets.gtc.anyTime
@@ -346,7 +347,7 @@ class DgmChunk04MonocoloredTest {
             type = "Enchantment",
             text = "Whenever a player casts a spell from their hand, that player exiles it, then exiles cards from the top of their library until they exile a card that shares a card type with it. That player may cast that card without paying its mana cost. Then they put all cards exiled with this enchantment on the bottom of their library in a random order.",
         ) parsesTo abilities(
-            Ability.Triggered(Trigger.On(EventPattern.Cast(ObjectFilter.Any, by = PlayerFilter.Any, from = Zone.Hand)), steps(
+            Ability.Triggered(Trigger.On(EventPattern.Cast(ObjectFilter.OwnedBy(PlayerFilter.Is(Players.ControllerOf(Objects.Tested))), by = PlayerFilter.Any, from = Zone.Hand)), steps(
                 Step.Do(Effect.Move(Objects.EventObject(EventRole.Object), Destination(Zone.Exile), postBind = "spell")),
                 Step.Do(Effect.RevealUntil(ObjectFilter.Shares(SharedQuality.CardType, Objects.Bound("spell")), caster, n(1), reveal = true, into = Zone.Exile,
                     foundBind = "found", restBind = "rest")),
@@ -366,10 +367,10 @@ class DgmChunk04MonocoloredTest {
     ) parsesTo abilities(
         Ability.Spell(Instructions(
             targets = listOf(playerOrPlaneswalker, slot("creature", creature)),
-            steps = listOf(
+            steps = listOf(atOnce(
                 Step.Do(Effect.DealDamage(Recipients(target = "player or planeswalker"), n(3), source = Objects.Self)),
                 Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target("creature")), n(3), source = Objects.Self)),
-            ),
+            )),
         )),
     )
 

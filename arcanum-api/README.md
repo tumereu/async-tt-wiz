@@ -274,6 +274,8 @@ The definition model (overview in `Definitions.kt`):
   pay as they activate it (CR 118.9, 601.2b, 602.2b), while a free one is used without asking. `EventPattern.Countered.causedBy` ("Whenever
   a spell or ability you control counters a spell", CR 701.6a), and `EventPattern.LoseGame` as the event of a `Mechanic.Replacement` ("If you
   would lose the game, instead …": one for every reason to lose at once, CR 614.1a, 704.7; not for conceding, nor when another player wins).
+  `Effect.DealDamage.also` with `DamageTo` ("~ deals 3 damage to target creature and 2 damage to target player": all that one source deals in
+  one instruction is one damage event, CR 608.2f); `Effect.DealDamage.parts` is every recipient with its amount.
 - Comprehensive Rules fixes: `EventPattern.ZoneChange.asPut` (the object as it is in the zone it was put into: descend's "a
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a).
   `Effect.Cast.onePerOwner` ("a spell from each opponent's graveyard": one for each owner at most, in the caster's order, CR 608.2g).

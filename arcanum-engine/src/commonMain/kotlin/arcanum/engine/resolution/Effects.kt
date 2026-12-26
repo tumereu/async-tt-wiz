@@ -118,7 +118,7 @@ internal object Effects {
                 val by = effect.by?.let { scope.players(it).toSet() }
                 val ids = onBattlefield(scope, effect.objects).filter { by == null || act.controllerOf(it) in by }
                 scope.bind(effect.preBind, NamedValue.Objects(ids))
-                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.sacrificeCausedBy) }
+                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.causedBy) }
                     .map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
             }
             is Effect.Move -> move(scope, effect)
@@ -152,7 +152,7 @@ internal object Effects {
             }
             is Effect.LookAt -> {
                 val ids = scope.objects(effect.objects)
-                act.show(scope.players(effect.players).firstOrNull() ?: scope.actor, ids)
+                act.show(scope.players(effect.players).firstOrNull() ?: scope.actor, ids, look = true)
                 scope.bind(effect.bind, NamedValue.Objects(ids))
             }
             is Effect.GainLife -> {
@@ -174,17 +174,18 @@ internal object Effects {
                 var removed = 0
                 // rna chunk 07a: "remove any number of +1/+1 counters from among creatures you control": that many in all, the effect's controller
                 // picking each counter where there is a choice (CR 608.2d), as many as there are when fewer (CR 609.3)
+                val counted = arcanum.engine.casting.CounterCosts.counted(effect.amount)
                 if (effect.distributed) {
                     val ids = onBattlefield(scope, effect.objects)
                     val available = ids.sumOf { id -> act.state.objOrThrow(id).counters.filter { effect.kind == null || it.kind == effect.kind }.sumOf { maxOf(it.count, 0) } }
                     removed = Actions.removeChosenCountersAmong(act, scope.you, scope.self, ids, minOf(scope.value(effect.amount), available), distributed = true,
-                        kind = effect.kind)
+                        kind = effect.kind, counted = counted)
                     effect.bind?.let { scope.bind(it, NamedValue.Number(removed)) }
                     return
                 }
                 scope.objects(effect.objects).distinct().filter { act.state.obj(it) != null }.forEach { id ->
                     // CR 608.2d: of no named kind, the effect's controller chooses which counters (mh3 chunk 11, mom)
-                    removed += Actions.removeChosenCounters(act, scope.you, scope.self, id, effect.kind, scope.value(effect.amount))
+                    removed += Actions.removeChosenCounters(act, scope.you, scope.self, id, effect.kind, scope.value(effect.amount), counted = counted)
                 }
                 // mh3 chunk 12: a player's counters ("… from another target permanent or opponent"), of a kind the effect's controller chooses
                 // when they have several (CR 122.1, 608.2d)
@@ -198,9 +199,10 @@ internal object Effects {
                     repeat(scope.value(effect.amount)) {
                         val have = act.state.player(p).counters.filter { it.count > 0 && (effect.kind == null || it.kind == effect.kind) }.map { it.kind }
                         if (have.isEmpty()) return@forEach
-                        val kind = if (have.size == 1) have.single() else {
+                        val chooser = cause?.controller ?: act.state.turn.active
+                        val kind = if (have.size == 1 && !(effect.kind == null && counted && act.asksEvery(chooser))) have.single() else {
                             val labels = have.map { counterLabel(it) }
-                            have[labels.indexOf(act.chooseOption(cause?.controller ?: act.state.turn.active, null, labels,
+                            have[labels.indexOf(act.chooseOption(chooser, null, labels,
                                 text = "Choose the kind of counter to remove")).coerceAtLeast(0)]
                         }
                         removed += Actions.removeCounters(act, TargetRef.Player(p), kind, 1)
@@ -364,7 +366,8 @@ internal object Effects {
             is Effect.RemoveFromCombat -> removeFromCombat(scope, onBattlefield(scope, effect.objects))
             is Effect.RemoveAllDamage -> onBattlefield(scope, effect.objects).forEach { id ->
                 val o = act.state.objOrThrow(id)
-                if (o.damage > 0 || o.deathtouchDamage) act.record(Change.DamageMarked(id, o.damage, 0, o.deathtouchDamage, false))
+                // cr 25: the marked damage only: what a source with deathtouch dealt still counts at the next check (CR 701.69a, 704.5h)
+                if (o.damage > 0) act.record(Change.DamageMarked(id, o.damage, 0, o.deathtouchDamage, o.deathtouchDamage))
             }
             is Effect.CreateDelayedTrigger -> createDelayed(scope, effect.trigger, effect.instructions, effect.duration, effect.repeats, laterTurn = effect.laterTurn,
                 inTurn = effect.inTurn?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return },
@@ -429,7 +432,7 @@ internal object Effects {
                             val have = act.state.objOrThrow(from).counters(k)
                             val laterHave = kinds.drop(i + 1).sumOf { act.state.objOrThrow(from).counters(it) }
                             val min = (atLeast - moved - laterHave).coerceIn(0, have)
-                            val n = if (have == min) have else act.chooseNumber(cause?.controller ?: act.state.turn.active, cause?.source, min, have)
+                            val n = act.chooseNumber(cause?.controller ?: act.state.turn.active, cause?.source, min, have)
                             if (n > 0) {
                                 val removed = Actions.removeCounters(act, TargetRef.Object(from), k, n)
                                 Actions.putCounters(act, cause, TargetRef.Object(to), k, removed)
@@ -623,8 +626,7 @@ internal object Effects {
                     val locked = arcanum.engine.room.Rooms.locked(act.view()[id])
                     val door = effect.door?.takeIf { it in locked } ?: when (locked.size) {
                         0 -> null
-                        1 -> if (effect.door == null) locked.single() else null
-                        else -> chooseDoor(scope, effect.chooser, id, locked, "Unlock which door?")
+                        else -> if (effect.door == null) chooseDoor(scope, effect.chooser, id, locked, "Unlock which door?") else null
                     } ?: return@filter false
                     arcanum.engine.room.Rooms.unlock(act, id, door, scope.players(effect.chooser).firstOrNull())
                     true
@@ -636,11 +638,8 @@ internal object Effects {
                 val o = act.state.objOrThrow(id)
                 if (!arcanum.engine.room.Rooms.isRoom(act.view()[id]?.copiable)) return@forEach
                 val open = listOf(arcanum.api.Door.Left, arcanum.api.Door.Right).filter { arcanum.engine.room.Rooms.unlocked(o, it) }
-                val door = when (open.size) {
-                    0 -> return@forEach
-                    1 -> open.single()
-                    else -> chooseDoor(scope, effect.chooser, id, open, "Lock which door?")
-                }
+                if (open.isEmpty()) return@forEach
+                val door = chooseDoor(scope, effect.chooser, id, open, "Lock which door?")
                 arcanum.engine.room.Rooms.lock(act, id, door)
             }
             // The counters [of] has (as it last existed), each kind and number, put on each object
@@ -866,14 +865,23 @@ internal object Effects {
         }
     }
 
-    /** The damage [effect] would deal in [scope]: its source to each recipient (a divided share each, CR 601.2d). */
+    /**
+     * The damage [effect] would deal in [scope]: its source to each recipient (a divided share each, CR 601.2d), every amount it deals at once
+     * ([Effect.DealDamage.also], CR 608.2f). A recipient of two of the amounts ("2 damage to any target and 1 damage to each creature target
+     * opponent controls") is dealt their sum: one source's damage to one recipient, which a replacement effect changes once (CR 614.5).
+     */
     private fun damageParts(scope: Scope, effect: Effect.DealDamage): List<DamageDealt> {
         val source = scope.objects(effect.source).firstOrNull() ?: return emptyList()
         val divided = scope.cause.item?.divided.orEmpty()
-        return recipients(scope, effect.to).map { r ->
-            val share = divided.firstOrNull { it.target == r }?.amount
-            DamageDealt(source, r, scope.eval(dividedShare = share).value(effect.amount))
+        val parts = effect.parts.flatMap { part ->
+            recipients(scope, part.to).map { r ->
+                val share = divided.firstOrNull { it.target == r }?.amount
+                DamageDealt(source, r, scope.eval(dividedShare = share).value(part.amount))
+            }
         }
+        if (effect.also.isEmpty()) return parts
+        // CR 107.1b: an amount below 0 is 0, taking nothing from the other
+        return parts.groupBy { it.recipient }.map { (_, own) -> own.first().copy(amount = own.sumOf { it.amount.coerceAtLeast(0) }) }
     }
 
     /** rvr fixes, CR 608.2f: one action on several objects, "each deals damage …", is processed simultaneously: the damage of every
@@ -951,12 +959,18 @@ internal object Effects {
         val act = scope.act
         val e = scope.eval()
         val dest = effect.to
-        val ids = scope.objects(effect.objects).filter { act.state.obj(it) != null }.distinct()
+        val named = scope.objects(effect.objects).distinct()
+        val ids = named.filter { act.state.obj(it) != null }
+        // emn chunk 07, CR 707.10a, 704.5e: a copy of a spell (no card) returned, exiled or put into a library ceases to exist; one that moves itself as
+        // it resolves does so once it has resolved
+        val spellCopies = named.filter { act.state.obj(it) == null && act.state.stackItems[it]?.kind is StackItemKind.SpellCopy && it != scope.cause.item?.id }
         if (effect.untilLeaves != null && scope.objects(effect.untilLeaves!!).none { act.state.obj(it)?.zone == Zone.Battlefield }) {
             // CR 610.3a, 610.3b: if the object has already left the battlefield, nothing is exiled
             return
         }
-        scope.bind(effect.preBind, NamedValue.Objects(ids))
+        // vcube: the same for "until an opponent becomes the monarch"
+        if (effect.untilEvent != null && happenedSinceTriggered(scope, effect.untilEvent!!)) return
+        scope.bind(effect.preBind, NamedValue.Objects(ids + spellCopies))
         val from = ids.firstOrNull()?.let { act.state.obj(it)?.zone }
         val controller = dest.controller?.let { e.players(it).firstOrNull() } ?: scope.actor
         val attachTo = dest.attachedTo?.let { recipients(scope, it).firstOrNull() }
@@ -968,20 +982,23 @@ internal object Effects {
         // cr 04, CR 713.8a, 731.3a: the cards of a merged or melded permanent, which its owner arranges with the others ([arrangeMerged])
         fun components(id: ObjectId): List<ObjectId> = act.state.obj(id)?.let { it.mergedAbove + it.mergedBelow }.orEmpty().filterNot { it.token }.map { it.id }
         val arranged = mutableListOf<List<ObjectId>>()
+        val place = dest.beneathTop?.let { e.value(it).coerceAtLeast(0) } ?: dest.libraryPosition
         if (dest.randomOrder && ids.size > 1) {
             ordered = act.randomObjects(scope.actor, scope.self, ids, ids.size)
-        } else if (dest.zone == Zone.Library && dest.libraryPosition != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
+        } else if (dest.zone == Zone.Library && place != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
             // CR 401.4: cards put into one position of a library at once are arranged by their owner (first: topmost);
             // each move goes to the bottom below the last, or to the top above it
             ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
                 val cards = objects.flatMap { listOf(it) + components(it) }
-                val order = act.order(owner, scope.self, cards, if (dest.libraryPosition!! < 0) "Order on the bottom, first on top" else "Order, first on top")
+                // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
+                val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).size <= place
+                val order = act.order(owner, scope.self, cards, if (bottom) "Order on the bottom, first on top" else "Order, first on top")
                 if (cards.size > objects.size) arranged += order
                 val chosen = order.filter { it in objects }
-                if (dest.libraryPosition!! < 0) chosen else chosen.reversed()
+                if (bottom) chosen else chosen.reversed()
             }
         }
-        val position = dest.libraryPosition?.let { Actions.libraryPosition(it) }
+        val position = place?.let { Actions.libraryPosition(it) }
         val moves = ordered.map { id ->
             val from = act.state.obj(id)!!.zone
             // ecl: "under their owners' control": each card under its own owner's (CR 110.2)
@@ -1000,7 +1017,7 @@ internal object Effects {
                 memory = if (dest.zone != Zone.Battlefield) arcanum.engine.state.Bindings.EMPTY
                     else arcanum.engine.state.Bindings(dest.keeps.mapNotNull { k -> scope.names[k]?.let { k to it } }.toMap()),
             )
-        }
+        } + spellCopies.map { PlannedMove(it, dest.zone) }
         val batch = scope.batch
         if (batch != null) {
             // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile
@@ -1023,20 +1040,30 @@ internal object Effects {
         // battlefield under your control. It gains haste") are found there by the rest of the effect (CR 400.7, 608.2c)
         val bound = effect.objects as? Objects.Bound
         if (effect.postBind == null && bound != null && dest.zone == Zone.Battlefield && after.isNotEmpty()) scope.bind(bound.name, NamedValue.Objects(after))
-        effect.untilLeaves?.let { until ->
-            // CR 610.3: when that object leaves the battlefield, a second one-shot effect returns the cards right after
-            // that event, without the Stack (kept as a one-shot delayed trigger, D19)
-            val leaving = scope.objects(until)
-            if (after.isNotEmpty()) createDelayed(scope,
-                Trigger.On(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound(UNTIL_SOURCE)), from = Zone.Battlefield)),
-                Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Bound(UNTIL_RETURNED), arcanum.api.Destination(
-                    from ?: Zone.Battlefield,
-                    controller = Players.OwnerOf(Objects.Bound(UNTIL_RETURNED))), postBind = "returned"))) +
-                    // snc: "When an exiled card enters under your control this way, …" (CR 603.12)
-                    effect.whenReturned?.steps.orEmpty()),
-                duration = null, repeats = false,
-                extra = mapOf(UNTIL_SOURCE to NamedValue.Objects(leaving), UNTIL_RETURNED to NamedValue.Objects(after)), oneShot = true)
-        }
+        // CR 610.3: when that object leaves the battlefield, or that event happens, a second one-shot effect returns the cards right after that
+        // event, without the Stack (kept as a one-shot delayed trigger, D19)
+        fun returnWhen(event: EventPattern, sources: List<ObjectId>) = createDelayed(scope, Trigger.On(event),
+            Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Bound(UNTIL_RETURNED), arcanum.api.Destination(
+                from ?: Zone.Battlefield,
+                controller = Players.OwnerOf(Objects.Bound(UNTIL_RETURNED))), postBind = "returned"))) +
+                // snc: "When an exiled card enters under your control this way, …" (CR 603.12)
+                effect.whenReturned?.steps.orEmpty()),
+            duration = null, repeats = false,
+            extra = mapOf(UNTIL_SOURCE to NamedValue.Objects(sources), UNTIL_RETURNED to NamedValue.Objects(after)), oneShot = true)
+        if (after.isEmpty()) return
+        effect.untilLeaves?.let { returnWhen(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound(UNTIL_SOURCE)), from = Zone.Battlefield), scope.objects(it)) }
+        effect.untilEvent?.let { returnWhen(it, listOfNotNull(scope.self)) }
+    }
+
+    /** CR 610.3a, b: whether [event] has happened since the resolving triggered ability triggered, or since the resolving spell or activated ability
+     * was put on the Stack. */
+    private fun happenedSinceTriggered(scope: Scope, event: EventPattern): Boolean {
+        val state = scope.act.state
+        val events = state.eventsOf(state.turn.number)
+        val since = (scope.names[arcanum.engine.trigger.Triggers.TRIGGERED_AT] as? NamedValue.Number)?.value
+            ?: events.indexOfLast { c -> c is Change.StackItemAdded && c.item.id == scope.cause.item?.id }.takeIf { it >= 0 } ?: return false
+        val e = scope.eval()
+        return events.drop(since).any { arcanum.engine.trigger.EventMatcher.instances(e, event, it, history = true).isNotEmpty() }
     }
 
     /** cr 04, CR 713.8a, 731.3a, 401.4: a merged or melded permanent put into its owner's library became several cards there: with the others put
@@ -1073,7 +1100,7 @@ internal object Effects {
      * planeswalker a defending player controls or a battle one protects (asked only when there is more than one, any number of players). */
     internal fun chosenAttackTarget(act: arcanum.engine.action.Act, player: PlayerId, source: ObjectId?): TargetRef? {
         val options = arcanum.engine.combat.CombatRules.attackTargets(arcanum.engine.casting.Snapshot(act.state), player)
-        return if (options.size <= 1) options.firstOrNull() else act.chooseTargets(player, source, ATTACKING_SLOT, options, 1, 1).single()
+        return act.chooseOne(player, source, ATTACKING_SLOT, options)
     }
 
     /** The [arcanum.engine.decision.Decision.Targets] slot of [chosenAttackTarget]. */
@@ -1099,7 +1126,7 @@ internal object Effects {
                     is TargetRef.Object -> act.controllerOf(ref.id) in players &&
                         act.view()[ref.id]?.characteristics?.isType(CardType.Planeswalker) == true
                 } }
-            if (options.size <= 1) options.firstOrNull() else act.chooseTargets(attacker, scope.self, ATTACKING_SLOT, options, 1, 1).single()
+            act.chooseOne(attacker, scope.self, ATTACKING_SLOT, options)
         }
     }
 
@@ -1112,9 +1139,8 @@ internal object Effects {
     private fun discard(scope: Scope, effect: Effect.Discard) {
         val act = scope.act
         val discarded = mutableListOf<ObjectId>()
-        // war chunk 05: a player a spell or ability of this controller can't make discard keeps their cards (CR 701.9a, 101.2); an optional cost
-        // its payer chose to pay isn't caused by it (CR 118.12)
-        val shielded = { p: PlayerId -> Actions.cantBeMadeToDiscard(act, p, scope.sacrificeCausedBy) }
+        // war chunk 05: a player a spell or ability of this controller can't make discard keeps their cards (CR 701.9a, 101.2)
+        val shielded = { p: PlayerId -> Actions.cantBeMadeToDiscard(act, p, scope.causedBy) }
         if (effect.objects != null) {
             discarded += scope.objects(effect.objects!!).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Hand && !shielded(o.owner) } == true }
         } else scope.players(effect.players).filterNot(shielded).forEach { p ->
@@ -1232,7 +1258,9 @@ internal object Effects {
             val allowed = effect.zones.filter { it != Zone.Library || !cantSearchLibrary(act, searcher, owner, scope.cause.controller) }
             if (allowed.isEmpty()) return@forEach
             val zones = if (effect.zonesChosen) searchedZones(scope, searcher, allowed) else allowed
-            val cards = zones.flatMap { act.state.cardsIn(it, owner) }
+            // akh: "that player searches the top four cards of that library instead" (CR 701.23f): only that many from the top are searched
+            val top = if (Zone.Library in zones) searchedTop(scope, searcher, owner) else null
+            val cards = zones.flatMap { z -> act.state.cardsIn(z, owner).let { if (z == Zone.Library && top != null) it.take(top) else it } }
             act.show(searcher, cards)
             // CR 701.23h: several searches of a library before it is shuffled are one search, for all those cards: a card is found once
             val before = act.searches.firstOrNull { it.searcher == searcher && it.library == owner }
@@ -1279,6 +1307,19 @@ internal object Effects {
         }
         if (effect.reveal && found.isNotEmpty()) act.record(Change.Happened(GameEvent.Revealed(searcher, found)))
         scope.bind(effect.bind, NamedValue.Objects(found))
+    }
+
+    /** akh: how many cards from the top of [owner]'s library [searcher] searches, by the replacements of that search ([Modification.SearchTopCards],
+     * CR 614.1a, 701.23f; the fewest when several apply, each applying once, CR 614.5); null: the whole library. */
+    private fun searchedTop(scope: Scope, searcher: PlayerId, owner: PlayerId): Int? {
+        val act = scope.act
+        val linked = mutableListOf<arcanum.engine.decision.WaitingTrigger>()
+        val top = arcanum.engine.action.Replacements.apply(act, scope.cause, Int.MAX_VALUE, searcher, null,
+            proposed = { Change.Happened(GameEvent.Searched(searcher, owner)) },
+            modify = { n, r, _ -> r.mechanic.modify.filterIsInstance<arcanum.api.Modification.SearchTopCards>().fold(n) { k, m -> minOf(k, m.count) } },
+            instead = { r, instance -> Actions.runInstead(act, r, instance) }, linked = linked)
+        arcanum.engine.action.Replacements.addLinked(act, linked)
+        return top?.takeIf { it != Int.MAX_VALUE }
     }
 
     /** war chunk 03: whether [searcher] can't search [owner]'s library for a spell or ability [causer] controls ([Mechanic.CantSearchLibraries] on
@@ -1355,6 +1396,8 @@ internal object Effects {
         if (effect.distributed && divided.isEmpty() && ids.size > 1) {
             // CR 608.2d: distributed as the controller chooses, at least one each
             val total = scope.value(effect.amount)
+            // emn fixes: none to distribute, so none is put and nothing is asked
+            if (total <= 0) return scope.bind(effect.postBind, NamedValue.Objects(emptyList()))
             val shares = (act.ask { id ->
                 arcanum.engine.decision.Decision.Divide(id, scope.you, scope.self, total, ids.map { TargetRef.Object(it) }, 1)
             } as Answer.Division).shares
@@ -1388,7 +1431,7 @@ internal object Effects {
         // CR 608.2f: "each player creates …" creates every player's tokens at once, one event
         // afr chunk 08: counters the tokens enter with, by the effect itself (CR 122.6)
         val withCounters = effect.counters.map { it.kind to e.value(it.amount) }.filter { it.second > 0 }
-        val requests = scope.players(effect.controller).map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters) }
+        val requests = scope.players(effect.controller).map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks) }
         // CR 508.4: with "attacking" alone each token's controller chooses what it attacks, as it is created
         val chosen = effect.attacking == arcanum.api.AttackTarget.Chosen
         val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, requests.firstOrNull()?.controller ?: scope.actor) }
@@ -1513,7 +1556,7 @@ internal object Effects {
             // "this" for what may be targeted
             val asking = id.takeIf { it in act.state.stackItems } ?: scope.self ?: copyId
             val retargeting = Retargeting(act, original, controller, copyId, newCopy = true)
-            val targets = if (effect.newTargets) retargeting.chooseNew(controller, asking, "Choose new targets for the copy?") else retargeting.current
+            val targets = if (effect.newTargets) retargeting.chooseNewForCopy(controller, asking, "Choose new targets for the copy?") else retargeting.current
             copies += addCopy(scope, id, original, copyId, ts, controller, targets, effect)
         }
         scope.bind(effect.bind, NamedValue.Objects(copies))
@@ -1526,8 +1569,25 @@ internal object Effects {
         if (slot != arcanum.api.Keyword.Enchant.SLOT) return null
         if (act.state.obj(id)?.bestowed == true)
             return arcanum.api.TargetSlot(slot, arcanum.api.TargetKind.Objects(arcanum.api.ObjectFilter.Type(CardType.Creature)), Value.Fixed(1), Value.Fixed(1))
-        val enchant = act.view()[id]?.characteristics?.keywords?.filterIsInstance<arcanum.api.Keyword.Enchant>()?.firstOrNull() ?: return null
-        return arcanum.api.TargetSlot(slot, enchant.what, Value.Fixed(1), Value.Fixed(1))
+        val enchant = act.view()[id]?.characteristics?.keywords?.let(::enchants) ?: return null
+        return arcanum.api.TargetSlot(slot, enchant, Value.Fixed(1), Value.Fixed(1))
+    }
+
+    // cr 25
+    /** What an Aura spell with [keywords] may target: what all its enchant abilities allow (CR 702.5c); null without one. */
+    internal fun enchants(keywords: List<arcanum.api.Keyword>): arcanum.api.TargetKind? {
+        val all = keywords.filterIsInstance<arcanum.api.Keyword.Enchant>().map { it.what }.distinct()
+        if (all.size <= 1) return all.singleOrNull()
+        val objects = all.map { when (it) { is arcanum.api.TargetKind.Objects -> it.filter; is arcanum.api.TargetKind.Either -> it.objects; is arcanum.api.TargetKind.Players -> null } }
+        val players = all.map { when (it) { is arcanum.api.TargetKind.Players -> it.filter; is arcanum.api.TargetKind.Either -> it.players; is arcanum.api.TargetKind.Objects -> null } }
+        val objectFilter = if (null in objects) null else arcanum.api.ObjectFilter.And(objects.filterNotNull())
+        val playerFilter = if (null in players) null else arcanum.api.PlayerFilter.And(players.filterNotNull())
+        return when {
+            objectFilter != null && playerFilter != null -> arcanum.api.TargetKind.Either(objectFilter, playerFilter)
+            playerFilter != null -> arcanum.api.TargetKind.Players(playerFilter)
+            // no object and no player meets them all
+            else -> arcanum.api.TargetKind.Objects(objectFilter ?: arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Any))
+        }
     }
 
     /** Puts the copy [copyId] of [original] (the spell or ability [id]) with [targets] onto the Stack. */
@@ -1607,6 +1667,11 @@ internal object Effects {
         return then to (then?.supertypes?.contains(arcanum.api.Supertype.Snow) == true)
     }
 
+    // ogw fixes
+    /** [amount] mana of the type [player] chooses among [types], colorless (null) being one of them ("any type", CR 106.1b). */
+    private fun manaOfOneType(act: arcanum.engine.action.Act, player: PlayerId, source: ObjectId?, types: List<Color?>, amount: Int): List<Color?> =
+        if (amount <= 0 || types.isEmpty()) emptyList() else act.chooseManaType(player, source, types.filterNotNull(), colorless = null in types).let { type -> List(amount) { type } }
+
     private fun addMana(scope: Scope, player: PlayerId, production: arcanum.api.ManaProduction) {
         val act = scope.act
         val e = scope.eval()
@@ -1629,17 +1694,19 @@ internal object Effects {
                 // war chunk 04: "two mana of different colors": a colour each, all different (CR 106.1a); (owner, 2026-12-23) chosen at once
                 if (kind.combination && kind.different) minOf(amount, among.size).coerceAtLeast(0).let { n -> act.chooseColors(player, scope.self, among, n, n) }
                 else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
-                else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
+                else (if (among.size == 1 && arcanum.engine.mana.Mana.colorSaid(kind)) among.single() else act.chooseColor(player, scope.self, among)).let { c -> List(amount) { c } }
             }
-            is ManaKind.SameAsProduced, is ManaKind.AsCouldProduce -> {
-                val amount = e.value(if (kind is ManaKind.SameAsProduced) kind.amount else (kind as ManaKind.AsCouldProduce).amount)
-                // dgm: "one mana of any type that land produced" (CR 106.7): the types the tapped permanent just added
+            is ManaKind.SameAsProduced -> {
+                val amount = e.value(kind.amount)
+                // dgm: "one mana of any type that land produced": the types the mana ability that tapped the permanent made; ogw chunk 07: that one's
+                // only, not those of mana an earlier one left in the pool (CR 106.12a), and none when it made none
                 val tapped = scope.event?.objects?.firstOrNull { it.role == arcanum.api.EventRole.Object }?.ids?.firstOrNull()
-                val produced = if (kind is ManaKind.SameAsProduced && tapped != null)
-                    act.state.player(player).manaPool.filter { it.source == tapped }.map { it.color }.distinct() else emptyList()
-                if (produced.size == 1) List(amount) { produced.single() }
-                else act.chooseColor(player, scope.self, produced.filterNotNull().ifEmpty { Color.all }).let { c -> List(amount) { c } }
+                manaOfOneType(act, player, scope.self, tapped?.let { act.madeByTapping(it) }.orEmpty().map { it.color }.distinct(), amount)
             }
+            // rna fixes: not a mana ability (a spell's, a targeted trigger's): the types those objects could produce, colourless among them
+            // (CR 106.7), none when they could produce none
+            is ManaKind.AsCouldProduce -> manaOfOneType(act, player, scope.self,
+                arcanum.engine.mana.Mana.couldProduce(arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() }), e, kind.filter), e.value(kind.amount))
             // ecl: CR 105.4, 106.1: one mana of each colour among the objects
             is ManaKind.EachColorAmong -> e.objects(kind.objects).flatMap { e.characteristics(it)?.colors.orEmpty() }.distinct()
         }
@@ -1647,7 +1714,9 @@ internal object Effects {
         val (then, snow) = producing(scope)
         val units = colors.map { ManaUnit(it, scope.self, snow = snow, sourceThen = then, restriction = production.restriction, spellGets = production.spellGets,
             keptUntil = production.keptUntil, whenSpent = production.whenSpent, spellGetsIf = production.spellGetsIf, spellGetsUntil = production.spellGetsUntil,
-            onlyCostsWithX = production.onlyCostsWithX, notForGeneric = production.notForGeneric, words = production.words) }
+            onlyCostsWithX = production.onlyCostsWithX, notForGeneric = production.notForGeneric, alsoCostsWithColorless = production.alsoCostsWithColorless,
+            words = production.words) }
+        if (act.producing?.add(scope.self, player, units) == true) return
         act.record(Changes.manaPool(act.state, player, act.state.player(player).manaPool + units, listOf(Meaning.ManaAdded)))
     }
 
@@ -2138,13 +2207,37 @@ internal object Effects {
     }
 
     private fun replacedGuard(applied: arcanum.engine.view.AppliedMechanic, verb: String) = "\$$verb-replaced:${applied.source}:${applied.origin?.key}"
+    /**
+     * cr 24, CR 701.63a, 101.4, 608.2e: [action]'s permanents endure at the same time: each one's controller (or last controller), in APNAP order,
+     * chooses for each of theirs; then those chosen for get their counters, and the Spirits for the others (and for those that couldn't get any) are
+     * created together.
+     */
+    private fun endureTogether(scope: Scope, action: KeywordAction.Endure) {
+        val act = scope.act
+        val n = scope.value(action.count)
+        if (n <= 0) return // CR 701.63b
+        val owned = scope.objects(action.objects).distinct().mapNotNull(lastControlled(scope))
+        val enduring = act.state.apnap().flatMap { p -> owned.filter { it.first == p } }
+        val counters = enduring.filter { (p, ids) ->
+            act.chooseOption(p, ids.single(), listOf(KeywordExpansions.ENDURE_COUNTERS, KeywordExpansions.ENDURE_SPIRIT)) == KeywordExpansions.ENDURE_COUNTERS
+        }.map { it.second.single() }
+        val got = counters.filter { act.state.obj(it)?.zone == Zone.Battlefield &&
+            Actions.putCounters(act, scope.cause, TargetRef.Object(it), CounterKind.PowerToughness(1, 1), n) > 0 }.toSet()
+        val values = Actions.tokenValues(act, scope.eval(), KeywordExpansions.enduredSpirit(Value.Fixed(n)))
+        val spirits = enduring.filter { it.second.single() !in got }.groupBy { it.first }.map { (p, theirs) -> Actions.TokenRequest(values!!, theirs.size, p) }
+        if (spirits.isNotEmpty()) tokensCreated(scope, Actions.createTokensTogether(act, scope.cause, spirits).flatten(), null, null)
+        enduring.forEach { (p, ids) -> act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Endure, p, ids))) }
+    }
+
     private const val CONNIVER = "\$conniver"
 
-    /** ecl: the creatures [player] could blight (CR 701.68a): creatures they control. */
-    fun blightable(scope: Scope, player: arcanum.engine.state.PlayerId): List<ObjectId> {
+    /** ecl: the creatures [player] could blight (CR 701.68a): creatures they control that -1/-1 counters can be put on (cr 25, CR 701.68b). */
+    fun blightable(scope: Scope, player: arcanum.engine.state.PlayerId): List<ObjectId> =
+        creaturesOf(scope, player).filter { Actions.canPutCounters(scope.act, scope.cause.copy(controller = player), TargetRef.Object(it), CounterKind.PowerToughness(-1, -1)) }
+
+    private fun creaturesOf(scope: Scope, player: arcanum.engine.state.PlayerId): List<ObjectId> {
         val e = scope.eval()
-        return scope.act.state.battlefield.filter { e.controllerOf(it) == player && e.characteristics(it)?.isType(arcanum.api.CardType.Creature) == true &&
-            scope.act.state.obj(it)?.phasedOut != true }
+        return scope.act.state.phasedIn.filter { e.controllerOf(it) == player && e.characteristics(it)?.isType(arcanum.api.CardType.Creature) == true }
     }
 
     /** fra: what [player] can behold (CR 701.4a): matching cards in their hand and permanents they control. */
@@ -2165,6 +2258,8 @@ internal object Effects {
     private fun keywordAction(scope: Scope, action: KeywordAction, bind: String?) {
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
         if (action is KeywordAction.Connive) return connive(scope, action)
+        // cr 24: several permanents endure together, each its controller's choice (CR 701.63a)
+        if (action is KeywordAction.Endure && scope.objects(action.objects).distinct().size > 1) return endureTogether(scope, action)
         // soi chunk 03: investigating twice is investigating, then investigating again (CR 701.16a): each Clue is created by itself, so "whenever one or more
         // tokens you control enter" triggers for each of them and what replaces creating tokens applies to each; how often is worked out first
         if (action is KeywordAction.Investigate && action.count != Value.Fixed(1)) {
@@ -2425,10 +2520,12 @@ internal object Effects {
             is KeywordAction.Blight -> {
                 val n = scope.value(action.count)
                 val blighted = scope.players(action.players).flatMap { p ->
-                    val options = blightable(scope, p)
+                    // cr 25: told to blight, a player whose creatures all can't get the counters still does, with nothing put (CR 701.68d)
+                    val options = blightable(scope, p).ifEmpty { creaturesOf(scope, p) }
                     if (options.isEmpty() || n <= 0) return@flatMap emptyList<ObjectId>()
                     val chosen = act.chooseObjects(p, scope.self, options, 1, 1, "Blight $n").firstOrNull() ?: return@flatMap emptyList<ObjectId>()
-                    Actions.putCounters(act, cause, TargetRef.Object(chosen), CounterKind.PowerToughness(-1, -1), n)
+                    // cr 25: the player who blights puts the counters ("if you would put", CR 701.68a), not the one whose ability says so
+                    Actions.putCounters(act, cause.copy(controller = p), TargetRef.Object(chosen), CounterKind.PowerToughness(-1, -1), n)
                     act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Blight, p, listOf(chosen))))
                     listOf(chosen)
                 }
@@ -2527,15 +2624,17 @@ internal object Effects {
         val act = scope.act
         val top = act.state.cardsIn(Zone.Library, player).take(2)
         act.show(player, top)
-        val chosen = if (top.size <= 1) top else act.chooseObjects(player, scope.self, top, 1, 1, "Manifest which card?")
+        val chosen = act.chooseObjects(player, scope.self, top, 1, 1, "Manifest which card?")
         val moved = if (chosen.isEmpty()) emptyMap() else Actions.move(act, scope.cause, chosen.map {
             PlannedMove(it, Zone.Battlefield, controller = player, faceDown = true)
         })
         val manifested = chosen.firstOrNull()?.let { moved[it] }?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }
         manifested?.let { Actions.tapStatus(act, it, StatusFlag.Marked(ObjectMark.Manifested), true) }
-        val rest = top.filterNot { it in chosen }.filter { act.state.obj(it) != null }
-        val graveyard = Actions.moveTo(act, scope.cause, rest, Zone.Graveyard)
-        act.record(Change.Happened(GameEvent.ManifestedDread(player, manifested, graveyard.values.toList())))
+        // cr 24, CR 701.62a, 701.40f: the cards not manifested: also the chosen one, when it can't enter the battlefield
+        val rest = top.filter { act.state.obj(it)?.zone == Zone.Library }
+        // only cards really put there are "put into your graveyard this way": not one exiled instead (CR 614.6)
+        val graveyard = Actions.moveTo(act, scope.cause, rest, Zone.Graveyard).values.filter { act.state.obj(it)?.zone == Zone.Graveyard }
+        act.record(Change.Happened(GameEvent.ManifestedDread(player, manifested, graveyard)))
         act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.ManifestDread, player, listOfNotNull(manifested))))
         scope.bind(bind, NamedValue.Objects(listOfNotNull(manifested)))
     }
@@ -2544,7 +2643,9 @@ internal object Effects {
      * rather than its mana cost for as long as it stays there (a new object leaving exile, the effect has nothing left to apply to). */
     private fun airbend(scope: Scope, action: KeywordAction.Airbend, bind: String?) {
         val act = scope.act
-        val ids = scope.objects(action.objects).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Battlefield || o.zone == Zone.Stack } == true }.distinct()
+        // cr 24: a copy of a spell is a spell too (CR 707.10): exiled, it ceases to exist (CR 707.10a), so there is no card to cast
+        val copies = scope.objects(action.objects).filter { act.state.stackItems[it]?.kind is arcanum.engine.state.StackItemKind.SpellCopy && act.state.obj(it) == null }.distinct()
+        val ids = scope.objects(action.objects).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Battlefield || o.zone == Zone.Stack } == true }.distinct() + copies
         if (ids.isEmpty()) { scope.bind(bind, NamedValue.Objects(emptyList())); return }
         val moved = Actions.move(act, scope.cause, ids.map { PlannedMove(it, Zone.Exile, meanings = listOf(Meaning.Exiled)) })
         val exiled = ids.flatMap { moved.all(it) }.filter { act.state.obj(it)?.zone == Zone.Exile && act.state.obj(it)?.token == false }
@@ -2562,7 +2663,9 @@ internal object Effects {
             })
         }
         scope.bind(bind, NamedValue.Objects(exiled))
-        act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Airbend, scope.actor, exiled)))
+        // CR 701.65b: only when one or more objects were exiled, tokens and copies of spells included
+        if (copies.any { act.state.stackItems[it] == null } || ids.any { id -> moved.all(id).any { act.state.obj(it)?.zone == Zone.Exile } })
+            act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Airbend, scope.actor, exiled)))
     }
 
     private const val POPULATED = "\$populated"

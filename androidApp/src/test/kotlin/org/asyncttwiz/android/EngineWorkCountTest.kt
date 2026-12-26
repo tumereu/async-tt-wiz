@@ -125,7 +125,10 @@ class EngineWorkCountTest {
         // stored crime marker, 17 bytes in its event and in the checkpoint's log (26,754 to 26,771 and 172,631 to 172,648).
         // CR 106.3 (SNC fixes 4): each mana keeps its source as it was when it made the mana (ManaUnit.sourceThen, the cast's
         // CastFacts.manaSourcesThen), the Mountain's characteristics in its events and checkpoint (26,771 to 27,805, 172,648 to 173,551)
-        assertWork(Work(layers = 749, copies = 1_008, searches = 12, eventBytes = 27_805, checkpointBytes = 173_551), work)
+        // CR 201.2, 601.2i (AKH, "you've cast another spell named ... this game"): the count of spells cast this game is kept by the name each
+        // was cast with, since a card asking may come into the game after the cast: ":Storm Spark" in its key, 12 bytes in its event and in
+        // the checkpoint (27,805 to 27,817, 173,551 to 173,563)
+        assertWork(Work(layers = 749, copies = 1_008, searches = 12, eventBytes = 27_817, checkpointBytes = 173_563), work)
     }
 
     // MassDeathTriggersScenariosTest's 30-creature board wipe: Alice with four Plains, a Ledger of Debts and 15 creatures,
@@ -162,6 +165,7 @@ class EngineWorkCountTest {
         }
         // CR 106.3 (SNC fixes 4): the four Plains' characteristics kept with their mana and in the wipe's cast facts
         // (ManaUnit.sourceThen, CastFacts.manaSourcesThen): 362,348 to 366,092 and 298,518 to 301,814
-        assertWork(Work(layers = 599, copies = 728, searches = 67, eventBytes = 366_092, checkpointBytes = 301_814), work)
+        // CR 201.2, 601.2i (AKH): the wipe counted by its name, ":Last Reckoning", 15 bytes: 366,092 to 366,107 and 301,814 to 301,829
+        assertWork(Work(layers = 599, copies = 728, searches = 67, eventBytes = 366_107, checkpointBytes = 301_829), work)
     }
 }

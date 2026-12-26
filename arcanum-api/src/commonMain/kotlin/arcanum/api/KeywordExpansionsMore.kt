@@ -94,10 +94,11 @@ internal object KeywordExpansionsMore {
                 Step.If(Condition.Not(Condition.Did("upkeep")), listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You))))))))
         }
         // CR 702.128a: "[Cost], Exile this card from your graveyard: Create a token that's a copy of this card, except it's white, it has
-        // no mana cost, and it's a Zombie in addition to its other types. Activate only as a sorcery."
+        // no mana cost, and it's a Zombie in addition to its other types. Activate only as a sorcery."; akh chunk 04: the token is
+        // embalmed (702.128b)
         is Keyword.Embalm -> listOf(fromGraveyard(keyword.cost, "embalmed", listOf(
             Step.Do(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("embalmed"), except = listOf(CopyException.Colors(listOf(ColorRef.Literal(Color.White))),
-                CopyException.ManaCostOf(null), zombie)), count = Value.Fixed(1), controller = Players.You)))))
+                CopyException.ManaCostOf(null), zombie)), count = Value.Fixed(1), controller = Players.You, marks = listOf(ObjectMark.Embalmed))))))
         // CR 702.129a: "… except it's black, it's 4/4, it has no mana cost, and it's a Zombie in addition to its other types."
         is Keyword.Eternalize -> listOf(fromGraveyard(keyword.cost, "eternalized", listOf(
             Step.Do(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("eternalized"), except = listOf(CopyException.Colors(listOf(ColorRef.Literal(Color.Black))),
@@ -309,7 +310,8 @@ internal object KeywordExpansionsMore {
         // cost an additional cost of the spell when chosen ([Mode.extraCost])
         Keyword.Spree, Keyword.Tiered -> emptyList()
         // CR 702.42a: "You may choose all modes of this spell instead of just the number specified. If you do, you pay an additional
-        // [cost]." (the engine lets all modes be chosen; the cost is added once more than one is)
+        // [cost]." (the engine lets that number or all modes be chosen, and adds the cost once
+        // for all of them: the number specified isn't known here, so [times] is right only for "choose one")
         is Keyword.Entwine -> listOf(Ability.Static(listOf(Mechanic.AdditionalCost(Keyword.Entwine.Kind, keyword.cost,
             times = Value.Min(listOf(Value.Fixed(1), Value.Difference(Value.ModesChosen, Value.Fixed(1)))))), affects = self))
         // CR 702.168a, d: "You may cast this card as a 2/2 face-down creature with ward {2}, no name, no subtypes, and no mana cost by

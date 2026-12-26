@@ -164,7 +164,8 @@ internal object Fin {
     val IF_THAT_CARD_ENTERS_TAPPED_ATTACKING = Regex("""If that card is an? (.+?), it enters tapped and attacking\.""")
     // fin chunk 02
     val TARGETS_OWNER_SHUFFLES = Regex("""Target (.+?)'s owner shuffles it into their library\.""")
-    val REMOVE_COUNTER_FROM_TARGET = Regex("""Remove (a|an|one|two|three|X|twice X) (\S+) counters? from (?:target (.+)|(it)|each (.+))\.""") // mom: from it; stx chunk 06: X, twice X
+    // akh chunk 07: also "from another target creature you control"
+    val REMOVE_COUNTER_FROM_TARGET = Regex("""Remove (a|an|one|two|three|X|twice X) (\S+) counters? from (?:(another )?target (.+)|(it)|each (.+))\.""") // mom: from it; stx chunk 06: X, twice X
     val TRIPLE_TARGET_PT = Regex("""Triple target (.+?)'s power and toughness until end of turn\.""")
     val UP_TO_FROM_SINGLE_GRAVEYARD = Regex("""(Exile|Put) (up to )?(\w+) target (.+?) from (?:a single|(an opponent's)) graveyard( onto the battlefield under your control)?\.""") // stx chunk 04: exactly N
     val GAINS_QUOTE_AND_BASE_PT = Regex("""Until end of turn, target (.+?) gains "(.+?)" and has base power and toughness (\d+)/(\d+)\.""")
@@ -211,7 +212,9 @@ internal object Fin {
     val COUNTER_ON_SELF_AND_IT = Regex("""Put an? (\S+) counter on (.+?) and it (.+)\.""")
     val SACRIFICE_SELF_AND_DEALS_THAT_MUCH = Regex("""Sacrifice (.+?) and it deals that much damage to each opponent\.""")
     // dom chunk 03: also "add that much mana in any combination of {R} and/or {G}"
-    val ADD_X_ANY_COMBINATION = Regex("""[Aa]dd (X|that much|\w+) mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}\.""")
+    // vcube chunk 07: also three or more colours, "in any combination of {U}, {B}, and/or {R}"
+    val ADD_X_ANY_COMBINATION = Regex("""[Aa]dd (X|that much|\w+) mana in any combination of (\{[WUBRG]\}(?:(?:, \{[WUBRG]\})+,)? and/or \{[WUBRG]\})\.""")
+    val COLOR_SYMBOL = Regex("""\{([WUBRG])\}""")
     // fin chunk 07
     val MAY_RETURN_TO_HAND = Regex("""You may return (another .+?) to its owner's hand\.""")
     // khm chunk 08: also "Attach any number of Equipment you control to it." (the creature chosen before)
@@ -246,7 +249,7 @@ internal object Fin {
     val EXILE_TOP_SACRIFICE_PLAY_ANY_TYPE = Regex("""Exile the top card of that player's library\. Then you may (sacrifice .+?)\. If you do, you may play the exiled card this turn, and mana of any type can be spent to cast it\.""")
     val PLAYER_GAINS_CONTROL_DRAW_TREASURE_LOSE = Regex("""That player gains control of (.+?)\. If they do, you draw that many cards, create that many tapped Treasure tokens, then lose that much life\.""")
     val HAS_A_COUNTER_ATTACK_DESPITE_DEFENDER = Regex("""As long as (.+?) has a counter on it, it can attack as though it didn't have defender\.""")
-    val WOULD_DIE_INSTEAD_EXILE_GAIN = Regex("""If an? (.+?) would die, instead exile it and you gain (\d+) life\.""")
+    val WOULD_DIE_INSTEAD_EXILE_AND = Regex("""If an? (.+?) would die, instead exile (?:it|that card) and (.+)\.""")
     val PUT_TARGET_EXILED_WITH_ONTO_BATTLEFIELD = Regex("""(.+?): Put target (.+?) exiled with (.+?) onto the battlefield tapped under your control with (\w+) additional \+1/\+1 counters on it\.""")
     val PLAYER_SACRIFICES = Regex("""a player sacrifices (another creature|a creature)""")
     // fin chunk 12

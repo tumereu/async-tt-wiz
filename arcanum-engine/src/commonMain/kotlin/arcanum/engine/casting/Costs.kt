@@ -36,6 +36,8 @@ internal data class TotalCost(
 ) {
     val manaValue: Int get() = mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 1 }
     val hasMana: Boolean get() = mana.symbols.any { !(it is ManaSymbol.Generic && it.amount == 0) }
+    /** ogw chunk 01: "a cost that contains {C}" (CR 106.6, 107.4c); {C/W} is another symbol (CR 107.4e). */
+    val hasColorless: Boolean get() = ManaSymbol.Colorless in mana.symbols
 }
 
 /** Builds total costs from their contributions and applies cost changes (CR 601.2f, 118.7). */
@@ -109,7 +111,11 @@ internal object Costs {
                 CostPart.ItsManaCost -> if (itsManaCost == null) unpayable = true else symbols += withX(itsManaCost, x).symbols
                 // isd: the mana cost of the objects another part of this cost chose (CR 601.2f), unknown until they are chosen; its {X}
                 // is 0 (CR 107.3h)
-                is CostPart.ManaCostOf -> manaCostOf(part.objects)?.forEach { if (it == null) unpayable = true else symbols += withX(it, emptyMap()).symbols }
+                is CostPart.ManaCostOf -> manaCostOf(part.objects)?.let { costs ->
+                    if (costs.any { it == null }) unpayable = true
+                    val cost = ManaCost(costs.filterNotNull().flatMap { withX(it, emptyMap()).symbols })
+                    symbols += (part.less?.let { reduce(cost, it) } ?: cost).symbols
+                }
                 // CR 702.143d, 118.7: "its mana cost reduced by {2}"
                 is CostPart.ItsManaCostLess -> if (itsManaCost == null) unpayable = true else symbols += reduce(withX(itsManaCost, x), part.less).symbols
                 is CostPart.OneOf -> {
@@ -323,6 +329,15 @@ internal object Costs {
     /** Whether the cost names {X} anywhere ([Instructions.announced] aside). */
     fun mentionsX(contributions: List<Contribution>): Boolean = contributions.any { c -> c.cost.parts.any { mentionsX(it) } }
 
+    /** ogw chunk 01: whether [cost] has a {C} in it, or an option of it does (CR 107.4c). */
+    fun mentionsColorless(cost: Cost): Boolean = cost.parts.any { part ->
+        when (part) {
+            is CostPart.Mana -> ManaSymbol.Colorless in part.cost.symbols
+            is CostPart.OneOf -> part.options.any { mentionsColorless(it) }
+            else -> false
+        }
+    }
+
     private fun mentionsX(part: CostPart): Boolean = when (part) {
         is CostPart.Mana -> part.x == null && part.cost.symbols.any { it is ManaSymbol.Variable }
         is CostPart.OneOf -> part.options.any { o -> o.parts.any { mentionsX(it) } }
@@ -360,29 +375,130 @@ internal object Costs {
         return bars.any { eval.matches(it.permanents, id) }
     }
 
-    /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred]. */
-    fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
-                     castOrActivate: Boolean = true, manaAbility: Boolean = false): ObjectChoice? {
-        val what: CostObjects = when (part) {
-            is CostPart.Sacrifice -> part.what
-            is CostPart.TapObjects -> part.what
-            is CostPart.UntapObjects -> part.what
-            is CostPart.Discard -> part.what
-            is CostPart.Exile -> part.what
-            is CostPart.ReturnToHand -> part.what
-            is CostPart.PutOnBottomOfLibrary -> part.what
-            is CostPart.Reveal -> part.what
-            // CR 701.4a: beholding is revealing a card from the hand or choosing a permanent you control
-            is CostPart.Action -> when (val action = part.action) {
-                is arcanum.api.KeywordAction.Behold -> CostObjects.Choose(action.filter, count = action.count)
-                // ecl: CR 701.68a: a creature you control gets the counters
-                is arcanum.api.KeywordAction.Blight -> CostObjects.Choose(arcanum.api.ObjectFilter.Type(CardType.Creature), count = arcanum.api.Value.Fixed(1))
-                else -> return null
-            }
-            is CostPart.RemoveCounters -> part.from
-            is CostPart.PutCounters -> part.on
-            else -> return null
+    // aer fixes
+    /** Whether [objects] names a group that may have nothing in it ("your hand", "the cards exiled with it") rather than objects one by one ("it",
+     * "this card", "that creature"). An empty group can pay a cost ("discard your hand" with no cards in hand); an object that isn't there any more,
+     * or never was (an "up to one" target not chosen), can't (CR 118.3, 400.7). */
+    fun mayBeNone(objects: arcanum.api.Objects): Boolean = when (objects) {
+        is arcanum.api.Objects.Each, is arcanum.api.Objects.LibraryCards, is arcanum.api.Objects.AttachmentsOf, is arcanum.api.Objects.AttackedBy,
+        is arcanum.api.Objects.Remembered, is arcanum.api.Objects.LinkedTo, is arcanum.api.Objects.PaidWith, is arcanum.api.Objects.Random,
+        is arcanum.api.Objects.Where, is arcanum.api.Objects.Except, is arcanum.api.Objects.TopOfGraveyard -> true
+        is arcanum.api.Objects.Union -> objects.parts.all { mayBeNone(it) }
+        arcanum.api.Objects.Self, is arcanum.api.Objects.Target, is arcanum.api.Objects.Bound, is arcanum.api.Objects.EventObject,
+        is arcanum.api.Objects.AttachedTo, arcanum.api.Objects.SelfAfter, arcanum.api.Objects.Tested, is arcanum.api.Objects.PairedWith,
+        arcanum.api.Objects.Affected, arcanum.api.Objects.Granter, is arcanum.api.Objects.SourceOf, arcanum.api.Objects.Creator,
+        arcanum.api.Objects.ThisAbility -> false
+    }
+
+    // aer sweep
+    /** Whether [part] is paid with an object it names one by one that isn't there ([mayBeNone]), so it can't be paid (CR 118.3, 400.7). */
+    fun namesNothing(part: CostPart, eval: Evaluator): Boolean {
+        val what = objectsOf(part) as? CostObjects.These ?: return false
+        return !mayBeNone(what.objects) && eval.objects(what.objects).isEmpty()
+    }
+
+    /** The objects [part] is paid with; null for a part paid with none, and for a keyword action. */
+    fun objectsOf(part: CostPart): CostObjects? = when (part) {
+        CostPart.TapSelf, CostPart.UntapSelf -> CostObjects.Self
+        is CostPart.Sacrifice -> part.what
+        is CostPart.TapObjects -> part.what
+        is CostPart.UntapObjects -> part.what
+        is CostPart.Discard -> part.what
+        is CostPart.Exile -> part.what
+        is CostPart.ReturnToHand -> part.what
+        is CostPart.PutOnBottomOfLibrary -> part.what
+        is CostPart.Reveal -> part.what
+        is CostPart.RemoveCounters -> part.from
+        is CostPart.PutCounters -> part.on
+        else -> null
+    }
+
+    /** The parts of one cost that need different objects, as casting and resolving pay them. */
+    enum class Uses { Moves, Taps, Untaps }
+
+    /**
+     * lci: CR 601.2h, 118.3: each object pays one part of the cost: one sacrificed, exiled, discarded or returned for a part is gone for
+     * the others, and one tapped for a part can't be tapped for another ("Craft with a Dinosaur, a Merfolk, …": a Dinosaur
+     * Merfolk is one of them). The parts whose objects must differ from [part]'s, or null; one tapped can still be sacrificed.
+     */
+    fun usesOf(part: CostPart): Uses? = when (part) {
+        is CostPart.Sacrifice, is CostPart.Exile, is CostPart.Discard, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary -> Uses.Moves
+        CostPart.TapSelf, is CostPart.TapObjects -> Uses.Taps
+        CostPart.UntapSelf, is CostPart.UntapObjects -> Uses.Untaps
+        else -> null
+    }
+
+    /** CR 601.2h, 118.3: whether each of [places] can have an object of its own among those it offers. */
+    fun eachHasItsOwn(places: List<List<ObjectId>>): Boolean {
+        val holder = mutableMapOf<ObjectId, Int>()
+        fun place(i: Int, seen: MutableSet<ObjectId>): Boolean = places[i].any { o ->
+            seen.add(o) && (holder[o]?.let { place(it, seen) } ?: true).also { if (it) holder[o] = i }
         }
+        return places.indices.all { place(it, mutableSetOf()) }
+    }
+
+    // cr 25
+    /** Whether counters of a kind can't be put on an object by [player] paying a cost of [source] ("… can't have counters put on them", CR 614.17b). */
+    fun countersBarred(snap: Snapshot, player: PlayerId, source: ObjectId?): (ObjectId, arcanum.api.CounterKind) -> Boolean {
+        // worked out on a board of its own only when some effect keeps counters off something
+        if (snap.view.game.rules.none { r -> (r.mechanic as? Mechanic.Replacement)?.let { it.event is arcanum.api.EventPattern.CountersPut && arcanum.api.Modification.Skip in it.modify } == true })
+            return { _, _ -> false }
+        val act = arcanum.engine.action.Act(arcanum.engine.change.Recorder(snap.state.deepCopy(), snap.view, snap.prefs), arcanum.engine.action.Asker.NONE)
+        val cause = arcanum.engine.action.Cause(player, source, key = "cost")
+        return { id, kind -> !arcanum.engine.action.Actions.canPutCounters(act, cause, arcanum.engine.state.TargetRef.Object(id), kind) }
+    }
+
+    /** The objects [part] names, chosen or not, a keyword action's too; null when it names none. */
+    private fun named(part: CostPart): CostObjects? = when (part) {
+        // CR 701.4a: beholding is revealing a card from the hand or choosing a permanent you control
+        is CostPart.Action -> when (val action = part.action) {
+            is arcanum.api.KeywordAction.Behold -> CostObjects.Choose(action.filter, count = action.count)
+            // ecl: CR 701.68a: a creature you control gets the counters
+            is arcanum.api.KeywordAction.Blight -> CostObjects.Choose(arcanum.api.ObjectFilter.Type(CardType.Creature), count = arcanum.api.Value.Fixed(1))
+            else -> null
+        }
+        else -> objectsOf(part)
+    }
+
+    /** Whether an announced value says which objects may be chosen for [part] ("Sacrifice a creature with mana value X"), not only how many or how much of them. */
+    fun choosesByAnnounced(part: CostPart): Boolean {
+        val choose = named(part) as? CostObjects.Choose ?: return false
+        return readsX(kotlinx.serialization.json.Json.encodeToString(CostObjects.serializer(), choose.copy(count = null, total = choose.total?.takeIf { it.exactly })))
+    }
+
+    /** Whether [written], a cost as it is serialized, reads an announced value: as [arcanum.api.Value.Announced], or the spell's X in a cost that isn't part of its text's instructions, a
+     * flashback cost's ([arcanum.api.Value.CastX]). */
+    fun readsX(written: String): Boolean = READS_ANNOUNCED in written || "\"cast-x\"" in written
+
+    /** What a serialized definition holds when it reads an announced value ([arcanum.api.Value.Announced]). */
+    const val READS_ANNOUNCED = "\"announced\""
+
+    /** Whether an announced value says how much or how many [part] takes, and nothing else of it, so that it takes more the bigger the value is ("Discard X cards", "Pay X life", "−X"). */
+    fun growsWithAnnounced(part: CostPart): Boolean = !choosesByAnnounced(part) && when (part) {
+        is CostPart.PayLife -> grows(part.amount)
+        is CostPart.PayEnergy -> grows(part.amount)
+        is CostPart.Mill -> grows(part.count)
+        is CostPart.RemoveCounters -> grows(part.amount)
+        is CostPart.Loyalty -> (part.amount as? arcanum.api.Value.Times)?.let { it.factor < 0 && grows(it.value) } == true
+        else -> (named(part) as? CostObjects.Choose)?.let { choose -> !choose.upTo && (choose.count?.let(::grows) == true || choose.count == null && choose.total?.let { grows(it.atLeast) } == true) } == true
+    }
+
+    /** Whether [value] is bigger with a bigger announced value. */
+    private fun grows(value: arcanum.api.Value): Boolean = when (value) {
+        is arcanum.api.Value.Announced -> true
+        // The spell's own X in a cost that isn't part of its text's instructions ("Flashback—{R}{R}, Discard X cards", CR 107.3a)
+        is arcanum.api.Value.CastX -> value.of == arcanum.api.Objects.Self
+        is arcanum.api.Value.Times -> value.factor > 0 && grows(value.value)
+        is arcanum.api.Value.Sum -> value.parts.any(::grows) && value.parts.all { it is arcanum.api.Value.Fixed || grows(it) }
+        else -> false
+    }
+
+    /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred].
+     * [causedBy]: the controller of the ability asking a cost that isn't of [player]'s own cast or activation (a cost to attack or block, CR 508.1h, 509.1d): one
+     * including a sacrifice or discard that player's abilities can't cause can't be paid (emn fixes, CR 118.1, 614.17b). */
+    fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
+                     castOrActivate: Boolean = true, manaAbility: Boolean = false, causedBy: PlayerId? = null): ObjectChoice? {
+        val what: CostObjects = named(part) ?: return null
         val choose = what as? CostObjects.Choose ?: return null
         if (part is CostPart.Discard && part.random) return null
         val s = snap.state
@@ -405,6 +521,10 @@ internal object Costs {
             }
             else -> emptyList()
         }
+        // aer fixes, CR 118.3: a cost can't be paid in part, so an object the counters are removed from has them all; one of those they are
+        // removed from among has at least one, and together the chosen ones have them all (the total below)
+        val removed = (part as? CostPart.RemoveCounters)?.let { eval.value(it.amount) } ?: 0
+        val barred by lazy { countersBarred(snap, player, self) } // cr 25
         val options = candidates.filter { id ->
             // CR 602.2b, 701.26a: the {T} of the same cost has tapped the source first, so "Tap an untapped creature" can't be the source
             id != self && !(part is CostPart.TapObjects && id == tappedByCost) && eval.matches(choose.filter, id) && when (part) {
@@ -412,8 +532,14 @@ internal object Costs {
                 is CostPart.TapObjects -> s.obj(id)?.tapped == false && (choose.total?.property as? arcanum.api.NumericProperty.PowerFor)
                     ?.let { p -> snap.view[id]?.has { it is Mechanic.CantTapFor && it.keyword == p.keyword } } != true
                 is CostPart.UntapObjects -> s.obj(id)?.tapped == true && !cantUntap(snap, id) // cr 08
-                is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) // znr chunk 07b
-                is CostPart.RemoveCounters -> (part.kind?.let { k -> s.obj(id)?.counters(k) ?: 0 } ?: s.obj(id)?.counters?.sumOf { it.count } ?: 0) > 0
+                is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) && // znr chunk 07b
+                    (causedBy == null || !arcanum.engine.action.Actions.sacrificeShielded(snap.view[id]?.mechanics.orEmpty(), causedBy) { snap.evaluator(it) })
+                is CostPart.Discard -> causedBy == null ||
+                    !arcanum.engine.action.Actions.discardShielded(snap.view.players[player]?.mechanics.orEmpty(), causedBy) { snap.evaluator(it) }
+                is CostPart.RemoveCounters -> eval.property(arcanum.api.NumericProperty.Counters(part.kind), id) >= if (part.distributed) 1 else removed
+                // cr 25: nor what the counters can't be put on (CR 701.68b, 614.17b)
+                is CostPart.PutCounters -> eval.value(part.amount) <= 0 || !barred(id, part.kind)
+                is CostPart.Action -> part.action !is arcanum.api.KeywordAction.Blight || !barred(id, arcanum.api.CounterKind.PowerToughness(-1, -1))
                 else -> true
             }
         }
@@ -421,7 +547,12 @@ internal object Costs {
         val text = describe(part)
         // rtr chunk 07: only objects with enough others sharing the quality can be among the chosen
         val sharing = choose.shared?.let { q -> options.filter { a -> options.count { b -> b != a && eval.shares(q, a, b) } >= (count ?: 1) - 1 } } ?: options
-        return if (choose.total != null) ObjectChoice(sharing, 1, null, text, choose.total, choose.shared, choose.distinct)
+        // aer fixes: the counters taken from among them, together (CR 118.3, 601.2h); none (X = 0) ask nothing of the chosen ones
+        val total = choose.total ?: (part as? CostPart.RemoveCounters)?.takeIf { it.distributed && removed > 0 }
+            ?.let { arcanum.api.Total(arcanum.api.NumericProperty.Counters(it.kind), arcanum.api.Value.Fixed(removed)) }
+        // cr 24, CR 701.59a: any number of cards with total mana value 0 or greater can be none; "one or more … with total mana value X" is exact
+        val none = total?.let { t -> !t.exactly && eval.value(t.atLeast) <= 0 } == true
+        return if (total != null) ObjectChoice(sharing, if (none) 0 else 1, null, text, total, choose.shared, choose.distinct)
             // lci: "one or more", "four or more" (craft, CR 702.167a)
             else ObjectChoice(sharing, if (choose.upTo) 0 else count ?: choose.atLeast ?: 0, count, text, null, choose.shared, choose.distinct)
     }

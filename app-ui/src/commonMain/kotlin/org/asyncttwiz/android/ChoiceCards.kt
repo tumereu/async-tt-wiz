@@ -74,10 +74,9 @@ data class CardFaceValues(val tint: org.asyncttwiz.automatum.FrameTint?, val car
     val words: String get() = (cardTypes + listOfNotNull(corner.ifEmpty { null })).joinToString(", ")
 
     companion object {
-        /** The values [play]'s board has for card [cardId] as the battlefield or (off it) its bottom row shows them; null without. */
+        /** The values [play]'s board has for card [cardId] as the battlefield or (off it) its bottom row shows them, or a token gone from it last had ([TableBoard.gone]); null without. */
         fun of(play: TableBoard, cardId: String): CardFaceValues? {
-            val computed = play.values?.computed ?: return null
-            val card = computed.cards[cardId] ?: computed.offBattlefield[cardId] ?: return null
+            val card = play.values?.computed?.let { it.cards[cardId] ?: it.offBattlefield[cardId] } ?: play.gone[cardId] ?: return null
             return CardFaceValues(card.frame, card.cardTypes, card.corner.orEmpty(),
                 card.corner?.let { computedCornerColor(card.trend) }, card.manaCost)
         }
@@ -527,6 +526,14 @@ class TwoAreas(first: List<String>, second: List<String> = emptyList(), inOrder:
     fun allTo(toSecond: Boolean) {
         if (toSecond) { second = second + first; first = emptyList() } else { first = first + second; second = emptyList() }
     }
+
+    /** STK-055: what a new board offers is [keys]: a card no longer among them is gone, a new one waits at the end of the first area. */
+    fun fit(keys: List<String>) {
+        val waiting = first.filter { it in keys } + keys.filter { it !in first && it !in second }
+        val put = second.filter { it in keys }
+        if (waiting != first) first = waiting
+        if (put != second) second = put
+    }
 }
 
 /**
@@ -578,6 +585,8 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
             b.center.y < at.y - half || abs(b.center.y - at.y) <= half && b.center.x < at.x
         }
         state.place(key, toSecond, index)
+        AppLog.info("decision", "Card dropped in ${listOfNotNull(first.label, second?.label).joinToString(" / ")}: ${cards[key]?.name} ($key); now " +
+            "${state.first.map { cards[it]?.name }} | ${state.second.map { cards[it]?.name }}")
     }
     Box(modifier.onGloballyPositioned { origin = it.boundsInRoot().topLeft; box = it }) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

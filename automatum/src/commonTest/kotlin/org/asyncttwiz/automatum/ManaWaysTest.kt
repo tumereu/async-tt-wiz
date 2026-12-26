@@ -112,4 +112,26 @@ class ManaWaysTest {
         assertEquals("{R}{G}", ManaWays.label(use))
         assertEquals(setOf(arcanum.api.Color.Red, arcanum.api.Color.Green), ManaWays.colorsOf(use))
     }
+
+    // STK-160, STK-161, STK-166, CR 106.1b, 106.12a: with "add one mana of any type that land produced" a land that makes {C} and {G} pays in two
+    // ways, told apart by the mana added after its own, colourless one of them; Autotap and a tap on it take the one that pays {C}{C}{G}
+    @Test fun whatATriggerAddsNamesItsWayColourlessToo() {
+        table.put(alice, Zone.Battlefield, Cards.invent("Wayfinder Echo", "{3}{G}", "Enchantment",
+            "Whenever you tap a land for mana, add one mana of any type that land produced."))
+        val (fen) = table.put(alice, Zone.Battlefield, Cards.invent("Wayfinder Fen", null, "Land", "{T}: Add {C}{G}."))
+        val (flow, payment) = payment(Cards.invent("Wayfinder Dirge", "{C}{C}{G}", "Sorcery", "Draw a card."))
+        val ways = waysOf(payment, fen)
+        assertEquals(setOf("{C}{G}", "{C}{C}"), ways.map(ManaWays::label).toSet())
+        assertEquals(ways.size, ways.map(ManaWays::label).toSet().size, "each way has a name of its own")
+        assertEquals(listOf("{C}{C}"), payment.suggestion.map(ManaWays::label))
+        val chosen = ManaWays.sensible(ways, flow.care(payment), emptySet()) { flow.fill(emptyList(), emptyList(), listOf(it)).isNotEmpty() }
+        assertEquals("{C}{C}", ManaWays.label(chosen!!))
+    }
+
+    // STK-160, STK-166: the colour chosen for a trigger's "one mana of any color" too
+    @Test fun aColourATriggerAddsNamesItsWay() {
+        val use = ManaUse.Ability(arcanum.engine.state.ObjectId.Card(arcanum.engine.state.CardId("forest"), 0), arcanum.engine.view.AbilityOrigin.Printed(0, 0),
+            Color.Green, triggered = listOf(Color.White))
+        assertEquals("{G}{W}", ManaWays.label(use))
+    }
 }

@@ -1437,6 +1437,27 @@ internal class MacroDeviceTest : MacroTable() {
         assertTrue(dogs().none { it in before }, "the two oldest of each round")
     }
 
+    // STK-287, STK-249, CR 106.1b: colorless chosen as the type of a mana ability's mana is a step in words, and chosen again each round
+    @Test
+    fun colorlessIsChosenAgainEachRound() {
+        val cards = listOf(fen, prism, spring)
+        val sim = game(cards + List(8) { pup }, cards)
+        val alices = sim.device(sim.alice)
+        assertIs<GameDevice.Acted.Sent>(alices.act(Input.PlayLand(sim.alice, alices.model.engine.player(sim.alice).hand.first { Macros.nameOf(alices.model, it) == fen })))
+        sim.settle()
+        cast(sim, prism)
+        cast(sim, spring)
+        assertTrue(alices.macro(MacroCommand.Record))
+        activate(sim, prism) { m -> (m.engine.pending?.decision as? Decision.ChooseColor)?.let { Input.Answer(it.id, Answer.Colorless) } }
+        activate(sim, spring) { null }
+        assertTrue(alices.macro(MacroCommand.StopRecording))
+        assertTrue("Choose colorless for $prism" in draft(sim).map { it.text }, "${draft(sim).map { it.text }}")
+        assertTrue(alices.macro(MacroCommand.Repeat(2)), "${refused(sim)}")
+        sim.settle()
+        assertEquals("Repeated 2 times", ended(sim))
+        assertEquals(listOf<arcanum.api.Color?>(null, null, null), sim.server.state().engine.player(sim.alice).manaPool.map { it.color })
+    }
+
     // STK-274, STK-251, CR 500.8, CR 508.1, CR 509.1 (owner, 2026-12-23): a round through a combat phase, the attack one of its steps; once Bob has a creature that could block, the
     // blocks would be his to choose, so the repeat doesn't begin
     @Test

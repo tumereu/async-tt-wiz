@@ -334,7 +334,7 @@ class NoFalseDenialFuzzTest {
         is Decision.May -> sequenceOf(Answer.YesNo(true), Answer.YesNo(false))
         is Decision.Announce -> (d.min..d.min + 6).asSequence().map { Answer.Number(it) }
         is Decision.ChooseOption -> d.options.asSequence().map { Answer.Option(it) }
-        is Decision.ChooseColor -> d.among.asSequence().map { Answer.ColorChoice(it) }
+        is Decision.ChooseColor -> d.among.asSequence().map { Answer.ColorChoice(it) } + listOfNotNull(Answer.Colorless.takeIf { d.colorless })
         is Decision.ChooseNumber -> (d.min..(d.max ?: (d.min + 6))).asSequence().map { Answer.Number(it) }
         is Decision.ChoosePlayer -> d.options.asSequence().map { Answer.Player(it) }
         is Decision.ManaPayment -> everyPayment(d).map { Answer.ManaPayment(it) }

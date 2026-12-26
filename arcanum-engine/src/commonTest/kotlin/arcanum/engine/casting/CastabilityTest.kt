@@ -1372,14 +1372,14 @@ class CastabilityTest {
                 assertTrue(spell in casts(alice), "$spell with $lands")
                 castByAutotap(spell)
             }
-            scenario {
+            for ((said, made) in listOf(Answer.Colorless to null, Answer.ColorChoice(Color.Green) to Color.Green)) scenario {
                 alice.battlefield(*lands.toTypedArray(), echo)
                 alice.activates(echo)
-                val asked = decision<arcanum.engine.decision.Decision.ChooseColor>()
+                val asked = decision<Decision.ChooseColor>()
                 assertEquals(listOf(Color.Green), asked.among, "$lands")
                 assertTrue(asked.colorless, "$lands")
-                answer(arcanum.engine.decision.Answer.ColorChoice(Color.Green))
-                assertEquals(listOf<Color?>(Color.Green), alice.pool.map { it.color }, "$lands")
+                answer(said)
+                assertEquals(listOf<Color?>(made), alice.pool.map { it.color }, "$lands")
             }
         }
     }

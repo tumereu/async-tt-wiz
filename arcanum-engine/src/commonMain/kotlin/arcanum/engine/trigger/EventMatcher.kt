@@ -100,7 +100,9 @@ internal object EventMatcher {
             // left the Stack, was a spell as it was cast (CR 601.2a)
             val spell = if (e.board.state.stackItems.containsKey(item.id)) pattern.spell else castAsSpell(pattern.spell)
             // dmu fixes: and the objects it targeted as it was cast, read later as last known if they have left (CR 601.2c, 608.2h)
-            val targeted = item.targets.values.flatten().mapNotNull { (it as? TargetRef.Object)?.id }.distinct()
+            // ogw sweep: only those the event is about ("a spell that targets a creature you control": not the other targets it has)
+            val about = ((pattern.spell as? ObjectFilter.And)?.all ?: listOf(pattern.spell)).mapNotNull { (it as? ObjectFilter.Targets)?.objects }.map { e.objects(it).toSet() }
+            val targeted = item.targets.values.flatten().mapNotNull { (it as? TargetRef.Object)?.id }.distinct().filter { id -> about.all { id in it } }
             // vow chunk 01: a named object ("you play a card exiled with this creature") is the card that was cast, before it moved to the
             // Stack (CR 400.7)
             val before = (item.id as? ObjectId.Card)?.takeIf { pattern.spell is ObjectFilter.Is && it.zoneChanges > 0 }?.let { ObjectId.Card(it.card, it.zoneChanges - 1) }
@@ -216,10 +218,9 @@ internal object EventMatcher {
             if (delta > 0 && (pattern.kind == null || pattern.kind == c.kind) && e.matches(pattern.players, holder.id))
                 listOf(TriggerEvent(players = listOf(holder.id), amount = delta)) else null
         }.orEmpty()
-        // fin: "tap a land for {C}": seen as the mana its ability added goes to the pool ([tappedProducing])
-        is EventPattern.Tap -> if (pattern.producing != null || pattern.producingColor != null) tappedProducing(e, change, pattern, pattern.producing)
-            else (change as? Change.Status)?.takeIf { it.flag == StatusFlag.Tapped && !it.before && it.after }?.let { c ->
-            val forMana = Meaning.ManaAdded in c.meanings
+        // ogw fixes: "tap a land for {C}": the tap itself, as for any mana; whether it made some of that type is known once its ability has resolved ([Triggers.resolveManaTriggers])
+        is EventPattern.Tap -> (change as? Change.Status)?.takeIf { it.flag == StatusFlag.Tapped && !it.before && it.after }?.let { c ->
+            val tappedForMana = Meaning.ManaAdded in c.meanings
             // msh: tapped to pay a keyword's cost (CR 702.194a)
             val paid = c.meanings.firstOrNull { it is Meaning.PaidFor && it.keyword == pattern.forCost } as? Meaning.PaidFor
             val forCost = pattern.forCost == null || paid != null
@@ -228,7 +229,7 @@ internal object EventMatcher {
             val byOk = pattern.by == null || c.by?.let { e.matches(pattern.by!!, it.controller) } == true
             // rna: "if it isn't being declared as an attacker" (CR 508.1f)
             val declaredOk = pattern.declaredAsAttacker == null || pattern.declaredAsAttacker == (Meaning.DeclaredAsAttacker in c.meanings)
-            if ((pattern.forMana == null || pattern.forMana == forMana) && forCost && byOk && declaredOk && e.matches(pattern.objects, c.id))
+            if ((pattern.forMana == null && !forMana(pattern) || tappedForMana == forMana(pattern)) && forCost && byOk && declaredOk && e.matches(pattern.objects, c.id))
                 listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.id))) + listOfNotNull(paid?.source?.let { RoleObjects(EventRole.Source, listOf(it)) }),
                     listOfNotNull(e.controllerOf(c.id)))) else null
         }.orEmpty()
@@ -496,18 +497,12 @@ internal object EventMatcher {
         )
     }
 
-    /** fin: a permanent tapped for mana of [cost]'s kind (CR 106.12): mana a tapped [EventPattern.Tap.objects] permanent's ability adds to the
-     * pool ([arcanum.engine.state.ManaUnit.source]); {C}: colorless mana, a colour symbol: mana of that colour. */
-    private fun tappedProducing(e: Evaluator, change: Change, pattern: EventPattern.Tap, cost: arcanum.api.ManaCost?): List<TriggerEvent> {
-        val c = change as? Change.ManaPool ?: return emptyList()
-        if (Meaning.ManaAdded !in c.meanings || c.after.size <= c.before.size) return emptyList()
-        // dmr: "of the chosen color" (CR 106.12a)
-        val wanted = cost?.symbols?.mapNotNull { (it as? arcanum.api.ManaSymbol.Colored)?.color } ?: e.colors(pattern.producingColor!!)
-        return c.after.drop(c.before.size).filter { u -> if (wanted.isEmpty()) cost != null && u.color == null else u.color in wanted }
-            .mapNotNull { it.source }.distinct()
-            .filter { id -> e.board.state.obj(id)?.tapped == true && e.matches(pattern.objects, id) }
-            .map { id -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))), listOfNotNull(e.controllerOf(id))) }
-    }
+    /** Whether [pattern] is about tapping for mana, or for mana of a type (CR 106.12). */
+    fun forMana(pattern: EventPattern.Tap): Boolean = pattern.forMana == true || pattern.producing != null || pattern.producingColor != null
+
+    /** The types of mana (null: colorless) one of which a permanent has to produce to be tapped for mana as [pattern] says (CR 106.12a: "for {C}", dmr: "of the chosen color"); null: any mana. */
+    fun producing(e: Evaluator, pattern: EventPattern.Tap): Set<arcanum.api.Color?>? =
+        pattern.producing?.symbols?.map { (it as? arcanum.api.ManaSymbol.Colored)?.color }?.toSet() ?: pattern.producingColor?.let { e.colors(it).toSet() }
 
     private fun life(e: Evaluator, change: Change, players: PlayerFilter, meaning: Meaning): List<TriggerEvent> {
         val c = change as? Change.Life ?: return emptyList()

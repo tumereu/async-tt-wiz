@@ -111,7 +111,7 @@ internal object Answers {
                 c.copy(names = c.names.with(Plan.OBJECTS + q.key, NamedValue.Objects(chosen)))
             }
             is Question.ManaColor -> {
-                // CR 106.7: colourless said: no colour, which makes the mana colourless ([Plan.colorlessUnsaid])
+                // CR 106.7: colourless said: no colour, which makes the mana colourless ([arcanum.engine.mana.Mana.units])
                 if (answer is Answer.Colorless) {
                     if (!q.colorless) refuse("It can't make colourless mana")
                     return c.copy(names = c.names.with(q.key, NamedValue.Colors((c.names[q.key] as? NamedValue.Colors)?.colors.orEmpty())))

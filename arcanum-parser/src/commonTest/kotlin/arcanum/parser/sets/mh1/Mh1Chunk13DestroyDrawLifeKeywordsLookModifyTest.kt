@@ -130,10 +130,10 @@ class Mh1Chunk13DestroyDrawLifeKeywordsLookModifyTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), reveal = true)),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(nonland, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 613.4c (modify P/T), 205.3m (Sliver)

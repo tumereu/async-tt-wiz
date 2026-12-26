@@ -189,6 +189,10 @@ object TestCards {
     val prism = card("Ember Prism", "Artifact", "{0}", "{T}: Add one mana of any color.")
     /** STK-263: two different colours chosen at once (CR 106.1a). */
     val pairstone = card("Ember Pairstone", "Artifact", "{0}", "{T}: Add two mana of different colors.")
+    /** STK-287: one mana of any type a land could produce, colourless among them beside the [ashFlats]' red (CR 106.7). */
+    val mirrorstone = card("Ember Mirrorstone", "Artifact", "{0}", "{T}: Add one mana of any type that a land you control could produce.")
+    /** STK-287: a land that makes {C} or {R}. */
+    val ashFlats = card("Ashen Flats", "Land", rulesText = "{T}: Add {C}.\n{T}: Add {R}.")
     /** STK-263: one colour or more chosen at once as its ability resolves (CR 105.1). */
     val dyestone = card("Ember Dyestone", "Artifact", "{0}", "{T}: Target creature becomes the color or colors of your choice until end of turn.")
     val boost = card("Mountain Hymn", "Enchantment", "{0}", "Whenever you tap a Mountain for mana, add an additional {R}.")
@@ -463,8 +467,15 @@ object TestCards {
         "When this creature enters, you may search your library for a creature card with toughness 2 or less, reveal it, put it into your hand, then shuffle.",
         "1", "1")
 
+    /** STK-190, STK-242 (owner, 2026-12-24): a free sorcery searching the other player's library (CR 701.23a), worded as real such cards. */
+    val raid = card("Zinc Raid", "Sorcery", "{0}", "Search target opponent's library for a creature card and put that card onto the battlefield " +
+        "under your control. Then that player shuffles.")
+
     /** A free source of two colours (STK-024, STK-161: its ways to pay). */
     val fork = card("Ember Fork", "Artifact", "{0}", "{T}: Add {R} or {U}.")
+    /** STK-160: a free source whose own {R} life may pay (CR 107.4f). */
+    val orchid = card("Ember Orchid", "Artifact", "{0}", "{R/P}, {T}: Add {G}{G}.")
+    val orchidVow = card("Orchid Vow", "Sorcery", "{G}{G}", "Draw a card.")
     /** STK-024, STK-162 (owner, 2026-11-14): a free creature whose mana ability taps other creatures (worded as a real such card). */
     val elders = card("Hearth Elders", "Creature — Human Citizen", "{0}", "Tap two untapped creatures you control: Add one mana of any color.", "1", "1")
     /** A free Vehicle with crew 2 (CR 702.122a). */

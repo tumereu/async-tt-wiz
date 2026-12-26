@@ -38,9 +38,11 @@ MKM Murders at Karlov Manor
 MOM March of the Machine
 MSH Marvel Super Heroes
 NEO Kamigawa: Neon Dynasty
+OGW Oath of the Gatewatch
 OM1 Through the Omenpaths
 ONE Phyrexia: All Will Be One
 OTJ Outlaws of Thunder Junction
+RNA Ravnica Allegiance
 RTR Return to Ravnica
 RVR Ravnica Remastered
 SNC Streets of New Capenna

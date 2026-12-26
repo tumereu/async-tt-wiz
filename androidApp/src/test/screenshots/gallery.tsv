@@ -712,6 +712,7 @@ number	item	screenshot	catalog	decisions	sequence
 1125	A look at the top of your library that asks nothing about the card shows it in a panel, to you alone	engine/library-look.png	ZON-144 ZON-127
 1126	A choice whose cards lie in several zones: a heading per zone, the cards you can't choose dimmed after the others in the same row	engine/choice-two-zones.png	STK-286 STK-190 STK-224
 1127	Question: a type of mana a land could produce, colorless after the colours	questions/color-colorless.png	STK-287 STK-030	ChooseColor
+1128	A source whose own cost life pays: its chip and its ways say the life and the mana, "Pay 2 life: Add {G}{G}"	cast-panel/source-ways-life.png	STK-160 STK-161	ManaPayment
 1129	New targets for a copy after Yes: the target bar asks as it did for the ability copied, its text under it with the phrase picked now shining	choice-source/copy-new-targets-pick.png	STK-288 STK-047 STK-178
 1130	Back at a game the admin rewound: the centre text says so	history/admin-rewound.png	HIS-299 HIS-158		The admin's rewind
 1131	The game log's line for the admin's rewind	history/admin-rewound-log.png	HIS-298		The admin's rewind

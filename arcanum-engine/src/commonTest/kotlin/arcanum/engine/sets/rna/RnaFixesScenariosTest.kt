@@ -198,4 +198,38 @@ class RnaFixesScenariosTest {
             alice.hand.size shouldBe 0
         }
     }
+
+    private val mentor = Cards.invent("Rnafix Hall Mentor", "{2}{W}", "Enchantment",
+        "Creatures you control have \"When this creature enters, if you cast it during your main phase, draw a card.\"")
+    private val squire = Cards.invent("Rnafix Hall Squire", "{W}", "Creature — Human Soldier", "Flash", "1/1")
+
+    // CR 601.2i, 400.7d: a granted "if you cast it during your main phase" is asked of the spell the creature was: cast in Alice's main phase,
+    // it draws (CR 613.1f: the creature has the ability as it enters, CR 603.4 checks it)
+    @Test
+    fun aGrantedAsCastConditionIsAnsweredAsTheSpellIsCast() = scenario(players = 3) {
+        alice.battlefield(mentor, "Plains")
+        alice.hand(squire)
+        alice.library("Plains", "Plains")
+        alice.casts(squire)
+        resolveAll()
+        expect {
+            alice.battlefield has squire
+            alice.hand.size shouldBe 1
+        }
+    }
+
+    // CR 505.1: flashed in during Bob's main phase it wasn't cast in Alice's main phase: no card
+    @Test
+    fun aGrantedAsCastConditionCastOutsideYourMainPhaseDoesNothing() = scenario(players = 3) {
+        alice.battlefield(mentor, "Plains")
+        alice.hand(squire)
+        alice.library("Plains", "Plains")
+        turn(number = 2, active = bob, step = arcanum.api.TurnStep.PrecombatMain, priority = alice)
+        alice.casts(squire)
+        resolveAll()
+        expect {
+            alice.battlefield has squire
+            alice.hand.size shouldBe 0
+        }
+    }
 }

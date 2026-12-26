@@ -30,7 +30,8 @@ internal class ViewBoard(override val state: GameState, val view: View) : Board 
         val o = state.obj(id)
         // blb backfill: an object that left is read as it last existed (CR 608.2h): "if you've sacrificed a Food this
         // turn" asks who controlled the Food
-        if (o == null) return state.stackItems[id]?.controller ?: view[id]?.controller ?: snapshot(id)?.let { it.controller ?: it.owner }
+        // cr 42: a copy of a spell another player gained control of is that player's (CR 112.2, 613.1b)
+        if (o == null) return view[id]?.controller ?: state.stackItems[id]?.controller ?: snapshot(id)?.let { it.controller ?: it.owner }
         return if (o.zone == Zone.Battlefield || o.zone == Zone.Stack) view[id]?.controller ?: o.controller ?: o.owner else o.owner
     }
     override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = view[id]?.has(mechanic) == true
@@ -43,6 +44,9 @@ internal class Snapshot(
     val state: GameState,
     /** The players' preferences trial inputs are performed with ([arcanum.engine.Engine.options]). */
     val prefs: arcanum.engine.Preferences = arcanum.engine.Preferences(),
+    // ogw fix 14
+    /** The game as a payment being looked for would leave it ([arcanum.engine.mana.PlayedMana]): what is paid while that is played isn't looked for by playing in its turn. */
+    val trial: Boolean = false,
     private val viewOf: () -> View = { Layers.view(state) },
 ) {
     val view: View by lazy { viewOf() }
@@ -75,7 +79,7 @@ internal class Snapshot(
     }
 }
 
-internal fun Recorder.snapshot(): Snapshot = Snapshot(state)
+internal fun Recorder.snapshot(): Snapshot = Snapshot(state, trial = trial)
 
 /**
  * A decision's id: [what] is asked of [player] after the game's [GameState.inputCount] inputs. Nothing but an input

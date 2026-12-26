@@ -114,16 +114,35 @@ object ManaWays {
 
     /** A way as the chip of a source's ways names it: the mana it makes ("{G}", "{W}{U}"; "{C}" for colourless or what the
      * payment doesn't name), then the mana chosen for the triggered mana abilities it sets off (STK-166: "{G}{W}", "{C}{C}"), "Convoke",
-     * "Improvise" and the like for the ways that spend no mana, "2 life", "Pool mana". */
+     * "Improvise" and the like for the ways that spend no mana, "2 life", "Pool mana". One whose own cost is paid partly with life says so
+     * in card wording, cost then effect, with all the mana it adds: "Pay 2 life: Add {G}{G}" ([lifeOf]). */
     fun label(use: ManaUse): String = when (use) {
-        is ManaUse.Ability -> (colorsOf(use).takeIf { it.isNotEmpty() }?.let { colors ->
-            val combination = chosenColors(use)
-            (combination.ifEmpty { colors.toList() }).joinToString("") { "{${it.symbol}}" }
-        } ?: "{C}") + use.triggered.joinToString("") { "{${it?.symbol ?: 'C'}}" }
+        is ManaUse.Ability -> if (lifeOf(use) > 0) withLife(lifeOf(use), manaOf(use)) else manaOf(use)
         is ManaUse.Special -> wayName(use.way)
         is ManaUse.Life -> "2 life"
         is ManaUse.Pool -> "Pool mana"
     }
+
+    /** STK-160 (owner, 2026-12-26): the life [use] pays for symbols of its mana ability's own cost, 2 for each (CR 107.4f); 0 when mana
+     * pays all of it. */
+    fun lifeOf(use: ManaUse): Int = 2 * ((use as? ManaUse.Ability)?.lifeFor?.symbols?.size ?: 0)
+
+    /** STK-160: [life] paid for [mana] in card wording ("Pay 2 life: Add {G}{G}"): the one wording for it everywhere. */
+    fun withLife(life: Int, mana: String): String = "Pay $life life: Add $mana"
+
+    /** [name], the source of [use], where a chip names the source rather than its mana: with the way it pays when that takes life. */
+    fun named(name: String, use: ManaUse): String = if (lifeOf(use) > 0) "$name · ${label(use)}" else name
+
+    /** The mana [use] makes, as symbols: with life all its ability adds ([ManaUse.Ability.adds]), otherwise each colour it says once; then
+     * the mana chosen for the triggered mana abilities it sets off. */
+    fun manaOf(use: ManaUse.Ability): String = symbols(use.adds).ifEmpty {
+        colorsOf(use).takeIf { it.isNotEmpty() }?.let { colors ->
+            val combination = chosenColors(use)
+            symbols(combination.ifEmpty { colors.toList() })
+        } ?: "{C}"
+    } + symbols(use.triggered)
+
+    private fun symbols(mana: List<Color?>): String = mana.joinToString("") { "{${it?.symbol ?: 'C'}}" }
 
     /** A way to pay that spends no mana, by its keyword. */
     fun wayName(way: ManaPaymentWay): String = when (way) {

@@ -116,10 +116,7 @@ internal object Triggers {
         // CR 702.179d: speed's inherent triggered ability
         found += arcanum.engine.turn.Speed.inherent(state, now, change)
         val delayedFired = mutableListOf<arcanum.engine.state.DelayedTrigger>()
-        state.delayedTriggers.values.toList().forEach { dt ->
-            if (dt.laterTurn && state.turn.number <= dt.createdTurn) return@forEach
-            if (dt.inTurn != null && state.turn.extraTurnKey != dt.inTurn) return@forEach
-            if (dt.inPhase != null && state.turn.phaseKey != dt.inPhase) return@forEach
+        delayedNow(state).forEach { dt ->
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
             val instances = instancesOf(e, state, dt.trigger, change)
             if (instances.isNotEmpty()) {
@@ -142,6 +139,12 @@ internal object Triggers {
         stateTriggers(recorder, now, sourcesNow)
     }
 
+    // ogw fix 13
+    /** The delayed triggered abilities that can trigger now: those not of another turn or phase (CR 603.7). */
+    fun delayedNow(state: GameState): List<arcanum.engine.state.DelayedTrigger> = state.delayedTriggers.values.filter { dt ->
+        !(dt.laterTurn && state.turn.number <= dt.createdTurn) && (dt.inTurn == null || state.turn.extraTurnKey == dt.inTurn) && (dt.inPhase == null || state.turn.phaseKey == dt.inPhase)
+    }
+
     /**
      * CR 605.1b, 605.4a: a triggered mana ability (it triggers from tapping for mana, could add mana and has no targets)
      * doesn't wait for the Stack: it resolves right after the mana ability that triggered it, whatever else it does.
@@ -157,10 +160,19 @@ internal object Triggers {
         // CR 605.4a: a colour they ask is chosen as they resolve: said already in a payment, else asked (the payment redone with the answer, D29)
         act.colorsAhead = colors.toMutableList()
         try {
+            // ogw fix 14, CR 603.2h: "triggers only once each turn" counts these too, though they are never put on the Stack
+            mana.forEach { t -> if ((t.ability as Ability.Triggered).let { it.perTurn != null || it.once }) t.source?.let { recordTriggerCount(act, it, t.origin) } }
             mana.forEach { t ->
+                val ability = t.ability as Ability.Triggered
+                if (ability.actionOncePerTurn && actionTaken(recorder.state, t.source, t.origin, t.controller)) return@forEach
+                // CR 603.4: an intervening "if" is checked again as it resolves
+                if (ability.interveningIf?.let { act.evaluator(Context(t.controller, t.source, t.names, event = t.event, origin = t.origin)).holds(it) } == false) return@forEach
                 val scope = arcanum.engine.resolution.Scope(act, arcanum.engine.action.Cause(t.controller, t.source, null,
                     "mana-trigger@${recorder.state.nextTimestamp()}"), t.names, t.event)
-                (t.ability as Ability.Triggered).instructions.steps.forEach { arcanum.engine.resolution.Steps.run(scope, it) }
+                val steps = ability.instructions.steps
+                steps.indices.forEach { i ->
+                    if (ability.actionOncePerTurn) arcanum.engine.resolution.Resolution.runCounted(scope, steps, i, t.source, t.origin, t.controller) else arcanum.engine.resolution.Steps.run(scope, steps[i])
+                }
             }
         } finally {
             act.colorsAhead = null
@@ -429,9 +441,15 @@ internal object Triggers {
     private fun damagedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
         if (trigger.events.all { it is arcanum.api.EventPattern.Damage }) unit.objects.firstOrNull { it.role == EventRole.Object }?.ids else null
 
-    /** What a [Trigger.On.batchPerPlayer] batch is about: its player, or the object (battle) it was dealt damage to (CR 310.6);
+    // cr 43
+    /** The planeswalker or battle an attack event of [trigger] is on, when it isn't on a player (CR 508.1b). */
+    private fun attackedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
+        if (trigger.events.all { it is arcanum.api.EventPattern.Attack }) unit.objects.firstOrNull { it.role == EventRole.Defender }?.ids else null
+
+    /** What a [Trigger.On.batchPerPlayer] batch is about: the planeswalker or battle attacked (an attack's player is the one defending it, so
+     * two planeswalkers of one player are two batches, CR 508.3e, 603.2c), else its player, or the object (battle) it was dealt damage to (CR 310.6);
      * vcube chunk 04: for cards put into a library, whose library it is: their owner's, whoever controlled them (CR 400.3). */
-    private fun batchKey(e: Evaluator, trigger: Trigger.On, unit: TriggerEvent): Any? =
+    private fun batchKey(e: Evaluator, trigger: Trigger.On, unit: TriggerEvent): Any? = attackedObject(trigger, unit) ?:
         unit.takeIf { trigger.events.all { it is arcanum.api.EventPattern.ZoneChange && it.to == arcanum.api.Zone.Library } }
             ?.objects?.firstOrNull { it.role == EventRole.After }?.ids?.firstNotNullOfOrNull { e.board.state.obj(it)?.owner } ?: unit.players.firstOrNull() ?: damagedObject(trigger, unit)
 

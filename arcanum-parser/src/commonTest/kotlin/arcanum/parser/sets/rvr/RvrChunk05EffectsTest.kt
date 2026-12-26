@@ -328,7 +328,7 @@ class RvrChunk05EffectsTest {
         triggered(yourUpkeep(), move(Objects.Where(Objects.Remembered("exiled"), ObjectFilter.OwnedBy(PlayerFilter.You)), Zone.Hand), draw(1)),
     )
 
-    // CR 510.1, 601.2, 608.2g: cast from the damaged player's hand while the ability resolves; a land isn't cast (CR 305.9)
+    // CR 510.1, 601.2, 608.2g: cast from the damaged player's hand while the ability resolves, each card judged as the spell it would be (CR 601.3e)
     @Test
     fun thoughtsapHorror() = card(
         name = "Thoughtsap Horror",
@@ -343,10 +343,8 @@ class RvrChunk05EffectsTest {
         Keyword.Trample,
         triggered(combatDamageToAPlayer,
             Step.May(listOf(
-                doing(Effect.LookAt(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.EventPlayer)))), Players.You)),
-                Step.Choose(arcanum.api.Choice.Objects(and(not(land), inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.EventPlayer))), n(0), n(1)),
-                    bind = "chosen", chooser = Players.You),
-                doing(Effect.Cast(Objects.Bound("chosen"), arcanum.api.PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+                doing(Effect.LookAt(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.EventPlayer)))), Players.You, bind = "looked")),
+                doing(Effect.Cast(Objects.Bound("looked"), arcanum.api.PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1, resultingSpell = nonland)),
             ), player = Players.You)),
     )
 

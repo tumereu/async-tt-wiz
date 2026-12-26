@@ -231,6 +231,10 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** The decisions asked about objects ([askingAbout]) and answered so far by this step ([arcanum.engine.Pending.answered]). */
     val answeredFor: MutableList<arcanum.engine.decision.AnsweredFor> = mutableListOf()
 
+    // vcube
+    /** The vote being taken now (CR 701.38), with the votes given before the one asked for ([arcanum.engine.Pending.voting]); null outside one. */
+    var voting: arcanum.engine.decision.Voting? = null
+
     private fun askOf(decision: (DecisionId) -> Decision): Answer {
         if (state.players.none { it.lost }) return asker.ask(decision)
         val first = decision(asker.nextId())

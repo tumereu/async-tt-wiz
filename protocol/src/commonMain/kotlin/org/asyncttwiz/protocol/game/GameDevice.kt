@@ -903,7 +903,10 @@ class GameDevice(
         val random: List<arcanum.engine.state.CardId> = emptyList(),
         /** STK-257 (owner, 2026-12-15, problem report 6QKG9L): not a reveal but every object's answer to a question asked once per
          * object, shown to each player who didn't answer them all ([cards]: the objects' cards, [by]: the first chooser); null otherwise. */
-        val answers: PerObjectAnswers? = null) {
+        val answers: PerObjectAnswers? = null,
+        /** STK-291 (owner, 2026-12-25): not a reveal but the votes of a finished vote (CR 701.38; [cards]: those voted for, [by]: the
+         * first voter), shown to each player but the one who voted last; null otherwise. */
+        val votes: VoteResult? = null) {
         /** HIS-110 (E9UCDK): what tells this panel apart from every other: its [event] and [index] in it. */
         val key: String get() = "$event#$index"
     }
@@ -1195,6 +1198,15 @@ class GameDevice(
                     "${if (row.secret) " (secret)" else ""}: ${row.answer.toString().take(60)}${if (row.sacrificed) ", sacrificed" else ""}" }
                 if (ended.answers.rows.all { it.decision.player == me }) remember("per-object answers in ${e.id} all this player's own, no panel: $rows")
                 else { openPanel(r); remember("per-object answers open (panel $opened of the event) by ${r.sourceName ?: r.source?.value?.take(8)}: $rows") }
+            }
+            // STK-291 (owner, 2026-12-25): a vote finished: its votes, for every player but the last voter, who saw them all as they voted
+            for (result in VoteResult.endedIn(e)) {
+                val votes = result.votes.joinToString { "${it.voter.value.take(8)} for ${it.choice}" }
+                if (VoteResult.gaveLast(e, result, me)) { remember("votes finished in ${e.id.take(8)}, this player voted last, no panel: $votes"); continue }
+                val item = result.item?.let { stackItemOf(it, e, line) }
+                val source = item?.let { it.source?.takeIf { _ -> it.id is ObjectId.StackItem } ?: it.id }
+                openPanel(Reveal(e.id, result.votes.first().voter, result.cards, (source as? ObjectId.Card)?.card, null, item = item, votes = result))
+                remember("votes panel open (panel $opened of the event) by ${result.item}: $votes")
             }
             // Macros: this player's own repeat holds no view of theirs; the other player's shows its plays as in normal play
             if (showPlays && (e.macro == null || e.author != me.value)) momentsIn(e, me).let { moments ->

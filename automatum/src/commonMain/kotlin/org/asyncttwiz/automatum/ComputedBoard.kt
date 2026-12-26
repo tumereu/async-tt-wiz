@@ -527,7 +527,7 @@ class ComputedBoard private constructor(
                     counters = shownCounters(card.typedCounters),
                     primary = primaryCounter(chars, shownCounters(card.typedCounters)),
                     keywords = chars.keywords.map(Keyword::text),
-                    states = o.obj?.let { CardStates.words(it, o.statuses) }.orEmpty(),
+                    states = o.obj?.let { CardStates.words(it, o.statuses, CardStates.voted(state, it.id)) }.orEmpty(),
                     crew = if (chars.power != null) null else chars.keywords.filterIsInstance<Keyword.Crew>().firstOrNull()?.amount,
                     cardTypes = chars.types.map(CardType::toString),
                     // its own subtypes in type-line order, then those it has as every creature type (a changeling), by name

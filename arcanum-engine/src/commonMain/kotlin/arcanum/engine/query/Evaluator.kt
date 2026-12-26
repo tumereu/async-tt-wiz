@@ -309,6 +309,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
         // vcube, CR 404.2: the last card put into a graveyard is its top one
         is Objects.TopOfGraveyard -> players(objects.of).mapNotNull { p -> state.cardsIn(Zone.Graveyard, p).lastOrNull { matches(objects.filter, it) } }
+        // vcube, CR 701.38
+        is Objects.MostVotes -> {
+            val counts = (ctx.names[objects.vote] as? arcanum.engine.state.NamedValue.Objects)?.ids.orEmpty().groupingBy { it }.eachCount()
+            val most = counts.values.maxOrNull()
+            boundObjects(arcanum.engine.state.NamedValue.Objects(counts.filterValues { it == most }.keys.toList()))
+        }
         is Objects.Union -> objects.parts.flatMap { objects(it) }.distinct()
         Objects.Affected -> listOfNotNull(ctx.affected)
         // CR 702.95b

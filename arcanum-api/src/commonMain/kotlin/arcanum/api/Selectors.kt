@@ -80,6 +80,8 @@ sealed interface Objects {
     /** The topmost card matching [filter] in the graveyard of each of [of] ("the top creature card of your graveyard": not a test of the graveyard's
      * top card). It reads the order of a graveyard (CR 404.2, 404.3), as nothing else here does. */
     @Serializable @SerialName("top-of-graveyard") data class TopOfGraveyard(val of: Players, val filter: ObjectFilter) : Objects
+    /** What got the most votes, or is tied for the most, in the vote named [vote] ([Step.Vote], CR 701.38); nothing when nobody voted. */
+    @Serializable @SerialName("most-votes") data class MostVotes(val vote: String) : Objects
 }
 
 /**

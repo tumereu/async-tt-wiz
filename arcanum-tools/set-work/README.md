@@ -110,7 +110,10 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
      Supported cards changed outside the set, cube changes and cards no longer read must be 0 or named with a reason.
    - Merge the accepted chunk: `bin/merge-to-master.sh <code> --chunk` in `<wt>`. Exit 4 (conflict with master): the next
      worker's `sync-master.sh` meets it, resolves it and reruns `set-tests.sh <code> --full`; retry the merge after its
-     chunk. Exit 5 (checks failed on the merge with master, the app's included: the script goes through the merge gate,
+     chunk. (A conflict only in the generated test-card fixture, the parser's VERSION line or both isn't one: the gate
+     and `sync-master.sh` take master's fixture and record it again, a build that can wait an hour for a slot, so
+     `sync-master.sh` may need to run in the background; stopped midway, `git merge --abort` and run it again.)
+     Exit 5 (checks failed on the merge with master, the app's included: the script goes through the merge gate,
      `scripts/merge-gate.sh`): give the failures to the next worker ("First fix:" in its prompt).
      Exit 3: retry in a few minutes. With no worker left to run, send a fix worker with just that.
    - Stop the worker (TaskStop), even if it says it is waiting for background work: a finished worker woken later by a

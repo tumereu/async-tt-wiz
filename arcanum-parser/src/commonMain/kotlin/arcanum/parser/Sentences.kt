@@ -3665,17 +3665,19 @@ internal class Sentences(
         // rix chunk 01: not in "you may pay {X}": nothing chose an X for the spell (Squealing Devil, Stark's Ingenuity), so it is chosen as it is
         // paid on resolution (CR 107.3f, 118.12), as in the cycling trigger below
         if (trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && !rest.contains("where X is") &&
-            !rest.contains("pay {X"))
+            !choosesX(rest, castWithX))
             instructions = instructions?.withX(Value.CastX(of = Objects.Self))
         // dft chunk 10: X in "when you cycle this card" is the X paid for that cycling (CR 107.3a, 702.29c)
         // mh3 chunk 03: not in "you may pay {X}", whose X nothing defines: it is chosen as it is paid on resolution (CR 107.3f, 118.12)
-        if (trigger.events.singleOrNull() is EventPattern.Cycle && !rest.contains("where X is") && !rest.contains("pay {X}"))
+        if (trigger.events.singleOrNull() is EventPattern.Cycle && !rest.contains("where X is") && !choosesX(rest, cycledWithX))
             instructions = instructions?.withX(Value.EventX)
         // X in "when this creature becomes monstrous" is the X as it became monstrous (CR 701.37c)
-        if ((trigger.events.singleOrNull() as? EventPattern.GotMark)?.mark == arcanum.api.ObjectMark.Monstrous && !rest.contains("where X is"))
+        if ((trigger.events.singleOrNull() as? EventPattern.GotMark)?.mark == arcanum.api.ObjectMark.Monstrous && !rest.contains("where X is") &&
+            !choosesX(rest, monstrousWithX))
             instructions = instructions?.withX(Value.EventX)
         // X in "when this creature is turned face up" is the X of the morph or disguise cost it was turned up for (CR 702.37f, 702.168e)
-        if (trigger.events == listOf(EventPattern.TurnedFaceUp(ObjectFilter.Is(Objects.Self))) && !rest.contains("where X is"))
+        if (trigger.events == listOf(EventPattern.TurnedFaceUp(ObjectFilter.Is(Objects.Self))) && !rest.contains("where X is") &&
+            !choosesX(rest, turnedUpWithX))
             instructions = instructions?.withX(Value.EventX)
         if (instructions == null) return null
         // m20 sweep: "that player controls" of such a trigger too (Scalelord Reckoner: "destroy target nonland permanent that player controls")
@@ -3772,7 +3774,7 @@ internal class Sentences(
         // afr chunk 02: X in this permanent's enters trigger is the X chosen for the spell it was, in its modes too (CR 107.3m)
         val castX = trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && modeLines.none { "where X is" in it }
         val options = modeLines.map { arcanum.api.Mode(instructions(thatSubtypeIsTheAttacker(m.groupValues[2], trigger, modeBody(it)), that = that(trigger))
-            ?.let { i -> if (castX) i.withX(Value.CastX(of = Objects.Self)) else i } ?: return null, text = it) }
+            ?.let { i -> if (castX && !choosesX(it, castWithX)) i.withX(Value.CastX(of = Objects.Self)) else i } ?: return null, text = it) }
         if (options.isEmpty()) return null
         val unchosen = choose.groupValues[2].isNotEmpty()
         val thisTurn = choose.groupValues[3].isNotEmpty()
@@ -8581,6 +8583,17 @@ internal class Sentences(
         return null
     }
 
+    /** rix sweep: whether an X was chosen for a cost this card was cast with (CR 107.3m), turned face up with (CR 702.37f, 702.168e), became
+     * monstrous with (CR 701.37c) or was cycled with (CR 107.3a): its abilities that trigger on it mean that X. */
+    var castWithX = false
+    var turnedUpWithX = false
+    var monstrousWithX = false
+    var cycledWithX = false
+
+    /** rix sweep, CR 107.3f, 118.12: whether [text] offers a payment with an X nothing has [given] a value ("you may pay {X}. If you do, …", "you may
+     * sacrifice X lands. When you do, …"): it is chosen as it is paid on resolution. */
+    private fun choosesX(text: String, given: Boolean): Boolean = !given && Rix.MAY_PAY_X.containsMatchIn(text)
+
     /** dom chunk 05: the card chooses an object as it enters ("As this creature enters, choose another creature you control."): "the chosen creature"
      * in its other abilities is that creature, kept on the permanent (CR 607.2d). */
     var domChosenObject = false
@@ -11232,8 +11245,9 @@ internal class Sentences(
         Afr.CREATE_THOSE_PLUS_ADDITIONAL.matchEntire(line)?.let { m ->
             val token = ((effect("Create a ${m.groupValues[2]} token.", Context())?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken)?.token ?: return null
             if (m.groupValues[1] !in RulesWords.subtypes) return null
+            // rix sweep: "you would create": tokens you'd own, their creator, whoever's control they enter under (CR 111.2)
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.CreateToken(Filters.all(ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(Subtype(m.groupValues[1]))),
-                ObjectFilter.ControlledBy(PlayerFilter.You))), modify = listOf(Modification.AlsoCreate(token, Value.Fixed(1))))), affects = Affected.Objects(Objects.Self))
+                ObjectFilter.OwnedBy(PlayerFilter.You))), modify = listOf(Modification.AlsoCreate(token, Value.Fixed(1))))), affects = Affected.Objects(Objects.Self))
         }
         return null
     }
@@ -42829,8 +42843,9 @@ internal class Sentences(
         // an event (CR 614.5): the matching tokens become Clues, and as many Foods and Treasures come with them (CR 614.1a)
         if (Mh2.CREATE_CLUE_FOOD_TREASURE_INSTEAD_ONE_OF_EACH.matches(line)) {
             val kinds = listOf("Clue", "Food", "Treasure")
+            // rix sweep: "you would create": tokens you'd own, their creator (CR 111.2)
             return mh2SelfStatic(Mechanic.Replacement(EventPattern.CreateToken(Filters.all(
-                ObjectFilter.Or(kinds.map { ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(Subtype(it))) }), ObjectFilter.ControlledBy(PlayerFilter.You))),
+                ObjectFilter.Or(kinds.map { ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(Subtype(it))) }), ObjectFilter.OwnedBy(PlayerFilter.You))),
                 modify = listOf(Modification.CreateInstead(arcanum.api.TokenSpec.Predefined("Clue"))) +
                     kinds.drop(1).map { Modification.AlsoCreate(arcanum.api.TokenSpec.Predefined(it), Value.EventAmount) }))
         }

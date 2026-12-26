@@ -46,6 +46,10 @@ class AkhChunk06GodsAndWalkersScenariosTest {
     private val dawn = Cards.invent("Rise of the Last Dawn", "{6}{W}", "Sorcery",
         "If this spell was cast from your hand and you've cast another spell named Rise of the Last Dawn this game, you win the game. Otherwise, put Rise of the Last Dawn into its owner's library seventh from the top and you gain 7 life.")
 
+    private val dawnbreak = Cards.invent("Akh First Dawnbreak", "{W}", "Instant", "If this spell is the first spell you've cast this game, you gain 5 life.")
+    private val cowled = Cards.invent("Akh Cowled Acolyte", "{4}{W}", "Creature — Human Cleric",
+        "Morph {W} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)", "3/3")
+
     private val sentries = Cards.invent("Gravewatch Sentries", "{2}", "Artifact Creature — Cat",
         "Exile this creature: Each opponent chooses two cards in their graveyard and exiles the rest.", "2/2")
 
@@ -180,6 +184,43 @@ class AkhChunk06GodsAndWalkersScenariosTest {
             state.player(bob.id).lost shouldBe true
             state.player(alice.id).lost shouldBe false
         }
+    }
+
+    // CR 201.2, 601.2i: neither Bob's spell of that name nor Alice's own spell of another name is another one she cast (3 players)
+    @Test
+    fun onlyYourOwnSpellsOfThatNameCount() = scenario(players = 3) {
+        alice.battlefield(*Array(8) { "Plains" })
+        alice.hand(dawnbreak, dawn)
+        bob.battlefield(*Array(7) { "Plains" })
+        bob.hand(dawn)
+        turn(number = 2, active = bob)
+        bob.casts(dawn)
+        resolveAll()
+        turn(number = 3, active = alice)
+        alice.casts(dawnbreak)
+        resolveAll()
+        alice.casts(dawn)
+        resolveAll()
+        expect {
+            alice.life shouldBe 32
+            bob.life shouldBe 27
+            state.player(bob.id).lost shouldBe false
+            state.player(carol.id).lost shouldBe false
+        }
+    }
+
+    // CR 601.2i, 708.4: a spell cast face down has no name, but is a spell cast this game all the same: the next one isn't the first
+    @Test
+    fun aNamelessSpellIsCountedAmongTheSpellsCastThisGame() = scenario {
+        alice.battlefield(*Array(4) { "Plains" })
+        alice.hand(cowled, dawnbreak)
+        val down = Engine.options(state, alice.id).filterIsInstance<Input.Cast>()
+            .single { it.card == card(cowled, zone = Zone.Hand) && it.way.alternative != null }
+        alice.casts(cowled, way = down.way)
+        resolveAll()
+        alice.casts(dawnbreak)
+        resolveAll()
+        expect { alice.life shouldBe 20 }
     }
 
     // CR 101.4: Bob, then Carol, choose two cards of their own graveyards; then the rest of each opponent's graveyard is exiled at once;

@@ -119,8 +119,8 @@ class KhmFixesTest {
             ) to abilities(
                 triggered(Trigger.On(listOf(EventPattern.Damage(and(sub("Vehicle"), you), RecipientFilter(players = PlayerFilter.Any), combat = true))),
                     doing(Effect.Move(Objects.LibraryCards(Players.EventPlayer, Value.EventAmount, fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
-                    doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                        Affected.Objects(Objects.Where(Objects.Bound("exiled"), ObjectFilter.Type(CardType.Land))), Duration.Indefinitely))),
+                    doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Land, holder = PlayerFilter.You)),
+                        Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely))),
                 Keyword.Crew(1),
             ),
         )

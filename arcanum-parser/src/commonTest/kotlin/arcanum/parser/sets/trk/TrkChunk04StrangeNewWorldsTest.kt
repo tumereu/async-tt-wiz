@@ -102,8 +102,8 @@ class TrkChunk04StrangeNewWorldsTest {
     ) parsesTo abilities(
         static(Mechanic.SetPowerToughness(power = named, toughness = named), characteristicDefining = true).word(),
         Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true))), affects = Affected.Players(Players.You)),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You)),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
     )
 
     // CR 601.2f

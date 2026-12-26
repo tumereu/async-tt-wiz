@@ -253,8 +253,8 @@ class EoeChunk13GreenTest {
     ) parsesTo abilities(
         playerStatic(Mechanic.ExtraLandPlays(count = 1)),
         static(
-            Mechanic.MayPlay(from = Zone.Graveyard, how = PlayKind.Play, holder = PlayerFilter.You),
-            affects = Objects.Each(filter = and(land, inZone(Zone.Graveyard), ownedByYou)),
+            Mechanic.MayPlay(from = Zone.Graveyard, how = PlayKind.Land, holder = PlayerFilter.You),
+            affects = Objects.Each(filter = and(inZone(Zone.Graveyard), ownedByYou)),
         ),
         triggered(
             on(EventPattern.ZoneChange(objects = and(land, you), to = Zone.Battlefield)),

@@ -429,9 +429,15 @@ internal object Triggers {
     private fun damagedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
         if (trigger.events.all { it is arcanum.api.EventPattern.Damage }) unit.objects.firstOrNull { it.role == EventRole.Object }?.ids else null
 
-    /** What a [Trigger.On.batchPerPlayer] batch is about: its player, or the object (battle) it was dealt damage to (CR 310.6);
+    // cr 43
+    /** The planeswalker or battle an attack event of [trigger] is on, when it isn't on a player (CR 508.1b). */
+    private fun attackedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
+        if (trigger.events.all { it is arcanum.api.EventPattern.Attack }) unit.objects.firstOrNull { it.role == EventRole.Defender }?.ids else null
+
+    /** What a [Trigger.On.batchPerPlayer] batch is about: the planeswalker or battle attacked (an attack's player is the one defending it, so
+     * two planeswalkers of one player are two batches, CR 508.3e, 603.2c), else its player, or the object (battle) it was dealt damage to (CR 310.6);
      * vcube chunk 04: for cards put into a library, whose library it is: their owner's, whoever controlled them (CR 400.3). */
-    private fun batchKey(e: Evaluator, trigger: Trigger.On, unit: TriggerEvent): Any? =
+    private fun batchKey(e: Evaluator, trigger: Trigger.On, unit: TriggerEvent): Any? = attackedObject(trigger, unit) ?:
         unit.takeIf { trigger.events.all { it is arcanum.api.EventPattern.ZoneChange && it.to == arcanum.api.Zone.Library } }
             ?.objects?.firstOrNull { it.role == EventRole.After }?.ids?.firstNotNullOfOrNull { e.board.state.obj(it)?.owner } ?: unit.players.firstOrNull() ?: damagedObject(trigger, unit)
 

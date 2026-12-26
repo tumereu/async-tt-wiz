@@ -213,8 +213,8 @@ class Chunk50GraveyardCreaturesTest {
         text = "You may play lands from your graveyard.",
     ) parsesTo abilities(
         Ability.Static(
-            mechanics = listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Land)) + inYourGraveyard))),
+            mechanics = listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You)),
+            affects = Affected.Objects(Objects.Each(ObjectFilter.And(inYourGraveyard))),
         ),
     )
 

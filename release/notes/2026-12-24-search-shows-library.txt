@@ -1,0 +1,1 @@
+2: When you search your opponent's library or hand, you now always see its cards, also when there is nothing in it for you to find.

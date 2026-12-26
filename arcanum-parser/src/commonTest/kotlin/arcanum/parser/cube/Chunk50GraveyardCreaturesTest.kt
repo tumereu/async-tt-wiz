@@ -129,7 +129,7 @@ class Chunk50GraveyardCreaturesTest {
             functionsIn = listOf(Zone.Graveyard),
             abilityWord = "Curse of the Walking Pox",
             trigger = Trigger.On(EventPattern.Cast(
-                spell = ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand)),
+                spell = ObjectFilter.Not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))),
                 by = PlayerFilter.You,
             )),
             instructions = Instructions(steps = listOf(returnToBattlefield(tapped = true))),
@@ -213,8 +213,8 @@ class Chunk50GraveyardCreaturesTest {
         text = "You may play lands from your graveyard.",
     ) parsesTo abilities(
         Ability.Static(
-            mechanics = listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Land)) + inYourGraveyard))),
+            mechanics = listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You)),
+            affects = Affected.Objects(Objects.Each(ObjectFilter.And(inYourGraveyard))),
         ),
     )
 

@@ -211,7 +211,7 @@ class RvrChunk03ReplicateSurveilAndConditionsTest {
             interveningIf = Condition.Or(listOf(
                 Condition.ObjectMatches(Objects.EventObject(EventRole.After), and(ObjectFilter.OwnedBy(PlayerFilter.You),
                     ObjectFilter.ThisTurn(EventPattern.ZoneChange(ObjectFilter.Any, from = Zone.Graveyard, to = Zone.Battlefield), role = EventRole.After))),
-                Condition.CastFrom(Zone.Graveyard, Objects.EventObject(EventRole.After)),
+                Condition.CastFrom(Zone.Graveyard, Objects.EventObject(EventRole.After), by = PlayerFilter.You, owner = PlayerFilter.You),
             )),
         ),
     )

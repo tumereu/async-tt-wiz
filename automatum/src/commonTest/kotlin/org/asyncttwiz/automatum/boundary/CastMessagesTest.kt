@@ -64,7 +64,7 @@ class CastMessagesTest {
             CastFlowValue(3, fresh = false, flow.cardId, flow.begin, flow.steps.map { (d, a) -> CastStepValue(d, a) }, flow.pending,
                 flow.call.pending?.continuation, codec.encodeElement(ListSerializer(Change.serializer()), flow.call.changes)),
             mana = payment.suggestion, paid = flow.pays(payment.suggestion), visible = Host.visible(flow.state, PlayerId(alice)),
-            ways = listOf(flow.begin), most = listOf(AnnouncedMost(payment.id, 4, setOf(2))), payment = payment,
+            ways = listOf(flow.begin), most = listOf(AnnouncedMost(payment.id, 4, setOf(2), untargeted = setOf(1), prohibited = setOf(0))), payment = payment,
             fieldSources = payment.options.mapNotNullTo(HashSet()) { (it as? arcanum.engine.decision.ManaUse.Ability)?.source },
             selection = SelectionWire(listOf(TargetRef.Player(PlayerId(table.bob))), true), choosing = false)
         val answer = DeviceAnswer.Done(7, DeviceResult.Cast(CastAnswer.Show(value)))
@@ -97,8 +97,10 @@ class CastMessagesTest {
         val chips = HandCasts.chips(table.source(table.state()), table.definitions, alice, flow.cardId,
             HandPlays.of(table.state(), alice, null).of(flow.cardId), CastFlow.Seeds(table::seed))
         val ops = listOf(
-            CastOp.Start(flow.cardId, flow.begin, listOf(1), autotap = false),
-            CastOp.FromHand(flow.cardId, chips),
+            // STK-283: a player on Quick says so as the cast begins
+            CastOp.Start(flow.cardId, flow.begin, listOf(1), autotap = false, quick = true),
+            CastOp.FromHand(flow.cardId, chips, quick = true),
+            CastOp.Begin(flow.cardId, flow.begin, quick = true),
             CastOp.Begin(flow.cardId, flow.begin),
             CastOp.HandChoice(1, listOf(0, 2), choices),
             CastOp.Update(CastChange.Give(Answer.Targets(listOf(TargetRef.Object(bear)))), choices),

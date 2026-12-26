@@ -90,7 +90,7 @@ class M21Chunk04bTriggersTest {
         triggered(on(EventPattern.Untap(ObjectFilter.Is(Objects.Self))),
             Step.Pay(manaCost("{2}"), payer = Players.You, bind = "paid"),
             ifThen(Condition.Did("paid"), draw(1))),
-        triggered(on(EventPattern.Cast(not(ObjectFilter.WasCast(Zone.Hand)), PlayerFilter.Opponent)), draw(1)),
+        triggered(on(EventPattern.Cast(not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.ControllerOf(Objects.Tested)))))), PlayerFilter.Opponent)), draw(1)),
         activated(cost(discardACard), untilEndOfTurn(Objects.Self, Mechanic.CantBeBlocked)),
     )
 }

@@ -1,0 +1,1 @@
+3: When a card adds one mana of any type a land produced or could produce, you can now choose colorless too when that land makes colorless mana.

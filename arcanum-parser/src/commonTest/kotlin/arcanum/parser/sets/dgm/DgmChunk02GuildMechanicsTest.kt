@@ -269,7 +269,7 @@ class DgmChunk02GuildMechanicsTest {
         Ability.Triggered(entersSelf, steps(
             Step.Do(Effect.CreateToken(creatureToken("Bird", listOf(Color.White), 1, 1, listOf(Keyword.Flying)), n(1), Players.You)),
             Step.Do(Effect.Action(KeywordAction.Populate)),
-        ), interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self)),
+        ), interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
     )
 
     @Test

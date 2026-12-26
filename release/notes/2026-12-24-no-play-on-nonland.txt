@@ -1,0 +1,1 @@
+3: A card that isn't a land no longer shows a greyed "Play" beside "Cast" when something lets you play it from outside your hand.

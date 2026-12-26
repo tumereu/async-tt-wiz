@@ -28,6 +28,12 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
     /** The open undo request (I-D56 §10): only a concession is taken while it is. */
     var request: org.asyncttwiz.protocol.EngineRewindRequest? = null
     private var warm: LiveState? = null
+    /** HIS-297: the last event of the line each branch discarded, by the branch's event, as the server stores it with that. */
+    val left = mutableMapOf<String, String>()
+    /** HIS-297: the undo request that went with that line (HIS-210), by the branch's event. */
+    private val requestLeft = mutableMapOf<String, org.asyncttwiz.protocol.EngineRewindRequest>()
+    /** Where a branch took a player's local head back from, until they are shown anything after it, as the server keeps it (HIS-106). */
+    val takenBackFrom = mutableMapOf<PlayerId, String>()
     /** Submissions dropped as duplicates of main-line events, by id ([Acceptance.Confirmed.alias]), as the server keeps them. */
     val aliases = mutableMapOf<String, String>()
     /** The game's assume reveal settings (LOB-135) the information rule honours; nothing relaxed unless a test says. */
@@ -89,18 +95,22 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
                 val event = result.event
                 if (result.discarded != null) {
                     val gone = MainLine.after(history, oldHead, event.parentId)!!.map { it.id }.toSet()
+                    request?.takeIf { Acceptance.requestDiscarded(it, heads, gone) }?.let { requestLeft[event.id] = it }
+                    heads.forEach { (p, h) -> if (h in gone) takenBackFrom[p] = h }
                     heads.replaceEach { _, h -> if (h in gone) event.parentId else h }
+                    left[event.id] = oldHead
                 }
                 event.startsLine?.let { lines = it; lineBranch = result.discarded != null }
                 store.add(event, history.checkpointFor(store.depthOfParent(event) + 1, result.live.model))
                 head = event.id
                 warm = result.live
-                if (result.authorHead) heads[author] = event.id
+                if (result.authorHead) { heads[author] = event.id; takenBackFrom -= author }
                 // A concession ends an open undo request; so does a branch past it (only those are taken while one is open, HIS-210)
                 request = null
             }
             is Acceptance.Confirmed -> {
                 heads[author] = result.event
+                takenBackFrom -= author
                 result.alias?.let { aliases[it] = result.event }
             }
         }
@@ -116,6 +126,7 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
         val after = MainLine.after(history, head, heads.getValue(player))!!
         check(id == heads[player] || after.any { it.id == id }) { "$id isn't ahead of ${player.value}'s local head" }
         heads[player] = id
+        takenBackFrom -= player
     }
 
     /** [player]'s next stop with [mode]. */
@@ -131,6 +142,10 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
         return Rewind.requestNeeded(stateAt(target), target, after, player, heads.filterKeys { it != player }.values.toList(), passes, heads[player])
     }
 
+    /** HIS-297, as the server: whether [player]'s undo to [target] is one they made already ([Rewind.madeAlready]). */
+    fun madeAlready(player: PlayerId, target: String): Boolean =
+        Rewind.madeAlready(stateAt(target), target, MainLine.after(history, head, target)!!, heads[player], lines)
+
     /** Takes the main line back to just after [target] (free or approved), as the server does: its events go, a new
      * line is due there (the next event starts it), and local heads past the target move to the new head; the other
      * players' table-only events that may stand are added again (the first starting the line). Closes an open undo
@@ -138,11 +153,20 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
     /** What the last [rewind] made again when it re-applied the other player's line (HIS-115), else null. */
     var rewound: Rewind.Reapplied? = null
         private set
+    /** HIS-297: why the last [rewind] left the line an answer had left where it is, or null (it stood again, or there was none). */
+    var away: String? = null
+        private set
 
     fun rewind(player: PlayerId, target: String, branch: Boolean = false): List<GameEvent> {
         val after = MainLine.after(history, head, target)!!
         val gone = after.map { it.id }.toSet()
         val at = Rewind.reapplies(history.stateAt(target), after, player)
+        away = null
+        if (at == null && !branch) when (val line = Rewind.standsAgain(history.stateAt(target), after, player) { left[it] }) {
+            is Rewind.Left.Again -> return standsAgain(player, target, after, line)
+            is Rewind.Left.Away -> away = line.why
+            null -> {}
+        }
         store.remove(gone)
         val model = history.stateAt(target)
         lines++; lineBranch = branch
@@ -175,6 +199,51 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
         heads.replaceEach { _, h -> if (h in gone || h == target) head else h }
         request = null
         return events
+    }
+
+    /** HIS-297, as the server: the line [player]'s answer had left stands again ([Rewind.standsAgain]). */
+    private fun standsAgain(player: PlayerId, target: String, after: List<GameEvent>, line: Rewind.Left.Again): List<GameEvent> {
+        val stays = after.take(line.at)
+        val gone = after.drop(line.at)
+        val base = stays.lastOrNull()?.id ?: target
+        val old = MainLine.after(history, line.head, base)!!
+        store.remove(gone.map { it.id }.toSet())
+        lines++; lineBranch = false
+        val model = history.stateAt(line.head)
+        head = line.head
+        warm = LiveState(head, model)
+        var n = 0
+        val kept = Rewind.again(model, line.head, gone, player, lines, { "line${lines}s${n++}" }, reshuffle = reveals.reshuffleOnUndo) { add(it, model) }
+        val events = stays + old + kept
+        val ids = gone.map { it.id }.toSet()
+        for (p in heads.keys.toList()) heads[p] = when {
+            p == player -> target
+            // They were shown what goes: the undo first, then on from the point the answer left the line at. Not whose undo request opens again: it is where they asked from (HIS-210)
+            heads.getValue(p) in ids && requestLeft[gone.first().id]?.by != p.value -> base
+            else -> Rewind.standsAt(p, takenBackFrom[p] ?: heads.getValue(p), base, events)
+        }
+        takenBackFrom.clear()
+        request = requestLeft[gone.first().id]
+        rewound = null
+        return events
+    }
+
+    /** SYS-215, as the server: its admin takes the main line back to just after [target]: one event, the record of it, follows and starts a new line. */
+    fun adminRewind(target: String): GameEvent {
+        val gone = MainLine.after(history, head, target)!!.map { it.id }.toSet()
+        val from = head
+        store.remove(gone)
+        val model = history.stateAt(target)
+        lines++; lineBranch = false
+        val builder = EventBuilder(model, "admin$lines", target, TableChange.AdminRewind.AUTHOR)
+        builder.startLine(lines, reveals.reshuffleOnUndo)
+        builder.table(TableChange.AdminRewind(from, model.engine.turn.number, model.engine.turn.step, "stuck"))
+        val event = builder.build()
+        add(event, model)
+        heads.replaceEach { _, h -> if (h in gone) target else if (h == target) event.id else h }
+        takenBackFrom.clear()
+        request = null
+        return event
     }
 
     fun state(): GameModel = warm?.takeIf { it.at == head }?.model?.copy() ?: history.stateAt(head)

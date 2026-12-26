@@ -224,7 +224,7 @@ class SpmChunk06CopiesAndElsewhereTest {
     ) parsesTo abilities(
         static(Mechanic.LegendRuleDoesntApply, affects = Objects.Each(and(sub("Spider"), you))),
         Ability.Triggered(
-            trigger = on(EventPattern.Cast(spell = not(ObjectFilter.WasCast(Zone.Hand)), by = PlayerFilter.You)),
+            trigger = on(EventPattern.Cast(spell = not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), by = PlayerFilter.You)),
             instructions = Instructions(
                 steps = listOf(
                     Step.Pay(
@@ -380,11 +380,11 @@ class SpmChunk06CopiesAndElsewhereTest {
                     duration = Duration.EndOfTurn,
                 )),
             untilEndOfTurn(
-                Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Play, topOnly = true, holder = PlayerFilter.You),
+                Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
+                Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Land, topOnly = true, holder = PlayerFilter.You),
             ),
             untilEndOfTurn(
-                Objects.Each(and(not(land), inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
+                Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
                 Mechanic.MayPlay(
                     from = Zone.Library,
                     how = PlayKind.Cast,
@@ -601,7 +601,7 @@ class SpmChunk06CopiesAndElsewhereTest {
                         measure = Measure.Events,
                     ),
                     Condition.HappenedThisTurn(
-                        event = EventPattern.Cast(spell = not(ObjectFilter.WasCast(Zone.Hand)), by = PlayerFilter.You),
+                        event = EventPattern.Cast(spell = not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), by = PlayerFilter.You),
                         atLeast = 1,
                         measure = Measure.Events,
                     ),
@@ -637,7 +637,7 @@ class SpmChunk06CopiesAndElsewhereTest {
             Trigger.On(
                 listOf(
                     EventPattern.PlayLand(lands = land, players = PlayerFilter.You, notFrom = Zone.Hand),
-                    EventPattern.Cast(spell = not(ObjectFilter.WasCast(Zone.Hand)), by = PlayerFilter.You),
+                    EventPattern.Cast(spell = not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), by = PlayerFilter.You),
                 ),
             ),
             doing(Effect.DealDamage(to = Recipients(players = Players.Each(PlayerFilter.Opponent)), amount = n(1), source = Objects.Self)),

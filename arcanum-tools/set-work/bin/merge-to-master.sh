@@ -40,6 +40,8 @@ if [ $mode = full ]; then
   fi
   extras=(--extra ":arcanum-parser:jvmTest :arcanum-engine:jvmTest :arcanum-tools:setSupport :arcanum-tools:parseParity :arcanum-tools:test --continue"
           --extra "$automatum")
+  # a card list's cards aren't in supported-sets.txt, so the default setSupport doesn't check them
+  [ -f "$HOME/projects/atw-cache/set-plans/$CODE/names.txt" ] && extras+=(--extra ":arcanum-tools:setSupport -Psets=$CODE")
 else
   extras=(--light --extra "-Parcanum.skipLongTests=true :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest :automatum:jvmTest :arcanum-parser:compileKotlinWasmJs :arcanum-engine:compileKotlinWasmJs :arcanum-parser:compileTestKotlinWasmJs :arcanum-engine:compileTestKotlinWasmJs --continue"
           --extra ":androidApp:testDebugUnitTest --tests org.asyncttwiz.android.EngineWorkCountTest")

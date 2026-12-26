@@ -1,0 +1,1 @@
+2: Choosing the order to cast several spells, or to put several copies on the Stack, is now a list you drag into order, the same as ordering your triggers.

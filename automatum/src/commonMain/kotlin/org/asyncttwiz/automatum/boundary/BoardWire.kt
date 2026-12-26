@@ -78,6 +78,9 @@ class WireDefinitionsOut {
         return definitions.map { d -> d.digest.also { if (held.add(it)) out[it] = d } }
     }
 
+    /** One card's [definition], beside a board's: the page has it by its digest from this message on ([WireDefinitionsIn.get]). */
+    fun hold(definition: SubmittedDefinition) { if (held.add(definition.digest)) out[definition.digest] = definition }
+
     fun take(): Map<String, SubmittedDefinition> = out.also { out = LinkedHashMap() }
 }
 
@@ -87,6 +90,9 @@ class WireDefinitionsIn {
     private var last: List<SubmittedDefinition> = emptyList()
 
     fun add(definitions: Map<String, SubmittedDefinition>) { store.putAll(definitions) }
+
+    operator fun get(digest: String): SubmittedDefinition =
+        store[digest] ?: throw IllegalStateException("The engine side referred to card data $digest the page doesn't hold")
 
     /** The list [digests] names, or the last one when null. */
     fun of(digests: List<String>?): List<SubmittedDefinition> {

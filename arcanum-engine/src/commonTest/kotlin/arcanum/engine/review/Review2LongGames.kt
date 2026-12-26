@@ -122,7 +122,7 @@ internal class LongGame(
             Answer.Number(-1), Answer.Number(Int.MAX_VALUE), Answer.ManaPayment(listOf(ManaUse.Pool(99))),
             Answer.ManaPayment(listOf(ManaUse.Ability(obj, AbilityOrigin.Printed(9, 9)))), Answer.ManaPayment(listOf(ManaUse.Life(-1))),
             Answer.YesNo(true), Answer.Objects(listOf(obj, obj)), Answer.Objects(listOf(nobody)), Answer.Option("nonsense"),
-            Answer.ColorChoice(Color.White), Answer.SubtypeChoice(Subtype("")), Answer.CardTypeChoice(CardType.Battle),
+            Answer.ColorChoice(Color.White), Answer.Colorless, Answer.SubtypeChoice(Subtype("")), Answer.CardTypeChoice(CardType.Battle),
             Answer.CardName(""), Answer.Player(noPlayer), Answer.Division(listOf(Share(TargetRef.Object(obj), -3))),
             Answer.Order(listOf(5, 5)), Answer.Replacement(-1), Answer.Keep(nobody), Answer.CoinFlip(true),
             Answer.DieRolls(listOf(0, 99)), Answer.RandomObjects(listOf(obj, obj)), Answer.RandomObjects(listOf(nobody)),

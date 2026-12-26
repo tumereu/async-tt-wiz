@@ -86,6 +86,9 @@ fun ChoiceRevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Revea
     val options = cards.filter { it.first in choice.options }
     val others = cards.filter { it.first !in choice.options }.sortedBy { it.second.name }
     val chosen = choice.chosen.orEmpty().toSet()
+    // STK-286: cards of several zones under a heading per zone, by where they lay as the choice was made
+    val placed = choice.places.associate { it.card to ZonePlace.of(it.zone, it.owner.value) }
+    val parts = zoneParts(options, others) { placed[it.first] }
     val title = choicePanelTitle(viewer, reveal, name, ownerName, chooserName, cards.map { it.second.name }, sourceName)
     // STK-181, STK-230: the source's whole text, the clause the choice asks highlighted
     val text = revealText(play, reveal, source?.shown == true)
@@ -97,6 +100,7 @@ fun ChoiceRevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Revea
             "bordered as chosen ${choice.chosen?.map { it.value } ?: "nothing yet"}" +
             (if (reveal.random.isEmpty()) "" else ", bordered as picked at random ${reveal.random.map { it.value }}") +
             (if (choice.options.isEmpty()) ", \"$NOTHING_CHOSEN\"" else "") +
+            ", by zone: ${zonePartsLog(parts) { it.second.name }}" +
             ", text ${text?.let { "\"${it.take(160)}\"" } ?: "none"}, ${askedLog(text, choice.text, asked)}")
     }
     @Composable
@@ -119,14 +123,17 @@ fun ChoiceRevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Revea
             ChoiceHead(title, source, inspector) {
                 text?.let { AskedText(it, asked, "Ability") }
             }
-            if (options.isNotEmpty()) {
+            if (parts != null) {
+                if (options.isEmpty()) Text(NOTHING_CHOSEN, Modifier.padding(vertical = 2.dp), fontSize = 12.sp, color = Color(0xff4b5a5f))
+                ZonePartRows(parts, viewer) { card, dimmed -> Card(card, dimmed) }
+            } else if (options.isNotEmpty()) {
                 WishPanelCards(options.size, choiceCardSize().first, 6.dp)
                 FlowRow(Modifier.fillMaxWidth().semantics { contentDescription = "Cards that could be chosen, ${options.size}" },
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (card in options) Card(card, dimmed = false)
                 }
             } else Text(NOTHING_CHOSEN, Modifier.padding(vertical = 2.dp), fontSize = 12.sp, color = Color(0xff4b5a5f))
-            if (others.isNotEmpty()) {
+            if (parts == null && others.isNotEmpty()) {
                 WishPanelCards(others.size, choiceCardSize().first, 6.dp)
                 Text("Other cards", Modifier.semantics { heading() }, fontSize = 12.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = Color(0xff4b5a5f))

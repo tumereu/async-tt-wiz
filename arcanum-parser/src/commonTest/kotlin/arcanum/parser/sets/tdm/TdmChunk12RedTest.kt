@@ -99,7 +99,7 @@ class TdmChunk12RedTest {
                     ),
                 ),
             ),
-            interveningIf = Condition.CastFrom(zone = null, of = Objects.Self),
+            interveningIf = Condition.CastFrom(zone = null, of = Objects.Self, by = PlayerFilter.You),
         ),
     )
 

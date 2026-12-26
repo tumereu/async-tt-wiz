@@ -336,14 +336,31 @@ class ChoiceSourceTest {
     @Test fun aCopysNewTargetsAskAboutTheAbilityItCopies() {
         val kit = copiedSeerTrigger()
         render(kit)
-        sourceAtTheRight("Automatum choice", "You may", Choices.SEER)
+        sourceAtTheRight("Automatum choice", "Choose new targets?", Choices.SEER)
         sourceIsAnAbilityToken("Triggered ability")
         // E12 (owner 2026-11-21): named as the copy, with the copied trigger's whole text
-        sourceNamed("Copy of ${Choices.SEER}'s triggered ability", "You may")
+        sourceNamed("Copy of ${Choices.SEER}'s triggered ability", "Choose new targets?")
         compose.onNodeWithText("When this creature enters, it deals 1 damage to any target.").assertExists()
         compose.onNodeWithText("Choose new targets for the copy?", substring = true).assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/choice-source/copy-new-targets.png",
             "Alice copied her Spark Seer's trigger with her Ember Kindler: the panel above her hand, named \"Copy of Spark Seer's triggered ability\" with the trigger's text under it, asks whether to choose new targets for the copy, with the Seer's trigger as its ability token (the Seer's art and a \"T\" chip) at its right.")
+    }
+
+    // STK-288, STK-047, CR 707.10c (owner, 2026-12-25): after Yes the copy's targets are picked as a cast's: the target bar with the ability's text, the
+    // phrase picked now shining in it, named as the copy
+    @Test fun aCopysNewTargetsArePickedAsACasts() {
+        val kit = copiedSeerTrigger()
+        val may = assertIs<Decision.May>(kit.state().pending?.decision)
+        assertEquals("Choose new targets for the copy?", may.text)
+        kit.alice.send(listOf(Input.Answer(may.id, arcanum.engine.decision.Answer.YesNo(true))))
+        kit.playOn("the copy's target asked", bobActs = false) { kit.state().pending?.decision is Decision.Targets }
+        render(kit)
+        sourceAtTheRight("Choose targets", "Choose any target", Choices.SEER)
+        compose.onNodeWithText("Copy of ${Choices.SEER}'s triggered ability").assertExists()
+        compose.onNodeWithContentDescription("Choosing now: any target", substring = true, useUnmergedTree = true).assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/choice-source/copy-new-targets-pick.png",
+            "Alice answered Yes to choosing new targets for the copy of her Spark Seer's trigger: the target bar above her hand asks for any target as it did " +
+                "for the trigger itself, with the trigger's text under it and every legal target glowing.")
     }
 
     // STK-212, STK-018, STK-046 (problem report MDLPM7, D7): with the copy of Alice's Spark Seer's trigger on the Stack over the original, the

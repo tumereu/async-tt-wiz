@@ -27,6 +27,10 @@ class PodBestOfTextTest {
         assertEquals("Match (best of 3): You 1–2 Bob · Bob won the match", PodBestOfText.lobby(won, "a", "b", names),
             "the game after the match was decided doesn't count")
         assertEquals("Match (best of 1): You 0–0 Bob", PodBestOfText.lobby(PodMatch(1), "a", "b", names))
+        // The bar's tab (owner, 2026-12-25): the game played now or next, then who won
+        assertEquals("Game 3 · Best of 3", PodBestOfText.tab(open, "a", names), "a draw was a game too")
+        assertEquals("Best of 3 · Bob won the match", PodBestOfText.tab(won, "a", names))
+        assertEquals("Best of 3 · You won the match", PodBestOfText.tab(won, "b", names))
     }
 
     // TRN-169: only the game that decided the match says so, also before its record is written

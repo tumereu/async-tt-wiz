@@ -33,8 +33,10 @@ class TestTabletopApplication : TabletopApplication() {
 /** Every card with an artwork source shows the shared placeholder picture (`placeholder-art.png`, a generated neutral
  * landscape, not card art): art crops show it as is; full-card sizes show it in the art box of a plain drawn card frame,
  * as a real card image would. Served at once on the requesting coroutine, so a screenshot taken when the UI is idle
- * already shows it. Nothing is downloaded: background prefetches only reach a closed local port. */
-internal class PlaceholderArtwork(context: Context, private val available: Boolean = true) :
+ * already shows it. Nothing is downloaded: background prefetches only reach a closed local port. [picture]: a test's own
+ * picture of a reference, null for the placeholder. */
+internal class PlaceholderArtwork(context: Context, private val available: Boolean = true,
+    private val picture: (ArtworkReference) -> Bitmap? = { null }) :
     CardArtworkService(context, File(context.cacheDir, "placeholder-artwork"), ArtworkUrlPolicy(OFFLINE), "$OFFLINE/cards/") {
     override val loader: ImageLoader = ImageLoader.Builder(context)
         .memoryCache { MemoryCache.Builder().maxSizeBytes(memoryBudget).weakReferencesEnabled(false).build() }
@@ -44,7 +46,7 @@ internal class PlaceholderArtwork(context: Context, private val available: Boole
             add(Keyer<CardArtworkRequest> { data, _ -> data.key })
             add(Fetcher.Factory<CardArtworkRequest> { data, _, _ -> Fetcher {
                 check(available) { "Artwork unavailable" }
-                ImageFetchResult(image(data.reference).asImage(), true, DataSource.MEMORY)
+                ImageFetchResult((picture(data.reference) ?: image(data.reference)).asImage(), true, DataSource.MEMORY)
             } })
         }.build()
 
@@ -100,12 +102,12 @@ internal class PlaceholderArtwork(context: Context, private val available: Boole
         }
 
         /** Replaces the process artwork service (closing an earlier placeholder) with a fresh one for this test;
-         * with [available] false every artwork load fails, as when a picture can't be downloaded. */
-        fun install(context: Context, available: Boolean = true) {
+         * with [available] false every artwork load fails, as when a picture can't be downloaded; [picture]: the test's own pictures. */
+        fun install(context: Context, available: Boolean = true, picture: (ArtworkReference) -> Bitmap? = { null }) {
             val provider = PublicArtwork::class.java.getDeclaredField("provider").apply { isAccessible = true }.get(PublicArtwork)
             val field = provider.javaClass.getDeclaredField("service").apply { isAccessible = true }
             (field.get(provider) as? PlaceholderArtwork)?.close()
-            field.set(provider, PlaceholderArtwork(context.applicationContext, available))
+            field.set(provider, PlaceholderArtwork(context.applicationContext, available, picture))
         }
     }
 }

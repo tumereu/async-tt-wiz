@@ -1,0 +1,1 @@
+2: Entwine costs extra only when you choose all modes, a creature cast with escape given by another card counts as escaped, copies of mutating creature spells merge, a mutated creature keeps what its spell was given, encore's tokens enter together, and copies of sunburst cards get their counters.

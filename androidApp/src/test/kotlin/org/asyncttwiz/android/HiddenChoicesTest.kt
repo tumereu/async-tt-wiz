@@ -164,8 +164,9 @@ class HiddenChoicesTest {
         assertEquals(hidden(WindowSide.Top to 1), counts(), "one of Bob's in view again")
     }
 
-    // TBL-250, TBL-251, STK-044: in landscape the panel stands at the left, narrower than the table: only its own top edge glows
-    @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun inLandscapeOnlyThePanelsEdgeGlows() {
+    // TBL-250, TBL-251, STK-044: in landscape the panel stands at the left, narrower than the table: it glows from its top and right edges, the
+    // sides the table shows beside, its count at the top (owner, 2026-12-25)
+    @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun inLandscapeThePanelGlowsFromItsSides() {
         board()
         render(landscape = true)
         cast(Choices.WHELP)
@@ -174,7 +175,7 @@ class HiddenChoicesTest {
         val badge = glow(WindowSide.Bottom).single().boundsInRoot
         assertTrue(badge.bottom <= panel.top && badge.center.x < panel.right, "at the panel's top edge ($panel): $badge")
         captureShot("$SCREENSHOTS/hidden-choices/landscape.png", "In landscape Alice casts an Ember Whelp with Autotap off: the cast panel stands at the left over her " +
-            "three Mountains, so its own top edge glows with \"+3\"; her mana rocks to its right are in view.")
+            "three Mountains, so its own top and right edges glow, with \"+3\" at the top; her mana rocks to its right are in view.")
     }
 
     // SYS-212, SYS-005: Settings → Table → "Pan to show choices", off by default; a tap turns it on, kept on the device

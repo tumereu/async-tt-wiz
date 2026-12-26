@@ -40,7 +40,9 @@ import kotlin.test.assertTrue
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h892dp-port-mdpi")
+// The app's own monotonic clock (org.asyncttwiz.appui's nanoTime) on the main looper's clock, not the machine's: on a loaded machine the first composition took over
+// 2 s after the event chip was posted, so it had expired before the picture (HIS-077)
+@Config(sdk = [35], qualifiers = "w412dp-h892dp-port-mdpi", instrumentedPackages = ["org.asyncttwiz.appui"])
 class ReplayScreenshotTest {
     @get:Rule val compose = createComposeRule()
     private val f = EngineGameFixture()

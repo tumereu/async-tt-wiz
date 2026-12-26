@@ -16,7 +16,7 @@ object HandChips {
         val offered = AutomatumBoards.handPlays(play, viewer).of(cardId)
         val seeds = CastFlow.Seeds { DeviceRandom.seed() }
         val engine = requireNotNull(play.engine) { "No board to cast on" }
-        HandCasts.chips(CastFlow.Source.engine(engine.state, play.board, play.gameId), definitions, viewer, cardId, offered, seeds)
+        HandCasts.chips(CastFlow.Source.engine(engine.acting, play.board, play.gameId), definitions, viewer, cardId, offered, seeds)
     } catch (problem: Exception) {
         AppLog.warn("automatum", "Couldn't work the cost chips out: ${simpleClassName(problem)}")
         null

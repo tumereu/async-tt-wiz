@@ -76,6 +76,21 @@ class ReauditCr17ScenariosTest {
         assertEquals(0, state.objOrThrow(card(sprout)).counters(CounterKind.PowerToughness(1, 1)))
     }
 
+    private val vigor = Cards.invent("Lone Vigor C17", "{1}{W}", "Creature — Dog Soldier", "When this creature enters, it endures 2.", "1/2")
+
+    // CR 702.26b, 701.63a: no counter is put on it, so its controller creates the Spirit, once
+    @Test
+    fun aCreaturePhasedOutInResponseEnduresAsASpirit() = scenario {
+        libraries()
+        alice.hand(vigor, vanish)
+        alice.castsWithoutCosts(vigor)
+        resolve()
+        alice.castsWithoutCosts(vanish, target = vigor)
+        playOut(options = listOf("+1/+1 counters"))
+        assertEquals(0, state.objOrThrow(card(vigor)).counters(CounterKind.PowerToughness(1, 1)))
+        assertEquals(1, state.battlefield.count { state.objOrThrow(it).token })
+    }
+
     // CR 702.26e: an effect resolving while it is phased out doesn't include it: phased in again, its power is still 2
     @Test
     fun anEffectMadeWhileItIsPhasedOutDoesntChangeIt() = scenario {
@@ -340,6 +355,23 @@ class ReauditCr17ScenariosTest {
         playOut()
         assertEquals(3, cards(reveler, zone = Zone.Battlefield).size + cards(mimic, zone = Zone.Battlefield).size)
         assertEquals(0, echoesAt(2))
+        assertEquals(2, echoesAt(3))
+    }
+
+    private val strider = Cards.invent("Clockwork Strider C17", "{3}", "Artifact Creature — Construct",
+        "Echo {3} (At the beginning of your upkeep, if this came under your control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost.)", "3/3")
+    private val tinker = Cards.invent("Copperhand Tinker C17", "{1}{U}", "Creature — Human Artificer", "{3}, {T}: Copy target artifact spell you control.", "1/2")
+
+    // CR 702.30a, 608.3f: the token a copy of a creature spell became came under Alice's control as it entered: it asks as the creature does
+    @Test
+    fun aCopiedCreatureSpellsTokenAsksForItsEcho() = scenario {
+        libraries()
+        alice.battlefield(tinker)
+        alice.hand(strider)
+        alice.castsWithoutCosts(strider)
+        alice.activatesWithoutCosts(tinker, target = strider)
+        playOut()
+        assertEquals(2, cards(strider, zone = Zone.Battlefield).size)
         assertEquals(2, echoesAt(3))
     }
 

@@ -16,7 +16,7 @@ class KeywordExpansionsTest {
     // 702.120, 702.122, 702.123, 702.124, 702.138, 702.139, 702.147, 702.148, 702.149, 702.151
     private val keywords: List<Keyword> = listOf(
         Keyword.Persist, Keyword.Storm, Keyword.Changeling, Keyword.Delve, Keyword.Convoke, Keyword.Exalted, Keyword.Retrace,
-        Keyword.Sunburst, Keyword.Rebound, Keyword.Decayed, Keyword.Partner, Keyword.Shadow, Keyword.LivingWeapon,
+        Keyword.Sunburst, Keyword.Rebound, Keyword.Decayed, Keyword.Partner, Keyword.ChooseABackground, Keyword.Shadow, Keyword.LivingWeapon,
         Keyword.Cascade, Keyword.BattleCry, Keyword.Training, Keyword.Ninjutsu(cost), Keyword.CommanderNinjutsu(cost),
         Keyword.Unearth(cost), Keyword.Affinity(ObjectFilter.Type(CardType.Artifact), "artifacts"), Keyword.Evoke(cost),
         Keyword.Madness(cost), Keyword.Modular(1), Keyword.Dredge(3), Keyword.Suspend(3, cost), Keyword.Crew(1),

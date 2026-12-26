@@ -1,0 +1,1 @@
+Alice began casting Ember Rewind ({X}, convoke: returns a nonland permanent with mana value X), with permanents of mana value 0 and 2 out, and tapped + once: at X = 1 the cast panel says that there is nothing to target with this X and Cast is greyed; + goes on to 2.

@@ -1,0 +1,1 @@
+3: A card that lets you attach an Equipment as it enters ("Whenever an Equipment you control enters, you may attach it to target creature you control") now attaches that Equipment; before, it tried to attach itself and nothing happened.

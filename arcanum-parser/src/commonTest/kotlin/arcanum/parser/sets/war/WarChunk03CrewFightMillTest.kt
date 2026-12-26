@@ -210,9 +210,9 @@ class WarChunk03CrewFightMillTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You), affects = Objects.Each(and(land, inZone(Zone.Library), yours))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You), affects = Objects.Each(and(inZone(Zone.Library), yours))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, cost = payLifeEqualToManaValue),
-            affects = Objects.Each(and(nonland, inZone(Zone.Library), yours))),
+            affects = Objects.Each(and(inZone(Zone.Library), yours))),
         activated(cost(tap, CostPart.Sacrifice(CostObjects.Choose(and(nonland, permanentFilter), count = n(10)))), loseLife(10, Players.Each(PlayerFilter.Opponent))),
     )
 

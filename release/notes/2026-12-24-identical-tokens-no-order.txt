@@ -1,0 +1,1 @@
+3: When one ability triggers for two identical tokens at once, such as two flying tokens dying together, you are no longer asked in which order.

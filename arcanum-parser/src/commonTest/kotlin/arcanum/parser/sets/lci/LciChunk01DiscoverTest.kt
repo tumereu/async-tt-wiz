@@ -303,7 +303,7 @@ class LciChunk01DiscoverTest {
         pt = "3/2",
         text = "When this creature enters, if you cast it, discover 3. ${reminder(3)}",
     ) parsesTo abilities(
-        triggered(entersSelf, discover(3), interveningIf = Condition.CastFrom(null, Objects.Self)),
+        triggered(entersSelf, discover(3), interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     /** The five Caves that enter tapped, tap for one colour and sacrifice to discover 4. */

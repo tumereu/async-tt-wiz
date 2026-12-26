@@ -258,11 +258,13 @@ internal class ContinuousEffect(
     /** reaudit cr 10, CR 613.7a: among the abilities of one object with the same timestamp (it got a new one): its own before those granted to it,
      * these in the order they were granted (the grant's timestamp; -1: its own). */
     val granted: Long = -1,
+    /** cr 19: the origin of the ability it gives, when it is a static ability's grant that goes on ([EffectObject.grantedAs]). */
+    val keeps: AbilityOrigin? = null,
 ) {
     fun mechanicsIn(layer: Layer) = mechanics.withIndex().filter { Layers.layerOf(it.value, cda) == layer }
 
     /** Everything it is made of, for [Layers.checkShortcuts]'s comparisons. */
-    fun parts() = listOf(key, timestamp, cda, mechanics, you, self, names, affects, locked, condition, holder, instance, effect, granted)
+    fun parts() = listOf(key, timestamp, cda, mechanics, you, self, names, affects, locked, condition, holder, instance, effect, granted, keeps)
 }
 
 /** What applying an effect would do in one layer: whether it exists, what it applies to, and to each what. */
@@ -597,7 +599,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             ContinuousEffect(
                 key = "e:${e.id.value}", timestamp = e.timestamp, cda = false, mechanics = e.mechanics, you = e.controller,
                 self = e.source, names = e.names, affects = e.affects, locked = e.locked, condition = null,
-                holder = null, instance = null, effect = e.id,
+                holder = null, instance = null, effect = e.id, keeps = e.grantedAs,
             )
         }
 
@@ -664,11 +666,12 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
 
     private fun affected(board: WorkBoard, e: ContinuousEffect): Set<ObjectId> {
         started[e.key]?.let { return it.affected }
-        val ids = e.locked ?: when (val a = e.affects) {
+        // cr 19, CR 400.7b: a grant goes on only on the spell and the permanent it becomes, not on its card anywhere else
+        val ids = (if (e.keeps == null) e.locked else e.locked?.filter { id -> state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack } }) ?: when (val a = e.affects) {
             // spm: a keyword with an alternative cost given to spells is on the cards as the spells they would be (CR 601.2a, b)
             is Affected.Objects -> if (e.mechanics.isNotEmpty() && e.mechanics.all { grantsAlternativeCost(it) })
                 evaluator(board, e).let { ev -> ev.with(ev.ctx.copy(prospectiveCast = true)) }.objects(a.objects).filter { state.obj(it)?.zone != Zone.Battlefield }
-                else evaluator(board, e).objects(a.objects)
+                else permanentsOnly(a.objects, evaluator(board, e).objects(a.objects))
             else -> emptyList()
         }
         // reaudit cr 13: a followed spell's card applies only as the permanent it became
@@ -736,6 +739,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     }
 
     private fun grantOrigin(e: ContinuousEffect, mechanic: Int, index: Int): AbilityOrigin = when {
+        e.keeps != null -> e.keeps
         e.effect != null -> AbilityOrigin.FromEffect(e.effect, mechanic, index)
         e.instance?.origin is AbilityOrigin.FromCounter -> e.instance.origin
         e.holder != null && e.instance != null -> AbilityOrigin.FromAbility(e.holder, e.instance.origin, mechanic, index)
@@ -743,6 +747,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         e.instance?.origin is AbilityOrigin.Rule && e.self != null -> AbilityOrigin.FromAbility(e.self, e.instance.origin, mechanic, index)
         else -> AbilityOrigin.FromEffect(EffectId(e.key), mechanic, index)
     }
+
+    /** cr 19: whether an effect object goes on giving what a static ability gave ([EffectObject.grantedAs]). */
+    private val keepsGrants: Boolean = state.effects.values.any { it.grantedAs != null }
 
     private fun apply(board: WorkBoard, resolved: Resolved) {
         resolved.ops.forEach { (id, ops) ->
@@ -780,7 +787,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             Op.LoseAllCreatureTypes -> p.copy(chars = c.copy(allCreatureTypes = false, subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Creature }))
             Op.LoseAllLandTypes -> p.copy(chars = c.copy(subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Land }))
             is Op.Colors -> p.copy(chars = c.copy(colors = Color.all.filter { it in op.colors || (op.add && it in c.colors) }))
-            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) }))
+            // cr 19, CR 400.7b: a grant that goes on applying and the static ability it came from give the same ability once
+            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) ||
+                keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
             is Op.Lose -> p.copy(chars = c.copy(abilities = when {
                 op.keyword != null -> c.abilities.without(op.keyword)
                 op.exceptMana -> c.abilities.filter { it.ability.isManaAbility() }
@@ -972,19 +981,18 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             if (usable.isNotEmpty()) uses.getOrPut(id) { HashMap() }[player] = usable.map { it.origin }
         }
         val permitted = held.associate { o ->
-            val definition = o.obj!!.definition
-            val lands = definition.faces.isNotEmpty() && definition.faces.all { arcanum.api.CardType.Land in it.types }
-            val anyLand = definition.faces.any { arcanum.api.CardType.Land in it.types }
+            val playedAsLand = arcanum.engine.casting.Legality.landFaces(snap, o.id).isNotEmpty()
             o.id to players.associateWith { player ->
                 // reaudit fixes 22: a permission for some spells only names a card one of whose ways of casting may make such a spell (CR
-                // 601.3e); a play permission names a land with one whatever spells it is for
+                // 601.3e); cr 43: one to play it as a land names it when it can be (CR 305.1, 712.9), whatever spells it is for, and one to cast
+                // it when it can be cast some way: a land with an Adventure or disguise too (CR 716.3a, 702.168b), no other land (CR 305.9)
                 val kinds = arcanum.engine.casting.Legality.permissions(snap, player, o.id, arcanum.api.PlayKind.Cast)
-                    .filter { (_, applied) -> anyLand && (applied.mechanic as arcanum.api.Mechanic.MayPlay).how == arcanum.api.PlayKind.Play ||
-                        arcanum.engine.casting.Legality.permitsSomeSpell(snap, player, o.id, applied) }
+                    .filter { (_, applied) -> arcanum.engine.casting.Legality.permitsSomeSpell(snap, player, o.id, applied) }
                     .map { (it.second.mechanic as arcanum.api.Mechanic.MayPlay).how }
                 when {
+                    playedAsLand && arcanum.engine.casting.Legality.permissions(snap, player, o.id, arcanum.api.PlayKind.Land).isNotEmpty() -> arcanum.api.PlayKind.Play
                     arcanum.api.PlayKind.Play in kinds -> arcanum.api.PlayKind.Play
-                    kinds.isNotEmpty() && !lands -> arcanum.api.PlayKind.Cast
+                    kinds.isNotEmpty() -> arcanum.api.PlayKind.Cast
                     else -> null
                 }
             }
@@ -1026,6 +1034,11 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         }
     }
 
+    // vcube chunk 02
+    /** "Enchanted creature gets …" is about a permanent (CR 109.2): a card in a graveyard an Aura enchants isn't affected. */
+    private fun permanentsOnly(objects: arcanum.api.Objects, ids: List<ObjectId>): List<ObjectId> =
+        if (objects is arcanum.api.Objects.AttachedTo) ids.filter { state.obj(it)?.zone == Zone.Battlefield } else ids
+
     /** The objects a rule applies to; a permission "any player may …" ([arcanum.api.Players.Holder]) to the cards each
      * player could use it for. */
     private fun placedOn(board: WorkBoard, e: ContinuousEffect, mechanic: Mechanic, objects: arcanum.api.Objects): List<ObjectId> {
@@ -1034,7 +1047,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         // (CR 601.2a), and on the spell being cast
         if (mechanic is Mechanic.AlternativeCost) return eval.with(eval.ctx.copy(prospectiveCast = true)).objects(objects)
             .filter { state.obj(it)?.zone != Zone.Battlefield }
-        if (mechanic !is Mechanic.MayPlay) return eval.objects(objects)
+        if (mechanic !is Mechanic.MayPlay) return permanentsOnly(objects, eval.objects(objects))
         return state.players.flatMap { p -> eval.with(eval.ctx.copy(holder = p.id)).objects(objects) }.distinct()
     }
 

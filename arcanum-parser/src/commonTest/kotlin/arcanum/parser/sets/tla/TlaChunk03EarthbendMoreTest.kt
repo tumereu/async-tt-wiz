@@ -205,7 +205,7 @@ class TlaChunk03EarthbendMoreTest {
         triggered(dies(and(nonland, creature, you)), earthbend(powerOf(leftOne)), targets = listOf(landSlot())),
     )
 
-    // CR 508.3d (one trigger for the declaration), 702.177a, 701.66a
+    // CR 508.3e (cr 43: one trigger for each player attacked so), 702.177a, 701.66a
     @Test
     fun gruelingToil() = card(
         name = "Grueling Toil",
@@ -216,8 +216,8 @@ class TlaChunk03EarthbendMoreTest {
             Exhaust — {4}: Earthbend 4. Activate only during your turn. (Target land you control becomes a 0/0 creature with haste that's still a land. Put four +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped. Activate each exhaust ability only once.)
         """,
     ) parsesTo abilities(
-        triggered(Trigger.On(EventPattern.Attack(and(creature, power(Comparison.AtLeast, 4), you), target = RecipientFilter(players = PlayerFilter.Any)), oneOrMore = true),
-            draw(1)),
+        triggered(Trigger.On(listOf(EventPattern.Attack(and(creature, power(Comparison.AtLeast, 4), you), target = RecipientFilter(players = PlayerFilter.Any))), oneOrMore = true,
+            batchPerPlayer = true), draw(1)),
         activated(cost(mana("{4}")), earthbend(4), targets = listOf(landSlot()), rules = duringYourTurn, label = AbilityLabel.Exhaust),
     )
 

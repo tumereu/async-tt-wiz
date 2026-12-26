@@ -1,0 +1,1 @@
+3: A creature with enlist twice now triggers once for each creature it enlists

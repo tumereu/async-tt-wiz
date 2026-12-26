@@ -192,6 +192,42 @@ class Reaudit4CrFixes19ScenariosTest {
         assertEquals(false, Engine.options(state, alice.id).any { it is Input.Activate && it.source == card(refueler) })
     }
 
+    private val bounty = Cards.invent("Bounty of Early Hours C19", "{1}", "Enchantment", "Whenever you tap a land for mana, add an additional {C}. This ability triggers only once each turn.")
+    private val stoker = Cards.invent("Lane Stoker C19", "{1}{R}", "Creature — Goblin", "Haste\nExhaust — {T}: Add {R}{R}. (Activate each exhaust ability only once.)", "2/1")
+    private val titan = Cards.invent("Lane Titan C19", "{4}{G}", "Creature — Giant", "Exhaust — {3}{G}: Put a +1/+1 counter on this creature. (Activate each exhaust ability only once.)", "4/4")
+    private val five = Cards.invent("Five Lanes C19", "{5}", "Creature — Ogre", "", "3/3")
+    private val six = Cards.invent("Six Lanes C19", "{6}", "Creature — Ogre", "", "3/3")
+
+    // CR 702.177b, 601.2g: it goes before another exhaust ability of the payment, in whatever order they were picked; with a triggered mana ability whose payment is
+    // found by playing it too (CR 603.2h, 605.4a)
+    @Test
+    fun anExhaustManaAbilityPaysAgainBeforeAnotherOne() = listOf(false to five, true to six).forEach { (withBounty, spell) ->
+        scenario {
+            alice.library(*library)
+            bob.library(*library)
+            alice.battlefield(refueler, noggle, stoker, "Forest")
+            if (withBounty) alice.battlefield(bounty)
+            alice.hand(spell)
+            alice.activates(noggle, color = Color.Red)
+            advanceTo(TurnStep.PrecombatMain, turn = 3)
+            alice.casts(spell)
+            (pending as? Decision.ManaPayment)?.let { answer(Answer.ManaPayment(it.suggestion.reversed())) }
+            resolveAll()
+            expect { spell.zone shouldBe Zone.Battlefield }
+        }
+    }
+
+    // CR 702.177b: nor for another exhaust ability where the payment is found by playing it
+    @Test
+    fun anExhaustManaAbilityDoesntPayForAnotherExhaustAbilityWithATriggeredManaAbility() = scenario {
+        alice.library(*library)
+        bob.library(*library)
+        alice.battlefield(refueler, noggle, titan, bounty, "Forest")
+        alice.activates(noggle, color = Color.Red)
+        advanceTo(TurnStep.PrecombatMain, turn = 3)
+        assertEquals(false, Engine.options(state, alice.id).any { it is Input.Activate && it.source == card(titan) })
+    }
+
     // ---- 4. A gift before the chosen modes (CR 702.174j)
 
     private val bargain = Cards.invent("Hollow Bargain C19", "{1}{B}", "Sorcery", """

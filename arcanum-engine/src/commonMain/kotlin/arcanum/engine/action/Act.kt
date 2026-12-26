@@ -453,14 +453,14 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     fun payMana(player: PlayerId, source: ObjectId?, cost: arcanum.api.ManaCost, xCost: Boolean = false,
                 reserved: arcanum.engine.mana.Mana.Reserved = arcanum.engine.mana.Mana.Reserved.NONE) {
         if (arcanum.engine.mana.Mana.needs(cost).isEmpty()) return
-        val snap = arcanum.engine.casting.Snapshot(state)
+        val snap = arcanum.engine.casting.Snapshot(state, trial = recorder.trial)
         val uses = (ask {
             val options = arcanum.engine.mana.Mana.options(snap, player, cost, null, xCost = xCost)
             val suggested = arcanum.engine.mana.Mana.suggestion(snap, player, cost, null, reserved = reserved, xCost = xCost)
             Decision.ManaPayment(it, player, source, cost, options, suggested.uses,
                 xCost = xCost, costChoices = arcanum.engine.mana.Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
         } as Answer.ManaPayment).uses
-        arcanum.engine.casting.Payment.payOnResolution(this, player, cost, uses, xCost = xCost)
+        arcanum.engine.casting.Payment.payOnResolution(this, player, cost, uses, xCost = xCost, life = reserved.life)
     }
 
     /** [player] looks at [ids], or everyone sees them when [public]: a [Change.Shown] of those not public already (a

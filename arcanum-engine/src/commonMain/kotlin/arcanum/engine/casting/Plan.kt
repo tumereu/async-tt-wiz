@@ -190,7 +190,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val needed = mutableSetOf<ObjectId>()
         // ogw sweep, CR 116.2: a special action is about its source, which is still there when it's done: the creature turned face up, the card plotted, the door unlocked
         if (isSpecialAction) needed += sourceId
-        var life = 0
+        val life = mutableListOf<arcanum.engine.mana.LifeAmount>()
         total.parts.forEach { kp ->
             val chosen = (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty()
             when (val part = kp.part) {
@@ -201,7 +201,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 is CostPart.Exile -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PutOnBottomOfLibrary -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.Discard -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
-                is CostPart.PayLife -> life += eval.value(part.amount)
+                is CostPart.PayLife -> life += arcanum.engine.mana.LifeAmount.of(snap.state, player, eval, part.amount)
                 is CostPart.Loyalty -> needed += sourceId
                 else -> if (Costs.objectsOf(part) == arcanum.api.CostObjects.Self) needed += sourceId else needed += chosen
             }

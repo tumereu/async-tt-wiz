@@ -225,6 +225,10 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     /** What the engine decided by itself in this call that a host may want in its log ([arcanum.engine.Outcome.notes]). */
     val notes = mutableListOf<String>()
 
+    // ogw fix 14
+    /** What is recorded is only tried, for a payment looked for ([arcanum.engine.casting.Snapshot.trial]). */
+    var trial = false
+
     init {
         // The recorder's state is its own (D56): its view is kept until a change can make it differ. [view], when given,
         // is the view of [state] as it is.

@@ -116,10 +116,7 @@ internal object Triggers {
         // CR 702.179d: speed's inherent triggered ability
         found += arcanum.engine.turn.Speed.inherent(state, now, change)
         val delayedFired = mutableListOf<arcanum.engine.state.DelayedTrigger>()
-        state.delayedTriggers.values.toList().forEach { dt ->
-            if (dt.laterTurn && state.turn.number <= dt.createdTurn) return@forEach
-            if (dt.inTurn != null && state.turn.extraTurnKey != dt.inTurn) return@forEach
-            if (dt.inPhase != null && state.turn.phaseKey != dt.inPhase) return@forEach
+        delayedNow(state).forEach { dt ->
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
             val instances = instancesOf(e, state, dt.trigger, change)
             if (instances.isNotEmpty()) {
@@ -142,6 +139,12 @@ internal object Triggers {
         stateTriggers(recorder, now, sourcesNow)
     }
 
+    // ogw fix 13
+    /** The delayed triggered abilities that can trigger now: those not of another turn or phase (CR 603.7). */
+    fun delayedNow(state: GameState): List<arcanum.engine.state.DelayedTrigger> = state.delayedTriggers.values.filter { dt ->
+        !(dt.laterTurn && state.turn.number <= dt.createdTurn) && (dt.inTurn == null || state.turn.extraTurnKey == dt.inTurn) && (dt.inPhase == null || state.turn.phaseKey == dt.inPhase)
+    }
+
     /**
      * CR 605.1b, 605.4a: a triggered mana ability (it triggers from tapping for mana, could add mana and has no targets)
      * doesn't wait for the Stack: it resolves right after the mana ability that triggered it, whatever else it does.
@@ -157,10 +160,19 @@ internal object Triggers {
         // CR 605.4a: a colour they ask is chosen as they resolve: said already in a payment, else asked (the payment redone with the answer, D29)
         act.colorsAhead = colors.toMutableList()
         try {
+            // ogw fix 14, CR 603.2h: "triggers only once each turn" counts these too, though they are never put on the Stack
+            mana.forEach { t -> if ((t.ability as Ability.Triggered).let { it.perTurn != null || it.once }) t.source?.let { recordTriggerCount(act, it, t.origin) } }
             mana.forEach { t ->
+                val ability = t.ability as Ability.Triggered
+                if (ability.actionOncePerTurn && actionTaken(recorder.state, t.source, t.origin, t.controller)) return@forEach
+                // CR 603.4: an intervening "if" is checked again as it resolves
+                if (ability.interveningIf?.let { act.evaluator(Context(t.controller, t.source, t.names, event = t.event, origin = t.origin)).holds(it) } == false) return@forEach
                 val scope = arcanum.engine.resolution.Scope(act, arcanum.engine.action.Cause(t.controller, t.source, null,
                     "mana-trigger@${recorder.state.nextTimestamp()}"), t.names, t.event)
-                (t.ability as Ability.Triggered).instructions.steps.forEach { arcanum.engine.resolution.Steps.run(scope, it) }
+                val steps = ability.instructions.steps
+                steps.indices.forEach { i ->
+                    if (ability.actionOncePerTurn) arcanum.engine.resolution.Resolution.runCounted(scope, steps, i, t.source, t.origin, t.controller) else arcanum.engine.resolution.Steps.run(scope, steps[i])
+                }
             }
         } finally {
             act.colorsAhead = null

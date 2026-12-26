@@ -1776,7 +1776,7 @@ internal class Sentences(
     }
 
     /** The instructions of an instant or sorcery (CR 113.3a). */
-    private fun spell(line: String): Ability? = if (isSpell) instructions(line)?.let { Ability.Spell(thatPlayerOfTheTarget(otherThanTheTarget(it))) } else null
+    private fun spell(line: String): Ability? = if (isSpell) instructions(line)?.let { Ability.Spell(thatPlayerOfTheTarget(otherThanTheGroupBefore(otherThanTheTarget(it)))) } else null
 
     /** hob backfill: in a spell with one object target, "put a counter on each other creature you control" is other than
      * that target ("Put a +1/+1 counter on target creature you control. If …, also put a +1/+1 counter on each other
@@ -1789,6 +1789,23 @@ internal class Sentences(
             else -> otherThanTarget(step, Objects.Target(slot.name))
         }
         return instructions.copy(steps = instructions.steps.map { read(it) })
+    }
+
+    /** akh chunk 10: in a spell, "other" right after an instruction about a group is other than that group ("Zombies you control get +2/+1
+     * until end of turn. Other creatures you control get +1/+1 until end of turn.", CR 608.2c), as it can't mean other than the spell
+     * ([otherThanTheTarget] first: a spell with one target means other than that one). */
+    private fun otherThanTheGroupBefore(instructions: Instructions): Instructions {
+        fun group(step: Step): ObjectFilter? = when (val effect = (step as? Step.Do)?.effect) {
+            is Effect.ApplyMechanics -> (effect.affects as? Affected.Objects)?.objects
+            is Effect.PutCounters -> effect.objects
+            else -> null
+        }.let { (it as? Objects.Each)?.filter }
+        fun read(steps: List<Step>): List<Step> = steps.mapIndexed { i, step ->
+            val before = steps.getOrNull(i - 1)?.let { group(it) }?.takeIf { NOT_THIS !in ((it as? ObjectFilter.And)?.all ?: listOf(it)) }
+            if (before == null) step else otherThan(step, before)
+        }
+        return instructions.copy(steps = read(instructions.steps),
+            modes = instructions.modes?.let { modes -> modes.copy(options = modes.options.map { it.copy(instructions = otherThanTheGroupBefore(it.instructions)) }) })
     }
 
     /** "As this land enters, you may pay 2 life. If you don't, it enters tapped." (CR 614.12, 118.12a) */
@@ -22885,6 +22902,9 @@ internal class Sentences(
     }
 
     private companion object {
+        /** "other", "another": other than this object. */
+        val NOT_THIS: ObjectFilter = ObjectFilter.Not(ObjectFilter.Is(Objects.Self))
+
         // one for all instances of the class: first compiled as the first instance is made, as they were
         // vow chunk 06: also "Put this card from your graveyard into your library second from the top" (CR 113.6m)
         val RETURN_SELF_FROM_GRAVEYARD_TO_HAND_TEXT = Regex("""(?:Return|Put) (.+?) from your graveyard (?:to your hand|into your library|on top of your library|on the bottom of your library)""")
@@ -24228,13 +24248,16 @@ internal class Sentences(
 
     /** [step] putting counters on "each other …" with "other" read as other than [target] rather than this object. trk sweep: the same
      * for any effect on "each other …" ("Each other creature gets -1/-1 until end of turn", destroy, damage, tap, untap, move). */
-    private fun otherThanTarget(step: Step, target: Objects): Step {
+    private fun otherThanTarget(step: Step, target: Objects): Step = otherThan(step, ObjectFilter.Is(target))
+
+    /** "other" of the group [step] acts on ("each other …", "other …") read as other than what matches [excluded] rather than this object. */
+    private fun otherThan(step: Step, excluded: ObjectFilter): Step {
         val effect = (step as? Step.Do)?.effect ?: return step
-        val self = ObjectFilter.Not(ObjectFilter.Is(Objects.Self))
+        val self = NOT_THIS
         fun other(objects: Objects?): Objects? {
             val and = (objects as? Objects.Each)?.filter as? ObjectFilter.And ?: return null
             if (self !in and.all) return null
-            return Objects.Each(ObjectFilter.And(and.all.map { if (it == self) ObjectFilter.Not(ObjectFilter.Is(target)) else it }))
+            return Objects.Each(ObjectFilter.And(and.all.map { if (it == self) ObjectFilter.Not(excluded) else it }))
         }
         val read: Effect = when (effect) {
             is Effect.PutCounters -> other(effect.objects)?.let { effect.copy(objects = it) }
@@ -39330,7 +39353,11 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(target, Destination(Zone.Library))), Step.Do(Effect.Shuffle(Players.OwnerOf(target))))
         }
         // fin chunk 02: "Remove a lore counter from target Saga you control." (CR 122.8)
-        Fin.REMOVE_COUNTER_FROM_TARGET.matchEntire(sentence)?.takeIf { it.groupValues[5].isEmpty() || context.it.let { o -> o != null && o !is Objects.EventObject } }?.let { m ->
+        // akh chunk 10: Shed Weakness: "Target creature gets +2/+2 until end of turn. You may remove a -1/-1 counter from it.": outside a trigger, with
+        // nothing else named, "it" is the target before (CR 608.2c), never the spell
+        val counterFromIt = context.it?.takeIf { it !is Objects.EventObject }
+            ?: if (context.it == null && context.event == null) itSubject(context).takeIf { it != Objects.Self } else null
+        Fin.REMOVE_COUNTER_FROM_TARGET.matchEntire(sentence)?.takeIf { it.groupValues[5].isEmpty() || counterFromIt != null }?.let { m ->
             // stx chunk 06: Confront the Past: "Remove twice X loyalty counters from target planeswalker …" (X of the spell, CR 107.3a)
             val n = when (m.groupValues[1]) {
                 "X" -> if (isSpell || announcedX) Value.Announced(name = "X") else return null
@@ -39343,7 +39370,7 @@ internal class Sentences(
             // that reads it as this object)
             // m21 chunk 02: "Remove two loyalty counters from each planeswalker." (each one there as it resolves)
             // akh chunk 07: Defiant Greatmaw, "from another target creature you control" (not this object, CR 115.1)
-            val target = if (m.groupValues[5].isNotEmpty()) context.it ?: return null
+            val target = if (m.groupValues[5].isNotEmpty()) counterFromIt ?: return null
                 else if (m.groupValues[6].isNotEmpty()) Objects.Each(Filters.noun(m.groupValues[6]) ?: return null)
                 else context.target(Filters.slotName(noun), Filters.noun(m.groupValues[3] + noun) ?: return null)
             return listOf(Step.Do(Effect.RemoveCounters(target, kind, n)))

@@ -1,0 +1,1 @@
+The same panel after its first row was dragged down one place by its handle: the Ember Cub is now 1, on top of the graveyard, and the Storm Spark 2.

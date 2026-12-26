@@ -67,10 +67,11 @@ object Engine {
      * A game before it begins (CR 103): [seats] in seat order with their decks as libraries in the order given and their
      * sideboards outside the game, each at [startingLife] (CR 103.4). [skipFirstDraw]: the starting player skips the draw
      * of their first turn (CR 103.8a: two players; 103.8c: nobody in other multiplayer games). Nothing random happens
-     * here: [Input.StartGame] then chooses the starting player, shuffles and deals opening hands (D25).
+     * here: [Input.StartGame] then chooses the starting player, shuffles and deals opening hands (D25). [arrangeGraveyards]: whether
+     * players are asked to arrange cards put into their graveyard at the same time (CR 404.3, [GameState.arrangesGraveyards]).
      */
-    fun newGame(seats: List<Seat>, startingLife: Int = 20, skipFirstDraw: Boolean = seats.size == 2): GameState =
-        Setup.newGame(seats, startingLife, skipFirstDraw)
+    fun newGame(seats: List<Seat>, startingLife: Int = 20, skipFirstDraw: Boolean = seats.size == 2, arrangeGraveyards: Boolean = false): GameState =
+        Setup.newGame(seats, startingLife, skipFirstDraw, arrangeGraveyards)
 
     /** How the game ended (CR 104): the winner or a draw; null while it goes on. */
     fun result(state: GameState): GameResult? = state.result

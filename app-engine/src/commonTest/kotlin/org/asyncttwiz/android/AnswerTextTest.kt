@@ -236,6 +236,20 @@ class AnswerTextTest {
         assertEquals("Bob ordered the cards", EngineEventText.of(asked, waiting, "alice", names, Departed.NONE))
     }
 
+    // STK-289, CR 404.3 (owner, 2026-12-25): the order Bob puts his cards in his graveyard is there for everyone to read, from the top down
+    @Test fun theOrderOfAGraveyardIsEveryonesToRead() {
+        val bolt = id("bob.bolt")
+        val board = GameState.of(listOf(PlayerState(alice, 20), PlayerState(bob, 20, graveyard = listOf(cub, bolt))),
+            mapOf(cub to card(cub, bob, Zone.Graveyard, "Ember Cub", 2), bolt to card(bolt, bob, Zone.Graveyard, "Storm Bolt", 3)),
+            turn = TurnState(3, bob, TurnStep.PrecombatMain))
+        val asked = Pending(Decision.ChooseObjects(DecisionId("d"), bob, null, listOf(cub, bolt), 2, 2, Decision.ChooseObjects.ORDER_INTO_GRAVEYARD), resolving)
+        val event = event("bob", Answer.Objects(listOf(bolt, cub)), asked, null)
+        assertEquals("Bob ordered the cards going to their graveyard, from the top: Storm Bolt, Ember Cub",
+            EngineEventText.of(event, board, "alice", names, Departed.NONE))
+        assertEquals("You ordered the cards going to your graveyard, from the top: Storm Bolt, Ember Cub",
+            EngineEventText.of(event, board, "bob", names, Departed.NONE))
+    }
+
     // HIS-062, HIS-288 (owner, 2026-12-24), CR 401.4: the order Bob puts cards of his library in is his to know: Alice reads that he ordered them, the
     // same whatever the order; he reads his cards in it
     @Test fun theOrderOfALibrarysCardsIsOnlyTheirChoosersToRead() {

@@ -440,6 +440,13 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Nothing is asked where only choosing nothing is possible (X = 0, "up to 0"): no `targets()`/`chooseNone()` there.
 - `Engine.options` offers sample blocks only: test a double block with `blocks(a to x, b to x)`, a forbidden one with
   `assertFailsWith`.
+- The payment search and tapping by hand must agree; test both (castable, and the suggested payment carried out). What may pay
+  a cost is `Mana.Spending`, a mana ability's own cost apart (`Mana.Spendings.own`, `Mana.activationMana` as changed); what
+  replaces a tapped permanent's mana is `Mana.tapReplacements`; life is followed in order (`Mana.Source`, `LifeTotals`); a
+  triggered mana ability doing more than adding fixed mana is played on copies (`mana/PlayedMana.kt`): one more case is one
+  line in the table of `OgwTriggeredManaPlayedScenariosTest`. A source without such effects must cost the search nothing.
+- An "instead" that starts by moving the object itself (`Actions.goesOn`) happens in the same event: what leaves together
+  sees each other leave. A one-use prevention covers everything its source deals in one event (CR 614.6, 615.8).
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

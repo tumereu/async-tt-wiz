@@ -24,10 +24,12 @@ internal class EngineGames(seed: Long, decks: Pair<List<String>, List<String>> =
     val alice = PlayerId("alice")
     val bob = PlayerId("bob")
     val rnd = Random(seed)
-    val initial: GameState = Engine.newGame(listOf(alice to decks.first, bob to decks.second).map { (p, names) ->
+    private val seats = listOf(alice to decks.first, bob to decks.second).map { (p, names) ->
         Seat(p, names.mapIndexed { i, name -> DeckCard(CardId("${p.value}.$i"), Cards.definition(name)) },
             if (p == alice) outside.mapIndexed { i, d -> DeckCard(CardId("alice.outside.$i"), d) } else emptyList())
-    }, startingLife = life)
+    }
+    /** As the server starts it (STK-289: the graveyards arranged where a deck reads their order). */
+    val initial: GameState = Engine.newGame(seats, startingLife = life, arrangeGraveyards = GraveyardOrder.judge(seats).arranged)
     val codec = EngineJson(GameDefinitions.of(initial))
     private var inputsThisTurn = 0
     private var turn = 0

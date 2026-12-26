@@ -382,7 +382,7 @@ internal object Costs {
     fun mayBeNone(objects: arcanum.api.Objects): Boolean = when (objects) {
         is arcanum.api.Objects.Each, is arcanum.api.Objects.LibraryCards, is arcanum.api.Objects.AttachmentsOf, is arcanum.api.Objects.AttackedBy,
         is arcanum.api.Objects.Remembered, is arcanum.api.Objects.LinkedTo, is arcanum.api.Objects.PaidWith, is arcanum.api.Objects.Random,
-        is arcanum.api.Objects.Where, is arcanum.api.Objects.Except -> true
+        is arcanum.api.Objects.Where, is arcanum.api.Objects.Except, is arcanum.api.Objects.TopOfGraveyard -> true
         is arcanum.api.Objects.Union -> objects.parts.all { mayBeNone(it) }
         arcanum.api.Objects.Self, is arcanum.api.Objects.Target, is arcanum.api.Objects.Bound, is arcanum.api.Objects.EventObject,
         is arcanum.api.Objects.AttachedTo, arcanum.api.Objects.SelfAfter, arcanum.api.Objects.Tested, is arcanum.api.Objects.PairedWith,

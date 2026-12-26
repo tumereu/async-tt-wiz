@@ -654,9 +654,11 @@ private fun sourceName(flows: SharedFlowController, flow: SharedShown, play: Tab
     return objectName(flows, play, source)
 }
 
-/** What names the source of [decision] when it has none: triggers of several sources are "Triggers" by design; any other
+/** What names the source of [decision] when it has none: triggers of several sources are "Triggers" by design, and cards that go to the
+ * graveyard with no one object putting them there (creatures dying to state-based actions, CR 704.5) "Graveyard" (STK-289); any other
  * choice is a fault, reading "Automatum" (LOB-090). */
 fun sourcelessName(decision: Decision): String = if (decision is Decision.OrderTriggers) "Triggers"
+    else if ((decision as? Decision.ChooseObjects)?.text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD) "Graveyard"
     else org.asyncttwiz.protocol.Faults.placeholder("SharedFlowPanel", "choice without a source to name", "Automatum",
         mapOf("decision" to decision.id.value, "kind" to (decision::class.simpleName ?: "")))
 

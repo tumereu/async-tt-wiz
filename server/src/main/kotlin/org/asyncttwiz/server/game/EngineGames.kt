@@ -278,7 +278,9 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
      */
     fun start(sql: DSLContext, play: UUID, seats: List<Seat>, starter: PlayerId?, author: UUID, limited: Boolean, live: (UUID) -> Boolean): Outcome {
         any = true
-        val engine = Engine.newGame(seats)
+        // STK-289: whether the players arrange their graveyards, once from the decks (CR 404.3)
+        val graveyards = org.asyncttwiz.protocol.game.GraveyardOrder.judge(seats)
+        val engine = Engine.newGame(seats, arrangeGraveyards = graveyards.arranged)
         val initial = GameModel(engine, TableState(secret = LineRandom.secret(secret())))
         val rootId = UUID.randomUUID()
         val store = EngineHistoryStore.create(sql, play, rootId, GameDefinitions.of(initial.engine), initial)
@@ -286,8 +288,9 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val builder = EventBuilder(initial, UUID.randomUUID().toString(), rootId.toString(), author.toString())
         // TRN-062: the game's rules give the first mulligan free (GameRules.STANDARD); TRN-170: the format's minimum deck size
         val options = startOptions(starter, limited)
-        org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Engine game {} starts: {} game, minimum deck size {} (companions), starter {}",
-            play, if (limited) "pod (limited)" else "constructed", options.minimumDeckSize, starter)
+        org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Engine game {} starts: {} game, minimum deck size {} (companions), starter {}, graveyards {}",
+            play, if (limited) "pod (limited)" else "constructed", options.minimumDeckSize, starter,
+            if (graveyards.arranged) "arranged by their owners (${graveyards.because.joinToString()})" else "not arranged")
         builder.perform(Input.StartGame(options))
         builder.answerRandoms()
         val event = builder.build()

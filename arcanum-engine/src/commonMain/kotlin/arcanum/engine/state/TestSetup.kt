@@ -103,6 +103,9 @@ class StateSetup internal constructor(private val state: GameState) {
     var skipFirstDraw: Boolean
         get() = state._skipFirstDraw
         set(value) { state._skipFirstDraw = value }
+    var arrangesGraveyards: Boolean
+        get() = state._arrangesGraveyards
+        set(value) { state._arrangesGraveyards = value }
 
     /** Changes [id]'s player state. */
     fun player(id: PlayerId, change: (PlayerState) -> PlayerState) = state.updatePlayer(id, change)

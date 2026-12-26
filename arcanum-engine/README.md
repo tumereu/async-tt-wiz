@@ -12,7 +12,7 @@ app. Design: `docs/specs/arcanum-automatum.md` §4.1 and §7 (§7.0 is the API, 
 Engine.view(state): View                         // characteristics after layers (CR 613), rules in force
 Engine.options(state, player[, view], prefs[, leftOut]): List<Input> // what a player may do now: exact (every input listed is accepted); leftOut gets why each cast and activation tried isn't listed
 Engine.perform(state, input[, view], prefs, trace?): Outcome // Outcome(changes, pending); never writes `state`; trace: see Tracing
-Engine.newGame(seats, startingLife, skipFirstDraw): GameState // a game before it begins; Input.StartGame starts it (CR 103)
+Engine.newGame(seats, startingLife, skipFirstDraw, arrangeGraveyards): GameState // a game before it begins; Input.StartGame starts it (CR 103)
 Engine.result(state): GameResult?                // Won(player) or Draw once the game is over (CR 104)
 Preferences(noSkipWhenNoChoice)                  // the players' settings, given to every call that reads them (see Skip when I have no choice)
 
@@ -219,7 +219,10 @@ seeded random games of cube cards, failing on any open player decision without a
 
 `Engine.newGame(seats)` makes the state before the game: each seat's deck is its library in the order given, its
 sideboard is outside the game (CR 103.2a), life is the starting life (CR 103.4), and the starting player skips their
-first draw in a two-player game (CR 103.8). `Input.StartGame(StartOptions(…))` then runs CR 103 as stages, each
+first draw in a two-player game (CR 103.8). With `arrangeGraveyards` the owners of two or more cards put into one graveyard at the
+same time arrange them (CR 404.3), in turn order, whatever put them there: a `Decision.ChooseObjects` of all of them, `orders` true, its
+text `ORDER_INTO_GRAVEYARD`, the first chosen on top. Tokens and copies aren't cards and aren't asked about; the order offered is the one
+made without asking; cards from a hidden zone are shown by the question to their owner only. Off (the default) nobody is asked. `Input.StartGame(StartOptions(…))` then runs CR 103 as stages, each
 committed once done (D58) and redone with its answers when it waits (D29): the starting player (given, chosen by a given
 chooser, or chosen by a player a host-answered die roll picks, CR 103.1); companion reveals in turn order when the deck
 meets the condition (CR 103.2b; one counting from the format's minimum deck size needs `StartOptions.minimumDeckSize`,
@@ -681,7 +684,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   put into a library, their owner arranges them (731.3a, 713.8a).
   "A card is put into [zone] from anywhere" happens for each card (`EventMatcher.components`; 731.3, 713.8), "dies" once; the cards of a merged
   permanent that is a token are moved by a replacement of a "card" being put into a zone, its tokens go where the permanent does
-  (`CardsApart`, 731.3e). In a graveyard they lie its own card first: their owner isn't asked to arrange them (404.3, asked nowhere).
+  (`CardsApart`, 731.3e). In a graveyard they lie its own card first: their owner arranges them only with `arrangeGraveyards` (404.3).
   A copy of a mutating spell merges as a token component (`Mutate.resolveCopy`, 707.10, 731.2d), and effects on the spell follow it onto the merged
   permanent (`Mutate.follow`, 702.140f). Not done: turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
   `epic/EpicTest`): as a spell with epic finishes resolving, an effect object that its controller can't cast spells and a repeating

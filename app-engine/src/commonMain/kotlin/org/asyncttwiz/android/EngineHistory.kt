@@ -234,6 +234,12 @@ object EngineEventText {
         }
         // HIS-062, HIS-288 (owner, 2026-12-24), CR 401.4: the order of a library's cards only their chooser may know, in a replay too (HIS-263)
         if (decision.player.value != viewer && hiddenOrder(decision)) return Answered("$who ordered the cards$assumed", emptyList())
+        // STK-289, CR 404.3: the graveyard's order from the top down, everyone's to read: "Bob ordered the cards going to their graveyard, from the
+        // top: Ember Cub, Hill Giant"
+        if (graveyardOrder(decision)) (input.answer as? Answer.Objects)?.let { a ->
+            return Answered("$who ordered the cards going to ${if (who == "You") "your" else "their"} graveyard$assumed, from the top: " +
+                a.chosen.joinToString { obj(it).card ?: "a card" }, named)
+        }
         val secretly = if (before.secret) " (secret)" else ""
         val text = when (val a = input.answer) {
             is Answer.YesNo -> when {
@@ -270,10 +276,15 @@ object EngineEventText {
 
     /**
      * HIS-062, HIS-288 (CR 401.4): whether [decision] puts cards in an order the other players may not know: every order the engine asks (cards
-     * going into a library or lying in one: scry, "in any order", a cost), but for the orders spells are cast and copies go on the Stack in.
+     * going into a library or lying in one: scry, "in any order", a cost), but for the orders spells are cast and copies go on the Stack in and
+     * cards lie in a graveyard in (STK-289).
      */
     private fun hiddenOrder(decision: Decision): Boolean = decision is Decision.ChooseObjects && decision.text.startsWith("Order") &&
-        !decision.text.startsWith("Order to cast") && !decision.text.startsWith("Order the copies")
+        !decision.text.startsWith("Order to cast") && !decision.text.startsWith("Order the copies") && !graveyardOrder(decision)
+
+    /** STK-289, CR 404.3: whether [decision] orders the cards going to its player's graveyard at the same time. */
+    private fun graveyardOrder(decision: Decision): Boolean =
+        (decision as? Decision.ChooseObjects)?.text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD
 
     /**
      * HIS-288 (CR 731.3a, 713.8a; push review 2026-12-24): when [decision] offers the cards of one merged or melded permanent, as its owner
@@ -570,8 +581,8 @@ object EngineEventText {
     }
 
     /** A target named in an event text as the viewer may see it ([text]), with whose its name is ([whose], an account id;
-     * null for a hidden card, whose words stay plain, HIS-240). */
-    private data class Named(val text: String, val whose: String?)
+     * null for a hidden card, whose words stay plain, HIS-240) and the [card]'s name alone where it is known to the viewer. */
+    private data class Named(val text: String, val whose: String?, val card: String? = null)
 
     /** HIS-243 (owner 2026-11-21): " targeting <targets>" after what was done, or nothing without targets. */
     private fun targeting(targets: List<Named>): String = if (targets.isEmpty()) "" else " targeting " + listed(targets.map { it.text })
@@ -627,7 +638,7 @@ object EngineEventText {
                 arcanum.api.Zone.Exile -> name?.let { "$it in exile" } ?: "a face-down card in exile"
                 else -> name?.let { "$of $it" } ?: "a card"
             }
-            return Named(text, owner.value.takeIf { name != null })
+            return Named(text, owner.value.takeIf { name != null }, name)
         }
         // Owner rule (2026-11-11): a stand-in shown because the target couldn't be named is a fault
         fun missing(what: String, standIn: String) = Named(org.asyncttwiz.protocol.Faults.placeholder("EngineEventText", what, standIn,

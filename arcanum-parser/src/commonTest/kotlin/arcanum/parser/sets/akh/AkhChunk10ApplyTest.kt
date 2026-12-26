@@ -107,7 +107,7 @@ class AkhChunk10ApplyTest {
             targets = listOf(slot("creature", creatureYouControl))),
     )
 
-    // CR 608.2c, 611.2c; audit: "other" is other than the Zombies the sentence before names, never other than the spell
+    // CR 608.2c, 611.2c; audit: "other" is other than the Zombies the sentence before names (as they were then), never other than the spell
     @Test
     fun inOketrasName() = card(
         name = "By Her Lantern",
@@ -116,8 +116,43 @@ class AkhChunk10ApplyTest {
         text = "Zombies you control get +2/+1 until end of turn. Other creatures you control get +1/+1 until end of turn.",
     ) parsesTo abilities(
         spell(
+            Step.Bind(Objects.Each(and(sub("Zombie"), you)), "group"),
             pump(Objects.Each(and(sub("Zombie"), you)), 2, 1),
-            pump(Objects.Each(and(not(and(sub("Zombie"), you)), creature, you)), 1, 1),
+            pump(Objects.Each(and(not(ObjectFilter.Is(Objects.Bound("group"))), creature, you)), 1, 1),
+        ),
+    )
+
+    private val small = Objects.Each(and(creature, you, ObjectFilter.Power(Comparison.AtMost, n(2))))
+    private val others = Objects.Each(and(not(ObjectFilter.Is(Objects.Bound("group"))), creature, you))
+
+    // CR 608.2c: the creatures are the ones with power 2 or less before they get +2/+2; only players do something in between
+    @Test
+    fun otherThanTheCreaturesNamedBeforeTheyGrew() = card(
+        name = "Lift the Meek",
+        cost = "{1}{W}",
+        type = "Instant",
+        text = "Creatures you control with power 2 or less get +2/+2 until end of turn. You gain 2 life. Other creatures you control get +1/+1 until end of turn.",
+    ) parsesTo abilities(
+        spell(
+            Step.Bind(small, "group"),
+            pump(small, 2, 2),
+            Step.Do(Effect.GainLife(Players.You, n(2))),
+            pump(others, 1, 1),
+        ),
+    )
+
+    // CR 608.2c: a condition on the second instruction doesn't change which creatures "other" leaves out
+    @Test
+    fun otherInsideAConditionIsOtherThanTheGroupToo() = card(
+        name = "Lift the Meeker",
+        cost = "{1}{W}",
+        type = "Instant",
+        text = "Creatures you control with power 2 or less get +2/+2 until end of turn. If you control an artifact, other creatures you control get +1/+1 until end of turn.",
+    ) parsesTo abilities(
+        spell(
+            Step.Bind(small, "group"),
+            pump(small, 2, 2),
+            Step.If(Condition.Exists(and(artifact, you), atLeast = 1), then = listOf(pump(others, 1, 1))),
         ),
     )
 

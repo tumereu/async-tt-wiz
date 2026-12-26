@@ -5,9 +5,11 @@ import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
+import arcanum.engine.cards.face
 import arcanum.engine.change.Changes
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.input.CastWay
 import arcanum.engine.input.Input
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.blb.resolveAll
@@ -50,6 +52,19 @@ class AkhChunk06GodsAndWalkersScenariosTest {
     private val dawnbreak = Cards.invent("Akh First Dawnbreak", "{W}", "Instant", "If this spell is the first spell you've cast this game, you gain 5 life.")
     private val cowled = Cards.invent("Akh Cowled Acolyte", "{4}{W}", "Creature — Human Cleric",
         "Morph {W} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)", "3/3")
+
+    // each half counts the spells of its own name; the left one also gains life if it is the first spell cast this game
+    private val lightWater = Cards.inventFaces("Split",
+        face("Akh Early Light", "{W}", "Sorcery", """
+            If this spell is the first spell you've cast this game, you gain 5 life.
+            If this spell was cast from your hand and you've cast another spell named Akh Early Light this game, you win the game.
+            Fuse (You may cast one or both halves of this card from your hand.)
+        """.trimIndent(), null, null, null),
+        face("Akh Late Water", "{U}", "Sorcery", """
+            If this spell was cast from your hand and you've cast another spell named Akh Late Water this game, you win the game.
+            Fuse (You may cast one or both halves of this card from your hand.)
+        """.trimIndent(), null, null, null),
+    )
 
     private val sentries = Cards.invent("Gravewatch Sentries", "{2}", "Artifact Creature — Cat",
         "Exile this creature: Each opponent chooses two cards in their graveyard and exiles the rest.", "2/2")
@@ -210,6 +225,49 @@ class AkhChunk06GodsAndWalkersScenariosTest {
             state.player(bob.id).lost shouldBe false
             state.player(carol.id).lost shouldBe false
         }
+    }
+
+    /** Alice casts the split card fused, then half [face] of another one: she wins. */
+    private fun fusedThenHalf(face: Int) = scenario(players = 3) {
+        alice.battlefield("Plains", "Island", "Plains", "Island")
+        alice.hand(lightWater, lightWater)
+        alice.casts(lightWater, way = CastWay(fused = true))
+        resolveAll()
+        // one spell, though it has two names: the first she cast this game (CR 702.102a)
+        expect {
+            alice.life shouldBe 25
+            state.player(bob.id).lost shouldBe false
+        }
+        alice.casts(lightWater, way = CastWay(face = face))
+        resolveAll()
+        expect {
+            state.player(alice.id).lost shouldBe false
+            state.player(bob.id).lost shouldBe true
+            state.player(carol.id).lost shouldBe true
+        }
+    }
+
+    // CR 702.102b, 709.4a, 709.4d, 201.2: a fused split spell has both its halves' names, so it is another spell of the left half's name
+    @Test
+    fun aFusedSpellCountsForItsLeftHalfsName() = fusedThenHalf(face = 0)
+
+    // CR 702.102b, 709.4a, 709.4d, 201.2: and of the right half's name
+    @Test
+    fun aFusedSpellCountsForItsRightHalfsName() = fusedThenHalf(face = 1)
+
+    // CR 709.3b, 201.2: a half cast alone has only its own name: the other half isn't another spell of that name, a fused one is
+    @Test
+    fun aHalfCastAloneCountsOnlyForItsOwnName() = scenario {
+        alice.battlefield("Plains", "Island", "Plains", "Island")
+        alice.hand(lightWater, lightWater, lightWater)
+        alice.casts(lightWater, way = CastWay(face = 0))
+        resolveAll()
+        alice.casts(lightWater, way = CastWay(face = 1))
+        resolveAll()
+        expect { state.player(bob.id).lost shouldBe false }
+        alice.casts(lightWater, way = CastWay(fused = true))
+        resolveAll()
+        expect { state.player(bob.id).lost shouldBe true }
     }
 
     // CR 601.2i, 708.4: a spell cast face down has no name, but is a spell cast this game all the same: the next one isn't the first

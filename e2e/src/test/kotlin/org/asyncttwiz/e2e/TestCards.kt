@@ -156,6 +156,11 @@ object TestCards {
     /** HIS-289 (problem report 6QKG9L, Killing Wave's wording with a fixed amount): a free sorcery asking each creature's controller
      * about each creature in turn. */
     val culling = card("Ember Culling", "Sorcery", "{0}", "For each creature, its controller sacrifices it unless they pay 2 life.")
+    /** STK-291 (Council's Judgment's wording): a free vote, and a free sorcery giving the other player two different permanents to vote for. */
+    val verdict = card("Ember Verdict", "Sorcery", "{0}", "Will of the council — Starting with you, each player votes for a nonland permanent " +
+        "you don't control. Exile each permanent with the most votes or tied for most votes.")
+    val goatGift = card("Goat for You", "Sorcery", "{0}", "Target opponent creates a 1/1 white Goat creature token.")
+    val bearGift = card("Bear for You", "Sorcery", "{0}", "Target opponent creates a 2/2 green Bear creature token.")
     /** STK-254 (owner, 2026-12-15; Remembered Ancient's wording on an enters trigger): a free creature entering with three +1/+1 counters
      * that may move any number of them onto other creatures, how many asked once per creature. */
     val hoarder = card("Ember Hoarder", "Creature — Elemental", "{0}", "This creature enters with three +1/+1 counters on it.\nWhen this " +

@@ -154,7 +154,12 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
                 ChoicePanelLog("${decision::class.simpleName} ${decision.id.value} of ${decision.player.value.take(8)}")
                 when {
                 flows.targeting -> flows.pick?.let { pick ->
-                    FlowTargetBar(flows, flow, play, pick, decisionSource(flows, flow, play, viewer, decision), names)
+                    // STK-291: the votes given before the viewer's own, over their pick
+                    val votes = flow.state.pending?.voting?.votes.orEmpty()
+                    if (votes.isNotEmpty()) Column {
+                        VotesPanel(flows, play, votes, names, decision)
+                        FlowTargetBar(flows, flow, play, pick, decisionSource(flows, flow, play, viewer, decision), names)
+                    } else FlowTargetBar(flows, flow, play, pick, decisionSource(flows, flow, play, viewer, decision), names)
                 }
                 // STK-049 (owner playtest 2026-11-09): a payment while something resolves is made on the table, its bar slim
                 flows.paying -> flows.payment?.let { payment ->
@@ -164,6 +169,9 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
                     otherName = name(decision.player.value))
                 }
             }
+            // STK-291 (owner, 2026-12-25): while another player votes, the votes given so far
+            decision != null && decision.player.value != viewer && flow.state.pending?.voting?.votes?.isNotEmpty() == true ->
+                VotesPanel(flows, play, flow.state.pending?.voting?.votes.orEmpty(), names, decision)
             // I-D56 §14: the waiting bar ([EngineAsyncHost]) says what the other player decides; nobody chooses or passes
             // for them (STK-031, STK-038 gone)
             holder != viewer -> {}

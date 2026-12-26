@@ -124,6 +124,8 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
     if (reveal.choice != null) return ChoiceRevealPanel(play, viewer, reveal, name, ownerName, chooserName, dismiss)
     // STK-257: the answers of a question asked once per object show as theirs ([names]: the players' names, the reader "You")
     if (reveal.answers != null) return PerObjectRevealPanel(play, viewer, reveal, names, dismiss)
+    // STK-291: a finished vote shows its votes
+    if (reveal.votes != null) return VoteResultPanel(play, viewer, reveal, names, dismiss)
     var hidden by remember(reveal) { mutableStateOf(false) }
     val inspector = remember(reveal) { ChoiceInspector() }
     val locate = LocalBoardLocate.current

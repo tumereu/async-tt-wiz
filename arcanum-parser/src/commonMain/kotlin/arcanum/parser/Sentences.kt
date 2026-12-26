@@ -1791,20 +1791,48 @@ internal class Sentences(
         return instructions.copy(steps = instructions.steps.map { read(it) })
     }
 
-    /** akh chunk 10: in a spell, "other" right after an instruction about a group is other than that group ("Zombies you control get +2/+1
+    /** akh chunk 10: in a spell, "other" after an instruction about a group is other than that group ("Zombies you control get +2/+1
      * until end of turn. Other creatures you control get +1/+1 until end of turn.", CR 608.2c), as it can't mean other than the spell
-     * ([otherThanTheTarget] first: a spell with one target means other than that one). */
+     * ([otherThanTheTarget] first: a spell with one target means other than that one). akh fixes: the group is named before that
+     * instruction happens, since what it does may change who matches ("Creatures you control with power 2 or less get +2/+2 …"); it is the
+     * last group named before, whatever only players do in between, and "If …" around either sentence doesn't change which one that is. */
     private fun otherThanTheGroupBefore(instructions: Instructions): Instructions {
-        fun group(step: Step): ObjectFilter? = when (val effect = (step as? Step.Do)?.effect) {
-            is Effect.ApplyMechanics -> (effect.affects as? Affected.Objects)?.objects
-            is Effect.PutCounters -> effect.objects
+        fun group(step: Step): Objects.Each? = when (step) {
+            is Step.If -> step.then.lastOrNull()?.takeIf { step.otherwise.isEmpty() }?.let { group(it) }
+            is Step.Do -> when (val effect = step.effect) {
+                is Effect.ApplyMechanics -> (effect.affects as? Affected.Objects)?.objects
+                is Effect.PutCounters -> effect.objects
+                is Effect.Destroy -> effect.objects
+                is Effect.Tap -> effect.objects
+                is Effect.Untap -> effect.objects
+                is Effect.Move -> effect.objects
+                is Effect.DealDamage -> effect.to.objects?.takeIf { effect.also.isEmpty() }
+                else -> null
+            }
             else -> null
-        }.let { (it as? Objects.Each)?.filter }
-        fun read(steps: List<Step>): List<Step> = steps.mapIndexed { i, step ->
-            val before = steps.getOrNull(i - 1)?.let { group(it) }?.takeIf { NOT_THIS !in ((it as? ObjectFilter.And)?.all ?: listOf(it)) }
-            if (before == null) step else otherThan(step, before)
+        }.let { it as? Objects.Each }?.takeIf { NOT_THIS !in ((it.filter as? ObjectFilter.And)?.all ?: listOf(it.filter)) }
+        fun onlyPlayers(step: Step): Boolean = (step as? Step.Do)?.effect.let { it is Effect.GainLife || it is Effect.LoseLife || it is Effect.Draw }
+        fun other(step: Step, excluded: ObjectFilter): Step = when (step) {
+            is Step.If -> step.copy(then = step.then.map { other(it, excluded) }, otherwise = step.otherwise.map { other(it, excluded) })
+            else -> otherThan(step, excluded)
         }
-        return instructions.copy(steps = read(instructions.steps),
+        val read = mutableListOf<Step>()
+        // the last group named: where its instruction is in [read], and the group
+        var before: Pair<Int, Objects.Each>? = null
+        var named = 0
+        instructions.steps.forEach { step ->
+            val changedStep = before?.let { (at, objects) ->
+                val name = if (named == 0) "group" else "group ${named + 1}"
+                other(step, ObjectFilter.Is(Objects.Bound(name))).takeIf { it != step }?.let { changed ->
+                    read.add(at, Step.Bind(objects, name))
+                    named++
+                    changed
+                }
+            }
+            read += changedStep ?: step
+            before = group(step)?.let { read.lastIndex to it } ?: before?.takeIf { changedStep == null && onlyPlayers(step) }
+        }
+        return instructions.copy(steps = read,
             modes = instructions.modes?.let { modes -> modes.copy(options = modes.options.map { it.copy(instructions = otherThanTheGroupBefore(it.instructions)) }) })
     }
 

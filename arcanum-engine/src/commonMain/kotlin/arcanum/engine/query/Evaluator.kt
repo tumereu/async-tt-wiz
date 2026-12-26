@@ -512,6 +512,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // mom: the player protecting each battle (CR 310.8)
         is Players.ProtectorOf -> objects(players.battles).mapNotNull { state.obj(it)?.protector }.distinct()
         // m20: the players attacked directly, not a planeswalker's controller or a battle's protector (CR 506.3)
+        // reaudit cr 27, CR 508.6: only the active player declares attackers (CR 508.1)
+        is Players.AttackedThisCombat -> if (state.turn.active !in players(players.by)) emptyList()
+            else declaredAttackers().mapNotNull { (it.target as? TargetRef.Player)?.id }.distinct()
         is Players.AttackedBy -> objects(players.attackers).mapNotNull { (attackOf(it)?.target as? TargetRef.Player)?.id }.distinct()
         Players.Holder -> listOfNotNull(ctx.holder)
         Players.Tested -> listOfNotNull(ctx.testedPlayer)
@@ -636,7 +639,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ObjectFilter.HasDealtDamage -> o?.dealtDamage == true // tdm
             // msh: the only creature declared as an attacker in this combat (CR 506.5)
             // mkm: declared as an attacker this combat, still attacking or not (CR 506.4)
-            ObjectFilter.AttackedThisCombat -> state.combat != null && state.turn.step != arcanum.api.TurnStep.BeginningOfCombat && declaredThisCombat(id)
+            ObjectFilter.AttackedThisCombat -> declaredAttackers().any { it.id == id }
             // reaudit cr 01: CR 506.5: attacking, and no other creature is, whatever was declared
             ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().map { it.id } == listOf(id)
             // msh: a target of one of these spells or abilities (CR 115.1)
@@ -1285,13 +1288,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
     }
 
-    /** msh: whether [id] was the only creature declared as an attacker in the latest declaration of attackers this turn
-     * (CR 506.5: a creature put onto the battlefield attacking doesn't change that). */
-    private fun declaredThisCombat(id: ObjectId): Boolean {
+    /** The attackers declared this combat (CR 508.1), as they were declared: also those that have left combat since, not creatures put onto the
+     * battlefield attacking (CR 508.4). None before the declaration and outside combat. */
+    private fun declaredAttackers(): List<arcanum.engine.state.Attacker> {
+        if (state.combat == null || state.turn.step == arcanum.api.TurnStep.BeginningOfCombat) return emptyList()
+        board.readingLog()
         val declared = state.eventsOf(state.turn.number).lastOrNull { c ->
             c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings
-        } as? arcanum.engine.change.Change.Combat ?: return false
-        return declared.after?.attackers.orEmpty().any { it.id == id }
+        } as? arcanum.engine.change.Change.Combat
+        return declared?.after?.attackers.orEmpty()
     }
 
     /** afr pack tactics: the total power of the attackers declared this combat, each as it became attacking (CR 508.1k); 0 before

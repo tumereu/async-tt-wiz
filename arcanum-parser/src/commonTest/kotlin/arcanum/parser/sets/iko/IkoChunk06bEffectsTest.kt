@@ -117,7 +117,8 @@ class IkoChunk06bEffectsTest {
         triggered(entersSelf,
             Step.Choose(Choice.Objects(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("opponent")))), n(1), n(1)),
                 bind = "chosen", chooser = Players.Target("opponent")),
-            counters(chosen, 1, keyword(Keyword.Deathtouch)),
+            // CR 122.6: that player puts it
+            doing(Effect.PutCounters(chosen, keyword(Keyword.Deathtouch), n(1), by = Players.Target("opponent"))),
             targets = listOf(targetOpponent)),
     )
 

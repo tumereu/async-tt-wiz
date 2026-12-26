@@ -1417,6 +1417,8 @@ internal object Effects {
 
     private fun putCounters(scope: Scope, effect: Effect.PutCounters) {
         val act = scope.act
+        // hou chunk 12: the player told to put them puts them, not the spell's controller (CR 122.6)
+        val cause = effect.by?.let { scope.players(it).firstOrNull() }?.let { scope.cause.copy(controller = it) } ?: scope.cause
         val ids = scope.objects(effect.objects).filter { act.state.obj(it) != null }.distinct()
         val divided = scope.cause.item?.divided.orEmpty()
         if (effect.distributed && divided.isEmpty() && ids.size > 1) {
@@ -1427,7 +1429,7 @@ internal object Effects {
             val shares = (act.ask { id ->
                 arcanum.engine.decision.Decision.Divide(id, scope.you, scope.self, total, ids.map { TargetRef.Object(it) }, 1)
             } as Answer.Division).shares
-            val got = shares.filter { s -> Actions.putCounters(act, scope.cause, s.target, effect.kind, s.amount) > 0 }
+            val got = shares.filter { s -> Actions.putCounters(act, cause, s.target, effect.kind, s.amount) > 0 }
             scope.bind(effect.postBind, NamedValue.Objects(got.mapNotNull { (it.target as? TargetRef.Object)?.id }))
             return
         }
@@ -1437,7 +1439,7 @@ internal object Effects {
         // reaudit2: the objects counters were actually put on ("If you put +1/+1 counters on five Dragons this way", CR 609.3, 603.12)
         val got = ids.filter { id ->
             val share = divided.firstOrNull { it.target == TargetRef.Object(id) }?.amount
-            Actions.putCounters(act, scope.cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount)) > 0
+            Actions.putCounters(act, cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount)) > 0
         }
         scope.bind(effect.postBind, NamedValue.Objects(got))
     }

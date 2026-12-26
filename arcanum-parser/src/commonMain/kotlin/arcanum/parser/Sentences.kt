@@ -9578,8 +9578,8 @@ internal class Sentences(
             val theirs = Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             if (m.groupValues[3] != "each") return listOf(
                 Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = player),
-                Step.Do(Effect.PutCounters(Objects.Bound("chosen"), kind, Value.Fixed(1))))
-            return listOf(Step.Do(Effect.PutCounters(Objects.Each(theirs), kind, Value.Fixed(1))))
+                Step.Do(Effect.PutCounters(Objects.Bound("chosen"), kind, Value.Fixed(1), by = player)))
+            return listOf(Step.Do(Effect.PutCounters(Objects.Each(theirs), kind, Value.Fixed(1), by = player)))
         }
         // stx chunk 06: Academic Probation: "Opponents can't cast spells with the chosen name until your next turn." (the name chosen before, CR 611.2c)
         Stx.OPPONENTS_CANT_CAST_CHOSEN_NAME_UNTIL.matchEntire(sentence)?.let {
@@ -36988,7 +36988,8 @@ internal class Sentences(
         // they add {C} for each counter on it." (CR 505.1: the precombat main phase; the mana goes to that player)
         Spm.EACH_PLAYERS_MAIN_MAY_COUNTER_ADD_C.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return Ability.Triggered(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.PrecombatMain, PlayerFilter.Any)), Instructions(steps = listOf(
-                Step.Pay(steps = listOf(Step.Do(Effect.PutCounters(Objects.Self, spmP1P1, Value.Fixed(1)))), payer = Players.EventPlayer, bind = "paid"),
+                Step.Pay(steps = listOf(Step.Do(Effect.PutCounters(Objects.Self, spmP1P1, Value.Fixed(1), by = Players.EventPlayer))),
+                    payer = Players.EventPlayer, bind = "paid"),
                 Step.If(arcanum.api.Condition.Did("paid"), then = listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{C}")!!,
                     times = Value.Of(arcanum.api.NumericProperty.Counters(null), Objects.Self, arcanum.api.Combine.Single))), Players.EventPlayer)))))))
         }
@@ -45466,8 +45467,26 @@ internal fun thatPlayerOfTheTarget(instructions: Instructions): Instructions {
 private fun unlessPays(payer: Players, cost: Cost, steps: List<Step>): List<Step> {
     val bind = if (kotlinx.serialization.json.Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), steps)
             .contains("\"paid\"")) "unless-paid" else "paid"
-    return listOf(Step.Pay(cost, payer = payer, bind = bind),
+    return listOf(Step.Pay(otherThanTheirs(payer, cost), payer = payer, bind = bind),
         Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did(bind)), then = steps))
+}
+
+/** hou chunk 12: "Its controller loses 3 life unless they sacrifice another nonland permanent": where the payer is the controller of an object
+ * other than this one, "another" is other than that object (CR 608.2c), not other than this object. */
+private fun otherThanTheirs(payer: Players, cost: Cost): Cost {
+    val theirs = (payer as? Players.ControllerOf)?.objects?.takeIf { it != Objects.Self } ?: return cost
+    val self = ObjectFilter.Not(ObjectFilter.Is(Objects.Self))
+    fun filter(f: ObjectFilter): ObjectFilter = when (f) {
+        self -> ObjectFilter.Not(ObjectFilter.Is(theirs))
+        is ObjectFilter.And -> ObjectFilter.And(f.all.map(::filter))
+        else -> f
+    }
+    fun part(p: CostPart): CostPart = when (p) {
+        is CostPart.OneOf -> CostPart.OneOf(p.options.map { otherThanTheirs(payer, it) })
+        is CostPart.Sacrifice -> (p.what as? CostObjects.Choose)?.let { p.copy(what = it.copy(filter = filter(it.filter))) } ?: p
+        else -> p
+    }
+    return cost.copy(parts = cost.parts.map(::part))
 }
 
 internal fun String.removeArticle() = removePrefix("a ").removePrefix("an ")

@@ -730,3 +730,7 @@ number	item	screenshot	catalog	decisions	sequence
 1143	The other player waiting while the cards are put in order	search-both/other-waiting.png	STK-292		A library and graveyard searched together
 1144	The order after dragging the first card down	search-both/order-dragged.png	STK-292 STK-183	ChooseObjects	A library and graveyard searched together
 1145	The same search with an empty graveyard	search-both/empty-graveyard.png	STK-292	ChooseObjects	A library and graveyard searched together
+1146	A colour for every card, chosen as the permanent enters	every-card-colored/picker.png	TBL-254	ChooseColor	Every card coloured
+1147	The board after it: "Blue" on its permanent, changed colours on the others	every-card-colored/board.png	TBL-254 TBL-113 TBL-245		Every card coloured
+1148	Inspect of a card in hand: its colour, the one added and what adds it	every-card-colored/inspect-hand.png	TBL-254		Every card coloured
+1149	Inspect of a permanent with the added colour	every-card-colored/inspect-permanent.png	TBL-254 TBL-104		Every card coloured

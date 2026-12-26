@@ -215,6 +215,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val BEAR_GIFT = "Bear for You"
         /** STK-292 (Doomsday's wording): a free search of one's library and graveyard for five cards, the rest exiled. */
         const val WINNOWING = "Ember Winnowing"
+        /** TBL-254 (Painter's Servant's wording): a free creature whose chosen colour every card is in addition to its other colours. */
+        const val TINTER = "Ember Tinter"
         /** STK-254 (owner, 2026-12-15; Remembered Ancient's wording on an enters trigger): a free creature entering with three +1/+1 counters
          * that may move any number of them onto the other creatures: how many is asked once per creature. */
         const val HOARDER = "Ember Hoarder"
@@ -438,6 +440,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("bear-gift", Choices.BEAR_GIFT, "Sorcery", "Target opponent creates a 2/2 green Bear creature token."),
         free("winnowing", Choices.WINNOWING, "Sorcery", "Search your library and graveyard for five cards and exile the rest. Put the chosen " +
             "cards on top of your library in any order. You lose half your life, rounded up."),
+        free("tinter", Choices.TINTER, "Artifact Creature — Scarecrow", "As this creature enters, choose a color.\nAll cards that aren't on the " +
+            "battlefield, spells, and permanents are the chosen color in addition to their other colors.", "1", "3"),
         free("hoarder", Choices.HOARDER, "Creature — Elemental", "This creature enters with three +1/+1 counters on it.\nWhen this creature " +
             "enters, you may move any number of +1/+1 counters from this creature onto other creatures.", "0", "1"),
         free("reckoning", Choices.RECKONING, "Sorcery", "Each player chooses a permanent they control of each permanent type and sacrifices the rest."),

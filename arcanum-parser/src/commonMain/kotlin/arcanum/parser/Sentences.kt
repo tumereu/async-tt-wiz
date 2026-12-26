@@ -38603,6 +38603,11 @@ internal class Sentences(
             val sources = Filters.abilitySource(m.groupValues[1]) ?: return null // m19 sweep: a permanent's (CR 109.2)
             return Ability.Static(listOf(Mechanic.TriggersAdditionalTime(null, sources)), affects = eclSelfOnly)
         }
+        // vcube chunk 10: "All cards that aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors."
+        Vcube.EVERYTHING_IS_COLOR_TOO.matchEntire(line)?.let { m ->
+            val color = if (m.groupValues[1] == "the chosen color") ColorRef.Remembered(CHOSEN_COLOR) else ColorRef.Literal(Tokens.color(m.groupValues[1]) ?: return null)
+            return Ability.Static(listOf(Mechanic.SetColors(listOf(color), add = true)), affects = Affected.Objects(arcanum.api.EveryObject.objects))
+        }
         // ecl chunk 14: "Enchanted land is the chosen color." (layer 5)
         if (line == "Enchanted land is the chosen color.")
             return Ability.Static(listOf(Mechanic.SetColors(listOf(ColorRef.Remembered(CHOSEN_COLOR)))), affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))

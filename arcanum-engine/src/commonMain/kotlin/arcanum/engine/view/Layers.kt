@@ -181,6 +181,8 @@ internal data class Partial(
     val controller: PlayerId?,
     /** Keywords it can't have (CR 613.1f). */
     val cantHave: Set<KeywordKind> = emptySet(),
+    /** vcube: [ObjectView.coloredWithAll]. */
+    val coloredWithAll: ColoredWithAll? = null,
 )
 
 /** The board part-way through the layers: the evaluator reads characteristics as far as they are worked out. */
@@ -275,7 +277,10 @@ private sealed interface Op {
     data object LoseAllCreatureTypes : Op
     /** fin: no land types (layer 4). */
     data object LoseAllLandTypes : Op
-    data class Colors(val colors: List<Color>, val add: Boolean) : Op
+    /** vcube: [withAll], the object whose effect colors every object of the game ([ColoredWithAll]). */
+    data class Colors(val colors: List<Color>, val add: Boolean, val withAll: ObjectId? = null) : Op {
+        fun on(before: List<Color>): List<Color> = Color.all.filter { it in colors || (add && it in before) }
+    }
     data class Gain(val abilities: List<AbilityInstance>) : Op
     /** rix chunk 03: [exceptMana], all but the mana abilities (CR 605.1a, 605.1b). */
     data class Lose(val keyword: KeywordKind?, val exceptMana: Boolean = false) : Op
@@ -688,7 +693,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             Mechanic.AllCreatureTypes -> Op.AllCreatureTypes
             Mechanic.LoseAllCreatureTypes -> Op.LoseAllCreatureTypes
             Mechanic.LoseAllLandTypes -> Op.LoseAllLandTypes
-            is Mechanic.SetColors -> Op.Colors(mechanic.colors.flatMap { ev.colors(it) }.distinct(), mechanic.add)
+            is Mechanic.SetColors -> Op.Colors(mechanic.colors.flatMap { ev.colors(it) }.distinct(), mechanic.add,
+                withAll = e.self.takeIf { mechanic.add && (e.affects as? Affected.Objects)?.objects == arcanum.api.EveryObject.objects })
             is Mechanic.GainAbilities -> Op.Gain(Copiable.expand(mechanic.abilities.mapIndexed { i, ability ->
                 AbilityInstance(ability, grantOrigin(e, index, i), e.timestamp)
             }))
@@ -775,7 +781,12 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             // ecl: its creature types (also every creature type from changeling) are gone; other subtypes stay
             Op.LoseAllCreatureTypes -> p.copy(chars = c.copy(allCreatureTypes = false, subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Creature }))
             Op.LoseAllLandTypes -> p.copy(chars = c.copy(subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Land }))
-            is Op.Colors -> p.copy(chars = c.copy(colors = Color.all.filter { it in op.colors || (op.add && it in c.colors) }))
+            is Op.Colors -> p.copy(chars = c.copy(colors = op.on(c.colors)), coloredWithAll = when {
+                // No color chosen (CR 607.2d): nothing is added
+                op.withAll != null && op.colors.isEmpty() -> p.coloredWithAll
+                op.withAll != null -> ColoredWithAll(p.coloredWithAll?.otherwise ?: c.colors, p.coloredWithAll?.by.orEmpty() + op.withAll)
+                else -> p.coloredWithAll?.let { it.copy(otherwise = op.on(it.otherwise)) }
+            })
             // cr 19, CR 400.7b: a grant that goes on applying and the static ability it came from give the same ability once
             is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) ||
                 keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
@@ -926,6 +937,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 characteristics = board.work[o.id]?.chars?.let { withAdditionalCosts(it, objectMechanics[o.id]) }, mechanics = objectMechanics[o.id].orEmpty(),
                 summoningSick = evaluator.summoningSick(o, controller), obj = o, base = initial[o.id], copiable = copiable.values(o.id),
                 basePower = board.basePowers[o.id], statuses = viewStatuses(o, board.work[o.id]?.chars), links = links[o.id].orEmpty(),
+                coloredWithAll = board.work[o.id]?.coloredWithAll,
             )
         }
         state.stackItems.values.filter { it.kind is StackItemKind.SpellCopy }.forEach { item ->
@@ -933,6 +945,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 id = item.id, owner = item.controller, controller = board.work[item.id]?.controller ?: item.controller,
                 zone = Zone.Stack, characteristics = board.work[item.id]?.chars, mechanics = objectMechanics[item.id].orEmpty(),
                 summoningSick = false, obj = null, base = initial[item.id], copiable = copiable.values(item.id),
+                coloredWithAll = board.work[item.id]?.coloredWithAll,
             )
         }
         val players = state.players.associate { it.id to PlayerView(it.id, it.life, playerMechanics[it.id].orEmpty(), it.statuses) }

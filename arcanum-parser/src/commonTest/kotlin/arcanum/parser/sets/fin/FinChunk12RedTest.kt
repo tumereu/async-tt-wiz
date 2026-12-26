@@ -33,6 +33,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -201,8 +202,8 @@ class FinChunk12RedTest {
         text = "Target creature you control deals X damage to any other target and X damage to itself, where X is its power.",
     ) parsesTo abilities(
         spell(
-            damage(power(target("creature")), toAny.copy(), source = target("creature")),
-            damage(power(target("creature")), toObjects(target("creature")), source = target("creature")),
+            atOnce(damage(power(target("creature")), toAny.copy(), source = target("creature")),
+                damage(power(target("creature")), toObjects(target("creature")), source = target("creature"))),
             targets = listOf(slot("creature", creatureYouControl), anyTarget.copy(distinctFrom = listOf("creature")))),
     )
 
@@ -282,7 +283,7 @@ class FinChunk12RedTest {
         type = "Instant",
         text = "Judgment Strike deals 5 damage to target creature and X damage to that creature's controller, where X is the number of Equipment you control.",
     ) parsesTo abilities(
-        spell(damage(5, toObjects(target("creature"))), damage(count(and(equipment, you)), Recipients(players = Players.ControllerOf(target("creature")))),
+        spell(atOnce(damage(5, toObjects(target("creature"))), damage(count(and(equipment, you)), Recipients(players = Players.ControllerOf(target("creature"))))),
             targets = listOf(slot("creature", creature))),
     )
 

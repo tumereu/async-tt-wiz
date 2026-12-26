@@ -19,6 +19,8 @@ Adding a set to Arcanum: follow [set-work/README.md](set-work/README.md).
   data lists among its keywords (keyword abilities and actions, token kinds such as Food or "Role token"; ability and flavor
   words aside) must have a plain-words explanation in `RulesGlossary` that its text is found to name, and it fails listing
   each gap: set work adds the explanations its set's new words need. `./scripts/gradle.sh :arcanum-tools:setSupport [-Psets=LTR,BLB]`
+  A code with a `~/projects/atw-cache/set-plans/CODE/names.txt` is a card list (`CardList.kt`; `set-work/README.md`, "Card lists"): every
+  tool here that takes set codes takes it as a set of those cards
 - `parseParity`: the browser parses card text on Kotlin/Wasm, Android on the JVM, so every card setSupport checks and every card of
   `supported-cards.txt` must parse the same on both: `parseParityInputs` writes them from the pinned file to the root build folder's
   `arcanum/parse-parity/inputs.jsonl`, arcanum-parser's `ParseParityTest` parses them on each platform (`jvmParityTest`,

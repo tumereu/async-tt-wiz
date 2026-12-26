@@ -21,6 +21,13 @@ internal class HeldWorker : EngineWorker {
     }
     override fun frame(work: () -> Unit) = EngineWorker.Background.frame { main(work) }
 
+    /** Shows only the next thing held (main thread), the rest still waiting; false when nothing is held. */
+    fun releaseNext(): Boolean {
+        val work = held.poll() ?: return false
+        work(); observe()
+        return true
+    }
+
     fun release() {
         holding = false
         while (true) { val work = held.poll() ?: break; work(); observe() }

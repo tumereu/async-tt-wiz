@@ -8,6 +8,7 @@ import org.asyncttwiz.automatum.EngineProjection
 import org.asyncttwiz.automatum.boundary.BoardMirror
 import org.asyncttwiz.automatum.boundary.BoardStatesIn
 import org.asyncttwiz.automatum.boundary.BoardStatesOut
+import org.asyncttwiz.automatum.boundary.GoneTokenWire
 import org.asyncttwiz.automatum.boundary.HeldWire
 import org.asyncttwiz.automatum.boundary.ListDelta
 import org.asyncttwiz.automatum.boundary.MirrorShadow
@@ -77,6 +78,7 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
         }
         val status = StatusWire.of(shown.status, ref)
         val noted = notes.map { NoteWire.of(it, ref) }
+        val macroTokens = shown.macroTokens.values.map { token -> definitions.hold(token.definition); GoneTokenWire(token.card, token.values) }
         // Every event referred to is known now: those the page lacks go with the message
         val sent = events.take()
         val defined = definitions.take()
@@ -88,9 +90,10 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
             lineDelta, shown.held.size, transition, shown.needsReload, shown.pausing, shown.takingBack, shown.reveal, olderDelta,
             shown.olderComplete, shown.show, shown.showDone, shown.takeBack?.let { HeldWire(it.by, it.undo) }, shown.branchStop,
             turnChange, shown.combatHold, shown.ownActionShown, shown.opponentAt, shown.moments, shown.ownStepHeld, shown.coming, noted,
-            rest = rest, requestHeld = shown.requestHeld, ownStepComes = shown.ownStepComes, landing = landing,
+            rest = rest, requestHeld = shown.requestHeld, macroTokens = macroTokens, ownStepComes = shown.ownStepComes, landing = landing,
             landingUnknown = shown.landingUnknown, entries = shown.entries, macros = shown.macros,
-            coins = shown.coins.map { org.asyncttwiz.automatum.boundary.CoinWire(it.serial, it.flip.player, it.flip.won, it.flip.called) })
+            coins = shown.coins.map { org.asyncttwiz.automatum.boundary.CoinWire(it.serial, it.flip.player, it.flip.won, it.flip.called) },
+            answerFollows = shown.answerFollows, watched = shown.watched)
         // Both sides keep the events of the page's mirror line, the shown line and the older history loaded
         events.retain(retained(shadow.lineIds, lineIds, olderIds))
         return out
@@ -271,8 +274,9 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
             w.pausing, w.takingBack, w.reveal, olderIds.map(events::get), w.olderComplete, w.show, w.showDone,
             w.takeBack?.let { EngineGame.Held(it.by, it.undo) }, w.branchStop, turnChange, w.combatHold, w.ownActionShown, w.opponentAt,
             w.moments, w.ownStepHeld, ownStepComes = w.ownStepComes, coming = w.coming, engine = state, rest = rest, landing = landing,
+            macroTokens = w.macroTokens.associate { it.card.id to GoneToken(it.card, definitions[it.card.definition], it.values) },
             landingUnknown = w.landingUnknown, requestHeld = w.requestHeld, entries = w.entries, macros = w.macros,
-            coins = w.coins.map { ShownCoin(it.serial, CoinFlip(it.player, it.won, it.called)) })
+            coins = w.coins.map { ShownCoin(it.serial, CoinFlip(it.player, it.won, it.called)) }, answerFollows = w.answerFollows, watched = w.watched)
         val notes = w.notes.map { it.restored(events::get) }
         events.retain(ShownEncoder.retained(mirror.events, lineIds, olderIds))
         return Decoded(shown, notes)

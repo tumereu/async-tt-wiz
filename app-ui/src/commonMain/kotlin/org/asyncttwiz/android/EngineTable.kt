@@ -100,8 +100,15 @@ interface EngineRoutes {
     /** Whether the viewer's response mode for this game is Control (STK-036): the step arrow's words depend on it (TRN-063). */
     fun control(): Boolean = false
 
+    /** STK-283: whether it is Quick: the mode they act in, so not while they record a macro (Control then, STK-277). */
+    fun quick(): Boolean = false
+
     /** HIS-110: whether the other player's reveal panel is open: it comes before any choice panel of the viewer's. */
     fun revealing(): Boolean = false
+
+    /** STK-268 (owner, 2026-12-23): whether the viewer, recording a macro, is asked what they mean by a choice just made: it comes before
+     * any choice panel of theirs. */
+    fun askingMeaning(): Boolean = false
 
     /** HIS-112, STK-058, TBL-125 (owner playtest 2026-11-15): why a choice asked while something resolves waits before its
      * panel opens (a play shown still flying or showing, the top entry's arrows, the board's steps up to it), or null. */
@@ -171,6 +178,9 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     fun acknowledgeResult() = acknowledge()
     val engine: EngineGame? get() = game()
 
+    /** HIS-279: the rounds to skip the player set in the notice of the other player's repeat (its run to them), kept while the notice
+     * makes way for another panel or the timeline. */
+    var skipRounds by mutableStateOf<Pair<String, Int>?>(null)
     /** The rewind dialog (hold Undo, or an undo that needs the other player's approval): its chosen target. */
     var rewind by mutableStateOf<RewindChoice?>(null)
     /** The note shown now (SYS-012's refusal note, HIS-115's "<name> took a mulligan · your turn stands", …), each told once. */
@@ -325,9 +335,13 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
 
     fun status(): GameDevice.Status? = game()?.observedShown?.status
 
-    override fun control(): Boolean = game()?.observedShown?.settings?.mode == ResponseMode.FullControl
+    override fun control(): Boolean = game()?.observedShown?.mode == ResponseMode.FullControl
+
+    override fun quick(): Boolean = game()?.observedShown?.mode == ResponseMode.AutoSkip
 
     override fun revealing(): Boolean = openReveal() != null
+
+    override fun askingMeaning(): Boolean = game()?.observedShown?.macros?.recording?.let { !it.reviewing && it.ask != null } == true
 
     /** [choiceHeld]'s answer, set by the table (read as snapshot state where it can be). */
     var choiceHold: () -> String? = { null }
@@ -335,6 +349,11 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     override fun choiceHeld(): String? = choiceHold()
 
     override fun notAskedWhereItRests(decision: arcanum.engine.decision.Decision, play: TableBoard): String? {
+        // STK-261 (problem report 6NTXY5): the player's own action's early board, shown before the device answers the question it
+        // opened by itself (their remembered order of triggers after a land play): it never rests there
+        val published = game()?.observedShown
+        if (published != null && published.ownActionShown && published.answerFollows && published.engine.pending?.decision == decision)
+            return "the own action's early board v${published.version}: the device answers it by itself next, in the action's event"
         // The point the view comes to rest at ([real]): a stop in playback (an assumed answer in Control, STK-237) rests on its
         // question; with no rest point or landing ahead, the live board
         val real = real(play)
@@ -887,11 +906,13 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
         ({ set(SettingsChange.ToggleAutotap) } to settings.autotap)
     // TRN-059, HIS-095 (owner 2026-11-07, report WDKHSB): catch-up playback's response mode cell is live play's (name,
     // colour, a tap going on to the next mode), so the mode it stops by always shows
-    val mode = Triple("Response mode", "${settings.mode.label()}\n(mode)", Icons.Outlined.Tune) to
+    val mode = Triple("Response mode", "${shown.mode.label()}\n(mode)", Icons.Outlined.Tune) to
         ({ set(SettingsChange.NextMode) } to null)
     // TRN-059 (owner playtest 2026-11-12, the always-show rule): the three cells always show in the same places; in catch-up
     // playback, where the device assumes nothing, Assume resolves stays greyed (a tap shakes it, holding it says why)
     val assumeIdle = shown.behind
+    // STK-277 (owner, 2026-12-24): while a macro is recorded the cell shows Control, and a tap shakes it (holding it says why)
+    val modeLocked = shown.modeHeld
     val cells = listOf(
         mode,
         // TRN-059: a tap goes on to the next of Never, Normal, When they have no mana and Always
@@ -906,20 +927,21 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
         // TRN-059 (owner playtest 2026-11-06): the mode and Assume cells always fill in their choice's colour; the
         // toggles fill violet when on
         val fillColor = when {
-            name == "Response mode" -> settings.mode.color()
+            name == "Response mode" -> shown.mode.color()
             choice -> settings.assume.color()
             else -> AutomatumViolet
         }
         val filled = (on == true || on == null) && !greyed
         val tooltip = when (name) {
-            "Response mode" -> "Response mode: ${settings.mode.label()}. ${settings.mode.meaning()} ${PointerWords.tap()} for the next mode; it applies from the next point on."
+            "Response mode" -> "Response mode: ${shown.mode.label()}. ${shown.mode.meaning()} ${PointerWords.tap()} for the next mode; it applies from the next point on."
             "Assume resolves setting" -> "Assume resolves: ${settings.assume.label()}. ${settings.assume.meaning()} ${PointerWords.tap()} for the next choice."
             else -> "Autotap mana sources: casting pays by itself, with mana in your pool first"
         }
-        val control = MenuControl(name, enabled && !greyed, selected = on == true, color = fillColor,
-            refused = if (greyed) assumeIdleReason(settings.assume) else null) { toggle() }
+        val locked = name == "Response mode" && modeLocked
+        val control = MenuControl(name, enabled && !greyed && !locked, selected = on == true, color = fillColor,
+            refused = if (greyed) assumeIdleReason(settings.assume) else if (locked) recordingModeReason(settings.mode, here = shown.recording) else null) { toggle() }
         RingPress(control, Modifier.weight(1f).height(48.dp).semantics {
-                stateDescription = if (choice) settings.assume.label() else if (on == null) settings.mode.label() else if (filled) "On" else "Off" },
+                stateDescription = if (choice) settings.assume.label() else if (on == null) shown.mode.label() else if (filled) "On" else "Off" },
             fillColor, fill = if (filled) fillColor else Color.White, role = if (on == null) Role.Button else Role.Switch,
             tooltip = tooltip) {
             val ink = (if (filled) Color.White else MenuInk).let { it.copy(alpha = if (enabled && !greyed) 1f else .45f) }
@@ -930,7 +952,7 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
                     if (on != null) Icon(if (filled) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
                         Modifier.size(13.dp), tint = ink)
                 }
-                Text(if (on == null && !choice) settings.mode.label() else label, color = ink, fontSize = 11.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
+                Text(if (on == null && !choice) shown.mode.label() else label, color = ink, fontSize = 11.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
                     maxLines = 2, textAlign = TextAlign.Center, fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium,
                     overflow = TextOverflow.Ellipsis)
             }
@@ -939,10 +961,15 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
 }
 
 /** WEB-031 (M): the next response mode (Control, Normal, Quick), as a tap on the quick actions' mode cell does; false without
- * a game shown. */
+ * a game shown, and while a macro is recorded (Control then, STK-277). */
 fun EngineTableRoutes.nextResponseMode(): Boolean {
     val game = engine ?: return false
-    val settings = game.observedShown?.settings ?: return false
+    val shown = game.observedShown ?: return false
+    val settings = shown.settings
+    if (shown.modeHeld) {
+        AppLog.info("game", "Response mode by its hotkey: stays Control while a macro is ${if (shown.recording) "recorded" else "gone on with on another device"} (set: ${settings.mode.label()})")
+        return false
+    }
     val next = MODES[(MODES.indexOf(settings.mode) + 1) % MODES.size]
     AppLog.info("game", "Response mode by its hotkey: ${settings.mode.label()} -> ${next.label()}")
     game.change(SettingsChange.NextMode); pump()
@@ -956,8 +983,9 @@ fun EngineTableRoutes.nextResponseMode(): Boolean {
  */
 fun EngineTableRoutes.holdControl(key: String): ResponseMode? {
     val game = engine ?: return null
-    val settings = game.observedShown?.settings ?: return null
-    if (settings.mode == ResponseMode.FullControl) {
+    val shown = game.observedShown ?: return null
+    val settings = shown.settings
+    if (shown.mode == ResponseMode.FullControl) {
         AppLog.info("game", "Response mode held in Control by $key: already Control")
         return null
     }
@@ -977,6 +1005,14 @@ fun EngineTableRoutes.releaseControl(previous: ResponseMode, why: String) {
     AppLog.info("game", "Response mode hold ended ($why): Control -> ${previous.label()}")
     // Only while still Control on the device (a change made meanwhile is kept)
     game.change(SettingsChange.Mode(previous, onlyFrom = ResponseMode.FullControl)); pump()
+}
+
+/** STK-277: what holding the response mode's cell says while it is Control for a macro, recorded [here] or gone on with on another device of the player's; [set]: their own mode. */
+fun recordingModeReason(set: ResponseMode, here: Boolean = true): String {
+    val until = if (here) "once the recording ends." else "after your next action here."
+    return "Response mode: Control " + (if (here) "while you record a macro, so every pass and choice is yours to make. "
+        else "while you record or repeat a macro on another device, or did so before the app was closed. ") +
+        if (set == ResponseMode.FullControl) "You can change it $until" else "It is ${set.label()} again $until"
 }
 
 /** TRN-059: what holding the greyed Assume resolves cell says in catch-up playback, where the device assumes nothing. */
@@ -1225,8 +1261,6 @@ fun playbackWait(shown: GameEvent?, delay: Long, mode: ResponseMode, previous: G
     shown.engine == null && shown.table.all { it is TableChange.AttackDraft || it is TableChange.BlockDraft ||
         it is TableChange.EarlyAnswered } -> QUICK_PLAYBACK_MS
     EnginePlaybackPace.leavesStackEntry(shown) -> 0L
-    // HIS-279 (Macros, owner 2026-12-06): the rounds of the other player's repeat go by at a quick pace
-    shown.macro != null -> minOf(delay, QUICK_PLAYBACK_MS)
     else -> delay
 }
 
@@ -1261,7 +1295,7 @@ private fun EnginePlayback(routes: EngineTableRoutes) {
         // was refused for playback (the backlog's "opening a game from its very first event", e2e OpeningKeepTest)
         val opening = shown.board.engine?.state?.turn?.number == 0
         val wait = if (last != null && last.id == shown.showDone) 0L
-            else playbackWait(last, playbackDelay(multiplier), shown.settings.mode, shown.held.getOrNull(shown.held.size - 2), opening)
+            else playbackWait(last, playbackDelay(multiplier), shown.mode, shown.held.getOrNull(shown.held.size - 2), opening)
         val stack = routes.stackAnimation
         if (!shown.takingBack && stack.busy) snapshotFlow { stack.busy }.first { !it }
         if (!shown.takingBack && stack.driven && last != null && EnginePlaybackPace.leavesStackEntry(last)) {

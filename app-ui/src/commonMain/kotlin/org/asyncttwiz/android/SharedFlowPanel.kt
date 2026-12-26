@@ -90,6 +90,8 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
     if (!shown) return
     // HIS-110: the other player's reveal panel comes first; the choice shows once it is dismissed
     if (toolkit.engine?.revealing() == true) return
+    // STK-268 (owner, 2026-12-23): so does what a choice just recorded means
+    if (!reviewing && toolkit.engine?.askingMeaning() == true) return
     // CMB-098: no choice is open while a declaration is awaited: the costs panel, its payment made on the table
     if (costs && !play.flowOpen) {
         AboveHand(handRow(scene, toolkit.viewer), PromptPlace.Board) {
@@ -132,11 +134,13 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
         }
         return
     }
-    val early = if (decision != null && flows.answering == null && holder == viewer)
-        toolkit.combat.ready(play)?.early?.firstOrNull { it.player == viewer } else null
+    // STK-034, CMB-094 (independent review, 2026-12-24: it never opened, as nobody holds priority while a choice is open): while the other player
+    // divides, the viewer may give their own division still to come in this damage step, at the newest event only
+    val early = toolkit.combat.earlyFor(play, viewer, decision?.player?.value.takeIf { dialog },
+        newest = !reviewing && toolkit.engine?.othersChoice() == true)
     if (early != null) BandAttached(scene) {
         CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(viewer)) {
-            EarlyDivisionPanel(toolkit.combat, play, early, names, toolkit.enabled())
+            EarlyDivisionPanel(toolkit.combat, play, early, names, toolkit.answersEarly())
         }
     }
     // UI review #4 (decided for the owner): every Automatum panel docks full width exactly above the viewer's hand, like
@@ -164,8 +168,6 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
             // for them (STK-031, STK-038 gone)
             holder != viewer -> {}
             decision != null -> Column {
-                // I-D29, I-D33: meanwhile the viewer may give their own division of this damage step early, attached to
-                // the combat band (CMB-033)
                 // UI review round 2 #2 (decided for the owner): the observer's own words on one line, "Bob is choosing ·
                 // Fertile Passing", the source drawn as a card (I-D48)
                 WaitingBar(play, "${name(decision.player.value)} ${if (decision.player.value == viewer) "are" else "is"} choosing · " +
@@ -344,7 +346,8 @@ private fun DecisionPanel(flows: SharedFlowController, flow: SharedShown, play: 
             "${decision.player.value.take(8)}: ${chooser.said}")
     }
     DecisionPanelContent(flows, flows.hidden, flows::toggleHidden, play, names, decision, source,
-        askedLine(flows, flow, play, decision, source), about, otherName.takeIf { forOther }, copy = forCopy(flow, decision), perObject = chooser)
+        askedLine(flows, flow, play, decision, source), about, otherName.takeIf { forOther }, copy = forCopy(flow, decision), perObject = chooser,
+        keyword = item?.let(org.asyncttwiz.automatum.StackAbilityText::keywordName))
 }
 
 /**
@@ -364,11 +367,12 @@ private fun forCopy(flow: SharedShown, decision: Decision): Boolean {
  * STK-030, UI review #5: the objects an open choice of a resolution or a trigger is about ("About:"): what it triggered on
  * and its targets, then what its resolution has named so far that the viewer may see (owner playtest 2026-11-19, N18,
  * problem report MDLPM7: "You may cast that card …" names the card its earlier step exiled), never its source nor the
- * choice's own options and other cards (drawn with the choice already, STK-224); one card once. First the cards a "you may" asks
+ * choice's own options and other cards (drawn with the choice already, STK-224), nor a card of a hand or library the viewer may not see
+ * ([drawnBeside]: the card an opponent drew, HIS-062); one card once. First the cards a "you may" asks
  * about besides its source ([Decision.May.about], owner 2026-12-23: the card being drawn, "You may reveal the first card you draw each
  * turn as you draw it", a yes or no about that card).
  */
-private fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decision: Decision): List<ObjectId> {
+internal fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decision: Decision): List<ObjectId> {
     val asked = (decision as? Decision.May)?.about.orEmpty()
     val item = decisionItem(flow, decision) ?: return asked
     val sourceCard = item.source ?: decision.source?.takeIf { it !is ObjectId.StackItem }
@@ -381,7 +385,8 @@ private fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decisio
         else -> emptySet()
     }
     val named = SharedFlow.resolutionObjects(flow.state, item.id).filter { it !in options && it != item.id && flows.shown(it) }
-    return ((asked + item.event?.objects.orEmpty().flatMap { r -> r.ids } +
+    // HIS-062, CR 402.3: "Whenever an opponent draws a card, you may …" shows nothing of the card drawn
+    return ((asked + item.event?.objects.orEmpty().flatMap { r -> r.ids }.filter { drawnBeside(flows, it) } +
         item.targets.values.flatten().filterIsInstance<TargetRef.Object>().map { t -> t.id } + named).distinct() - setOfNotNull(sourceCard))
         // One card once: an object that changed zones is the same card (its earlier object can't be shown any more)
         .groupBy { flows.atwCard(it) ?: it.toString() }.filterKeys { it != sourceCard?.let(flows::atwCard) }
@@ -407,7 +412,16 @@ private fun askedLine(flows: FlowQuestions, flow: SharedShown, play: TableBoard,
     // An ability being put on the Stack (its targets and modes, CR 603.3d): its token carries its text
     source?.ability?.text?.takeIf { it.isNotBlank() }?.let { return if (own) null else it }
     val text = sourceCard?.let { rulesTextOf(play, flows.atwCard(it)) }
-    return if (item != null) spellText(text) else askedAbilities(text, decision)
+    return if (item != null || castMeanwhile(flow, decision)) spellText(text) else askedAbilities(text, decision)
+}
+
+/** STK-181 (problem report N6J6XR): whether [decision] is asked by an instant or sorcery being cast while something resolves (CR 608.2g): it isn't
+ * on the Stack in the state yet, its card still where it was. */
+private fun castMeanwhile(flow: SharedShown, decision: Decision): Boolean {
+    val source = decision.source as? ObjectId.Card ?: return false
+    if (flow.state.pending?.continuation !is Continuation.Resolving || flow.state.obj(source) != null) return false
+    val types = flow.state.objects.values.firstOrNull { it.card == source.card }?.definition?.faces?.firstOrNull()?.types.orEmpty()
+    return arcanum.api.CardType.Instant in types || arcanum.api.CardType.Sorcery in types
 }
 
 /**
@@ -420,7 +434,7 @@ private fun askedLine(flows: FlowQuestions, flow: SharedShown, play: TableBoard,
 @Composable
 fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden: () -> Unit, play: TableBoard,
     names: Map<String, String>, decision: Decision, source: ChoiceCardData?, line: String?, about: List<ObjectId> = emptyList(),
-    forOther: String? = null, copy: Boolean = false, perObject: PerObjectChooser? = null) {
+    forOther: String? = null, copy: Boolean = false, perObject: PerObjectChooser? = null, keyword: String? = null) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
     // UI review round 2 N3: the choice's own buttons sit in the dock's bottom row beside the eye, as in the cast panel
@@ -446,9 +460,14 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
     val pileChoice = (decision as? Decision.ChooseOption)?.piles != null
     val asked = shownText?.let { if (pileChoice) AskedPart.sentence(it, AskedPart.PILE_CHOICE, "the choice of a pile")
         else AskedPart.clauses(it, askedWords) }
+    val title = remember(decision.id, keyword, payment?.id) { payment?.let(::choiceWhat) ?: choiceTitle(decision, names, keyword) }
     LaunchedEffect(decision.id) {
+        // LOB-090 (problem report N6J6XR): a yes or no of a card that shows neither its card's name nor its text says too little to answer
+        if (decision is Decision.May && decision.source != null && shownText == null && words == null && source?.shown != true)
+            org.asyncttwiz.protocol.Faults.report("SharedFlowPanel", "yes or no with neither its card nor its text",
+                mapOf("decision" to decision.id.value, "source" to decision.source.toString(), "asked" to decision.text))
         // STK-181 (owner 2026-11-25): what text the panel showed, so a report of it explains itself
-        AppLog.info("decision", "Choice panel of ${decision.id.value} (${decision.kind}): from ${words?.name ?: "no source named"}" +
+        AppLog.info("decision", "Choice panel of ${decision.id.value} (${decision.kind}), titled \"$title\"${if (decision is Decision.May) " (keyword ${keyword ?: "none"}, asked \"${decision.text.take(160)}\")" else ""}: from ${words?.name ?: "no source named"}" +
             (if (copy) " (for a copy)" else "") + ", ability text ${abilityText?.let { "\"${it.take(160)}\"" } ?: if (words?.text == null) "none" else "as its question"}" +
             ", line ${shownLine?.let { "\"${it.take(160)}\"" } ?: "none"}" +
             (if (askedLine != null && shownLine == null || ownRepeats) ", question repeats the ability text: not shown" else "") +
@@ -459,7 +478,7 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
     AutomatumDockPanel("Automatum choice", hidden, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
         CompositionLocalProvider(LocalDockSlot provides slot) {
         // I-D47, STK-030: the title says only what the choice is ("Scry 2"); its source is the card at the right
-        ChoiceHead(payment?.let(::choiceWhat) ?: choiceTitle(decision, names), source, inspector) {
+        ChoiceHead(title, source, inspector) {
             if (forOther != null) Text("Choosing for $forOther", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = AutomatumViolet)
             if (words != null) ChoiceSourceName(words.name)
             abilityText?.let { AskedText(it, asked.takeIf { _ -> it == shownText }, "Ability") }
@@ -469,7 +488,7 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
         val rowObjects = perObject?.rows?.flatMap { it.about }.orEmpty().toSet()
         val aboutShown = about.filter { it !in rowObjects }
         if (aboutShown.isNotEmpty()) AboutRow("About", aboutShown.map { AboutItem.Card(choiceCardOf(questions, play, viewer, it)) }, inspector)
-        (if (payment != null) payOrDecline(desktopLayout()) else if (perObject != null) perObjectHint(desktopLayout())
+        (if (payment != null) payOrDecline(desktopLayout()) else if (perObject != null) perObjectHint(desktopLayout(), onBattlefield(perObject, play.engine?.state))
             else choiceHint(decision, desktopLayout()))?.let { ChoiceHintText(it) }
         CompositionLocalProvider(LocalChoiceFrame provides LocalChoiceFrame.current.copy(headed = true, shownText = shownText)) {
             when {
@@ -527,7 +546,9 @@ private fun FlowPayBar(flows: SharedFlowController, flow: SharedShown, play: Tab
     val asked = line?.let { AskedPart.clauses(it, (decision as? Decision.May)?.text) }
     LaunchedEffect(decision.id) { AppLog.info("decision", "Pay bar of ${decision.id.value}: text ${line?.let { "\"${it.take(160)}\"" } ?: "none"}, " +
         askedLog(line, (decision as? Decision.May)?.text, asked)) }
-    AutomatumDockBar("Pay on the table", eye = true) {
+    // STK-176, TRN-114 (independent review, 2026-12-24): beside the bar, so Pay stays on the main button while the eye hides the bar
+    val onMain = payOnMain(flows, decision, payment)
+    AutomatumDockBar("Pay on the table", eye = true, of = decision) {
         TargetBarTitle(choiceWhat(payment), line, if (flows.paid) "Paid" else "Not paid yet", source = words?.name, asked = asked)
         // Pool mana and life, which the table can't show, as chips
         // STK-024 (owner 2026-11-14): a source whose cost uses other cards is tapped on the table, never a chip
@@ -551,7 +572,7 @@ private fun FlowPayBar(flows: SharedFlowController, flow: SharedShown, play: Tab
             AppLog.info("decision", "Don't pay tapped for ${decision.id.value}")
             flows.answer(Answer.YesNo(false))
         }
-        if (!payOnMain(flows, decision, payment)) BarButton("Pay", Icons.Outlined.Check, enabled = flows.paid) { flows.payMana() }
+        if (!onMain) BarButton("Pay", Icons.Outlined.Check, enabled = flows.paid) { flows.payMana() }
         if (source != null) ChoiceSource(source, inspector, Modifier.padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp))
         ChoiceInspection(inspector, play, LocalChoiceFrame.current.viewer)
     }
@@ -633,9 +654,11 @@ private fun sourceName(flows: SharedFlowController, flow: SharedShown, play: Tab
     return objectName(flows, play, source)
 }
 
-/** What names the source of [decision] when it has none: triggers of several sources are "Triggers" by design; any other
+/** What names the source of [decision] when it has none: triggers of several sources are "Triggers" by design, and cards that go to the
+ * graveyard with no one object putting them there (creatures dying to state-based actions, CR 704.5) "Graveyard" (STK-289); any other
  * choice is a fault, reading "Automatum" (LOB-090). */
 fun sourcelessName(decision: Decision): String = if (decision is Decision.OrderTriggers) "Triggers"
+    else if ((decision as? Decision.ChooseObjects)?.text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD) "Graveyard"
     else org.asyncttwiz.protocol.Faults.placeholder("SharedFlowPanel", "choice without a source to name", "Automatum",
         mapOf("decision" to decision.id.value, "kind" to (decision::class.simpleName ?: "")))
 

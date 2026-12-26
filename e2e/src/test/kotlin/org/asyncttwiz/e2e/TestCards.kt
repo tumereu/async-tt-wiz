@@ -308,11 +308,31 @@ object TestCards {
         "If a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards.")
     /** A free sorcery whose resolving shows its caster the target player's hidden hand (TRN-067). */
     val glance = card("Ember Glance", "Sorcery", "{0}", "Look at target player's hand.")
+    /** ZON-144 (problem report PPNPF6, Frost Augur's wording): a look at the caster's own top card that asks about it only when it's a creature card. */
+    val augur = card("Ember Augur", "Sorcery", "{0}",
+        "Look at the top card of your library. If it's a creature card, you may reveal it and put it into your hand.")
+    /** STK-286 (problem report 39RUB9, Agonizing Remorse's wording): a choice from a revealed hand or a graveyard. */
+    val remorse = card("Ember Remorse", "Sorcery", "{0}", "Target opponent reveals their hand. You choose a nonland card from it or a card " +
+        "from their graveyard. Exile that card. You lose 1 life.")
+    /** Fills the opponent's graveyard before an Ember Remorse. */
+    val erosion = card("Ember Erosion", "Sorcery", "{0}", "Each opponent mills three cards.")
+    /** Fault report N9V6GN: a spell whose own trigger goes on the Stack above it (CR 702.40a). */
+    val tempest = card("Ember Tempest", "Sorcery", "{0}",
+        "You gain 1 life.\nStorm (When you cast this spell, copy it for each spell cast before it this turn.)")
     /** A free sorcery revealing the target player's hand (LOB-135: held back unless "Allow assumes that reveal hands"). */
     val exposure = card("Ember Exposure", "Sorcery", "{0}", "Target player reveals their hand.")
     /** A free sorcery whose caster chooses a card from the other player's revealed hand for them to discard (STK-030, ZON-001, ZON-127). */
     val extraction = card("Ember Extraction", "Sorcery", "{0}",
         "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card.")
+    /** Prod 2026-12-24 (Tidehollow Sculler's wording, free): its enter trigger has the target opponent reveal their hand, resolved on that
+     * player's device, and its controller choose a nonland card from it to exile. */
+    val sexton = card("Hollow Sexton", "Artifact Creature — Zombie", "{0}",
+        "When this creature enters, target opponent reveals their hand and you choose a nonland card from it. Exile that card.\n" +
+            "When this creature leaves the battlefield, return the exiled card to its owner's hand.", "2", "2")
+    /** Prod 2026-12-24 (March of Otherworldly Light's wording): an X spell whose own cost may exile cards from the hand to cost less. */
+    val procession = card("Procession of Ashen Dawn", "Instant", "{X}{W}",
+        "As an additional cost to cast this spell, you may exile any number of white cards from your hand. This spell costs {2} less to cast for each card exiled this way.\n" +
+            "Exile target artifact, creature, or enchantment with mana value X or less.")
     /** STK-241..STK-244 (prod report 5HZ5J7, Dread Fugue's wording, free): the caster chooses a nonland card with mana value 2 or less
      * from the target opponent's revealed hand, which they discard. */
     val inquisition = card("Ember Inquisition", "Sorcery", "{0}",
@@ -351,10 +371,21 @@ object TestCards {
     val raider = card("Ember Raider", "Creature — Elemental", "{0}", "Haste\nWhenever this creature attacks, it deals 1 damage to any target.", "1", "3")
     /** An instant with kicker, so its cast panel opens on its way before its target (ZON-113; owner playtest 2026-11-21). */
     val jab = card("Ember Jab", "Instant", "{R}", "Kicker {1}\nEmber Jab deals 1 damage to any target.")
+    /** Problem report N6J6XR: a free creature copying its controller's instants and sorceries on a won coin flip, with new targets, a sorcery
+     * whose targets are the cards of its caster's graveyard its X allows, and a second instant for it to target beside an Ember Jab. */
+    val gambler = card("Ember Gambler", "Legendary Creature — Goblin Wizard", "{0}", "Whenever you cast an instant or sorcery spell, flip a coin. " +
+        "If you lose the flip, return that spell to its owner's hand. If you win the flip, copy that spell, and you may choose new targets for the copy.", "2", "2")
+    val finale = card("Ember Finale", "Sorcery", "{X}{R}", "You may cast up to one target instant card and/or up to one target sorcery card from your " +
+        "graveyard each with mana value X or less without paying their mana costs. If a spell cast this way would be put into your graveyard, exile it " +
+        "instead. If X is 10 or more, copy each of those spells twice. You may choose new targets for the copies.")
+    val tonic = card("Ember Tonic", "Instant", "{R}", "You gain 3 life.")
     /** A free creature whose own trigger goes on the Stack when it dies (no target: nothing to choose). */
     val martyr = card("Ember Martyr", "Creature — Elemental", "{0}", "When this creature dies, you gain 2 life.", "1", "1")
     /** A free board wipe (HIS-112: several Ember Martyrs dying at once, their triggers shown one after another). */
     val reckoning = card("Ember Reckoning", "Sorcery", "{0}", "Destroy all creatures.")
+    /** STK-289 (VCUBE chunk 09): a free instant that reads a graveyard's order. */
+    val exhumation = card("Ember Exhumation", "Instant", "{0}", "Return the top creature card of your graveyard to the battlefield. That " +
+        "creature gains haste until end of turn. Exile it at the beginning of the next end step.")
     /** A free creature with a trigger of its own when another of its controller's creatures dies (with an Ember Martyr
      * dying: two different triggers, one of a source that has left the battlefield; problem report 3UE2NW). */
     val mourner = card("Ember Mourner", "Creature — Elemental", "{0}", "Whenever another creature you control dies, you gain 1 life.", "1", "1")
@@ -684,6 +715,10 @@ object TestCards {
      * Quick too: which card that player draws and which they mill depends on it, STK-185). */
     val sentinel = card("Ember Sentinel", "Enchantment", "{0}", "Whenever an opponent casts a spell, you gain 1 life.\n" +
         "Whenever an opponent casts a spell, each opponent draws a card.\nWhenever an opponent casts a spell, each opponent mills a card.")
+    /** Problem report 6NTXY5: a free enchantment with landfall triggers, their order asked in its player's own land play's event (in
+     * Quick too: which card that player draws and which they mill depends on it, STK-185). */
+    val waymark = card("Ember Waymark", "Enchantment", "{0}", "Landfall — Whenever a land you control enters, you gain 1 life.\n" +
+        "Whenever a land you control enters, draw a card.\nWhenever a land you control enters, mill a card.")
     /** Autoplay: a free creature with two different enter triggers to order (in Quick too: which card is drawn and which milled depends
      * on it, STK-185). */
     val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, draw a card.\nWhen this creature enters, mill a card.", "1", "1")
@@ -723,6 +758,10 @@ object TestCards {
     /** STK-183 (owner, 2026-12-23): a free enchantment whose one ability triggers once for each attacking creature, about that creature:
      * their order is asked (CR 603.3b), in Normal and Control. */
     val gale = card("Wearying Gale", "Enchantment", "{0}", "Whenever a creature attacks, it gets -1/-0 until end of turn.")
+    /** STK-283 (owner, 2026-12-24): a free Vehicle whose crew cost a loyalty counter of a planeswalker (the Sage's) can pay instead. */
+    val galley = card("Ember Galley", "Artifact — Vehicle", "{0}", "Crew 3 (Tap any number of creatures you control with total power 3 or more: This " +
+        "Vehicle becomes an artifact creature until end of turn.)\nYou may remove a loyalty counter from a planeswalker you control rather than pay this " +
+        "Vehicle's crew cost.", "4", "4")
 
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

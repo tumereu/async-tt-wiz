@@ -54,7 +54,7 @@ class TrkChunk16TokensCostsCountersTest {
         static(Mechanic.MayPlay(from = Zone.Graveyard, how = PlayKind.Cast, holder = PlayerFilter.You)),
         static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
             modify = listOf(Modification.EntersWithCounters(kind = CounterKind.Finality, amount = n(1)))),
-            condition = Condition.CastFrom(zone = Zone.Graveyard, of = Objects.Self)),
+            condition = Condition.CastFrom(zone = Zone.Graveyard, of = Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
     )
 
     // CR 509.1b, 603.2: an upkeep trigger copying itself

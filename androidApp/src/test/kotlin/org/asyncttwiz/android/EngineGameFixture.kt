@@ -70,6 +70,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val TOTEM = "Spark Totem"
         /** {X}: X damage to any target (STK-023, STK-138: the X stepper, bounded by the mana). */
         const val BURST = "Ember Burst"
+        /** {X}, convoke: returns a permanent of mana value X (STK-138: the values of X that leave nothing to target; STK-024: its payment is never made by itself). */
+        const val REWIND = "Ember Rewind"
+        /** {X}: X damage divided among any number of targets (STK-241: with X = 0 no target can be chosen). */
+        const val SCATTER = "Ember Scatter"
         /** A fetch-style land: its ability searches its controller's library for a basic land card. */
         const val TRAIL = "Cinder Trail"
         /** Offspring {R} and "When this creature enters, you may forage. If you do, put two +1/+1 counters on it." (owner
@@ -85,6 +89,12 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val GLANCE = "Ember Glance"
         /** A free "Target player reveals their hand." sorcery: its resolving reveals the target's hand (LOB-135). */
         const val EXPOSURE = "Ember Exposure"
+        /** ZON-144 (problem report PPNPF6): a free look at its caster's top card that asks about it only when it's a creature card. */
+        const val AUGUR = "Ember Augur"
+        /** STK-286 (problem report 39RUB9): a free choice of a card of a revealed hand or of a graveyard. */
+        const val REMORSE = "Ember Remorse"
+        /** Mills each opponent three cards for free, to fill a graveyard. */
+        const val EROSION = "Ember Erosion"
         /** A free "Target player reveals the top two cards of their library." sorcery (LOB-135). */
         const val AUGURY = "Ember Augury"
         /** A free instant milling fourteen with cycling {R} and "When you cycle this card, each opponent mills four cards."
@@ -98,6 +108,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val KIT = "Ember Kit"
         /** A free mana rock: "{T}: Add {R}." (a second source beside a Mountain on turn one). */
         const val SHARD = "Ember Shard"
+        /** A free artifact making mana with an ability that is no mana ability (CR 605.1a: it moves a card from a library): "{T}, Mill a card: Add {R}." */
+        const val CENSER = "Ember Censer"
         /** {2}{R} with kicker {1}, offspring {R} and dash {R}: eight complete ways, one "Cast…" chip (ZON-080, ZON-110). */
         const val BROODRAIDER = "Ember Broodraider"
         /** A free artifact whose ability's cost sacrifices another creature (D1: the creature picked on the table). */
@@ -110,6 +122,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val CRANE = "Ember Crane"
         /** Macros: an artifact with nothing to do, recycled through the graveyard. */
         const val KNICKKNACK = "Ember Knickknack"
+        /** Macros (owner 2026-12-23): makes a Thopter for nothing and sacrifices a creature for a life: a loop that costs nothing, with
+         * several Thopters to choose from. */
+        const val FOUNDRY = "Ember Foundry"
         /** A free 1/1 creature with nothing to do: identical ones lie in one stack (TBL-053). */
         const val PUP = "Ash Pup"
         /** Free Equipment whose equip cost sacrifices a creature (STK-047, STK-142: which pick is which, the target or the sacrifice). */
@@ -263,12 +278,27 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
          * card" and "each opponent mills a card": their order is asked in that player's event (in Quick too: which card is drawn and which
          * milled depends on it, STK-185), and Autoplay may remember it. */
         const val SENTINEL = "Ember Sentinel"
+        /** Problem report 6NTXY5: a free enchantment with landfall triggers, "you gain 1 life", "draw a card" and "mill a card": their
+         * order is asked in the player's own land play's event (in Quick too: which card is drawn and which milled depends on it,
+         * STK-185), and Autoplay may remember it. */
+        const val WAYMARK = "Ember Waymark"
+        /** Problem report 9RSRF5: a free 1/1 with multikicker {R} (ZON-082: its extra counts "×N" in the cast panel). */
+        const val HATCHLING = "Ember Hatchling"
+        /** Problem report 9RSRF5: a free 1/1 with kicker {R} and offspring {R}: with one red source, either extra but not both. */
+        const val PAIRLING = "Ember Pairling"
         /** CR 702.94a (owner, 2026-12-23): a {3}{R} instant with miracle {R}: drawn first in a turn, "You may reveal this card as you draw
          * it." is a yes or no about it. */
         const val EPIPHANY = "Ember Epiphany"
         /** CR 701.20a (owner, 2026-12-23; God-Eternal Kefnet's wording): a free creature letting its controller reveal the first card they
          * draw each turn as they draw it: a yes or no about that card, asked by the creature. */
         const val PRIEST = "Ember Oracle-Priest"
+        /** STK-034 (CR 509.1a, 510.1d): a free creature that can block two attackers, whose combat damage its controller then divides. */
+        const val TWINGUARD = "Ember Twinguard"
+        /** STK-283 (owner, 2026-12-24): a free 4/4 Vehicle with crew 3, which a loyalty counter of a planeswalker can pay instead. */
+        const val GALLEY = "Ember Galley"
+        /** STK-283, STK-284: free planeswalkers, loyalty 3, "[+1]: You gain 1 life." */
+        const val REGENT = "Ember Regent"
+        const val PROPHET = "Ash Prophet"
     }
     private val EPIPHANY_TEXT = "Ember Epiphany deals 3 damage to any target.\nMiracle {R} (You may cast this card for its miracle cost when you " +
         "draw it if it's the first card you drew this turn.)"
@@ -283,10 +313,12 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         "When you cycle this card, each opponent mills four cards."
     private val SENTRY_TEXT = "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\n" +
         "When this creature enters, you may forage. If you do, put two +1/+1 counters on it. (To forage, exile three cards from your graveyard or sacrifice a Food.)"
+    private val REWIND_TEXT = "Convoke\nReturn target nonland permanent with mana value X to its owner's hand."
     private val TRAIL_TEXT = "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield, then shuffle."
-    private fun free(id: String, name: String, typeLine: String, text: String, power: String = "", toughness: String = "") =
-        Invented(DefinitionFace(id, name, typeLine = typeLine, manaCost = "{0}", rulesText = text, power = power, toughness = toughness),
-            OracleCard(name, "{0}", typeLine, text, power.ifEmpty { null }, toughness.ifEmpty { null }))
+    private fun free(id: String, name: String, typeLine: String, text: String, power: String = "", toughness: String = "", loyalty: String = "") =
+        Invented(DefinitionFace(id, name, typeLine = typeLine, manaCost = "{0}", rulesText = text, power = power, toughness = toughness, loyalty = loyalty),
+            OracleCard(name, "{0}", typeLine, text, power.ifEmpty { null }, toughness.ifEmpty { null }, loyalty.ifEmpty { null }))
+    private val SCATTER_TEXT = "Ember Scatter deals X damage divided as you choose among any number of targets."
     private val choiceCards = listOf(
         free("divination", Choices.DIVINATION, "Sorcery", "Scry 2."),
         free("charm", Choices.CHARM, "Instant", "Choose one —\n• Cinder Charm deals 1 damage to any target.\n• You gain 2 life."),
@@ -295,6 +327,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("totem", Choices.TOTEM, "Artifact", "{T}: This artifact deals 1 damage to any target."),
         Invented(DefinitionFace("burst", Choices.BURST, typeLine = "Sorcery", manaCost = "{X}", rulesText = "Ember Burst deals X damage to any target."),
             OracleCard(Choices.BURST, "{X}", "Sorcery", "Ember Burst deals X damage to any target.")),
+        Invented(DefinitionFace("rewind", Choices.REWIND, typeLine = "Sorcery", manaCost = "{X}", rulesText = REWIND_TEXT),
+            OracleCard(Choices.REWIND, "{X}", "Sorcery", REWIND_TEXT)),
+        Invented(DefinitionFace("scatter", Choices.SCATTER, typeLine = "Sorcery", manaCost = "{X}", rulesText = SCATTER_TEXT),
+            OracleCard(Choices.SCATTER, "{X}", "Sorcery", SCATTER_TEXT)),
         Invented(DefinitionFace("trail", Choices.TRAIL, typeLine = "Land", rulesText = TRAIL_TEXT),
             OracleCard(Choices.TRAIL, null, "Land", TRAIL_TEXT)),
         free("sentry", Choices.SENTRY, "Creature — Squirrel Warrior", SENTRY_TEXT, "2", "2"),
@@ -303,12 +339,17 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("glint", Choices.GLINT, "Instant", "You gain 2 life."),
         free("glance", Choices.GLANCE, "Sorcery", "Look at target player's hand."),
         free("exposure", Choices.EXPOSURE, "Sorcery", "Target player reveals their hand."),
+        free("augur", Choices.AUGUR, "Sorcery", "Look at the top card of your library. If it's a creature card, you may reveal it and put it into your hand."),
+        free("remorse", Choices.REMORSE, "Sorcery", "Target opponent reveals their hand. You choose a nonland card from it or a card from their " +
+            "graveyard. Exile that card. You lose 1 life."),
+        free("erosion", Choices.EROSION, "Sorcery", "Each opponent mills three cards."),
         free("augury", Choices.AUGURY, "Sorcery", "Target player reveals the top two cards of their library."),
         free("reason", Choices.REASON, "Instant", REASON_TEXT),
         free("insight", Choices.INSIGHT, "Sorcery", "Reveal the top card of your library and put that card into your hand."),
         free("foresight", Choices.FORESIGHT, "Instant", "Reveal the top card of your library and put that card into your hand."),
         free("kit", Choices.KIT, "Creature — Elemental Fox", KIT_TEXT, "1", "1"),
         free("shard", Choices.SHARD, "Artifact", "{T}: Add {R}."),
+        free("censer", Choices.CENSER, "Artifact", "{T}, Mill a card: Add {R}."),
         free("moss", Choices.MOSS, "Artifact", "{T}: Add {G}."),
         free("gildleaf", Choices.GILDLEAF, "Artifact", "{T}: Add {G}. Spend this mana only to cast creature spells."),
         Invented(DefinitionFace("hedgecub", Choices.HEDGE_CUB, typeLine = "Creature — Bear", manaCost = "{2}", power = "2", toughness = "2"),
@@ -321,6 +362,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             "Whenever an artifact you control is put into a graveyard from the battlefield, create a 1/1 colorless Thopter artifact creature token with flying."),
         free("crane", Choices.CRANE, "Artifact", "{1}: Return target artifact card from your graveyard to the battlefield."),
         free("knickknack", Choices.KNICKKNACK, "Artifact", ""),
+        free("foundry", Choices.FOUNDRY, "Artifact",
+            "{0}: Create a 1/1 colorless Thopter artifact creature token with flying.\nSacrifice a creature: You gain 1 life."),
         free("pup", Choices.PUP, "Creature — Elemental Dog", "", "1", "1"),
         free("hauberk", Choices.HAUBERK, "Artifact — Equipment", "Equipped creature gets +4/+2.\nEquip—Sacrifice a creature."),
         Invented(DefinitionFace("rebuke", Choices.REBUKE, typeLine = "Sorcery", manaCost = "{3}{R}", rulesText = REBUKE_TEXT),
@@ -414,14 +457,26 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("gale", Choices.GALE, "Enchantment", "Whenever a creature attacks, it gets -1/-0 until end of turn."),
         free("sentinel", Choices.SENTINEL, "Enchantment", "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, " +
             "each opponent draws a card.\nWhenever an opponent casts a spell, each opponent mills a card."),
+        free("hatchling", Choices.HATCHLING, "Creature — Elemental", "Multikicker {R} (You may pay an additional {R} any number of times as " +
+            "you cast this spell.)\nThis creature enters with a +1/+1 counter on it for each time it was kicked.", "1", "1"),
+        free("pairling", Choices.PAIRLING, "Creature — Elemental", "Kicker {R} (You may pay an additional {R} as you cast this spell.)\n" +
+            "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)", "1", "1"),
+        free("waymark", Choices.WAYMARK, "Enchantment", "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you " +
+            "control enters, draw a card.\nWhenever a land you control enters, mill a card."),
         Invented(DefinitionFace("epiphany", Choices.EPIPHANY, typeLine = "Instant", manaCost = "{3}{R}", rulesText = EPIPHANY_TEXT),
             OracleCard(Choices.EPIPHANY, "{3}{R}", "Instant", EPIPHANY_TEXT)),
         free("priest", Choices.PRIEST, "Creature — Human Cleric", PRIEST_TEXT, "1", "3"),
+        free("twinguard", Choices.TWINGUARD, "Creature — Elemental Soldier", "This creature can block an additional creature each combat.", "2", "3"),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",
             rulesText = BROODRAIDER_TEXT, power = "2", toughness = "2"),
             OracleCard(Choices.BROODRAIDER, "{2}{R}", "Creature — Elemental Warrior", BROODRAIDER_TEXT, "2", "2")),
+        free("galley", Choices.GALLEY, "Artifact — Vehicle", "Crew 3 (Tap any number of creatures you control with total power 3 or more: This Vehicle " +
+            "becomes an artifact creature until end of turn.)\nYou may remove a loyalty counter from a planeswalker you control rather than pay this " +
+            "Vehicle's crew cost.", "4", "4"),
+        free("regent", Choices.REGENT, "Legendary Planeswalker — Chandra", "[+1]: You gain 1 life.", loyalty = "3"),
+        free("prophet", Choices.PROPHET, "Legendary Planeswalker — Jace", "[+1]: You gain 1 life.", loyalty = "3"),
     ).associateBy { it.submitted.definition.name }
     private val aliceChoices = aliceCards.map { choiceCards[it] ?: if (it == "Mountain") mountain else error("no card $it") }
     private val bobChoices = bobCards.map { choiceCards[it] ?: when (it) { "Mountain" -> mountain; "Storm Spark" -> spark; else -> error("no card $it") } }
@@ -480,7 +535,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         p.copy(definitions = (listOf(spark.submitted, mountain.submitted) + listOfNotNull(cub.submitted.takeIf { creatures }) +
             listOfNotNull(herald.submitted.takeIf { heralds }) + listOfNotNull(stride.submitted.takeIf { extraTurns }) +
             listOfNotNull(hound.submitted.takeIf { declaring }, oracle.submitted.takeIf { declaring }) +
-            listOfNotNull(map.submitted.takeIf { dungeons }) + aliceChoices.map { it.submitted } + bobChoices.map { it.submitted } + outside)
+            listOfNotNull(map.submitted.takeIf { dungeons }) + (aliceChoices + bobChoices + handPlaces.values).map { it.submitted } + outside)
             .distinctBy { it.digest }.sortedBy { it.digest },
             board = p.board.copy(cards = cards, stackEffects = emptyList(), combat = null, engineRecords = emptyList(),
                 containers = p.board.containers.map { c ->
@@ -499,12 +554,15 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     private val dealt = decks.mapValues { (p, deck) -> singleStreamDeal(secret, p, listOf(startingPlayer, other).indexOf(p), deck) }
 
     /** As the server starts it: every player's Skip when I have no choice off in the shared state (I-D56 §13). */
-    val model: GameModel = GameModel(Engine.newGame(listOf(a, b).map { p ->
+    val model: GameModel = GameModel(engineAsStarted(listOf(a, b).map { p ->
         Seat(PlayerId(p), dealt.getValue(p).map { (id, card) -> DeckCard(CardId(id), card.definition) },
             if (p != a) emptyList() else outside.mapIndexed { i, d ->
                 DeckCard(CardId(f.id("$p/outside/$i")), checkNotNull(org.asyncttwiz.protocol.game.GameCards.parse(d.definition).definition) { "Unreadable outside card ${d.digest}" }) })
     }),
         TableState(secret = secret))
+    /** STK-289: the players arrange their graveyards where a deck reads their order, as the server decides it. */
+    private fun engineAsStarted(seats: List<Seat>) =
+        Engine.newGame(seats, arrangeGraveyards = org.asyncttwiz.protocol.game.GraveyardOrder.judge(seats).arranged)
     val codec = EngineJson(GameDefinitions.of(model.engine))
     /** The state before the game's start (the root's checkpoint, as the server stores it). */
     val rootState: String = codec.encodeModel(model)

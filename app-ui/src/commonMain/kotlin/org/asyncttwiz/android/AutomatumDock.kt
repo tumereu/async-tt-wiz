@@ -53,15 +53,17 @@ import org.asyncttwiz.appui.screenHeightDp
  * One place for every Automatum panel (UI review #4, decided for the owner 2026-11-03): like the cast panel (I-D47), the
  * table's full width with its bottom exactly on the top of the viewer's hand row [hand] (the table's bottom without one),
  * so the hand is never covered. In landscape it is at most [LANDSCAPE_WIDTH] wide from the left edge, so the combat area and
- * its damage preview in the middle of the wide table stay visible (CMB-029); there [hand] is the bottom bar's part of the hand
+ * its damage preview in the middle of the wide table stay visible (CMB-029; [PromptPlace.MainButton]: from the right edge, over the
+ * main button, HIS-279); there [hand] is the bottom bar's part of the hand
  * ([handRow]), so the panel stands on the bar, and the hand's cards standing over the battlefield are drawn in front of it
- * ([LocalHandFront], STK-044, owner 2026-11-26).
+ * ([LocalHandFront], STK-044, owner 2026-11-26). [givesWay]: it is a macro's bar or question, not one of the panels those are out of the
+ * way of ([DockedPanels.occupied]).
  */
 @Composable
-fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, content: @Composable () -> Unit) {
-    // WEB-019: on the desktop table a strip bottom-centre or a centred overlay, by [place]
-    LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, content); return }
-    val docked = rememberDockedPanel()
+fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, givesWay: Boolean = false, lit: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
+    // WEB-019: on the desktop table a strip bottom-centre or a centred overlay, by [place]; WEB-144: [lit], the cards its dimming leaves out
+    LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, givesWay, lit, content); return }
+    val docked = rememberDockedPanel(givesWay)
     val placed = remember { arrayOfNulls<Rect>(1) }
     Layout(content = { CompositionLocalProvider(LocalDockedPanel provides docked, content = content) },
         modifier = Modifier.fillMaxSize().handInFront(placed)) { measurables, constraints ->
@@ -70,9 +72,10 @@ fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, conten
             else constraints.maxWidth
         val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom))
         val height = placeable?.height ?: 0
-        docked.stands(TableBounds(0f, (bottom - height).toDp().value, (placeable?.width ?: 0).toDp().value, height.toDp().value))
-        placed[0] = placeable?.let { Rect(0f, (bottom - it.height).toFloat(), it.width.toFloat(), bottom.toFloat()) }
-        layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(0, bottom - placeable.height) }
+        val x = if (place == PromptPlace.MainButton) constraints.maxWidth - width else 0
+        docked.stands(TableBounds(x.toDp().value, (bottom - height).toDp().value, (placeable?.width ?: 0).toDp().value, height.toDp().value))
+        placed[0] = placeable?.let { Rect(x.toFloat(), (bottom - it.height).toFloat(), (x + it.width).toFloat(), bottom.toFloat()) }
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(x, bottom - placeable.height) }
     }
 }
 
@@ -109,8 +112,9 @@ class DockedPanels {
     fun report(key: Any, height: Float) { if (height > 0f) heights[key] = height else heights.remove(key) }
 
     /** TBL-250: an open panel or bar: where it stands (dp on the table; null: a centred overlay, WEB-019), whether it is [hidden] now
-     * (with its eye, or stepping aside for a card's blink, STK-262), and whether it [blocks] the table (an overlay that shows). */
-    data class Place(val bounds: TableBounds?, val hidden: Boolean = false, val blocks: Boolean = false)
+     * (with its eye, or stepping aside for a card's blink, STK-262), and whether it [blocks] the table (an overlay that shows).
+     * [givesWay]: it is a macro's bar or question ([occupied]). */
+    data class Place(val bounds: TableBounds?, val hidden: Boolean = false, val blocks: Boolean = false, val givesWay: Boolean = false)
     private val places = LinkedHashMap<Any, Place>()
     /** [places] as what follows them sees them: changed only when one does, so the measuring that tells of them reads no state. */
     private var shown by mutableStateOf<List<Place>>(emptyList())
@@ -119,6 +123,8 @@ class DockedPanels {
     val covering: List<TableBounds> get() = shown.filter { !it.hidden }.mapNotNull { it.bounds }
     /** WEB-019: a centred overlay dims the table, which takes no input. */
     val blocking: Boolean get() = shown.any { it.blocks }
+    /** STK-271 (owner, 2026-12-23): whether one of the game's own panels is open, hidden with its eye or not: macros' bars and question are out of its way. */
+    val occupied: Boolean get() = shown.any { !it.givesWay }
     fun place(key: Any, place: Place?) {
         if (places[key] == place) return
         if (place == null) places.remove(key) else places[key] = place
@@ -128,9 +134,10 @@ class DockedPanels {
 
 val LocalDockedPanels = compositionLocalOf<DockedPanels?> { null }
 
-/** One panel or bar, telling the table's [DockedPanels] ([panels]; null: drawn without a table) of itself while it is open. */
-class DockedPanel(private val panels: DockedPanels?) {
-    private var place = DockedPanels.Place(null)
+/** One panel or bar, telling the table's [DockedPanels] ([panels]; null: drawn without a table) of itself while it is open. [givesWay]: it is a macro's
+ * bar or question, out of the way of every other. */
+class DockedPanel(private val panels: DockedPanels?, private val givesWay: Boolean = false) {
+    private var place = DockedPanels.Place(null, givesWay = givesWay)
     private fun tell(next: DockedPanels.Place) {
         place = next
         // Drawing nothing (yet), it isn't open
@@ -139,16 +146,16 @@ class DockedPanel(private val panels: DockedPanels?) {
     /** Measured: it stands at [bounds] (dp on the table). */
     fun stands(bounds: TableBounds) { panels?.report(this, bounds.height); tell(place.copy(bounds = bounds)) }
     /** WEB-019: it is a centred overlay, which [blocks] the table while it shows. */
-    fun overlay(blocks: Boolean) { panels?.report(this, 0f); tell(DockedPanels.Place(null, hidden = !blocks, blocks = blocks)) }
+    fun overlay(blocks: Boolean) { panels?.report(this, 0f); tell(DockedPanels.Place(null, hidden = !blocks, blocks = blocks, givesWay = givesWay)) }
     fun hidden(now: Boolean) { if (place.bounds != null) tell(place.copy(hidden = now)) else place = place.copy(hidden = now) }
-    fun closed() { place = DockedPanels.Place(null); panels?.report(this, 0f); panels?.place(this, null) }
+    fun closed() { place = DockedPanels.Place(null, givesWay = givesWay); panels?.report(this, 0f); panels?.place(this, null) }
 }
 
 /** The [DockedPanel] of the panel composing this, open until it leaves. */
 @Composable
-fun rememberDockedPanel(): DockedPanel {
+fun rememberDockedPanel(givesWay: Boolean = false): DockedPanel {
     val panels = LocalDockedPanels.current
-    val panel = remember(panels) { DockedPanel(panels) }
+    val panel = remember(panels, givesWay) { DockedPanel(panels, givesWay) }
     DisposableEffect(panel) { onDispose { panel.closed() } }
     return panel
 }
@@ -228,15 +235,20 @@ private fun DockButtonRow(hidden: Boolean, shown: Float, toggleHidden: () -> Uni
 
 /** A slim Automatum bar docked above the hand ([AboveHand]): one line of [content] (a prompt, then its buttons), in the
  * dock's look. A choice's bar ([eye], the target bars) has the eye at its left (STK-044, owner playtest 2026-11-04 #4:
- * every choice can be hidden to look at the board, and shown again); hidden, only the eye stays, at the same spot. */
+ * every choice can be hidden to look at the board, and shown again); hidden, only the eye stays, at the same spot. [of]: the choice
+ * it is for: the next choice's bar opens shown (STK-176). Its go-on is put on the main button beside the bar, not in [content], so it
+ * stays there while the bar is hidden (TRN-114). */
 @Composable
-fun AutomatumDockBar(description: String, eye: Boolean = false, content: @Composable RowScope.() -> Unit) {
+fun AutomatumDockBar(description: String, eye: Boolean = false, of: Any? = null, content: @Composable RowScope.() -> Unit) {
     // STK-262: stepping aside too while a card a tap on it asked for blinks on the battlefield, its content kept (a pick bar's Done on
     // the main button with it)
     val peeking = LocalBoardLocate.current?.peeking == true
     val aside = asideShown("$description aside")
+    // WEB-019, WEB-081: hidden on the desktop table, its strip's go-on in the corner goes with it
+    val dim = LocalPromptDim.current
     if (!eye) {
         TellPanelHidden(peeking)
+        if (dim != null) SideEffect { dim.shown = 1f }
         Row(Modifier.steppedAside(aside).fillMaxWidth().heightIn(min = 52.dp).pointerInput(Unit) {}.semantics { contentDescription = description }
             .drawBehind {
                 drawRect(Color.White)
@@ -244,11 +256,10 @@ fun AutomatumDockBar(description: String, eye: Boolean = false, content: @Compos
             }.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, content = content)
         return
     }
-    var hiddenByEye by remember(description) { mutableStateOf(false) }
+    var hiddenByEye by remember(description, of) { mutableStateOf(false) }
     val hidden = hiddenByEye || peeking
     TellPanelHidden(hidden)
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = description)
-    val dim = LocalPromptDim.current
     if (dim != null) SideEffect { dim.shown = shown }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
         .then(if (hidden) Modifier else Modifier.pointerInput(Unit) {}.semantics { contentDescription = description })
@@ -264,7 +275,7 @@ fun AutomatumDockBar(description: String, eye: Boolean = false, content: @Compos
                 HoldTip(if (hidden) "Show the bar" else "Hide the bar") { EyeButton(hidden = hidden, { hiddenByEye = !hiddenByEye }, "bar") }
             }
         }
-        EyeHiddenContent(hiddenByEye, "bar", Modifier.weight(1f), expand = false) {
+        EyeHiddenContent(hiddenByEye, "bar", Modifier.weight(1f), expand = false, of = of) {
             Row(Modifier.steppedAside(aside).fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
         }
     }
@@ -296,19 +307,25 @@ fun KeptInput(what: String, value: Any?) {
  * with [expand], folds down towards the eye's row). What the player has done in it is kept by its saveable state
  * ([rememberSaveable], keyed by its decision): a trigger order being arranged, an X set, a division made, the cards picked come
  * back exactly as they were; it starts afresh only when its decision changes or is answered. Each hide and show is logged with
- * what the content kept.
+ * what the content kept; one shown because its choice changed ([of]) as that.
  */
 @Composable
-fun EyeHiddenContent(hidden: Boolean, what: String, modifier: Modifier = Modifier, expand: Boolean = true, content: @Composable () -> Unit) {
+fun EyeHiddenContent(hidden: Boolean, what: String, modifier: Modifier = Modifier, expand: Boolean = true, of: Any? = null, content: @Composable () -> Unit) {
     val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val kept = remember { PanelKept() }
     val last = remember { booleanArrayOf(hidden) }
-    androidx.compose.runtime.LaunchedEffect(hidden) {
+    val about = remember { arrayOf(of) }
+    androidx.compose.runtime.LaunchedEffect(hidden, of) {
+        val another = about[0] != of
+        about[0] = of
         if (last[0] == hidden) return@LaunchedEffect
         last[0] = hidden
         // Hidden, it is still composed while it folds away; shown, composed again from its saved state: what it holds is here
-        AppLog.debug("panels", if (hidden) "The $what hidden with its eye, its content kept: ${kept.said()}"
-            else "The $what shown again with its eye, restored: ${kept.said()}")
+        AppLog.debug("panels", when {
+            hidden -> "The $what hidden with its eye, its content kept: ${kept.said()}"
+            another -> "The $what, hidden with its eye, opens shown for the next choice"
+            else -> "The $what shown again with its eye, restored: ${kept.said()}"
+        })
     }
     AnimatedVisibility(!hidden, modifier,
         enter = if (expand) fadeIn(tween(180)) + expandVertically(tween(180), expandFrom = Alignment.Bottom) else fadeIn(tween(180)),
@@ -344,14 +361,15 @@ fun DockButtons(content: @Composable RowScope.() -> Unit) {
 
 /** A target bar's title ("Choose any target") over the sentence it asks about ([line], STK-047), in the bar's room; [count]: how
  * many are picked of how many (owner playtest 2026-11-09), beside the title. STK-178 (owner 2026-11-21, E12): [source] names
- * what the choice comes from, between the title and the sentence. */
+ * what the choice comes from, between the title and the sentence. The title is cut after two lines, unless it is a question naming
+ * another player ([whole], STK-260: "… they (Bob) control." is shown whole however long). */
 @Composable
 fun RowScope.TargetBarTitle(title: String, line: String?, count: String? = null, pieces: List<PickPiece>? = null, source: String? = null,
-    asked: AskedSpan? = null) {
+    asked: AskedSpan? = null, whole: Boolean = false) {
     Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CardText(title, Modifier.weight(1f, fill = false).semantics { heading() }, style = androidx.compose.ui.text.TextStyle(fontSize = 13.sp,
-                fontWeight = FontWeight.Medium), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                fontWeight = FontWeight.Medium), maxLines = if (whole) Int.MAX_VALUE else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (count != null) Text(count, Modifier.semantics { contentDescription = "Picked: $count" }, fontSize = 12.sp,
                 fontWeight = FontWeight.Medium, color = AutomatumViolet, maxLines = 1)
         }

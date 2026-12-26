@@ -657,6 +657,8 @@ internal object RulesWords {
         "teleport", "dark one's own luck",
         // supported-cards.txt: Cybernetica Datasmith
         "field reprogramming",
+        // vcube
+        "avoidance",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

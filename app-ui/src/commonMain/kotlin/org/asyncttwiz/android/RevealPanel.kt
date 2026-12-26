@@ -57,6 +57,15 @@ fun lookTitle(name: String, ownerName: String, yours: Boolean): String =
     if (yours) "$name looks at your hand" else "$name look${if (name == "You") "" else "s"} at $ownerName's hand"
 
 /**
+ * ZON-144 (problem report PPNPF6): the panel's title for the viewer's own look at [count] cards of a library: "You look at the top card of
+ * your library", "You look at the top 3 cards of Bob's library"; [whose] as [libraryExileTitle]'s; not the [top] ones: "a card of", "3 cards of".
+ */
+fun libraryLookTitle(name: String, whose: String, count: Int, top: Boolean): String {
+    val what = if (count == 1) (if (top) "the top card" else "a card") else if (top) "the top $count cards" else "$count cards"
+    return "$name look${if (name == "You") "" else "s"} at $what of $whose library"
+}
+
+/**
  * HIS-252, STK-181 (owner 2026-11-25): the whole text of what made [reveal], shown under the reveal panel's title as a choice shows its
  * source's: an ability's whole text (a keyword's trigger as its keyword's printed line; public, also when its source can't be
  * seen), a spell's whole printed text, and without a Stack item (a cost) the lines of the source's printed text that say what
@@ -131,7 +140,7 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
         AppLog.info("game", "Reveal panel in ${reveal.event}: \"$title\" (by ${reveal.by.value.take(8)}, viewer ${viewer.take(8)}" +
             (reveal.left?.let { ", pile owner ${it.owner.value.take(8)}" } ?: "") +
             (reveal.exiled?.let { ", exiled from ${it.owner.value.take(8)}'s library" } ?: "") +
-            (reveal.looked?.let { ", a look at ${it.owner.value.take(8)}'s hand" } ?: "") + ")" +
+            (reveal.looked?.let { ", a look at ${it.owner.value.take(8)}'s ${it.zone}" } ?: "") + ")" +
             ", made by ${reveal.item?.let { "Stack item ${it.id} (${it.kind::class.simpleName})" } ?: "no Stack item"}" +
             ", text ${text?.let { "\"${it.take(160)}\"" } ?: "none"}, " +
             (if (asked != null && text != null) "highlighted \"${asked.of(text).take(120)}\" (${asked.why})"
@@ -184,5 +193,9 @@ fun revealTitle(viewer: String, reveal: GameDevice.Reveal, name: String, ownerNa
             }
             libraryExileTitle(name, cardNames, whose)
         }
-        ?: reveal.looked?.let { look -> lookTitle(name, ownerName, look.owner.value == viewer) }
+        ?: reveal.looked?.let { look ->
+            val yours = look.owner.value == viewer
+            if (look.zone == arcanum.api.Zone.Library) libraryLookTitle(name, if (yours) "your" else "$ownerName's", cardNames.size, look.top)
+            else lookTitle(name, ownerName, yours)
+        }
         ?: ("$name revealed" + (sourceName?.let { " · $it" } ?: ""))

@@ -23,6 +23,7 @@ internal object AnswerCheck {
                 if (!decision.repeatable) distinct(chosen, "mode")
                 among(chosen, decision.options.filter { it.available }.map { it.index }, "an available mode")
                 count(chosen.size, decision.min, decision.max, "modes")
+                if (!decision.allows(chosen.size)) refuse("Choose at most ${decision.fewerThanAll} modes, or all of them (CR 702.42a)")
                 // blb: CR 700.2i
                 decision.pawprintLimit?.let { limit ->
                     if (chosen.sumOf { i -> decision.options.first { it.index == i }.pawprints } > limit) refuse("More than $limit {P} worth of modes")
@@ -48,8 +49,14 @@ internal object AnswerCheck {
                     refuse("Their total ${Texts.property(t.property)} must be at least ${(t.atLeast as? arcanum.api.Value.Fixed)?.value ?: "what it asks"}")
                 }
             }
-            is Decision.ChooseOption -> among(listOf(expect<Answer.Option>(decision, answer).chosen), decision.options, "an option offered")
-            is Decision.ChooseColor -> among(listOf(expect<Answer.ColorChoice>(decision, answer).color), decision.among, "a colour offered")
+            is Decision.ChooseOption -> {
+                val chosen = expect<Answer.Option>(decision, answer).chosen
+                among(listOf(chosen), decision.options, "an option offered")
+                if (chosen in decision.unpayable) refuse("That way can't be paid now: $chosen")
+            }
+            // CR 106.7: colourless, where it is offered
+            is Decision.ChooseColor -> if (answer is Answer.Colorless) { if (!decision.colorless) refuse("Colourless isn't offered") }
+                else among(listOf(expect<Answer.ColorChoice>(decision, answer).color), decision.among, "a colour offered")
             is Decision.ChooseColors -> {
                 val chosen = expect<Answer.Colors>(decision, answer).chosen
                 // CR 106.1a, 105.1: different colours

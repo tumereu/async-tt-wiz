@@ -1,0 +1,1 @@
+2: A card in your hand that can't be used right now says the real reason when it shakes, such as "Not enough mana." or "You've already played a land this turn."; it used to always blame the cost.

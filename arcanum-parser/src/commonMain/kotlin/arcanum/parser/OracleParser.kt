@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 323
+    const val VERSION: Int = 347
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -207,6 +207,7 @@ object OracleParser {
         // dom chunk 05: "As this creature enters, choose another creature you control." with "The chosen creature …" in another ability (CR 607.2d)
         sentences.domChosenObject = Dom.AS_ENTERS_CHOOSE_OBJECT.containsMatchIn(text)
         // mh3 chunk 08: "kicked with its {1}{U} kicker" names one of the costs of "Kicker {G} and/or {1}{U}" (CR 702.33f)
+        sentences.hasKicker = Emn.KICKER_LINE.containsMatchIn(text)
         sentences.kickerCosts = text.lines().firstNotNullOfOrNull { KICKER_AND_OR.matchEntire(it.trim()) }?.let { listOf(it.groupValues[1], it.groupValues[2]) }.orEmpty()
         // mkm chunk 02: "for each target beyond the first" counts the card's "any number of target players"
         sentences.anyNumberOfTargets = ANY_NUMBER_OF_TARGET.find(text)?.groupValues?.get(1)
@@ -441,7 +442,8 @@ object OracleParser {
             }
             // dsk chunk 07: a later paragraph of a spell that refers to its earlier targets is read with them (CR 113.3a)
             if (instead == null && parsed == null && isSpell && previous is Ability.Spell) {
-                sentences.continuation(line, previous.instructions)?.let { joined ->
+                val before = raws.last().split('\n').map { plainNumbers(dotless(REMINDER.replace(it, "").trim(), self)) }
+                sentences.continuation(line, previous.instructions, before)?.let { joined ->
                     result[result.size - 1] = previous.copy(instructions = joined)
                     raws[raws.size - 1] += "\n" + raw.trim()
                     continue
@@ -989,6 +991,8 @@ object OracleParser {
                 "Cumulative upkeep" -> Keyword.CumulativeUpkeep(cost)
                 // mh3 chunk 11: "Madness—Pay six {C}." (CR 702.35a)
                 "Madness" -> Keyword.Madness(cost)
+                // hou chunk 05: "Eternalize—{3}{U}{U}, Discard a card." (CR 702.129a): a cost that isn't only mana
+                "Eternalize" -> Keyword.Eternalize(cost)
                 else -> Keyword.Escape(cost)
             }
         }
@@ -1144,7 +1148,7 @@ object OracleParser {
     // trk chunk 06: also two words ("Affinity for artifact creatures")
     private val AFFINITY = Regex("""Affinity for (\w+(?: \w+)?)""")
     private val CAST_THIS_TURN = Regex("""(permanents|creatures) that were cast this turn""")
-    private val DASH_COST = Regex("""(Evoke|Escape|Equip|Ward|ward|Warp|Blitz|Cycling|Cumulative upkeep|Madness)—(.+?)\.?""")
+    private val DASH_COST = Regex("""(Evoke|Escape|Equip|Ward|ward|Warp|Blitz|Cycling|Cumulative upkeep|Madness|Eternalize)—(.+?)\.?""")
     // dsk chunk 06
     private val TYPECYCLING = Regex("""([A-Z][a-z]+(?: land)?)cycling (\{.+\})""")
     // hob chunk 06
@@ -1168,7 +1172,8 @@ object OracleParser {
     // isd chunk 07: "protection from non-Human creatures"
     // mh3 chunk 11: "protection from spells and from permanents that were cast this turn": one ability of either quality
     // khm chunk 10: also "protection from God creatures" (a creature type and a card type, CR 702.16a)
-    private val PROTECTION = Regex("""[Pp]rotection from ([A-Za-z]+(?: and from [a-z ]+)?|(?:non-)?[A-Z][a-z]+ [a-z]+|the chosen color|each mana value other than the chosen number|each mana value of the chosen quality)""") // thb chunk 07b, iko chunk 06a
+    // vcube chunk 05: Emrakul, "protection from spells that are one or more colors" (only spells, not permanents, CR 702.16a)
+    private val PROTECTION = Regex("""[Pp]rotection from ([A-Za-z]+(?: and from [a-z ]+)?|(?:non-)?[A-Z][a-z]+ [a-z]+|the chosen color|each mana value other than the chosen number|each mana value of the chosen quality|[a-z]+ that are one or more colors)""") // thb chunk 07b, iko chunk 06a, vcube chunk 05
     private val PROTECTION_LIST_ITEM = Regex("""(?:and )?from ([A-Za-z]+)""")
     // chunk 55
     private val LEVEL_PT = Regex("""(\d+)/(\d+)""")

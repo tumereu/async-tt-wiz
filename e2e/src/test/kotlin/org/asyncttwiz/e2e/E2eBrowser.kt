@@ -203,6 +203,9 @@ internal class E2eBrowser(width: Int = 412, height: Int = 860, chromeArgs: List<
     /** The page's semantics mirror as lines: each element's tag, id, role, label, text and place. */
     fun semantics(): String = page.evaluate(SEMANTICS).toString()
 
+    /** What the test itself saw or did, among the page's console lines, so a failure's console.log shows both in order. */
+    fun note(line: String) { console += "test: $line" }
+
     /** A failure's evidence in e2e/build/e2e/failures/[name]: the page's picture, its console and its semantics. */
     fun evidence(name: String) {
         val dir = File(E2eStack.output, "failures/$name").apply { mkdirs() }

@@ -67,7 +67,7 @@ class LtrChunk14ArtifactsAndLandsTest {
     ) parsesTo abilities(
         Keyword.Indestructible,
         triggered(entersSelf, doing(Effect.ApplyMechanics(listOf(has(Keyword.Protection(ObjectFilter.Any))), Affected.Players(Players.You), Duration.UntilYourNextTurn)),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You), doing(Effect.LoseLife(Players.You, burdens))),
         activated(cost(tap), counters(Objects.Self, kind = burden), draw(burdens)),
     )

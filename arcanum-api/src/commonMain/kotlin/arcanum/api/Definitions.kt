@@ -499,10 +499,10 @@ sealed interface Step {
      * choose a colour"). [secret]: "secretly choose" (kept with [remember]): only the chooser knows it until it is revealed
      * ([CostPart.RevealChoice]); a host doesn't show it to anyone else (CR 702.106b names secret choices).
      * khm: [atRandom]: "choose 1, 2, or 3 at random": nobody chooses, the host's randomness picks one of a [Choice.Number]'s numbers or a
-     * [Choice.Option]'s options, each equally likely; it isn't a die roll (CR 706) nor a coin flip (CR 705).
+     * [Choice.Option]'s options, or one of the players a [Choice.Player] allows (vcube: "choose an opponent at random"), each equally likely; it isn't a die roll (CR 706) nor a coin flip (CR 705).
      * [text]: the question's own words, from the chooser's side, when one sentence of the card asks several choices at once ("Each
-     * opponent chooses a permanent they control of each permanent type": "Choose an artifact you control."); null: the resolving
-     * ability's sentence that says "choose" (with none, its "may" sentence) asks it.
+     * opponent chooses a permanent they control of each permanent type": "Choose an artifact you control."); null: the sentence of the
+     * resolving ability's text that asks for this choice does.
      * [they]: the players [text]'s "they" means when they aren't the chooser (iko: "you choose the permanents for each player instead":
      * "Choose a creature from among the nonland permanents they control." asked of you for each player in turn), so a host can name
      * them (the engine's decision carries who they are); null: its words name no other player. */

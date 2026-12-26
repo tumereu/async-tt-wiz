@@ -36,7 +36,9 @@ internal object M19 {
     // m19 chunk 02: Suncleanser: "Target opponent loses all counters." (every counter of every kind, CR 122.1)
     val TARGET_LOSES_ALL_COUNTERS = Regex("""Target (opponent|player) loses all counters\.""")
     // m19 chunk 02: Runic Armasaur: "an opponent activates an ability of a creature or land that isn't a mana ability" (CR 605.1a, 602.2)
-    val ACTIVATES_NON_MANA_ABILITY = Regex("""(you activate|an opponent activates) an ability(?: of (.+?))? that isn't a mana ability""")
+    // akh chunk 07: Harsh Mentor: also "an ability of an artifact, creature, or land on the battlefield, if it isn't a mana ability" (whether an
+    // ability is a mana ability can't change once it is activated, so the intervening if is part of the event, CR 603.4, 605.1a)
+    val ACTIVATES_NON_MANA_ABILITY = Regex("""(you activate|an opponent activates) an ability(?: of (.+?))?(?: on the battlefield)?(?: that isn't a mana ability|, if it isn't a mana ability)""")
     // m19 chunk 02: Phylactery Lich: "Put a phylactery counter on an artifact you control." (one chosen, untargeted)
     val PUT_COUNTER_ON_A = Regex("""Put an? (\S+) counter on an? (.+?)\.""")
 }

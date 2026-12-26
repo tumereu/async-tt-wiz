@@ -4,6 +4,7 @@ import arcanum.api.Zone
 import arcanum.engine.Engine
 import arcanum.engine.Host
 import arcanum.engine.cards.Cards
+import arcanum.engine.cards.face
 import arcanum.engine.change.Change
 import arcanum.engine.change.Changes
 import arcanum.engine.decision.Answer
@@ -11,6 +12,7 @@ import arcanum.engine.decision.Decision
 import arcanum.engine.decision.RandomKind
 import arcanum.engine.input.Input
 import arcanum.engine.scenario.scenario
+import arcanum.engine.sets.blb.resolveAll
 import arcanum.engine.setup.keep
 import arcanum.engine.setup.mulligan
 import arcanum.engine.setup.startGame
@@ -301,7 +303,7 @@ class ViewerKeyTest {
                 val named = named(change)
                 val before = s.deepCopy()
                 s.apply(change)
-                if (kind in NO_POSITION || onlyWhenItTransformed(change)) continue
+                if (kind in NO_POSITION || onlyWhenItTransformed(before, change)) continue
                 // Only what Alice may see (some object it names visible to her before or after it, or none named at all)
                 if (named.isNotEmpty() && named.none { it in visible || it in Host.visible(s, alice.id) }) continue
                 seen += kind
@@ -312,9 +314,86 @@ class ViewerKeyTest {
         }
     }
 
-    /** A permanent that transformed before transforms again: when it last did so (CR 701.27g) is a timestamp; the other face up is its own change. */
-    private fun onlyWhenItTransformed(change: Change): Boolean =
-        change is Change.ObjectStatusChanged && change.before is ObjectStatus.LastTransformed && change.after is ObjectStatus.LastTransformed
+    /** A permanent that transformed before transforms again: when it last did so is a timestamp, which the keys leave out, and the other face up is its own change.
+     * Only an ability of its own that waits could tell the two apart, by having been put on the Stack, or created when it is a delayed one, since the time before
+     * (CR 701.27g): then the change must show. */
+    private fun onlyWhenItTransformed(s: GameState, change: Change): Boolean {
+        val was = ((change as? Change.ObjectStatusChanged)?.before as? ObjectStatus.LastTransformed)?.timestamp ?: return false
+        if (change.after !is ObjectStatus.LastTransformed) return false
+        val waiting = s.stackItems.values.filter { it.source == change.id }.map { it.delayedSince ?: it.timestamp } +
+            s.triggered.filter { it.source == change.id }.mapNotNull { it.delayedSince } +
+            s.delayedTriggers.values.filter { it.source == change.id }.map { it.timestamp }
+        return waiting.none { it >= was }
+    }
+
+    private val shifter = Cards.inventFaces("Transform",
+        face("Restless Shifter VK", "{G}", "Creature — Werewolf Horror", "{0}: Transform this creature.", "2/1", null, null),
+        face("Settled Shifter VK", null, "Creature — Eldrazi Werewolf",
+            "{0}: Transform this creature.\nWhen another creature you control dies, transform this creature at the beginning of the next upkeep.", "4/4", null, null))
+
+    /** [s] with [id]'s last transformation made now and nothing else changed (the log neither). */
+    private fun transformedNow(s: GameState, id: ObjectId): GameState = s.deepCopy().also {
+        val was = s.objOrThrow(id).statuses.filterIsInstance<ObjectStatus.LastTransformed>().single()
+        it.apply(Change.ObjectStatusChanged(id, was, ObjectStatus.LastTransformed(s.nextTimestamp())))
+        it._log.clear()
+        it._log.addAll(s.log)
+    }
+
+    /** Both keys, the position's and each player's, find [a] and [b] the same ([same]) or different. */
+    private fun compared(a: GameState, b: GameState, same: Boolean) {
+        val keys = listOf<Pair<String, (GameState) -> LoopKey>>("the position" to { s -> Host.loopKey(s) }) +
+            a.players.map { p -> p.id.value to { s: GameState -> Host.loopKey(s, p.id) } }
+        keys.forEach { (whose, key) -> if (same) assertEquals(key(a), key(b), whose) else assertNotEquals(key(a), key(b), whose) }
+    }
+
+    /** The face of [id] up after both players passed on [s]. */
+    private fun faceAfterPasses(s: GameState, id: ObjectId): Int = s.deepCopy().also { it2 ->
+        repeat(2) { Engine.perform(it2, Input.PassPriority(it2.priority.holder!!)).changes.forEach(it2::apply) }
+    }.objOrThrow(id).face
+
+    // CR 701.27g: a permanent's own ability transforms it only if it hasn't since the ability was put on the Stack. With one waiting, two positions that differ only in
+    // when the permanent last transformed play differently, so every key tells them apart; with none they play the same and no key does
+    @Test
+    fun whenAPermanentLastTransformedCountsWhileItsOwnAbilityIsOnTheStack() = scenario {
+        alice.battlefield(shifter)
+        val id = card(shifter)
+        alice.activatesWithoutCosts(shifter)
+        resolve()
+        assertEquals(1, state.objOrThrow(id).face)
+        compared(state, transformedNow(state, id), same = true)
+        alice.activatesWithoutCosts(shifter)
+        val since = transformedNow(state, id)
+        assertEquals(0 to 1, faceAfterPasses(state, id) to faceAfterPasses(since, id))
+        compared(state, since, same = false)
+    }
+
+    // CR 701.27g: a delayed triggered ability transforms its source only if it hasn't transformed since the ability was created
+    @Test
+    fun whenAPermanentLastTransformedCountsWhileItsDelayedAbilityWaits() = scenario {
+        alice.battlefield(shifter, sentry)
+        val id = card(shifter)
+        alice.activatesWithoutCosts(shifter)
+        resolve()
+        alice.activates(sentry)
+        resolveAll()
+        assertEquals(1, state.delayedTriggers.size)
+        compared(state, transformedNow(state, id), same = false)
+    }
+
+    // CR 701.27g: when a permanent last transformed is nothing to another permanent's ability
+    @Test
+    fun whenAPermanentLastTransformedIsNothingToAnothersAbility() = scenario {
+        alice.battlefield(shifter, guard)
+        val id = card(shifter)
+        alice.activatesWithoutCosts(shifter)
+        resolve()
+        alice.activates(guard)
+        assertEquals(1, state.stack.size)
+        compared(state, transformedNow(state, id), same = true)
+    }
+
+    private val sentry = Cards.invent("Plain Sentry VK", "{1}", "Artifact Creature — Construct", "Sacrifice this creature: You gain 1 life.", "1/1")
+    private val guard = Cards.invent("Plain Guard VK", "{1}", "Artifact", "{0}: You gain 1 life.")
 
     /** The objects [change] names (its JSON's object ids). */
     private fun named(change: Change): Set<ObjectId> {
@@ -338,10 +417,10 @@ class ViewerKeyTest {
         private const val STEPS = 40
         private const val SEED = 9_100L
         private val BASICS = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
-        /** Counters (the input count, a timestamp), a look (shown, never part of the state: the information rule counts it),
+        /** Counters (the input count, a timestamp), how a player is asked, a look (shown, never part of the state: the information rule counts it),
          * a shuffle (a library's order, which nobody may see) and which places in a library are known (of cards the viewer can't
          * see: a card they may look at shows by its place in the library itself). */
-        private val NO_POSITION = setOf("inputs", "restamped", "shown", "shuffle", "library-places")
+        private val NO_POSITION = setOf("inputs", "restamped", "shown", "shuffle", "library-places", "asked-every-choice")
         /** Changes that are only their log entry (an event that happened, damage dealt). */
         private val LOG_ONLY = setOf("happened", "damage")
     }

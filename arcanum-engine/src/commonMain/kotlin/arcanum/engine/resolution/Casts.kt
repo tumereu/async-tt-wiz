@@ -45,10 +45,14 @@ internal object Casts {
         // they may look at it (CR 406.3b)
         val seen by lazy { arcanum.engine.action.Knowledge.visible(act.state, act.view(), caster) }
         val play = effect.how == PlayKind.Play
+        // the ways it may be cast that make a spell the effect allows
+        fun ways(id: ObjectId, within: Pair<arcanum.api.NumericProperty, Int>? = null) = Ways(
+            if (effect.resultingSpell == null && within == null) null else matchingFaces(scope, effect.resultingSpell, id, caster, within, play),
+            fusedFits(scope, effect.resultingSpell, id, caster, within), prototypeFits(scope, effect.resultingSpell, id, caster, within),
+            // an alternative cost, so not on terms that are one already (CR 118.9a)
+            !effect.withoutPaying && effect.cost == null && bestowFits(scope, effect.resultingSpell, id, caster, within))
         fun castable(id: ObjectId, within: Pair<arcanum.api.NumericProperty, Int>? = null) = act.state.obj(id) != null &&
-            (act.state.obj(id)?.faceDown != true || id in seen) &&
-            (effect.resultingSpell == null && within == null || matchingFaces(scope, effect.resultingSpell, id, caster, within, play).isNotEmpty() ||
-                fusedFits(scope, effect.resultingSpell, id, caster, within) || prototypeFits(scope, effect.resultingSpell, id, caster, within))
+            (act.state.obj(id)?.faceDown != true || id in seen) && (effect.resultingSpell == null && within == null || !ways(id, within).none)
         // reaudit fixes 12: "up to two … spells with total mana value 6 or less": one at a time, in the order the caster chooses (CR 608.2g),
         // each within what the spells cast before left of the total, judged as the spell it would be (CR 601.3e)
         effect.totalAtMost?.let { limit ->
@@ -60,8 +64,7 @@ internal object Casts {
                 val id = act.chooseObjects(caster, scope.self, open.filter { castable(it, within) }, 0, 1, "Choose a card to cast")
                     .singleOrNull() ?: break
                 open -= id
-                val spell = castOne(scope, effect, caster, id, matchingFaces(scope, effect.resultingSpell, id, caster, within, play),
-                    fusedFits(scope, effect.resultingSpell, id, caster, within), prototypeFits(scope, effect.resultingSpell, id, caster, within)) ?: continue
+                val spell = castOne(scope, effect, caster, id, ways(id, within)) ?: continue
                 cast += spell
                 left -= scope.eval().property(limit.property, spell)
             }
@@ -74,35 +77,40 @@ internal object Casts {
         val ordered = if (candidates.size > 1) act.order(caster, scope.self, candidates, "Order to cast, first cast first") else candidates
         for (id in ordered) {
             // reaudit fixes 02: only the faces that make such a spell may be cast (CR 601.3e, 709.3a, 712.8c, 716.3a)
-            val faces = effect.resultingSpell?.let { matchingFaces(scope, it, id, caster, play = play) }
-            castOne(scope, effect, caster, id, faces, fusedFits(scope, effect.resultingSpell, id, caster),
-                prototypeFits(scope, effect.resultingSpell, id, caster))?.let { cast += it }
+            castOne(scope, effect, caster, id, ways(id))?.let { cast += it }
         }
         scope.bind(effect.bind, NamedValue.Objects(cast))
     }
 
-    /** One of [Effect.Cast.objects], [id], cast by [caster] as one of [faces] (null: any), or played if it is a land and [Effect.Cast.how]
+    /** How a card may be cast by an effect for some spells only, by the spell each way makes of it (CR 601.3e): as one of [faces] (null: any), and
+     * [fused], [prototyped] or [bestowed]. */
+    private class Ways(val faces: List<Int>?, val fused: Boolean, val prototyped: Boolean, val bestowed: Boolean) {
+        val none: Boolean get() = faces != null && faces.isEmpty() && !fused && !prototyped && !bestowed
+    }
+
+    /** One of [Effect.Cast.objects], [id], cast by [caster] in one of these [ways], or played if it is a land and [Effect.Cast.how]
      * says play; the spell, or null when nothing was cast. */
-    private fun castOne(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, faces: List<Int>?, fused: Boolean,
-                        prototyped: Boolean): ObjectId? {
+    private fun castOne(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): ObjectId? {
         val act = scope.act
-        // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden; showing it would also count as
-        // something done for "if you don't cast it", CR 608.2c)
-        if (faces != null && faces.isEmpty() && !fused && !prototyped) return null
+        // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden)
+        if (ways.none) return null
         if (act.state.obj(id) == null) return null
+        val mark = act.recorder.changes.size
+        /** Nor one that can't be cast or played after all (its targets, its mana, CR 601.2c, 601.2h, 734.1). */
+        fun nothing(): ObjectId? = null.also { act.recorder.rollback(mark) }
         act.show(caster, listOf(id), public = true)
-        val c = act.view()[id]?.characteristics ?: return null
+        val c = act.view()[id]?.characteristics ?: return nothing()
         if (c.isType(CardType.Land)) {
             // CR 305.1: a land is played, not cast
-            if (effect.how != PlayKind.Play) return null
+            if (effect.how != PlayKind.Play) return nothing()
             // CR 305.2a-b, 305.3: playing a land during a resolution counts as a land play; ignored on another player's turn or with no
             // land plays left; bro sweep: nor when an effect says the player can't play that land ("can't play land cards from exile",
             // CR 101.2), as for any land play
             val turn = act.state.turn
             val played = turn.landsPlayed[caster] ?: 0
             val snap = arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() })
-            if (turn.active != caster || played >= arcanum.engine.casting.Legality.landPlays(snap, caster)) return null
-            if (arcanum.engine.casting.Legality.cantPlayLandBy(snap, caster, id)) return null
+            if (turn.active != caster || played >= arcanum.engine.casting.Legality.landPlays(snap, caster)) return nothing()
+            if (arcanum.engine.casting.Legality.cantPlayLandBy(snap, caster, id)) return nothing()
             act.record(arcanum.engine.change.Changes.step(act.state, turn.copy(landsPlayed = turn.landsPlayed + (caster to played + 1))))
             Actions.move(act, scope.cause, listOf(PlannedMove(id, Zone.Battlefield, controller = caster, meanings = listOf(Meaning.PlayedLand))))
             return null
@@ -116,7 +124,8 @@ internal object Casts {
             else -> p
         } }) }
         return arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
-            effect.costChange, onlyFaces = faces, keyword = effect.keyword, fusedAllowed = fused, prototypedAllowed = prototyped)
+            effect.costChange, onlyFaces = ways.faces, keyword = effect.keyword, fusedAllowed = ways.fused, prototypedAllowed = ways.prototyped,
+            bestowedAllowed = ways.bestowed) ?: nothing()
     }
 
     /** cr 03: whether [id], a split card with fuse in [caster]'s hand, may be cast with both halves by this effect (CR 702.102a): the fused
@@ -140,11 +149,23 @@ internal object Casts {
     private fun prototypeFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
                               within: Pair<arcanum.api.NumericProperty, Int>? = null): Boolean {
         val o = scope.act.state.obj(id) ?: return false
-        if (!arcanum.engine.casting.Legality.prototype(o)) return false
+        return arcanum.engine.casting.Legality.prototype(o) && changedFits(scope, given, id, caster, within, arcanum.api.Keyword.Prototype.Kind)
+    }
+
+    /** cr 41: whether [id], a card with bestow, may be cast bestowed by this effect, as far as the spell it then is goes: an Aura spell, no creature
+     * spell (CR 702.103b, d, 601.3e). */
+    private fun bestowFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
+                           within: Pair<arcanum.api.NumericProperty, Int>? = null): Boolean =
+        scope.act.view()[id]?.characteristics?.abilities.orEmpty().any { it.ability is arcanum.api.Keyword.Bestow } &&
+            changedFits(scope, given, id, caster, within, arcanum.api.Keyword.Bestow.Kind)
+
+    /** Whether the spell [id] is when [caster] casts it by [keyword], which changes its characteristics, matches [given] and is [within] a total. */
+    private fun changedFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
+                            within: Pair<arcanum.api.NumericProperty, Int>?, keyword: arcanum.api.KeywordKind): Boolean {
         if (given == null && within == null) return true
         val e = scope.eval()
         val filter = given?.let { arcanum.engine.casting.Legality.asResultingSpell(it) }
-        return arcanum.engine.casting.Legality.asSpellMatches(scope.act.state, caster, id, 0, alternative = arcanum.api.Keyword.Prototype.Kind) { board, spell ->
+        return arcanum.engine.casting.Legality.asSpellMatches(scope.act.state, caster, id, 0, alternative = keyword) { board, spell ->
             val on = arcanum.engine.query.Evaluator(board, e.ctx)
             (filter == null || on.matches(filter, spell)) && (within == null || on.property(within.first, spell) <= within.second)
         }
@@ -215,18 +236,22 @@ internal object Casts {
             val max = m.maxCount?.let { minOf(printed, maxOf(m.min, ev.value(it))) } ?: printed
             // reaudit fixes 02: "choose any number instead" may be none (CR 107.1c)
             val min = if (raised && m.minIfCount != null) m.minIfCount!! else if (raised && m.min == m.max && !m.upToMaxIf) max else m.min
+            // emn fixes: with no mode to choose ("choose up to X", X = 0) nobody is asked
+            val none = max <= 0 || min <= 0 && options.none { it.available }
             // CR 700.2e: another player may choose the modes ("an opponent chooses one —"); of several who could, the controller picks one
-            val chooser = if (m.chooser == arcanum.api.Players.You) controller else ev.players(m.chooser).let { among ->
+            val chooser = if (none || m.chooser == arcanum.api.Players.You) controller else ev.players(m.chooser).let { among ->
                 if (among.size > 1) (act.ask { Decision.ChoosePlayer(it, controller, source, among) } as Answer.Player).player.also { p ->
                     require(p in among) { "Not a player to choose the modes: $p" }
                 } else among.singleOrNull() ?: controller
             }
             if (chooser != controller) modesChosenBy?.invoke(chooser)
-            val chosen = if (used.isEmpty() && min == max && max == m.options.size && !m.repeatable) options.map { it.index }
+            val chosen = if (none) emptyList() else if (used.isEmpty() && min == max && max == m.options.size && !m.repeatable) options.map { it.index }
                 else (act.ask { Decision.Modes(it, chooser, source, options, min, max, m.repeatable, m.pawprintLimit) } as Answer.Modes).chosen
             require(chosen.size <= max) { "At most $max modes" }
             require(chosen.none { it in used }) { "Mode already chosen: $chosen" }
             require(chosen.none { it in illegal }) { "Mode without legal targets: $chosen" }
+            // emn fixes, CR 603.3c, 700.2b: with no mode chosen the ability is removed from the Stack
+            if (required && chosen.isEmpty()) return null
             if (o != null && (m.onlyUnchosen || m.onlyUnchosenThisTurn) && chosen.isNotEmpty()) {
                 arcanum.engine.change.Changes.cast(act.state, o.id, o.castOrNone.copy(modesChosen = (o.castOrNone.modesChosen + chosen).distinct()))?.let(act::record)
                 act.record(arcanum.engine.change.Changes.uses(act.state, o.id, o.uses.copy(
@@ -261,7 +286,11 @@ internal object Casts {
                     // the others still do (CR 601.2c, 603.3d)
                     if (options.isEmpty()) continue
                     if ((!Targeting.possible(slot, options, min, pe) || (max != null && min > max)) && required) return null
-                    val chosen = if (options.size <= min) options else Targeting.choose(act, controller, source, slot, options, min, max, pe)
+                    val chosen = when {
+                        options.size > min -> Targeting.choose(act, controller, source, slot, options, min, max, pe)
+                        act.asksEvery(controller) -> act.chooseTargets(controller, source, slot.name, options, options.size, options.size)
+                        else -> options
+                    }
                     chosenAll += chosen
                     chosen.forEach { _ -> chosenFor += p }
                 }
@@ -279,15 +308,19 @@ internal object Casts {
             // CR 603.3d: too few legal targets, or no group of them within the slot's limits on each other (CR 601.2c), or a divided
             // amount too small to give each of the fewest targets one (CR 601.2d)
             if ((!Targeting.possible(slot, options, min, e) || (max != null && min > max)) && required) return null
-            // P5: no decision when every legal target must be chosen
+            // P5: no decision when every legal target must be chosen, nor when none can be ("up to X", X = 0); a player asked every
+            // choice is asked the first of these (Host.askEveryChoice): whoever chooses it
+            val choosers = slot.chosenBy?.let { by -> act.state.playersFrom(controller).filter { e.matches(by, it) }.ifEmpty { null } } ?: listOf(controller)
             val chosen = when {
-                options.size <= min -> options
+                max != null && max <= 0 -> emptyList()
+                options.size <= min -> if (options.isEmpty() || slot.atRandom || choosers.none { act.asksEvery(it) }) options
+                    else (act.whoChooses(controller, source, choosers) ?: controller).let { by ->
+                        if (act.asksEvery(by)) act.chooseTargets(by, source, slot.name, options, options.size, options.size) else options }
                 // dgm: "target … chosen at random": the host picks one (a die with a side for each legal target)
                 slot.atRandom -> listOfNotNull(options.getOrNull((act.random(controller, source,
                     arcanum.engine.decision.RandomKind.Die(options.size, 1)) as Answer.DieRolls).results.single() - 1))
                 // rvr fixes: "target … of an opponent's choice": the controller picks which opponent, who chooses it (CR 601.2c; 801.5a's example)
-                slot.chosenBy != null -> act.chooseTargets(act.choosePlayer(controller, source, act.state.playersFrom(controller).filter { e.matches(slot.chosenBy!!, it) })
-                    ?: controller, source, slot.name, options, min, max)
+                slot.chosenBy != null -> act.chooseTargets(act.whoChooses(controller, source, choosers) ?: controller, source, slot.name, options, min, max)
                 else -> act.chooseTargets(controller, source, slot.name, options, min, max)
             }
             // mkm fixes: one controller or owner, shared or different qualities, a total: as for a spell (CR 603.3d, 601.2c)

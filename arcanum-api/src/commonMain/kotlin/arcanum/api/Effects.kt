@@ -16,7 +16,8 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface Effect {
-    /** [source] deals [amount] damage to [to] (CR 120). [to] may hold objects and players. */
+    /** [source] deals [amount] damage to [to] (CR 120). [to] may hold objects and players. Damage of other amounts it deals at the same time
+     * is [also]: one instruction acting on several recipients deals all of it at once, as one damage event (CR 608.2f). */
     @Serializable @SerialName("damage") data class DealDamage(
         val to: Recipients, val amount: Value, val source: Objects,
         /** "This damage can't be prevented" (CR 615.12). */
@@ -36,7 +37,15 @@ sealed interface Effect {
          * "that much" ("deals damage to target player equal to the number of cards that player owns in exile and you gain that much life":
          * that number, even if more or less damage is dealt, CR 608.2h, 615, 614.1a). [bind] names the damage actually dealt instead. */
         val amountBind: String? = null,
-    ) : Effect
+        // aer fixes
+        /** The other amounts [source] deals in the same damage event: "deals 4 damage to any target and 2 damage to you" is 4 to the target
+         * and [also] 2 to you (CR 608.2f). A recipient named by more than one part is dealt their sum. [bind], [postBind], [amountBind],
+         * [excessTo] and [cantBePrevented] are about all of the damage. */
+        val also: List<DamageTo> = emptyList(),
+    ) : Effect {
+        /** Every recipient with its amount, in the order written: [amount] to [to], then [also]. */
+        val parts: List<DamageTo> get() = listOf(DamageTo(to, amount)) + also
+    }
     /** [first] and [second] each deal damage equal to their power to the other (CR 701.14). */
     @Serializable @SerialName("fight") data class Fight(
         val first: Objects, val second: Objects,
@@ -69,6 +78,11 @@ sealed interface Effect {
         /** Cards the same action puts on top of their library ("put up to two of them back on top of your library in any order and the rest into your
          * graveyard"; their order is chosen by a following [Reorder]): a shuffle a replacement makes of this move leaves them there (CR 701.24g). */
         val keptOnTop: Objects? = null,
+        // vcube
+        /** "exile … until an opponent becomes the monarch": when this event happens, the moved cards return at once without using the Stack, wherever
+         * the object that moved them is by then; if it has already happened since this ability triggered (or since this spell or ability was put on
+         * the Stack), nothing is moved (CR 610.3, 610.3a, b). */
+        val untilEvent: EventPattern? = null,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,
@@ -203,6 +217,10 @@ sealed interface Effect {
         /** Counters each token enters with ("The token enters with half that many +1/+1 counters on it"), put on as it enters, so
          * replacements on putting counters see them (CR 122.6, 614.1c); amounts fixed as the effect resolves (CR 608.2h). */
         val counters: List<CountersToPut> = emptyList(),
+        // akh chunk 04
+        /** Marks each token has as it is created (an embalmed token, CR 702.128b), so the replacements of its own entering see them
+         * (CR 614.12). */
+        val marks: List<ObjectMark> = emptyList(),
     ) : Effect
     // dsk gaps
     /** "Copy them" (CR 707.12): a copy of each card of [objects], created in the zone the card is in and owned by
@@ -554,6 +572,10 @@ sealed interface Effect {
 @Serializable
 data class Recipients(val objects: Objects? = null, val players: Players? = null, val target: String? = null)
 
+/** [amount] damage to [to]: one part of the damage an [Effect.DealDamage] deals at once ([Effect.DealDamage.also]). */
+@Serializable
+data class DamageTo(val to: Recipients, val amount: Value)
+
 /** Where [Effect.Move] puts things (CR 400.7): the owner's zone of that kind. */
 @Serializable
 data class Destination(
@@ -595,6 +617,10 @@ data class Destination(
      * artifact creatures."), its only ones and its copiable values while it stays face down (CR 708.2); null: a 2/2 creature with no
      * text, name, subtypes or mana cost (CR 708.2a). */
     val faceDownAs: FaceDefinition? = null,
+    // vcube chunk 04
+    /** Into the library just beneath this many cards from its top ("just beneath the top X cards of that library", 0: on top), in place of
+     * [libraryPosition]; on the bottom of a library with no more cards than that (CR 401.7). */
+    val beneathTop: Value? = null,
 )
 
 /** [amount] counters of [kind]. */
@@ -646,6 +672,8 @@ sealed interface Doubled {
  * own effect type above (destroy, scry, mill, fight, …) are not repeated here. */
 @Serializable
 sealed interface KeywordAction {
+    /** Investigate [count] times ("investigate twice", "that many times"): one after another, each creating its own Clue token (CR 701.16a). Another
+     * player who does so several times: a [Step.Repeat] of a joint loop ([Step.ForEach.together]) with one investigation in it. */
     @Serializable @SerialName("investigate") data class Investigate(val count: Value) : KeywordAction
     @Serializable @SerialName("proliferate") data object Proliferate : KeywordAction
     @Serializable @SerialName("populate") data object Populate : KeywordAction
@@ -677,7 +705,7 @@ sealed interface KeywordAction {
     /** Double counters, life, power, or mana (CR 701.10). */
     @Serializable @SerialName("double") data class Double(val what: Doubled) : KeywordAction
     @Serializable @SerialName("bolster") data class Bolster(val count: Value) : KeywordAction
-    /** "Support N" (CR 701.39a, b): put a +1/+1 counter on each of up to N (other, on a permanent) target creatures, the targets of
+    /** "Support N" (CR 701.41a): put a +1/+1 counter on each of up to N (other, on a permanent) target creatures, the targets of
      * [slot] declared in the enclosing [Instructions.targets] (at most [count]). [KeywordExpansions.expand] writes it out. */
     @Serializable @SerialName("support") data class Support(val count: Value, val slot: String) : KeywordAction
     @Serializable @SerialName("detain") data class Detain(val objects: Objects) : KeywordAction

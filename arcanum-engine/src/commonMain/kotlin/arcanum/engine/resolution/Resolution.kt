@@ -140,6 +140,8 @@ internal object Resolution {
                     if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(recorder, mark))) {
                         actionTakenBy(act, item)
                     }
+                    // CR 701.20a, 701.20e: what the step showed a player stays shown to them for the steps left
+                    c = c.copy(shown = arcanum.engine.action.Knowledge.shownSoFar(recorder, mark, c.shown))
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
                     val left = c.left ?: item.takeIf { it.id !in recorder.state.stackItems }
                     c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left, searches = act.searches)
@@ -226,7 +228,8 @@ internal object Resolution {
             // CR 702.103e, 608.3b: a bestowed Aura spell whose target is illegal resolves as a creature spell (a copy becomes a token, 608.3f)
             if (bestowedCopy) act.record(Change.StackItemUpdated(item, item.copy(cast = item.cast?.copy(alternative = null))))
             else arcanum.engine.sba.StateBasedActions.Bestow.cease(act, item.id)
-        } else if (anyTargets && !anyLegal && act.state.obj(item.id)?.let { arcanum.engine.mutate.Mutate.mutating(it) } == true) {
+        } else if (anyTargets && !anyLegal && (act.state.obj(item.id)?.let { arcanum.engine.mutate.Mutate.mutating(it) } == true ||
+                arcanum.engine.mutate.Mutate.mutatingCopy(item))) {
             // CR 702.140b: a mutating creature spell whose target is illegal resolves as a creature spell
         } else if (anyTargets && !anyLegal) {
             // CR 608.2b: it doesn't resolve; a spell goes to its owner's graveyard
@@ -343,6 +346,8 @@ internal object Resolution {
             val c = act.view()[item.id]?.characteristics
             val values = arcanum.engine.view.Copiable(act.state).forToken(item.id)?.takeIf { it.faces.isNotEmpty() }
             if (c != null && values != null && PERMANENT_TYPES.any { c.isType(it) }) {
+                // cr 14, CR 702.140c, 707.10: a copy of a mutating creature spell with a legal target merges with it instead
+                if (arcanum.engine.mutate.Mutate.mutatingCopy(item) && arcanum.engine.mutate.Mutate.resolveCopy(act, item, values, cause.controller)) return
                 val attachTo = if (c.subtypes.any { it.name == "Aura" }) item.targets.values.flatten().firstOrNull() else null
                 arcanum.engine.casting.KeptGrants.asItResolves(act.recorder, item.id, becomes = item.id, item.controller)
                 act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(meaning)))

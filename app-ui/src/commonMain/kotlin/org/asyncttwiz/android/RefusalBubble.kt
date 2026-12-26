@@ -69,6 +69,14 @@ class RefusalBubbles {
         bubble = Bubble(text, anchor, ++serial)
     }
 
+    /** The bubble saying [said], if it still shows, says [why] instead (the reason, worked out a moment after the refusal): it stays where it
+     * is, its time starting over so the reason can be read. */
+    fun reword(said: String, why: String) {
+        val b = bubble?.takeIf { it.text == said }
+        AppLog.info("table", "Refusal bubble \"$said\" " + if (b == null) "is gone, its reason not shown: \"$why\"" else "now says \"$why\"")
+        if (b != null) bubble = Bubble(why, b.anchor, b.serial)
+    }
+
     /** The bubble [serial] is done (its time is up). */
     fun expire(serial: Long) { if (bubble?.serial == serial) bubble = null }
 }
@@ -87,7 +95,7 @@ fun rememberRefusalBubbles(): RefusalBubbles = remember { RefusalBubbles() }
 @Composable
 fun RefusalBubbleOverlay(bubbles: RefusalBubbles, modifier: Modifier = Modifier) {
     val bubble = bubbles.bubble
-    LaunchedEffect(bubble?.serial) {
+    LaunchedEffect(bubble) {
         val b = bubble ?: return@LaunchedEffect
         delay(REFUSAL_BUBBLE_MILLIS)
         bubbles.expire(b.serial)
@@ -143,7 +151,7 @@ const val LIBRARY_NOTHING = "Nothing to do with this library now."
 const val PILE_EMPTY = "Nothing here yet."
 /** TBL-118, CMB-040: a block placed to assume that the rules don't allow. */
 const val CANT_BLOCK_THERE = "That can't block there."
-/** TBL-118, ZON-080: a hand card none of whose ways can be paid for now. */
+/** TBL-118, TBL-212, STK-047: a tap on a legal target, or a cost's object, with which the cast costs more than can be paid now (CR 601.2f, 601.2g). */
 const val CANT_PAY = "Costs more than you can pay."
 /** TBL-118, STK-049: a payment's source that no longer pays it. */
 const val NO_LONGER_PAYS = "That doesn't help pay this any more."

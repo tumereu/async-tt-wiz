@@ -130,6 +130,7 @@ internal object Filters {
         NeoPhrases.noun(phrase)?.let { return it } // neo
         KhmPhrases.noun(phrase)?.let { return it } // khm
         IkoPhrases.noun(phrase)?.let { return it } // iko
+        HouPhrases.noun(phrase)?.let { return it } // hou
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))
@@ -657,10 +658,14 @@ internal object Filters {
         // gtc chunk 04: "creature with power less than or equal to the number of +1/+1 counters removed this way"
         // one chunk 10: also "with mana value less than or equal to the mana value of the discarded card"; mh3 chunk 12: "… to your devotion to black"
         // neo chunk 09: "creature with mana value less than X" (X announced, CR 107.3a)
-        GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
+        // akh chunk 06: not "a land card or a creature card with mana value less than or equal to …" (as bro chunk 05's "… 3 or less" above: the
+        // last alternative's own "with", the " or " split owns it)
+        GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             // eld chunk 04c: "its" in the number is the object the filter tests ("… less than or equal to the number of cards in its controller's
             // graveyard")
-            val value = (if (m.groupValues[5] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[5], its = Objects.Tested)) ?: return null
+            // hou chunk 05: "… less than or equal to this creature's power" (this object's number, not the tested one's)
+            val value = (if (m.groupValues[5] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[5], its = Objects.Tested)
+                ?: HouPhrases.selfNumber(m.groupValues[5])) ?: return null
             val comparison = when {
                 m.groupValues[3] == "less" -> if (m.groupValues[4].isEmpty()) Comparison.Less else Comparison.AtMost
                 else -> if (m.groupValues[4].isEmpty()) Comparison.Greater else Comparison.AtLeast
@@ -715,7 +720,7 @@ internal object Filters {
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09
             .substringBefore(" from graveyards").substringBefore(" blocking or blocked by ").substringBefore(" controlled by a player who ") // xln chunk 04
-            .substringBefore(" that's blocking ") /* snc chunk 05 */.substringBefore(" that has an Adventure").substringBefore(" you own in exile").substringBefore(" you don't own in exile") // woe chunk 08
+            .substringBefore(" that's blocking ") /* snc chunk 05 */.replace(Hou.THATS_STATUS_SUFFIX, "") /* hou chunk 06 */.substringBefore(" that has an Adventure").substringBefore(" you own in exile").substringBefore(" you don't own in exile") // woe chunk 08
         // chunk 31: "instant or sorcery card" is a card, "instant or sorcery spell" a spell
         if ((core.contains(" or ") || core.contains(", ")) && core.split(' ').last() in setOf("card", "spell")) return core.split(' ').last()
         // rvr chunk 04, lci chunk 10: "activated or triggered ability" (abilities on the Stack)
@@ -744,6 +749,23 @@ internal object Filters {
     /** All of [filters], nested "and"s flattened into one (one canonical form). */
     fun all(vararg filters: ObjectFilter): ObjectFilter =
         permanentOutsideBattlefield(ObjectFilter.And(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) }))
+
+    /** xln fixes: [spell] cast from a hand, graveyard or library of [owner]'s ("you cast a spell from your hand", "from their hand"): a card
+     * there is in its owner's (CR 400.3), so not one cast from another player's. */
+    fun castFromOwn(spell: ObjectFilter, owner: PlayerFilter = PlayerFilter.You): ObjectFilter =
+        if (spell == ObjectFilter.Any) ObjectFilter.OwnedBy(owner) else all(spell, ObjectFilter.OwnedBy(owner))
+
+    /** xln fixes: the player a rule affects, the one casting the spell a prohibition tests ("players can't cast spells from anywhere other than
+     * their hands", CR 601.2a). */
+    val AFFECTED: PlayerFilter get() = PlayerFilter.Is(Players.Affected)
+
+    /** xln fixes: owned by the player who casts it, a spell's controller as it is cast (CR 601.2a): "from their hand". */
+    val CASTERS: PlayerFilter get() = PlayerFilter.Is(Players.ControllerOf(Objects.Tested))
+
+    /** xln fixes: "a spell from anywhere other than your (their) hand": not cast from a hand of [owner]'s (CR 601.2a, 400.3), so a card
+     * cast from another player's hand is one. */
+    fun notFromOwnHand(owner: PlayerFilter = PlayerFilter.You): ObjectFilter =
+        ObjectFilter.Not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(owner))))
 
     internal fun singular(word: String): String = when {
         word.endsWith("s") && word.dropLast(1).lowercase() in SINGULAR_NOUNS -> word.dropLast(1)
@@ -966,8 +988,9 @@ internal object Filters {
     // chunk 36
     // trk chunk 05: also "a Plains card or nonland permanent card with …": a repeated "card" starts an alternative of its own
     // trk sweep: every "with …" qualifier, not only mana value, power or toughness and keywords (counters, {X}, total power and toughness)
-    private val OR_AN_ALTERNATIVE = Regex(" or an? | card or ")
-    private val OR_LIST_NOT_COMPARISON = Regex(""",? or (?!less\b|greater\b|more\b|fewer\b)|, """)
+    val OR_AN_ALTERNATIVE = Regex(" or an? | card or ")
+    // akh chunk 06: nor "less than or equal to"
+    private val OR_LIST_NOT_COMPARISON = Regex(""",? or (?!less\b|greater\b|more\b|fewer\b|equal\b)|, """)
     // vow chunk 01: also "with flying, deathtouch, or lifelink"
     // rix chunk 03: also "creatures that have first strike, double strike, vigilance, and/or haste" (Path of Mettle)
     private val WITH_KEYWORDS = Regex("""(.+?) (?:with|that have|that has) ([a-z ]+(?:(?:,| or|, or) [a-z ]+)+|[a-z]+)""")
@@ -1021,7 +1044,9 @@ internal object Events {
         // blb chunk 04: "this enchantment enters and whenever you expend 4"
         ENTERS_AND_WHENEVER.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
-            return listOf(EventPattern.ZoneChange(subject, to = Zone.Battlefield), event(m.groupValues[2], self) ?: return null)
+            // vcube chunk 06: "When [this] enters and whenever it deals combat damage to a player": "it" is this object
+            val second = m.groupValues[2].let { if (it.startsWith("it ") && subject == ObjectFilter.Is(Objects.Self)) m.groupValues[1] + it.removePrefix("it") else it }
+            return listOf(EventPattern.ZoneChange(subject, to = Zone.Battlefield), event(second, self) ?: return null)
         }
         // dsk chunk 01: "an enchantment you control enters and whenever you fully unlock a Room": one ability, two events
         if (text.contains(" and whenever ")) return text.split(" and whenever ").flatMap { events(it, self) ?: return null }
@@ -1128,6 +1153,8 @@ internal object Events {
         LciPhrases.event(text, self)?.let { return it } // lci
         DomPhrases.event(text)?.let { return it } // dom
         AerPhrases.event(text)?.let { return it } // aer
+        VcubePhrases.event(text) { subject(it, self) }?.let { return it } // vcube
+        SoiPhrases.event(text, self)?.let { return it } // soi
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
             "you" -> PlayerFilter.You
@@ -1342,6 +1369,8 @@ internal object Events {
         }
         // chunk 25: "you play a land" (CR 305.1)
         if (text == "you play a land") return EventPattern.PlayLand(players = PlayerFilter.You, lands = ObjectFilter.Any)
+        // vcube chunk 07: City of Traitors, "you play another land" (not this land itself; a land put onto the battlefield isn't played, CR 305.4)
+        if (text == "you play another land") return EventPattern.PlayLand(players = PlayerFilter.You, lands = ObjectFilter.Not(ObjectFilter.Is(Objects.Self)))
         // chunk 14: "a player casts an instant or sorcery spell", "a player taps an Island for mana", "an opponent gains life"
         // neo chunk 10: "you activate a ninjutsu ability" (an ability of that keyword's expansion, granted ones too, CR 702.49a)
         ACTIVATES_KEYWORD_ABILITY.matchEntire(text)?.let { m ->
@@ -1440,7 +1469,7 @@ internal object Events {
         }
         // chunk 50: "you cast a spell from anywhere other than your hand" (CR 601.2a: cast from where it was)
         YOU_CAST_NOT_FROM_HAND.matchEntire(text)?.let { m ->
-            val notFromHand = ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))
+            val notFromHand = Filters.notFromOwnHand(if (m.groupValues[1] == "you") PlayerFilter.You else Filters.CASTERS)
             val spell = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Filters.all(Filters.noun(it) ?: return null, notFromHand) } ?: notFromHand
             return EventPattern.Cast(spell = spell, by = if (m.groupValues[1] == "you") PlayerFilter.You else PlayerFilter.Opponent)
         }
@@ -1540,17 +1569,20 @@ internal object Events {
         }
         // dgm: "this creature attacks a player and isn't blocked" (CR 509.1h); "a player casts a spell from their hand"; "you cast an
         // instant or sorcery spell from your library" (CR 601.2a: from where it was)
+        // hou chunk 04: "this creature attacks and isn't blocked": no creature declared as a blocker for it, whatever it attacks (a player, a
+        // planeswalker or a battle, CR 509.3g)
         Gtc.ATTACKS_A_PLAYER_AND_ISNT_BLOCKED.matchEntire(text)?.let { m ->
-            return EventPattern.AttacksUnblocked(subject(m.groupValues[1], self) ?: return null, target = arcanum.api.RecipientFilter(players = PlayerFilter.Any))
+            return EventPattern.AttacksUnblocked(subject(m.groupValues[1], self) ?: return null,
+                target = arcanum.api.RecipientFilter(players = PlayerFilter.Any).takeIf { m.groupValues[2].isNotEmpty() })
         }
-        if (Gtc.PLAYER_CASTS_FROM_HAND.matches(text)) return EventPattern.Cast(ObjectFilter.Any, by = PlayerFilter.Any, from = Zone.Hand)
+        if (Gtc.PLAYER_CASTS_FROM_HAND.matches(text)) return EventPattern.Cast(Filters.castFromOwn(ObjectFilter.Any, Filters.CASTERS), by = PlayerFilter.Any, from = Zone.Hand)
         Gtc.OPPONENT_CASTS.matchEntire(text)?.let { m ->
             val kind = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.spellKind(it.trim()) ?: return null } ?: ObjectFilter.Any
             return EventPattern.Cast(kind, by = PlayerFilter.Opponent)
         }
         Gtc.YOU_CAST_FROM_YOUR_LIBRARY.matchEntire(text)?.let { m ->
             val spell = if (m.groupValues[1].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[1] + " spell") ?: return null
-            return EventPattern.Cast(spell, by = PlayerFilter.You, from = if (m.groupValues[2] == "library") Zone.Library else Zone.Graveyard)
+            return EventPattern.Cast(Filters.castFromOwn(spell), by = PlayerFilter.You, from = if (m.groupValues[2] == "library") Zone.Library else Zone.Graveyard)
         }
         // gtc chunk 06: "the beginning of the end step", "the beginning of each combat": every player's (CR 513.1, 507.1)
         when (text) {
@@ -1819,7 +1851,14 @@ internal object Conditions {
         // trk chunk 08: "this spell is the first spell you've cast this game": judged as it is cast, counting itself (CR 601.2i)
         if (text == "this spell is the first spell you've cast this game")
             return Condition.AsCast(Condition.Compare(Value.SpellsCastThisGame(Players.You), arcanum.api.Comparison.Equal, Value.Fixed(1)))
+        // akh chunk 06: Approach of the Second Sun: "this spell was cast from your hand and you've cast another spell named Approach of the Second Sun
+        // this game" (another: besides this one, counted as its casting finished, CR 601.2i; one countered or cast from anywhere counts too)
+        Akh.CAST_FROM_HAND_AND_ANOTHER_NAMED.matchEntire(text)?.let { m ->
+            return Condition.And(listOf(Condition.CastFrom(Zone.Hand, Objects.Self),
+                Condition.Compare(Value.SpellsCastThisGame(Players.You, named = m.groupValues[1]), Comparison.AtLeast, Value.Fixed(2))))
+        }
         LtrPhrases.condition(text)?.let { return it } // ltr
+        VcubePhrases.condition(text)?.let { return it } // vcube
         Mh2Phrases.condition(text, self)?.let { return it } // mh2
         DftPhrases.condition(text)?.let { return it } // dft
         ZnrPhrases.condition(text)?.let { return it } // znr
@@ -1849,6 +1888,8 @@ internal object Conditions {
         AfrPhrases.condition(text)?.let { return it } // afr
         StxPhrases.condition(text)?.let { return it } // stx
         DomPhrases.condition(text, self)?.let { return it } // dom
+        HouPhrases.condition(text)?.let { return it } // hou
+        OgwKeyword.condition(text)?.let { return it } // ogw
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let
@@ -1981,9 +2022,7 @@ internal object Conditions {
             // iko chunk 05b: "The Ozolith has counters on it" (one or more, of any kind)
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = if (m.groupValues[2].isEmpty()) 1 else Numbers.count(m.groupValues[2]) ?: return null))
         }
-        // dsk chunk 13: "you sacrificed one or more permanents this turn" (a sacrificed permanent is its controller's, CR 701.21a)
-        if (text == "you sacrificed one or more permanents this turn")
-            return Condition.HappenedThisTurn(EventPattern.Sacrifice(ObjectFilter.ControlledBy(PlayerFilter.You)), atLeast = 1, measure = arcanum.api.Measure.Objects)
+        SoiPhrases.condition(text)?.let { return it } // soi
         // dsk chunk 13: "a land entered the battlefield under your control this turn"; afr chunk 01: "you had a land enter the battlefield under
         // your control this turn"
         ENTERED_UNDER_YOUR_CONTROL_THIS_TURN.matchEntire(text)?.let { m ->
@@ -2233,6 +2272,8 @@ internal object Conditions {
         }
         // blb chunk 09: "this spell was cast from a graveyard"
         if (text == "this spell was cast from a graveyard") return Condition.CastFrom(Zone.Graveyard, Objects.Self)
+        // vcube chunk 06: "this spell was cast from exile" (foretold or any other way, CR 601.2a)
+        if (text == "this spell was cast from exile") return Condition.CastFrom(Zone.Exile, Objects.Self)
 
         // blb chunk 08: "you don't control a Snail"
         DONT_CONTROL_A.matchEntire(text)?.let { m ->
@@ -2309,9 +2350,10 @@ internal object Conditions {
             return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[1] + " defending player controls") ?: return null, atLeast = 1))
         }
         // dsk chunk 09: "you cast it", "you cast it from your hand" (CR 601.2a), "you have no cards in hand"
+        // xln fixes: you are the one who cast it (CR 601.2a), and "your" hand or graveyard is one you own (CR 400.3)
         CAST_IT.matchEntire(text)?.let { m ->
             val zone = when (m.groupValues[1]) { "" -> null; " from your hand" -> Zone.Hand; else -> Zone.Graveyard }
-            return Condition.CastFrom(zone, Objects.Self)
+            return Condition.CastFrom(zone, Objects.Self, by = PlayerFilter.You, owner = zone?.let { PlayerFilter.You })
         }
         if (text == "you have no cards in hand")
             return Condition.Not(Condition.Exists(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1))
@@ -2344,9 +2386,11 @@ internal object Conditions {
             if (first != null && second != null) return Condition.And(listOf(Condition.Exists(first, atLeast = 1), Condition.Exists(second, atLeast = 1)))
         }
         // dsk chunk 04: "you control a Glimmer creature", "you don't control a Glimmer creature"
+        // hou chunk 04: a rest that isn't one noun is left to the rules below ("you control a Desert or there is a Desert card in your graveyard":
+        // two conditions, either one, CR 603.4)
         CONTROL_A_PHRASE.matchEntire(text)?.let { m ->
             // dsk chunk 09: "you control another creature with power 2 or less"; reaudit: "another Merfolk or an Island" as a noun reads it
-            val filter = Filters.noun((if (m.groupValues[2] == "another") "another " else "") + m.groupValues[3] + " you control") ?: return null
+            val filter = Filters.noun((if (m.groupValues[2] == "another") "another " else "") + m.groupValues[3] + " you control") ?: return@let
             val exists = Condition.Exists(filter, atLeast = 1)
             return if (m.groupValues[1].isEmpty()) exists else Condition.Not(exists)
         }
@@ -2648,6 +2692,7 @@ internal object Values {
         Neo.SACRIFICED_NUMBER.matchEntire(text)?.let { m -> return Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound(SACRIFICED), arcanum.api.Combine.Single) }
         OnePhrases.value(text, exiled)?.let { return it } // one
         AerPhrases.value(text, exiled)?.let { return it } // aer
+        VcubePhrases.value(text)?.let { return it } // vcube
         LciPhrases.value(text)?.let { return it } // lci
         IsdPhrases.value(text)?.let { return it } // isd
         // inr chunk 08: "twice the number of Blood tokens you control"
@@ -2725,6 +2770,10 @@ internal object Values {
             val zone = when (m.groupValues[2]) { "library" -> Zone.Library; "hand" -> Zone.Hand; else -> Zone.Graveyard }
             val owner = if (m.groupValues[1] == "your") PlayerFilter.You else PlayerFilter.Is(Players.ControllerOf(its))
             return Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(owner))))
+        }
+        // soi chunk 02: "the total number of cards in all players' hands", "the number of cards in all graveyards": every player's (CR 402.1, 404.1)
+        Soi.CARDS_IN_EVERY_ZONE.matchEntire(text)?.let { m ->
+            return Value.Count(Objects.Each(ObjectFilter.InZone(when (m.groupValues[1]) { "libraries" -> Zone.Library; "hands" -> Zone.Hand; else -> Zone.Graveyard })))
         }
         // thb chunk 06b: also two colours, "your devotion to white and black" (each mana symbol that is either, CR 700.5a)
         // thb chunk 07a: Nyx Lotus, "your devotion to that color" (the colour chosen before, CR 700.5)

@@ -79,6 +79,11 @@ internal interface Board {
      * enters can't choose them, and cards milled or exiled from the top of a library leave out those entering the battlefield from it. */
     val changingZones: Set<ObjectId> get() = emptySet()
 
+    // cr 20
+    /** Whether [id], a merged permanent that is a token, is tested for its components that are cards (CR 731.3e: what applies to a "card" being
+     * put into a zone applies to those). */
+    fun testedAsCard(id: ObjectId): Boolean = false
+
     /** Told before a power or toughness is read: the layer system tracks which effects read them (CR 613.8a). */
     fun readingPowerToughness() {}
 
@@ -140,7 +145,7 @@ internal data class Context(
     /** reaudit cr 09: the X [tested] is judged with, as a value its caster could announce for it (CR 601.3a, 202.3e), wherever it is. */
     val prospectiveX: Int? = null,
     /** mkm fix: the object an event of the history is read as, as it was at that event (CR 603.4: "if a face-down creature entered
-     * … this turn" is about the creature as it entered, not as it is now): its statuses and, when it was face down then and isn't
+     * … this turn" is about the creature as it entered, not as it is now): its controller, its statuses and, when it was face down then and isn't
      * now, its face-down characteristics (CR 708.2a). */
     val asOf: GameObject? = null,
     // reaudit2 fixes 05
@@ -212,7 +217,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         value is arcanum.api.Value.Count && (value.objects as? Objects.Each)?.filter?.let(::filterNamesTested) == true ||
         // reaudit2 fixes 05: the greatest of a value for the tested object's controller or owner ("the greatest power among creatures that
         // player controls", the player being the tested creature's controller, CR 603.10a)
-        value is arcanum.api.Value.GreatestFor && playersNameTested(value.players)
+        value is arcanum.api.Value.GreatestFor && playersNameTested(value.players) ||
+        value is arcanum.api.Value.LeastFor && playersNameTested(value.players)
 
     private fun filterNamesTested(filter: ObjectFilter): Boolean = when (filter) {
         is ObjectFilter.And -> filter.all.any(::filterNamesTested)
@@ -222,6 +228,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is ObjectFilter.ControlledBy -> playerFilterNamesTested(filter.players)
         else -> false
     }
+
+    /** xln fixes: this evaluator reading [Objects.Tested] as [id] when [players] name it and no enclosing filter or value has bound it ("a spell
+     * they don't own", "from their hand" in a cast trigger: the spell's controller, its caster as it is cast, CR 601.2a); once bound it stays
+     * the outer object ("the number of cards in its controller's graveyard" counts the graveyard of the object measured, CR 404.1). */
+    private fun testing(id: ObjectId, players: arcanum.api.PlayerFilter): Evaluator =
+        if (ctx.tested == null && playerFilterNamesTested(players)) with(ctx.copy(tested = id)) else this
 
     private fun playerFilterNamesTested(filter: arcanum.api.PlayerFilter): Boolean =
         (filter as? arcanum.api.PlayerFilter.Is)?.players?.let(::playersNameTested) == true
@@ -302,6 +314,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val n = value(objects.count).coerceIn(0, library.size)
             if (objects.fromTop) library.take(n) else library.takeLast(n)
         }
+        // vcube, CR 404.2: the last card put into a graveyard is its top one
+        is Objects.TopOfGraveyard -> players(objects.of).mapNotNull { p -> state.cardsIn(Zone.Graveyard, p).lastOrNull { matches(objects.filter, it) } }
         is Objects.Union -> objects.parts.flatMap { objects(it) }.distinct()
         Objects.Affected -> listOfNotNull(ctx.affected)
         // CR 702.95b
@@ -435,7 +449,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** dmu sweep: how [id] attacked this combat before it was removed from combat (left the battlefield, CR 506.4), from the log; null when it
      * didn't attack this combat. */
-    private fun attackedBefore(id: ObjectId): arcanum.engine.state.Attacker? {
+    internal fun attackedBefore(id: ObjectId): arcanum.engine.state.Attacker? {
         if (state.combat == null) return null
         board.readingLog()
         for (i in state.log.indices.reversed()) {
@@ -571,7 +585,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.Is -> id in objects(filter.objects)
             is ObjectFilter.Category -> when (filter.category) {
                 // dsk gaps: a copy of a card isn't a card (CR 109.1)
-                ObjectCategory.Card -> (o != null && !o.isToken && !o.copyOfCard) || (o == null && lki(id)?.token == false)
+                ObjectCategory.Card -> (o != null && (!o.isToken || board.testedAsCard(id)) && !o.copyOfCard) || (o == null && lki(id)?.token == false)
                 ObjectCategory.Token -> o?.isToken ?: lki(id)?.token ?: false
                 // A permanent that left is read as it last existed (CR 608.2h): "a permanent you controlled left"; an object of the history
                 // read as of its event ([Context.asOf]) as it was then, so one that entered and has left since still entered as a permanent
@@ -608,7 +622,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().map { it.id } == listOf(id)
             // msh: a target of one of these spells or abilities (CR 115.1)
             is ObjectFilter.TargetedBy -> objects(filter.objects).any { item ->
-                state.stackItems[item]?.targets?.values.orEmpty().any { refs -> refs.any { it == TargetRef.Object(id) } }
+                state.stackItems[item]?.targets?.values?.any { refs -> refs.any { it == TargetRef.Object(id) } }
+                    // vcube chunk 04: the spell a cast trigger is about, once it has left the Stack: what it targeted as it was cast (CR 608.2h)
+                    ?: ctx.event?.objects.orEmpty().let { roles -> roles.any { it.role == arcanum.api.EventRole.Object && item in it.ids } &&
+                        roles.any { it.role == arcanum.api.EventRole.Targeted && id in it.ids } }
             }
             // hob: the condition read with this object as the tested one
             is ObjectFilter.Where -> with(ctx.copy(tested = id)).holds(filter.condition)
@@ -622,8 +639,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.Shares -> objects(filter.objects).filter { it != id }.let { others ->
                 if (filter.each) others.isNotEmpty() && others.all { shares(filter.quality, id, it) } else others.any { shares(filter.quality, id, it) } }
             // msh: a card tested as the spell it would be is controlled by the player who would cast it (CR 601.2a)
-            is ObjectFilter.ControlledBy -> (controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(filter.players, it) } ?: false
-            is ObjectFilter.OwnedBy -> ownerOf(id)?.let { matches(filter.players, it) } ?: false
+            // emn chunk 12: an object of the history read as of its entering is its controller's then ("if a planeswalker entered the battlefield
+            // under your control this turn": not that of a player who took it since, CR 110.2, 603.4)
+            is ObjectFilter.ControlledBy -> (then?.controller ?: controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
+            is ObjectFilter.OwnedBy -> ownerOf(id)?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
             // emn chunk 01: "a creature card put into a graveyard this way" is never a token put there with it (CR 108.2b, 109.2a)
             is ObjectFilter.InZone -> zoneOf(id) == filter.zone && (filter.zone != Zone.Graveyard || state.isCard(id))
@@ -645,7 +664,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.HasMechanic -> board.mechanicsOf(id).any { it == filter.mechanic } // trk
             is ObjectFilter.AttachableBy -> objects(filter.attachment).any { attachable(it, id) } // rvr
             is ObjectFilter.AbilityOf -> matchesAbility(filter, id)
-            is ObjectFilter.WasCast -> (facts(id)?.castFrom ?: prospectiveCastFrom(id))?.let { filter.from == null || it == filter.from } ?: false
+            is ObjectFilter.WasCast -> (facts(id)?.castFrom ?: prospectiveCastFrom(id))?.let { filter.from == null || it == filter.from } == true &&
+                // xln fixes: who cast it (CR 601.2a), the player about to when it is being cast
+                (filter.by?.let { by -> (casterOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(by, it) } == true } ?: true)
             // eoe: an alternative cost counts too ("a spell was warped this turn": cast for its warp cost, CR 702.185c)
             // dmu chunk 05: a spell being paid for, its optional costs chosen so far (on its provisional item)
             is ObjectFilter.WasPaid -> facts(id).let { f -> (f?.paid.orEmpty().ifEmpty { state.stackItems[id]?.cast?.paid.orEmpty() } + listOfNotNull(f?.alternative)) }
@@ -752,7 +773,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
-            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana, id)
+            is ObjectFilter.CouldProduce -> c != null && (couldProduceNow(id, filter.mana) ?: couldProduce(c, filter.mana, id))
             // mh2: its mana cost is exactly that (CR 202.1)
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
@@ -872,6 +893,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     private fun copyFacts(id: ObjectId) = (state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id })?.cast
 
+    /** xln fixes: the player who cast [id] (CR 601.2a), also once it has left (its last known information); null if it wasn't cast. */
+    private fun casterOf(id: ObjectId): PlayerId? = ownerOf(id)?.let { owner -> facts(id)?.caster(owner) }
+
     private fun counterList(id: ObjectId) = state.obj(id)?.counters ?: lki(id)?.counters
 
     /** tdm: the kinds of counters on [id] (CR 122.1). */
@@ -983,6 +1007,20 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is CardTypeRef.Remembered -> listOfNotNull((selfMemory(ref.key) as? NamedValue.CardTypeValue)?.cardType)
     }
 
+    // ogw sweep
+    /** Whether [id], on the battlefield, could produce [mana], one symbol: what its mana abilities would make now, replaced as it would be (CR 106.7); null where that can't be worked
+     * out: elsewhere, or while the game's view is being made. */
+    private fun couldProduceNow(id: ObjectId, mana: arcanum.api.ManaCost): Boolean? {
+        val view = (board as? ViewBoard)?.view ?: (board as? arcanum.engine.casting.ViewBoard)?.view ?: return null
+        if (state.obj(id)?.zone != arcanum.api.Zone.Battlefield || view[id] == null) return null
+        val wanted = when (val symbol = mana.symbols.singleOrNull()) {
+            is arcanum.api.ManaSymbol.Colored -> symbol.color
+            is arcanum.api.ManaSymbol.Colorless -> null
+            else -> return false
+        }
+        return wanted in arcanum.engine.mana.Mana.couldProduce(arcanum.engine.casting.Snapshot(state) { view }, this, listOf(id))
+    }
+
     /** mh2: whether one of [c]'s mana abilities (those its basic land types give included, CR 305.6) adds mana of [mana]'s kind, one symbol:
      * a colour or colourless (CR 106.7). [id]: the object [c] is, so that "any type that a land you control could produce" can read its
      * controller's lands ([couldProduceThrough]); null for an object that reading asks about, whose own such abilities it follows itself. */
@@ -1021,7 +1059,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val id = queue.removeAt(0)
             if (!read.add(id)) continue
             val c = characteristics(id) ?: continue
-            if (couldProduce(c, mana)) return true
+            if (couldProduceNow(id, mana) ?: couldProduce(c, mana)) return true
             c.abilities.forEach { inst ->
                 val a = inst.ability as? arcanum.api.Ability.Activated ?: return@forEach
                 if (!a.isManaAbility()) return@forEach
@@ -1042,7 +1080,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ((state.turn.turnStarted[p] ?: 0) + state.players.size - 1) / state.players.size
         } ?: 0
         // trk: counted in each player's ledger as a cast finishes (casting.Payment)
-        is Value.SpellsCastThisGame -> players(value.players).sumOf { state.ledgers[it]?.get(SPELLS_CAST) ?: 0 }
+        is Value.SpellsCastThisGame -> players(value.players).sumOf { spellsCast(state.ledgers[it].orEmpty(), value.named) }
         // iko: the player's ledger counts the cards of each name they cycled (CR 702.29c)
         is Value.CycledThisGame -> players(value.players).sumOf { state.ledgers[it]?.get(cycledKey(value.named)) ?: 0 }
         // neo: counted as the spell's casting finished (casting.Payment); a copy wasn't cast (CR 707.10)
@@ -1152,6 +1190,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.If -> if (holds(value.condition)) value(value.then) else value(value.otherwise)
         // gtc chunk 05: the greatest of a value for each player ("the greatest number of cards a player discarded this way")
         is Value.GreatestFor -> players(value.players).maxOfOrNull { p -> with(ctx.copy(testedPlayer = p)).value(value.value) } ?: 0
+        is Value.LeastFor -> players(value.players).minOfOrNull { p -> with(ctx.copy(testedPlayer = p)).value(value.value) } ?: 0
     }
 
     private fun boundNumber(value: NamedValue?): Int = when (value) {
@@ -1253,26 +1292,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         return (frontFaceCost(id)?.let { c.copy(manaCost = it) } ?: c).manaValue(x)
     }
 
-    /** CR 712.6b, d: a nonmodal double-faced permanent or spell with its back face up has its front face's mana value;
-     * one copying something (a back face included) has the copy's (0 for a back face, which has no mana cost). */
-    private fun frontFaceCost(id: ObjectId): arcanum.api.ManaCost? {
-        val o = state.obj(id) ?: return null
-        val definition = o.definition
-        // fin: CR 202.3c, 713.5c: a melded permanent's mana value is the total of its two front faces'
-        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(id) == true && e.mechanics.any { it is arcanum.api.Mechanic.CopyOf && !arcanum.engine.view.Copiable.isForm(it) } } }
-        // cr 04: unless it is a copy of something, whose mana cost it has then (0 for a melded permanent's, CR 202.3c)
-        if (definition.layout is arcanum.api.Layout.Meld && o.face == 1 && o.zone == Zone.Battlefield) return if (copying) null else arcanum.api.ManaCost(((definition.faces.first().manaCost?.symbols ?: emptyList()) +
-                o.mergedBelow.flatMap { it.definition.faces.firstOrNull()?.manaCost?.symbols.orEmpty() }))
-        if (definition.layout != arcanum.api.Layout.Transform || o.face == 0 || o.faceDown) return null
-        if (o.zone != Zone.Battlefield && o.zone != Zone.Stack) return null
-        if (copying) return null
-        // CR 707.8a, 709.5: a double-faced token whose front face is a Room: that Room's mana cost, of the halves it has unlocked
-        o.faceParts.firstOrNull()?.takeIf { it.layout == arcanum.api.Layout.Split }?.let { front ->
-            return arcanum.api.ManaCost(front.faces.filterIndexed { i, _ -> arcanum.engine.room.Rooms.unlocked(o, arcanum.engine.room.Rooms.door(i)) }
-                .flatMap { it.manaCost?.symbols.orEmpty() })
-        }
-        return definition.faces.first().manaCost ?: arcanum.api.ManaCost(emptyList())
-    }
+    /** The mana cost the mana value of [id] comes from when that isn't its own ([FrontFaces.cost]), as it last existed once it has left
+     * (CR 608.2h: "the sacrificed creature's mana value" of a transformed or melded one). */
+    private fun frontFaceCost(id: ObjectId): arcanum.api.ManaCost? = state.obj(id)?.let { FrontFaces.cost(state, it) } ?: lki(id)?.frontFaceCost
 
     private fun combine(how: Combine, values: List<Int>): Int = when (how) {
         Combine.Single -> values.firstOrNull() ?: 0
@@ -1382,12 +1404,19 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val paid = (if (condition.alternative) listOfNotNull(facts.alternative)
                 else facts.paid + listOfNotNull(facts.alternative?.takeIf { condition.keyword != null }))
                 .filter { it.keyword == condition.keyword && (condition.costIndex == null || it.costIndex == condition.costIndex) && ofThisInstance(it) }
+                // cr 14, CR 702.138b, 707.10: it escaped only when it was cast from a graveyard; a copy of an escaped spell wasn't cast
+                .filter { it.keyword != Keyword.Escape.Kind || facts.castFrom == Zone.Graveyard }
             paid.sumOf { it.times } >= condition.times
         }
         // woe, otj: held as the spell became cast (CR 601.2i); a copy wasn't cast (CR 707.10)
         is Condition.AsCast -> ctx.self?.let { facts(it) }?.heldAsCast?.contains(condition.condition) == true
+        // xln fixes: "if you cast it from your hand": who cast it (CR 601.2a) and whose hand it was (its owner's, CR 400.3)
         is Condition.CastFrom -> objects(condition.of).any { id ->
-            facts(id)?.castFrom?.let { condition.zone == null || it == condition.zone } ?: false
+            val facts = facts(id) ?: return@any false
+            val from = facts.castFrom ?: return@any false
+            (condition.zone == null || from == condition.zone) &&
+                (condition.by?.let { by -> casterOf(id)?.let { matches(by, it) } == true } ?: true) &&
+                (condition.owner?.let { owner -> ownerOf(id)?.let { matches(owner, it) } == true } ?: true)
         }
         // dmr: "If you cast it any time a sorcery couldn't have been cast" (CR 307.1)
         is Condition.CastOutsideSorceryTiming -> objects(condition.of).any { id -> facts(id)?.outsideSorceryTiming == true }
@@ -1447,8 +1476,22 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         const val EXTRA_TURN_BEGUN = "extra-turn-begun"
         /** iko: the player ledger key counting the cards named [name] that player cycled this game ([Value.CycledThisGame]). */
         fun cycledKey(name: String): String = "cycled:$name"
-        /** trk: how many spells the player has cast this game ([Value.SpellsCastThisGame]). */
-        const val SPELLS_CAST = "spells-cast"
+        /** trk, akh: the player ledger keys counting the spells that player cast this game ([Value.SpellsCastThisGame]): one key for each name
+         * spells were cast with, this alone for a spell with no name (cast face down, CR 708.2, 708.4). */
+        private const val SPELLS_CAST = "spells-cast"
+
+        /** The key a spell cast with [name] is counted under; a fused split spell's has both its names ("A // B", CR 709.4a). */
+        fun castKey(name: String?): String = if (name.isNullOrEmpty()) SPELLS_CAST else "$SPELLS_CAST:$name"
+
+        /** How many spells [ledger], a player's, counts as cast: all of them, or those with the name [named] (CR 201.2). */
+        private fun spellsCast(ledger: Map<String, Int>, named: String?): Int = ledger.entries.sumOf { (key, count) ->
+            val names = when {
+                key == SPELLS_CAST -> emptyList()
+                key.startsWith("$SPELLS_CAST:") -> key.removePrefix("$SPELLS_CAST:").split(" // ")
+                else -> return@sumOf 0
+            }
+            if (named == null || named in names) count else 0
+        }
 
         /** Day and night as [arcanum.engine.turn.DayNight.of] reads them (0: neither). */
         const val DAY = 1

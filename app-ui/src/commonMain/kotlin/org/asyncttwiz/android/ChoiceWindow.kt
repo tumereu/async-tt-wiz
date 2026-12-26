@@ -36,9 +36,14 @@ fun TableScene.choicePlaces(picks: Set<String>): List<ChoicePlaces> {
 /**
  * TBL-250: the glow at one border of the window: [count] cards to pick lie out of view past it. It runs along [lines] (each a
  * stretch of the border, without width or height across it), its count by the middle of the longest, [badge]. [scale]: how much
- * larger than the phone's it is drawn ([ChoiceWindow]).
+ * larger than the phone's it is drawn ([ChoiceWindow]). [around]: the other edges of the panel some of them lie behind.
  */
-data class BorderGlow(val side: WindowSide, val count: Int, val lines: List<TableBounds>, val badge: TablePoint, val scale: Float = 1f)
+data class BorderGlow(val side: WindowSide, val count: Int, val lines: List<TableBounds>, val badge: TablePoint, val scale: Float = 1f,
+    val around: List<PanelEdge> = emptyList())
+
+/** TBL-250 (owner, 2026-12-25): an edge of a panel cards to pick lie behind, along [line]: the glow leaves it into the table as it would
+ * a window border on [side] (a panel's left edge is a right border of what is free beside it). */
+data class PanelEdge(val side: WindowSide, val line: TableBounds)
 
 /**
  * TBL-250, SYS-212 (owner, 2026-12-24): the battlefields' window: where on the table (dp) a battlefield card is in view. [bounds]:
@@ -115,7 +120,25 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
         val lines = by.keys.sorted().associateWith { clear(side, stretches[it]) }
         val badge = lines.getValue(lines.keys.maxBy { by.getValue(it) }).maxBy { maxOf(it.width, it.height) }.center
         val room = if (side == WindowSide.Top || side == WindowSide.Bottom) bottomAt(badge.x) - bounds.y else lines.values.flatten().maxOf { it.height }
-        if (room < depth) null else BorderGlow(side, cards.size, lines.values.flatten(), badge, scale)
+        if (room < depth) null else BorderGlow(side, cards.size, lines.values.flatten(), badge, scale,
+            if (panel != null && lines.keys.any { ofPanel(side, stretches[it]) } && cards.any { it.intersection(panel) != null }) around(panel) else emptyList())
+    }
+
+    /** Whether [stretch] of the border on [side] is the panel's own edge. */
+    private fun ofPanel(side: WindowSide, stretch: TableBounds): Boolean = panel != null &&
+        if (beside) side == WindowSide.Left else side == WindowSide.Bottom && stretch.y == panel.y
+
+    /** TBL-250 (owner, 2026-12-25: "from every side of the panel"): the edges of [panel] besides the one that is the window's border, each
+     * where the table shows beside it as deep as the glow reaches, without what a cover lies on. */
+    private fun around(panel: TableBounds): List<PanelEdge> {
+        val from = maxOf(panel.x, bounds.x); val to = minOf(panel.right, bounds.right)
+        val top = maxOf(panel.y, bounds.y); val end = minOf(panel.bottom, bounds.bottom)
+        return listOfNotNull(
+            PanelEdge(WindowSide.Bottom, TableBounds(from, top, to - from, 0f)).takeIf { beside && panel.y - bounds.y >= depth },
+            PanelEdge(WindowSide.Right, TableBounds(from, top, 0f, end - top)).takeIf { !beside && panel.x - bounds.x >= depth },
+            PanelEdge(WindowSide.Left, TableBounds(to, top, 0f, end - top)).takeIf { !beside && bounds.right - panel.right >= depth },
+            PanelEdge(WindowSide.Top, TableBounds(from, end, to - from, 0f)).takeIf { bounds.bottom - panel.bottom >= depth },
+        ).flatMap { edge -> clear(edge.side, edge.line, whole = false).map { edge.copy(line = it) } }
     }
 
     /** The stretches of the border on [side]. */
@@ -130,8 +153,8 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
         }
     }
 
-    /** [line] of the border on [side] without what a cover lies on; whole when they leave nothing of it. */
-    private fun clear(side: WindowSide, line: TableBounds): List<TableBounds> {
+    /** [line] of the border on [side] without what a cover lies on; with [whole], whole when they leave nothing of it. */
+    private fun clear(side: WindowSide, line: TableBounds, whole: Boolean = true): List<TableBounds> {
         val across = side == WindowSide.Top || side == WindowSide.Bottom
         // As deep as the glow reaches into the window
         val band = when (side) {
@@ -150,7 +173,7 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
                     maxOf(part.y, over.bottom).let { part.copy(y = it, height = part.bottom - it) })
             }.filter { it.width > 0f || it.height > 0f }
         }
-        return parts.ifEmpty { listOf(line) }
+        return parts.ifEmpty { if (whole) listOf(line) else emptyList() }
     }
 
     /**

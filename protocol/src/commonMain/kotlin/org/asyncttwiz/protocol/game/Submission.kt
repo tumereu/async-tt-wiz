@@ -28,13 +28,15 @@ data class Submission(val id: String, val parentId: String, val acts: List<Act> 
     /** The main button press the event records ([GameEvent.press]). */
     val press: MainPress? = null,
     /** The repeat of a macro the event is part of ([GameEvent.macro]). */
-    val macro: MacroMark? = null) {
+    val macro: MacroMark? = null,
+    /** Whether the author is asked every choice of theirs from this event on ([EventBuilder.everyChoice]). */
+    val everyChoice: Boolean? = null) {
     companion object {
         /** What a device sends for [event], an event it made itself ([EventBuilder]). */
         fun of(event: GameEvent): Submission = Submission(event.id, event.parentId,
             listOfNotNull(event.startsLine?.let { Act.NewLine(it) }) + event.engine?.steps.orEmpty().mapNotNull { step ->
                 step.input?.let { Act.Perform(it, assumed = step.assumedBy != null) }
-            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press, event.macro)
+            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press, event.macro, event.everyChoice)
     }
 }
 
@@ -99,6 +101,8 @@ object Authority {
         // Macros (owner 2026-12-06): a repeat's mark is checked (at most Macros.MAX_ROUNDS rounds, spec point 10)
         submission.macro?.let { mark -> Macros.problem(mark)?.let { throw Refusal("macro: $it") } }
         builder.macro = submission.macro
+        // Theirs to say of themselves: it only asks them more
+        builder.everyChoice = submission.everyChoice
         try {
             var performed = 0
             var assumed = false
@@ -178,6 +182,7 @@ object Authority {
                 change.player
             }
             is TableChange.LineMoved -> throw Refusal("The line moves only with the event's own random answers")
+            is TableChange.AdminRewind -> throw Refusal("Only the server's admin takes a game back this way")
             is TableChange.AttackDraft, is TableChange.BlockDraft -> null
         }
         if (own != null && own != author) throw Refusal("Only $own makes this change")
@@ -263,8 +268,9 @@ object WhoActs {
         if (input !is Input.Answer || decision == null || decision.player != player) return false
         if (input == earlyAnswer(model, decision)) return true
         // (d) SYS-063, item a819b9ffdd (owner 2026-11-19): a one-answer question of a player on Quick, answered by any device
-        // (its only answer judged with every card, the hidden ones included: phones may hold what they never show)
-        return player in quick && input == quickAnswer(model, decision)
+        // (its only answer judged with every card, the hidden ones included: phones may hold what they never show). Not of one who records or
+        // repeats a macro: they are in Control then (STK-277)
+        return player in quick && player !in model.engine.askedEveryChoice && input == quickAnswer(model, decision)
     }
 
     /**
@@ -298,6 +304,9 @@ object WhoActs {
         val listed = Engine.options(s, decision.player, model.keptView(), EnginePreferences.of(s)).filterIsInstance<Input.Answer>()
             .filter { it.decision == decision.id }
         val alike = (decision as? Decision.ChooseObjects)?.let { alikeFor(s, it.player, it) }
+        // STK-289, SYS-063: the engine lists an order's cards once, but every other order is an answer too (CR 401.4, 404.3, 608.2g)
+        if (decision is Decision.ChooseObjects && decision.orders && alike != null && decision.options.map { alike(it) }.distinct().size > 1)
+            return QuickJudgement(null, "an order of ${decision.options.size} different cards is theirs to choose" + apart(alike))
         val only = listed.singleOrNull() ?: alike?.let { alikeAnswer(it, listed) }
             ?: return QuickJudgement(null, "${listed.size} answers listed" + apart(alike))
         if (autotap && decision is Decision.ManaPayment) return QuickJudgement(only, "Autotap pays it (SYS-209)")
@@ -431,11 +440,12 @@ object WhoActs {
      * [chooser]'s choice on [state]: alike cards ([AlikeCards]: identical in everything the rules can tell apart, owner 2026-12-12) where
      * the chooser may see them, else the object itself (a card
      * hidden from them is never alike another, so no answer given for them tells them two hidden cards are the same). The cards of a
-     * choice from among a group ([decision], [Decision.ChooseObjects.among]) were shown to its chooser, so they see those too.
+     * choice from among a group ([decision], [Decision.ChooseObjects.among]) were shown to its chooser, so they see those too, and
+     * who puts cards in order looks at them ([Decision.ChooseObjects.orders]).
      */
     internal fun alikeFor(state: GameState, chooser: arcanum.engine.state.PlayerId, decision: Decision? = null): AlikeCards {
         val choice = decision as? Decision.ChooseObjects
-        val group = choice?.takeIf { it.among }?.let { it.options + it.others }.orEmpty()
+        val group = choice?.takeIf { it.among || it.orders }?.let { it.options + it.others }.orEmpty()
         val seen = arcanum.engine.Host.visible(state, chooser) + group
         return AlikeCards.of(state, (choice?.options ?: seen).filter { it in seen })
     }
@@ -482,7 +492,7 @@ object WhoActs {
         // device gives for them as an assumption of their answer (so their Control playback may stop there and branch, HIS-095)
         val d = (input as? Input.Answer)?.let { a -> state.pending?.decision?.takeIf { it.id == a.decision } }
         if (d != null && (d is Decision.May || d is Decision.OrderTriggers) && d.player == player)
-            return if (Autoplays.answerOf(model, d, autoplay[player]) == input) null else Authority.AUTOPLAY_CHANGED
+            return if (player !in state.askedEveryChoice && Autoplays.answerOf(model, d, autoplay[player]) == input) null else Authority.AUTOPLAY_CHANGED
         return assumable(state, input, player, author)
     }
 
@@ -553,11 +563,16 @@ object Stops {
         }
     }
 
-    /** [player]'s pause on [state]: the other player's spell or ability on top of the Stack, the other player's attack,
-     * blocks (both players), the other player's end step. */
+    /** The response mode [player], who [set] one, acts in on [state]: Control while they are asked every choice of theirs (they record a macro or
+     * repeat one: owner, 2026-12-24, STK-277). */
+    fun mode(state: GameState, player: PlayerId, set: ResponseMode): ResponseMode =
+        if (player in state.askedEveryChoice) ResponseMode.FullControl else set
+
+    /** [player]'s pause on [state]: the other player's spell or ability on top of the Stack (whoever controls it now, [StackControl]: CR
+     * 112.2), the other player's attack, blocks (both players), the other player's end step. */
     fun pause(state: GameState, player: PlayerId): Boolean {
         val top = state.stack.lastOrNull()
-        if (top != null) return (state.stackItems[top]?.controller ?: state.obj(top)?.controller) != player
+        if (top != null) return StackControl.of(state, top) != player
         val attacking = state.combat?.attackers?.isNotEmpty() == true
         return when (state.turn.step) {
             arcanum.api.TurnStep.DeclareAttackers -> attacking && state.turn.active != player

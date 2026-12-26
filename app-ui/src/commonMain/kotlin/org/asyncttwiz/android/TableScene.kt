@@ -112,6 +112,11 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     currentRuntime.centreAction?.run?.invoke()
                 } else if (currentRuntime.boardTap != null) {
                     // HIS-095: while playback runs a tap on the table only pauses it
+                    AppLog.info("game", "Tap on the table while playback runs pauses it (HIS-165): " + when {
+                        intent is TableIntent.Actions -> "on ${if (owner.tapOnHand) "hand card" else "item"} ${intent.itemId}"
+                        owner.tapOnHand -> "on the hand"
+                        else -> "on the empty table"
+                    })
                     currentRuntime.boardTap?.invoke()
                 } else if (intent is TableIntent.Actions) {
                     val captured = owner.capturedActions ?: intent
@@ -157,6 +162,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         owner.combatDrag = { item -> toolkit?.combatDraggable(item) ?: true }
         owner
     }
+    // WEB-144 (owner, 2026-12-24): on the desktop table what an overlay's dimming leaves bright and clickable
+    val openings = remember(coordinator) { PromptOpenings { presentation?.invoke() } }
     // TBL-240 (owner 2026-11-25): a touch on a combat chip or badge that takes none of its own is its card's
     val chipAreas = remember(coordinator) { CombatChipAreas().also { areas -> coordinator.chipHit = areas::hit } }
     var preview by remember(coordinator) { mutableStateOf(TableGesturePreview()) }
@@ -182,7 +189,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         coordinator.holdInspects = desktopFrame == null
         mouse.hoverChips = desktopHover
         mouse.moved = { clockEpoch++; preview = coordinator.preview }
-        mouse.quickLookAllowed = { toolkit?.peek == null && toolkit?.popupItem == null }
+        // WEB-144: nor over a card left bright under an overlay's dimming, which would lie over the look
+        mouse.quickLookAllowed = { toolkit?.peek == null && toolkit?.popupItem == null && !openings.dimming }
         // WEB-031: F zooms to fit, as a double click on the empty battlefield does
         toolkit?.fitTable = if (desktopFrame == null) null else ({ coordinator.fit(); clockEpoch++; preview = coordinator.preview })
         mouse.chipTarget = { item ->
@@ -599,6 +607,13 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             val placingBlocks = assumingBlocks || LocalEngineRoutes.current?.mayAct() != false
             val attackGlow = if (runtime.reviewing || !writable) emptySet() else toolkit?.combat?.let {
                 it.attackable(play, accountId) + if (placingBlocks) it.blockable(play, accountId, assumingBlocks) else emptySet() }.orEmpty()
+            // CMB-034, CMB-040: the creature picked as the blocker to place (their own, or the defender's to assume it) is framed in violet
+            val blocker = if (runtime.reviewing || !writable || !placingBlocks) null else toolkit?.combat?.let { c ->
+                c.selected?.takeIf { it in c.blockable(play, accountId, assumingBlocks) } }
+            LaunchedEffect(blocker) {
+                if (blocker != null) AppLog.info("combat", "The blocker to place on ${accountId.take(8)}'s table is framed: $blocker" +
+                    if (assumingBlocks) " (to assume)" else "")
+            }
             // CMB-095, CMB-096 (owner playtest 2026-11-21): while the viewer declares attackers or blockers a chip says so, the
             // combat band glows orange (owner 2026-11-21, E13) and what can't take part is dimmed: the cards on their battlefield
             // that can't, the other player's permanents and their hand (owner 2026-11-22, F2)
@@ -619,14 +634,19 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 tween(DeclaringLook.FADE_MILLIS), label = "Declaring")
             // CMB-097 (E13): the orange band and its waves, under the table, which lets them through its band
             DeclaringBand(declaringLevel) { rendered.value.scene }
-            val shakeOffset = remember(shaking) { androidx.compose.animation.core.Animatable(0f) }
-            LaunchedEffect(shaking) { if (shaking != null) shakeOffset.animateTo(0f, shakeKeyframes()) }
+            val shakeOffset = remember(shaking?.serial) { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(shaking?.serial) { if (shaking != null) shakeOffset.animateTo(0f, shakeKeyframes()) }
             // TBL-118 (owner 2026-11-19): the shake's reason rises from the item it shook (in the middle when the table doesn't
             // draw it)
             val refusalBubbles = LocalRefusalBubbles.current
             val canvasOrigin = remember { arrayOf(androidx.compose.ui.geometry.Offset.Zero) }
+            val saidShake = remember { arrayOf<TableToolkitController.Shake?>(null) }
             LaunchedEffect(shaking) {
                 val s = shaking ?: return@LaunchedEffect
+                val said = saidShake[0]
+                saidShake[0] = s
+                // TBL-212: the engine's reason for the same refusal, worked out a moment after it: the bubble's words change
+                if (said?.serial == s.serial) { refusalBubbles?.reword(said.reason, s.reason); return@LaunchedEffect }
                 val item = rendered.value.scene.items.firstOrNull { it.id == s.id || it.cardId == s.id }
                 val anchor = item?.bounds?.let { b -> androidx.compose.ui.geometry.Rect(canvasOrigin[0].x + b.x * density,
                     canvasOrigin[0].y + b.y * density, canvasOrigin[0].x + b.right * density, canvasOrigin[0].y + b.bottom * density) }
@@ -682,7 +702,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     attackable = glows.attack, expandGlow = glows.expand, mana = glows.mana, pressed = pressGlow.value, picked = glows.picked, pileBadges = false,
                     // WEB-140: what the mouse is over on the desktop table (not while it is on a hand card's chips above it)
                     hovered = mouse.hovered?.takeIf { desktopFrame != null && !desktopHover.overChips && it.kind != TableItemKind.HAND }?.id,
-                    declaring = declaringLevel.value)
+                    declaring = declaringLevel.value, blocker = blocker)
             }
             // STK-047 (owner, 2026-11-12): a pile holding a card the viewer may target or choose glows over its whole face,
             // pulsing, in a layer of its own
@@ -744,7 +764,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             StateChipsOverlay(scene, play, accountId, holdChips)
             heldChips?.let { PlayerChipsInspect(scene, it, accountId) }
             // STK-024 (owner playtest 2026-11-09): each source paying the open payment carries the mana it pays at its corner
-            if (toolkit != null && !runtime.reviewing) PaymentCornerChips(toolkit, scene, chipAreas) { item -> rendered.value.items[item.id]?.bounds ?: item.bounds }
+            if (toolkit != null && !runtime.reviewing) PaymentCornerChips(toolkit, scene, chipAreas, openings.takeIf { desktopGeometry != null }) { item ->
+                rendered.value.items[item.id]?.bounds ?: item.bounds }
             // STK-047 (owner 2026-11-11, which pick is which): what each picked card is for, at its other corner
             if (toolkit != null && !runtime.reviewing) PickRoleChips(toolkit, play, scene, chipAreas) { item -> rendered.value.items[item.id]?.bounds ?: item.bounds }
             // TBL-250, SYS-212 (owner, 2026-12-24): the open choice's cards out of view: the glow at the window's borders toward them, and
@@ -779,7 +800,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     accountId, play.board.turn.accountId, TableGesturePreview(), alphas, artwork, drawCache, pileBadges = false)
             }
         }
-        CompositionLocalProvider(LocalDesktopGeometry provides desktopGeometry, LocalHandFront provides handFront) {
+        CompositionLocalProvider(LocalDesktopGeometry provides desktopGeometry, LocalHandFront provides handFront,
+            LocalPromptOpenings provides openings.takeIf { desktopGeometry != null }) {
         TableBoardOverlays(game, play, accountId, runtime, scene, rendered, sceneNow)
         // WEB-020: on the desktop table the top row is the screen's, above the table
         if (desktopGeometry == null) TableChromeHeader(game, play, accountId, landscape, runtime, toolkit, compactHeader, scene.appearance)

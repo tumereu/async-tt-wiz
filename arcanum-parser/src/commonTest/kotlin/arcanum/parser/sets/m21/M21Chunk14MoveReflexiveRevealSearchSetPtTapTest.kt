@@ -28,7 +28,7 @@ class M21Chunk14MoveReflexiveRevealSearchSetPtTapTest {
             interveningIf = Condition.Or(listOf(
                 Condition.ObjectMatches(Objects.Self, and(ObjectFilter.OwnedBy(PlayerFilter.You),
                     ObjectFilter.ThisTurn(EventPattern.ZoneChange(ObjectFilter.Any, from = Zone.Graveyard, to = Zone.Battlefield), EventRole.After))),
-                Condition.CastFrom(Zone.Graveyard, Objects.Self)))),
+                Condition.CastFrom(Zone.Graveyard, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)))),
     )
 
     // CR 603.4, 607.2a (cards exiled with this), 611.2b (the permission lasts until another card is exiled)

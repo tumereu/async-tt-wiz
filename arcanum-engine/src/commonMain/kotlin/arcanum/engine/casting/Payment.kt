@@ -902,7 +902,7 @@ internal object Payment {
     private fun paidCosts(plan: Plan): List<PaidCost> = plan.additionalCosts.mapNotNull { (inst, m) ->
         val times = when {
             m.optional -> plan.optionalTimes(inst) ?: 0
-            m.times != null -> plan.eval.value(m.times!!)
+            m.times != null -> plan.timesOf(m)
             else -> 1
         }
         if (times <= 0) null

@@ -211,6 +211,8 @@ fun choiceWhat(decision: Decision): String = when (decision) {
     is Decision.Modes -> when {
         decision.max == 1 -> "Choose one"
         decision.min == decision.max -> "Choose ${decision.min}"
+        // CR 702.42a: entwine, the number the card says or all of them
+        decision.fewerThanAll != null -> "Choose ${if (decision.min == decision.fewerThanAll) "${decision.min}" else "${decision.min}–${decision.fewerThanAll}"} or all ${decision.max}"
         else -> "Choose ${decision.min}–${decision.max}"
     }
     is Decision.Announce -> "Choose ${decision.name}"

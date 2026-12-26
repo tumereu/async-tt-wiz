@@ -20,6 +20,7 @@ internal object Answers {
                 val d = plan.decision(q, arcanum.engine.decision.DecisionId("check")) as arcanum.engine.decision.Decision.Modes
                 // CR 700.2: the number of modes, each available, and the same one again only when allowed
                 if (chosen.size !in d.min..d.max) refuse("Choose ${d.min} to ${d.max} modes")
+                if (!d.allows(chosen.size)) refuse("Choose at most ${d.fewerThanAll} modes, or all of them (CR 702.42a)")
                 if (chosen.any { i -> d.options.getOrNull(i)?.available != true }) refuse("Not an available mode")
                 if (!d.repeatable && chosen.distinct().size != chosen.size) refuse("A mode can be chosen only once")
                 // blb: CR 700.2i: at most the limit's worth of pawprints

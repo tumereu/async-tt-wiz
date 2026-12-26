@@ -685,7 +685,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   "A card is put into [zone] from anywhere" happens for each card (`EventMatcher.components`; 731.3, 713.8), "dies" once; the cards of a merged
   permanent that is a token are moved by a replacement of a "card" being put into a zone, its tokens go where the permanent does
   (`CardsApart`, 731.3e). In a graveyard they lie its own card first: their owner arranges them only with `arrangeGraveyards` (404.3).
-  Not done: a copy of a mutating spell merging (it enters as a token), turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
+  A copy of a mutating spell merges as a token component (`Mutate.resolveCopy`, 707.10, 731.2d), and effects on the spell follow it onto the merged
+  permanent (`Mutate.follow`, 702.140f). Not done: turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
   `epic/EpicTest`): as a spell with epic finishes resolving, an effect object that its controller can't cast spells and a repeating
   delayed trigger at each of their upkeeps that copies the spell as it last was on the Stack (`NamedValue.Spell`: its choices
   and snapshot), except for its epic ability (`CopyException.WithoutKeyword`), new targets allowed. Assist (CR 702.132, scenarios in

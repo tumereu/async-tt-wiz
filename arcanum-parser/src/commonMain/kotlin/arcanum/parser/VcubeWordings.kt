@@ -27,6 +27,12 @@ internal object Vcube {
     // the most votes or tied for most votes." (CR 701.38)
     val EACH_PLAYER_VOTES_FOR = Regex("""Starting with you, each player votes for an? ([^.]+)\.""")
     val EACH_WITH_MOST_VOTES = Regex("""([A-Z][a-z]+) each ([a-z ]+?) with the most votes or tied for most votes\.""")
+    // vcube chunk 10: Doomsday, "Search your library and graveyard for five cards and exile the rest. Put the chosen cards on top of your library in
+    // any order." (CR 701.23d, 401.4)
+    val SEARCH_LIBRARY_AND_GRAVEYARD_EXILE_REST = Regex("""Search your library and graveyard for (\w+) cards and exile the rest\.""")
+    val PUT_CHOSEN_CARDS_ON_TOP = "Put the chosen cards on top of your library in any order."
+    // vcube chunk 10: Doomsday, "You lose half your life, rounded up." (CR 107.1a)
+    val YOU_LOSE_HALF = Regex("""You lose half your life, rounded (up|down)\.""")
     // vcube chunk 01: Coveted Jewel, "that player draws three cards and gains control of this artifact." (after an event of an opponent's attackers)
     val THAT_PLAYER_DRAWS_AND_GAINS_CONTROL_OF_SELF = Regex("""[Tt]hat player draws (\w+) cards? and gains control of (.+?)\.""")
     // vcube chunk 01: Myr Battlesphere, "you may tap X untapped Myr you control. If you do, this creature gets +X/+0 until end of turn and deals X

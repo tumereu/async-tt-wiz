@@ -391,6 +391,9 @@ object TestCards {
     /** STK-289 (VCUBE chunk 09): a free instant that reads a graveyard's order. */
     val exhumation = card("Ember Exhumation", "Instant", "{0}", "Return the top creature card of your graveyard to the battlefield. That " +
         "creature gains haste until end of turn. Exile it at the beginning of the next end step.")
+    /** STK-292 (VCUBE chunk 10): a free search of one's library and graveyard for five cards, the rest exiled. */
+    val winnowing = card("Ember Winnowing", "Sorcery", "{0}", "Search your library and graveyard for five cards and exile the rest. Put the " +
+        "chosen cards on top of your library in any order. You lose half your life, rounded up.")
     /** A free creature with a trigger of its own when another of its controller's creatures dies (with an Ember Martyr
      * dying: two different triggers, one of a source that has left the battlefield; problem report 3UE2NW). */
     val mourner = card("Ember Mourner", "Creature — Elemental", "{0}", "Whenever another creature you control dies, you gain 1 life.", "1", "1")

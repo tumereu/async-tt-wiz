@@ -26,4 +26,27 @@ class VcubeChunk10VotesAndColorsTest {
             move(Objects.MostVotes("votes"), Zone.Exile),
         ).copy(abilityWord = "Will of the council"),
     )
+
+    // CR 701.23d: a number of cards and no quality, so as many as there are must be found; CR 107.1a
+    @Test
+    fun winnowToFive() = card(
+        name = "Winnow to Five",
+        cost = "{B}{B}{B}",
+        type = "Sorcery",
+        text = "Search your library and graveyard for five cards and exile the rest. Put the chosen cards on top of your library in any order. " +
+            "You lose half your life, rounded up.",
+    ) parsesTo abilities(
+        spell(
+            Step.Do(Effect.Search(Players.You, ObjectFilter.Any, max = Value.Fixed(5), zones = listOf(Zone.Library, Zone.Graveyard), bind = "found",
+                searcher = Players.You)),
+            Step.Do(Effect.Move(
+                Objects.Except(
+                    Objects.Each(ObjectFilter.And(listOf(
+                        ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Library), ObjectFilter.InZone(Zone.Graveyard))), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+                    Objects.Bound("found")),
+                Destination(Zone.Exile))),
+            Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Library, libraryPosition = 0))),
+            Step.Do(Effect.LoseLife(Players.You, Value.Half(Value.LifeOf(Players.You), roundUp = true))),
+        ),
+    )
 }

@@ -1,0 +1,1 @@
+3: The game log names the cards you picked from your library to you, and tells the other player only how many they were.

@@ -1,0 +1,1 @@
+Alice comes back to a game the server's admin rewound to before the Mountain she had played: her table still shows the Mountain, as she left it, and the text in the middle of the board says the game was rewound; nothing moves until she taps it.

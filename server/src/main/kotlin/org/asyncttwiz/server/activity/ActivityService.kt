@@ -675,6 +675,21 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
         }
 
         /**
+         * LOB-116, HIS-297: the answer that had taken [owner]'s later actions in [game] back is undone and they stand again: their notice of it, when they
+         * haven't seen it yet, is withdrawn as [waitWithdrawn] withdraws a wait. [waited]: whether the game waits for [owner], as it did before that
+         * answer. Whether there was such a notice.
+         */
+        fun branchWithdrawn(sql: DSLContext, owner: UUID, game: UUID, waited: Boolean): Boolean {
+            val row = SUMMARY.ACCOUNT_ID.eq(owner).and(SUMMARY.GAME_ID.eq(game)).and(SUMMARY.KIND.eq("GAME"))
+            if (sql.update(SUMMARY).set(SUMMARY.BRANCHED, false).where(row).and(SUMMARY.BRANCHED.isTrue)
+                    .and(SUMMARY.SEEN_THROUGH.lt(SUMMARY.ACTIVITY_ID)).execute() == 0) return false
+            waitWithdrawn(sql, owner, game)
+            if (waited) sql.update(SUMMARY).set(SUMMARY.YOUR_MOVE, true).where(row).execute()
+            log.info("Notice of account {} in game {} that their later actions were taken back withdrawn: they stand again", owner, game)
+            return true
+        }
+
+        /**
          * I-D57: the game no longer waits for [owner] though they did nothing (the other player went on instead: assuming
          * after all, cancelling an undo request). Their "Your move" notice not yet seen is withdrawn with its pending push
          * (one that also tells a new message or a branch stays, no longer as their move), and their waiting stretch closes.

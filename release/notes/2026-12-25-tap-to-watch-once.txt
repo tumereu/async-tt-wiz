@@ -1,0 +1,1 @@
+3: Tapping "has made moves · Tap to watch" while your opponent is still playing starts the playback with one tap: the text no longer comes back right away.

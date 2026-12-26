@@ -109,7 +109,7 @@ class HandRowOffZoneTest {
         assertEquals(flare, toolkit.shaking?.id, "it shakes")
     }
 
-    // ZON-058, TBL-123, TBL-116 (owner, 2026-11-27): a tap on the flashback card in the graveyard view (a card panel's card opens its
+    // ZON-058, TBL-252, TBL-116 (owner, 2026-11-27, 2026-12-24): a tap on the flashback card in the graveyard view (a card panel's card opens its
     // engine menu) while it can't be cast now (no mana) opens its menu, the Cast row greyed and saying why
     @Test fun inTheGraveyardViewACardThatCantBeCastNowOpensItsMenuWithTheRowGreyed() {
         kit.opening()
@@ -119,7 +119,7 @@ class HandRowOffZoneTest {
         val rows = automatumRows(toolkit, kit.alice.play(), bound, emptyMap(), enabled = true)
         val cast = rows.single { it.control.name.startsWith("Cast") }
         assertFalse(cast.control.enabled, "greyed: $rows")
-        assertEquals("Ember Flare can't be cast now.", cast.control.refused)
+        assertEquals("Not enough mana.", cast.control.refused)
     }
 
     // ZON-079, ZON-106: the other player's table shows nothing of Alice's flashback card in a hand row

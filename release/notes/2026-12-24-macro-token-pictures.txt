@@ -1,0 +1,1 @@
+3: A token you used up in a macro is still shown with its picture in the macro's steps, not as an empty card.

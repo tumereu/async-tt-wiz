@@ -67,8 +67,10 @@ sealed interface CostPart {
     // isd
     /** "Pay its mana cost" where "it" is [objects], an object another part of the same cost chooses ("Exile a creature card from
      * your graveyard and pay its mana cost"): the mana cost of each of them, known once those choices are made (CR 601.2b, 601.2f);
-     * an {X} in it is 0 (CR 107.3h). */
-    @Serializable @SerialName("mana-cost-of") data class ManaCostOf(val objects: Objects) : CostPart
+     * an {X} in it is 0 (CR 107.3h). As a cost paid on resolution (CR 118.12), [objects] is what an earlier instruction named ("sacrifice
+     * it unless you pay its mana cost" of a creature just put onto the battlefield).
+     * vcube chunk 03: [less]: that cost "reduced by {2}", a cost reduction (CR 118.7); null: not reduced. */
+    @Serializable @SerialName("mana-cost-of") data class ManaCostOf(val objects: Objects, val less: ManaCost? = null) : CostPart
     /** "Its mana cost reduced by [less]" (the object's own mana cost, [less] taken off as a cost reduction, CR 118.7; a foretell cost an
      * effect gives, CR 702.143d: "Its foretell cost is its mana cost reduced by {2}"). */
     @Serializable @SerialName("its-mana-cost-less") data class ItsManaCostLess(val less: ManaCost) : CostPart
@@ -214,6 +216,11 @@ data class ManaProduction(
     /** "This mana can't be spent to pay generic mana costs" (CR 106.6): it pays only symbols of a type or colour, never generic mana
      * ({2}, {X}, the generic half of {2/W}; CR 107.4b). */
     val notForGeneric: Boolean = false,
+    // ogw chunk 01
+    /** Besides what [restriction] allows, it may "pay a cost that contains {C}" (CR 106.6): any part of a total cost with the colorless mana
+     * symbol in it (CR 107.4c, 601.2f), a spell's or an ability's whatever its color, also one paid as a spell or ability resolves (CR
+     * 118.12). {C/W} is a colored hybrid symbol (CR 107.4e), not {C}. */
+    val alsoCostsWithColorless: Boolean = false,
     /** Words for players: the printed sentence of each of its riders ([restriction], [onlyCostsWithX], [spellGets], [keptUntil],
      * [whenSpent]) as the text that made it says them ("Spend this mana only to cast creature spells.", "Until end of turn, you don't
      * lose this mana as steps and phases end."), in printed order; empty when it has none or they aren't known. An engine carries
@@ -232,7 +239,7 @@ data class Total(val property: NumericProperty, val atLeast: Value, val exactly:
 @Serializable
 sealed interface ManaKind {
     /** One mana of any type the triggering mana ability produced, [amount] of it ("adds one additional mana of any type
-     * that land produced"). */
+     * that land produced"): a type, so colorless too when that ability made it (CR 106.1b, 106.12a). */
     @Serializable @SerialName("same-as-produced") data class SameAsProduced(val amount: Value) : ManaKind
     /** These symbols ("{G}{G}", "{C}"), [times] times when given ("Add {G} for each Elf you control"). */
     @Serializable @SerialName("fixed") data class Fixed(val mana: ManaCost, val times: Value? = null) : ManaKind
@@ -246,7 +253,8 @@ sealed interface ManaKind {
          * colours to choose from. */
         val different: Boolean = false,
     ) : ManaKind
-    /** [amount] mana of any colour/type a land matching [filter] could produce (Reflecting Pool style). */
+    /** [amount] mana of any type a land matching [filter] could produce (Reflecting Pool style): colorless too when one could
+     * make it (CR 106.1b, 106.7); not for "any color" such a land could produce, since colorless isn't a color (CR 105.4). */
     @Serializable @SerialName("as-could") data class AsCouldProduce(val filter: ObjectFilter, val amount: Value) : ManaKind
     // ecl
     /** One mana of each colour among [objects] ("For each color among permanents you control, add one mana of that color", CR 105.4,

@@ -336,6 +336,11 @@ sealed interface Keyword : Ability {
         override val kind: KeywordKind get() = this; override val id: String get() = "partner"
         override val text: String get() = "Partner"; override val rule: String get() = "702.124"
     }
+    /** Choose a Background, a partner ability of Commander decks (CR 702.124k) */
+    @Serializable @SerialName("choose-a-background") data object ChooseABackground : Keyword, KeywordKind {
+        override val kind: KeywordKind get() = this; override val id: String get() = "choose-a-background"
+        override val text: String get() = "Choose a Background"; override val rule: String get() = "702.124k"
+    }
     /** Undaunted (CR 702.125) */
     @Serializable @SerialName("undaunted") data object Undaunted : Keyword, KeywordKind {
         override val kind: KeywordKind get() = this; override val id: String get() = "undaunted"
@@ -1203,6 +1208,7 @@ interface KeywordKind {
                 Keyword.Skulk,
                 Keyword.Melee,
                 Keyword.Partner,
+                Keyword.ChooseABackground,
                 Keyword.Undaunted,
                 Keyword.Improvise,
                 Keyword.Aftermath,

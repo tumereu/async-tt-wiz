@@ -237,7 +237,7 @@ class LciChunk05TransformTest {
             """,
         ) to abilities(
             Keyword.Flying,
-            triggered(on(EventPattern.Cast(and(instant, spellFilter), PlayerFilter.You, from = Zone.Hand)),
+            triggered(on(EventPattern.Cast(and(instant, spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), PlayerFilter.You, from = Zone.Hand)),
                 doing(Effect.ApplyMechanics(listOf(has(Keyword.Rebound)), Affected.Objects(Objects.EventObject(EventRole.Object)), Duration.Indefinitely))),
             diesReturnTransformed(listOf(CountersToPut(time, n(3)))),
         ),

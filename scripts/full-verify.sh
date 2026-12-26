@@ -53,6 +53,21 @@ run() {
     name=$(basename "$log" .log)
     "$slot" "$kotlin" --continue "$@" > "$log" 2>&1
     rc=$?
+    # A Kotlin daemon killed mid-compile makes the plugin compile without it, which can succeed with no classes, so the
+    # tests after it run none and the run passes (2026-12-24): once more with the caches and classes cleared, and losing
+    # the daemon again fails the run.
+    if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$log"; then
+        echo "full-verify: [$name] the Kotlin daemon was lost mid-compile after $(( (SECONDS - t0) / 60 ))m: clearing build/kotlin and build/classes and running it once more (first log: $log.daemon-lost)" | tee -a "$summary"
+        mv "$log" "$log.daemon-lost"
+        stop_kotlin_daemon
+        find "$wt" \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
+        "$slot" "$kotlin" --continue "$@" > "$log" 2>&1
+        rc=$?
+        if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$log"; then
+            echo "full-verify: [$name] the Kotlin daemon was lost mid-compile again: failing, as its tests may not have run" | tee -a "$summary"
+            [ $rc != 0 ] || rc=1
+        fi
+    fi
     if [ $rc != 0 ] && grep -q 'Incremental compilation failed' "$log"; then
         echo "full-verify: [$name] stale Kotlin build cache after $(( (SECONDS - t0) / 60 ))m: clearing build/kotlin and running it once more (first log: $log.stale-cache)" | tee -a "$summary"
         mv "$log" "$log.stale-cache"

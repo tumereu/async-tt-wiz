@@ -31,10 +31,11 @@ object NextStop {
         for (event in after) {
             val step = event.assumed
             val input = step?.input
-            // Macros (owner 2026-12-06, spec point 9): the other player's repeat plays back as one band, its assumed passes
-            // never a stop by the mode (the band's Stop here makes one on the device)
-            if (input != null && event.macro == null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
-                stopsAt(model.engine, input, player, mode)) return Stop(at, event.id)
+            // Macros (owner 2026-12-23): another player's repeat always stops the player at its first point of theirs, where they
+            // are told of it; the points after it aren't named here: whoever has got past the first is at the table, and up to
+            // 200 rounds of them would be worked out again after every event
+            if (input != null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
+                (event.macro?.first ?: stopsAt(model.engine, input, player, Stops.mode(model.engine, player, mode)))) return Stop(at, event.id)
             model.apply(event)
             at = event.id
             if (Engine.result(model.engine) != null && player !in model.table.resultOks) return Stop(at, null)
@@ -84,6 +85,58 @@ object NextStop {
     /** Whether [player]'s own device passes for them on [state] under Auto-skip: [Host.shouldPassFor] with their
      * "Skip when I have no choice" on (the shared state keeps it off). */
     fun passesWithOwnCards(state: GameState, player: PlayerId): Boolean = Host.passCheck(state, player, EnginePreferences.of(state)).ownSkipOn
+}
+
+/**
+ * Macros (owner, 2026-12-23): the player another player's repeat is shown to goes back inside it without asking anybody, to
+ * find the place they want to respond at. Only their own view (their local head) goes back; the main line stays as it is, so
+ * the repeat waits for them there again. Free while everything they go back over is other players' repeats and table-only
+ * events: once the player acted themselves, or saw anything else another player did after the repeat, the Undo rules apply as
+ * ever ([Rewind]). One rule for the server and the device.
+ */
+object StepBack {
+    /** Whether [player] may go back over [event] ([StepBack]): another player's repeat's, or one with no input of a player's in it (table-only, with the
+     * reorder of a new line it may start). */
+    fun passes(event: GameEvent, player: PlayerId): Boolean =
+        event.engine?.steps.orEmpty().none { it.input != null } || event.macro != null && event.author != player.value
+
+    /** Why [player]'s view can't go back over [between] (the main line's events after the point, up to their local head), or
+     * null when it can: naming the event in the way, for the logs. */
+    fun refusal(between: List<GameEvent>, player: PlayerId): String? = when {
+        between.isEmpty() -> "nothing after it was shown"
+        between.none { it.macro != null } -> "no repeat of another player's after it"
+        else -> between.lastOrNull { !passes(it, player) }?.let { "${it.id.take(8)} by ${it.author.take(8)} " +
+            "(${it.engine?.steps?.firstNotNullOfOrNull { s -> s.input }?.toString()?.substringBefore('(')}) isn't part of another player's repeat" }
+    }
+
+    /** The event another player's repeat began after that [player], shown the main line up to [own], may still go back to: their local head is in it, or
+     * just past it; null when there is none. A device opening the game is given the line from there. */
+    fun start(history: GameHistory, own: String, player: PlayerId): String? {
+        val depth = history.store.node(own)?.depth ?: return null
+        val mark = history.store.ancestors(own, (depth - GameDevice.KEPT_EVENTS).coerceAtLeast(0)).asSequence().map { it.event }
+            .takeWhile { passes(it, player) }.firstNotNullOfOrNull { it.macro } ?: return null
+        return mark.run.takeIf { run -> MainLine.after(history, own, run)?.let { refusal(it, player) == null } == true }
+    }
+
+    /** What of [player]'s own stands on [table], as the changes taking it back: their OK on the result (TRN-137, HIS-200), their open
+     * suggestion of one (TRN-046). Either could end the game while they look at the repeat again, so it goes with the step back: their
+     * device takes it back first, and the server refuses a step back while it stands. */
+    fun standing(table: TableState, player: PlayerId): List<TableChange> = listOfNotNull(
+        TableChange.ResultOk(player, false).takeIf { player in table.resultOks },
+        table.suggestion?.takeIf { it.by == player }?.let { TableChange.Suggestion(it, null) })
+
+    /** Whether a report of how far a player was shown ([org.asyncttwiz.protocol.GameAction.EngineSeen]), made while their device knew
+     * their local head at [from], is from before they went back: their local head [own] lies before it on the line. */
+    fun outdated(history: GameHistory, from: String?, own: String): Boolean =
+        from != null && from != own && MainLine.after(history, from, own) != null
+
+    /** How many of [shown]'s last events ([shown]: the main line up to [player]'s local head) they may go back over; 0 when no
+     * repeat of another player's is among them. A device keeps these events, and the server sends them. */
+    fun reach(shown: List<GameEvent>, player: PlayerId): Int {
+        val barred = shown.indexOfLast { !passes(it, player) }
+        val first = (barred + 1 until shown.size).firstOrNull { shown[it].macro != null } ?: return 0
+        return shown.size - first
+    }
 }
 
 /**
@@ -211,7 +264,7 @@ object Rewind {
                     if (after.any { it.input != null }) {
                         val state = model.engine.deepCopy()
                         engine.steps.take(first + 1).forEach { step -> step.changes.forEach { state.apply(it) } }
-                        othersInput(state, EnginePart(engine.timestampBefore, after))?.let {
+                        othersInput(state, EnginePart(engine.timestampBefore, after), player)?.let {
                             return request("otherPlayersInput", event, "their ${it.toString().substringBefore('(')} after their guess about you")
                         }
                         if (passes && after.any { (it.input as? Input.PassPriority)?.player.let { p -> p != null && p != player } })
@@ -219,8 +272,8 @@ object Rewind {
                     }
                 }
                 // Owner problem report VXSGKH: their passes (tapped, by their device, assumed and confirmed) never count
-                else if (othersInput(model.engine, engine) != null) {
-                    val input = othersInput(model.engine, engine)
+                else if (othersInput(model.engine, engine, player) != null) {
+                    val input = othersInput(model.engine, engine, player)
                     return request("otherPlayersInput", event, "their ${input.toString().substringBefore('(')}")
                 }
                 // HIS-232: their assumption of your own pass (every pass in it yours) is your pass, not theirs
@@ -277,9 +330,9 @@ object Rewind {
     /**
      * The first input of another player's [engine] part, made on [before], that is neither a pass ([Input.PassPriority],
      * whoever's) nor the host's answer to a random decision (no player's choice; [judge] takes its result as something
-     * shown), or null: the part is only passes.
+     * shown) nor the only answer to a question of [player]'s own, which any device gives while they are on Quick (SYS-063), or null: the part is only passes.
      */
-    private fun othersInput(before: GameState, engine: EnginePart): Input? {
+    private fun othersInput(before: GameState, engine: EnginePart, player: PlayerId): Input? {
         val inputs = engine.steps.mapNotNull { it.input }
         inputs.firstOrNull { it !is Input.PassPriority && it !is Input.Answer }?.let { return it }
         if (inputs.none { it is Input.Answer }) return null
@@ -287,13 +340,72 @@ object Rewind {
         for (step in engine.steps) {
             val input = step.input
             if (input is Input.Answer) {
-                val d = state.pending?.decision
-                if (d !is arcanum.engine.decision.Decision.Random || d.id != input.decision) return input
+                val d = state.pending?.decision?.takeIf { it.id == input.decision } ?: return input
+                val theirs = step.assumedBy == null && Host.decider(state, d.player) == player
+                if (d !is arcanum.engine.decision.Decision.Random && !theirs) return input
             }
             step.changes.forEach { state.apply(it) }
         }
         return null
     }
+
+    /** HIS-297: what becomes of a line an answer among the events a rewind takes back had left ([standsAgain]). */
+    sealed interface Left {
+        /** The line that ended at [head] stands again: the event at [at] of those after the target left it. */
+        data class Again(val at: Int, val head: String) : Left
+        /** It stays away, for [why]. */
+        data class Away(val head: String, val why: String) : Left
+    }
+
+    /**
+     * HIS-297 (owner, 2026-12-24): whether [player]'s rewind to the point [model] is at (used up) takes back only their own answer at an
+     * assumption about them and what came of it, so that the line it left stands again: the events after the target are then those up to the
+     * answer, on that line too, and the line's own. [after]: the main line's events after the target; [left]: the last event of the line the
+     * branch of an event discarded ([Acceptance.Accepted.discarded]), null for any other event. Something else happened where, up to the
+     * answer, there is anything but other players' passes (the player's own, assumed), or where, after it, another player did more than pass or
+     * arrange cards. Null: nothing after the target had left a line.
+     */
+    fun standsAgain(model: GameModel, after: List<GameEvent>, player: PlayerId, left: (String) -> String?): Left? {
+        val at = after.indexOfFirst { left(it.id) != null }.takeIf { it >= 0 } ?: return null
+        val answer = after[at]
+        val head = left(answer.id) ?: return null
+        fun away(why: String) = Left.Away(head, why)
+        if (answer.author != player.value) return away("${answer.author.take(8)}'s answer ${answer.id.take(8)} left it")
+        // The opening's answers make the line again instead ([reapplies])
+        if (model.engine.turn.number == 0) return away("in the opening")
+        for ((i, event) in after.withIndex()) {
+            if (event.author == player.value) {
+                if (i < at) return away("their own ${event.id.take(8)} before the answer ${answer.id.take(8)} goes too")
+            } else event.engine?.let { othersInput(model.engine, it, player) }?.let { input ->
+                return away("${event.author.take(8)}'s ${input.toString().substringBefore('(')} (${event.id.take(8)}) " +
+                    (if (i < at) "before the answer goes too" else "came after the answer"))
+            }
+            model.apply(event)
+        }
+        return Left.Again(at, head)
+    }
+
+    /**
+     * HIS-297: whether an undo to [target] is one its player made already, asked for twice (a second tap before the first's effect was shown): their local head [own] is at
+     * the target, and the first event [after] it is older than the last time the game went back ([lines], the line counter), so it is of the line that undo
+     * brought back. Nothing of theirs is there to take back, only the other player's moves. [model]: the state at [target].
+     */
+    fun madeAlready(model: GameModel, target: String, after: List<GameEvent>, own: String?, lines: Int): Boolean =
+        own == target && after.isNotEmpty() && (after.first().startsLine ?: model.table.line.number) < lines
+
+    /** HIS-297: where [player] stands once the line of [events] after [base] stands again, their local head having been [head]: at their own last event of
+     * it, as they made it before the answer that left it, or where they were when that is further on; [base] where neither is on it. */
+    fun standsAt(player: PlayerId, head: String, base: String, events: List<GameEvent>): String =
+        events.getOrNull(maxOf(events.indexOfLast { it.author == player.value }, events.indexOfFirst { it.id == head }))?.id ?: base
+
+    /** HIS-297: how many events the line standing again after a rewind ([events], after its target) begins with that a device had there already
+     * ([line]): those up to the answer the rewind took back, which stay as they are. */
+    fun shared(line: List<GameEvent>, events: List<GameEvent>): Int = line.zip(events).takeWhile { (had, now) -> had.id == now.id }.size
+
+    /** HIS-297: whether [events], those a rewind left after its target, are a line that stands again ([standsAgain]): it holds inputs, where any
+     * other rewind keeps only table changes ([again]) or makes events anew ([GameEvent.carriedFrom], HIS-115). */
+    fun standsAgain(events: List<GameEvent>): Boolean =
+        events.none { it.carriedFrom != null } && events.any { e -> e.engine?.steps.orEmpty().any { it.input != null } }
 
     /**
      * HIS-042 (owner 2026-11-19, playtest N4): the players whose library cards the inputs of [events] (the events a rewind
@@ -377,7 +489,7 @@ object ResumePoints {
         if (state.turn.number == 0) org.asyncttwiz.protocol.ResumePoint(0, false)
         else org.asyncttwiz.protocol.ResumePoint(state.turn.number, state.turn.active == viewer, position(state.turn.step))
 
-    private fun position(step: arcanum.api.TurnStep): org.asyncttwiz.protocol.TurnPosition = when (step) {
+    fun position(step: arcanum.api.TurnStep): org.asyncttwiz.protocol.TurnPosition = when (step) {
         arcanum.api.TurnStep.Untap -> org.asyncttwiz.protocol.TurnPosition.UNTAP
         arcanum.api.TurnStep.Upkeep -> org.asyncttwiz.protocol.TurnPosition.UPKEEP
         arcanum.api.TurnStep.Draw -> org.asyncttwiz.protocol.TurnPosition.DRAW

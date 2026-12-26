@@ -1,0 +1,1 @@
+2: A repeated macro plays the round that wins you the game, and stops before one you would lose the game by.

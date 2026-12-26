@@ -294,7 +294,7 @@ class SpmChunk02MayhemTest {
             on(EventPattern.ZoneChange(objects = ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)),
             doing(Effect.Attach(objects = Objects.Self, to = Recipients(target("creature")))),
             targets = listOf(slot("creature", and(creature, you))),
-            interveningIf = Condition.CastFrom(zone = Zone.Graveyard, of = Objects.Self),
+            interveningIf = Condition.CastFrom(zone = Zone.Graveyard, of = Objects.Self, owner = PlayerFilter.You),
         ),
         static(pt(2, 0), has(Keyword.Flying, Keyword.Haste), affects = Objects.AttachedTo(Objects.Self)),
         Keyword.Equip(cost(mana("{2}"))),

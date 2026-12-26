@@ -2,6 +2,7 @@ package arcanum.parser.sets.mid
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -125,8 +126,7 @@ class MidChunk14TokensDamageDelayedTest {
         text = "Scorch the Cursed deals 5 damage to target creature and 2 damage to that creature's controller. If that creature would die this turn, exile it instead.",
     ) parsesTo abilities(
         spell(
-            damage(5, toObjects(target("creature"))),
-            damage(2, Recipients(players = Players.ControllerOf(target("creature")))),
+            atOnce(damage(5, toObjects(target("creature"))), damage(2, Recipients(players = Players.ControllerOf(target("creature"))))),
             exileIfItWouldDie("creature"),
             targets = listOf(slot("creature", creature)),
         ),

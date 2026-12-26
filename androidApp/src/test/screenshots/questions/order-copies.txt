@@ -1,1 +1,1 @@
-Several copies to put on the Stack: the panel is titled "Order the copies", its hint says "1 goes on the Stack first, so it resolves last.", the three cards numbered from 1 below.
+Several copies to put on the Stack: the panel is titled "Order the copies", its hint says "1 goes on the Stack first, so it resolves last.", and there is a row for each copy with its card and text, 1 at the top, each with a handle to drag it by.

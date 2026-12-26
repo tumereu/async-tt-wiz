@@ -1,0 +1,1 @@
+Alice, recording a macro, holds the response mode's cell: it is Control for as long as she records and a tap doesn't change it; the tooltip says why, and that it is Quick again afterwards.

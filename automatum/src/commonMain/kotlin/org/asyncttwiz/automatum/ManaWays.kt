@@ -113,12 +113,13 @@ object ManaWays {
     }
 
     /** A way as the chip of a source's ways names it: the mana it makes ("{G}", "{W}{U}"; "{C}" for colourless or what the
-     * payment doesn't name), "Convoke", "Improvise" and the like for the ways that spend no mana, "2 life", "Pool mana". */
+     * payment doesn't name), then the mana chosen for the triggered mana abilities it sets off (STK-166: "{G}{W}", "{C}{C}"), "Convoke",
+     * "Improvise" and the like for the ways that spend no mana, "2 life", "Pool mana". */
     fun label(use: ManaUse): String = when (use) {
-        is ManaUse.Ability -> colorsOf(use).takeIf { it.isNotEmpty() }?.let { colors ->
+        is ManaUse.Ability -> (colorsOf(use).takeIf { it.isNotEmpty() }?.let { colors ->
             val combination = chosenColors(use)
             (combination.ifEmpty { colors.toList() }).joinToString("") { "{${it.symbol}}" }
-        } ?: "{C}"
+        } ?: "{C}") + use.triggered.joinToString("") { "{${it?.symbol ?: 'C'}}" }
         is ManaUse.Special -> wayName(use.way)
         is ManaUse.Life -> "2 life"
         is ManaUse.Pool -> "Pool mana"

@@ -80,9 +80,32 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
         fun of(state: GameState, announcing: Continuation.Announcing, decision: Decision?, costs: List<Pair<CostPartAt, List<ObjectId>>>,
             picked: List<TargetRef> = emptyList(), rulesText: String? = null): PickText? {
             val what = What.of(state, announcing.what, rulesText) ?: return null
+            return of(what, decision, announcing.choices.modes, announcing.choices.targets, costs, picked)
+        }
+
+        /**
+         * STK-047 (owner, 2026-12-25): the text for [decision], a new target chosen for a copy of [item] as something resolves (CR 707.10c),
+         * read as when [item]'s own targets were chosen: the phrase picked now, and the copy's targets picked before it ([resolving]'s
+         * answers after the yes). [rulesText] as in [of]. Null when [item] has no text.
+         */
+        fun ofCopy(state: GameState, item: arcanum.engine.state.StackItem, resolving: Continuation.Resolving, decision: Decision.Targets,
+            picked: List<TargetRef> = emptyList(), rulesText: String? = null): PickText? {
+            // Not a slot of its own ("change a target of target spell": which target changes, CR 115.7b)
+            val slot = decision.slot.substringBefore(':')
+            if (slot !in item.targets) return null
+            val what = What.of(state, item, rulesText) ?: return null
+            val questions = item.targets.filterValues { it.isNotEmpty() }.keys.flatMap { key ->
+                item.targetPlayers[key]?.distinct()?.map { key to "$key:$it" } ?: listOf(key to key) }
+            val before = questions.takeWhile { it.second != decision.slot }.map { it.first }
+            // One answer for each slot before this one, or for each player of one with a target for each of several (CR 601.2c, "slot:player"): when some slot wasn't asked about, which is which isn't known, and none is named
+            val made = resolving.answers.takeLastWhile { it is arcanum.engine.decision.Answer.Targets }.map { (it as arcanum.engine.decision.Answer.Targets).chosen }
+            return of(what, decision, item.modes, if (made.size == before.size) before.zip(made).groupBy({ it.first }, { it.second }).mapValues { it.value.flatten() } else emptyMap(), emptyList(), picked)
+        }
+
+        private fun of(what: What, decision: Decision?, modes: List<Int>, chosenTargets: Map<String, List<TargetRef>>,
+            costs: List<Pair<CostPartAt, List<ObjectId>>>, picked: List<TargetRef>): PickText? {
             val openSlot = (decision as? Decision.Targets)?.slot?.substringBefore(':')
             val openCost = (decision as? Decision.ChooseObjects)?.cost
-            val chosenTargets = announcing.choices.targets
             val chosenCosts = costs.toMap()
             val segments = mutableListOf<Segment>()
             // An additional or alternative cost the spell states, before its own text, while it is chosen or was
@@ -91,7 +114,7 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
             }
             val own = what.text
             if (own != null) {
-                val slots = what.instructions?.let { slotSpans(it, announcing.choices.modes, own) }.orEmpty()
+                val slots = what.instructions?.let { slotSpans(it, modes, own) }.orEmpty()
                 segments += Segment(own, slots.mapNotNull { (key, span) -> span?.let { key to it } },
                     what.cost?.spans.orEmpty().mapIndexed { i, s -> s to CostPartAt(null, i) }, slots.filter { it.second == null }.map { it.first })
             }
@@ -269,6 +292,14 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
                     is Announced.Trigger -> ability(what.trigger.ability, what.trigger.origin,
                         abilitiesOf(what.trigger.source).ifEmpty { what.trigger.sourceSeen?.characteristics?.abilities.orEmpty() }, rulesText)
                 }
+            }
+
+            /** [item] on the Stack, by the ability it keeps. */
+            fun of(state: GameState, item: arcanum.engine.state.StackItem, rulesText: String?): What? {
+                val abilities = item.source?.let { Engine.view(state)[it]?.characteristics?.abilities ?: Inspect.lastKnown(state, it)?.characteristics?.abilities }.orEmpty()
+                val ability = item.ability ?: return null
+                if (ability is Ability.Spell) return What(ability.text?.takeIf { it.isNotBlank() }, ability.instructions, null, null, abilities, rulesText)
+                return ability(ability, item.origin, abilities, rulesText)
             }
 
             private fun ability(ability: Ability, origin: AbilityOrigin?, abilities: List<AbilityInstance>, rulesText: String?): What {

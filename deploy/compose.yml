@@ -60,6 +60,8 @@ services:
       WEB_APP_DIR: /web-app
       # Browser notifications' VAPID key pair (WEB-052): the private key (PKCS#8) and its public key, in one PEM file.
       WEB_PUSH_KEY_FILE: /run/secrets/web_push_key
+      # The admin's commands, run on the host with `docker exec` (see README): a socket file in the container's own /tmp, no port.
+      ADMIN_SOCKET: /tmp/atw-admin.sock
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: "8080"
       HEALTH_ADDRESS: 127.0.0.1

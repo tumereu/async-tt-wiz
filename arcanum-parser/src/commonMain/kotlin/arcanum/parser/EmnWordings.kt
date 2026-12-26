@@ -24,4 +24,11 @@ internal object Emn {
     // emn chunk 03: Emrakul's Evangel, "for each creature sacrificed this way" (CR 601.2h, 608.2h)
     val FOR_EACH_SACRIFICED_THIS_WAY = Regex("""for each (\w+) sacrificed this way""")
     val SACRIFICED_THIS_WAY = Regex("""(\w+) sacrificed this way""")
+    // emn sweep: "if it" of a condition about the object the sentence before names (Sentences.itsOfTheTargetBefore)
+    val IF_IT = Regex("""\b[Ii]f it(?:'s| is| isn't| was| wasn't| has| had| doesn't have| didn't have)\b""")
+    // emn sweep: a condition whose subject is "it" (Sentences.itsOfTheTriggerObject): "if it has flying", or the condition of an "if" alone
+    val CONDITION_ON_IT = Regex("""(?:^|\b[Ii]f )it(?:'s| is| isn't| was| wasn't| has| had| doesn't have| didn't have)\b""")
+    // emn fixes: how "it" was cast (Sentences.howTheTargetBeforeWasCast): "if it was kicked", "for each time it was kicked", "if it wasn't cast"
+    val HOW_IT_WAS_CAST = Regex("""\bit (?:was|wasn't) (kicked|cast)\b""")
+    val KICKER_LINE = Regex("""(?m)^\s*(?:Kicker|Multikicker)\b""")
 }

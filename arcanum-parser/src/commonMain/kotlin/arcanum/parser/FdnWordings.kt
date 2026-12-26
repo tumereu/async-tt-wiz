@@ -39,7 +39,7 @@ internal object Fdn {
     val PUT_COUNTER_ON_NAME = Regex("""Put an? (\S+) counter on (.+)\.""")
     // chunk 04
     val DOUBLE_COUNTERS_ON_UP_TO = Regex("""Double the number of each kind of counter on up to (\w+) target (.+)\.""")
-    val MAY_HAVE_IT_FIGHT = Regex("""[Yy]ou may have it fight (another )?target (.+)\.""") // xln chunk 03: another
+    val MAY_HAVE_IT_FIGHT = Regex("""[Yy]ou may have (it|enchanted creature) fight (another )?target (.+)\.""") // xln chunk 03: another; akh chunk 05: enchanted creature
     val PUT_SELF_FROM_GRAVEYARD_ON_TOP = Regex("""[Pp]ut this card from your graveyard on top of your library\.""")
     // chunk 09b
     val PLAY_NOT_OWNED_WITH_COUNTERS_ANY_TYPE = Regex("""During your turn, you may play cards you don't own with (\S+) counters on them from exile, and mana of any type can be spent to cast those spells\.""")

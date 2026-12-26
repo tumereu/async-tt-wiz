@@ -283,6 +283,9 @@ object StackAbilityText {
             ?: null.also { Faults.report("StackAbilityText", "rule ability without a glossary name", mapOf("rule" to rule.name)) }
     }
 
+    /** STK-285: the name of the keyword [item]'s ability is a part of ("Miracle", "Exploit"), or null for any other ability or a spell. */
+    fun keywordName(item: StackItem): String? = keyword(item)?.text
+
     /** The keyword whose expansion [item]'s ability is ([AbilityOrigin.Expansion]), as its source was last seen. */
     private fun keyword(item: StackItem): Keyword? {
         val origin = item.origin as? AbilityOrigin.Expansion ?: return null

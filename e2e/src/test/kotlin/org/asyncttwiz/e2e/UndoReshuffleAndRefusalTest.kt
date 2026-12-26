@@ -73,18 +73,15 @@ class UndoReshuffleAndRefusalTest : E2e() {
         assertFalse(alice.told("library reshuffled") || bob.told("library reshuffled"), "${alice.shownTexts} / ${bob.shownTexts}")
     }
 
-    // TBL-118, TBL-212, ZON-079: Alice in her Main 1 with no land out taps Storm Spark in her hand: it shakes and a bubble says why
+    // TBL-118, TBL-212, TBL-252, ZON-079: Alice in her Main 1 with no land out taps Storm Spark in her hand: it shakes and a bubble says why
     @Test fun aShakeSaysWhyInABubble() {
         startGame(deal = { a, _ -> "Storm Spark" in hand(a) })
         bothOpen()
         bothKeep(bobAway = false)
         waitUntil("Alice's Main 1", along = listOf(bob)) { alice.inOwnMain() && alice.settled(this) }
         alice.handCard("Storm Spark").performClick()
-        // (the card menu's words when its plays are worked out already, else the raised card's chips found nothing to pay)
-        waitUntil("the bubble says why") {
-            (alice.told("Storm Spark can't be cast now.") || alice.told(org.asyncttwiz.android.CANT_PAY)) &&
-                alice.shows(hasTestTag("refusal-bubble"))
-        }
+        // (the same whether the card menu's plays are worked out already or only its chips)
+        waitUntil("the bubble says why") { alice.told("Not enough mana.") && alice.shows(hasTestTag("refusal-bubble")) }
         assertTrue(alice.raisedInHand() == null, "not raised")
     }
 }

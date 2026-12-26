@@ -12,7 +12,22 @@ import org.asyncttwiz.storage.ArtworkReference
 import org.asyncttwiz.protocol.DeckJson
 import kotlinx.serialization.json.*
 
-fun ArtworkReference.forTable() = copy(size = if (customUrl != null) "normal" else "art_crop")
+/** The small picture of a card, on the table and in panels: the provider's crop of its art, or a custom picture whole. SYS-072: of the
+ * upside-down half of a token printing, its part of the whole printed picture ([smallPart]). */
+fun ArtworkReference.forTable() = copy(size = if (customUrl != null || turned) "normal" else "art_crop")
+
+/**
+ * SYS-072 (push review 2026-12-24): the part of its picture this card's small picture shows, turned upright, in shares of the picture's
+ * width and height; null: all of it. The provider has one crop for a token printing of two halves, its upper half's: turned, it
+ * showed a Role on the lower half with the other Role's art. So the lower half's art is cut out of the whole printed picture.
+ */
+val ArtworkReference.smallPart: androidx.compose.ui.geometry.Rect? get() = LOWER_HALF_ART.takeIf { turned && customUrl == null }
+
+/** Where the art of the lower, upside-down half lies on a printed two-Role token. */
+private val LOWER_HALF_ART = androidx.compose.ui.geometry.Rect(.64f, .49f, .965f, .778f)
+
+/** How much larger than [part] of it a picture must be asked for, for the part to be as sharp as a whole small picture. */
+fun partZoom(part: androidx.compose.ui.geometry.Rect?): Float = if (part == null) 1f else 1f / minOf(part.width, part.height)
 
 /** Server definitions support more faces than the artwork provider. Keep the ordinary fallback. */
 fun DefinitionFace.tableArtwork(index: Int): ArtworkReference? =

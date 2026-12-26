@@ -1,0 +1,1 @@
+3: When an ability lets you cast a card, the card's own rules hold too: an aftermath half only from the graveyard, a legendary sorcery only with a legendary creature or planeswalker, and no spell with an X that something prohibits.

@@ -283,7 +283,7 @@ class XlnChunk04EffectsTest {
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("kept")), Destination(Zone.Exile)))),
     )
 
-    // CR 601.2a (a spell cast from your hand), 202.3 (that spell's mana value, on the stack), 601.3e (a spell with mana value X or less, judged
+    // CR 601.2a (a spell cast from your hand: xln fixes, a card you own, CR 400.3), 202.3 (that spell's mana value, on the stack), 601.3e (a spell with mana value X or less, judged
     // as the spell it would be), 608.2g (cast while this ability resolves), 305.9 (a land isn't cast), 401.4 (the rest in a random order)
     @Test
     fun sunbirdsInvocation() {
@@ -294,7 +294,7 @@ class XlnChunk04EffectsTest {
             type = "Enchantment",
             text = "Whenever you cast a spell from your hand, reveal the top X cards of your library, where X is that spell's mana value. You may cast a spell with mana value X or less from among cards revealed this way without paying its mana cost. Put the rest on the bottom of your library in a random order.",
         ) parsesTo abilities(
-            triggered(on(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Hand)),
+            triggered(on(EventPattern.Cast(ObjectFilter.OwnedBy(PlayerFilter.You), PlayerFilter.You, from = Zone.Hand)),
                 doing(Effect.Reveal(Objects.LibraryCards(Players.You, x, fromTop = true), bind = "seen")),
                 doing(Effect.Cast(Objects.Bound("seen"), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1,
                     resultingSpell = and(nonland, ObjectFilter.ManaValue(Comparison.AtMost, x)), bind = "cast")),

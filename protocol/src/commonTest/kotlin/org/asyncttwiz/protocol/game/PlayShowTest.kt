@@ -143,6 +143,43 @@ class PlayShowTest {
         assertEquals(sim.server.head, alices.session.localHead)
     }
 
+    // HIS-112, SYS-134, SYS-077 (push review 2026-12-24): Alice's phone passes on Bob's second Warden itself, and the first one's trigger shows on her
+    // table in that own event of hers; Bob's assumption of the same pass takes its place meanwhile: the play shown is still the same
+    // one, so her table goes on showing it where it was instead of starting it over, and it ends as it would have
+    @Test
+    fun aPlayShownGoesOnWhenTheOtherPhonesSameEventTakesItsPlace() {
+        val sim = sim()
+        sim.bobToMain()
+        sim.device(sim.alice).play()
+        sim.settle()
+        sim.bobCasts(warden)
+        sim.settle()
+        val alices = sim.device(sim.alice)
+        val bobs = sim.device(sim.bob)
+        sim.bobCasts(warden)
+        sim.flush(sim.bob)
+        // Only his cast reaches her before her phone passes on it; plays show from here on
+        sim.deliver(sim.alice, 1)
+        alices.playToStop()
+        sim.showing()
+        alices.advance(sim.now)
+        val mine = assertNotNull(alices.session.pending.singleOrNull(), "her own pass on its way")
+        val shown = assertNotNull(alices.show, "the first Warden's trigger shows")
+        assertEquals(mine.id, shown.event)
+        assertEquals(GameDevice.PlayKind.Triggered, shown.kind)
+        bobs.advance(sim.now)
+        sim.flush(sim.bob)
+        val assumption = sim.server.line().last()
+        assertEquals(Input.PassPriority(sim.alice), assumption.assumed?.input, "Bob assumed her pass")
+        sim.deliver(sim.alice)
+        assertEquals(assumption.id, alices.adoptedAs(mine.id), "his event took her event's place")
+        val now = assertNotNull(alices.show, "still shown")
+        assertEquals(assumption.id, now.event, "now of his event")
+        assertEquals(shown, now, "and still the same play")
+        assertTrue(alices.dismissShow(shown), "it ends as the table began it")
+        assertNull(alices.show)
+    }
+
     // HIS-112, HIS-134, HIS-141: two Wardens' triggers going on the Stack at once (Bob orders them, STK-030) are open in the order they went
     // on the Stack, holding the view until both are done; put on the Stack in one go they show top first (owner
     // 2026-11-12), so the later one may end before the earlier

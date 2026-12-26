@@ -82,6 +82,7 @@ internal sealed class KeywordSyntax(val text: String) {
             none(Keyword.Skulk),
             none(Keyword.Melee),
             none(Keyword.Partner),
+            none(Keyword.ChooseABackground),
             none(Keyword.Undaunted),
             none(Keyword.Improvise),
             none(Keyword.Aftermath),

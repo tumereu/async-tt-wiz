@@ -340,6 +340,14 @@ sealed interface Change {
         override val isEvent: Boolean get() = false
     }
 
+    /** The host asks [player] every choice of theirs from now on, or no more ([after], [arcanum.engine.Host.askEveryChoice]): a setting of the game as it is
+     * played, not an event. */
+    @Serializable @SerialName("asked-every-choice")
+    data class AskedEveryChoice(val player: PlayerId, val before: Boolean, val after: Boolean) : Change {
+        override fun inverse() = copy(before = after, after = before)
+        override val isEvent: Boolean get() = false
+    }
+
     /** The mana [player] spent to cast spells this turn (CR 700.14) changes: the engine's bookkeeping, not an event (the
      * [GameEvent.SpentOnSpells] event says it). */
     @Serializable @SerialName("spent")
@@ -351,10 +359,12 @@ sealed interface Change {
     /**
      * Cards whose identity [to] looks at (null: everyone sees them): searched, scried, looked at, revealed, the cards of a
      * choice among hidden cards. Changes nothing; a host learns from it what a player saw in passing
-     * ([arcanum.engine.Host.revealed]) and the engine which library places became known.
+     * ([arcanum.engine.Host.revealed]) and the engine which library places became known. [look]: an instruction to look at just these
+     * cards made it (CR 701.20e: "Look at the top card of your library."), not a search, a scry or a choice that shows cards on its
+     * way, so a host can show the looker the cards even when nothing is asked about them.
      */
     @Serializable @SerialName("shown")
-    data class Shown(val to: PlayerId?, val ids: List<ObjectId>) : Change {
+    data class Shown(val to: PlayerId?, val ids: List<ObjectId>, val look: Boolean = false) : Change {
         override fun inverse() = this
         override val isEvent: Boolean get() = false
     }
@@ -480,6 +490,10 @@ sealed interface GameEvent {
         /** The ability's label ("whenever you activate an exhaust ability", CR 702.177a). */
         val label: arcanum.api.AbilityLabel? = null,
     ) : GameEvent
+    // vcube
+    /** A player voted (CR 701.38a); each vote is one event, recorded in the order given once every player has voted. [name] is the name of
+     * what they voted for, which may be gone right after (a token). */
+    @Serializable @SerialName("voted") data class Voted(val vote: arcanum.engine.decision.Vote, val name: String? = null) : GameEvent
     /** [ids] were revealed to every player (CR 701.20). */
     @Serializable @SerialName("revealed") data class Revealed(val player: PlayerId, val ids: List<ObjectId>) : GameEvent
     /**

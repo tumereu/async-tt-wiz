@@ -2,6 +2,7 @@ package arcanum.parser.sets.otj
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -206,7 +207,7 @@ class OtjChunk11ConditionsAndDamageTest {
         type = "Instant",
         text = "Ricochet Gambit deals 6 damage to target creature and 2 damage to up to one other target creature token.",
     ) parsesTo abilities(
-        spell(damage(6, toObjects(target("creature"))), damage(2, toObjects(target("token"))),
+        spell(atOnce(damage(6, toObjects(target("creature"))), damage(2, toObjects(target("token")))),
             targets = listOf(slot("creature", creature), TargetSlot("token", TargetKind.Objects(and(creature, token)), min = n(0), max = n(1),
                 distinctFrom = listOf("creature")))),
     )

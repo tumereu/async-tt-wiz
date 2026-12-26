@@ -255,7 +255,7 @@ class TlaChunk06FirebendingTest {
         firebending(2),
         triggered(entersSelf,
             doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.Self, except = listOf(CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)))), n(1), Players.You)),
-            interveningIf = Condition.And(listOf(Condition.CastFrom(null, Objects.Self),
+            interveningIf = Condition.And(listOf(Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You),
                 Condition.Exists(inYourGraveyard(or(sub("Dragon"), lesson)), atLeast = 3)))),
         activated(cost(mana("{3}{R}")), pump(Objects.Each(and(sub("Dragon"), you)), 2, 0)),
     )

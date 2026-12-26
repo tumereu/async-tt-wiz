@@ -40,7 +40,7 @@ setup() { # setup <case>: the case's own folders, stubs and throwaway repository
     c=$root/$1
     mkdir -p "$c/home" "$c/bin" "$c/out" "$c/hooks"
     export HOME=$c/home ATW_LOCKS=$c/locks ATW_GATE_LOGS=$c/logs ATW_GATE_WORKTREE=$c/verify ATW_GRADLE_SLOT=$c/bin/slot
-    export STAGES=$c/stages SLOW=$c/slow BREAKS=$c/breaks PATH=$c/bin:$path0
+    export STAGES=$c/stages SLOW=$c/slow BREAKS=$c/breaks LOST=$c/lost PATH=$c/bin:$path0
     git config --global user.name "Gate Test"
     git config --global user.email gate-test@example.invalid
     cat >"$c/bin/slot" <<'EOF'
@@ -52,6 +52,11 @@ echo "$lanes | $*" >>"$STAGES"
 [ ! -e FAIL ] || { echo "org.example.LaneTest > breaks FAILED"; exit 1; }
 # $BREAKS: a lane, then what a build with it in the merge prints
 if [ -s "$BREAKS" ] && read -r lane line <"$BREAKS" && [[ " $lanes " == *" $lane "* ]]; then echo "$line"; exit 1; fi
+# $LOST: how many more runs lose the Kotlin daemon mid-compile, whose fallback compile then "succeeds"
+if [ -s "$LOST" ] && [ "$(cat "$LOST")" -gt 0 ]; then
+    echo $(($(cat "$LOST") - 1)) >"$LOST"
+    echo "w: Connection to the Kotlin daemon has been unexpectedly lost. Using fallback strategy."
+fi
 echo "BUILD SUCCESSFUL"
 EOF
     printf '#!/bin/sh\nexit 1\n' >"$c/bin/pgrep"
@@ -528,8 +533,25 @@ case_sync() { # sync-master.sh merging master into a set branch: a clash on VERS
         ! git -C "$c/set-mno" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-mno" status --porcelain)" ] && ! grep -q "^Resolved" "$out-mno"'
 }
 
+case_daemon_lost() { # a build that lost its Kotlin daemon mid-compile passes without its tests: it runs once more, and
+    # losing the daemon again fails the gate
+    setup daemon_lost
+    lane a core/lane-a.txt
+    echo 1 >"$LOST"
+    gate a --light --extra ":core:jvmTest"
+    await a
+    check "a lost daemon: the check ran twice, then merged" eval 'exits a 0 && in_master a && stages "a | :core:jvmTest" "a | :core:jvmTest"'
+    check "it says why it ran again" said a "the Kotlin daemon was lost mid-compile"
+    lane b core/lane-b.txt
+    echo 2 >"$LOST" && : >"$STAGES"
+    gate b --light --extra ":core:jvmTest"
+    await b
+    check "lost twice: exit 5, not merged" eval 'exits b 5 && ! in_master b'
+    check "it says the tests may not have run" said b "lost mid-compile again"
+}
+
 all=(two three conflict red culprit culprit_own culprit_names crash stop old version version_other sentences sentences_version
-    additions sync)
+    additions sync daemon_lost)
 cases=("$@")
 [ $# -gt 0 ] || cases=("${all[@]}")
 for name in "${cases[@]}"; do

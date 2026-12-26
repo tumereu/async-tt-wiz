@@ -2,6 +2,7 @@ package org.asyncttwiz.android
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -26,7 +27,8 @@ fun tableArtwork(items: State<List<TableItem>>): Map<String, ImageBitmap> {
     val sizes = remember(items, density) { derivedStateOf(structuralEqualityPolicy()) {
         val extents = LinkedHashMap<org.asyncttwiz.storage.ArtworkReference, Float>()
         for (item in items.value) if (item.visible.isNotEmpty() && !item.covered) item.artwork?.let { reference ->
-            extents[reference] = maxOf(extents[reference] ?: 0f, item.bounds.width, item.bounds.height)
+            extents[reference] = maxOf(extents[reference] ?: 0f,
+                maxOf(item.bounds.width, item.bounds.height) * if (item.fullPicture) 1f else partZoom(reference.smallPart))
         }
         extents.mapValues { (_, extent) -> tableArtworkPixels(with(density) { extent.dp.roundToPx() }) }
     } }
@@ -72,14 +74,16 @@ fun tableArtworkPixels(pixels: Int): Int =
 const val TABLE_ARTWORK_STEP = 32
 
 /** Uniform scale and centered clipping, never independent width/height stretching; [turned] (SYS-072, the upside-down half
- * of a flip-layout token printing, [org.asyncttwiz.storage.ArtworkReference.turned]): turned 180° about the bounds' centre. */
-fun DrawScope.drawTableArtwork(image: ImageBitmap, bounds: TableBounds, turned: Boolean = false) {
+ * of a flip-layout token printing, [org.asyncttwiz.storage.ArtworkReference.turned]): turned 180° about the bounds' centre; [part]: only
+ * that part of the picture fills the bounds ([smallPart]). */
+fun DrawScope.drawTableArtwork(image: ImageBitmap, bounds: TableBounds, turned: Boolean = false, part: Rect? = null) {
     val left = bounds.x * density; val top = bounds.y * density
     val width = bounds.width * density; val height = bounds.height * density
-    val factor = maxOf(width / image.width, height / image.height)
+    val shown = Rect(image.width * (part?.left ?: 0f), image.height * (part?.top ?: 0f), image.width * (part?.right ?: 1f), image.height * (part?.bottom ?: 1f))
+    val factor = maxOf(width / shown.width, height / shown.height)
     clipRect(left, top, left + width, top + height) {
         rotate(if (turned) 180f else 0f, Offset(left + width / 2, top + height / 2)) {
-            translate(left + (width - image.width * factor) / 2, top + (height - image.height * factor) / 2) {
+            translate(left - shown.left * factor + (width - shown.width * factor) / 2, top - shown.top * factor + (height - shown.height * factor) / 2) {
                 scale(factor, factor, Offset.Zero) { drawImage(image) }
             }
         }

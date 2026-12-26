@@ -147,9 +147,9 @@ object DefinitionChecks {
                     found += "keyword-only mechanic \"$type\" used directly; grant the keyword ability instead (CR 613.1f)"
                 if (type == "of" && element.typeOf("how") == "single" && element.typeOf("objects") in manyObjects)
                     found += "a single object's number read from several objects; say total, greatest or least"
-                // khm: only a number or an option is chosen at random (Step.Choose.atRandom)
-                if (type == "choose" && element.boolean("atRandom") && element.typeOf("choice") !in setOf("number", "option"))
-                    found += "only a number or an option can be chosen at random, not \"${element.typeOf("choice")}\""
+                // khm, vcube: only a number, an option or a player is chosen at random (Step.Choose.atRandom)
+                if (type == "choose" && element.boolean("atRandom") && element.typeOf("choice") !in setOf("number", "option", "player"))
+                    found += "only a number, an option or a player can be chosen at random, not \"${element.typeOf("choice")}\""
                 if (type == "triggered") checkRoles(element["trigger"], listOfNotNull(element["instructions"], element["interveningIf"], element["triggersOnlyIf"]), found)
                 if (type == "delayed-trigger") checkRoles(element["trigger"], listOfNotNull(element["instructions"]), found)
                 if (type == "as-enters") {

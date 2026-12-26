@@ -2,6 +2,7 @@ package org.asyncttwiz.protocol.game
 
 import arcanum.engine.Engine
 import arcanum.engine.Host
+import arcanum.engine.change.Change
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
@@ -146,13 +147,17 @@ object Reapply {
                 // HIS-042: an old line start with no reshuffle step (the game's switch off for it, or nothing to reorder):
                 // the same line again, unshuffled (with a reshuffle step, the step below starts it)
                 val ownStart = event.startsLine
-                val reshuffled = event.engine?.steps?.firstOrNull()?.let { it.input == null } == true
+                val reshuffled = event.reshuffles
+                builder.everyChoice = event.everyChoice
                 // (its own streams or the streams of the line it left, as the old event's line was: owner 2026-12-05, HIS-192)
                 val ownFresh = event.table.firstNotNullOfOrNull { (it as? TableChange.LineMoved)?.after }?.fresh ?: true
                 if (failed == null && ownStart != null && !reshuffled) builder.startLine(ownStart, reshuffle = false, fresh = ownFresh)
                 if (failed == null) for ((j, step) in event.engine?.steps.orEmpty().withIndex()) {
                     val input = step.input
-                    if (input == null) {
+                    if (input == null && step.changes.all { it is Change.AskedEveryChoice }) {
+                        // Whether they are asked every choice from here on: put back with the event's first input ([EventBuilder.everyChoice])
+                        step.changes.forEach(was::apply)
+                    } else if (input == null) {
                         // A line's start (the old event started one, after an undo of the assumer's): the same line's reshuffle
                         val line = event.startsLine
                         if (line == null || j != 0) { failed = "a host step that isn't a line's start"; break }

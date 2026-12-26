@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 351
+    const val VERSION: Int = 353
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -52,7 +52,9 @@ object OracleParser {
         val isSpell = face.types.any { it == arcanum.api.CardType.Instant || it == arcanum.api.CardType.Sorcery }
         // mh3 chunk 06: a bestow card calls itself "this Aura" (it is one when cast bestowed, CR 702.103b)
         val self = selfNames(card.name, face).let { names -> if (BESTOW_LINE.containsMatchIn(card.text)) names + "this Aura" else names }
-        var abilities = abilities(card.text, self, isSpell, linkedElsewhere = linkedExile)
+        var abilities = abilities(card.text, self, isSpell, linkedElsewhere = linkedExile,
+            // rix sweep, CR 107.3m: an X chosen as the spell was cast, in its mana cost or another cost it may be cast with
+            castWithX = face.manaCost?.symbols?.any { it is arcanum.api.ManaSymbol.Variable } == true || Rix.CASTING_COST_X.containsMatchIn(card.text))
         val hasX = face.manaCost?.symbols?.any { it is arcanum.api.ManaSymbol.Variable } == true ||
             // ecl chunk 13: "As an additional cost to cast this spell, blight X." (X announced as it is cast, CR 601.2b)
             abilities.any { a -> a is Ability.Static && a.mechanics.any { it is arcanum.api.Mechanic.XAtMost } } ||
@@ -103,7 +105,9 @@ object OracleParser {
             // cards both faces exiled)
             parse(face, linkedExile = layout == arcanum.api.Layout.Transform &&
                 faces.filterIndexed { j, _ -> j != i }.any { other ->
-                    EXILED_WITH_IT.containsMatchIn(other.text) || other.text.contains("exiled with ${other.name.substringBefore(',')}") })
+                    EXILED_WITH_IT.containsMatchIn(other.text) || other.text.contains("exiled with ${other.name.substringBefore(',')}") ||
+                        // rix sweep: or to "the exiled card(s)", exiling none itself (CR 607.1b, 607.2a names both wordings)
+                        (Rix.THE_EXILED_CARDS.containsMatchIn(other.text) && !Rix.EXILES.containsMatchIn(other.text)) })
         })
 
     private val EXILED_WITH_IT = Regex("""exiled with (?:it|this \w+)\b""")
@@ -185,7 +189,8 @@ object OracleParser {
         self.filter { it.contains('.') }.sortedByDescending { it.length }.fold(line) { l, name -> l.replace(name, name.replace(".", "")) }
 
     /** Lines that are only reminder text ("({W/P} can be paid with either {W} or 2 life.)") give no ability. */
-    private fun abilities(text: String, self: Set<String>, isSpell: Boolean = false, linkedElsewhere: Boolean = false): List<Ability> {
+    private fun abilities(text: String, self: Set<String>, isSpell: Boolean = false, linkedElsewhere: Boolean = false,
+                          castWithX: Boolean = false): List<Ability> {
         // chunks 21, 26: abilities that exile are linked to "cards exiled with [this]" (CR 607.2a)
         // dsk chunk 09: "each card exiled with it"
         // mid chunk 08: also when the other face of a transforming card refers to them (CR 607.1b: both faces' abilities are printed on the object)
@@ -197,6 +202,11 @@ object OracleParser {
         // abilities, CR 607.2a): hideaway's card, or the cards an exile instruction keeps as card memory.
         // dsk chunk 11: "the discarded card" is the card discarded to pay the additional cost
         sentences.discardedCard = text.contains("the discarded card")
+        // rix sweep: the triggers in which X already has a value, so "you may pay {X}" there isn't a choice of X (CR 107.3m, 702.37f, 702.168e, 701.37c, 107.3a)
+        sentences.castWithX = castWithX
+        sentences.turnedUpWithX = Rix.TURN_UP_COST_X.containsMatchIn(text)
+        sentences.monstrousWithX = text.contains("Monstrosity X")
+        sentences.cycledWithX = Rix.CYCLING_COST_X.containsMatchIn(text)
         sentences.discardedCards = text.contains("the discarded cards") // emn chunk 03
         // mh3 chunk 11: tokens defined only by reminder text
         sentences.reminderTokens = Mh3.REMINDER_TOKEN_IN_TEXT.findAll(text).associate { it.groupValues[1] to it.groupValues[2] }
@@ -488,7 +498,9 @@ object OracleParser {
         val referred = sentences.exiledCard == arcanum.api.Objects.Remembered(EXILED_WITH)
         val linked = (if (referred) result.map(::rememberUntilLeaves) else result)
             // rix batch check: and on a card that refers to "the exiled cards" as on one that names cards "exiled with" it (CR 607.2a names both)
-            .let { abilities -> if ((linkedExile || referred) && abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH,") })
+            .let { abilities -> if ((linkedExile || referred) &&
+                // rix sweep: the reference may be on the other face (CR 607.1b)
+                (linkedElsewhere || abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH,") }))
                 abilities.map(::rememberLinkedExiles) else abilities }
         return dftCostTargetYouControl(dftSacrificedCost(finCostTargets(linked))).mapIndexed { index, ability -> stillA(otherThanTheSubject(ability.withText(raws[index])), raws[index]) }
     }

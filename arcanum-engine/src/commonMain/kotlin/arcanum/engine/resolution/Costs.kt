@@ -116,7 +116,7 @@ internal object Costs {
                 // fra: something to behold (CR 701.4a)
                 is arcanum.api.KeywordAction.Behold -> Effects.beholdable(scope, payer, action.filter).size >= scope.value(action.count)
                 // khm chunk 04: CR 701.3d: only an attached object can be unattached
-                is arcanum.api.KeywordAction.Unattach -> scope.objects(action.objects).any { state.obj(it)?.zone == Zone.Battlefield && state.obj(it)?.attachedTo != null }
+                is arcanum.api.KeywordAction.Unattach -> scope.affected(action.objects).any { state.obj(it)?.zone == Zone.Battlefield && state.obj(it)?.attachedTo != null }
                 // ecl: CR 701.68b: blighting needs a creature to put the counters on
                 is arcanum.api.KeywordAction.Blight -> Effects.blightable(scope, payer).isNotEmpty()
                 // CR 701.59b: collecting evidence needs that total mana value in the graveyard
@@ -379,6 +379,25 @@ internal object Costs {
         return chosen
     }
 
+    /** rix sweep, CR 107.3f: an X nothing defines that says how much or how many a part other than mana takes ("pay X life", "sacrifice X lands", "discard
+     * X cards"): [payer] chooses it as they pay, from 0 to the most they can pay (CR 118.3), and the rest of the resolution reads it. Gives [cost], an
+     * {X} in it meaning that X too (CR 107.3i). */
+    private fun chooseAmountX(scope: Scope, payer: PlayerId, cost: Cost, later: List<CostPart>): Cost {
+        if (scope.names["X"] != null || scope.cause.item?.announced?.get("X") != null) return cost
+        if (cost.parts.none { it !is CostPart.Mana && arcanum.engine.casting.Costs.growsWithAnnounced(it) && ANNOUNCED_X in it.toString() }) return cost
+        val same = cost.copy(parts = cost.parts.map { if (it is CostPart.Mana && it.x == null && hasX(it.cost)) it.copy(x = arcanum.api.Value.Announced("X")) else it })
+        fun payable(x: Int): Boolean {
+            val tried = Scope(scope.act, scope.cause, scope.names.with("X", NamedValue.Number(x)), scope.event, scope.actor, scope.batch, scope.entering)
+            return canPay(tried, payer, Cost(same.parts + later))
+        }
+        var most = 0
+        while (most < X_BOUND && payable(most + 1)) most++
+        scope.bind("X", NamedValue.Number(scope.act.chooseNumber(payer, scope.self, 0, most)))
+        return same
+    }
+
+    private val ANNOUNCED_X = arcanum.api.Value.Announced("X").toString()
+
     /** mid chunk 10: "pay [cost] any number of times" (CR 603.12a): the payer chooses how many times, at most as many as they can pay (CR
      * 118.3), bound to [name], then pays them all as one payment. */
     private fun payAnyNumberOfTimes(scope: Scope, payer: PlayerId, part: CostPart.Mana, name: String, later: List<CostPart>) {
@@ -435,7 +454,7 @@ internal object Costs {
 
     /** [payer] pays [cost], which they can ([canPay]); [later]: the parts of a cost it is a way to pay a part of, paid after it. */
     fun pay(scope: Scope, payer: PlayerId, cost: Cost, later: List<CostPart> = emptyList()) {
-        val events = arcanum.engine.casting.Costs.events(inOrder(cost.parts)) { it }
+        val events = arcanum.engine.casting.Costs.events(inOrder(chooseAmountX(scope, payer, cost, later).parts)) { it }
         events.forEachIndexed { i, parts ->
             val rest = events.drop(i + 1).flatten() + later
             if (parts.size == 1) pay(scope, payer, parts.single(), rest) else payTogether(scope, payer, parts, rest)
@@ -688,8 +707,8 @@ internal object Costs {
     private fun candidates(scope: Scope, payer: PlayerId, what: CostObjects, zone: Zone, extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
         val state = scope.act.state
         return when (what) {
-            CostObjects.Self -> listOfNotNull(scope.self?.takeIf { state.obj(it)?.zone == zone })
-            is CostObjects.These -> scope.objects(what.objects).filter { state.obj(it)?.zone == zone }
+            CostObjects.Self -> listOfNotNull(scope.self?.takeIf { state.obj(it)?.let { o -> o.zone == zone && !o.phasedOut } == true }) // reaudit cr 17: CR 702.26b
+            is CostObjects.These -> scope.affected(what.objects).filter { state.obj(it)?.zone == zone }
             is CostObjects.Choose -> {
                 val e = scope.eval()
                 // reaudit cr 07, CR 614.13a: not the object becoming the entering permanent, nor another entering or leaving a zone with it

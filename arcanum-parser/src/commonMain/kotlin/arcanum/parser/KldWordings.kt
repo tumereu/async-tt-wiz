@@ -38,4 +38,24 @@ internal object Kld {
     // kld chunk 03: Depala, "Each Vehicle you control gets +1/+1 as long as it's a creature." (each one while it is one)
     val EACH_GETS_AS_LONG_AS_ITS = Regex("""Each (.+?) gets ([+-]\d+)/([+-]\d+) as long as it's (an? .+)\.""")
     val TARGET_GETS_AND_CANT_BE_ACTIVATED = Regex("""(Up to one target|Target) (.+?) gets ([+-]\d+)/([+-]\d+) and its activated abilities can't be activated (until end of turn|until your next turn)\.""")
+    // kld chunk 04: Aetherborn Marauder, "move any number of +1/+1 counters from other permanents you control onto this creature." (from each of
+    // those permanents, as many as you choose)
+    val MOVE_ANY_NUMBER_FROM_GROUP_ONTO = Regex("""[Mm]ove any number of (\S+) counters from (other .+?) onto (.+?)\.""")
+    // kld chunk 04: Midnight Oil, "Your maximum hand size is equal to the number of hour counters on this enchantment."
+    val MAXIMUM_HAND_SIZE_EQUAL_TO = Regex("""Your maximum hand size is equal to (.+)\.""")
+    // kld chunk 04: Dubious Challenge, "Look at the top ten cards of your library, exile up to two creature cards from among them, then shuffle.
+    // Target opponent may choose one of the exiled cards and put it onto the battlefield under their control. Put the rest onto the battlefield
+    // under your control."
+    val LOOK_EXILE_UP_TO_OPPONENT_MAY_TAKE_ONE = Regex("""Look at the top (\w+) cards of your library, exile up to (\w+) (.+?) from among them, then shuffle\. Target opponent may choose one of the exiled cards and put it onto the battlefield under their control\. Put the rest onto the battlefield under your control\.""")
+    // kld chunk 04: Madcap Experiment, "Reveal cards from the top of your library until you reveal an artifact card. Put that card onto the
+    // battlefield and the rest on the bottom of your library in a random order. Madcap Experiment deals damage to you equal to the number of cards
+    // revealed this way."
+    val REVEAL_UNTIL_THEN_DAMAGE_EQUAL_TO_REVEALED = Regex("""(Reveal cards from the top of your library until [^.]+\. [^.]+\.) (.+?) deals damage to you equal to the number of cards revealed this way\.""")
+    // kld chunk 04: Aether Tradewinds, "Return target permanent you control and target permanent you don't control to their owners' hands."
+    val RETURN_TARGET_AND_TARGET_TO_HANDS = Regex("""Return target (.+?) and target (.+?) to their owners' hands\.""")
+    // kld chunk 04: Aetherworks Marvel, "a permanent you control is put into a graveyard" (with no zone named: only a permanent is one, so from the
+    // battlefield, CR 110.1)
+    val PUT_INTO_A_GRAVEYARD = Regex("""(an? .+?) is put into a graveyard""")
+    /** A subject that can only be a permanent: "permanent", or one controlled ("a creature you control", CR 108.4, 110.1). */
+    val ONLY_A_PERMANENT = Regex("""\bpermanent\b(?! cards?\b)| (?:you control|an opponent controls|you don't control)$""")
 }

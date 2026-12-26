@@ -155,6 +155,11 @@ sealed interface Effect {
          * "can't" or replacement that put none): "If you put +1/+1 counters on five Dragons this way", "put a +1/+1 counter on it. When you
          * do" (CR 609.3, 603.12). */
         val postBind: String? = null,
+        // hou chunk 12
+        /** The player who puts them, where the words name one ("Target opponent puts a -1/-1 counter on a creature they control", "that player may
+         * put a +1/+1 counter on this creature"): "whenever you put" and "if you would put one or more counters" are about that player (CR 122.6,
+         * 608.2c). Null: the controller of the spell or ability. */
+        val by: Players? = null,
     ) : Effect
     /** Remove [amount] counters of [kind] (any kind when null) from each of [objects]; [bind] names the number removed ("Draw
      * that many cards", dgm); mh3: also from each of [players] ("remove a counter from another target permanent or opponent": a player's

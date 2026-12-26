@@ -89,8 +89,9 @@ sealed interface ObjectStatus {
 
     // reaudit cr 01
     /** Phased out (directly) under [player]'s control: it phases in during that player's untap step (CR 502.1, 702.26a), whoever controls
-     * it then, and whoever it entered the battlefield under. */
-    @Serializable @SerialName("phased-out-under") data class PhasedOutUnder(val player: PlayerId) : ObjectStatus {
+     * it then, and whoever it entered the battlefield under. reaudit cr 17: [turnPassed]: [player] has left the game and their next turn would
+     * have begun since: it phases in during the next untap step, whoever's (CR 702.26n). */
+    @Serializable @SerialName("phased-out-under") data class PhasedOutUnder(val player: PlayerId, val turnPassed: Boolean = false) : ObjectStatus {
         override val key: String get() = KEY
         companion object { const val KEY = "phased-out-under" }
     }
@@ -158,6 +159,12 @@ sealed interface ObjectStatus {
      * cards with a face that is a land (CR 712.9).
      */
     @Serializable @SerialName("playable") data class Playable(val by: List<PlayableBy>) : ObjectStatus { override val key: String get() = "playable" }
+
+    // reaudit cr 17
+    /** Its echo is still to be asked for (CR 702.30a): a permanent with echo that came under its controller's control since the beginning of
+     * their last upkeep ([arcanum.api.Status.CameUnderControlSinceLastUpkeep]); during their upkeep, until its echo ability has left the Stack.
+     * Only in the view ([arcanum.engine.view.ObjectView.statuses]), never stored. */
+    @Serializable @SerialName("echo-due") data object EchoDue : ObjectStatus { override val key: String get() = "echo-due" }
 }
 
 /**
@@ -257,7 +264,7 @@ internal val GameObject.dealtDamage: Boolean get() = statuses.status<ObjectStatu
 internal val GameObject.heldPhasedOut: Boolean get() = statuses.status<ObjectStatus.HeldPhasedOut>() != null
 internal val GameObject.phasedOutIndirectly: Boolean get() = statuses.status<ObjectStatus.PhasedOutIndirectly>() != null
 internal val GameObject.heldPhasedOutWhile: ObjectStatus.HeldPhasedOutWhile? get() = statuses.status<ObjectStatus.HeldPhasedOutWhile>()
-internal val GameObject.phasedOutUnder: PlayerId? get() = statuses.status<ObjectStatus.PhasedOutUnder>()?.player
+internal val GameObject.phasedOutUnder: ObjectStatus.PhasedOutUnder? get() = statuses.status<ObjectStatus.PhasedOutUnder>()
 internal val GameObject.turnedFaceUp: Boolean get() = statuses.status<ObjectStatus.TurnedFaceUp>() != null
 internal val GameObject.lastTransformed: Long? get() = statuses.status<ObjectStatus.LastTransformed>()?.timestamp
 internal val GameObject.marksGained: List<MarkGained> get() = statuses.status<ObjectStatus.MarksGained>()?.records.orEmpty()

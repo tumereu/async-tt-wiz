@@ -2,6 +2,7 @@
 # One MTGJSON set code per line, then its name. A set is added here when its set work is merged.
 AER Aether Revolt
 AFR Adventures in the Forgotten Realms
+AKH Amonkhet
 BLB Bloomburrow
 BRO The Brothers' War
 DFT Aetherdrift

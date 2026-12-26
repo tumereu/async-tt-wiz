@@ -41,6 +41,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -69,8 +70,8 @@ class FinChunk05SidequestsAndTransformsTest {
             triggered(yourUpkeep,
                 doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "seen")),
                 ifThen(Condition.ObjectMatches(Objects.Bound("seen"), or(artifact, creature)),
-                    Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("seen"))), move(Objects.Bound("seen"), Zone.Hand)), payer = Players.You, bind = "put")),
-                ifThen(Condition.Did("put"), createFood, transformSelf)),
+                    Step.May(listOf(doing(Effect.Reveal(Objects.Bound("seen"))), move(Objects.Bound("seen"), Zone.Hand).thisWay("put into hand this way")), player = Players.You)),
+                ifThen(Condition.NonEmpty("put into hand this way"), createFood, transformSelf)),
         ),
         card(
             name = "Riverside Camp",

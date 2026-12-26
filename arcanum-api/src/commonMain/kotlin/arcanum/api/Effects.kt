@@ -506,7 +506,8 @@ sealed interface Effect {
     @Serializable @SerialName("reflexive-trigger") data class ReflexiveTrigger(val instructions: Instructions) : Effect
     /** "Reveal cards from the top of [library]'s library until you reveal [count] cards matching [filter]" (cascade,
      * discover too): [foundBind] names the matching cards, [restBind] the other cards turned over. [into]: each card is
-     * put there as it is turned over ("exile cards from the top until you exile a nonland card"); null: revealed in
+     * put there as it is turned over ("exile cards from the top until you exile a nonland card"), and one a replacement effect sent
+     * elsewhere is neither found nor one of the others, so it goes on (CR 614.6); null: revealed in
      * place ([reveal] false: looked at only by the player). */
     @Serializable @SerialName("reveal-until") data class RevealUntil(
         val filter: ObjectFilter, val library: Players, val count: Value,

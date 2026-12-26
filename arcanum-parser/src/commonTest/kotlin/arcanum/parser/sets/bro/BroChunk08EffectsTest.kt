@@ -43,6 +43,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** BRO chunk 08: damage, discard, draw, exile, life and control effects of single cards. */
@@ -353,7 +354,7 @@ class BroChunk08EffectsTest {
             Instructions(
                 targets = listOf(targetOpponent),
                 steps = listOf(
-                    move(Objects.LibraryCards(Players.Target("opponent"), Value.Announced("X"), fromTop = true), Zone.Exile, postBind = "exiled"),
+                    move(Objects.LibraryCards(Players.Target("opponent"), Value.Announced("X"), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
                     Step.ForEach(Each.Objects(Objects.Bound("exiled")), bind = "card", steps = listOf(
                         Step.May(listOf(doing(Effect.Cast(Objects.Bound("card"), PlayKind.Play, withoutPaying = true, caster = Players.You))), player = Players.You))),
                 ),

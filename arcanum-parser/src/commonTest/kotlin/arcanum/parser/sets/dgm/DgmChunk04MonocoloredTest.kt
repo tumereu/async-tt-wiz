@@ -39,6 +39,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import arcanum.parser.sets.gtc.anyTime
 import arcanum.parser.sets.gtc.costOf
 import arcanum.parser.sets.gtc.creature
@@ -261,7 +262,7 @@ class DgmChunk04MonocoloredTest {
             targets = listOf(targetPlayer),
             steps = listOf(
                 Step.Do(Effect.Move(Objects.Each(ObjectFilter.And(listOf(creature, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("player")))))),
-                    Destination(Zone.Exile), postBind = "exiled")),
+                    Destination(Zone.Exile), postBind = "exiled")).thisWay(),
                 Step.Do(Effect.GainLife(Players.You, Value.Times(Value.Count(Objects.Bound("exiled")), 3))),
             ),
         )),

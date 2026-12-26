@@ -40,6 +40,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 class RvrChunk03ReplicateSurveilAndConditionsTest {
@@ -293,7 +294,7 @@ class RvrChunk03ReplicateSurveilAndConditionsTest {
         """,
     ) parsesTo abilities(
         loyalty(1,
-            move(target("card"), Zone.Exile, postBind = "exiled"),
+            move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("exiled"), creature)), Comparison.AtLeast, n(1)), gainLife(2)),
             targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard)), min = 0, max = 2).copy(sameOwner = true)),
         ),

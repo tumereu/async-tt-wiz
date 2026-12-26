@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 class StxChunk07EffectsTest {
@@ -233,9 +234,9 @@ class StxChunk07EffectsTest {
             spell(
                 doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(5), fromTop = true), players = Players.You, bind = "seen")),
                 Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), null, from = Objects.Bound("seen")), bind = "kept", chooser = Players.You),
-                move(Objects.Bound("kept"), Zone.Hand),
+                move(Objects.Bound("kept"), Zone.Hand).thisWay("put into hand this way"),
                 move(Objects.Except(Objects.Bound("seen"), Objects.Bound("kept")), Zone.Graveyard),
-                doing(Effect.LoseLife(Players.You, Value.Times(Value.Count(Objects.Bound("kept")), 3))),
+                doing(Effect.LoseLife(Players.You, Value.Times(Value.Count(Objects.Bound("put into hand this way")), 3))),
             ),
         ),
     )

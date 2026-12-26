@@ -269,7 +269,7 @@ class BlbChunk14GapsUntilAndCopiesTest {
                     bind = "chosen",
                     chooser = Players.You,
                 ),
-                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled", arrivedOnly = true)),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Graveyard))),
                 Step.If(
                     Condition.Compare(Value.Count(Objects.Bound("exiled")), Comparison.AtLeast, one(4)),

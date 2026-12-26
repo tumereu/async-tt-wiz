@@ -31,6 +31,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -64,7 +65,7 @@ class OneChunk01ProliferateTest {
         spell(
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(6), fromTop = true), bind = "seen", players = Players.You)),
             Step.Choose(Choice.Objects(land, n(0), n(2), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
-            doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = true), postBind = "put")),
+            doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = true), postBind = "put")).thisWay(),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             Step.Repeat(Value.Difference(n(2), Value.Count(Objects.Bound("put"))), listOf(proliferate)),
         ),
@@ -264,9 +265,9 @@ class OneChunk01ProliferateTest {
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(4), fromTop = true), Players.You, bind = "seen")),
             Step.Choose(Choice.Objects(land, n(0), n(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
             doing(Effect.Reveal(Objects.Bound("chosen"))),
-            doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))),
+            doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))).thisWay("put into hand this way"),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
-            Step.If(Condition.Not(Condition.NonEmpty("chosen")), then = listOf(proliferate)),
+            Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(proliferate)),
         ),
     )
 

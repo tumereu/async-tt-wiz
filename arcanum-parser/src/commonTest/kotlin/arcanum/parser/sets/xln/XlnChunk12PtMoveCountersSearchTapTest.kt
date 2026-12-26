@@ -22,6 +22,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** XLN chunk 12: power and toughness changes while a condition holds (CR 611.3a, 613.4c), moving objects (CR 400.7, 610.3), counters
@@ -265,8 +266,9 @@ class XlnChunk12PtMoveCountersSearchTapTest {
     ) parsesTo abilities(
         spell(
             doing(Effect.Move(target("creature"), Destination(Zone.Exile), postBind = "exiled")),
+            Step.Bind(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), "exiled this way"),
             doing(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.Bound("exiled"))))),
-            ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), sub("Pirate")), draw(1)),
+            ifThen(Condition.ObjectMatches(Objects.Bound("exiled this way"), sub("Pirate")), draw(1)),
             targets = listOf(slot("creature", creatureYouControl)),
         ),
     )

@@ -45,6 +45,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** lci chunk 08: Treasure, ward, and "entered this turn". */
@@ -75,7 +76,7 @@ class LciChunk08TreasureWardTest {
         Keyword.Flying,
         Keyword.FirstStrike,
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You),
-            exileTop(2),
+            exileTop(2).thisWay(),
             mayPlay(Objects.Bound("exiled")),
             ifThen(exiledAtLeastOne(land), create(dinosaur)),
             ifThen(exiledAtLeastOne(nonland), createTreasure())),

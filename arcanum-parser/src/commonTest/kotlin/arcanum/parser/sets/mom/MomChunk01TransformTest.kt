@@ -41,6 +41,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** MOM chunk 01: transforming double-faced cards and Sieges, part 1 (CR 701.27, 712, 310). */
@@ -398,7 +399,7 @@ class MomChunk01TransformTest {
             "When this Siege enters, exile all cards from your hand, then draw that many cards. Until the end of your next turn, you may play cards exiled this way.",
             "4") to abilities(
             triggered(entersSelf,
-                move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), Zone.Exile, postBind = "exiled"),
+                move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), Zone.Exile, postBind = "exiled").thisWay(),
                 Step.Do(Effect.Draw(Players.You, Value.Count(Objects.Bound("exiled")))),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(from = Zone.Exile, how = PlayKind.Play, holder = PlayerFilter.You)),
                     Affected.Objects(Objects.Bound("exiled")), Duration.UntilEndOfYourNextTurn))),

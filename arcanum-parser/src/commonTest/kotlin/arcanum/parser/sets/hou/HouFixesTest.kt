@@ -1,15 +1,28 @@
 package arcanum.parser.sets.hou
 
+import arcanum.api.Affected
+import arcanum.api.CardType
+import arcanum.api.Choice
 import arcanum.api.Color
 import arcanum.api.Condition
+import arcanum.api.CostObjects
+import arcanum.api.CostPart
 import arcanum.api.Destination
+import arcanum.api.Duration
 import arcanum.api.Each
 import arcanum.api.Effect
 import arcanum.api.Keyword
+import arcanum.api.Mechanic
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
+import arcanum.api.PlayerFilter
 import arcanum.api.Players
+import arcanum.api.Recipients
 import arcanum.api.Step
+import arcanum.api.TargetKind
+import arcanum.api.TargetSlot
+import arcanum.api.TurnStep
+import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
@@ -58,7 +71,7 @@ class HouFixesTest {
                 doing(Effect.Surveil(Players.You, n(1))))),
     )
 
-    // CR 400.7j: "that card" is found where it went, so its name isn't narrowed
+    // CR 400.7j, 614.6: "that card" is found where it went, but only one really exiled was "exiled this way": two names
     @Test
     fun theCardExiledAndReturnedKeepsItsName() = card(
         name = "Mirage Slip", cost = "{1}{U}", type = "Instant",
@@ -66,8 +79,69 @@ class HouFixesTest {
     ) parsesTo abilities(
         spell(
             move(target("creature"), Zone.Exile, postBind = "exiled"),
+            Step.Bind(Objects.Where(Objects.Bound("exiled"), inZone(Zone.Exile)), "exiled this way"),
             move(Objects.Bound("exiled"), Zone.Battlefield, controller = Players.OwnerOf(Objects.Bound("exiled"))),
-            ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), sub("Pirate")), draw(1)),
+            ifThen(Condition.ObjectMatches(Objects.Bound("exiled this way"), sub("Pirate")), draw(1)),
             targets = listOf(slot("creature", and(creature, you)))),
     )
+
+    // CR 614.6: what is counted after the move is only what was really exiled
+    @Test
+    fun forEachCardExiledThisWay() = card(
+        name = "Crypt Foray", cost = "{2}{B}", type = "Instant",
+        text = "Exile all creature cards from target player's graveyard. You gain 3 life for each card exiled this way.",
+    ) parsesTo abilities(
+        spell(
+            doing(Effect.Move(Objects.Each(ObjectFilter.And(listOf(creature, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("player")))))),
+                Destination(Zone.Exile), postBind = "exiled", arrivedOnly = true)),
+            doing(Effect.GainLife(Players.You, Value.Times(Value.Count(Objects.Bound("exiled")), 3))),
+            targets = listOf(TargetSlot("player", TargetKind.Players(PlayerFilter.Any), min = n(1), max = n(1)))),
+    )
+
+    // CR 614.6: the card chosen may not have reached the hand (a commander, CR 903.9b): a name of its own for the one that did
+    @Test
+    fun ifYouDidntPutACardIntoYourHandThisWay() = card(
+        name = "Foray Awaits", cost = "{1}{G}", type = "Sorcery",
+        text = "Look at the top five cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the " +
+            "bottom of your library in a random order. If you didn't put a card into your hand this way, draw a card.",
+    ) parsesTo abilities(
+        spell(
+            doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(5), fromTop = true), Players.You, bind = "seen")),
+            Step.Choose(Choice.Objects(creature, n(0), n(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
+            doing(Effect.Reveal(Objects.Bound("chosen"))),
+            doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand), preBind = "put into hand this way", arrivedOnly = true)),
+            doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
+            ifThen(Condition.Not(Condition.NonEmpty("put into hand this way")), draw(1))),
+    )
+
+    // CR 614.6: a shuffle into the library counts what arrived there (a commander may go to the command zone instead, CR 903.9b)
+    @Test
+    fun forEachCardShuffledIntoYourLibraryThisWay() = card(
+        name = "Hourglass Tonic", cost = "{1}", type = "Artifact",
+        text = "{5}, {T}, Exile this artifact: Shuffle all nonland cards from your graveyard into your library. You gain life equal to the number of cards " +
+            "shuffled into your library this way.",
+    ) parsesTo abilities(
+        activated(cost(mana("{5}"), tap, CostPart.Exile(CostObjects.Self, from = Zone.Battlefield)),
+            doing(Effect.Move(Objects.Each(ObjectFilter.And(listOf(nonland, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+                Destination(Zone.Library), postBind = "shuffled", arrivedOnly = true)),
+            doing(Effect.Shuffle(Players.You)),
+            doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("shuffled"))))),
+    )
+
+    // CR 101.4, 122.6: each player decides, chooses and puts the counters; CR 508.1c, 611.2c: those who did can't attack you
+    @Test
+    fun eachPlayerMayPutCounters() = card(
+        name = "Oasis Advocate", cost = "{2}{W}", type = "Creature — Human Advisor", pt = "1/4",
+        text = "At the beginning of your upkeep, each player may put two +1/+1 counters on a creature they control. If a player does, creatures that player " +
+            "controls can't attack you or planeswalkers you control until your next turn.",
+    ) parsesTo abilities(
+        triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You),
+            Step.ForEach(Each.Players(Players.Each(PlayerFilter.Any)), "player", together = true, steps = listOf(
+                Step.Choose(Choice.Objects(ObjectFilter.And(listOf(creature, inZone(Zone.Battlefield), theirs)), n(0), n(1)), bind = "chosen", chooser = Players.Bound("player")),
+                doing(Effect.PutCounters(Objects.Bound("chosen"), p1p1, n(2), by = Players.Bound("player"), postBind = "countered")),
+                ifThen(Condition.NonEmpty("countered"), doing(Effect.ApplyMechanics(listOf(Mechanic.CantAttack(Recipients(
+                    objects = Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Planeswalker), you))), players = Players.You))),
+                    Affected.Objects(Objects.Each(ObjectFilter.And(listOf(creature, theirs)))), Duration.UntilYourNextTurn)))))),
+    )
+    private val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))
 }

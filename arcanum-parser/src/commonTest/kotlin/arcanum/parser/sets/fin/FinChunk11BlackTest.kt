@@ -36,6 +36,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -60,7 +61,7 @@ class FinChunk11BlackTest {
         """,
     ) parsesTo abilities(
         static(has(Keyword.Menace, Keyword.Lifelink, Keyword.Haste), affects = Objects.Each(and(sub("Demon"), you))),
-        triggered(beginningOfCombatOnYourTurn, move(target("card"), Zone.Exile, postBind = "exiled"),
+        triggered(beginningOfCombatOnYourTurn, move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             ifThen(Condition.NonEmpty("exiled"), doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("exiled"), except = listOf(
                 CopyException.PowerToughness(5, 5), CopyException.Colors(listOf(ColorRef.Literal(Color.Black))),
                 CopyException.Types(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Demon"))), replaceSubtypes = true))), n(1), Players.You))),

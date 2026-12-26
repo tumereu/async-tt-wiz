@@ -96,7 +96,7 @@ class FraChunk06WhiteTest {
             Keyword.Lifelink,
             triggered(stepBegins(TurnStep.End, PlayerFilter.You),
                 Step.Do(Effect.Surveil(Players.You, n(1), bind = "surveilled")),
-                Step.If(Condition.ObjectMatches(Objects.Bound("surveilled"), ObjectFilter.ManaValue(Comparison.AtMost, lifeGainedThisTurn)),
+                Step.If(Condition.ObjectMatches(Objects.Bound("surveilled"), ObjectFilter.And(listOf(ObjectFilter.ManaValue(Comparison.AtMost, lifeGainedThisTurn), ObjectFilter.InZone(Zone.Graveyard)))),
                     then = listOf(move(Objects.Bound("surveilled"), Zone.Hand))),
                 interveningIf = thisTurn(EventPattern.GainLife(PlayerFilter.You))),
         )

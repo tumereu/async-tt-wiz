@@ -410,3 +410,10 @@ fun allOf(vararg filters: ObjectFilter): ObjectFilter = ObjectFilter.And(filters
 
 /** Your graveyard, as a zone filter. */
 val inYourGraveyard: List<ObjectFilter> = listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+
+/** This move with its names for only the objects it really put into its zone ("exiled this way", CR 608.2c, 614.6: [Effect.Move.arrivedOnly]); [preBind]:
+ * a name of their own for those, as they were ("If you didn't put a card into your hand this way", about the card chosen). */
+fun Step.thisWay(preBind: String? = null): Step {
+    val move = (this as Step.Do).effect as Effect.Move
+    return Step.Do(move.copy(preBind = preBind ?: move.preBind, arrivedOnly = true))
+}

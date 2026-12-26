@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Chunk 16: gain-life, look, modify-pt, phase-out, put-counters, reflexive-trigger, reveal, search, tap and untap wordings, and the additional-time
@@ -18,11 +19,11 @@ class NeoChunk16LifeLookCountersSearchTapTest {
     private fun bound(name: String) = Objects.Bound(name)
     private val payOne = Step.Pay(manaCost("{1}"), payer = Players.You, bind = "paid")
     private val toLibraryBottomRandom = Destination(zone = Zone.Library, libraryPosition = -1, randomOrder = true)
-    private fun lookChoose(count: Int, filter: ObjectFilter) = arrayOf(
+    private fun lookChoose(count: Int, filter: ObjectFilter, thisWay: String? = null) = arrayOf(
         doing(Effect.LookAt(Objects.LibraryCards(of = Players.You, count = n(count), fromTop = true), players = Players.You, bind = "seen")),
         Step.Choose(Choice.Objects(filter, min = n(0), max = n(1), from = bound("seen")), bind = "chosen", chooser = Players.You),
         doing(Effect.Reveal(bound("chosen"))),
-        move(bound("chosen"), Zone.Hand),
+        move(bound("chosen"), Zone.Hand).let { if (thisWay != null) it.thisWay(thisWay) else it },
         doing(Effect.Move(Objects.Except(bound("seen"), bound("chosen")), to = toLibraryBottomRandom)),
     )
 
@@ -72,8 +73,8 @@ class NeoChunk16LifeLookCountersSearchTapTest {
         Keyword.Reach,
         triggered(
             entersSelf,
-            *lookChoose(5, or(creature, enchantment)),
-            ifThen(Condition.Not(Condition.NonEmpty("chosen")), gainLife(4)),
+            *lookChoose(5, or(creature, enchantment), thisWay = "put into hand this way"),
+            ifThen(Condition.Not(Condition.NonEmpty("put into hand this way")), gainLife(4)),
         ),
     )
 

@@ -36,6 +36,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -181,9 +182,9 @@ class Mh2Chunk11MulticoloredTest {
         triggered(entersSelf,
             doing(Effect.Reveal(Objects.LibraryCards(Players.You, n(2), fromTop = true), bind = "revealed")),
             Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("revealed")), bind = "kept", chooser = Players.You),
-            move(Objects.Bound("kept"), Zone.Hand),
+            move(Objects.Bound("kept"), Zone.Hand).thisWay("put into hand this way"),
             move(Objects.Except(Objects.Bound("revealed"), Objects.Bound("kept")), Zone.Graveyard),
-            Step.If(Condition.ObjectMatches(Objects.Bound("kept"), artifact), then = listOf(gainLife(3)))),
+            Step.If(Condition.ObjectMatches(Objects.Bound("put into hand this way"), artifact), then = listOf(gainLife(3)))),
     )
 
     @Test

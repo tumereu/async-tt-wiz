@@ -51,6 +51,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import arcanum.parser.cube.thisEnters
 import arcanum.parser.sets.dsk.Dsk.create
 import arcanum.parser.sets.dsk.Dsk.creature
@@ -230,8 +231,8 @@ class DskChunk13MulticolorTest {
                 Step.Do(Effect.Mill(Players.You, Value.EventAmount, postBind = "milled")),
                 Step.Choose(Choice.Objects(ObjectFilter.Or(listOf(ObjectFilter.Super(Supertype.Legendary), enchantment)), min = Value.Fixed(0), max = null,
                     from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))),
-                Step.If(Condition.Compare(Value.Count(Objects.Bound("chosen")), Comparison.Equal, Value.Fixed(0)), then = listOf(
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))).thisWay("put into hand this way"),
+                Step.If(Condition.Compare(Value.Count(Objects.Bound("put into hand this way")), Comparison.Equal, Value.Fixed(0)), then = listOf(
                     Step.Do(Effect.PutCounters(Objects.Self, CounterKind.PowerToughness(1, 1), Value.Fixed(1))),
                 )),
             )),

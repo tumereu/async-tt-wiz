@@ -39,6 +39,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** LCI chunk 01: discover (CR 701.57) and the cards around it. */
@@ -157,7 +158,7 @@ class LciChunk01DiscoverTest {
         loyalty(1, create(creatureToken("Spirit", listOf(Color.Red, Color.White), 3, 2))),
         loyalty(-3, discover(4)),
         loyalty(-6,
-            move(target("cards"), Zone.Exile, postBind = "exiled"),
+            move(target("cards"), Zone.Exile, postBind = "exiled").thisWay(),
             doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}")!!, times = Value.Count(Objects.Bound("exiled")))), Players.You)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
                 Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),

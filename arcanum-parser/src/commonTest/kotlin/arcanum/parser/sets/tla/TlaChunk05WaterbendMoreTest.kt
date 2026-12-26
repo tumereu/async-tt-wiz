@@ -37,6 +37,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -144,7 +145,7 @@ class TlaChunk05WaterbendMoreTest {
     ) parsesTo abilities(
         static(Mechanic.AdditionalCost(cost = cost(waterbend("{X}")))),
         spell(
-            move(target("cards"), Zone.Exile, postBind = "exiled"),
+            move(target("cards"), Zone.Exile, postBind = "exiled").thisWay(),
             Step.ForEach(Each.Objects(Objects.Where(Objects.Bound("exiled"), creature)), bind = "card", steps = listOf(
                 doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("card")), n(1), Players.You, bind = "tokens")))),
             delayed(yourEndStep, doing(Effect.Sacrifice(Objects.Bound("tokens"), by = Players.You))),

@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Wilds of Eldraine chunk 16: put counters, reflexive triggers, tap and untap, set P/T, surveil and spend-mana-as-any-color wordings. */
@@ -248,7 +249,7 @@ class WoeChunk16CountersTapUntapTest {
         static(Mechanic.GainAbilitiesOf(Objects.Where(Objects.Remembered("exiled"), creature)),
             affects = Objects.Each(and(creatureYouControl, ObjectFilter.HasCounter(p1p1, atLeast = 1)))),
         activated(cost(tap),
-            move(target("card"), Zone.Exile, postBind = "exiled"),
+            move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             doing(Effect.Remember("exiled", Objects.Bound("exiled"))),
             ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), creature),
                 reflexive(counters(target("creature")), targets = listOf(slot("creature", creatureYouControl)))),

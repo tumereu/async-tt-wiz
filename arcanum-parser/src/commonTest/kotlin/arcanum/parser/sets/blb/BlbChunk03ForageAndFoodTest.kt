@@ -44,6 +44,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import arcanum.parser.cube.whenThisEnters
 import kotlin.test.Test
 
@@ -449,11 +450,11 @@ class BlbChunk03ForageAndFoodTest {
                 bind = "chosen",
                 chooser = Players.You,
             ),
-            Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))),
+            Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))).thisWay("put into hand this way"),
             Step.If(
                 Condition.Or(listOf(
                     Condition.Exists(ObjectFilter.And(listOf(squirrel, you)), atLeast = 1),
-                    Condition.ObjectMatches(Objects.Bound("chosen"), squirrel),
+                    Condition.ObjectMatches(Objects.Bound("put into hand this way"), squirrel),
                 )),
                 then = listOf(foodToken),
             ),

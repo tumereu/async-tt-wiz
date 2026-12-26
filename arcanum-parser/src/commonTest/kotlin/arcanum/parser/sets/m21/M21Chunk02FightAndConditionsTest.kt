@@ -185,7 +185,7 @@ class M21Chunk02FightAndConditionsTest {
         ) parsesTo abilities(
             loyalty(1,
                 discardYourHand,
-                move(Objects.LibraryCards(Players.You, n(3), fromTop = true), Zone.Exile, postBind = "exiled"),
+                move(Objects.LibraryCards(Players.You, n(3), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")), eot)),
             ),
             loyalty(1, damage(2, toAny), targets = listOf(anyTarget)),

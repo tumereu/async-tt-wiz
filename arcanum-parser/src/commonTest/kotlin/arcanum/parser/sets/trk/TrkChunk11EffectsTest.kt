@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.whenThisEnters
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -196,7 +197,7 @@ class TrkChunk11EffectsTest {
     private fun exileAndPermit(library: Players, count: Int, looker: Players, holder: PlayerFilter, bind: String): List<Step> {
         val cards = Objects.LibraryCards(library, n(count), fromTop = true)
         return listOf(Step.Do(Effect.LookAt(cards, looker)),
-            Step.Do(Effect.Move(cards, Destination(Zone.Exile, faceDown = true), postBind = bind)),
+            Step.Do(Effect.Move(cards, Destination(Zone.Exile, faceDown = true), postBind = bind)).thisWay(),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound(bind))), Affected.Players(looker), Duration.Indefinitely)),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = holder, manaAsAnyColor = true)),
                 Affected.Objects(Objects.Bound(bind)), Duration.Indefinitely)))

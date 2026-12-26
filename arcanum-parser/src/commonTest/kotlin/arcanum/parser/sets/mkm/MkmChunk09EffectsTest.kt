@@ -41,6 +41,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Murders at Karlov Manor chunk 09: collect evidence X (CR 701.59a), "counter up to one target spell unless …" (CR 118.12a), damage instead
@@ -140,7 +141,7 @@ class MkmChunk09EffectsTest {
         spell(
             destroy(Objects.Each(and(artifact, ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You))))),
             doing(Effect.Move(Objects.LibraryCards(Players.You, Value.EventsThisTurn(EventPattern.ZoneChange(artifact, from = Zone.Battlefield, to = Zone.Graveyard),
-                Measure.Objects), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
+                Measure.Objects), fromTop = true), Destination(Zone.Exile), postBind = "exiled")).thisWay(),
             Step.Choose(Choice.Objects(creature, n(0), n(1), from = Objects.Bound("exiled")), bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "put"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(Keyword.Haste))), Affected.Objects(Objects.Bound("put")), Duration.Indefinitely)),

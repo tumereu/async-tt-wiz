@@ -32,6 +32,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** The FDN cards whose first unread clause was a condition (chunk 07). The invented names carry the oracle text of the real cards. */
@@ -162,7 +163,7 @@ class FdnChunk07ConditionsTest {
     ) parsesTo abilities(
         triggered(
             entersSelf,
-            move(target("card"), Zone.Exile, postBind = "exiled"),
+            move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             Step.If(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("exiled"), creature)), Comparison.AtLeast, n(1)), then = listOf(
                 loseLife(2, Players.Each(PlayerFilter.Opponent)), gainLife(2))),
             targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard)), min = 0, max = 2).copy(sameOwner = true)),

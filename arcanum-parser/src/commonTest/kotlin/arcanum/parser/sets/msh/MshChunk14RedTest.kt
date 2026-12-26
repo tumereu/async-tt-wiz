@@ -35,6 +35,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -52,7 +53,7 @@ class MshChunk14RedTest {
         type = "Sorcery — Arcane",
         text = "Exile all the cards from your hand, then draw that many cards. Until the end of your next turn, you may play cards exiled this way.",
     ) parsesTo abilities(
-        spell(move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), Zone.Exile, postBind = "exiled"),
+        spell(move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), Zone.Exile, postBind = "exiled").thisWay(),
             Step.Do(Effect.Draw(Players.You, Value.Count(Objects.Bound("exiled")))), playable(Duration.UntilEndOfYourNextTurn)),
     )
 

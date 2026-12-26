@@ -228,7 +228,7 @@ class DftChunk15MulticoloredTest {
         static(Mechanic.Replacement(EventPattern.ZoneChange(isSelf, to = Zone.Battlefield), modify = listOf(Modification.AsEnters(listOf(
             Step.Pay(Cost(listOf(CostPart.Exile(CostObjects.Choose(creature, count = Value.CastX(Objects.Self), upTo = true), from = Zone.Graveyard,
                 postBind = "exiled", remember = "exiled"))), payer = Players.You, mandatory = true, bind = "paid"),
-            Step.Modify(Modification.EntersWithCounters(p1p1, Value.Times(Value.Count(Objects.Bound("exiled")), 3)))))))),
+            Step.Modify(Modification.EntersWithCounters(p1p1, Value.Times(Value.Count(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile))), 3)))))))),
         activated(cost(mana("{2}")), doing(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(target("card"), except = listOf(CopyException.PowerToughness(0, 0),
             CopyException.ThisAbility))), Affected.Objects(Objects.Self), Duration.Indefinitely)),
             targets = listOf(slot("card", and(creature, ObjectFilter.InZone(Zone.Exile), ObjectFilter.Is(Objects.Remembered("exiled")))))),

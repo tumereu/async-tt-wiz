@@ -1403,24 +1403,38 @@ internal object Effects {
         // sos: "until you exile cards with total mana value 4 or greater": until the matching cards' total reaches it
         val total = effect.totalAtLeast?.let { scope.value(it.atLeast) }
         var sum = 0
-        val turned = mutableListOf<ObjectId>()
-        val found = mutableListOf<ObjectId>()
-        for (id in library) {
-            if (total == null && found.size >= wanted) break
-            if (total != null && sum >= total) break
-            // Each card is looked at or revealed as it is turned over, so the cards below the last one stay hidden
-            act.show(owner, listOf(id), public = effect.reveal)
-            turned += id
-            if (scope.eval().matches(effect.filter, id)) {
-                found += id
-                effect.totalAtLeast?.let { t -> sum += scope.eval().property(t.property, id) }
+        fun enough(found: Int) = if (total != null) sum >= total else found >= wanted
+        val allFound = mutableListOf<ObjectId>()
+        val allRest = mutableListOf<ObjectId>()
+        var left = library
+        while (left.isNotEmpty() && !enough(allFound.size)) {
+            val turned = mutableListOf<ObjectId>()
+            val found = mutableListOf<ObjectId>()
+            val before = sum
+            for (id in left) {
+                if (enough(allFound.size + found.size)) break
+                // Each card is looked at or revealed as it is turned over, so the cards below the last one stay hidden
+                act.show(owner, listOf(id), public = effect.reveal)
+                turned += id
+                if (scope.eval().matches(effect.filter, id)) {
+                    found += id
+                    effect.totalAtLeast?.let { t -> sum += scope.eval().property(t.property, id) }
+                }
             }
+            if (effect.reveal) act.record(Change.Happened(GameEvent.Revealed(owner, turned)))
+            val rest = turned.filter { it !in found }
+            val into = effect.into
+            if (into == null) return found to rest
+            val amounts = found.associateWith { id -> effect.totalAtLeast?.let { scope.eval().property(it.property, id) } ?: 0 }
+            // hou fixes: "until you exile a nonland card": a card a replacement effect sent elsewhere wasn't exiled (CR 614.6), so it is neither the
+            // card found nor one of the others exiled, and the process goes on with the cards below
+            val moved = Actions.moveTo(act, scope.cause, turned, into).filterValues { act.state.obj(it)?.zone == into }
+            sum = before + found.filter { it in moved }.sumOf { amounts.getValue(it) }
+            allFound += found.mapNotNull { moved[it] }
+            allRest += rest.mapNotNull { moved[it] }
+            left = left.drop(turned.size).filter { act.state.obj(it)?.zone == Zone.Library }
         }
-        if (effect.reveal && turned.isNotEmpty()) act.record(Change.Happened(GameEvent.Revealed(owner, turned)))
-        val rest = turned.filter { it !in found }
-        if (effect.into == null) return found to rest
-        val moved = Actions.moveTo(act, scope.cause, turned, effect.into!!)
-        return found.mapNotNull { moved[it] } to rest.mapNotNull { moved[it] }
+        return allFound to allRest
     }
 
     // ---- Counters

@@ -39,6 +39,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** DMU chunk 07: linked choices, granted abilities, permissions and the costs of paying. */
@@ -239,9 +240,9 @@ class DmuChunk07GrantsAndPermissionsTest {
         activated(cost(mana("{1}"), tap, sacrificeSelf),
             doing(Effect.Reveal(Objects.LibraryCards(Players.You, n(5), fromTop = true), bind = "seen")),
             Step.Choose(Choice.Objects(land, n(1), n(1), from = Objects.Bound("seen")), bind = "kept", chooser = Players.You),
-            doing(Effect.Move(Objects.Bound("kept"), Destination(Zone.Hand))),
+            doing(Effect.Move(Objects.Bound("kept"), Destination(Zone.Hand))).thisWay("put into hand this way"),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("kept")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
-            Step.If(Condition.Not(Condition.NonEmpty("kept")), then = listOf(draw(1)))),
+            Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(draw(1)))),
     )
 
     // CR 201.5c: a legendary name without its regnal number is its short name

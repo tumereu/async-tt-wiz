@@ -64,6 +64,18 @@ class GameHub @JvmOverloads constructor(private val runtime: ServiceRuntime,
     /** DRF-181, DRF-122: games changed outside a game request (pod challenges released by a deck submit, already committed):
      * every table subscribed to one gets its head now, as at a heartbeat, instead of waiting up to 30 s. */
     fun gamesChanged(gameIds: List<String>) { sockets.forEach { it.heads(gameIds) } }
+    /** SYS-215: [GameService.adminRewind], and once it is made its revision goes to the open tables at once as any other does. A table it doesn't
+     * reach learns it from its next head, as any it missed. */
+    fun adminRewind(play: String, target: String?, reason: String, dryRun: Boolean, forceFinished: Boolean): GameService.AdminAnswer {
+        val answer = games.adminRewind(play, target, reason, dryRun, forceFinished)
+        if (!dryRun && answer.game != null && answer.revision != null) {
+            // (no account's request: only the revision is sent)
+            val publication = GameService.Publication(0, answer.game, "", answer.revision, "")
+            for (socket in sockets) try { socket.publish(publication) }
+                catch (failure: RuntimeException) { runtime.recordUnavailability(UnavailabilityBoundary.GAME_PUBLICATION, failure) }
+        }
+        return answer
+    }
     override fun close() {
         workers.shutdownNow()
         // toArray is weakly consistent; toList() can throw when a socket leaves between size() and next().

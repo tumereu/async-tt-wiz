@@ -1,0 +1,1 @@
+2: When an effect lets you look at the top card of a library and has nothing to ask about it, the card is now shown to you.

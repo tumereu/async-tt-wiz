@@ -2,6 +2,7 @@ package arcanum.parser.sets.m20
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -19,8 +20,7 @@ class M20Chunk07DamageTest {
         text = "Ember Reprisal deals 4 damage to target creature and 2 damage to that creature's controller.",
     ) parsesTo abilities(
         spell(
-            damage(4, toObjects(target("creature"))),
-            damage(2, Recipients(players = Players.ControllerOf(target("creature")))),
+            atOnce(damage(4, toObjects(target("creature"))), damage(2, Recipients(players = Players.ControllerOf(target("creature"))))),
             targets = listOf(slot("creature", creature)),
         ),
     )

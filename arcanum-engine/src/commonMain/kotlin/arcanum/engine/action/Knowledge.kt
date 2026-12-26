@@ -97,18 +97,36 @@ internal object Knowledge {
         recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size)
             .filterIsInstance<Change.Happened>().filter { it.event is GameEvent.Revealed }
 
+    /** CR 701.20a, 701.20e: the hidden cards a resolution's committed steps showed ([arcanum.engine.decision.Continuation.Resolving.shown]):
+     * [before] and what [recorder] recorded since [mark], each card while it is the same object (one moved or shuffled away is a new one,
+     * CR 400.7, 701.20d). One put back in another order stays: which cards they were is known, where each lies isn't said here. */
+    fun shownSoFar(recorder: arcanum.engine.change.Recorder, mark: Int, before: List<Change.Shown>): List<Change.Shown> {
+        val made = recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size).filterIsInstance<Change.Shown>().map { Change.Shown(it.to, it.ids) }
+        if (before.isEmpty() && made.isEmpty()) return before
+        return (before + made).distinct().mapNotNull { shown ->
+            shown.ids.filter { recorder.state.obj(it) != null }.takeIf { it.isNotEmpty() }?.let { Change.Shown(shown.to, it) }
+        }
+    }
+
     /** [arcanum.engine.Host.revealed]. */
     fun revealed(before: GameState, changes: List<Change>, viewer: PlayerId, beforeView: View? = null, afterView: View? = null): Set<CardId> {
         val known = visible(before, beforeView ?: arcanum.engine.Engine.view(before), viewer).mapNotNull { (it as? ObjectId.Card)?.card }.toSet()
         val existing = before.objects.values.map { it.card }.toSet()
         val state = before.deepCopy()
         val shown = mutableSetOf<CardId>()
-        fun see(id: ObjectId) { state.obj(id)?.let { o -> if (mayKnow(o, viewer)) shown += o.card } }
+        // cr 20, CR 724.4: and what the player the viewer controls at that moment sees of objects in the game
+        fun controlled(): PlayerId? = arcanum.engine.turn.Control.controlledBy(state, viewer)
+        fun see(id: ObjectId) { state.obj(id)?.let { o ->
+            if (mayKnow(o, viewer) || o.zone != Zone.Outside && controlled()?.let { mayKnow(o, it) } == true) shown += o.card
+        } }
         for (change in changes) {
             state.apply(change)
             val plain = (change as? Change.Reverted)?.change?.inverse() ?: change
             when (plain) {
-                is Change.Shown -> if (plain.to == null || plain.to == viewer) plain.ids.forEach { id -> state.obj(id)?.let { shown += it.card } }
+                is Change.Shown -> {
+                    val own = plain.to == null || plain.to == viewer
+                    if (own || plain.to == controlled()) plain.ids.forEach { id -> state.obj(id)?.takeIf { own || it.zone != Zone.Outside }?.let { shown += it.card } }
+                }
                 is Change.Happened -> (plain.event as? GameEvent.Revealed)?.ids?.forEach { id -> state.obj(id)?.let { shown += it.card } }
                 is Change.ZoneChange -> plain.moves.forEach { see(it.after.id) }
                 is Change.Status -> see(plain.id)

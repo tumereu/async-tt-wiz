@@ -34,6 +34,7 @@ import arcanum.api.TokenSpec
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -87,7 +88,7 @@ class EclChunk13RedTest {
         type = "Sorcery",
         text = "Rockslide Rush deals 2 damage to any target and 1 damage to any other target.",
     ) parsesTo abilities(
-        spell(damage(2, toAny), damage(1, Recipients(target = "other")), targets = listOf(anyTarget,
+        spell(atOnce(damage(2, toAny), damage(1, Recipients(target = "other"))), targets = listOf(anyTarget,
             TargetSlot("other", TargetKind.Either(anyFilter, PlayerFilter.Any), min = n(1), max = n(1), distinctFrom = listOf("any")))),
     )
 
@@ -231,7 +232,7 @@ class EclChunk13RedTest {
         """,
         pt = "4/4",
     ) parsesTo abilities(
-        triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter), PlayerFilter.You, from = Zone.Hand)),
+        triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), PlayerFilter.You, from = Zone.Hand)),
             doing(Effect.SpellGets(Objects.EventObject(EventRole.Object), listOf(Mechanic.Replacement(
                 EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), from = Zone.Stack, to = Zone.Graveyard, resolving = true),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile, counters = listOf(CountersToPut(CounterKind.Named("dream"), n(1))))))))))),

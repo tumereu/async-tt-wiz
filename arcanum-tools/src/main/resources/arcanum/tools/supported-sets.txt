@@ -1,5 +1,6 @@
 # Sets the Arcanum parser and engine support fully: every card of each must pass :arcanum-tools:setSupport.
 # One MTGJSON set code per line, then its name. A set is added here when its set work is merged.
+AER Aether Revolt
 AFR Adventures in the Forgotten Realms
 BLB Bloomburrow
 BRO The Brothers' War
@@ -7,13 +8,16 @@ DFT Aetherdrift
 DGM Dragon's Maze
 DMR Dominaria Remastered
 DMU Dominaria United
+DOM Dominaria
 DSK Duskmourn: House of Horror
 ECL Lorwyn Eclipsed
 ELD Throne of Eldraine
+EMN Eldritch Moon
 EOE Edge of Eternities
 FDN Foundations
 FIN Final Fantasy
 FRA Reality Fracture
+GRN Guilds of Ravnica
 GTC Gatecrash
 HOB The Hobbit
 IKO Ikoria: Lair of Behemoths
@@ -50,4 +54,5 @@ TRK Star Trek
 VOW Innistrad: Crimson Vow
 WAR War of the Spark
 WOE Wilds of Eldraine
+XLN Ixalan
 ZNR Zendikar Rising

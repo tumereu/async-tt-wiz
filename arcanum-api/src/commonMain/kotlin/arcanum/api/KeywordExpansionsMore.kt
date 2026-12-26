@@ -94,10 +94,11 @@ internal object KeywordExpansionsMore {
                 Step.If(Condition.Not(Condition.Did("upkeep")), listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You))))))))
         }
         // CR 702.128a: "[Cost], Exile this card from your graveyard: Create a token that's a copy of this card, except it's white, it has
-        // no mana cost, and it's a Zombie in addition to its other types. Activate only as a sorcery."
+        // no mana cost, and it's a Zombie in addition to its other types. Activate only as a sorcery."; akh chunk 04: the token is
+        // embalmed (702.128b)
         is Keyword.Embalm -> listOf(fromGraveyard(keyword.cost, "embalmed", listOf(
             Step.Do(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("embalmed"), except = listOf(CopyException.Colors(listOf(ColorRef.Literal(Color.White))),
-                CopyException.ManaCostOf(null), zombie)), count = Value.Fixed(1), controller = Players.You)))))
+                CopyException.ManaCostOf(null), zombie)), count = Value.Fixed(1), controller = Players.You, marks = listOf(ObjectMark.Embalmed))))))
         // CR 702.129a: "… except it's black, it's 4/4, it has no mana cost, and it's a Zombie in addition to its other types."
         is Keyword.Eternalize -> listOf(fromGraveyard(keyword.cost, "eternalized", listOf(
             Step.Do(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("eternalized"), except = listOf(CopyException.Colors(listOf(ColorRef.Literal(Color.Black))),

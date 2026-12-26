@@ -96,9 +96,11 @@ internal object Targeting {
     }
 
     /** [chooser] chooses [min] to [max] of [options] for [slot] while a spell or ability is put on the Stack or copied, the
-     * group refused when it breaks the slot's limits on each other ([groupRefusal]). */
-    fun choose(act: Act, chooser: PlayerId, source: ObjectId?, slot: TargetSlot, options: List<TargetRef>, min: Int, max: Int?, e: Evaluator): List<TargetRef> =
-        act.chooseTargets(chooser, source, slot.name, options, min, max).also { chosen -> groupRefusal(slot, chosen, e)?.let { throw IllegalArgumentException(it) } }
+     * group refused when it breaks the slot's limits on each other ([groupRefusal]). [key]: where the Stack item keeps them, by which
+     * the question names the slot (a mode chosen twice has one for each time, CR 700.2d). */
+    fun choose(act: Act, chooser: PlayerId, source: ObjectId?, slot: TargetSlot, options: List<TargetRef>, min: Int, max: Int?, e: Evaluator,
+               key: String = slot.name): List<TargetRef> =
+        act.chooseTargets(chooser, source, key, options, min, max).also { chosen -> groupRefusal(slot, chosen, e)?.let { throw IllegalArgumentException(it) } }
 
     private const val SEARCH = 10_000
 

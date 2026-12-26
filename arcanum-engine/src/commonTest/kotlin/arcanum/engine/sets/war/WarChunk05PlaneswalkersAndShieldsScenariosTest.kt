@@ -21,8 +21,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** War of the Spark chunk 05 in play: opponents' spells that can't make you discard or sacrifice (three players, an optional discard still
- * paid), a named card revealed into hand, opponents held to one draw a turn, attackers of you or your planeswalkers dealt damage by your
+/** War of the Spark chunk 05 in play: opponents' spells that can't make you discard or sacrifice (three players, a discard to pay their "unless"
+ * included), a named card revealed into hand, opponents held to one draw a turn, attackers of you or your planeswalkers dealt damage by your
  * Dragons, planeswalkers that become Dragons (no longer planeswalkers), loyalty for each planeswalker destroyed, permanents sacrificed or
  * returned as a creature enters, a face-down card returned when a token leaves, noncombat damage to you and your other permanents
  * prevented, power doubled with vigilance, cards discarded for red mana that stays, and a hand discarded for one more card. */
@@ -133,10 +133,10 @@ class WarChunk05PlaneswalkersAndShieldsScenariosTest {
         expect { alice.hand has elk }
     }
 
-    // CR 118.12a, 701.9a (the ZNR ruling for sacrifices, rulings register): a discard alice chooses to pay against an opponent's "unless they
-    // discard a card" isn't caused by that spell, so she may still pay it
+    // CR 118.1, 118.12a, 614.17b (rulings register; the official release notes, 2019-04-19): the discard of an opponent's "unless they discard a card" is a cost that
+    // spell contains, so it is one the spell would cause: alice can't choose to pay it and loses the life
     @Test
-    fun tamiyosControllerMayStillDiscardToPayAnOpponentsUnless() = scenario(players = 3) {
+    fun tamiyosControllerCantDiscardToPayAnOpponentsUnless() = scenario(players = 3) {
         alice.battlefield(tamiyo, counters = listOf(loyalty to 5))
         alice.hand(elk)
         bob.battlefield("Swamp", "Swamp")
@@ -153,8 +153,8 @@ class WarChunk05PlaneswalkersAndShieldsScenariosTest {
             }
         }
         expect {
-            alice.graveyard has elk
-            alice.life shouldBe 20
+            alice.hand has elk
+            alice.life shouldBe 18
             bob.life shouldBe 18
             carol.life shouldBe 18
         }

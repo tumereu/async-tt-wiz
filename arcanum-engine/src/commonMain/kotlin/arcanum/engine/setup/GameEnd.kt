@@ -222,7 +222,7 @@ internal object GameEnd {
         givingControl(Snapshot(s), player).forEach { recorder.record(Change.EffectRemoved(it)) }
         s.delayedTriggers.values.filter { it.controller == player && !it.oneShot }
             .forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.EffectEnded))) }
-        passInitiative(recorder, player)
+        passDesignations(recorder, player)
         // Their abilities and copies of spells on the Stack cease to exist
         s.stack.filter { it is ObjectId.StackItem && s.stackItems[it]?.controller == player }.reversed().forEach { id ->
             recorder.record(Change.StackItemRemoved(s.stackItems.getValue(id), s.stack.indexOf(id)))
@@ -266,18 +266,20 @@ internal object GameEnd {
         if (faceDown.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(owner, faceDown)))
     }
 
-    /** CR 727.4: when [player], leaving, has the initiative, the active player takes it at the same time; if the active player is
-     * the one leaving, the next player in turn order does. Taking it is a [GameEvent.TookInitiative] (its venture into Undercity
-     * triggers, CR 727.2). */
-    private fun passInitiative(recorder: Recorder, player: PlayerId) {
-        val s = recorder.state
-        val initiative = arcanum.api.Designation.Initiative
-        if (initiative !in s.player(player).designations) return
-        recorder.record(arcanum.engine.change.Changes.designation(player, initiative, false))
-        val taker = s.turn.active.takeIf { it != player && !s.player(it).lost } ?: Priority.nextPlayer(s, player)
-        if (taker == player) return
-        recorder.record(arcanum.engine.change.Changes.designation(taker, initiative, true))
-        recorder.record(Change.Happened(GameEvent.TookInitiative(taker)))
+    /** CR 726.4, 727.4: when [player], leaving, is the monarch or has the initiative, the active player becomes the monarch or takes the
+     * initiative at the same time; if the active player is leaving too or has left, the next player in turn order after them does. Taking the
+     * initiative is a [GameEvent.TookInitiative] (its venture into Undercity triggers, CR 727.2). */
+    private fun passDesignations(recorder: Recorder, player: PlayerId) {
+        for (designation in listOf(arcanum.api.Designation.Monarch, arcanum.api.Designation.Initiative)) {
+            val s = recorder.state
+            if (designation !in s.player(player).designations) continue
+            recorder.record(arcanum.engine.change.Changes.designation(player, designation, false))
+            // cr 20, CR 800.4j: the next player in turn order is counted from the active player, who is leaving or gone
+            val next = s.turn.active.takeIf { it != player && !s.player(it).lost } ?: Priority.nextPlayer(s, s.turn.active)
+            if (next == player) continue
+            recorder.record(arcanum.engine.change.Changes.designation(next, designation, true))
+            if (designation == arcanum.api.Designation.Initiative) recorder.record(Change.Happened(GameEvent.TookInitiative(next)))
+        }
     }
 
     /** The [passes] players who passed in succession before [holder], counted among the players still in the game and

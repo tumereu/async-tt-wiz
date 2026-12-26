@@ -47,7 +47,7 @@ internal object Dmu {
     val PUT_IT_ON_BOTTOM = Regex("""(You may p|P)ut (?:it|that card) on the bottom of your library\.""")
     val DIDNT_PUT_ONTO_BATTLEFIELD = Regex("""If you didn't put a card onto the battlefield this way, (.+)\.""")
     // trk chunk 11: also "onto the battlefield tapped and the rest into your graveyard"
-    val PUT_A_CARD_FROM_AMONG_REST = Regex("""Put an? (.+?) from among them (into your hand|onto the battlefield( tapped)?) and the rest (on the bottom of your library in a random order|into your graveyard)\.""")
+    val PUT_A_CARD_FROM_AMONG_REST = Regex("""Put (an?|any number of) (.+?) from among them (into your hand|onto the battlefield( tapped)?) and the rest (on the bottom of your library in a random order|into your graveyard)\.""") // vcube chunk 05: any number of
     // afr chunk 05: also "Put a creature card from any graveyard onto the battlefield under your control." (one, not optional)
     val MAY_PUT_FROM_A_GRAVEYARD_UNDER_YOUR_CONTROL = Regex("""(?:([Yy]ou may p)|P)ut an? (.+?) from (?:a|any) graveyard onto the battlefield( tapped)? under your control\.""")
     val IF_SELF_IS_A = Regex("""If (.+?) is an? ([A-Z]\w+), (.+)\.""")
@@ -133,7 +133,8 @@ internal object Dmu {
         }
         // "you cast a Dragon creature spell from your graveyard" (CR 601.2a: cast from that zone)
         YOU_CAST_FROM_YOUR_GRAVEYARD.matchEntire(text)?.let { m ->
-            return EventPattern.Cast(Filters.noun(m.groupValues[1]) ?: return null, by = PlayerFilter.You, from = arcanum.api.Zone.Graveyard)
+            // xln fixes: a card you own (CR 400.3)
+            return EventPattern.Cast(Filters.castFromOwn(Filters.noun(m.groupValues[1]) ?: return null), by = PlayerFilter.You, from = arcanum.api.Zone.Graveyard)
         }
         return null
     }
@@ -142,6 +143,6 @@ internal object Dmu {
 
     /** "time it was kicked", "the number of times this spell was kicked": how many of its kicker costs were paid (CR 702.33d). */
     fun timesKicked(text: String, isSelf: (String) -> Boolean): Value? = TIMES_KICKED.matchEntire(text)
-        ?.takeIf { it.groupValues[1] == "it" || isSelf(it.groupValues[1]) }
+        ?.takeIf { it.groupValues[1] in setOf("it", "he", "she") || isSelf(it.groupValues[1]) }
         ?.let { Value.TimesPaid(arcanum.api.Keyword.Kicker.Kind, Objects.Self) }
 }

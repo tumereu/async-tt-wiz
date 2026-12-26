@@ -9,6 +9,7 @@ import arcanum.api.CounterKind
 import arcanum.api.Duration
 import arcanum.api.Mechanic
 import arcanum.api.ObjectFilter
+import arcanum.api.Objects
 import arcanum.api.Status
 import arcanum.api.SubtypeRef
 import arcanum.api.Value
@@ -42,7 +43,7 @@ data class AppliedRestriction(
 ) {
     /** [text] with [name]'s name for each of [players] in brackets after the card's words ("other than you (Alice)"); as
      * [text] when no player is resolved (one who left the game). */
-    fun named(name: (PlayerId) -> String): String = Restrictions.text(mechanic, players.map(name)) ?: text
+    fun named(name: (PlayerId) -> String): String = if (players.isEmpty()) text else Restrictions.text(mechanic, players.map(name)) ?: text
 }
 
 /** [arcanum.engine.Inspect.restrictions]: read from a [View]'s [ObjectView.mechanics], with the words for each kind. */
@@ -65,7 +66,10 @@ internal object Restrictions {
                 else -> applied.source
             }
             val players = named(state, view, id, applied)
-            val text = text(applied.mechanic) ?: return@mapNotNull null
+            // ogw chunk 02: "Target creature can't block this creature this turn": that creature by name, nothing once it has left (CR 400.7)
+            val itself = (applied.mechanic as? Mechanic.CantBlock)?.attackers == ObjectFilter.Is(Objects.Self)
+            val attacker = if (itself) view[applied.source ?: id] ?: return@mapNotNull null else null
+            val text = attacker?.characteristics?.name?.let { "Can't block $it" } ?: text(applied.mechanic) ?: return@mapNotNull null
             AppliedRestriction(text, applied.mechanic, madeBy, effectId, effect?.duration, applied.timestamp, players)
         }.distinctBy { Triple(it.text, it.madeBy, it.effect) }
     }

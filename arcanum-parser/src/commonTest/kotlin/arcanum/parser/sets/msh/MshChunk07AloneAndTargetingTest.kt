@@ -195,7 +195,7 @@ class MshChunk07AloneAndTargetingTest {
             Step.Do(Effect.ChangeTargets(Objects.EventObject(EventRole.Object), Players.You, optional = true))),
     )
 
-    // the creatures the cast spell targets (CR 115.1); creatures with flying can't attack you or block your creatures
+    // the creatures the spell targeted as it was cast, whatever became of it since (CR 601.2c, 608.2h); creatures with flying can't attack you or block your creatures
     @Test
     fun tempestWindrider() = card(
         name = "Tempest, Windrider",
@@ -211,7 +211,7 @@ class MshChunk07AloneAndTargetingTest {
         Keyword.Flying,
         static(Mechanic.CantAttack(target = Recipients(players = Players.You)), Mechanic.CantBlock(creatureYouControl),
             affects = Objects.Each(and(creature, kw(Keyword.Flying.kind)))),
-        triggered(youCastTargeting(creature), gains(Objects.Each(and(creature, ObjectFilter.TargetedBy(Objects.EventObject(EventRole.Object)))), Keyword.Flying)),
+        triggered(youCastTargeting(creature), gains(Objects.Where(Objects.EventObject(EventRole.Targeted), creature), Keyword.Flying)),
     )
 
     // CR 707.10: a copy of the spell, with new targets

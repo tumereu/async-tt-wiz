@@ -109,7 +109,7 @@ sealed interface EventRole {
     @Serializable @SerialName("to") data object To : EventRole
     // dmu fixes
     /** In a cast: the objects the spell targeted as it became cast ("a copy of that artifact or creature" of "whenever you cast a spell that
-     * targets only a single artifact or creature you control"); one that has left its zone since is read by its last known information
+     * targets only a single artifact or creature you control"), of "a spell that targets a creature you control" only those creatures; one that has left its zone since is read by its last known information
      * (CR 115.1, 601.2c, 608.2h). */
     @Serializable @SerialName("targeted") data object Targeted : EventRole
 }
@@ -205,8 +205,12 @@ sealed interface ObjectFilter {
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
     ) : ObjectFilter
     /** A spell (or the permanent it became, CR 400.7d) that was cast, from [from] when given ("spells you cast from
-     * exile"). */
-    @Serializable @SerialName("was-cast") data class WasCast(val from: Zone? = null) : ObjectFilter
+     * exile"). xln fixes: [by], the player who cast it (CR 601.2a), is such a player when given: "if you cast it from a graveyard"
+     * about a creature, which may since have come under another player's control. */
+    @Serializable @SerialName("was-cast") data class WasCast(
+        val from: Zone? = null,
+        val by: PlayerFilter? = null,
+    ) : ObjectFilter
     /** Its [keyword] optional cost was paid at least [times] ("kicked spells"), or its [keyword] alternative cost (eoe: "a spell was warped",
      * CR 702.185c). */
     @Serializable @SerialName("was-paid") data class WasPaid(

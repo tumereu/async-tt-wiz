@@ -66,8 +66,8 @@ class InrSweepScenariosTest {
         alice.castsWithoutCosts(echo, target = brawl)
         resolve()
         answer(Answer.YesNo(true))
+        // One question for the copy, whatever it targets (owner, 2026-12-25)
         answer(Answer.Targets(listOf(ref(duelist))))
-        answer(Answer.YesNo(true))
         val second = decision<Decision.Targets>()
         assertFalse(ref(duelist) in second.options, "another target creature: not the copy's own first target")
     }
@@ -84,7 +84,6 @@ class InrSweepScenariosTest {
         resolve()
         answer(Answer.YesNo(true))
         answer(Answer.Targets(listOf(TargetRef.Player(carol.id))))
-        answer(Answer.YesNo(true))
         val second = decision<Decision.Targets>()
         assertTrue(ref(strider) in second.options, "Carol's creature")
         assertFalse(ref(sentry) in second.options, "not Bob's")

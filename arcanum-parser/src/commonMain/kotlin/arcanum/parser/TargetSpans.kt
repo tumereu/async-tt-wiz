@@ -2,16 +2,23 @@ package arcanum.parser
 
 import arcanum.api.Ability
 import arcanum.api.Instructions
+import arcanum.api.KeywordAction
 import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
 import arcanum.api.TextSpan
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Where each target slot's phrase sits in its ability's or mode's printed text ([TargetSlot.span]): "any target",
  * "target creature an opponent controls", "up to two target creatures", "another target creature or planeswalker",
  * "any number of targets", "target player's" (as "target player"). It reads the text once the ability is parsed, so every
  * wording gets spans without its rule knowing about them. Slots take the phrases in order (CR 601.2c chooses them in the
- * order the text names them); when the phrases found aren't one for each slot, or one doesn't fit its slot (a player
+ * order the text names them); a slot of a keyword action that targets ("Support 2.") gets none, only its reminder text names
+ * those ([actionSlots]). When the phrases found aren't one for each other slot, or one doesn't fit its slot (a player
  * slot without "player" or "opponent" in it), no slot of that text gets a span.
  */
 internal object TargetSpans {
@@ -27,10 +34,10 @@ internal object TargetSpans {
     fun place(text: String, instructions: Instructions): Instructions {
         val modes = instructions.modes?.let { m ->
             m.copy(options = m.options.map { mode ->
-                mode.text?.let { mode.copy(instructions = mode.instructions.copy(targets = slots(it, mode.instructions.targets))) } ?: mode
+                mode.text?.let { mode.copy(instructions = mode.instructions.copy(targets = slots(it, mode.instructions))) } ?: mode
             })
         }
-        return instructions.copy(targets = slots(ownText(text, instructions), instructions.targets), modes = modes)
+        return instructions.copy(targets = slots(ownText(text, instructions), instructions), modes = modes)
     }
 
     /** [text] with its modes' lines blanked out, every other character where it was: the ability's own slots never sit in
@@ -45,21 +52,43 @@ internal object TargetSpans {
         return own
     }
 
+    // ogw chunk 07
+    /** The slots of the keyword actions that target among [instructions]' own steps ("Support 2.", CR 701.41a; "Earthbend 2.", CR 701.66a), however
+     * deep: found by the JSON form's type discriminators. An ability inside them that has targets has slots of its own. */
+    fun actionSlots(instructions: Instructions): Set<String> {
+        val found = mutableSetOf<String>()
+        fun visit(e: JsonElement) {
+            if (e is JsonObject) {
+                if ((e["type"] as? JsonPrimitive)?.content in TARGETING_ACTIONS) (e["slot"] as? JsonPrimitive)?.let { found += it.content }
+                e.values.forEach { if ((it as? JsonObject)?.containsKey("targets") != true) visit(it) }
+            } else if (e is JsonArray) e.forEach { visit(it) }
+        }
+        visit(Json.encodeToJsonElement(Instructions.serializer(), instructions.copy(modes = null)))
+        return found
+    }
+
+    private val TARGETING_ACTIONS: Set<String> =
+        setOf(KeywordAction.Support.serializer().descriptor.serialName, KeywordAction.Earthbend.serializer().descriptor.serialName)
+
     /**
-     * [slots] with the spans of [text]'s target phrases, in order; unchanged when they don't pair up. A phrase whose count
+     * The own slots of [instructions] with the spans of [text]'s target phrases, in order; when they don't pair up, a span given before (in a
+     * line read by itself) stays only where it is a phrase of [text] too. A phrase whose count
      * allows several ("two target creatures controlled by different players", "two other target creatures") may stand
      * for several slots in a row, which then share its span.
      */
-    private fun slots(text: String, slots: List<TargetSlot>): List<TargetSlot> {
+    private fun slots(text: String, instructions: Instructions): List<TargetSlot> {
+        val slots = instructions.targets
         if (slots.isEmpty()) return slots
         val phrases = phrases(text)
-        fun assign(slot: Int, phrase: Int): List<TextSpan>? {
+        val unnamed = if (slots.size > 1 && phrases.isNotEmpty()) actionSlots(instructions) else emptySet()
+        fun assign(slot: Int, phrase: Int): List<TextSpan?>? {
             if (slot == slots.size) return if (phrase == phrases.size) emptyList() else null
+            if (slots[slot].name in unnamed) return assign(slot + 1, phrase)?.let { listOf(null) + it }
             if (phrase < phrases.size) {
                 val span = phrases[phrase]
                 val words = span.of(text)!!
                 for (taken in 1..minOf(most(words), slots.size - slot)) {
-                    if (!fits(slots[slot + taken - 1], words)) break
+                    if (!fits(slots[slot + taken - 1], words) || slots[slot + taken - 1].name in unnamed) break
                     assign(slot + taken, phrase + 1)?.let { return List(taken) { span } + it }
                 }
             }
@@ -69,7 +98,7 @@ internal object TargetSpans {
                 assign(slot + 1, phrase)?.let { return listOf(phrases[phrase - 1]) + it }
             return null
         }
-        val spans = assign(0, 0) ?: return slots
+        val spans = assign(0, 0) ?: slots.map { slot -> slot.span?.takeIf { it in phrases } }
         return slots.zip(spans).map { (slot, span) -> slot.copy(span = span) }
     }
 

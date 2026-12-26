@@ -558,14 +558,15 @@ sealed interface Mechanic {
     /** The affected permanents can't be sacrificed because of a spell or ability whose controller matches [controllers], seen
      * from this ability's controller (Sigarda, Host of Herons: "Spells and abilities your opponents control can't cause you to
      * sacrifice permanents" is [PlayerFilter.Opponent] on the permanents you control). A permanent that can't be sacrificed
-     * isn't (CR 701.21a); costs of its controller's own spells and abilities aren't caused by an opponent. */
+     * isn't (CR 701.21a). The costs such a spell or ability contains ("unless you sacrifice", "you may sacrifice … If you do", ward, a cost to attack) are its
+     * instructions too, so they can't be paid with it (CR 118.1, 614.17b); costs of its controller's own spells and abilities aren't caused by an opponent. */
     @Serializable @SerialName("cant-be-sacrificed-by") data class CantBeSacrificedBy(val controllers: PlayerFilter) : Mechanic
     // war chunk 05
     /** The affected players can't be made to discard cards by a spell or ability whose controller matches [controllers], seen from the
      * controller of the ability giving it (Tamiyo, Collector of Tales: "Spells and abilities your opponents control can't cause you to
      * discard cards" is [PlayerFilter.Opponent] on you): such a discard instruction discards none of their cards, the rest of it still
-     * happens (CR 701.9a, 101.2, 609.3). A cost, an optional cost its payer chooses to pay as a spell or ability resolves (CR 118.12) and the
-     * discard to hand size (CR 514.1) aren't caused by such a spell or ability. */
+     * happens (CR 701.9a, 101.2, 609.3). A cost such a spell or ability contains ("unless you discard a card", ward) is its instruction too, so a discard can't
+     * pay it (CR 118.1, 614.17b); the costs of their own spells and abilities and the discard to hand size (CR 514.1) aren't caused by it. */
     @Serializable @SerialName("cant-be-made-to-discard-by") data class CantBeMadeToDiscardBy(val controllers: PlayerFilter) : Mechanic
     /** The affected players can't draw more than [count] cards each turn. */
     @Serializable @SerialName("max-draws") data class MaxDrawsPerTurn(val count: Int) : Mechanic
@@ -869,6 +870,10 @@ sealed interface CopyException {
     /** Applies [then] only if the copy, with the exceptions before this one, has the card type [type] ("if it's a creature, it ...
      * has changeling"), judged as the copiable values are made (CR 707.9b). */
     @Serializable @SerialName("if-type") data class IfType(val cardType: CardType, val then: List<CopyException>) : CopyException
+    // akh chunk 04
+    /** Applies [then] only if the object entering as the copy ([Modification.EntersAsCopy]) has [mark] as it enters: "except if this
+     * creature was embalmed, the token has no mana cost, it's white, …" (an embalmed token, CR 702.128b, 707.9b, 614.12). */
+    @Serializable @SerialName("if-marked") data class IfMarked(val mark: ObjectMark, val then: List<CopyException>) : CopyException
 }
 
 /** Other ways to pay a spell's mana. */
@@ -1042,4 +1047,9 @@ sealed interface Modification {
      * deals damage equal to Ojer's power instead", CR 614.1a): the replacement applies only to an event whose amount is less, checked again
      * after each other replacement (616.1f). */
     @Serializable @SerialName("raise-amount-to") data class RaiseAmountTo(val amount: Value) : Modification
+    // akh
+    /** A search of a library ([EventPattern.Search]) looks at only its top [count] cards, all of them when it has fewer ("If an opponent
+     * would search a library, that player searches the top four cards of that library instead"): the rest of the instruction, a shuffle
+     * included, still applies, and abilities that trigger on a library being searched still trigger (CR 701.23f, 614.1a). */
+    @Serializable @SerialName("search-top") data class SearchTopCards(val count: Int) : Modification
 }

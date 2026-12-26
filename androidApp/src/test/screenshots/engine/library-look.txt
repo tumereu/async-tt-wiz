@@ -1,0 +1,1 @@
+Alice's Ember Augur ("Look at the top card of your library. If it's a creature card, …") found a Mountain, so it asked her nothing: a panel above her hand, "You look at the top card of your library", shows it, with OK on her main button.

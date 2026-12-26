@@ -194,7 +194,7 @@ class BlbChunk09GraveyardAndThresholdTest {
         Ability.Spell(steps(
             Step.Do(Effect.CreateToken(creatureToken("Otter", listOf(Color.Blue, Color.Red), 1, 1, listOf(Keyword.Prowess)), count = one(),
                 controller = Players.You, bind = "token")),
-            Step.If(Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self)))),
+            Step.If(Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You)))),
                 then = listOf(counters(Objects.Bound("token")))),
         )),
         Keyword.Flashback(manaCost("{3}{U}")),

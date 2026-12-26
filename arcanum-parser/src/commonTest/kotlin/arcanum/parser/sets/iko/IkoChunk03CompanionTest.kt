@@ -195,7 +195,7 @@ class IkoChunk03CompanionTest {
         triggered(entersSelf,
             doing(Effect.CopySpell(target("spell"), newTargets = true, controller = Players.You)),
             targets = listOf(slot("spell", and(or(instant, sorcery), spellFilter, you))),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 702.139a, 205.2a: a condition on the whole deck (one card type all its nonland cards share); CR 614.12, 607.2d: the card type chosen as it enters;

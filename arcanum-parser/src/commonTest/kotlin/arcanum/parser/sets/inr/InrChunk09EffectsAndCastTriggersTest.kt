@@ -344,7 +344,7 @@ class InrChunk09EffectsAndCastTriggersTest {
         type = "Enchantment",
         text = "Whenever you cast a spell from your graveyard, this enchantment deals 2 damage to any target.",
     ) parsesTo abilities(
-        triggered(on(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Graveyard)), damage(2, toAny), targets = listOf(anyTarget)),
+        triggered(on(EventPattern.Cast(ObjectFilter.OwnedBy(PlayerFilter.You), PlayerFilter.You, from = Zone.Graveyard)), damage(2, toAny), targets = listOf(anyTarget)),
     )
 
     // CR 207.2c (eminence is an ability word), 113.6b (it works in the command zone and on the battlefield), 603.4 (checked again on resolution)

@@ -303,14 +303,13 @@ class KeywordActionTriggersTest {
         }
     }
 
-    // CR 701.57b: discovered even if all of it was impossible
+    // CR 701.57b: discovered even if all of it was impossible; no card was found, so casting one isn't asked about (CR 608.2d)
     @Test
     fun discoveringWithNoLibraryStillTriggers() = scenario {
         val map = Cards.invent("Blank Map", "{0}", "Artifact", "{0}: Discover 3.")
         alice.battlefield(watcher("Empty Vault Keeper", "you discover"), map)
         alice.activates(map)
         allPass()
-        answer(Answer.YesNo(false)) // the question of casting comes even with nothing to cast
         settleAll()
         expect { alice.life shouldBe 21 }
     }

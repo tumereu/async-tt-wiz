@@ -1,0 +1,1 @@
+3: A copy of a spell with the same mode chosen twice now lets you choose new targets for both; so does an effect that changes such a spell's targets.

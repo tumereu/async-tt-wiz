@@ -137,7 +137,7 @@ internal object Sos {
     val ANOTHER_TARGET_COUNTER = Regex("""[Pp]ut (an?|\w+) (\S+) counters? on another target (.+)\.""")
     val THAT_PLAYER_MILLS = Regex("""[Tt]hat player mills (\w+) cards\.""")
     val PUT_COUNTER_ON_EACH_OF_THEM = Regex("""Put an? (\S+) counter on each of them\.""")
-    val THAT_CREATURES_CONTROLLER_LOSES = Regex("""[Tt]hat creature's controller loses (\d+) life\.""")
+    val THAT_CREATURES_CONTROLLER_LOSES = Regex("""[Tt]hat creature's controller loses (\d+|that much) life\.""") // ogw chunk 01: that much
     val GROUP_GETS_FOR_EACH_COLOR_SPENT = Regex("""(.+?) get ([+-]\d+)/([+-]\d+) until end of turn for each color of mana spent to cast that spell\.""")
     val PLUS_NAMED_IN_GRAVEYARD = Regex("""(\d+) plus the number of cards named (.+) in your graveyard""")
     val DEALS_DAMAGE_EQUAL_TO_TARGET = Regex("""(.+?) deals damage equal to (.+?) to target (.+)\.""")
@@ -167,7 +167,8 @@ internal object SosPhrases {
         // sos chunk 08: "this spell was cast from anywhere other than your hand"
         // m21 chunk 03b: cast, and not from the hand: a copy isn't cast (CR 707.10), as blb reads it
         if (text == "this spell was cast from anywhere other than your hand")
-            return Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self))))
+            // xln fixes: an opponent's hand is "anywhere other than your hand" (CR 400.3)
+            return Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You))))
         // sos chunk 13: "creatures you control have total toughness 10 or greater"
         TOTAL_TOUGHNESS.matchEntire(text)?.let { m ->
             return Condition.Compare(Value.Of(NumericProperty.Toughness, Filters.objects(m.groupValues[1]) ?: return null, Combine.Total),

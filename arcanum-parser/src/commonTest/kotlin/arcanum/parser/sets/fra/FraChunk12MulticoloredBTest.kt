@@ -177,7 +177,7 @@ class FraChunk12MulticoloredBTest {
             Flashback—{1}{U/R}{U/R}, Discard a card. (You may cast this card from your graveyard for its flashback cost. Then exile it.)
         """,
     ) parsesTo abilities(
-            spell(Step.If(Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self)), then = listOf(draw(2)), otherwise = listOf(draw(1)))),
+            spell(Step.If(Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You)), then = listOf(draw(2)), otherwise = listOf(draw(1)))),
             Keyword.Flashback(cost(mana("{1}{U/R}{U/R}"), discardACard)),
         )
 
@@ -212,7 +212,7 @@ class FraChunk12MulticoloredBTest {
                 totalAtMost = Choice.TotalLimit(NumericProperty.ManaValue, n(6)))),
             targets = listOf(TargetSlot("card", TargetKind.Objects(and(nonland, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), min = n(0), max = null,
                 onePer = SharedQuality.CardType)),
-            interveningIf = Condition.CastFrom(null, Objects.Self)))
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)))
 
     @Test
     fun vigorleafCharm() = card(

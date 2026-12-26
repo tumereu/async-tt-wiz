@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.status
 
 /**
  * Who looks at a choice and how it is framed (I-D47, I-D48): [viewer] for the cards' outlines and Inspect; [headed]: the
@@ -89,6 +90,8 @@ data class ObjectsShape(
     val orderSecond: Boolean = false,
     /** A search (STK-056): the searched zones' other cards show in an unselectable "Other cards" section. */
     val search: Boolean = false,
+    /** An order of spells to cast or copies (STK-054): a top-down list of rows dragged by their handles, as triggers are ordered. */
+    val rows: Boolean = false,
 ) {
     enum class Shape { Places, Order, Pick }
 
@@ -125,7 +128,10 @@ data class ObjectsShape(
                         "on the Stack first" in text -> Triple("Order the copies", "Order", "goes on the Stack first, so it resolves last")
                         else -> Triple("Order", "Top", "goes on top")
                     }
-                    ObjectsShape(Shape.Order, title, "Drag the cards into order, or ${tap.lowercase()} them in order: 1 $one.", area)
+                    // Owner, 2026-12-25 (gallery 1112, 1113): casts and copies are rows, as triggers to order are
+                    val rows = title != "Order"
+                    ObjectsShape(Shape.Order, title, if (rows) "Drag them by their handles into order, then OK: 1 $one."
+                        else "Drag the cards into order, or ${tap.lowercase()} them in order: 1 $one.", area, rows = rows)
                 }
                 // STK-056: a search is titled by what is searched, up to the sentence's first comma ("Search your
                 // library for a basic land card"), an activated ability's cost left out
@@ -159,6 +165,11 @@ data class ObjectsShape(
             else -> "$min to $max"
         }
 
+        /** "+1/+1 counters", or "counters" of any kinds. */
+        private fun countersOf(property: arcanum.api.NumericProperty.Counters): String = property.kind
+            ?.let { org.asyncttwiz.automatum.ComputedBoard.counterName(it).removeSuffix(" counter") + " counters" }
+            ?: "counters"
+
         /** A choice up to a total says the total: "at least 1" would read as if one card were enough (CR 701.59a, 702.122a). */
         private fun reaching(total: arcanum.api.Total): String? {
             val amount = (total.atLeast as? arcanum.api.Value.Fixed)?.value ?: return null
@@ -167,6 +178,8 @@ data class ObjectsShape(
                 // Crew and saddle count power by their own rule (CR 702.122a, 702.171a)
                 arcanum.api.NumericProperty.Power, is arcanum.api.NumericProperty.PowerFor -> "power"
                 arcanum.api.NumericProperty.Toughness -> "toughness"
+                // "Remove two +1/+1 counters from among creatures you control" (CR 118.3): the counters together, not the cards
+                is arcanum.api.NumericProperty.Counters -> return "cards with $amount or more ${countersOf(total.property as arcanum.api.NumericProperty.Counters)} among them"
                 else -> return null
             }
             return "cards with total $what $amount or more"
@@ -186,9 +199,10 @@ fun questionText(d: Decision.ChooseObjects, names: Map<String, String>): String 
     d.named { org.asyncttwiz.automatum.PlayerNames.of(names, it.value, "the other player", "ChoiceScreens") }
 
 /** STK-260 (owner, 2026-12-17): a choice's title ([choiceWhat]), except that a question naming another player ("… they (Bob) control.")
- * is the title whole, however long: who the permanents are chosen for is said nowhere else. */
-fun choiceTitle(decision: Decision, names: Map<String, String>): String =
-    (decision as? Decision.ChooseObjects)?.takeIf { it.they.isNotEmpty() }?.let { questionText(it, names) } ?: choiceWhat(decision)
+ * is the title whole, however long: who the permanents are chosen for is said nowhere else. STK-285: a yes or no asked by the ability of a
+ * [keyword] is titled by it. */
+fun choiceTitle(decision: Decision, names: Map<String, String>, keyword: String? = null): String =
+    (decision as? Decision.May)?.let { MayTitles.of(it, keyword) } ?: (decision as? Decision.ChooseObjects)?.takeIf { it.they.isNotEmpty() }?.let { questionText(it, names) } ?: choiceWhat(decision)
 
 /** What an open decision is, in a few words, for a choice's title (I-D47): "Scry 2", "Choose a colour", "Divide 3". */
 fun choiceWhat(decision: Decision): String = when (decision) {
@@ -202,7 +216,8 @@ fun choiceWhat(decision: Decision): String = when (decision) {
     }
     is Decision.Announce -> "Choose ${decision.name}"
     is Decision.ManaPayment -> "Pay ${decision.cost}"
-    is Decision.May -> if (decision.cost != null) "You may pay" else "You may"
+    // STK-285: "Cast it?", "Pay {2}?", a keyword's name
+    is Decision.May -> MayTitles.of(decision)
     is Decision.ChooseObjects -> ObjectsShape.of(decision).title
     // I-D52: the engine's own question says what it is about (the loop choice: Continue / Draw)
     is Decision.ChooseOption -> if (decision.options == listOf(arcanum.engine.decision.LoopStop.CONTINUE, arcanum.engine.decision.LoopStop.DRAW)) "Loop"
@@ -277,7 +292,9 @@ fun askedAbilities(text: String?, decision: Decision): String? {
         is Decision.Announce -> listOf(decision.name)
         is Decision.Divide -> listOf("divide", "distribute")
         is Decision.ChooseNumber -> listOf("number")
-        is Decision.ChooseColor, is Decision.ChooseColors -> listOf("color", "colour")
+        // STK-287: a choice that offers colourless is of a type of mana ("one mana of any type that land produced")
+        is Decision.ChooseColor -> if (decision.colorless) listOf("type") else listOf("color", "colour")
+        is Decision.ChooseColors -> listOf("color", "colour")
         is Decision.ChooseSubtype -> listOf("type")
         is Decision.ChooseCardType -> listOf("card type")
         is Decision.ChooseCardName -> listOf("name")
@@ -311,9 +328,36 @@ fun areaIcon(label: String): ImageVector = when (label) {
     else -> Icons.Outlined.Layers
 }
 
-/** The card of engine object [id] in a choice, as the viewer may see it. */
-fun choiceCardOf(flow: FlowQuestions, play: TableBoard, viewer: String, id: ObjectId, tapped: Boolean = false): ChoiceCardData =
-    choiceCard(play, viewer, id.toString(), flow.atwCard(id), flow.shown(id), objectName(flow, play, id), tapped)
+/**
+ * HIS-062, CR 402.3 (push review 2026-12-24): whether a question may draw [id], which only comes with it (an object of a trigger's event),
+ * as a card of its own: one the viewer may see, or one lying covered where everyone sees it lie (a face-down creature: a card back). A card
+ * of a hand or a library they may not see is left out: even its back would tell what the trigger is about.
+ */
+fun drawnBeside(flow: FlowQuestions, id: ObjectId): Boolean {
+    if (flow.shown(id)) return true
+    val state = flow.engine ?: return false
+    val zone = state.obj(id)?.zone ?: arcanum.engine.Inspect.lastKnown(state, id)?.zone
+    return zone != null && zone !in HIDDEN_ZONES
+}
+private val HIDDEN_ZONES = setOf(arcanum.api.Zone.Hand, arcanum.api.Zone.Library, arcanum.api.Zone.Outside)
+
+/** The card of engine object [id] in a choice, as the viewer may see it: drawn and inspected as the table's card of [face] (its own, or
+ * for a card of a merged creature the one that carries its picture there, [mergedFaces]). */
+fun choiceCardOf(flow: FlowQuestions, play: TableBoard, viewer: String, id: ObjectId, tapped: Boolean = false, face: ObjectId = id): ChoiceCardData =
+    choiceCard(play, viewer, id.toString(), flow.atwCard(face), flow.shown(id), objectName(flow, play, id), tapped)
+
+/**
+ * SYS-074, STK-054 (CR 731.3a; push review 2026-12-24): of [options], the cards of one merged creature whose pictures are swapped on the
+ * table, each with the other one: the creature's own card and its topmost other one, so that the card in front shows the creature
+ * ([org.asyncttwiz.automatum.EngineProjection]). Offered side by side, as their owner orders them into a library, each is drawn as itself;
+ * a merged creature offered as one shows as it does on the table.
+ */
+fun mergedFaces(state: arcanum.engine.state.GameState?, options: List<ObjectId>): Map<ObjectId, ObjectId> = buildMap {
+    for (id in options) {
+        val top = state?.obj(id)?.statuses?.status<arcanum.engine.state.ObjectStatus.Merged>()?.above?.firstOrNull()?.id ?: continue
+        if (top in options) { put(id, top); put(top, id) }
+    }
+}
 
 /**
  * Choosing cards ([Decision.ChooseObjects], I-D48): the cards drawn like battlefield cards. A choice between two places is
@@ -324,8 +368,10 @@ fun choiceCardOf(flow: FlowQuestions, play: TableBoard, viewer: String, id: Obje
 fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects) {
     val desktop = desktopLayout()
     val shape = remember(decision, desktop) { ObjectsShape.of(decision, desktop) }
+    if (shape.rows) { OrderCardsSection(cast, flow, play, decision, shape); return }
     val viewer = LocalChoiceFrame.current.viewer
-    val cards = decision.options.associate { it.toString() to choiceCardOf(flow, play, viewer, it) }
+    val faces = remember(decision.id) { mergedFaces(flow.engine, decision.options) }
+    val cards = decision.options.associate { it.toString() to choiceCardOf(flow, play, viewer, it, face = faces[it] ?: it) }
     val ids = decision.options.associateBy { it.toString() }
     val inspector = remember(decision.id) { ChoiceInspector() }
     // STK-224: a choice from among cards revealed, looked at or exiled shows the group's cards it can't choose beside it
@@ -333,9 +379,12 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
     Section(shape.title, shape.instruction) {
         when (shape.shape) {
             ObjectsShape.Shape.Places, ObjectsShape.Shape.Order -> {
-                // STK-176: saved, so hiding the panel with the eye keeps where the cards were put
-                val state = androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), saver = TwoAreas.Saver, key = "areas/${decision.id.value}") {
-                    TwoAreas(decision.options.map { it.toString() }) }
+                // STK-176: saved, so hiding the panel with the eye keeps where the cards were put; STK-055: asked again on a new board, those it
+                // still offers stay there (a cost's discard)
+                val asked = cast.asked(decision)
+                val keys = decision.options.map { it.toString() }
+                val kept = androidx.compose.runtime.saveable.rememberSaveable(asked.value, saver = TwoAreas.Saver, key = "areas/${asked.value}") { TwoAreas(keys) }
+                val state = remember(kept, keys) { kept.also { it.fit(keys) } }
                 KeptInput("cards placed of ${decision.id.value}", "${state.first} | ${state.second}")
                 val places = shape.shape == ObjectsShape.Shape.Places
                 TwoAreaChoice(state, cards, ChoiceArea(shape.first, areaIcon(shape.first), ordered = !places || shape.orderFirst),
@@ -354,14 +403,18 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
             }
             ObjectsShape.Shape.Pick -> {
                 // Saved, so the picks survive hiding the panel with the eye and showing it again (STK-044, STK-056)
-                var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "picks/${decision.id.value}") { mutableStateOf(listOf<String>()) }
+                val asked = cast.asked(decision)
+                var picks by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "picks/${asked.value}") { mutableStateOf(listOf<String>()) }
+                // STK-055: a card a new board no longer offers is no longer picked
+                fun chosenNow() = picks.filter { it in ids }
+                val chosen = chosenNow()
                 KeptInput("cards picked of ${decision.id.value}", chosen)
                 // Castability §3: in a cast or activation only what can be paid with the picks so far is offered
                 var selection by remember(decision.id) { mutableStateOf<arcanum.engine.Selection?>(null) }
                 androidx.compose.runtime.LaunchedEffect(decision.id, chosen) { cast.selectionOf(chosen.let { objectsOf(ids, it) }) { selection = it } }
                 // What a report needs of a pick gone missing: the panel left the table with it
                 androidx.compose.runtime.DisposableEffect(decision.id) {
-                    onDispose { if (chosen.isNotEmpty()) AppLog.info("decision", "Choice ${decision.id.value}'s panel left the table with $chosen picked") }
+                    onDispose { if (picks.isNotEmpty()) AppLog.info("decision", "Choice ${decision.id.value}'s panel left the table with $picks picked") }
                 }
                 // STK-231 (owner playtest 2026-11-29, Postmortem Professor's "Exile an instant or sorcery card from your graveyard"):
                 // what the choice offered before any pick stays shown beside the picks, unpicked, so a pick is seen among the others
@@ -376,22 +429,37 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                 androidx.compose.runtime.LaunchedEffect(decision.id, shownCards.size) {
                     AppLog.info("decision", "Choice ${decision.id.value} shows ${shownCards.size} of ${decision.options.size} cards, $chosen picked")
                 }
-                CardPicks(shownCards.mapNotNull { cards[it.toString()] }, chosen, inspector) { key ->
-                    chosen = when {
-                        key in chosen -> chosen - key
-                        decision.max == 1 -> listOf(key)
-                        else -> chosen + key
-                    }
-                    // Report DH3QX6: each tap on a card of a choice
-                    AppLog.info("decision", "Card tapped in ${decision.id.value}: ${cards[key]?.name} ($key); chosen now $chosen of ${decision.min}..${decision.max}")
-                }
                 val engine = flow.engine
                 val others = remember(decision.id, engine) {
                     ((if (shape.search) engine?.let { searchedOthers(it, decision) }.orEmpty() else emptyList()) + among).distinct()
                 }
-                if (others.isNotEmpty()) OtherCards(others.map { choiceCardOf(flow, play, viewer, it) }.sortedBy { it.name }, inspector)
+                val otherCards = others.map { it to choiceCardOf(flow, play, viewer, it) }.sortedBy { it.second.name }
+                // STK-286: cards of several zones under a heading per zone, those that can't be chosen dimmed after the others there
+                val parts = zoneParts(shownCards, otherCards.map { it.first }) { id -> engine?.obj(id)?.let { ZonePlace.of(it.zone, it.owner.value) } }
+                androidx.compose.runtime.LaunchedEffect(decision.id, parts) {
+                    AppLog.info("decision", "Choice ${decision.id.value} by zone: ${zonePartsLog(parts) { cards[it.toString()]?.name ?: "$it" }}")
+                }
+                fun toggle(key: String) {
+                    val before = chosenNow()
+                    picks = when {
+                        key in before -> before - key
+                        decision.max == 1 -> listOf(key)
+                        else -> before + key
+                    }
+                    // Report DH3QX6: each tap on a card of a choice
+                    AppLog.info("decision", "Card tapped in ${decision.id.value}: ${cards[key]?.name} ($key); chosen now $picks of ${decision.min}..${decision.max}")
+                }
+                if (parts != null) {
+                    val dimmed = otherCards.toMap()
+                    ZonePartRows(parts, viewer) { id, other ->
+                        if (other) dimmed[id]?.let { OtherCard(it, inspector) } else cards[id.toString()]?.let { PickCard(it, chosen, inspector, ::toggle) }
+                    }
+                } else {
+                    CardPicks(shownCards.mapNotNull { cards[it.toString()] }, chosen, inspector, ::toggle)
+                    if (otherCards.isNotEmpty()) OtherCards(otherCards.map { it.second }, inspector)
+                }
                 OkRow(decision, chosen.size >= decision.min && decision.max.let { it == null || chosen.size <= it } && selection?.done != false) {
-                    cast.answer(Answer.Objects(chosen.let { objectsOf(ids, it) }))
+                    cast.answer(Answer.Objects(objectsOf(ids, chosenNow())))
                 }
             }
         }
@@ -490,16 +558,32 @@ fun amongOthers(flow: FlowQuestions, decision: Decision.ChooseObjects): List<Obj
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OtherCards(cards: List<ChoiceCardData>, inspector: ChoiceInspector) {
-    val locate = LocalBoardLocate.current
     WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     Text("Other cards", Modifier.semantics { heading() }, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
         color = Color(0xff4b5a5f))
     FlowRow(Modifier.semantics { contentDescription = "Other cards, ${cards.size}" }, horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key,
-            tap = { locate.flashOnBattlefield(card.cardId, "one of the other cards") },
-            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
+        for (card in cards) OtherCard(card, inspector)
     }
+}
+
+/** A card a choice shows but can't choose (STK-190, STK-224): dimmed. */
+@Composable
+private fun OtherCard(card: ChoiceCardData, inspector: ChoiceInspector) {
+    val locate = LocalBoardLocate.current
+    ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key,
+        tap = { locate.flashOnBattlefield(card.cardId, "one of the other cards") },
+        hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
+}
+
+/** A card to pick of [CardPicks], numbered in the order picked when several are [chosen]. */
+@Composable
+private fun PickCard(card: ChoiceCardData, chosen: List<String>, inspector: ChoiceInspector, toggle: (String) -> Unit) {
+    val locate = LocalBoardLocate.current
+    ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
+        tap = { toggle(card.key); locate.flashOnBattlefield(card.cardId, "a card to pick") },
+        hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), selected = card.key in chosen,
+        badge = chosen.indexOf(card.key).takeIf { it >= 0 && chosen.size > 1 }?.let { "${it + 1}" })
 }
 
 /** The legend rule (CR 704.5j) as cards: tap the one to keep, then Keep. */
@@ -524,14 +608,10 @@ fun LegendRuleSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CardPicks(cards: List<ChoiceCardData>, chosen: List<String>, inspector: ChoiceInspector, toggle: (String) -> Unit) {
-    val locate = LocalBoardLocate.current
     // WEB-082 (prod report YFJWGG): on the desktop table the overlay widens for all of them in a row
     WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
-            tap = { toggle(card.key); locate.flashOnBattlefield(card.cardId, "a card to pick") },
-            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), selected = card.key in chosen,
-            badge = chosen.indexOf(card.key).takeIf { it >= 0 && chosen.size > 1 }?.let { "${it + 1}" })
+        for (card in cards) PickCard(card, chosen, inspector, toggle)
     }
 }
 

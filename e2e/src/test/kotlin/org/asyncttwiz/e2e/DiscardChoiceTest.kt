@@ -64,6 +64,12 @@ class DiscardChoiceTest : E2e() {
         // An artifact and a land: any two of her cards may go after "no"
         alice.nodes(hasContentDescription("Ember Geode", substring = true) and inHandArea)[0].performClick()
         waitUntil("one card in Discard") { alice.showsText("Discard · 1") }
+        // STK-176 (problem report LDUB8Q): the eye hides the panel to look at the board; shown again, her pick is still in Discard
+        alice.tap("Hide Automatum panel")
+        waitUntil("the panel hidden") { !alice.showsText("Discard · 1") && alice.showsControl("Show Automatum panel") }
+        alice.tap("Show Automatum panel")
+        waitUntil("the panel shown again") { alice.showsText("Hand · ${hand().size - 1}") || alice.showsText("Hand · ${hand().size}") }
+        assertTrue(alice.showsText("Discard · 1"), "the Geode still in Discard: ${alice.screen()}")
         alice.nodes(hasContentDescription("Mountain", substring = true) and inHandArea)[0].performClick()
         waitUntil("two cards in Discard") { alice.showsText("Discard · 2") }
         waitUntil("OK enabled") { alice.showsControl("OK") }

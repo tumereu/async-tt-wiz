@@ -23,6 +23,7 @@ import arcanum.api.Step
 import arcanum.api.TokenSpec
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -79,7 +80,7 @@ class TmtChunk07FoodAndEquipmentTest {
             {2}, {T}, Sacrifice this artifact: You gain 3 life.
         """,
     ) parsesTo abilities(
-        triggered(entersSelf, damage(4, toAny), damage(3, Recipients(players = Players.You)), targets = listOf(anyTarget)),
+        triggered(entersSelf, atOnce(damage(4, toAny), damage(3, Recipients(players = Players.You))), targets = listOf(anyTarget)),
         foodAbility,
     )
 

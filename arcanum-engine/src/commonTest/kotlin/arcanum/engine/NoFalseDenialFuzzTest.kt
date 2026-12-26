@@ -87,6 +87,28 @@ class NoFalseDenialFuzzTest {
         Cards.invent("Deny Red One Tap", "{1}", "Sorcery", "As an additional cost to cast this spell, tap an untapped creature you control.\nDraw a card."),
         Cards.invent("Deny Green Tap", "{G}", "Sorcery", "As an additional cost to cast this spell, tap an untapped creature you control.\nDraw a card."),
     )
+    /** Mana that isn't one tap of the source for some mana for anything: a creature tapped for mana and then sacrificed for more, what others' costs tap or sacrifice, mana for some spells only. */
+    private val otherSources = listOf(
+        Cards.invent("Deny Sprout", "{1}", "Creature — Plant", "{T}: Add {G}.\nSacrifice this creature: Add {C}.", "0/1"),
+        Cards.invent("Deny Drum", "{1}", "Artifact", "{T}, Tap an untapped creature you control: Add one mana of any color."),
+        Cards.invent("Deny Grey Altar", "{2}", "Artifact", "Sacrifice a creature: Add {C}{C}."),
+        Cards.invent("Deny Cinder Land", null, "Land", "{T}: Add two mana of any one color. Spend this mana only to cast spells with mana value 4 or greater."),
+        Cards.invent("Deny Tide Monk", "{1}{U}", "Creature — Merfolk Monk", "{T}: Add {U}. Spend this mana only to cast an instant or sorcery spell or a kicked spell.", "1/3"),
+        Cards.invent("Deny Furnace", "{0}", "Artifact",
+            "{T}, Sacrifice an artifact: Add an amount of {R} equal to the sacrificed artifact's mana value. Spend this mana only to cast artifact spells or activate abilities of artifacts."),
+        Cards.invent("Deny Lens", "{1}", "Artifact", "{T}: Add {C}.\n{T}, Sacrifice this artifact: Add {C}{C}."),
+    )
+    private val otherSpells = listOf(
+        Cards.invent("Deny X Blast", "{X}{R}", "Sorcery", "You gain X life."),
+        Cards.invent("Deny Kicked Newt", "{U}", "Creature — Salamander",
+            "Kicker {1} (You may pay an additional {1} as you cast this spell.)\nWhen this creature enters, if it was kicked, draw a card.", "1/1"),
+        Cards.invent("Deny Joint Effort", "{1}{R}", "Sorcery",
+            "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nDraw a card."),
+        Cards.invent("Deny Big Idol", "{4}", "Artifact"),
+        Cards.invent("Deny Grey Red", "{C}{R}", "Sorcery", "Draw a card."),
+        Cards.invent("Deny Red Two", "{1}{R}", "Sorcery", "Draw a card."),
+        Cards.invent("Deny Big Bear", "{3}{G}", "Creature — Bear", "", "4/4"),
+    )
     /** These read a creature's being tapped: floating first (tapping it) may make them castable where they weren't, which isn't a false denial
      * (castability §1.2). */
     private val readTapped = setOf("Deny Banishing", "Deny Burst")
@@ -143,14 +165,61 @@ class NoFalseDenialFuzzTest {
         alice.hand(*spells.shuffled(rnd).take(4).toTypedArray())
     }
 
+    private fun Scenario.otherBoard(seed: Long) {
+        val rnd = Random(seed)
+        alice.battlefield(*otherSources.shuffled(rnd).take(1 + rnd.nextInt(2)).toTypedArray())
+        if (rnd.nextBoolean()) alice.battlefield(*Array(1 + rnd.nextInt(2)) { sources.first { "Pain Land" in it } })
+        else alice.battlefield(*listOf("Island", "Mountain", "Forest").shuffled(rnd).take(rnd.nextInt(3)).toTypedArray())
+        if (rnd.nextBoolean()) alice.battlefield(creatures.random(rnd))
+        alice.hand(*otherSpells.shuffled(rnd).take(3).toTypedArray())
+    }
+
     @Test
-    fun aCardLeftOutHasNoWayToBeCast() {
-        var denied = 0
-        var capped = 0
-        repeat(BOARDS) { i ->
+    fun aCardLeftOutHasNoWayToBeCast() = nothingLeftOutCanBeCast(BOARDS) { board(it) }
+
+    // CR 106.6, 601.2g, 605.3a, 702.33d, 702.51a: mana for some spells only, sources used twice, creatures that several things could use
+    @Test
+    fun aCardLeftOutHasNoWayToBeCastWithManaOfOtherKinds() = nothingLeftOutCanBeCast(OTHER_BOARDS) { otherBoard(it) }
+
+    // CR 601.2g, 605.3a: on those boards, whatever is chosen before, Autotap's suggestion pays
+    @Test
+    fun autotapsSuggestionPaysWithManaOfOtherKinds() {
+        var paid = 0
+        repeat(OTHER_BOARDS) { i ->
             val seed = SEED + i
             scenario(seed = seed) {
-                board(seed)
+                otherBoard(seed)
+                for (input in Engine.options(state, alice.id).filterIsInstance<Input.Cast>()) for ((at, d) in payments(state, input, Tries(PAYMENTS))) {
+                    if (d.suggestion.isEmpty()) continue
+                    paid++
+                    try { Engine.perform(at, Input.Answer(d.id, Answer.ManaPayment(d.suggestion))) }
+                    catch (e: IllegalArgumentException) {
+                        fail("Board $seed: ${nameOf(state.objOrThrow(input.card))}: Autotap's ${d.suggestion} is refused: ${e.message}\nbattlefield ${state.battlefield.map { nameOf(state.objOrThrow(it)) }}")
+                    }
+                }
+            }
+        }
+        assertTrue(paid > 20, "enough payments to test: $paid")
+    }
+
+    /** The payments [input] comes to whatever is answered before them, each with the state it is asked in. */
+    private fun payments(state: GameState, input: Input, tries: Tries): Sequence<Pair<GameState, Decision.ManaPayment>> = sequence {
+        if (tries.left-- <= 0) return@sequence
+        val outcome = try { Engine.perform(state, input) } catch (_: IllegalArgumentException) { return@sequence }
+        val d = outcome.pending?.decision ?: return@sequence
+        val next = state.deepCopy()
+        outcome.changes.forEach { next.apply(it) }
+        if (d is Decision.ManaPayment) yield(next to d)
+        else for (answer in everyAnswer(d, tries)) yieldAll(payments(next, Input.Answer(d.id, answer), tries))
+    }
+
+    private fun nothingLeftOutCanBeCast(boards: Int, setUp: Scenario.(Long) -> Unit) {
+        var denied = 0
+        var capped = 0
+        repeat(boards) { i ->
+            val seed = SEED + i
+            scenario(seed = seed) {
+                setUp(seed)
                 val listed = Engine.options(state, alice.id).filterIsInstance<Input.Cast>().map { it.card }
                 for (card in state.player(alice.id).hand) {
                     if (card in listed) continue
@@ -168,7 +237,7 @@ class NoFalseDenialFuzzTest {
                 }
             }
         }
-        assertTrue(denied > BOARDS / 2, "the boards deny enough to test: $denied")
+        assertTrue(denied > boards / 2, "the boards deny enough to test: $denied")
         assertTrue(capped < denied / 4, "the search without bounds finished on most boards: $capped of $denied")
     }
 
@@ -265,7 +334,7 @@ class NoFalseDenialFuzzTest {
         is Decision.May -> sequenceOf(Answer.YesNo(true), Answer.YesNo(false))
         is Decision.Announce -> (d.min..d.min + 6).asSequence().map { Answer.Number(it) }
         is Decision.ChooseOption -> d.options.asSequence().map { Answer.Option(it) }
-        is Decision.ChooseColor -> d.among.asSequence().map { Answer.ColorChoice(it) }
+        is Decision.ChooseColor -> d.among.asSequence().map { Answer.ColorChoice(it) } + listOfNotNull(Answer.Colorless.takeIf { d.colorless })
         is Decision.ChooseNumber -> (d.min..(d.max ?: (d.min + 6))).asSequence().map { Answer.Number(it) }
         is Decision.ChoosePlayer -> d.options.asSequence().map { Answer.Player(it) }
         is Decision.ManaPayment -> everyPayment(d).map { Answer.ManaPayment(it) }
@@ -273,9 +342,9 @@ class NoFalseDenialFuzzTest {
         else -> { tries.left = 0; emptySequence() }
     }
 
-    /** Every set of the payment's options: from each source at most one way, the pool's mana and life on their own. */
+    /** Every set of the payment's options: of each ability with the same objects at most one way, the pool's mana and life on their own. */
     private fun everyPayment(d: Decision.ManaPayment): Sequence<List<ManaUse>> = sequence {
-        val groups = d.options.groupBy { use -> if (use is ManaUse.Ability) use.source.toString() + use.answers.filterIsInstance<Answer.Objects>() else use.toString() }.values.toList()
+        val groups = d.options.groupBy { use -> if (use is ManaUse.Ability) "${use.source} ${use.ability} ${use.answers.filterIsInstance<Answer.Objects>()}" else use.toString() }.values.toList()
         suspend fun SequenceScope<List<ManaUse>>.go(i: Int, chosen: List<ManaUse>) {
             if (i == groups.size) { yield(chosen); return }
             go(i + 1, chosen)
@@ -294,7 +363,9 @@ class NoFalseDenialFuzzTest {
 
     private companion object {
         const val BOARDS = 200
+        const val OTHER_BOARDS = 100
         const val FLOATS = 150
+        const val PAYMENTS = 60
         /** Floating first is the slow part: every so many boards. */
         const val FLOAT_EVERY = 5
         const val SEED = 91_000L

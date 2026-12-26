@@ -132,6 +132,11 @@ data class ControlSince(val player: PlayerId, val turn: Int)
 data class CastFacts(
     /** The zone it was cast from; null if it wasn't cast. */
     val castFrom: Zone? = null,
+    // xln fixes
+    /** The player who cast it (CR 601.2a) when that wasn't its owner (another player's card cast from their hand, graveyard, library or
+     * exile); null when its owner cast it or it wasn't cast, so a player's cast of their own card stores nothing more. Read it with
+     * [caster]. */
+    val castBy: PlayerId? = null,
     /** The value of X chosen when cast (CR 107.3m). */
     val x: Int? = null,
     /** Mana spent to cast it, by kind. */
@@ -179,6 +184,10 @@ data class CastFacts(
     /** Cast as a prototyped spell (CR 719.3): the spell and the permanent it becomes have its prototype's characteristics (CR 719.3b). */
     val prototyped: Boolean get() = prototypedAsWell || alternative?.keyword == arcanum.api.Keyword.Prototype.Kind
 
+    /** xln fixes: the player who cast it (CR 601.2a): [castBy], or else its [owner]; null if it wasn't cast. A permanent keeps it whoever
+     * controls it now ("if you cast it"). */
+    fun caster(owner: PlayerId): PlayerId? = castBy ?: owner.takeIf { castFrom != null }
+
     /** The colour (null: colorless) of the mana the [index]th of [manaSources] made for it. */
     fun manaSourceColor(index: Int): arcanum.api.Color? =
         if (manaSourceColors.isEmpty()) manaSpent.singleOrNull()?.color else manaSourceColors.getOrNull(index)
@@ -191,6 +200,9 @@ data class CastFacts(
          * one kind, so a cast that doesn't mix colours stores nothing more. */
         internal fun sourceColors(colors: List<arcanum.api.Color?>, sourced: List<arcanum.api.Color?>): List<arcanum.api.Color?> =
             if (colors.distinct().size <= 1) emptyList() else sourced
+
+        /** [CastFacts.castBy] for a spell [caster] casts that [owner] owns: none when they are the same player. */
+        internal fun castBy(caster: PlayerId, owner: PlayerId): PlayerId? = caster.takeIf { it != owner }
     }
 }
 

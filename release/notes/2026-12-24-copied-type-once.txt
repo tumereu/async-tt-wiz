@@ -1,0 +1,1 @@
+3: A token that copies a creature and gains a creature type it already has, such as a Spirit copied as "a Spirit in addition to its other types", now lists that type once instead of twice.

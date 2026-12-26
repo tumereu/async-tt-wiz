@@ -47,6 +47,25 @@ class CombatStackPresentationTest {
         assertTrue(AppLog.text().lines().any { "E/combat" in it && missing.id in it && "head-1" in it }, AppLog.text().takeLast(800))
     }
 
+    // STK-003 (fault report N9V6GN): a Stack entry whose source the board doesn't have is left out and reported once, and the table is drawn
+    @Test fun aStackEntryWithoutItsCardIsLeftOutAndReportedOnce() {
+        val f = TableStatesFixture
+        val original = f.combat()
+        val entry = f.id("cardless")
+        val state = original.copy(board = original.board.copy(stackEffects = original.board.stackEffects + StackEffect(entry, "gone-card"),
+            containers = original.board.containers.map { if (it.zone == PlayZone.STACK) it.copy(cards = listOf(entry) + it.cards) else it }))
+        val faults = mutableListOf<Fault>()
+        val sink = Faults.sink
+        Faults.sink = { faults += it }
+        try {
+            repeat(2) { assertTrue(CombatStackPresentation.stack(state.board, 28f, 40f).visible.isEmpty()) }
+            TablePresentation.scene(f.game, tableBoard(state), f.a, 412f, 892f, false)
+        } finally { Faults.sink = sink }
+        val said = faults.single { it.area == "CombatStackPresentation" }
+        assertEquals(entry, said.details["entry"])
+        assertEquals("gone-card", said.details["source"])
+    }
+
     // CMB-008, CMB-058
     @Test fun packedPairWidthsUseUprightCardsAndOnlyInteriorDividers() {
         val state = populated().let { it.copy(board = it.board.copy(cards = it.board.cards.map { card ->

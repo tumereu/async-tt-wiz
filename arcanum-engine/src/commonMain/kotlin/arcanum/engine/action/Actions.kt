@@ -774,7 +774,8 @@ internal object Actions {
                     else move.copy(attacking = arcanum.engine.resolution.Effects.chosenAttackTarget(act, move.controller ?: act.controllerOf(move.id)
                         ?: act.state.obj(move.id)!!.owner, r.source))
                 // fin: transforming and coin flips aren't zone changes
-                is Modification.AsTransforms, is Modification.AsTurnedFaceUp, Modification.WinFlips, Modification.RollExtraIgnoreLowest -> move
+                is Modification.AsTransforms, is Modification.AsTurnedFaceUp, Modification.WinFlips, Modification.RollExtraIgnoreLowest,
+                is Modification.SearchTopCards -> move
             }
         }
         return move
@@ -1079,10 +1080,12 @@ internal object Actions {
     fun asCopy(act: Act, m: PlannedMove, of: ObjectId, mod: Modification.EntersAsCopy, e: Evaluator, controller: PlayerId): PlannedMove {
         // lci: "enter tapped as a copy of": tapped only as a copy; mh3: a copy effect that lasts until end of turn
         // bro chunk 03: "its power and toughness are equal to this creature's" fixed as it enters (CR 707.9b, 719.3b)
-        // cr 12: its own as the copy it already enters as (CR 614.12)
-        val own = if (CopyException.OwnPowerToughness !in mod.except) null else if (m.copyOf == null) e.characteristics(m.id)
+        // akh chunk 04: an exception for a mark only if it enters with that mark (CR 707.9b); cr 12: its own as the copy it already enters as
+        // (CR 614.12)
+        val marked = arcanum.engine.view.Copiable.forMarks(mod.except, m.marks)
+        val own = if (CopyException.OwnPowerToughness !in marked) null else if (m.copyOf == null) e.characteristics(m.id)
             else act.state.obj(m.id)?.let { entered(act, it, m) }?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch)[id]?.characteristics }
-        val except = arcanum.engine.view.Copiable.ownPowerToughness(mod.except, own)
+        val except = arcanum.engine.view.Copiable.ownPowerToughness(marked, own)
         // cr 12: another copy effect after one: the counters the earlier one's exception gives aren't put (CR 707.9e); one that lasts only for a
         // while leaves the earlier copy under it
         val copy = m.copy(copyOf = of to except, copyDuration = mod.duration, tapped = m.tapped || mod.tapped,
@@ -1861,6 +1864,8 @@ internal object Actions {
     class TokenRequest(
         val values: arcanum.engine.state.CopiableValues, val count: Int, val controller: PlayerId, val tapped: Boolean = false,
         val attachTo: TargetRef? = null, val withCounters: List<Pair<CounterKind, Int>> = emptyList(),
+        /** akh chunk 04: the marks each token has as it is created (embalmed, CR 702.128b), before the replacements of its entering (CR 614.12). */
+        val marks: List<arcanum.api.ObjectMark> = emptyList(),
     )
 
     /** The tokens of one [TokenRequest] as they will be created, replacements applied. */
@@ -1881,7 +1886,7 @@ internal object Actions {
         var skip = 0
         val prepared = requests.map { r ->
             // reaudit cr 16, CR 800.4b, d: no token is created under the control of a player who has left the game
-            if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip)
+            if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip, r.marks)
                 ?.also { p -> skip = (p.tokens.maxOf { it.timestamp } - act.state.nextTimestamp() + 1).toInt() }
         }
         val all = stampedInTurnOrder(act, prepared.flatMap { it?.tokens.orEmpty() })
@@ -1995,6 +2000,7 @@ internal object Actions {
     private fun prepareTokens(
         act: Act, cause: Cause, values: arcanum.engine.state.CopiableValues, count: Int, controller: PlayerId, tapped: Boolean,
         attachTo: TargetRef?, withCounters: List<Pair<CounterKind, Int>>, fromSpellCopy: arcanum.engine.state.CastFacts?, skip: Int,
+        marks: List<arcanum.api.ObjectMark> = emptyList(),
     ): PreparedTokens? {
         if (count <= 0) return null
         val linked = mutableListOf<WaitingTrigger>()
@@ -2010,6 +2016,8 @@ internal object Actions {
             zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = tapped,
             timestamp = timestamp, controlSince = ControlSince(under, act.state.turn.number), attachedTo = attachTo,
             cast = arcanum.engine.state.castFacts(fromSpellCopy),
+            // akh chunk 04: embalmed as it is created (CR 702.128b), so its own replacements of its entering see it (CR 614.12)
+            marks = marks.filter { Zone.Battlefield in arcanum.api.MarkRules.of(it).zones }.distinct(),
             statuses = listOfNotNull(arcanum.engine.state.ObjectStatus.GainedInCopying(f.gained).takeIf { f.gained.isNotEmpty() },
                 // isd: what its abilities' "Gutter Grime" means: the object that created it, or the original's creator for a copy (CR 201.5a)
                 (f.createdBy ?: cause.source)?.let { arcanum.engine.state.ObjectStatus.CreatedBy(it) },
@@ -2148,8 +2156,10 @@ internal object Actions {
                 val of = act.chooseObjects(r.controller, r.source.takeIf { it != shaped.id } ?: cause.source,
                     e.each(mod.of).filter { id -> tokens.none { it.id == id } }.distinct(), if (mod.optional) 0 else 1, 1,
                     "Enter as a copy of").firstOrNull()
-                // the copied object's copiable values become the token's (CR 707.2, 111.10), as for a token created as a copy
-                val except = arcanum.engine.view.Copiable.ownPowerToughness(mod.except, e.characteristics(shaped.id))
+                // the copied object's copiable values become the token's (CR 707.2, 111.10), as for a token created as a copy; akh chunk 04: the
+                // exceptions for a mark it has as it enters (an embalmed token, CR 702.128b, 707.9b) only then
+                val except = arcanum.engine.view.Copiable.ownPowerToughness(arcanum.engine.view.Copiable.forMarks(mod.except, shaped.marks),
+                    e.characteristics(shaped.id))
                 val copied = of?.let { copiedForToken(act, it) }?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
                 if (copied != null) {
                     shaped = made(copied, shaped.id, shaped.timestamp)

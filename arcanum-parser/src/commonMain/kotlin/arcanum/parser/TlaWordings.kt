@@ -55,7 +55,14 @@ internal object TlaPhrases {
         }
         COUNTERS_ON.matchEntire(text)?.let { m ->
             val kind = Counters.kind(m.groupValues[1]) ?: return null
-            return Value.Of(NumericProperty.Counters(kind), Objects.Each(Filters.noun(m.groupValues[2]) ?: return null), Combine.Total)
+            val noun = Filters.noun(m.groupValues[2]) ?: return null
+            // akh chunk 06: Nissa, Steward of Elements: "the number of loyalty counters on Nissa": a capitalised singular that is also a subtype is
+            // the card's own short name, the object itself (CR 201.5, 201.5c), not every permanent of that subtype (other names, and a name in a
+            // granted ability, CR 201.5a, are read where the card's names are known)
+            val words = m.groupValues[2].split(" ")
+            if (words.all { it.firstOrNull()?.isUpperCase() == true } && Filters.singular(words.last()) == words.last())
+                return Value.Of(NumericProperty.Counters(kind), Objects.Self, Combine.Single)
+            return Value.Of(NumericProperty.Counters(kind), Objects.Each(noun), Combine.Total)
         }
         PLUS.matchEntire(text)?.let { m -> return Value.Sum(listOf(Value.Fixed(m.groupValues[1].toInt()), Values.value(m.groupValues[2]) ?: return null)) }
         return null

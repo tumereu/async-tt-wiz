@@ -870,6 +870,10 @@ sealed interface CopyException {
     /** Applies [then] only if the copy, with the exceptions before this one, has the card type [type] ("if it's a creature, it ...
      * has changeling"), judged as the copiable values are made (CR 707.9b). */
     @Serializable @SerialName("if-type") data class IfType(val cardType: CardType, val then: List<CopyException>) : CopyException
+    // akh chunk 04
+    /** Applies [then] only if the object entering as the copy ([Modification.EntersAsCopy]) has [mark] as it enters: "except if this
+     * creature was embalmed, the token has no mana cost, it's white, …" (an embalmed token, CR 702.128b, 707.9b, 614.12). */
+    @Serializable @SerialName("if-marked") data class IfMarked(val mark: ObjectMark, val then: List<CopyException>) : CopyException
 }
 
 /** Other ways to pay a spell's mana. */
@@ -1043,4 +1047,9 @@ sealed interface Modification {
      * deals damage equal to Ojer's power instead", CR 614.1a): the replacement applies only to an event whose amount is less, checked again
      * after each other replacement (616.1f). */
     @Serializable @SerialName("raise-amount-to") data class RaiseAmountTo(val amount: Value) : Modification
+    // akh
+    /** A search of a library ([EventPattern.Search]) looks at only its top [count] cards, all of them when it has fewer ("If an opponent
+     * would search a library, that player searches the top four cards of that library instead"): the rest of the instruction, a shuffle
+     * included, still applies, and abilities that trigger on a library being searched still trigger (CR 701.23f, 614.1a). */
+    @Serializable @SerialName("search-top") data class SearchTopCards(val count: Int) : Modification
 }

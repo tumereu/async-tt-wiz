@@ -1259,7 +1259,9 @@ internal object Effects {
             val allowed = effect.zones.filter { it != Zone.Library || !cantSearchLibrary(act, searcher, owner, scope.cause.controller) }
             if (allowed.isEmpty()) return@forEach
             val zones = if (effect.zonesChosen) searchedZones(scope, searcher, allowed) else allowed
-            val cards = zones.flatMap { act.state.cardsIn(it, owner) }
+            // akh: "that player searches the top four cards of that library instead" (CR 701.23f): only that many from the top are searched
+            val top = if (Zone.Library in zones) searchedTop(scope, searcher, owner) else null
+            val cards = zones.flatMap { z -> act.state.cardsIn(z, owner).let { if (z == Zone.Library && top != null) it.take(top) else it } }
             act.show(searcher, cards)
             // CR 701.23h: several searches of a library before it is shuffled are one search, for all those cards: a card is found once
             val before = act.searches.firstOrNull { it.searcher == searcher && it.library == owner }
@@ -1306,6 +1308,19 @@ internal object Effects {
         }
         if (effect.reveal && found.isNotEmpty()) act.record(Change.Happened(GameEvent.Revealed(searcher, found)))
         scope.bind(effect.bind, NamedValue.Objects(found))
+    }
+
+    /** akh: how many cards from the top of [owner]'s library [searcher] searches, by the replacements of that search ([Modification.SearchTopCards],
+     * CR 614.1a, 701.23f; the fewest when several apply, each applying once, CR 614.5); null: the whole library. */
+    private fun searchedTop(scope: Scope, searcher: PlayerId, owner: PlayerId): Int? {
+        val act = scope.act
+        val linked = mutableListOf<arcanum.engine.decision.WaitingTrigger>()
+        val top = arcanum.engine.action.Replacements.apply(act, scope.cause, Int.MAX_VALUE, searcher, null,
+            proposed = { Change.Happened(GameEvent.Searched(searcher, owner)) },
+            modify = { n, r, _ -> r.mechanic.modify.filterIsInstance<arcanum.api.Modification.SearchTopCards>().fold(n) { k, m -> minOf(k, m.count) } },
+            instead = { r, instance -> Actions.runInstead(act, r, instance) }, linked = linked)
+        arcanum.engine.action.Replacements.addLinked(act, linked)
+        return top?.takeIf { it != Int.MAX_VALUE }
     }
 
     /** war chunk 03: whether [searcher] can't search [owner]'s library for a spell or ability [causer] controls ([Mechanic.CantSearchLibraries] on
@@ -1417,7 +1432,7 @@ internal object Effects {
         // CR 608.2f: "each player creates …" creates every player's tokens at once, one event
         // afr chunk 08: counters the tokens enter with, by the effect itself (CR 122.6)
         val withCounters = effect.counters.map { it.kind to e.value(it.amount) }.filter { it.second > 0 }
-        val requests = scope.players(effect.controller).map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters) }
+        val requests = scope.players(effect.controller).map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, effect.marks) }
         // CR 508.4: with "attacking" alone each token's controller chooses what it attacks, as it is created
         val chosen = effect.attacking == arcanum.api.AttackTarget.Chosen
         val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, requests.firstOrNull()?.controller ?: scope.actor) }

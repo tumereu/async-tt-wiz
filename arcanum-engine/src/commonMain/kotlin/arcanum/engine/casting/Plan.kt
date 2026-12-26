@@ -541,13 +541,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      * What this activation (or special action) is paid with: its [own] cost or an alternative one (CR 118.9, 602.2b). hob: a free alternative
      * ("you may pay {0} rather than pay the equip cost") is never worse, so it is used. aer chunk 01: with any other ("you may remove a loyalty
      * counter from a planeswalker you control rather than pay ~'s crew cost") the player announces which one they pay (CR 601.2b): one part
-     * offering them all ([ALTERNATIVE]) until it is chosen, then the chosen cost alone.
+     * offering them all ([ALTERNATIVE]) until it is chosen, then the chosen cost alone. akh: each alternative takes the place of the cost of
+     * the keyword the ability stands for only ([keywordCostReplaced]).
      */
     private fun activationCost(own: Cost): Costs.Contribution {
         val printed = Costs.Contribution("base", own, printed = Costs.Printed(null))
-        val others = alternativeCosts()
-        others.firstOrNull { c -> c.parts.all { p -> p is CostPart.Mana && p.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } } }
-            ?.let { return Costs.Contribution("base", it) }
+        val alternatives = alternativeCosts()
+        alternatives.firstOrNull { c -> c.parts.all { p -> p is CostPart.Mana && p.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } } }
+            ?.let { return Costs.Contribution("base", keywordCostReplaced(own, it)) }
+        val others = alternatives.map { keywordCostReplaced(own, it) }
         if (others.isEmpty()) return printed
         val chosen = (choices.names["$ONE_OF$ALTERNATIVE.0.0"] as? NamedValue.Number)?.value
             ?: return Costs.Contribution(ALTERNATIVE, Cost(listOf(CostPart.OneOf(listOf(own) + others))))
@@ -573,6 +575,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (earlier > 0) return@mapNotNull null
         }
         m.cost
+    }
+
+    /** akh: [cost] with [alternative] paid rather than the cost of the keyword this ability stands for ("rather than pay cycling costs"): a
+     * cycling cost is the [Cost] of "[Cost], Discard this card", so the card is still discarded (CR 702.29a, 118.9); the whole cost when the
+     * keyword's cost is all of it (equip, CR 702.6a) or the ability is no keyword's. */
+    private fun keywordCostReplaced(cost: Cost, alternative: Cost): Cost {
+        val own = (keyword() as? arcanum.api.HasCost)?.cost?.parts ?: return alternative
+        if (own.isEmpty() || cost.parts.size <= own.size || cost.parts.take(own.size) != own) return alternative
+        return Cost(alternative.parts + cost.parts.drop(own.size))
     }
 
     /** The keyword whose expansion this activated ability is (cycling, crew), as the source is now. */

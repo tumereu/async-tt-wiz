@@ -396,7 +396,8 @@ internal object Replacements {
         val effect = act.state.effects[id] ?: return
         // neo fixes: a per-event shield covers every object of the event (CR 614.1, 616.1); it is used once, after the event's replacements
         // ogw chunk 02, CR 615.8: as "the next time … would deal damage" covers all the damage dealt at once, to however many recipients
-        if ((effect.usesPerEvent || r.prevention != null) && eventUses != null) { eventUses += id; return }
+        // ogw sweep: whatever it does to that damage, preventing it or not
+        if ((effect.usesPerEvent || r.prevention != null || r.mechanic.event is arcanum.api.EventPattern.Damage) && eventUses != null) { eventUses += id; return }
         useUpEffect(act, id)
     }
 

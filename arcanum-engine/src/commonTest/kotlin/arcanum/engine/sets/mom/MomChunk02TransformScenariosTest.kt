@@ -215,7 +215,7 @@ class MomChunk02TransformScenariosTest {
         advanceTo(TurnStep.PrecombatMain)
         resolveAll()
         alice.chooses(brute, bolt)
-        alice.chooses(brute)
+        alice.chooses(brute, bolt) // their order (CR 608.2g), asked at once
         answer(Answer.Targets(listOf(target(grizzly))))
         resolveAll()
         expect {

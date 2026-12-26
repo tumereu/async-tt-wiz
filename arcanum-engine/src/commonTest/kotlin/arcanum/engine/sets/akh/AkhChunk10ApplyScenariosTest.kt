@@ -33,6 +33,10 @@ class AkhChunk10ApplyScenariosTest {
         "At the beginning of combat on your turn, you may have target creature you control get +2/+0 and gain haste until end of turn. If you do, sacrifice it at the beginning of the next end step.")
     private val lantern = Cards.invent("By Her Lantern", "{1}{W}", "Instant",
         "Zombies you control get +2/+1 until end of turn. Other creatures you control get +1/+1 until end of turn.")
+    private val meek = Cards.invent("Lift the Meek", "{1}{W}", "Instant",
+        "Creatures you control with power 2 or less get +2/+2 until end of turn. You gain 2 life. Other creatures you control get +1/+1 until end of turn.")
+    private val growth = Cards.invent("Akh10 Levelling Growth", "{G}", "Sorcery",
+        "Put two +1/+1 counters on each creature with power 2 or less. Put a +1/+1 counter on each other creature.")
     private val vault = Cards.invent("Dune Vault", "{1}{W}", "Instant", "Target creature gets +2/+2 and gains flying until end of turn.")
     private val slough = Cards.invent("Slough the Blight", "{G}", "Instant",
         "Target creature gets +2/+2 until end of turn. You may remove a -1/-1 counter from it.")
@@ -54,6 +58,7 @@ class AkhChunk10ApplyScenariosTest {
     private val ghoul = Cards.invent("Akh10 Ghoul", "{1}{B}", "Creature — Zombie", "", "2/2")
     private val lateGhoul = Cards.invent("Akh10 Late Ghoul", "{B}", "Creature — Zombie", "Flash", "2/2")
     private val bobGhoul = Cards.invent("Akh10 Far Ghoul", "{1}{B}", "Creature — Zombie", "", "2/2")
+    private val bull = Cards.invent("Akh10 Bull", "{2}{W}", "Creature — Ox", "", "3/3")
     private val runt = Cards.invent("Akh10 Runt", "{W}", "Creature — Goat", "", "1/1")
     private val ibis = Cards.invent("Akh10 Ibis", "{W}", "Creature — Bird", "Flying", "1/1")
     private val druid = Cards.invent("Akh10 Druid", "{G}", "Creature — Snake Druid", "{T}: Add {G}.", "2/2")
@@ -210,6 +215,37 @@ class AkhChunk10ApplyScenariosTest {
             ox.power shouldBe 3; ox.toughness shouldBe 3
             bobGhoul.power shouldBe 2; bobGhoul.toughness shouldBe 2
             lateGhoul.power shouldBe 2; lateGhoul.toughness shouldBe 2
+        }
+    }
+
+    // CR 608.2c: "other" is other than the creatures that had power 2 or less as the spell began on them, though they have 4 then
+    @Test
+    fun theMeekAreNotTheOthersOnceTheyGrew() = scenario {
+        alice.battlefield("Plains", "Plains", ox, bull)
+        alice.hand(meek)
+        alice.casts(meek)
+        resolveAll()
+        expect {
+            ox.power shouldBe 4; ox.toughness shouldBe 4
+            bull.power shouldBe 4; bull.toughness shouldBe 4
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 608.2c, 122.1a: the same with counters, on every player's creatures (3 players)
+    @Test
+    fun eachOtherCreatureIsJudgedBeforeTheCounters() = scenario(players = 3) {
+        alice.battlefield("Forest", ox)
+        bob.battlefield(bull)
+        carol.battlefield(runt)
+        alice.hand(growth)
+        alice.casts(growth)
+        resolveAll()
+        expect {
+            ox.power shouldBe 4
+            bull.power shouldBe 4
+            carol.battlefield has runt
+            runt.power shouldBe 3
         }
     }
 

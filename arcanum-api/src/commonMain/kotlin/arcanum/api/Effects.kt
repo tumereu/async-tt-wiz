@@ -485,6 +485,10 @@ sealed interface Effect {
         /** The keyword whose cost [cost] is (madness, CR 702.35a-b; miracle, CR 702.94a): the spell was cast for that keyword's cost ("if
          * this spell's madness cost was paid", [Condition.Paid]). */
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
+        // cr 42
+        /** "You may cast a spell from each opponent's graveyard": at most one of [objects] for each of their owners; [caster] then chooses and
+         * casts them one at a time, in the order they choose (CR 608.2g). With [anyNumber]. */
+        val onePerOwner: Boolean = false,
     ) : Effect
     /** "When you do, …" (CR 603.12): a reflexive triggered ability, put on the Stack as its own item, targets chosen
      * then. Placed inside a [Step.If] on what was done. It triggers once per time the action is taken, but only once

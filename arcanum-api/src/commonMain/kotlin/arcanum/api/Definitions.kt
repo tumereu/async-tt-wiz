@@ -80,6 +80,9 @@ data class FaceDefinition(
     val abilitySubtypeReferences: List<Set<SubtypeRef>> by lazy(LazyThreadSafetyMode.PUBLICATION) { abilities.map(SubtypeReferences::of) }
     /** The subtypes its abilities and rooms refer to ([SubtypeReferences]), worked out when first read; not a characteristic. */
     val referencedSubtypes: Set<SubtypeRef> by lazy(LazyThreadSafetyMode.PUBLICATION) { SubtypeReferences.ofFace(this) }
+    /** The conditions its abilities ask as a spell was cast ([AsCastReferences]), granted ones included, worked out when first read; not
+     * a characteristic. */
+    val asCastConditions: List<Condition> by lazy(LazyThreadSafetyMode.PUBLICATION) { AsCastReferences.ofFace(this) }
 }
 
 /**

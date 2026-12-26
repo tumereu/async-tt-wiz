@@ -3,7 +3,6 @@ package arcanum.engine.resolution
 import arcanum.engine.state.castOrNone
 import arcanum.api.Ability
 import arcanum.api.CardType
-import arcanum.api.Instructions
 import arcanum.api.Mechanic
 import arcanum.api.Step
 import arcanum.api.Zone
@@ -88,8 +87,10 @@ internal object Resolution {
     /** reaudit cr 13, CR 112.2, 109.5: the controller of [item] now, its "you": a spell's (or a copy's) is the player who put it on the Stack
      * ([StackItem.controller]) unless an effect gave another player control of it (its controller after layer 2, CR 613.1b); an ability's
      * stays the player who activated it or controlled its source as it triggered (CR 113.8). */
-    fun controllerOf(act: Act, item: StackItem): arcanum.engine.state.PlayerId =
-        if (item.kind == StackItemKind.Spell || item.kind is StackItemKind.SpellCopy) act.controllerOf(item.id) ?: item.controller else item.controller
+    fun controllerOf(act: Act, item: StackItem): arcanum.engine.state.PlayerId = controllerOf(act.board(), item)
+
+    fun controllerOf(board: arcanum.engine.query.Board, item: StackItem): arcanum.engine.state.PlayerId =
+        if (item.kind == StackItemKind.Spell || item.kind is StackItemKind.SpellCopy) board.controller(item.id) ?: item.controller else item.controller
 
     // gtc
     /**
@@ -191,8 +192,6 @@ internal object Resolution {
      * the steps start with, or null when it was removed instead.
      */
     private fun start(act: Act, item: StackItem, fizzles: () -> Unit): Bindings? {
-        val instructions = Replacements.instructionsOf(item.ability) ?: Instructions()
-        val slots = instructions.targets + item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.targets.orEmpty() }
         val source = selfOf(item)
         // reaudit cr 13, CR 112.2, 608.2b: targets are checked for the spell's controller now (a player who gained control of it)
         val controller = controllerOf(act, item)
@@ -202,15 +201,15 @@ internal object Resolution {
         var anyLegal = false
         // A slot's filter may name another slot's target ("artifact card in that player's graveyard")
         val chosenNames = item.targets.entries.fold(item.names) { n, (k, v) -> n.with(k, NamedValue.Targets(v)) }
-        // gtc: a mode's slot kept as "name@position" is checked against that mode's slot (a fused spell's halves, CR 702.102d)
-        val keyed = arcanum.engine.casting.Targets.slots(instructions, item.modes).associate { it.key to it.slot }
+        // gtc: a mode's slot kept as "name@position" is checked against that mode's slot (a fused spell's halves, CR 702.102d); mh3 fixes: an Aura
+        // spell's enchant target is checked for legality too, not only that it still exists (CR 608.3b, 303.4a)
+        val slots = Targeting.slotsOf(act, item).associate { it.key to it.slot }
         item.targets.forEach { (slotName, chosen) ->
             if (chosen.isEmpty()) return@forEach
             anyTargets = true
             // Repeated modes keep their slots as "name@position" (casting's targetKey): bound under the name too
             val baseName = slotName.substringBefore('@')
-            // mh3 fixes: an Aura spell's enchant target is checked for legality too, not only that it still exists (CR 608.3b, 303.4a)
-            val slot = keyed[slotName] ?: slots.firstOrNull { it.name == baseName } ?: Effects.enchantSlotOf(act, item.id, baseName)
+            val slot = slots[slotName]
             val chosenFor = item.targetPlayers[slotName]
             val legal = chosen.filterIndexed { i, ref ->
                 if (slot == null) when (ref) {
@@ -353,8 +352,8 @@ internal object Resolution {
                 act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(meaning)))
                 // CR 110.2b, 111.13: under the player who put the copy on the Stack by default; an effect that gave another player control of
                 // it, or changed it, goes on applying to the token ([Actions.createTokensTogether])
-                Actions.createTokens(act, cause, values, 1, item.controller, attachTo = attachTo,
-                    fromSpellCopy = item.cast)
+                Actions.createTokens(act, cause, values, 1, cause.controller, attachTo = attachTo,
+                    fromSpellCopy = item.cast, defaultController = item.controller)
                 return
             }
         }
@@ -385,7 +384,7 @@ internal object Resolution {
             val delayed = delayedAsEnters(act, item)
             // CR 608.3a, 110.2b: under the spell's controller: the player who put it on the Stack by default, and an effect that gave another
             // player control of the spell (or changed it) goes on applying to the permanent (CR 400.7a; Effects.applyMechanics follows it)
-            val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = item.controller,
+            val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = cause.controller, defaultController = item.controller,
                 meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memory)))[item.id]
             if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp())) }
             return

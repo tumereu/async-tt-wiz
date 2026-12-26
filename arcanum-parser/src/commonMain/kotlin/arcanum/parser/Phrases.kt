@@ -491,7 +491,9 @@ internal object Filters {
         }
         // dsk chunk 09: "creatures and/or enchantments you own"
         OWNED.matchEntire(phrase)?.let { m -> noun(m.groupValues[1].replace(" and/or ", " or "))?.let { return and(it, ObjectFilter.OwnedBy(PlayerFilter.You)) } }
-        CONTROLLED.matchEntire(phrase)?.let { m ->
+        // akh sweep: not when "you control" ends the number the last alternative is compared with ("a land card or a creature card with mana value less
+        // than or equal to the number of creatures you control"): the " or " split below owns it
+        CONTROLLED.matchEntire(phrase)?.takeUnless { m -> GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(m.groupValues[1])?.let { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) } == true }?.let { m ->
             val who = when (m.groupValues[2]) {
                 "you control" -> PlayerFilter.You
                 "an opponent controls" -> PlayerFilter.Opponent

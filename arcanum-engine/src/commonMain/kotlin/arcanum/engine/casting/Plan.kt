@@ -391,17 +391,25 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 announced = (halves + added).flatMap { it.announced }.distinct(), replacements = added.flatMap { it.replacements })
         }
         // CR 702.47b, c: the spliced cards' text follows the spell's own
-        val all = spellAbilities().map { (it.ability as Ability.Spell).instructions } + spliced.map { it.instructions }
+        // cr 19, CR 702.174j: a gift happens before any other spell ability of the card, its chosen modes too
+        val (gifts, others) = spellAbilities().partition(::isGift)
+        val given = gifts.map { (it.ability as Ability.Spell).instructions }
+        val all = given + others.map { (it.ability as Ability.Spell).instructions } + spliced.map { it.instructions }
+        val modes = all.firstNotNullOfOrNull { it.modes }
         return when (all.size) {
             0 -> Instructions()
             1 -> all.single()
             else -> Instructions(
-                targets = all.flatMap { it.targets }, modes = all.firstNotNullOfOrNull { it.modes },
-                steps = all.flatMap { it.steps }, announced = all.flatMap { it.announced }.distinct(),
+                targets = all.flatMap { it.targets }, modes = modes, stepsBeforeModes = if (modes == null) emptyList() else given.flatMap { it.steps },
+                steps = (if (modes == null) all else all.drop(given.size)).flatMap { it.steps }, announced = all.flatMap { it.announced }.distinct(),
                 replacements = all.flatMap { it.replacements },
             )
         }
     }
+
+    /** Whether spell ability [inst] is the gift keyword's (CR 702.174b). */
+    private fun isGift(inst: AbilityInstance): Boolean = (inst.origin as? AbilityOrigin.Expansion)?.keyword
+        ?.let { keyword -> snap0Abilities().any { it.origin == keyword && it.ability is Keyword.Gift } } == true
 
     private fun spellAbility(): Ability? = when {
         overloaded || fused || spliced.isNotEmpty() -> Ability.Spell(spellInstructions())

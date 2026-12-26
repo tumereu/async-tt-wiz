@@ -47,6 +47,10 @@ data class EffectObject(
     val names: Bindings = Bindings.EMPTY,
     /** For a copy effect ([Mechanic.CopyOf]): the copiable values fixed when it started, whole (CR 707.2b, 707.2c). */
     val copiedValues: CopiableValues? = null,
+    // reaudit cr 19
+    /** The ability it gives is this grant of a static ability, which goes on applying to the permanent a spell it gave the ability became
+     * (CR 400.7b, 611.3d): the object has it once, with this origin. */
+    val grantedAs: arcanum.engine.view.AbilityOrigin? = null,
 ) {
     /**
      * The objects of [role] in the event of the triggered ability that created it ("it doesn't untap during its

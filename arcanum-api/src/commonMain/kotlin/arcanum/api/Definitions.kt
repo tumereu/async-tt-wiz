@@ -290,7 +290,7 @@ sealed interface AbilityLabel {
 /**
  * What a spell, activated or triggered ability does: the targets chosen when it is put on the Stack (CR 601.2c),
  * optional modes (CR 700.2), and the [steps] carried out on resolution (CR 608.2). With modes, each mode has its own
- * instructions and [steps] holds anything done after the chosen modes.
+ * instructions, [stepsBeforeModes] holds anything done before the chosen modes and [steps] anything done after them.
  */
 @Serializable
 data class Instructions(
@@ -306,6 +306,9 @@ data class Instructions(
     /** Choices a spell or activated ability announces after its modes and announced values and before its targets, which depend on them
      * ("Return X target creatures of the creature type of your choice": the type first, CR 601.2b, 601.2c); see [AnnouncedChoice]. */
     val announcedChoices: List<AnnouncedChoice> = emptyList(),
+    // cr 19
+    /** Steps carried out before the chosen modes' (a gift happens before any other spell ability of the card, CR 702.174j); empty without modes. */
+    val stepsBeforeModes: List<Step> = emptyList(),
 )
 
 /** A choice announced as a spell is cast or an ability activated, before its targets (CR 601.2c): [choice] (a creature type, or objects),

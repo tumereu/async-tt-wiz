@@ -893,14 +893,29 @@ internal object Legality {
         (snap.view[id]?.characteristics?.abilities.orEmpty() + SpecialActions.of(snap, id))
             .filter { it.ability is Ability.Activated || it.ability is Ability.SpecialAction }
 
-    /** How many more times mana ability [instance] of [source] may be activated (CR 602.5b): its limit each turn or once only,
-     * else no limit of its own. */
-    fun manaUsesLeft(snap: Snapshot, source: ObjectId, instance: AbilityInstance): Int {
+    /** How many more times mana ability [instance] of [source] may be activated (CR 602.5b): its limit each turn or once only (cr 19: as often
+     * as [usedUp] allows it with priority), else no limit of its own. [begun]: the label of the ability whose activation it would pay for. */
+    fun manaUsesLeft(snap: Snapshot, source: ObjectId, instance: AbilityInstance, begun: arcanum.api.AbilityLabel? = null): Int {
         val ability = instance.ability as? Ability.Activated ?: return 0
         var left = Int.MAX_VALUE
         perTurn(snap, source, ability)?.let { left = minOf(left, it - activationsThisTurn(snap, source, instance.origin.key)) }
-        if (ability.rules.once && activationsEver(snap, source, instance.origin.key) >= 1) left = 0
+        if (ability.rules.once) {
+            val unused = 1 + additionalUses(snap, source, ability) - activationsEver(snap, source, instance.origin.key)
+            left = minOf(left, if (unused > 0) unused else if (manaUsedAgain(snap, source, instance, begun)) 1 else 0)
+        }
         return left
+    }
+
+    /** cr 19, CR 702.177b: whether once-only mana ability [instance] of [source], used up, may be activated only because an effect lets it be as
+     * though it hadn't been: not while its controller is activating another ability with its label ([begun], or the provisional item of
+     * [snap]), since they have begun to activate one this turn. */
+    fun manaUsedAgain(snap: Snapshot, source: ObjectId, instance: AbilityInstance, begun: arcanum.api.AbilityLabel? = null): Boolean {
+        val ability = instance.ability as? Ability.Activated ?: return false
+        val label = ability.label ?: return false
+        if (!ability.rules.once || activationsEver(snap, source, instance.origin.key) < 1 + additionalUses(snap, source, ability)) return false
+        if (begun == label || !asThoughNotActivated(snap, source, ability)) return false
+        val controller = snap.board.controller(source)
+        return snap.state.stackItems.values.none { it.controller == controller && (it.ability as? Ability.Activated)?.label == label }
     }
 
     /** dft: a rule lets its [ability] be activated as though it hadn't been (CR 702.177b). */

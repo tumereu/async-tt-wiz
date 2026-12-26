@@ -1,6 +1,7 @@
 package arcanum.engine.sets.akh
 
 import arcanum.api.CounterKind
+import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
@@ -191,12 +192,14 @@ class AkhChunk06GodsAndWalkersScenariosTest {
     fun onlyYourOwnSpellsOfThatNameCount() = scenario(players = 3) {
         alice.battlefield(*Array(8) { "Plains" })
         alice.hand(dawnbreak, dawn)
+        alice.library(*Array(9) { "Island" })
         bob.battlefield(*Array(7) { "Plains" })
         bob.hand(dawn)
+        carol.library("Island", "Island")
         turn(number = 2, active = bob)
         bob.casts(dawn)
         resolveAll()
-        turn(number = 3, active = alice)
+        advanceTo(TurnStep.PrecombatMain, turn = 4)
         alice.casts(dawnbreak)
         resolveAll()
         alice.casts(dawn)

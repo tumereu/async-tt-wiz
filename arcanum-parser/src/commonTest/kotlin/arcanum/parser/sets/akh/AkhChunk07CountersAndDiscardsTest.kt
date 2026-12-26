@@ -95,7 +95,7 @@ class AkhChunk07CountersAndDiscardsTest {
         type = "Instant",
         text = "Target creature you control gains hexproof until end of turn. Remove all -1/-1 counters from it. (A creature with hexproof can't be the target of spells or abilities your opponents control.)",
     ) parsesTo abilities(
-        spell(gains(target("creature"), Keyword.Hexproof), Step.Do(Effect.RemoveCounters(target("creature"), m1m1, minusCountersOn(target("creature")))),
+        spell(gains(target("creature"), Keyword.Hexproof), Step.Do(Effect.RemoveCounters(target("creature"), m1m1, minusCountersOn(target("creature")), bind = "removed")),
             targets = listOf(slot("creature", creatureYouControl))),
     )
 

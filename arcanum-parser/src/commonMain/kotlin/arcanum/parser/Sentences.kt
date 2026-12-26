@@ -37878,20 +37878,17 @@ internal class Sentences(
         }
         // ecl chunk 12: "Remove all counters from target creature."
         // iko chunk 06c: Blitz Leech: also "Remove all counters from that creature." after a sentence that targeted it (that target, CR 608.2c)
-        // akh chunk 07: Hapatra's Mark, "Remove all -1/-1 counters from it." after "Target creature you control gains hexproof …" (that target);
-        // Bounty of the Luxa, "remove all flood counters from this enchantment" (this object): those of one kind, as many as it has (none too)
+        // akh chunk 07: also from this object. Those of one kind are Gtc.REMOVE_ALL_COUNTERS_FROM_TARGET's, which names the number removed
         Ecl.REMOVE_ALL_COUNTERS_FROM.matchEntire(sentence)?.let { m ->
-            val kind = if (m.groupValues[1].isEmpty()) null else Counters.kind(m.groupValues[1]) ?: return@let
-            val subject = m.groupValues[2]
+            val subject = m.groupValues[1]
             val target = if (subject == "that creature" || subject == "it") fraObjects(subject, context)?.takeIf { it is Objects.Target } ?: return@let
                 else if (isSelf(subject)) Objects.Self
                 else {
-                    // one kind from a target ("… +1/+1 counters from target creature you control. Draw that many cards.") is the gtc rule's
-                    if (!subject.startsWith("target ") || kind != null) return@let
+                    if (!subject.startsWith("target ")) return@let
                     val noun = subject.removePrefix("target ")
                     context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
                 }
-            return listOf(Step.Do(Effect.RemoveCounters(target, kind, Value.Of(arcanum.api.NumericProperty.Counters(kind), target, arcanum.api.Combine.Single))))
+            return listOf(Step.Do(Effect.RemoveCounters(target, null, Value.Of(arcanum.api.NumericProperty.Counters(null), target, arcanum.api.Combine.Single))))
         }
         // ecl chunk 10: "each creature target opponent controls loses all abilities, becomes a Coward in addition to its other types, and has
         // base power and toughness 1/1." (indefinitely; layers 4, 6, 7b, CR 611.2c locks in the creatures)

@@ -1,0 +1,1 @@
+3: When something of yours or another player's adds mana as you tap a land, the game now counts the damage it deals you too in what you can pay for, and extra mana that lasts until end of turn.

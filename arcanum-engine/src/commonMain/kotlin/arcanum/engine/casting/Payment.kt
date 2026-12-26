@@ -261,7 +261,11 @@ internal object Payment {
         val recorder = act.recorder
         var funds = chosen
         val start = recorder.snapshot()
-        val left = uses.filterIsInstance<ManaUse.Ability>().sortedBy { order(start, it) }.toMutableList()
+        val asked = uses.filterIsInstance<ManaUse.Ability>()
+        // ogw fix 13: tapped for mana, they set off a triggered mana ability that may cost life (CR 605.4a)
+        val hurtful = if (asked.size < 2) emptySet() else Mana.hurtByTapping(start, player, asked.map { it.source }.toSet())
+        fun hurts(use: ManaUse.Ability) = hurts(start, use) || use.source in hurtful && Mana.tapsItself(start, use)
+        val left = asked.sortedBy { use -> order(start, use).let { if (it == PLAIN && hurts(use)) HURTS else it } }.toMutableList()
         // CR 601.2g: what each takes away: the others that are, tap or read any of it need it to be there still
         val takes = left.filter { left.size > 1 && order(start, it) == TAKES_AWAY }
             .associateWith { use -> Mana.sourcesFor(start, player, use, Mana.Reserved.NONE).flatMap { it.leaves }.toSet() }
@@ -279,7 +283,7 @@ internal object Payment {
             var refused: IllegalArgumentException? = null
             // ogw fix 9, 10: life is paid only while there is that much (CR 119.4): where there may not be enough, what costs life or changes how much there is goes next only if the payment then
             // still works; ogw fix 11: so does the order of what deals damage, where effects change it
-            val careful = left.size > 1 && left.any { takesLife(start, it) || hurts(start, it) } && Mana.lifeDecides(recorder.snapshot(), player, left)
+            val careful = left.size > 1 && left.any { takesLife(start, it) || hurts(it) } && Mana.lifeDecides(recorder.snapshot(), player, left)
             for (use in left.filter { !waits(it) }.ifEmpty { left }) {
                 val ready = activated.firstOrNull { it.first == use }?.second?.let { was ->
                     // the mana there is now, not as it was activated
@@ -289,7 +293,7 @@ internal object Payment {
                     if (refused == null) refused = e
                     null
                 }) ?: continue
-                if (ready.own == null && !(careful && (hurts(start, use) || takesLife(start, use)))) return Next(use, ready.continuation, emptyList(), ready.life)
+                if (ready.own == null && !(careful && (hurts(use) || takesLife(start, use)))) return Next(use, ready.continuation, emptyList(), ready.life)
                 val spent = Mana.spendFor(player, use, ready.own ?: ManaCost(emptyList()), if (ready.own == null) aim.spending else ready.spending!!, left - use, funds, start) { aim } ?: continue
                 if (spent.goesOn && (spent.alive || !careful)) return Next(use, ready.continuation, spent.pool, ready.life)
                 if (spent.goesOn && works == null) works = Next(use, ready.continuation, spent.pool, ready.life)
@@ -317,6 +321,10 @@ internal object Payment {
     private const val TAKES_AWAY = 4
     /** The [order] of the others whose cost has mana in it. */
     private const val COSTS_MANA = 3
+    /** The [order] of the others that deal damage or make a player lose life. */
+    private const val HURTS = 2
+    /** The [order] of those that take nothing. */
+    private const val PLAIN = 1
 
     // ogw fix 9
     /** Whether activating [use] costs life: a part of its cost, or symbols of its mana cost ([ManaUse.Ability.lifeFor]). */
@@ -328,14 +336,14 @@ internal object Payment {
         .any { (it as? Step.Do)?.effect.let { e -> e is Effect.DealDamage || e is Effect.LoseLife } }
 
     private fun order(snap: Snapshot, use: ManaUse.Ability): Int {
-        val ability = Legality.instance(snap, use.source, use.ability)?.ability as? Ability.Activated ?: return 1
+        val ability = Legality.instance(snap, use.source, use.ability)?.ability as? Ability.Activated ?: return PLAIN
         val parts = ability.cost.parts
         return when {
             parts.any { it is CostPart.Sacrifice || it is CostPart.Exile || it is CostPart.PutOnBottomOfLibrary || it is CostPart.ReturnToHand || it is CostPart.Discard } -> TAKES_AWAY
             parts.any { it is CostPart.Mana } -> COSTS_MANA
-            !Mana.isSimple(ability) && ability.instructions.steps.any { (it as? Step.Do)?.effect.let { e -> e is Effect.DealDamage || e is Effect.LoseLife } } -> 2
+            !Mana.isSimple(ability) && ability.instructions.steps.any { (it as? Step.Do)?.effect.let { e -> e is Effect.DealDamage || e is Effect.LoseLife } } -> HURTS
             parts.any { it is CostPart.PayLife } -> 0
-            else -> 1
+            else -> PLAIN
         }
     }
 

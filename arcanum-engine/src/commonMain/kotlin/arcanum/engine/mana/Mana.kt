@@ -34,6 +34,7 @@ import arcanum.engine.state.ManaUnit
 import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.TargetRef
 import arcanum.engine.view.AbilityInstance
 import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.Characteristics
@@ -97,17 +98,17 @@ internal object Mana {
         val readsObjects: Boolean = false,
         /** Energy counters its own cost pays: all that are used pay from the same ones (CR 107.14, 118.3). */
         val energy: Int = 0,
-        // ogw fix 10
-        /** The part of [damage] that is life they lose, not damage: each loss (CR 119.3, 119.10). */
-        val losses: List<Int> = emptyList(),
-        /** Each gain of life its controller has of it as it resolves, as its text says ([LifeTotals] what comes of it): what costs life may then be paid with more of it than they have now (CR 119.4). */
-        val gains: List<Int> = emptyList(),
-        // ogw fix 11
-        /** The part of [damage] that is damage, each time it deals some (CR 615.7, 615.8: a shield may prevent part of it, or one time). */
-        val hits: List<Int> = emptyList(),
+        // ogw fix 10, 11, 13
+        /** What it does to the life of its controller as it resolves, then what the triggered mana abilities do that its tap sets off (CR 605.4a), in that order: what costs life may be paid with
+         * more of it than they have now (CR 119.4), or with less. [damage] is all of it that is damage or life they lose. */
+        val does: List<LifeStep> = emptyList(),
         // ogw fix 12
-        /** Where one of those amounts reads the life its controller has ("Pay half your life"): all of them, as much as they are with other life than now. */
-        val reads: LifeReads? = null,
+        /** Where one of those amounts reads the life its controller has ("Pay half your life"): the parts of its cost that pay life, as much as they are with other life than now. */
+        val reads: List<LifeAmount>? = null,
+        // ogw fix 13
+        /** Only its uses whose mana has a type of each of these sets (true) or none (false): where a triggered mana ability that changes life asks for a type of mana (CR 106.12a), each of the
+         * ways that set off the same ones is a source of its own. */
+        val whenMade: Map<Set<Color?>, Boolean> = emptyMap(),
         // ogw fixes
         /** Its cost needs its source where it is when it is paid: to tap or untap it, or for its counters. One that doesn't can be activated and its source then go for the mana
          * of its own cost: on the Stack it exists apart from its source (CR 113.7a, 601.2g-h, 602.2a, b). */
@@ -117,9 +118,11 @@ internal object Mana {
         /** The life it costs whatever life its controller has. */
         val sureLife: Int get() = if (reads == null) life else 2 * (lifeFor?.symbols?.size ?: 0)
         /** It costs life, now or with other life than now. */
-        val paysLife: Boolean get() = life > 0 || reads?.pays.orEmpty().isNotEmpty()
+        val paysLife: Boolean get() = life > 0 || reads.orEmpty().isNotEmpty()
+        /** They may gain life of it, as its text says. */
+        val gains: Boolean get() = does.any { it is LifeStep.Gain }
         /** The life its controller has may be another once it has been used. */
-        val changesLife: Boolean get() = paysLife || damage > 0 || gains.isNotEmpty() || reads != null
+        val changesLife: Boolean get() = paysLife || does.isNotEmpty() || reads != null
         val colors: Set<Color?> get() = yields.flatMap { it.colors }.toSet()
         val amount: Int get() = yields.sumOf { it.amount } + bonus.sumOf { it.amount }
         /** Its cost taps (or untaps) the source itself. */
@@ -130,15 +133,11 @@ internal object Mana {
         /** Interchangeable with [other] in a search: only one of two such needs trying first. */
         fun alike(other: Source) = exclusive && other.exclusive && ownCost == other.ownCost && life == other.life && damage == other.damage &&
             taps.isEmpty() && other.taps.isEmpty() && answers.isEmpty() && other.answers.isEmpty() && (leaves - id).isEmpty() && (other.leaves - other.id).isEmpty() &&
-            leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && limit == other.limit && energy == other.energy && losses == other.losses && gains == other.gains && hits == other.hits &&
+            leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && limit == other.limit && energy == other.energy && does == other.does && whenMade == other.whenMade &&
             reads == null && other.reads == null &&
             yields.map { it.colors to it.amount } == other.yields.map { it.colors to it.amount } && bonus.map { Triple(it.colors, it.amount, it.ifMade) } == other.bonus.map { Triple(it.colors, it.amount, it.ifMade) } &&
             yields.map { it.snow } == other.yields.map { it.snow } && yields.map { it.production } == other.yields.map { it.production }
     }
-
-    // ogw fix 12
-    /** The amounts of a [Source] with whatever life there is as each comes up: the parts of its cost that pay life, and as it resolves [Source.hits], [Source.losses] and [Source.gains]. */
-    class LifeReads(val pays: List<LifeAmount>, val hits: List<LifeAmount>, val losses: List<LifeAmount>, val gains: List<LifeAmount>)
 
     /** [amount] mana, each one of [colors] (null: colourless); [choice]: the player picks one of [colors] for all of it, or with
      * [combination] one for each, with [different] no two alike (CR 106.1a). ogw fixes: [each]: how much mana each colour chosen for a combination is ("it produces twice as much
@@ -837,21 +836,28 @@ internal object Mana {
         val partial = chosen.any { it.third } || (combos.size >= MAX_OBJECTS && chosen.size > 1)
         val readsObjects = partial && kotlinx.serialization.json.Json.encodeToString(arcanum.api.Instructions.serializer(), ability.instructions).let { read ->
             chosen.any { (part, _, _) -> boundBy(part).any { "\"$it\"" in read } } }
-        val hits = mutableListOf<List<Value>>()
-        val losses = mutableListOf<Value>()
-        val gains = mutableListOf<Value>()
+        // ogw fix 10-13: what it does to their life, its amounts read once the objects its cost uses are known
+        val does = mutableListOf<(Evaluator) -> LifeStep>()
         fun read(step: Step) {
             when (val effect = (step as? Step.Do)?.effect) {
                 is Effect.AddMana -> Unit
                 // CR 120: to the player who activates it, whichever way the definition says "you"
                 is Effect.DealDamage -> {
                     if (effect.parts.any { (to, _) -> to.players != arcanum.api.Players.You || to.objects != null || to.target != null }) unknown = true
-                    else hits += effect.parts.map { it.amount }
+                    else {
+                        if (effect.parts.sumOf { (_, n) -> eval.value(n) } > 0) tier = maxOf(tier, 1)
+                        does += { e -> LifeAmount.sum(effect.parts.map { LifeAmount.of(snap.state, player, e, it.amount) }).let { n -> LifeStep.Damage(n.now, read = n.takeIf { it.varies },
+                            cantBePrevented = effect.cantBePrevented) } }
+                    }
                 }
                 // ogw fix 10: each player's loss is theirs too
-                is Effect.LoseLife -> if (player in eval.players(effect.players)) losses += effect.amount
+                is Effect.LoseLife -> if (player in eval.players(effect.players)) {
+                    tier = maxOf(tier, 1)
+                    does += { e -> LifeAmount.of(snap.state, player, e, effect.amount).let { n -> LifeStep.Loss(n.now, read = n.takeIf { it.varies }) } }
+                }
                 // "Each opponent gains 1 life": nothing a payment reads, but given up all the same
-                is Effect.GainLife -> if (player in eval.players(effect.players)) gains += effect.amount else tier = maxOf(tier, 1)
+                is Effect.GainLife -> if (player in eval.players(effect.players)) does += { e -> LifeAmount.of(snap.state, player, e, effect.amount).let { n -> LifeStep.Gain(n.now, read = n.takeIf { it.varies }) } }
+                    else tier = maxOf(tier, 1)
                 // mh3 fixes: revealing what a choice chose changes nothing a payment reads
                 is Effect.Reveal -> if (effect.objects !is arcanum.api.Objects.Bound) unknown = true
                 // ogw fix 10: "If you control a Forest, you gain 1 life", its condition as it is now: not where what the cost takes away may change it
@@ -861,7 +867,8 @@ internal object Mana {
             }
         }
         ability.instructions.steps.forEach(::read)
-        if (hits.any { parts -> parts.sumOf { eval.value(it) } > 0 } || losses.isNotEmpty()) tier = maxOf(tier, 1)
+        // ogw fix 13: what the triggered mana abilities its tap sets off do to their life (CR 605.4a), each with the types of mana it asks for
+        val also = if (tapsSelf) triggeredLife(snap, player, id, triggers) else emptyList()
         // mh3 fixes: the objects its choice steps may choose, the mana counted from them: each number of them, the first ones (a card
         // stands for any other there: only how many counts), up to MAX_ANNOUNCED
         var picked: List<List<Pair<String, List<ObjectId>>>> = listOf(emptyList())
@@ -888,27 +895,26 @@ internal object Mana {
             val cantRead = unknown || ability.instructions.steps.none { (it as? Step.Do)?.effect is Effect.AddMana }
             // Nothing from the objects tried, but another may make some (a Treasure's mana value, then a real artifact's): kept, not searched
             if (ys.isEmpty() && !cantRead && !readsObjects) return@each null
-            // ogw fix 10: what it gains and loses as it resolves, amounts of what its cost took too, and what triggered mana abilities do then (CR 605.4a)
+            // ogw fix 10: what it gains and loses as it resolves, amounts of what its cost took too
             val named = snap.evaluator(player, self = id, names = names)
-            val also = if (tapsSelf) triggeredLife(id, ys, triggers) else emptyList()
-            fun told(amount: Value) = LifeAmount.of(snap.state, player, named, amount)
-            val dealt = hits.map { parts -> parts.map(::told).let { of -> of.singleOrNull() ?: LifeAmount.sum(of) } }
-            val lose = losses.map(::told) + also.map { LifeAmount.of(-it) }
-            val gain = gains.map(::told) + also.map { LifeAmount.of(it) }
-            fun amounts(of: List<LifeAmount>) = of.map { it.now }.filter { it > 0 }
-            val reads = if ((pays + dealt + lose + gain).none { it.varies }) null else LifeReads(pays, dealt, lose, gain)
-            val hit = if (reads == null) amounts(dealt) else dealt.map { it.now }
-            val lost = if (reads == null) amounts(lose) else lose.map { it.now }
-            val gained = if (reads == null) amounts(gain) else gain.map { it.now }
+            val itself = does.map { it(named) }
+            val bonus = if (tapsSelf) triggeredMana(snap, id, ys, triggers) else emptyList()
             lifeWays.map { paid ->
             // ogw fix 9: what life pays of its own cost, apart from what is left for mana (null: nothing)
             val left = own?.let { o -> placesOf(o, ManaCost(paid))?.let { without(o, it) } ?: o }?.takeIf { paid.isEmpty() || it.symbols.isNotEmpty() }
-            Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = left, life = pays.sumOf { it.now } + 2 * paid.size, lifeFor = paid.takeIf { it.isNotEmpty() }?.let { ManaCost(it) },
-                damage = hit.sum() + lost.sum(), tier = if (paid.isEmpty()) tier else maxOf(tier, 1), taps = taps, leaves = away,
+            val made = Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = left, life = pays.sumOf { it.now } + 2 * paid.size, lifeFor = paid.takeIf { it.isNotEmpty() }?.let { ManaCost(it) },
+                taps = taps, leaves = away,
                 answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, order = order, limit = if (exclusive) 1 else limit,
-                bonus = if (tapsSelf) triggeredMana(snap, id, ys, triggers) else emptyList(), unknown = cantRead || ys.isEmpty(), partial = partial,
-                readsObjects = readsObjects, energy = energy, losses = lost, gains = gained, hits = hit, reads = reads, needsItself = parts.any { arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self })
+                bonus = bonus, unknown = cantRead || ys.isEmpty(), partial = partial,
+                readsObjects = readsObjects, energy = energy, needsItself = parts.any { arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self })
+            // CR 106.12a: which of them trigger may depend on the type of mana it makes
+            waysMade(made, also).map { (whenMade, more) ->
+                val steps = (itself + more).filter { it.now > 0 || it.read != null || it is LifeStep.Damage && it.others.isNotEmpty() }
+                val hurts = steps.filter { it !is LifeStep.Gain }.sumOf { it.now }
+                val worse = if (paid.isNotEmpty() || more.any { it !is LifeStep.Gain && it.now > 0 }) 1 else 0
+                made.copy(does = steps, damage = hurts, reads = pays.takeIf { of -> of.any { it.varies } || steps.any { it.read != null } }, whenMade = whenMade, tier = maxOf(tier, worse))
             }
+            }.flatten()
             }.flatten()
         }
     }
@@ -1022,41 +1028,76 @@ internal object Mana {
         return zones
     }
 
-    /** "Whenever you tap a land for mana, add …" (CR 605.1b) as [player] would get it: what taps it, and what it adds. */
-    private class ManaTrigger(val eval: Evaluator, val pattern: arcanum.api.EventPattern.Tap, val productions: List<ManaProduction>,
-        /** ogw fix 10: the life [Effect.GainLife] gives the player it is for, and what they lose of it as less than 0. */
-        val life: List<Int> = emptyList())
+    /** "Whenever you tap a land for mana, add …" (CR 605.1b) as [player] would get it: what taps it, what it adds, and all that its [ability] does, whose controller is [controller]. */
+    private class ManaTrigger(val eval: Evaluator, val controller: PlayerId, val pattern: arcanum.api.EventPattern.Tap, val productions: List<ManaProduction>, val ability: Ability.Triggered)
 
-    private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> = snap.state.phasedIn.flatMap { id ->
-        snap.view[id]?.characteristics?.abilities.orEmpty().mapNotNull { inst ->
-            val ability = inst.ability as? Ability.Triggered ?: return@mapNotNull null
-            if (!arcanum.engine.trigger.Triggers.isManaTrigger(ability)) return@mapNotNull null
-            val on = ability.trigger as arcanum.api.Trigger.On
-            val controller = snap.board.controller(id) ?: return@mapNotNull null
+    private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> {
+        fun read(ability: Ability.Triggered, controller: PlayerId, eval: () -> Evaluator): ManaTrigger? {
+            if (!arcanum.engine.trigger.Triggers.isManaTrigger(ability)) return null
+            val pattern = (ability.trigger as arcanum.api.Trigger.On).events.firstOrNull() as? arcanum.api.EventPattern.Tap ?: return null
             val productions = ability.instructions.steps.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana) }
                 .filter { add -> add.players != arcanum.api.Players.You || controller == player }.map { it.mana }
-            val pattern = on.events.firstOrNull() as? arcanum.api.EventPattern.Tap ?: return@mapNotNull null
-            val eval = snap.evaluator(controller, self = id)
-            val life = ability.instructions.steps.mapNotNull { step ->
-                when (val effect = (step as? Step.Do)?.effect) {
-                    is Effect.GainLife -> if (readsPlayers(effect.players) && player in eval.players(effect.players)) eval.value(effect.amount) else null
-                    is Effect.LoseLife -> if (readsPlayers(effect.players) && player in eval.players(effect.players)) -eval.value(effect.amount) else null
-                    else -> null
-                }
+            return ManaTrigger(eval(), controller, pattern, productions, ability)
+        }
+        return snap.state.phasedIn.flatMap { id ->
+            snap.view[id]?.characteristics?.abilities.orEmpty().mapNotNull { inst ->
+                val ability = inst.ability as? Ability.Triggered ?: return@mapNotNull null
+                val controller = snap.board.controller(id) ?: return@mapNotNull null
+                read(ability, controller) { snap.evaluator(controller, self = id) }
             }
-            ManaTrigger(eval, pattern, productions, life)
+        // CR 603.7: and what an effect has made trigger for a time ("Until end of turn, whenever a player taps an Island for mana, …")
+        } + arcanum.engine.trigger.Triggers.delayedNow(snap.state).filter { it.repeats }.mapNotNull { dt ->
+            read(Ability.Triggered(dt.trigger, dt.instructions), dt.controller) { Evaluator(snap.board, arcanum.engine.query.Context(dt.controller, dt.source, dt.names)) }
         }
     }
 
-    // ogw fix 10
-    /** The players an effect says outright, whatever the trigger event was. */
-    private fun readsPlayers(players: arcanum.api.Players): Boolean = players == arcanum.api.Players.You || players is arcanum.api.Players.Each
+    // ogw fix 13
+    /** What a triggered mana ability does to the life of the player who uses the mana ability that sets it off ([steps]), when that makes one of the types [wanted] (null: any, CR 106.12a). */
+    private class TriggeredLife(val wanted: Set<Color?>?, val steps: List<LifeStep>)
 
-    /** The life the triggered mana abilities give and take (less than 0) as [id] taps for the mana [yields]; where the type of mana it makes decides, only what it surely takes or gives. */
-    private fun triggeredLife(id: ObjectId, yields: List<Yield>, triggers: List<ManaTrigger>): List<Int> = triggers.flatMap { t ->
-        if (t.life.isEmpty() || !t.eval.matches(t.pattern.objects, id)) return@flatMap emptyList()
-        val wanted = arcanum.engine.trigger.EventMatcher.producing(t.eval, t.pattern) ?: return@flatMap t.life
-        if (yields.any { y -> y.colors.all { it in wanted } }) t.life else emptyList()
+    /** What each of [triggers] that triggers as [player] taps [id] for mana does to their life, in the order of its text: to the players it names, "that player" too, from its own source, as
+     * much as it says now, and what it does under a condition as that is now (CR 605.4a, 608.2c). */
+    private fun triggeredLife(snap: Snapshot, player: PlayerId, id: ObjectId, triggers: List<ManaTrigger>): List<TriggeredLife> = triggers.mapNotNull { t ->
+        if (!changesLife(t.ability.instructions.steps) || !t.eval.matches(t.pattern.objects, id)) return@mapNotNull null
+        val eval = t.eval.with(t.eval.ctx.copy(event = arcanum.engine.state.TriggerEvent(listOf(arcanum.engine.state.RoleObjects(arcanum.api.EventRole.Object, listOf(id))), listOfNotNull(t.eval.controllerOf(id)))))
+        val by = LifeStep.By(t.eval.ctx.self, t.controller)
+        fun told(amount: Value) = LifeAmount.of(snap.state, player, eval, amount)
+        fun of(step: Step): List<LifeStep> = when (val effect = (step as? Step.Do)?.effect) {
+            is Effect.GainLife -> if (player in eval.players(effect.players)) listOf(told(effect.amount).let { n -> LifeStep.Gain(n.now, by, n.takeIf { it.varies }) }) else emptyList()
+            is Effect.LoseLife -> if (player in eval.players(effect.players)) listOf(told(effect.amount).let { n -> LifeStep.Loss(n.now, by, n.takeIf { it.varies }) }) else emptyList()
+            is Effect.DealDamage -> eval.objects(effect.source).firstOrNull()?.let { dealing ->
+                val dealt = effect.parts.flatMap { (to, n) ->
+                    (to.players?.let { eval.players(it) }.orEmpty().map { TargetRef.Player(it) } + to.objects?.let { eval.objects(it) }.orEmpty().map { TargetRef.Object(it) }).map { it to n } }
+                val (theirs, others) = dealt.partition { (to, _) -> to == TargetRef.Player(player) }
+                val n = LifeAmount.sum(theirs.map { told(it.second) })
+                listOf(LifeStep.Damage(n.now, LifeStep.By(dealing, t.controller), n.takeIf { it.varies }, others.map { (to, amount) -> to to eval.value(amount) }.filter { it.second > 0 }, effect.cantBePrevented))
+            }.orEmpty()
+            else -> if (step is Step.If) (if (eval.holds(step.condition)) step.then else step.otherwise).flatMap(::of) else emptyList()
+        }
+        TriggeredLife(arcanum.engine.trigger.EventMatcher.producing(t.eval, t.pattern), t.ability.instructions.steps.flatMap(::of).filter { it.now > 0 || it.read != null || it is LifeStep.Damage && it.others.isNotEmpty() })
+            .takeIf { it.steps.isNotEmpty() }
+    }
+
+    /** Whether any of [steps] deals damage, or makes a player gain or lose life. */
+    private fun changesLife(steps: List<Step>): Boolean = steps.any { step ->
+        (step as? Step.Do)?.effect.let { it is Effect.DealDamage || it is Effect.LoseLife || it is Effect.GainLife } || step is Step.If && (changesLife(step.then) || changesLife(step.otherwise))
+    }
+
+    /** The uses of [source] by which of [also] trigger with the mana they make: for each different set of those, the types that tell ([Source.whenMade]), and what they do. */
+    private fun waysMade(source: Source, also: List<TriggeredLife>): List<Pair<Map<Set<Color?>, Boolean>, List<LifeStep>>> {
+        val asked = also.mapNotNull { it.wanted }.distinct()
+        val ways = if (asked.isEmpty()) listOf(emptyMap()) else ownPicks(source).map { p -> typesOf(p).let { types -> asked.associateWith { wanted -> types.any { it in wanted } } } }.distinct()
+        return ways.map { way -> (if (ways.size == 1) emptyMap() else way) to also.filter { it.wanted == null || way[it.wanted] == true }.flatMap { it.steps } }
+    }
+
+    /** Whether [use] taps its own source for mana (CR 106.12). */
+    fun tapsItself(snap: Snapshot, use: ManaUse.Ability): Boolean = CostPart.TapSelf in (Legality.instance(snap, use.source, use.ability)?.ability as? Ability.Activated)?.cost?.parts.orEmpty()
+
+    /** Which of [sources] set off, tapped for mana by [player], a triggered mana ability that may cost them life. */
+    fun hurtByTapping(snap: Snapshot, player: PlayerId, sources: Set<ObjectId>): Set<ObjectId> {
+        val triggers = manaTriggers(snap, player).filter { changesLife(it.ability.instructions.steps) }
+        if (triggers.isEmpty()) return emptySet()
+        return sources.filter { id -> triggeredLife(snap, player, id, triggers).any { t -> t.steps.any { it !is LifeStep.Gain } } }.toSet()
     }
 
     /** What the triggered mana abilities (CR 605.1b) add when [id] taps for the mana [yields]. */
@@ -1508,7 +1549,8 @@ internal object Mana {
 
     /** The colours to try for [s]: none to choose, each colour of a choice, or each way of a combination (CR 106.1). */
     private fun picks(s: Source): List<Pick> {
-        val own = ownPicks(s)
+        // ogw fix 13: only those with the mana it is about ([Source.whenMade])
+        val own = ownPicks(s).filter { p -> s.whenMade.isEmpty() || typesOf(p).let { types -> s.whenMade.all { (asked, made) -> types.any { it in asked } == made } } }
         if (s.bonus.none { it.choice || it.ifMade != null }) return own
         // CR 605.4a: what its triggered mana abilities let be chosen: each colour too, and colorless last where they ask a type (CR 106.1b)
         return own.flatMap { p ->
@@ -1523,9 +1565,12 @@ internal object Mana {
     /** What triggered mana abilities add to [p], "one mana of any type that land produced" narrowed to the types this activation makes, the
      * ones picked and what it adds beside them (CR 106.12a): with one type nothing is chosen; and only what those types trigger ([Yield.ifMade]). */
     private fun bonusOf(p: Pick): List<Yield> {
-        val types = p.source.yields.flatMap { y -> if (!y.choice) y.colors else p.combination.ifEmpty { listOf(p.color) } }.distinct()
+        val types = typesOf(p)
         return p.source.bonus.filter { y -> y.ifMade?.let { wanted -> types.any { it in wanted } } != false }.map { y -> if (y.choice && y.production.kind is ManaKind.SameAsProduced) y.copy(colors = types, choice = types.size > 1) else y }
     }
+
+    /** The types of mana the activation [p] itself makes (null: colorless). */
+    private fun typesOf(p: Pick): List<Color?> = p.source.yields.flatMap { y -> if (!y.choice) y.colors else p.combination.ifEmpty { listOf(p.color) } }.distinct()
 
     private fun ownPicks(s: Source): List<Pick> {
         val choosing = s.yields.filter { it.choice }
@@ -1626,7 +1671,7 @@ internal object Mana {
         private val takes: Long = reserved.paidLife + 2L * phyrexian.size + groups(all).sumOf { same -> same.maxOf { it.life.toLong() + it.damage } * same.maxOf { it.limit } }
         /** The life there is changes by more than what is paid and dealt while something that pays takes life, and may not be enough: the life gained first is counted then (CR 119.4, 601.2g), and
          * whether a payment's order leaves enough for each is asked once its activations are chosen ([Search.strained]). */
-        val varies: Boolean = takes > 0 && (takes >= life && (all.any { it.gains.isNotEmpty() } || totals.changed) || totals.lossChanged || all.any { totals.hitsChanged(it) }) ||
+        val varies: Boolean = takes > 0 && (takes >= life && (all.any { it.gains } || totals.changed) || totals.lossChanged || all.any { totals.hitsChanged(it) }) ||
             all.any { it.reads != null } || reserved.life.any { it.varies } && (reserved.life.size > 1 || phyrexian.isNotEmpty() || all.any { it.changesLife })
         /** What a payment takes or gives isn't told by adding up amounts: effects change them, or they read the life there is (ogw fix 11, 12). */
         val counted: Boolean get() = !totals.changed && all.none { it.reads != null || totals.hitsChanged(it) } && reserved.life.none { it.varies }
@@ -1851,11 +1896,11 @@ internal object Mana {
         /** How often each ability that costs mana itself may be of use. */
         private val uses: Map<Pair<ObjectId, AbilityOrigin>, Long> = all.filter { it.ownCost != null }.groupBy { it.id to it.origin }.mapValues { (_, same) ->
             same.maxOf { s ->
-                val own = if (growing) limit(s).toLong() else minOf(limit(s).toLong(), if (s.gains.isEmpty()) each else each + missing)
+                val own = if (growing) limit(s).toLong() else minOf(limit(s).toLong(), if (!s.gains) each else each + missing)
                 if (spare != null && net(s) < 0) minOf(own, spare / -net(s)) else own
             }
         }
-        private val most: Int = minOf(MAX_ACTIVATIONS.toLong(), once + all.filter { again(it) }.sumOf { ownMana(it) * uses.getValue(it.id to it.origin).let { n -> if (boundedGrowth) minOf(n, MAX_ACTIVATIONS.toLong()) else if (it.gains.isEmpty()) minOf(n, each) else n } } + gaining).toInt()
+        private val most: Int = minOf(MAX_ACTIVATIONS.toLong(), once + all.filter { again(it) }.sumOf { ownMana(it) * uses.getValue(it.id to it.origin).let { n -> if (boundedGrowth) minOf(n, MAX_ACTIVATIONS.toLong()) else if (!it.gains) minOf(n, each) else n } } + gaining).toInt()
         /** The most activations it looks at: first as many as there are when each ability that costs mana itself is used about once, most often enough and far fewer to look at. */
         var activations: Int = activations ?: minOf(most.toLong(), required.size + mostMana + all.sumOf { ownMana(it) } + gaining).toInt(); private set
 
@@ -1988,7 +2033,7 @@ internal object Mana {
             val usedBy = mutableMapOf<ObjectId, MutableSet<List<Any?>>>()
             (sources + required.flatten()).forEach { s ->
                 (s.taps + s.leaves - s.id).forEach { o ->
-                    usedBy.getOrPut(o) { mutableSetOf() }.add(listOf(s.id, s.origin, s.yields, s.bonus, s.life, s.damage, s.gains, s.reads, o in s.taps, o in s.leaves, s.taps - o, s.leaves - o))
+                    usedBy.getOrPut(o) { mutableSetOf() }.add(listOf(s.id, s.origin, s.yields, s.bonus, s.life, s.damage, s.does, s.whenMade, s.reads, o in s.taps, o in s.leaves, s.taps - o, s.leaves - o))
                 }
             }
             val special = base.mapNotNull { payer -> (payer.use as? ManaUse.Special)?.let { it.objects.first() to (it.way to payer.colors) } }.groupBy({ it.first }, { it.second })
@@ -2060,13 +2105,13 @@ internal object Mana {
             !p.totals.varies && sources.all { s -> s.reads == null && p.totals.after(life, s, anyLife = true).let { it.size == 1 && it.single().board === life.board } }
 
         /** Whether there is life for [picks] in the best order, whatever mana they need: where there isn't, no order of them pays ([fund]), seen here without trying each. Those that give at
-         * least what they take go first, the cheapest first, then the others, those that give back the most first. True where the order may change what each takes ([steady]). */
+         * least what they take go first, the cheapest first, then the others, those that give back the most first and last those that cost none, which can be used whatever life there is (CR 118.3). True where the order may change what each takes ([steady]). */
         private fun lifeSuffices(picks: List<Pick>, life: LifeTotals.Life = p.totals.now): Boolean {
             val sources = picks.map { it.source }.filter { it.changesLife }
             if (!steady(sources, life)) return true
             val (giving, taking) = sources.map { s -> s to p.totals.after(life, s, anyLife = true).single().total.toLong() - life.total }.partition { it.second >= 0 }
             var left = life
-            (giving.sortedBy { it.first.life } + taking.sortedByDescending { it.first.life + it.second }).forEach { (s, _) -> left = p.totals.after(left, s).singleOrNull() ?: return false }
+            (giving.sortedBy { it.first.life } + taking.sortedByDescending { (s, net) -> if (s.life == 0) Long.MIN_VALUE else s.life + net }).forEach { (s, _) -> left = p.totals.after(left, s).singleOrNull() ?: return false }
             return ends(left)
         }
 
@@ -2267,8 +2312,9 @@ internal object Mana {
     /** Whether the order of [uses] may decide whether [player] has the life for each that costs some (CR 119.4, 601.2g), or ogw fix 11 how much they have in the end, read as the board is in
      * [snap]. */
     fun lifeDecides(snap: Snapshot, player: PlayerId, uses: List<ManaUse.Ability>): Boolean {
-        val read = uses.mapNotNull { sourcesFor(snap, player, it).firstOrNull() }
-        if (read.none { it.paysLife || it.hits.isNotEmpty() }) return false
+        // ogw fix 13: of one whose triggered mana abilities depend on the mana it makes, as it is used
+        val read = uses.mapNotNull { use -> sourcesFor(snap, player, use).let { of -> if (of.size < 2) of.firstOrNull() else picksOf(snap, player, use).map { it.source }.ifEmpty { of }.maxByOrNull { it.damage } } }
+        if (read.none { of -> of.paysLife || of.does.any { it is LifeStep.Damage } }) return false
         val totals = LifeTotals(snap, player)
         return read.any { it.reads != null || totals.hitsChanged(it) } ||
             read.any { it.life > 0 } && (read.sumOf { it.life.toLong() + it.damage } > snap.state.player(player).life || totals.lossChanged)

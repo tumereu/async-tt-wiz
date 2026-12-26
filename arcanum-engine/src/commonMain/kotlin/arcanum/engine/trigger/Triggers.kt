@@ -116,10 +116,7 @@ internal object Triggers {
         // CR 702.179d: speed's inherent triggered ability
         found += arcanum.engine.turn.Speed.inherent(state, now, change)
         val delayedFired = mutableListOf<arcanum.engine.state.DelayedTrigger>()
-        state.delayedTriggers.values.toList().forEach { dt ->
-            if (dt.laterTurn && state.turn.number <= dt.createdTurn) return@forEach
-            if (dt.inTurn != null && state.turn.extraTurnKey != dt.inTurn) return@forEach
-            if (dt.inPhase != null && state.turn.phaseKey != dt.inPhase) return@forEach
+        delayedNow(state).forEach { dt ->
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
             val instances = instancesOf(e, state, dt.trigger, change)
             if (instances.isNotEmpty()) {
@@ -140,6 +137,12 @@ internal object Triggers {
         if (found.isNotEmpty()) addWaiting(recorder, if (permanentEntered(state, now, change)) found.map { it.copy(enteringCaused = true) } else found)
         delayedFired.forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.Triggered))) }
         stateTriggers(recorder, now, sourcesNow)
+    }
+
+    // ogw fix 13
+    /** The delayed triggered abilities that can trigger now: those not of another turn or phase (CR 603.7). */
+    fun delayedNow(state: GameState): List<arcanum.engine.state.DelayedTrigger> = state.delayedTriggers.values.filter { dt ->
+        !(dt.laterTurn && state.turn.number <= dt.createdTurn) && (dt.inTurn == null || state.turn.extraTurnKey == dt.inTurn) && (dt.inPhase == null || state.turn.phaseKey == dt.inPhase)
     }
 
     /**

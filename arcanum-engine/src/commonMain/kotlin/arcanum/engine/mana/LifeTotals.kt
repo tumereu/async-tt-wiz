@@ -59,10 +59,12 @@ internal class LifeTotals(private val snap: Snapshot, private val player: Player
 
     private val keywords = mutableMapOf<ObjectId, Boolean>()
 
-    /** The damage [s] deals them may take more or less life than it says: what changes damage or the loss of life it is (CR 120.3a), or its source's infect or lifelink (CR 120.3b, f). */
-    fun hitsChanged(s: Mana.Source): Boolean = s.hits.isNotEmpty() && (damageChanged || lossChanged || keywords.getOrPut(s.id) {
-        snap.view[s.id]?.characteristics?.let { it.hasKeyword(Keyword.Infect) || it.hasKeyword(Keyword.Lifelink) } == true
-    })
+    /** The damage using [s] deals may take more or less life of them than it says: what changes damage or the loss of life it is (CR 120.3a), or its source's infect or lifelink (CR 120.3b, f). */
+    fun hitsChanged(s: Mana.Source): Boolean = s.does.any { it is LifeStep.Damage && changed(it, s) }
+
+    private fun changed(hit: LifeStep.Damage, s: Mana.Source): Boolean = damageChanged || lossChanged || (hit.by?.source ?: s.id).let { from ->
+        keywords.getOrPut(from) { snap.view[from]?.characteristics?.let { it.hasKeyword(Keyword.Infect) || it.hasKeyword(Keyword.Lifelink) } == true }
+    }
 
     /** A question only a rarer effect asks was met: what comes of it isn't known for certain. */
     var unsure = false
@@ -81,34 +83,41 @@ internal class LifeTotals(private val snap: Snapshot, private val player: Player
 
     private enum class Kind { Gain, Lose, Pay, Hit }
 
-    private data class Asked(val board: Board, val kind: Kind, val n: Int, val source: ObjectId?, val life: Int?)
+    /** [n] life, or damage, from [source] by an effect of [who] (null: their own); of damage also [others], the rest of what is dealt at once, and whether it [cantBePrevented]. */
+    private data class Event(val kind: Kind, val n: Int, val source: ObjectId?, val who: PlayerId? = null, val others: List<Pair<TargetRef, Int>> = emptyList(), val cantBePrevented: Boolean = false)
+
+    private data class Asked(val board: Board, val event: Event, val life: Int?)
 
     private val known = mutableMapOf<Asked, List<Pair<Int, Board>>>()
 
     /** What may come of gaining [n] life from [source]. */
-    fun gain(from: Life, n: Int, source: ObjectId?): List<Life> = come(from, Kind.Gain, n, source, plain = !changed)
+    fun gain(from: Life, n: Int, source: ObjectId?): List<Life> = come(from, Event(Kind.Gain, n, source), plain = !changed)
 
     /** What may come of losing [n] life from [source]; [paid]: as they pay it. */
-    fun lose(from: Life, n: Int, source: ObjectId?, paid: Boolean): List<Life> = come(from, if (paid) Kind.Pay else Kind.Lose, n, source, plain = !changed)
+    fun lose(from: Life, n: Int, source: ObjectId?, paid: Boolean): List<Life> = come(from, Event(if (paid) Kind.Pay else Kind.Lose, n, source), plain = !changed)
 
     /** Whether there is life for [n] (CR 119.4), and what may come of paying it; none where there isn't. */
     fun pay(from: Life, n: Int, source: ObjectId?): List<Life> = if (n <= 0) listOf(from) else if (from.total < n || cantPay) emptyList() else lose(from, n, source, paid = true)
 
-    /** What may come of using [s] (its costs, then its damage, losses and gains); none where there isn't life for its costs (CR 119.4), unless [anyLife]. */
+    // ogw fix 13
+    /** What may come of [step], one of [s]. */
+    private fun step(from: Life, step: LifeStep, s: Mana.Source): List<Life> {
+        val n = step.at(from.total)
+        val source = step.by?.source ?: s.id
+        return when (step) {
+            is LifeStep.Gain -> come(from, Event(Kind.Gain, n, source, step.by?.controller), plain = !changed)
+            is LifeStep.Loss -> come(from, Event(Kind.Lose, n, source, step.by?.controller), plain = !changed)
+            is LifeStep.Damage -> come(from, Event(Kind.Hit, n, source, step.by?.controller, step.others, step.cantBePrevented), plain = !changed(step, s))
+        }
+    }
+
+    /** What may come of using [s] (its costs, then what it does as it resolves, and the triggered mana abilities it sets off, CR 605.4a); none where there isn't life for its costs (CR 119.4), unless [anyLife]. */
     fun after(from: Life, s: Mana.Source, anyLife: Boolean = false): List<Life> {
         var lives = listOf(from)
-        fun each(amounts: List<Int>, read: List<LifeAmount>?, next: (Life, Int) -> List<Life>) {
-            for (i in amounts.indices) lives = best(lives.flatMap { l -> next(l, read?.get(i)?.at(l.total) ?: amounts[i]) })
-        }
         fun pay(l: Life, n: Int) = if (anyLife && n > 0) lose(l, n, s.id, paid = true) else pay(l, n, s.id)
-        if (s.reads == null) each(listOf(s.life), null, ::pay) else {
-            each(listOf(s.sureLife), null, ::pay)
-            each(s.reads.pays.map { it.now }, s.reads.pays, ::pay)
-        }
-        val changed = hitsChanged(s)
-        each(s.hits, s.reads?.hits) { l, n -> come(l, Kind.Hit, n, s.id, plain = !changed) }
-        each(s.losses, s.reads?.losses) { l, n -> lose(l, n, s.id, paid = false) }
-        each(s.gains, s.reads?.gains) { l, n -> gain(l, n, s.id) }
+        lives = best(lives.flatMap { pay(it, s.sureLife) })
+        s.reads?.forEach { n -> lives = best(lives.flatMap { pay(it, n.at(it.total)) }) }
+        s.does.forEach { step -> lives = best(lives.flatMap { step(it, step, s) }) }
         return lives
     }
 
@@ -119,10 +128,10 @@ internal class LifeTotals(private val snap: Snapshot, private val player: Player
     }
 
     /** [s] may leave them more life than it takes from them. */
-    fun mayGive(s: Mana.Source): Boolean = s.gains.isNotEmpty() || hitsChanged(s) && s.hits.any { back(it, s.id, now.total) > 0 }
+    fun mayGive(s: Mana.Source): Boolean = s.does.any { it is LifeStep.Gain || it is LifeStep.Damage && changed(it, s) && most(it, s) > 0 }
 
-    private fun back(n: Int, source: ObjectId, life: Int): Int =
-        come(now.copy(total = life), Kind.Hit, n, source, plain = false).maxOfOrNull { it.total - life } ?: 0
+    /** The most life they may have more of [step], one of [s], as things are now: below 0 where it takes some. */
+    private fun most(step: LifeStep, s: Mana.Source): Int = step(now, step, s).maxOf { it.total - now.total }
 
     /** At least the life all of [sources] may make them gain in one payment. */
     fun mostGained(sources: List<Mana.Source>): Long {
@@ -131,26 +140,27 @@ internal class LifeTotals(private val snap: Snapshot, private val player: Player
         if (gaining.isEmpty()) return 0
         if (varies || gaining.any { it.reads != null }) return Int.MAX_VALUE.toLong()
         return Mana.groupsOf(gaining).sumOf { same -> same.maxOf { s ->
-            (s.gains.sumOf { n -> gain(now, n, s.id).maxOf { it.total - now.total }.toLong() }.coerceAtLeast(0) +
-                (if (hitsChanged(s)) s.hits.sumOf { back(it, s.id, now.total).coerceAtLeast(0).toLong() } else 0L)) * s.limit
+            s.does.sumOf { if (it is LifeStep.Loss) 0L else most(it, s).coerceAtLeast(0).toLong() } * s.limit
         } }
     }
 
-    private fun mayGain(s: Mana.Source): Boolean =
+    private fun mayGain(s: Mana.Source): Boolean = mayGive(s) ||
         "-life\"" in kotlinx.serialization.json.Json.encodeToString(arcanum.api.Instructions.serializer(), s.ability.instructions)
 
     /** Of [lives] with the same effects left the one with the most life; each where how much there is decides what comes of the next. */
     private fun best(lives: List<Life>): List<Life> = if (lives.size < 2) lives else if (varies) lives.distinct() else
         lives.groupBy { it.board }.values.map { same -> same.maxBy { it.total } }
 
-    private fun come(from: Life, kind: Kind, n: Int, source: ObjectId?, plain: Boolean): List<Life> {
-        if (n <= 0) return listOf(from)
-        if (plain) return listOf(from.copy(total = Mana.plus(from.total, if (kind == Kind.Gain) n.toLong() else -n.toLong())))
-        return known.getOrPut(Asked(from.board, kind, n, source, if (varies) from.total else null)) { tried(from, kind, n, source) }
+    private fun come(from: Life, event: Event, plain: Boolean): List<Life> {
+        val n = event.n
+        if (n <= 0 && (plain || event.others.isEmpty())) return listOf(from)
+        if (plain) return listOf(from.copy(total = Mana.plus(from.total, if (event.kind == Kind.Gain) n.toLong() else -n.toLong())))
+        return known.getOrPut(Asked(from.board, event, if (varies) from.total else null)) { tried(from, event) }
             .map { (more, board) -> Life(Mana.plus(from.total, more.toLong()), board) }
     }
 
-    private fun tried(from: Life, kind: Kind, n: Int, source: ObjectId?): List<Pair<Int, Board>> {
+    private fun tried(from: Life, event: Event): List<Pair<Int, Board>> {
+        val (kind, n, source) = event
         val board = from.board.snap
         val before = board.state.player(player).life
         val has = if (varies) from.total else before
@@ -159,13 +169,14 @@ internal class LifeTotals(private val snap: Snapshot, private val player: Player
             val state = board.state.deepCopy()
             if (before != has) state.apply(Changes.life(state, player, has - before))
             val act = Act(Recorder(state, if (before == has) board.view else null, snap.prefs), Asker(answers, "life"))
-            val cause = Cause(player, source, key = "life:$kind")
+            val cause = Cause(event.who ?: player, source, key = "life:$kind")
             val asked = try {
                 when (kind) {
                     Kind.Gain -> Actions.gainLife(act, cause, player, n)
                     Kind.Lose -> Actions.loseLife(act, cause, player, n)
                     Kind.Pay -> Actions.payLife(act, cause, player, n)
-                    Kind.Hit -> Actions.damage(act, cause, listOf(DamageDealt(source!!, TargetRef.Player(player), n)))
+                    Kind.Hit -> Actions.damage(act, cause, (listOf(TargetRef.Player(player) to n) + event.others).filter { it.second > 0 }.map { (to, amount) -> DamageDealt(source!!, to, amount) },
+                        event.cantBePrevented)
                 }
                 null
             } catch (need: NeedDecision) {
@@ -210,6 +221,33 @@ internal class LifeTotals(private val snap: Snapshot, private val player: Player
 
         fun aboutDamage(m: Mechanic): Boolean = m is Mechanic.Prevention || (m as? Mechanic.Replacement)?.event is EventPattern.Damage
     }
+}
+
+// ogw fix 13
+/** Something a mana ability, or a triggered mana ability it sets off, does as it resolves to the life of the player who uses it, as its text says ([LifeTotals] what comes of it). */
+internal sealed interface LifeStep {
+    /** How much with the life there is now. */
+    val now: Int
+    /** The triggered mana ability that does it (CR 605.1b); null: the mana ability itself. */
+    val by: By?
+    /** How much with other life than now, where that is another amount. */
+    val read: LifeAmount?
+
+    fun at(life: Int): Int = read?.at(life) ?: now
+
+    /** The object an effect of [controller]'s ability is from; of damage, the one that deals it (CR 120.7). */
+    data class By(val source: ObjectId?, val controller: PlayerId)
+
+    /** They gain life (CR 119.3). */
+    data class Gain(override val now: Int, override val by: By? = null, override val read: LifeAmount? = null) : LifeStep
+
+    /** They lose life without damage (CR 119.3). */
+    data class Loss(override val now: Int, override val by: By? = null, override val read: LifeAmount? = null) : LifeStep
+
+    /** They are dealt damage, all at one time (CR 615.7, 615.8: a shield may prevent part of it, or one time); [others]: what others are dealt then, which its source's lifelink may make life of
+     * theirs or an effect may deal to them instead (CR 120.3f, 614.9). */
+    data class Damage(override val now: Int, override val by: By? = null, override val read: LifeAmount? = null, val others: List<Pair<TargetRef, Int>> = emptyList(),
+        val cantBePrevented: Boolean = false) : LifeStep
 }
 
 // ogw fix 12

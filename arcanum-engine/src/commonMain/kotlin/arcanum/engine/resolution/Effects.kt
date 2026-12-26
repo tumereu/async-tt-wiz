@@ -983,6 +983,8 @@ internal object Effects {
         fun components(id: ObjectId): List<ObjectId> = act.state.obj(id)?.let { it.mergedAbove + it.mergedBelow }.orEmpty().filterNot { it.token }.map { it.id }
         val arranged = mutableListOf<List<ObjectId>>()
         val place = dest.beneathTop?.let { e.value(it).coerceAtLeast(0) } ?: dest.libraryPosition
+        // vcube fixes, CR 401.7: where each card of several put deep into a library goes, as they move there one after another
+        val deep = HashMap<ObjectId, Changes.Position>()
         if (dest.randomOrder && ids.size > 1) {
             ordered = act.randomObjects(scope.actor, scope.self, ids, ids.size)
         } else if (dest.zone == Zone.Library && place != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
@@ -991,7 +993,8 @@ internal object Effects {
             ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
                 val cards = objects.flatMap { listOf(it) + components(it) }
                 // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
-                val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).size <= place
+                // (vcube fixes: counted without the cards moved, some of which may lie in that library)
+                val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).count { it !in objects } <= place
                 val order = act.order(owner, scope.self, cards, when {
                     bottom -> "Order on the bottom, first on top"
                     // vcube chunk 10: the cards a search just found
@@ -1001,7 +1004,19 @@ internal object Effects {
                 })
                 if (cards.size > objects.size) arranged += order
                 val chosen = order.filter { it in objects }
-                if (bottom) chosen else chosen.reversed()
+                (if (bottom) chosen else chosen.reversed()).also { moving ->
+                    if (place <= 0) return@also
+                    if (bottom) return@also moving.forEach { deep[it] = Changes.Position.Bottom }
+                    // Right after the [place]th card that stays, whichever of the moved ones still lie above it in that library
+                    val library = act.state.zone(Zone.Library, owner).toMutableList()
+                    for (id in moving) {
+                        library.remove(id)
+                        var staying = 0
+                        val at = library.indexOfFirst { it !in objects && ++staying == place } + 1
+                        library.add(at, id)
+                        deep[id] = Changes.Position.At(at)
+                    }
+                }
             }
         }
         val position = place?.let { Actions.libraryPosition(it) }
@@ -1013,7 +1028,7 @@ internal object Effects {
             val attacks = if (dest.attacking == arcanum.api.AttackTarget.Chosen && dest.zone == Zone.Battlefield && act.state.combat != null)
                 chosenAttackTarget(act, mover ?: controller, scope.self) else attacking
             PlannedMove(
-                id, dest.zone, position, mover,
+                id, dest.zone, deep[id] ?: position, mover,
                 tapped = dest.tapped, faceDown = dest.faceDown, counters = counters, meanings = meaningsOf(from, dest.zone),
                 attachTo = attachTo, transformed = dest.transformed, attacking = attacks, blocking = blocking,
                 randomOrder = dest.randomOrder && dest.zone == Zone.Library && ids.size > 1,
@@ -1652,16 +1667,18 @@ internal object Effects {
     )
 
     /** CR 701.6: a countered spell goes to its owner's graveyard; an ability or copy just leaves the Stack. Spells that
-     * can't be countered aren't (CR 701.6b). */
+     * and abilities that can't be countered aren't (CR 101.2). cr 22: several countered by one instruction are countered at once, their cards put
+     * into graveyards in one event (CR 608.2f, 603.2c). */
     fun counter(scope: Scope, ids: List<ObjectId>) {
         val act = scope.act
-        ids.forEach { id ->
-            val item = act.state.stackItems[id] ?: return@forEach
-            if (act.view()[id]?.has { it == Mechanic.CantBeCountered } == true) return@forEach
+        val view = act.view()
+        val countered = ids.distinct().filter { it in act.state.stackItems && !view.cantBeCountered(it) }
+        countered.forEach { id ->
             val index = act.state.stack.indexOf(id).takeIf { act.state.obj(id) == null }
-            act.record(Change.StackItemRemoved(item, index, listOf(Meaning.Countered)))
-            if (act.state.obj(id) != null) Actions.moveTo(act, scope.cause, listOf(id), Zone.Graveyard, listOf(Meaning.Countered))
+            act.record(Change.StackItemRemoved(act.state.stackItems.getValue(id), index, listOf(Meaning.Countered)))
         }
+        val cards = countered.filter { act.state.obj(it) != null }
+        if (cards.isNotEmpty()) Actions.moveTo(act, scope.cause, cards, Zone.Graveyard, listOf(Meaning.Countered))
     }
 
     private fun createEmblem(scope: Scope, player: PlayerId, abilities: List<arcanum.api.Ability>) {

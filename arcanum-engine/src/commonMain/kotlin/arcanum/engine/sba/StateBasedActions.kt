@@ -177,7 +177,9 @@ internal object StateBasedActions {
                 val final = c.abilities.mapNotNull { ((it.ability as? Ability.Triggered)?.trigger as? Trigger.Chapter)?.chapters?.maxOrNull() }.maxOrNull()
                 val busy = state.stackItems.values.any { it.source == id && (it.ability as? Ability.Triggered)?.trigger is Trigger.Chapter } ||
                     state.triggered.any { it.source == id && (it.ability as? Ability.Triggered)?.trigger is Trigger.Chapter }
-                if (final != null && o.counters(CounterKind.Lore) >= final && !busy) sacrificed += id
+                if (final != null && o.counters(CounterKind.Lore) >= final && !busy &&
+                    // cr 22, CR 101.2, 701.21a: one that can't be sacrificed stays
+                    !Actions.cantBeSacrificed(act, id, null)) sacrificed += id
             }
         }
 

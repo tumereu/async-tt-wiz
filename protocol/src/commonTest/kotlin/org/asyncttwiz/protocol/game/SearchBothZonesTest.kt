@@ -71,4 +71,66 @@ class SearchBothZonesTest {
         assertTrue(Host.visible(alice, sim.alice).none { it in alice.player(sim.bob).library })
         assertEquals(emptyList(), sim.leaks)
     }
+
+    /** Bob at his Ember Winnowing's question, both devices live; his hand and library as they were before he cast it. */
+    private fun atTheSearch(): Pair<DeviceSim, GameModel> {
+        val sim = (1L..50L).firstNotNullOf { seed ->
+            DeviceSim(EngineGames(seed, List(40) { "Forest" } to List(10) { winnowing } + List(20) { "Forest" } + List(10) { "Island" })).also { it.start(it.bob) }
+                .takeIf { s -> s.server.state().let { m -> m.engine.player(s.bob).hand.any { name(m, it) == winnowing } } }
+        }
+        sim.keepWhileAway(sim.bob)
+        sim.device(sim.alice).play()
+        sim.settle()
+        val bob = sim.device(sim.bob)
+        val before = bob.model.copy()
+        assertIs<GameDevice.Acted.Sent>(bob.act(Input.Cast(sim.bob, bob.model.engine.player(sim.bob).hand.first { name(bob.model, it) == winnowing })))
+        sim.settle()
+        assertIs<Decision.ChooseObjects>(bob.model.engine.pending?.decision)
+        return sim to before
+    }
+
+    /** Bob's Undo, Alice agreeing if it needs her: where the game then stands. */
+    private fun DeviceSim.undoes() {
+        val bobs = device(bob)
+        when (val undo = bobs.undo()) {
+            is GameDevice.Undo.Free -> {}
+            is GameDevice.Undo.Request -> { bobs.requestUndo(undo.target); settle(); device(alice).answerRequest(true) }
+            else -> error("$undo")
+        }
+        settle()
+    }
+
+    // HIS-084, HIS-086 (CR 701.23, 401.4): Undo in the middle of it, and after it all, goes back one answer of his at a time: the order open again with
+    // the rest still exiled, the search open again with every card back in the zone and place it lay in, then before the cast; on both devices
+    @Test
+    fun undoMidwayPutsBothZonesBack() {
+        for (answers in 0..2) {
+            val (sim, before) = atTheSearch()
+            val bobs = sim.device(sim.bob)
+            val points = mutableListOf(before)
+            repeat(answers) {
+                points += bobs.model.copy()
+                val d = assertIs<Decision.ChooseObjects>(bobs.model.engine.pending?.decision)
+                assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Answer(d.id, Answer.Objects(d.options.take(5).reversed()))))
+                sim.settle()
+            }
+            assertEquals(if (answers == 2) 10 else 20, bobs.model.engine.player(sim.bob).life)
+            assertEquals(answers == 2, bobs.model.engine.pending == null)
+            for ((left, was) in points.withIndex().reversed()) {
+                sim.undoes()
+                for (p in listOf(sim.alice, sim.bob)) {
+                    val now = sim.device(p).model.engine
+                    val at = "$answers answers, back to $left, ${p.value}"
+                    assertEquals(was.engine.pending?.decision, now.pending?.decision, at)
+                    assertEquals(was.engine.player(sim.bob), now.player(sim.bob), at)
+                    assertEquals(was.engine.exile.toList(), now.exile.toList(), at)
+                }
+            }
+            assertEquals(emptyList(), sim.leaks)
+            // Before the cast again: it can be cast anew
+            assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(sim.bob, bobs.model.engine.player(sim.bob).hand.first { name(bobs.model, it) == winnowing })))
+            sim.settle()
+            assertIs<Decision.ChooseObjects>(bobs.model.engine.pending?.decision)
+        }
+    }
 }

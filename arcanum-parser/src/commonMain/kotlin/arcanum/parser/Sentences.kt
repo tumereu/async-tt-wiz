@@ -379,7 +379,20 @@ internal class Sentences(
      * creature token with "When this token dies, …"', 'creatures you control have "{T}: Add {G}."') keeps the words players
      * read for it in a card menu or on the Stack (owner fault 2PTQG5); null when it can't be read.
      */
-    fun line(line: String): Ability? = lineAbility(line)?.takeIf { removedThisWayFits(line, it) }?.let { with(OracleParser) { it.withText(line) } }
+    fun line(line: String): Ability? = lineAbility(line)?.takeIf { removedThisWayFits(line, it) }?.let { otherCreaturesThanTheGroup(line, it) }
+        ?.let { with(OracleParser) { it.withText(line) } }
+
+    /** akh sweep: "Zombies you control get +2/+1 until end of turn. Other creatures you control get +1/+1 until end of turn." in an ability of a
+     * permanent that is no creature (an enchantment, a Saga's chapter, a planeswalker): "other creatures" can't mean other than it, so other than
+     * the group named before, as in a spell ([otherThanTheGroupBefore], CR 608.2c). */
+    private fun otherCreaturesThanTheGroup(line: String, ability: Ability): Ability {
+        if (isSpell || self.any { it == "this creature" || it == "this Vehicle" } || !Akh.THEN_OTHER_CREATURES.containsMatchIn(line)) return ability
+        return when (ability) {
+            is Ability.Triggered -> ability.copy(instructions = otherThanTheGroupBefore(ability.instructions))
+            is Ability.Activated -> ability.copy(instructions = otherThanTheGroupBefore(ability.instructions))
+            else -> ability
+        }
+    }
 
     /**
      * gtc chunk 04: "the number of [kind] counters removed this way" is the number of counters the activated ability's cost removed,
@@ -1797,20 +1810,7 @@ internal class Sentences(
      * instruction happens, since what it does may change who matches ("Creatures you control with power 2 or less get +2/+2 …"); it is the
      * last group named before, whatever only players do in between, and "If …" around either sentence doesn't change which one that is. */
     private fun otherThanTheGroupBefore(instructions: Instructions): Instructions {
-        fun group(step: Step): Objects.Each? = when (step) {
-            is Step.If -> step.then.lastOrNull()?.takeIf { step.otherwise.isEmpty() }?.let { group(it) }
-            is Step.Do -> when (val effect = step.effect) {
-                is Effect.ApplyMechanics -> (effect.affects as? Affected.Objects)?.objects
-                is Effect.PutCounters -> effect.objects
-                is Effect.Destroy -> effect.objects
-                is Effect.Tap -> effect.objects
-                is Effect.Untap -> effect.objects
-                is Effect.Move -> effect.objects
-                is Effect.DealDamage -> effect.to.objects?.takeIf { effect.also.isEmpty() }
-                else -> null
-            }
-            else -> null
-        }.let { it as? Objects.Each }?.takeIf { NOT_THIS !in ((it.filter as? ObjectFilter.And)?.all ?: listOf(it.filter)) }
+        fun group(step: Step): Objects.Each? = groupActedOn(step)?.takeIf { NOT_THIS !in ((it.filter as? ObjectFilter.And)?.all ?: listOf(it.filter)) }
         fun onlyPlayers(step: Step): Boolean = (step as? Step.Do)?.effect.let { it is Effect.GainLife || it is Effect.LoseLife || it is Effect.Draw }
         fun other(step: Step, excluded: ObjectFilter): Step = when (step) {
             is Step.If -> step.copy(then = step.then.map { other(it, excluded) }, otherwise = step.otherwise.map { other(it, excluded) })
@@ -1835,6 +1835,22 @@ internal class Sentences(
         return instructions.copy(steps = read,
             modes = instructions.modes?.let { modes -> modes.copy(options = modes.options.map { it.copy(instructions = otherThanTheGroupBefore(it.instructions)) }) })
     }
+
+    /** The group an instruction acts on ("each …", "all …"), whatever it does to it. */
+    private fun groupActedOn(step: Step): Objects.Each? = when (step) {
+        is Step.If -> step.then.lastOrNull()?.takeIf { step.otherwise.isEmpty() }?.let { groupActedOn(it) }
+        is Step.Do -> when (val effect = step.effect) {
+            is Effect.ApplyMechanics -> (effect.affects as? Affected.Objects)?.objects
+            is Effect.PutCounters -> effect.objects
+            is Effect.Destroy -> effect.objects
+            is Effect.Tap -> effect.objects
+            is Effect.Untap -> effect.objects
+            is Effect.Move -> effect.objects
+            is Effect.DealDamage -> effect.to.objects?.takeIf { effect.also.isEmpty() }
+            else -> null
+        }
+        else -> null
+    }.let { it as? Objects.Each }
 
     /** "As this land enters, you may pay 2 life. If you don't, it enters tapped." (CR 614.12, 118.12a) */
     private fun static(line: String): Ability? {
@@ -4565,9 +4581,14 @@ internal class Sentences(
         val diedOther = (event as? EventPattern.ZoneChange)?.takeIf { it.to == Zone.Graveyard && it.from == Zone.Battlefield &&
             it.objects == ObjectFilter.Is(Objects.AttachedTo(Objects.Self)) }
         var itsTarget = false
+        // akh sweep: in a step's trigger or one about this object ("When this creature enters, another target creature you control gets +X/+0 until
+        // end of turn, where X is its power."), "its" is the target that gets it too, the sentence's subject (CR 608.2c, 608.2h), not this object
+        val itsTheTargetThatGets = event != null && !triggerAboutOther(event) && (event as? EventPattern.ZoneChange)?.from != Zone.Battlefield &&
+            whereX(text)?.let { w -> w.groupValues[1] in ITS_NUMBERS && Akh.TARGET_GETS_BEFORE_WHERE_X.containsMatchIn(text.substring(0, w.range.first)) } == true
         val defined = whereX(text)?.let { w ->
             // lci fixes: also its toughness or mana value ("where X is its toughness")
             if (diedOther != null && w.groupValues[1] in ITS_NUMBERS) Value.Of(ITS_NUMBERS.getValue(w.groupValues[1]), Objects.EventObject(EventRole.Before), arcanum.api.Combine.Single)
+            else if (itsTheTargetThatGets) null
             // otj chunk 13, lci fixes: "Whenever another creature you control enters / dies / attacks, …, where X is its power": this object's here,
             // the trigger's object put in its place once the ability is read (itsOfTheTriggerObject, CR 603.10a, 608.2c)
             else if (event != null && triggerAboutOther(event) && w.groupValues[1] in ITS_NUMBERS)
@@ -4587,7 +4608,7 @@ internal class Sentences(
         // blb gaps 2: "where X is Helga's power" (this object's), when no sentence rule reads that X itself; mom chunk 02: also when the plain
         // reading took X as the X its permanent was cast with ("gets -0/-X until end of turn, where X is this creature's power": X is defined
         // here, CR 107.3c)
-        if (defined == null) whereX(text)?.let { ownNumber(it.groupValues[1], event) }?.let { selfOwn ->
+        if (defined == null && !itsTheTargetThatGets) whereX(text)?.let { ownNumber(it.groupValues[1], event) }?.let { selfOwn ->
             // in this object's own leaves-the-battlefield trigger: as it last existed (CR 603.10a, 608.2h)
             val left = (event as? EventPattern.ZoneChange)?.takeIf { it.objects == ObjectFilter.Is(Objects.Self) && it.from == Zone.Battlefield }
             val own = if (left != null) lastExisted(selfOwn) else selfOwn
@@ -4606,7 +4627,7 @@ internal class Sentences(
                 read(text, null, seedTargets, event, them, that, itZone, seedIt = it, itNumber = m.groupValues[1].ifEmpty { "its" } to when (m.groupValues[2]) {
                     "mana value" -> arcanum.api.NumericProperty.ManaValue; "power" -> arcanum.api.NumericProperty.Power; else -> arcanum.api.NumericProperty.Toughness })
             } else null
-        )?.let { itsOfTheTargetBefore(it, text, event) }?.let { howTheTargetBeforeWasCast(it, text, event) }
+        )?.let { itsOfTheTargetBefore(it, text, event) }?.let { howTheTargetBeforeWasCast(it, text, event) }?.let { namingTheGroupOnce(it, text) }
     }
 
     /**
@@ -4676,7 +4697,11 @@ internal class Sentences(
     private fun itsOfTarget(text: String, event: EventPattern?, x: Value): Boolean {
         if (event != null || x !is Value.Of || x.objects != Objects.Self) return false
         val w = whereX(text)?.takeIf { it.groupValues[1] in ITS_NUMBERS } ?: return false
-        return TARGET_WORD.containsMatchIn(text.substring(0, w.range.first))
+        val before = text.substring(0, w.range.first)
+        // akh sweep: "This creature deals X damage to target creature, where X is its power.": "its" is the sentence's subject, this object (CR 608.2h)
+        val sentence = before.substring(before.lastIndexOf(". ").let { if (it < 0) 0 else it + 2 })
+        if (self.any { sentence.startsWith("$it deals ", ignoreCase = true) }) return false
+        return TARGET_WORD.containsMatchIn(before)
     }
 
     /** afr sweep: "you may sacrifice another creature. When you do, …, where X is the sacrificed creature's power": X, defined for the whole
@@ -7766,6 +7791,56 @@ internal class Sentences(
         return steps.dropLast(1) + named
     }
 
+    /** akh sweep: what the exile [akhNameLastExile] names exiles. */
+    private fun akhLastExiled(steps: List<Step>): Objects? = when (val last = steps.lastOrNull()) {
+        is Step.Do -> (last.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Exile }?.objects
+        is Step.May -> akhLastExiled(last.steps)
+        is Step.If -> if (last.otherwise.isEmpty()) akhLastExiled(last.then) else null
+        else -> null
+    }
+
+    /**
+     * akh sweep: "Untap all tapped creatures you control. Those creatures get +1/+1 until end of turn.": those are the creatures the first instruction
+     * acted on, though it changed what named them, tapped here, or their power, counters or abilities ("Put a +1/+1 counter on each creature you
+     * control with power 2 or less. Untap those creatures.", CR 608.2c): the group is named before that instruction when a later one of [read]
+     * would look for it again.
+     */
+    private fun namingTheGroupOnce(read: Instructions, text: String): Instructions {
+        if (!Akh.THOSE_OR_THEM.containsMatchIn(text)) return read
+        fun changes(step: Step, group: Objects.Each): Boolean {
+            val filter = group.filter.toString()
+            return when (val effect = (step as? Step.Do)?.effect) {
+                is Effect.Tap, is Effect.Untap -> "HasStatus(status=Tapped)" in filter
+                is Effect.PutCounters -> listOf("Power(", "Toughness(", "HasCounter(", "HasKeyword(").any { it in filter }
+                is Effect.ApplyMechanics -> effect.mechanics.any { m ->
+                    when (m) {
+                        is Mechanic.ModifyPowerToughness, is Mechanic.SetPowerToughness -> "Power(" in filter || "Toughness(" in filter
+                        is Mechanic.GainAbilities -> "HasKeyword(" in filter
+                        is Mechanic.ControlledBy -> "ControlledBy(" in filter
+                        else -> false
+                    }
+                }
+                else -> false
+            }
+        }
+        read.steps.forEachIndexed { i, step ->
+            val group = groupActedOn(step)?.takeIf { changes(step, it) } ?: return@forEachIndexed
+            val json = kotlinx.serialization.json.Json
+            val named = json.encodeToJsonElement(Objects.serializer(), group)
+            val bound = json.encodeToJsonElement(Objects.serializer(), Objects.Bound("those"))
+            fun again(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
+                e == named -> bound
+                e is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { again(it.value) })
+                e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { again(it) })
+                else -> e
+            }
+            val later = read.steps.drop(i + 1)
+            val changed = later.map { json.decodeFromJsonElement(Step.serializer(), again(json.encodeToJsonElement(Step.serializer(), it))) }
+            if (changed != later) return read.copy(steps = read.steps.take(i) + Step.Bind(group, "those") + step + changed)
+        }
+        return read
+    }
+
     /** akh: sentences read with the steps before them; regexes in [Akh]. */
     private fun akhModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         // akh chunk 07: Bounty of the Luxa: "If no counters were removed this way, put a flood counter on this enchantment and draw a card." right
@@ -7790,6 +7865,15 @@ internal class Sentences(
             val controller = if (m.groupValues[1] == "your") Players.You else Players.OwnerOf(exiled)
             return named + Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.Any)),
                 Instructions(steps = listOf(Step.Do(Effect.Move(exiled, Destination(Zone.Battlefield, controller = controller)))))))
+        }
+        // akh sweep: the same in every other form ("Return that card to its owner's hand …", "… tapped …", at once), also after a plain exile of a target:
+        // "that card" is the card just exiled (CR 400.7, 608.2c), never the object of a trigger about another one ("Whenever a creature enters, exile
+        // target artifact. Return that card …"); read as it always is, with "it" the exiled card
+        if (Akh.RETURN_THAT_CARD.matches(sentence) && akhLastExiled(steps) is Objects.Target) akhNameLastExile(steps)?.let { named ->
+            val it = context.it; val that = context.that
+            context.it = Objects.Bound("exiled"); context.that = Objects.Bound("exiled")
+            val read = try { attempt(context) { effect(sentence, context) } } finally { context.it = it; context.that = that }
+            if (read != null && read.toString().contains("Bound(name=exiled)")) return named + read
         }
         // akh chunk 03: Rags // Riches: "You gain control of those creatures." right after "Each opponent chooses a creature they control.": every
         // object chosen in that loop (each opponent's, CR 101.4), for good (a control change with no end, CR 613.1b)
@@ -19204,7 +19288,8 @@ internal class Sentences(
             val it = when {
                 m.groupValues[2] == "enchanted creature" || m.groupValues[2] == "equipped creature" -> Objects.AttachedTo(of = Objects.Self)
                 m.groupValues[2] != "it" -> Objects.Self
-                else -> context.it ?: Objects.EventObject(EventRole.Object)
+                // akh sweep: with no event "it" is the target before, or this object, as for "from it" (CR 608.2c)
+                else -> context.it ?: if (context.event == null) itSubject(context) else Objects.EventObject(EventRole.Object)
             }
             return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Double(arcanum.api.Doubled.Counters(it, Counters.kind(m.groupValues[1]) ?: return null)))))
         }

@@ -168,7 +168,7 @@ seeded random games of cube cards, failing on any open player decision without a
   `Answer.Colorless`, CR 106.1b); a choice of a colour never does (CR 105.4). Which target "change a target of target spell or ability to this creature"
   changes is a `Decision.Targets` of slot `Decision.Targets.CHANGED_TARGET` (CR 115.7b), its `source` the spell or ability whose
   target changes, so a host can name what it changes to: the source of the ability resolving.
-- `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare
+- `view/` — `View`/`ObjectView`/`Characteristics` (`View.abilityMechanics`: the rules applied to abilities on the Stack, `View.cantBeCountered`; `ObjectView.base`: the values after layer 1 only, to compare
   with), `AbilityOrigin` (an ability's path, D42/D44); `Explanation` (`Inspect.explain`, a host's Inspect): the values
   after layer 1, then each continuous effect that changed the object in the order applied, with its layer, timestamp,
   values before and after and its `EffectSource` (a static ability, an effect object, counters), and the same steps

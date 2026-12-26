@@ -361,10 +361,12 @@ internal object Costs {
     /** Whether [id] can't become untapped, so no cost can untap it (CR 118.3). */
     fun cantUntap(snap: Snapshot, id: ObjectId): Boolean = snap.view[id]?.has { it == Mechanic.CantBecomeUntapped } == true
 
-    /** Whether [player] can't sacrifice [id] toward a cost: it can't be sacrificed ([Mechanic.CantBeSacrificed], CR 701.21a), or, for the cost
+    /** Whether [player] can't sacrifice [id] toward a cost: they don't control it, it can't be sacrificed ([Mechanic.CantBeSacrificed], CR 701.21a), or, for the cost
      * of a spell [player] casts or an ability they activate ([castOrActivate]; [manaAbility]: a mana ability), an effect bars it
      * ([Mechanic.CantSacrificeToCastOrActivate], CR 601.2h, 602.2b). */
     fun sacrificeBarred(snap: Snapshot, player: PlayerId, id: ObjectId, castOrActivate: Boolean, manaAbility: Boolean): Boolean {
+        // cr 22: nor another player's permanent (CR 701.21a, 118.3): an Equipment its creature's new controller doesn't control (CR 301.5d)
+        if (snap.view[id]?.let { it.zone == Zone.Battlefield && it.controller != player } == true) return true
         if (snap.view[id]?.has { it is Mechanic.CantBeSacrificed } == true) return true
         if (!castOrActivate) return false
         val bars = snap.view.players[player]?.mechanics.orEmpty().mapNotNull { a ->

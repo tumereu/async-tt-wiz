@@ -511,7 +511,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 val key = "add:${inst.origin.key}"
                 when {
                     m.optional -> optionalTimes(inst)?.takeIf { it > 0 }?.let { add(Costs.Contribution(key, m.cost, it, Costs.Printed(inst.origin))) }
-                    m.times != null -> eval.value(m.times!!).takeIf { it > 0 }?.let { add(Costs.Contribution(key, m.cost, it, Costs.Printed(inst.origin))) }
+                    m.times != null -> timesOf(m).takeIf { it > 0 }?.let { add(Costs.Contribution(key, m.cost, it, Costs.Printed(inst.origin))) }
                     else -> add(Costs.Contribution(key, m.cost, printed = Costs.Printed(inst.origin)))
                 }
             }
@@ -1391,6 +1391,21 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         if (pre != null && chosen != null) b.with(pre, chosen) else b
     }
 
+    /** cr 14: how often [m], an additional cost with [Mechanic.AdditionalCost.times], is paid. Entwine's is once when all modes are chosen instead of just
+     * the number the card says, which the expansion can't see (CR 702.42a, 601.2f). */
+    fun timesOf(m: Mechanic.AdditionalCost): Int =
+        if (m.keyword != Keyword.Entwine.Kind) eval.value(m.times!!)
+        else instructions.modes?.let { modes -> if (choices.modes.size == modes.options.size && choices.modes.size > printedModes(modes)) 1 else 0 } ?: 0
+
+    private fun moreModes(modes: arcanum.api.Modes): Boolean = modes.maxIf != null && holdsAsCast(modes.maxIf!!)
+
+    /** The most modes that may be chosen by what the card says, entwine aside. */
+    private fun printedModes(modes: arcanum.api.Modes): Int {
+        val printed = if (moreModes(modes)) modes.maxIfCount ?: modes.max else modes.max
+        // msh: "choose up to X"
+        return modes.maxCount?.let { minOf(printed, maxOf(modes.min, eval.value(it))) } ?: printed
+    }
+
     /** The decision that asks [q]. */
     fun decision(q: Question, id: DecisionId): Decision = when (q) {
         is Question.Modes -> {
@@ -1398,21 +1413,20 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             // znr chunk 05: "{1}: Choose one that hasn't been chosen this turn —": the modes this object chose this turn (CR 700.2)
             val chosenThisTurn = if (!q.modes.onlyUnchosenThisTurn) emptySet() else snap.state.obj(sourceId)?.uses?.modeTurns.orEmpty()
                 .filter { it.turn == snap.state.turn.number }.mapNotNull { it.key.toIntOrNull() }.toSet()
-            val raised = q.modes.maxIf != null && holdsAsCast(q.modes.maxIf!!)
-            val printed = if (raised) q.modes.maxIfCount ?: q.modes.max else q.modes.max
-            // msh: "choose up to X"
-            val counted = q.modes.maxCount?.let { minOf(printed, maxOf(q.modes.min, eval.value(it))) } ?: printed
-            // CR 702.42a: entwine lets every mode be chosen (its cost is added once more than the printed number are)
+            val raised = moreModes(q.modes)
+            val counted = printedModes(q.modes)
+            // CR 702.42a: entwine lets every mode be chosen instead of the printed number ([timesOf]: then its cost is added)
             val entwine = additionalCosts.any { it.second.keyword == arcanum.api.Keyword.Entwine.Kind }
             val max = if (entwine) maxOf(counted, q.modes.options.size) else counted
             // ecl: "Choose one. If …, choose both instead": exactly that many
             // dsk backfill: "choose one or more instead" keeps the minimum (CR 700.2d)
             // reaudit fixes 02: "choose any number instead" may be none (CR 107.1c)
             val min = if (raised && q.modes.minIfCount != null) q.modes.minIfCount!!
-                else if (raised && q.modes.min == q.modes.max && !q.modes.upToMaxIf) max else q.modes.min
+                else if (raised && q.modes.min == q.modes.max && !q.modes.upToMaxIf) counted else q.modes.min
             Decision.Modes(id, modesChooser(), sourceId, q.modes.options.mapIndexed { i, m ->
                 ModeOption(i, m.text, available = !(q.modes.onlyUnchosen && i in chosenBefore) && i !in chosenThisTurn && !modeWithoutTargets(m), pawprints = m.pawprints)
-            }, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit)
+            }, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit,
+                fewerThanAll = counted.takeIf { max > it + 1 })
         }
         is Question.OptionalCost -> if (q.mechanic.repeatable) Decision.ChooseNumber(id, player, sourceId, 0, null)
             // CR 601.2b, 601.2h: a cost that can't be paid now (a kicker's sacrifice while sacrificing to cast is barred) can only be declined

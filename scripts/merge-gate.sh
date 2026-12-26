@@ -16,6 +16,10 @@
 # side deleted; one only on the parser's VERSION line (OracleParser.kt; lanes bump it) by taking the higher plus one; one
 # only in the parser's rule lists (Sentences.kt, Phrases.kt; lanes add rules at the same spot) by keeping what both sides
 # added, if neither changed or deleted a line there. Conflicts in several of these files are resolved together.
+# A conflict only in the generated test-card fixture (tests/fixtures/card-catalog/AllPrintings.json; branches add e2e test
+# cards, which renumbers it), alone or with one on the VERSION line, is resolved by taking master's and recording it again
+# from the merge's test cards (a Gradle run in the verify worktree before the checks), unless the branch changed one of
+# its hand-edited sets (scripts/lib/test-card-fixture.py). When recording fails it stays a conflict (exit 4).
 # A merge that changes only documentation (docs/, release/notes/, *.md) runs only checkFeatureCatalog.
 # --light (set work's chunk merges, owner 2026-11-23: a chunk adds cards, the app's 30 minutes of checks after each one
 # are too slow): only the --extra checks run, no jvm, android, web or e2e stage; the set's close merges with the full
@@ -188,6 +192,7 @@ backlog=docs/backlog.md
 parser=arcanum-parser/src/commonMain/kotlin/arcanum/parser/OracleParser.kt
 sentences=${parser%/*}/Sentences.kt
 phrases=${parser%/*}/Phrases.kt
+fixture=tests/fixtures/card-catalog/AllPrintings.json
 # Branches add gallery rows at the end, so they clash there; both sides' rows are kept, ordered by number, unless both
 # used one number (a person picks then). Branches delete the backlog items they built, so neighbouring deletions clash; a
 # line either side deleted goes, one either side added stays. Lanes bump the parser's VERSION, so they clash on that line:
@@ -195,14 +200,21 @@ phrases=${parser%/*}/Phrases.kt
 # lanes add their rules at the same spot of the parser's long lists: when neither side changed or deleted a line there,
 # both additions are kept, master's (and those of the merges before this one) first (scripts/lib/additions-merge.py). The
 # first rule that reads a sentence wins, so that order can be wrong: the parser suites, which run on the merge, show it.
+# The test-card fixture is generated from the e2e tests' TestCards, and cards are renumbered when one is added: master's
+# copy is taken (scripts/lib/test-card-fixture.py) and recorded again, last, as that compiles the merge. Only alone or
+# beside the parser's VERSION: with any other file the merge is left for a person.
 # A conflict in any other file (or anything else in these) leaves the merge for a person.
 resolved() {
-    local file files how line lines=()
+    local file files how line lines=() record=
     files=$(git -C "$wt" diff --name-only --diff-filter=U)
     for file in $files; do
-        case $file in "$gallery"|"$backlog"|"$parser"|"$sentences"|"$phrases") ;; *) return 1 ;; esac
+        case $file in "$gallery"|"$backlog"|"$parser"|"$sentences"|"$phrases") ;; "$fixture") record=1 ;; *) return 1 ;; esac
     done
+    if [ -n "$record" ]; then
+        for file in $files; do case $file in "$fixture"|"$parser") ;; *) return 1 ;; esac; done
+    fi
     for file in $files; do
+        [ "$file" != "$fixture" ] || continue
         case $file in
             "$gallery") python3 "$wt/scripts/lib/gallery-merge.py" "$wt/$gallery" 2>>"$log" || return 1
                 how="both sides' rows kept, ordered by number" ;;
@@ -215,6 +227,17 @@ resolved() {
         git -C "$wt" add "$file" || return 1
         lines+=("resolved $file: $how")
     done
+    if [ -n "$record" ]; then
+        how=$(cd "$wt" && python3 "$gate_lib/test-card-fixture.py" ours 2>&1) || { say "$how"; return 1; }
+        # --rerun: Gradle doesn't know that the test writes the file, so after an earlier recording from the same master
+        # and cards it would call the task up to date and leave master's copy. Staged even when recording failed, or
+        # aborting the merge would refuse to touch it.
+        stage fixture :androidApp:testDebugUnitTest --rerun -PtestCards=record --tests '*TestCardsFixtureTest*'
+        how=$?
+        git -C "$wt" add "$fixture" || return 1
+        [ $how = 0 ] || { say "recording the test-card fixture again after a conflict with master failed (see $broke)"; return 1; }
+        lines+=("Re-recorded the test-card fixture after a conflict with master")
+    fi
     for line in "${lines[@]}"; do say "$line"; done # not before every file is: a merge left for a person has none resolved
 }
 merged() { # merged <commit> <message>: the commit merged onto the verify worktree's HEAD; after a conflict the worktree

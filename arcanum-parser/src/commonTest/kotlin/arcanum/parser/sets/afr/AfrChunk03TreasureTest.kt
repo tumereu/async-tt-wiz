@@ -197,7 +197,7 @@ class AfrChunk03TreasureTest {
         pt = "3/2",
         text = "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token.",
     ) parsesTo abilities(
-        static(Mechanic.Replacement(EventPattern.CreateToken(and(sub("Treasure"), you)), modify = listOf(Modification.AlsoCreate(treasure, n(1))))),
+        static(Mechanic.Replacement(EventPattern.CreateToken(and(sub("Treasure"), ObjectFilter.OwnedBy(PlayerFilter.You))), modify = listOf(Modification.AlsoCreate(treasure, n(1))))),
     )
 
     // CR 700.2, 207.2d; CR 701.49a (venture)

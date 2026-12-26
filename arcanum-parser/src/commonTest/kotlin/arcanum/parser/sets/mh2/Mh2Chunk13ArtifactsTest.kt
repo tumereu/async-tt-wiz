@@ -68,7 +68,7 @@ class Mh2Chunk13ArtifactsTest {
     ) parsesTo abilities(
         // CR 614.5: one replacement effect, applied once to an event
         static(
-            Mechanic.Replacement(EventPattern.CreateToken(and(ObjectFilter.Or(listOf(sub("Clue"), sub("Food"), sub("Treasure"))), you)),
+            Mechanic.Replacement(EventPattern.CreateToken(and(ObjectFilter.Or(listOf(sub("Clue"), sub("Food"), sub("Treasure"))), ObjectFilter.OwnedBy(PlayerFilter.You))),
                 modify = listOf(Modification.CreateInstead(clue), Modification.AlsoCreate(food, Value.EventAmount), Modification.AlsoCreate(treasure, Value.EventAmount))),
         ),
     )

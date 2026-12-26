@@ -136,7 +136,18 @@ data class TurnState(
     /** While this is an extra turn: the active player of the last turn that wasn't one. Extra turns are added directly after a turn
      * (CR 500.7), so once they are over the turn order goes on from that player. Null: this turn isn't an extra turn. */
     val orderFrom: PlayerId? = null,
+    // reaudit cr 17
+    /** How many upkeep steps of each player have begun this game, one under way included ("since the beginning of your last upkeep",
+     * CR 702.30a: turn numbers don't tell, as upkeep steps are skipped and added). */
+    val upkeeps: Map<PlayerId, Int> = emptyMap(),
 ) {
+    /** Control of an object by [player] beginning now. */
+    internal fun controlStarts(player: PlayerId) = ControlSince(player, number, upkeeps[player] ?: 0)
+
+    /** This turn with its [step] begun: an upkeep step is counted. */
+    internal fun begun(step: TurnStep): TurnState =
+        copy(step = step, upkeeps = if (step == TurnStep.Upkeep) upkeeps + (active to (upkeeps[active] ?: 0) + 1) else upkeeps)
+
     // cr 20
     /** Every control of a player during this turn, oldest first: [controlledBefore], then [controlled]. */
     val controls: List<PlayerControl> get() = controlledBefore + listOfNotNull(controlled)

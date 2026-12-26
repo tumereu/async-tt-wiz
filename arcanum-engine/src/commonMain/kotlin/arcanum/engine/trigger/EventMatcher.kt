@@ -442,13 +442,17 @@ internal object EventMatcher {
 
     /** Zone-change parts of [change]: moves, and tokens and emblems coming into existence (CR 111.1, 603.6a). */
     private fun moves(change: Change): List<Move> = when (change) {
-        is Change.ZoneChange -> change.moves
+        // reaudit cr 17, CR 603.6c, 702.26k: a phased-out permanent leaves only as a player leaves the game, and that isn't a zone change
+        // to any ability
+        is Change.ZoneChange -> if (change.moves.none(::phasedOutLeaving)) change.moves else change.moves.filterNot(::phasedOutLeaving)
         is Change.Created -> change.objects.map { p ->
             // A created token comes from nowhere; its "before" is itself, never matched as a leaving object.
             Move(p.obj.copy(zone = Zone.Outside), p.obj, -1, p.index, change.meanings + Meaning.Entered)
         }
         else -> emptyList()
     }
+
+    private fun phasedOutLeaving(m: Move): Boolean = m.from == Zone.Battlefield && m.before.phasedOut
 
     // cr 20
     /** Whether [pattern] is about a card being put into a zone from anywhere, which each card of a merged or melded permanent is (CR 713.8,
@@ -682,6 +686,8 @@ internal object EventMatcher {
         if (change is Change.Attached) {
             val from = change.before ?: return emptyList()
             if (change.after == from) return emptyList()
+            // reaudit cr 17, CR 702.26j: one becoming unattached as it phases in
+            if (e.board.state.obj(change.id)?.phasedOut == true) return emptyList()
             return listOfNotNull(unattachedFrom(change.id, from))
         }
         // rix chunk 02: an Aura, Equipment or Fortification that leaves the battlefield while attached becomes unattached from what it was

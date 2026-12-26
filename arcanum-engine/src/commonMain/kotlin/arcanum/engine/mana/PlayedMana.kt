@@ -64,7 +64,7 @@ internal class PlayedMana(
     val root = Board(start, emptyList(), emptyList(), funds, funds, emptySet(), keyOf(began, funds))
 
     /** [o] but for what tells it from one just alike without a difference to a payment: since when it is there, and how often it was used in earlier turns. */
-    private fun plain(o: GameObject): Any = o.copy(id = ObjectId.Card(NOBODY, 0), timestamp = 0, controlSince = o.controlSince?.copy(turn = 0),
+    private fun plain(o: GameObject): Any = o.copy(id = ObjectId.Card(NOBODY, 0), timestamp = 0, controlSince = o.controlSince?.copy(turn = 0, upkeeps = null),
         uses = if (o.uses.activations.isEmpty()) o.uses else o.uses.copy(activations = o.uses.activations.filter { it.turn == began.turn.number }))
 
     /** What tells the game in [state] from the others a payment may come to: not which of several alike was used, nor in which order, where that is all the difference. */

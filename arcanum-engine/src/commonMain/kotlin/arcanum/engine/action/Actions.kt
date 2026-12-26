@@ -40,7 +40,6 @@ import arcanum.engine.query.Evaluator
 import arcanum.engine.resolution.Scope
 import arcanum.engine.resolution.Steps
 import arcanum.engine.state.Bindings
-import arcanum.engine.state.ControlSince
 import arcanum.engine.state.CounterEntry
 import arcanum.engine.state.EffectId
 import arcanum.engine.state.EffectObject
@@ -1987,7 +1986,7 @@ internal object Actions {
         // cr 42, CR 110.2b: a copy another player gained control of entered under that player by the effect that goes on applying to it; by default it is
         // under who put it on the Stack
         val byDefault = requests.singleOrNull()?.let { r -> r.defaultController?.let { p -> all.map { t ->
-            if (t.controller == r.controller) t.copy(controller = p, controlSince = ControlSince(p, act.state.turn.number)) else t } } } ?: all
+            if (t.controller == r.controller) t.copy(controller = p, controlSince = act.state.turn.controlStarts(p)) else t } } } ?: all
         act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
         prepared.forEach { p ->
@@ -2059,7 +2058,7 @@ internal object Actions {
                 // cr 22: its own "enters under the control of an opponent of your choice" (CR 616.1b, 614.12a): the player its "as enters" choice of
                 // this replacement chose just before, kept on the token's memory
                 is Modification.EntersUnderControlOf -> e.with(e.ctx.copy(enteringMemory = o.linked)).players(mod.players).firstOrNull()?.let { p ->
-                    now.copy(o = o.copy(controller = p, controlSince = ControlSince(p, act.state.turn.number))) } ?: now
+                    now.copy(o = o.copy(controller = p, controlSince = act.state.turn.controlStarts(p))) } ?: now
                 is Modification.EntersAs -> now.copy(entersAs = now.entersAs + mod.mechanics)
                 is Modification.EntersWithAbilities -> now.copy(entersAs = now.entersAs + Mechanic.GainAbilities(mod.abilities))
                 // trk: "instead it enters tapped and attacking" (CR 508.4): chosen as the tokens are created
@@ -2102,7 +2101,7 @@ internal object Actions {
         fun made(f: arcanum.engine.state.CopiableValues, id: ObjectId.Card, timestamp: Long) = GameObject(
             id = id, owner = owner, controller = under,
             zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = tapped,
-            timestamp = timestamp, controlSince = ControlSince(under, act.state.turn.number), attachedTo = attachTo,
+            timestamp = timestamp, controlSince = act.state.turn.controlStarts(under), attachedTo = attachTo,
             cast = arcanum.engine.state.castFacts(fromSpellCopy),
             // akh chunk 04: embalmed as it is created (CR 702.128b), so its own replacements of its entering see it (CR 614.12)
             marks = marks.filter { Zone.Battlefield in arcanum.api.MarkRules.of(it).zones }.distinct(),
@@ -2212,16 +2211,20 @@ internal object Actions {
             // cr 18: a condition of the token's own ability, for the token as it will exist (bloodthirst, CR 702.54a, 614.12)
             fun holds(r: Replacement, o: GameObject) = r.mechanic.condition?.let {
                 Evaluator(boardWith(o), Context(you = r.controller, self = o.id, names = r.names)).holds(it) } ?: true
-            fun firstOf(kind: (Modification) -> Boolean): Replacement? = Replacements.candidates(act, cause).firstOrNull { r ->
-                r.key !in early && r.key !in controlApplied && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind) &&
-                    Replacements.matches(act, r, Change.Created(listOf(Placed(shaped, 0))), boardWith(shaped)).isNotEmpty()
-            }
-            firstOf { it is Modification.EntersUnderControlOf }?.let { r ->
+            // rix sweep, CR 616.1b, c: which of several is the choice of the player the token would enter under
+            fun firstOf(kind: (Modification) -> Boolean): Replacement? = Replacements.candidates(act, cause).filter { r ->
+                r.key !in early && r.key !in controlApplied && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind)
+            }.mapNotNull { r -> Replacements.matches(act, r, Change.Created(listOf(Placed(shaped, 0))), boardWith(shaped)).firstOrNull()?.let { r to it } }
+                .ifEmpty { null }?.let { Replacements.choose(act, it, shaped.controller ?: controller, cause.source).first }
+            // rix sweep, CR 616.1f: each such effect in turn, as those before it leave the token's controller (Alice's takes Carol's token, then Carol's
+            // applies to a token that would enter under an opponent of hers), as for a card
+            while (true) {
+                val r = firstOf { it is Modification.EntersUnderControlOf } ?: break
                 early += r.key
                 Replacements.useUp(act, r, eventUses)
                 val e = Evaluator(boardWith(shaped), Context(you = r.controller, self = r.source ?: shaped.id, names = r.names))
                 r.mechanic.modify.filterIsInstance<Modification.EntersUnderControlOf>().firstNotNullOfOrNull { e.players(it.players).firstOrNull() }
-                    ?.let { p -> shaped = shaped.copy(controller = p, controlSince = ControlSince(p, act.state.turn.number)) }
+                    ?.let { p -> shaped = shaped.copy(controller = p, controlSince = act.state.turn.controlStarts(p)) }
             }
             // cr 12: and its own "enter as a copy of", as created or as the copy it enters as by now (a token that's a copy of a Clone, CR 707.5),
             // each copied object's once (CR 614.5); a later copy effect replaces the counters an earlier one's exception gives (CR 707.9e)

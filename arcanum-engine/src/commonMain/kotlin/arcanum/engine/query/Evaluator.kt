@@ -804,9 +804,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     internal fun matchesAbility(filter: ObjectFilter.AbilityOf, item: arcanum.engine.state.StackItem): Boolean {
         if (item.kind != StackItemKind.Activated && item.kind != StackItemKind.Triggered) return false
         val ability = item.ability
+        // cr 26, CR 116.2, 602.1: a special action (suspending, plotting, turning face up), a provisional item while its cost is paid, isn't an
+        // activated ability: only a filter naming its kind or keyword matches it ("foretelling costs {1} less", "mana only to unlock a door")
+        val special = ability is Ability.SpecialAction
         val kindOk = when (filter.kind) {
-            null -> true
-            AbilityKind.Activated -> item.kind == StackItemKind.Activated
+            null -> !special || filter.keyword != null
+            AbilityKind.Activated -> item.kind == StackItemKind.Activated && !special
             AbilityKind.Triggered -> item.kind == StackItemKind.Triggered
             AbilityKind.Static -> false
             AbilityKind.Mana -> ability?.isManaAbility() == true
@@ -849,6 +852,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // CR 509.1h, 508.4d: unblocked once blockers are declared
         Status.Unblocked -> state.combat?.let { c -> c.blocksDecided && c.attackers.any { it.id == id && !it.blocked } } == true
         Status.Goaded -> o?.goadedBy?.isNotEmpty() == true
+        // reaudit cr 17, CR 702.30a: during that player's upkeep, the last one is the one before it
+        Status.CameUnderControlSinceLastUpkeep -> o?.controlSince?.let { since ->
+            val begun = (state.turn.upkeeps[since.player] ?: 0) - (since.upkeeps ?: return@let false)
+            val underWay = state.turn.active == since.player && state.turn.step == arcanum.api.TurnStep.Upkeep
+            controllerOf(id) == since.player && begun <= (if (underWay) 1 else 0)
+        } == true
         // mkm: one that left is read as it last existed ("if the sacrificed creature was suspected", CR 608.2h)
         is Status.Marked -> (o?.marks ?: lki(id)?.marks)?.contains(status.mark) == true
     }

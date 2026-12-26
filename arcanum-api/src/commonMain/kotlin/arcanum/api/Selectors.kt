@@ -512,6 +512,10 @@ sealed interface Players {
      * protector isn't one, CR 506.3, 508.1b); for a creature that left the battlefield or phased out, the one it was attacking as it last
      * existed there (CR 608.2h). None for one that isn't or wasn't attacking then. */
     @Serializable @SerialName("attacked-by") data class AttackedBy(val attackers: Objects) : Players
+    /** reaudit cr 27: the players [by] attacked with a creature this combat: those creatures were declared as attackers attacking (CR 508.6),
+     * whatever has become of the creatures since. Not one attacked only through a planeswalker or battle (CR 508.1b), nor by a creature put onto
+     * the battlefield attacking (CR 508.4). None outside a combat with declared attackers. */
+    @Serializable @SerialName("attacked-this-combat") data class AttackedThisCombat(val by: Players) : Players
 }
 
 /** A test a player passes or not, relative to the ability's controller ("you", "an opponent"). */

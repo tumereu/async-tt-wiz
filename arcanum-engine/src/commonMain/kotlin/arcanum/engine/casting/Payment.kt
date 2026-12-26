@@ -109,9 +109,8 @@ internal object Payment {
         var paidWith: Map<ManaPaymentWay, List<ObjectId>> = emptyMap()
         // CR 702.132a: the assisting player pays their part of the generic mana first, with their own mana
         // (CR 106.6: spent to cast this spell, so mana restricted to such spells pays; CR 800.4f: not paid by a player who left)
-        plan.choices.assist?.let { a ->
-            if (a.player != null && plan.assistPaid > 0) payOnResolution(act, a.player, ManaCost(listOf(arcanum.api.ManaSymbol.Generic(plan.assistPaid))),
-                a.uses ?: refuse("The assisting player hasn't paid"), spell = plan)
+        val assisted = plan.choices.assist?.let { a ->
+            if (a.player != null && plan.assistPaid > 0) Assisted(a.player, payAssist(act, plan, a.player, a.uses ?: refuse("The assisting player hasn't paid"))) else null
         }
         if (total.hasMana && plan.manaToPay.symbols.isEmpty() && uses.isNotEmpty()) refuse("Nothing left to pay with mana")
         if (total.hasMana && plan.manaToPay.symbols.isNotEmpty()) {
@@ -133,8 +132,24 @@ internal object Payment {
         return when {
             plan.isManaAbility -> finishManaAbility(act, plan, names, nested, triggered, order)
             plan.isSpecialAction -> finishSpecialAction(act, plan, names)
-            plan.isSpell -> finishSpell(recorder, plan, names, snapshots, spent, paidWith)
+            plan.isSpell -> finishSpell(recorder, plan, names, snapshots, spent, paidWith, assisted)
             else -> finishAbility(recorder, plan, names, snapshots, spent)
+        }
+    }
+
+    /** Assist (CR 702.132a): the mana [player] spent on the spell for its caster. */
+    private class Assisted(val player: PlayerId, val spent: List<ManaUnit>)
+
+    /** CR 702.132a: [player] pays the part of [plan]'s generic mana they said they would, with [uses]; returns the mana spent. */
+    private fun payAssist(act: Act, plan: Plan, player: PlayerId, uses: List<ManaUse>): List<ManaUnit> =
+        payOnResolution(act, player, ManaCost(listOf(arcanum.api.ManaSymbol.Generic(plan.assistPaid))), uses, spell = plan)
+
+    /** reaudit cr 27: refuses [uses] that don't pay the assisting player's part of [plan] as they answer (CR 118.3), tried on a copy of the game: the
+     * caster, who is asked for the rest next, can't change them. What paying would ask is asked when it is paid. */
+    fun checkAssist(state: arcanum.engine.state.GameState, plan: Plan, player: PlayerId, uses: List<ManaUse>) {
+        try {
+            payAssist(Act(Recorder(state.deepCopy()), Asker.NONE), plan, player, uses)
+        } catch (_: arcanum.engine.action.NeedDecision) {
         }
     }
 
@@ -211,10 +226,10 @@ internal object Payment {
      * mana [uses] names, life for Phyrexian symbols (CR 107.4f); refused unless it pays the whole cost (CR 118.3). The
      * mana pays for no spell, so restricted mana can't be spent, except "to pay a cost that contains {C}" (ogw chunk 01); [spell]: the cast
      * it is spent on instead (assist, CR 702.132a), restrictions read against that spell, provisionally on the Stack (CR 106.6). [xCost]:
-     * the cost contains {X} (CR 107.3). ogw fix 11: [life]: what the rest of the cost pays after it.
+     * the cost contains {X} (CR 107.3). ogw fix 11: [life]: what the rest of the cost pays after it. Returns the mana spent.
      */
     fun payOnResolution(act: Act, player: PlayerId, cost: ManaCost, uses: List<ManaUse>, spell: Plan? = null, xCost: Boolean = spell?.total?.hasX == true,
-                        life: List<arcanum.engine.mana.LifeAmount> = emptyList()) {
+                        life: List<arcanum.engine.mana.LifeAmount> = emptyList()): List<ManaUnit> {
         val recorder = act.recorder
         if (uses.any { it is ManaUse.Special }) refuse("Only mana and life pay a cost while resolving")
         val poolBefore = recorder.state.player(player).manaPool
@@ -245,6 +260,7 @@ internal object Payment {
         if (usedIndices.isNotEmpty()) {
             recorder.record(Changes.manaPool(recorder.state, player, poolNow.filterIndexed { i, _ -> i !in usedIndices }, listOf(Meaning.ManaSpent)))
         }
+        return poolNow.filterIndexed { i, _ -> i in usedIndices }
     }
 
     /**
@@ -821,9 +837,12 @@ internal object Payment {
     }
 
     private fun finishSpell(
-        recorder: Recorder, plan: Plan, names: Bindings, snapshots: List<ObjectSnapshot>, spent: List<ManaUnit>,
-        paidWith: Map<ManaPaymentWay, List<ObjectId>>,
+        recorder: Recorder, plan: Plan, names: Bindings, snapshots: List<ObjectSnapshot>, own: List<ManaUnit>,
+        paidWith: Map<ManaPaymentWay, List<ObjectId>>, assisted: Assisted?,
     ): Progress {
+        // reaudit cr 27, CR 702.132a, 106.6, 601.2h: the mana an assisting player paid is spent to cast the spell too; what it does is by who spent it
+        val by = assisted?.spent.orEmpty().map { it to assisted!!.player } + own.map { it to plan.player }
+        val spent = by.map { it.first }
         val s = recorder.state
         val id = plan.itemId
         val o = s.objOrThrow(id)
@@ -878,7 +897,9 @@ internal object Payment {
         recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)))
         NextSpells.useUp(recorder, id)
         arcanum.engine.prepare.Prepare.onCast(recorder, id) // fra: CR 723.3c
-        spentOnSpells(recorder, plan.player, spent.size)
+        // CR 700.14: each player's own mana counts for them, an assisting player's too
+        spentOnSpells(recorder, plan.player, own.size)
+        assisted?.let { spentOnSpells(recorder, it.player, it.spent.size) }
         // CR 702.127a: an aftermath half cast from a graveyard is exiled whatever let it be cast from there
         val aftermath = plan.castFrom == Zone.Graveyard && o.definition.faces.getOrNull(plan.way.face)?.abilities.orEmpty().any { it == Keyword.Aftermath }
         if (aftermath) recorder.record(Changes.effect(recorder.state) { t -> leavesStackTo(id, plan.player, arcanum.api.Destination(Zone.Exile), null, t, s.turn.number) })
@@ -919,19 +940,19 @@ internal object Payment {
                 activations = Legality.counted(source.uses.activations, Legality.alternativeKey(origin), recorder.state.turn.number))))
         }
         // CR 106.6a: mana that gives the spell something
-        spent.filter { it.spellGets.isNotEmpty() }
-            .filter { unit -> unit.spellGetsIf?.let { recorder.snapshot().evaluator(plan.player, self = unit.source).matches(it, id) } ?: true }
-            .forEachIndexed { i, unit ->
+        by.filter { (unit, _) -> unit.spellGets.isNotEmpty() }
+            .filter { (unit, player) -> unit.spellGetsIf?.let { recorder.snapshot().evaluator(player, self = unit.source).matches(it, id) } ?: true }
+            .forEachIndexed { i, (unit, player) ->
             recorder.record(Changes.effect(recorder.state) { t ->
                 // the permanent a creature spell becomes keeps what the mana gave it (CR 106.6a, "it gains haste")
                 EffectObject(EffectId("mana:$id:$i"), unit.spellGets, affects = null, locked = listOfNotNull(id, (id as? ObjectId.Card)?.next()), source = unit.source,
-                    controller = plan.player, timestamp = t, createdTurn = s.turn.number, duration = unit.spellGetsUntil ?: Duration.Indefinitely)
+                    controller = player, timestamp = t, createdTurn = s.turn.number, duration = unit.spellGetsUntil ?: Duration.Indefinitely)
             })
         }
         // CR 106.6, 603.7a: mana that creates a delayed trigger "when that mana is spent": one trigger for each such mana, with the
         // spell as its event object (an ability on the Stack above the spell, CR 603.3)
-        spent.filter { it.whenSpent != null }.map { unit ->
-            arcanum.engine.decision.WaitingTrigger(plan.player, Ability.Triggered(arcanum.api.Trigger.On(emptyList()), unit.whenSpent!!), null, unit.source,
+        by.filter { (unit, _) -> unit.whenSpent != null }.map { (unit, player) ->
+            arcanum.engine.decision.WaitingTrigger(player, Ability.Triggered(arcanum.api.Trigger.On(emptyList()), unit.whenSpent!!), null, unit.source,
                 event = arcanum.engine.state.TriggerEvent(objects = listOf(arcanum.engine.state.RoleObjects(arcanum.api.EventRole.Object, listOf(id)))))
         }.let { arcanum.engine.trigger.Triggers.addWaiting(recorder, it) }
         // CR 608.2g: no player receives priority after a spell cast while another resolves

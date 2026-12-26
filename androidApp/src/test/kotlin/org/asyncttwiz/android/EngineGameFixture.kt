@@ -140,6 +140,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val BLUE_NOTE = "Blue Note"
         /** STK-024, STK-161: a free source of two colours ({R} or {U}). */
         const val FORK = "Ember Fork"
+        /** STK-160, STK-161: a free source whose own {R} life may pay (CR 107.4f): "{R/P}, {T}: Add {G}{G}." */
+        const val ORCHID = "Ember Orchid"
+        /** {2}{G}{G}: the Orchid's mana and two more. */
+        const val ORCHID_VOW = "Orchid Vow"
         /** STK-049: "When this creature enters, you may pay {1}. If you do, draw a card." */
         const val TOLLKEEPER = "Ember Tollkeeper"
         const val SIGNET = "Ember Signet"
@@ -414,6 +418,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("cart", Choices.CART, "Artifact — Vehicle", "Crew 2", "3", "3"),
         free("elders", Choices.ELDERS, "Creature — Human Citizen", "Tap two untapped creatures you control: Add one mana of any color.", "1", "1"),
         free("fork", Choices.FORK, "Artifact", "{T}: Add {R} or {U}."),
+        free("orchid", Choices.ORCHID, "Artifact", "{R/P}, {T}: Add {G}{G}."),
+        Invented(DefinitionFace("orchidvow", Choices.ORCHID_VOW, typeLine = "Sorcery", manaCost = "{2}{G}{G}", rulesText = "Draw a card."),
+            OracleCard(Choices.ORCHID_VOW, "{2}{G}{G}", "Sorcery", "Draw a card.")),
         free("lantern", Choices.LANTERN, "Artifact", "{T}: Add {R}.\n{2}: You gain 1 life."),
         free("culling", Choices.CULLING, "Sorcery", "For each creature, its controller sacrifices it unless they pay 2 life."),
         free("hoarder", Choices.HOARDER, "Creature — Elemental", "This creature enters with three +1/+1 counters on it.\nWhen this creature " +

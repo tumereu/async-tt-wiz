@@ -41,7 +41,8 @@ import org.asyncttwiz.appui.AppPlatform
 class PayOnTableTest {
     @get:Rule val compose = createComposeRule()
     private var deck = listOf(Choices.FORK, Choices.BLUE_NOTE, "Mountain")
-    private val kit by lazy { EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = deck))) }
+    private var hand = emptyList<String>()
+    private val kit by lazy { EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = deck, aliceHand = hand))) }
     private val toolkit get() = kit.toolkit
     private var version by mutableIntStateOf(0)
 
@@ -100,6 +101,42 @@ class PayOnTableTest {
         compose.waitForIdle()
         assertEquals(arcanum.api.Color.Red, (toolkit.cast.paidWith(fork) as arcanum.engine.decision.ManaUse.Ability).color)
         compose.onNode(hasTestTag("main-button") and hasContentDescription("Cast")).assertIsNotEnabled()
+    }
+
+    // STK-160, STK-161 (owner, 2026-12-26), CR 107.4f, 601.2g: Ember Orchid ("{R/P}, {T}: Add {G}{G}") with a Shard and a Lantern pays Orchid Vow
+    // ({2}{G}{G}) only when life pays its own cost: Autotap's payment says so on its chip, which opens both ways and overlaps no other chip
+    @Test fun aSourcePaidWithLifeSaysSoOnItsChipAndInItsWays() {
+        deck = listOf(Choices.ORCHID, Choices.SHARD, Choices.LANTERN, Choices.ORCHID_VOW)
+        hand = deck
+        kit.opening()
+        val orchid = kit.atw(kit.hand(Choices.ORCHID).first())
+        val shard = kit.atw(kit.hand(Choices.SHARD).first())
+        val lantern = kit.atw(kit.hand(Choices.LANTERN).first())
+        for ((card, name) in listOf(orchid to Choices.ORCHID, shard to Choices.SHARD, lantern to Choices.LANTERN)) {
+            assertTrue(toolkit.cast.start(card), "$name is cast: ${toolkit.error}")
+            kit.playOn("$name on the battlefield") { card in kit.field(name).map(kit::atw) && kit.aliceMain() }
+        }
+        toolkit.cast.autotap = false
+        val vow = kit.atw(kit.hand(Choices.ORCHID_VOW).first())
+        render()
+        assertTrue(toolkit.cast.start(vow), "Orchid Vow's panel: ${toolkit.error}")
+        toolkit.layoutState.value = toolkit.layoutState.value.copy(camera = TableCamera(y = 150f))
+        refresh()
+        for (source in listOf(shard, lantern, orchid)) { kit.tap(kit.item(source)); refresh() }
+        assertEquals(3, toolkit.cast.paySources().size, "all three pay: ${toolkit.cast.paySources()}")
+        compose.onNode(hasTestTag("main-button") and hasContentDescription("Cast")).assertIsEnabled()
+        val chips = compose.onAllNodes(hasTestTag(PAY_CHIP_TAG)).fetchSemanticsNodes().map { it.boundsInRoot }
+        assertEquals(3, chips.size)
+        for ((i, one) in chips.withIndex()) for (other in chips.drop(i + 1)) assertTrue(!one.overlaps(other), "chips apart: $one, $other")
+        compose.onNode(hasContentDescription("Pays Pay 2 life: Add {G}{G}: ", substring = true)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Pay with Pay 2 life: Add {G}{G}, paying").assertExists()
+        compose.onNodeWithContentDescription("Pay with {G}").assertExists()
+        captureShot("$SCREENSHOTS/cast-panel/source-ways-life.png",
+            "Alice casts Orchid Vow ({2}{G}{G}) with Autotap off, panned the table up and tapped her Ember Shard, her Ember Lantern and her Ember Orchid (\"{R/P}, {T}: Add {G}{G}\"): with no mana left for the Orchid's own cost, life pays it, as its amber chip says, \"Pay 2 life: Add {G}{G}\"; a tap on the chip opened its two ways, {G} with mana and the one with life (marked).")
+        compose.onNodeWithContentDescription("Pay with {G}").performClick()
+        compose.waitForIdle()
+        assertEquals(null, (toolkit.cast.paidWith(orchid) as arcanum.engine.decision.ManaUse.Ability).lifeFor)
     }
 
     // STK-049, STK-168, TRN-063, TRN-114 (owner playtest 2026-11-09), CR 118.12: Ember Tollkeeper's "you may pay {1}" is the slim bar "Pay {1}" with Don't

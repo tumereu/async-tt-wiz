@@ -1681,6 +1681,12 @@ internal object Mana {
         val different = s.yields.any { it.choice && it.combination && it.different }
         val colors = if (different && p.combination.isNotEmpty()) listOf(Answer.Colors(p.combination)) else p.combination.map { Answer.ColorChoice(it) }
         return ManaUse.Ability(s.id, s.origin, if (s.yields.any { it.choice }) p.color else s.colors.singleOrNull(), answers = s.answers + colors + s.order, triggered = p.triggered, lifeFor = s.lifeFor)
+            .also { if (s.lifeFor != null) it.adds = ownMana(p) }
+    }
+
+    /** The mana the activation [p] itself adds, each by its color (null: colorless): not what triggered mana abilities add to it. */
+    private fun ownMana(p: Pick): List<Color?> = p.source.yields.flatMap { y ->
+        if (y.combination && p.combination.isNotEmpty()) p.combination.flatMap { c -> List(y.each) { c } } else units(y, p.color, p.source.id).map { it.color }
     }
 
     private fun colorsOf(unit: ManaUnit, any: AsAnyColor, anyType: Boolean = false): Set<Color?> = when {

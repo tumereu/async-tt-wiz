@@ -271,7 +271,7 @@ private fun CostsMana(flows: SharedFlowController, play: TableBoard, payment: ar
                     val label = when (use) {
                         is ManaUse.Life -> "2 life"
                         is ManaUse.Special -> use.objects.joinToString { objectName(flows, play, it) }
-                        is ManaUse.Ability -> objectName(flows, play, use.source)
+                        is ManaUse.Ability -> org.asyncttwiz.automatum.ManaWays.named(objectName(flows, play, use.source), use)
                         is ManaUse.Pool -> ""
                     }
                     FilterChip(used != null, { flows.toggleMana(group) },

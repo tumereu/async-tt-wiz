@@ -460,6 +460,9 @@ object TestCards {
 
     /** A free source of two colours (STK-024, STK-161: its ways to pay). */
     val fork = card("Ember Fork", "Artifact", "{0}", "{T}: Add {R} or {U}.")
+    /** STK-160: a free source whose own {R} life may pay (CR 107.4f). */
+    val orchid = card("Ember Orchid", "Artifact", "{0}", "{R/P}, {T}: Add {G}{G}.")
+    val orchidVow = card("Orchid Vow", "Sorcery", "{G}{G}", "Draw a card.")
     /** STK-024, STK-162 (owner, 2026-11-14): a free creature whose mana ability taps other creatures (worded as a real such card). */
     val elders = card("Hearth Elders", "Creature — Human Citizen", "{0}", "Tap two untapped creatures you control: Add one mana of any color.", "1", "1")
     /** A free Vehicle with crew 2 (CR 702.122a). */

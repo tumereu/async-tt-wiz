@@ -308,7 +308,7 @@ class CastController(
         val pick = costPick ?: return false
         costPick = null
         var i = 0
-        val use = pick.use.copy(answers = pick.use.answers.map { a -> if (a is Answer.Objects && i++ == pick.choice.index) Answer.Objects(chosen) else a })
+        val use = pick.use.answering(pick.use.answers.map { a -> if (a is Answer.Objects && i++ == pick.choice.index) Answer.Objects(chosen) else a })
         AppLog.info("cast", "Payment: ${atwCard(use.source) ?: use.source}'s cost uses ${chosen.map { atwCard(it) ?: it.toString() }}, chosen by the payer " +
             "(listed ${pick.use.answers}); paying before ${paySources()}")
         val paying = mana.filter { it is ManaUse.Ability && it.source == use.source && it.ability == use.ability }

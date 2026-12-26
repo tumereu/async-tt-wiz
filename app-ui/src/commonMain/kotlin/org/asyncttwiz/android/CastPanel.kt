@@ -59,6 +59,7 @@ import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
 import org.asyncttwiz.automatum.CastFlow
 import org.asyncttwiz.automatum.ManaPicks
+import org.asyncttwiz.automatum.ManaWays
 import org.asyncttwiz.protocol.*
 
 /**
@@ -853,9 +854,14 @@ fun ManaSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, deci
                     val source = (group.first() as? ManaUse.Ability)?.source
                     if (source != null) {
                         val card = choiceCardOf(flow, play, viewer, source, tapped = used != null)
-                        ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { cast.toggleMana(group) }, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved)
-                            .semantics { contentDescription = "Mana source $label${if (used != null) ", tapped" else ""}" },
-                            badge = label.substringAfterLast(' '))
+                        // STK-160: a way paid with life is too long for the card's corner: its words are under it
+                        val life = ManaWays.lifeOf(use) > 0
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { cast.toggleMana(group) }, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved)
+                                .semantics { contentDescription = "Mana source $label${if (used != null) ", tapped" else ""}" },
+                                badge = label.substringAfterLast(' ').takeIf { !life })
+                            if (life) CardText(ManaWays.label(use), style = TextStyle(fontSize = 10.sp))
+                        }
                     } else FilterChip(used != null, { cast.toggleMana(group) },
                         modifier = Modifier.semantics { contentDescription = "Mana source $label${if (used != null) ", tapped" else ""}" },
                         label = { CardText(label, style = TextStyle(fontSize = 12.sp)) },
@@ -979,9 +985,9 @@ private class CostPickQuestions(private val cast: CastController, private val ch
 }
 
 /** A payment's use as the payment line names it: its source card, a pool mana by its colour ("Red mana from your pool", the
- * payment [payer]'s pool, [viewer] looking), "2 life". */
+ * payment [payer]'s pool, [viewer] looking), "2 life"; a source paid partly with life says so ([ManaWays.named]). */
 private fun useName(flow: FlowQuestions, play: TableBoard, use: ManaUse, payer: PlayerId?, viewer: String): String = when (use) {
-    is ManaUse.Ability -> objectName(flow, play, use.source) + usedWith(flow, play, use)
+    is ManaUse.Ability -> ManaWays.named(objectName(flow, play, use.source) + usedWith(flow, play, use), use)
     is ManaUse.Pool -> poolManaLook(flow, play, payer, viewer, use).words
     is ManaUse.Life -> "2 life"
     is ManaUse.Special -> use.objects.joinToString { objectName(flow, play, it) }
@@ -1219,7 +1225,8 @@ private fun copiedName(flow: FlowQuestions, play: TableBoard, id: ObjectId): Str
 }
 
 private fun manaLabel(flow: FlowQuestions, play: TableBoard, use: ManaUse, group: List<ManaUse>): String = when (use) {
-    is ManaUse.Ability -> objectName(flow, play, use.source) + usedWith(flow, play, use) + " " + group.filterIsInstance<ManaUse.Ability>()
+    is ManaUse.Ability -> if (ManaWays.lifeOf(use) > 0) useName(flow, play, use, null, "")
+        else objectName(flow, play, use.source) + usedWith(flow, play, use) + " " + group.filterIsInstance<ManaUse.Ability>()
         .map { it.color?.symbol ?: 'C' }.distinct().joinToString("/")
     // Drawn as its own tile (PoolManaTile), never by this label
     is ManaUse.Pool -> Faults.placeholder("CastPanel", "pool mana labelled without its colour", "Pool mana", mapOf("index" to "${use.index}"))

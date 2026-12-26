@@ -423,7 +423,19 @@ sealed interface ManaUse {
         /** The symbols of its own mana cost paid with 2 life each rather than mana: Phyrexian ones (CR 107.4f) and those an effect lets life pay ("For each {B} in a cost, you may pay
          * 2 life rather than pay that mana"), as its cost has them ("{B}{B}": 4 life); null when mana pays all of it. */
         val lifeFor: arcanum.api.ManaCost? = null,
-    ) : ManaUse
+    ) : ManaUse {
+        // ogw fix 9
+        /** All the mana the ability itself adds, in its order (null: colorless), without what triggered mana abilities add: "{G}{G}" is two green. For a host to show, so no part of which
+         * use this is (equality leaves it out). Said only for one paid partly with life ([lifeFor]) and read from the board; empty otherwise, and where an amount it announces decides it. */
+        var adds: List<Color?> = emptyList()
+            internal set
+
+        /** This use with [answers] in place of its own. */
+        fun answering(answers: List<Answer>): Ability = copy(answers = answers).also { it.adds = adds }
+
+        /** This use with [color] chosen for the next triggered mana ability it sets off. */
+        internal fun triggering(color: Color?): Ability = copy(triggered = triggered + color).also { it.adds = adds }
+    }
     /** Tap or exile [objects] another way ([arcanum.api.ManaPaymentWay]). */
     @Serializable @SerialName("special") data class Special(val way: arcanum.api.ManaPaymentWay, val objects: List<ObjectId>) : ManaUse
     /** Pay 2 life for the Phyrexian symbol at [symbol] (its index in the cost). */

@@ -9,6 +9,7 @@ import arcanum.engine.input.Input
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * STK-024, STK-159 (owner playtest 2026-11-09): a tap on a source with several ways to pay takes the sensible one: the way after which the
@@ -20,6 +21,7 @@ class ManaWaysTest {
     private val alice get() = table.alice
 
     private val ford = Cards.invent("Wayfinder Ford", null, "Land", "{T}: Add {W} or {U}.")
+    private val patron = Cards.invent("Husk Patron", "{4}", "Creature — Horror", "For each {B} in a cost, you may pay 2 life rather than pay that mana.", pt = "2/2")
     private val grove = Cards.invent("Wayfinder Grove", null, "Land", "{T}: Add {G} or {R}.")
 
     /** Alice begins casting [spell] from her hand: its open payment. */
@@ -133,5 +135,53 @@ class ManaWaysTest {
         val use = ManaUse.Ability(arcanum.engine.state.ObjectId.Card(arcanum.engine.state.CardId("forest"), 0), arcanum.engine.view.AbilityOrigin.Printed(0, 0),
             Color.Green, triggered = listOf(Color.White))
         assertEquals("{G}{W}", ManaWays.label(use))
+    }
+
+    // STK-160: a way that takes no life is named by each colour it makes, once
+    @Test fun aWayWithoutLifeNamesEachColourOnce() {
+        val sources = listOf("{T}: Add {G}{G}.", "{T}: Add {C}{C}.", "{T}: Add {R}{G}.").mapIndexed { i, text ->
+            table.put(alice, Zone.Battlefield, Cards.invent("Husk Rock $i", "{1}", "Artifact", text)).first()
+        }
+        val (_, payment) = payment(Cards.invent("Husk Errand", "{4}", "Sorcery", "Draw a card."))
+        assertEquals(listOf(listOf("{G}"), listOf("{C}"), listOf("{C}")), sources.map { waysOf(payment, it).map(ManaWays::label) })
+        assertTrue(sources.flatMap { waysOf(payment, it) }.all { ManaWays.lifeOf(it) == 0 })
+    }
+
+    // STK-160, STK-161 (owner, 2026-12-26), CR 107.4f, 601.2g: a mana ability whose own {B} "you may pay 2 life rather than pay" has a way for each
+    // number of them paid with life, named by the life and all the mana it adds; Autotap pays with the Swamps and takes no life
+    @Test fun aWayPaidWithLifeSaysItsCostThenItsEffect() {
+        table.put(alice, Zone.Battlefield, patron)
+        val (orchid) = table.put(alice, Zone.Battlefield, Cards.invent("Husk Orchid", "{2}", "Artifact", "{B}{B}, {T}: Add {G}{G}{G}."))
+        repeat(2) { table.put(alice, Zone.Battlefield, "Swamp") }
+        val (_, payment) = payment(Cards.invent("Husk Vow", "{G}{G}{G}", "Sorcery", "Draw a card."))
+        val ways = waysOf(payment, orchid)
+        assertEquals(listOf("{G}", "Pay 2 life: Add {G}{G}{G}", "Pay 4 life: Add {G}{G}{G}"), ways.map(ManaWays::label))
+        assertEquals(listOf(0, 2, 4), ways.map(ManaWays::lifeOf))
+        assertEquals(listOf("Husk Orchid", "Husk Orchid · Pay 2 life: Add {G}{G}{G}"), ways.take(2).map { ManaWays.named("Husk Orchid", it) })
+        assertEquals("{G}", ManaWays.label(payment.suggestion.single { it in ways }))
+    }
+
+    // STK-154, STK-160, CR 107.4f: with too little mana Autotap takes the way with life, for a Phyrexian symbol of the ability's cost too; what
+    // it adds is read with its colours and colourless, and stays said over the wire
+    @Test fun autotapTakesLifeOnlyWhenTheManaDoesntSuffice() {
+        val (bloom) = table.put(alice, Zone.Battlefield, Cards.invent("Husk Bloom", "{2}", "Artifact", "{B/P}, {T}: Add {C}{G}{G}."))
+        val (_, payment) = payment(Cards.invent("Husk Oath", "{G}{G}", "Sorcery", "Draw a card."))
+        assertEquals("Pay 2 life: Add {C}{G}{G}", ManaWays.label(payment.suggestion.single()))
+        assertEquals(table.obj(bloom), (payment.suggestion.single() as ManaUse.Ability).source)
+        val json = kotlinx.serialization.json.Json
+        val sent = json.decodeFromString(ManaUse.serializer(), json.encodeToString(ManaUse.serializer(), payment.suggestion.single()))
+        assertEquals("Pay 2 life: Add {C}{G}{G}", ManaWays.label(sent))
+    }
+
+    // STK-160, STK-166, CR 605.4a: the mana chosen for a trigger comes after all the mana the ability adds; a colour chosen for two mana is said twice
+    @Test fun aWayPaidWithLifeNamesItsTriggeredManaToo() {
+        table.put(alice, Zone.Battlefield, patron)
+        table.put(alice, Zone.Battlefield, Cards.invent("Husk Echo", "{3}{G}", "Enchantment",
+            "Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced."))
+        val (bloom) = table.put(alice, Zone.Battlefield, Cards.invent("Husk Garland", "{2}", "Artifact", "{B}, {T}: Add {G}{G}{W}."))
+        val (prism) = table.put(alice, Zone.Battlefield, Cards.invent("Husk Prism", "{2}", "Artifact", "{B}, {T}: Add two mana of any one color."))
+        val (_, payment) = payment(Cards.invent("Husk Pact", "{G}{G}{W}", "Sorcery", "Draw a card."))
+        assertEquals(listOf("Pay 2 life: Add {G}{G}{W}{W}", "Pay 2 life: Add {G}{G}{W}{G}").toSet(), waysOf(payment, bloom).filter { ManaWays.lifeOf(it) > 0 }.map(ManaWays::label).toSet())
+        assertTrue("Pay 2 life: Add {R}{R}" in waysOf(payment, prism).map(ManaWays::label), "${waysOf(payment, prism).map(ManaWays::label)}")
     }
 }

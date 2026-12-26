@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,7 +81,7 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
                     open = if (open == card) null else card
                 } else Modifier)) {
                 Row(Modifier.padding(horizontal = 4.dp, vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CardText(label, style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium))
+                    CardText(chipLines(label), style = CHIP_TEXT)
                     if (several) Text(" ▾", fontSize = 9.sp, color = PayAmber)
                 }
             }
@@ -116,22 +117,37 @@ private fun PileChips(toolkit: TableToolkitController, scene: TableScene, piles:
         CornerPlaced(whole, { at -> chipAreas?.put(item, at, CombatChipAreas.PAYS); openings?.chip(item, at) }) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color.White, border = BorderStroke(1.5.dp, PayAmber), shadowElevation = 2.dp,
                 modifier = Modifier.testTag(PAY_CHIP_TAG).semantics { contentDescription = "Pays $label: $name ×${pile.members.size}" }) {
-                CardText(label, Modifier.padding(horizontal = 4.dp), style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium))
+                CardText(chipLines(label), Modifier.padding(horizontal = 4.dp), style = CHIP_TEXT)
             }
         }
     }
 }
 
+private val CHIP_TEXT = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+
+/** STK-160: a corner chip's [label] on lines of its own for the cost and the effect of a way paid with life ("Pay 2 life:" over
+ * "Add {G}{G}"), so the chip stays narrow and off the chips of the cards beside it. */
+private fun chipLines(label: String): String = label.replace(" · ", "\n").replace(" life: ", " life:\n")
+
 /** STK-024: the mana a pile of paying sources produces, as its chip says it: the mana symbols in order of colour (W, U, B, R, G,
- * then colourless and the rest), then each way that spends no mana with its count ("{R}{R} Convoke ×2"). */
+ * then colourless and the rest), then each way that spends no mana with its count ("{R}{R} Convoke ×2"), then what its sources paid
+ * partly with life come to together, their life and all their mana ("{G} · Pay 4 life: Add {G}{G}{G}{G}"). */
 fun pileLabel(uses: List<ManaUse>): String {
-    val labels = uses.map(ManaWays::label)
+    val (withLife, plain) = uses.filterIsInstance<ManaUse.Ability>().filter { ManaWays.lifeOf(it) > 0 }.let { it to uses - it.toSet() }
+    val life = if (withLife.isEmpty()) "" else
+        ManaWays.withLife(withLife.sumOf(ManaWays::lifeOf), inColorOrder(withLife.map(ManaWays::manaOf)))
+    val labels = plain.map(ManaWays::label)
     val (mana, ways) = labels.partition { it.startsWith("{") }
-    val order = "WUBRGC"
-    val symbols = mana.flatMap { label -> label.split('}').filter { it.isNotEmpty() }.map { "$it}" } }
-        .sortedBy { symbol -> order.indexOf(symbol.trim('{', '}').firstOrNull() ?: 'Z').let { if (it < 0) order.length else it } }
     val named = ways.groupingBy { it }.eachCount().entries.joinToString(" ") { (way, n) -> if (n == 1) way else "$way ×$n" }
-    return listOf(symbols.joinToString(""), named).filter { it.isNotEmpty() }.joinToString(" ")
+    val rest = listOf(inColorOrder(mana), named).filter { it.isNotEmpty() }.joinToString(" ")
+    return listOf(rest, life).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+/** The mana symbols of [labels] in order of colour (W, U, B, R, G, then colourless and the rest). */
+private fun inColorOrder(labels: List<String>): String {
+    val order = "WUBRGC"
+    return labels.flatMap { label -> label.split('}').filter { it.isNotEmpty() }.map { "$it}" } }
+        .sortedBy { symbol -> order.indexOf(symbol.trim('{', '}').firstOrNull() ?: 'Z').let { if (it < 0) order.length else it } }.joinToString("")
 }
 
 /** The test tag of a picked card's role chip (STK-047). */
@@ -210,6 +226,7 @@ private fun androidx.compose.ui.layout.Placeable.PlacementScope.place(placeable:
 }
 
 /** A source's ways as chips under its card, the way it pays now marked; a tap on one chooses it, a tap elsewhere closes. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WaysPopup(ways: List<ManaUse>, now: ManaUse, cardHeight: Float, dismiss: () -> Unit, choose: (ManaUse) -> Unit) {
     // Below the card, so the card stays in view
@@ -218,7 +235,8 @@ private fun WaysPopup(ways: List<ManaUse>, now: ManaUse, cardHeight: Float, dism
         properties = PopupProperties(focusable = true)) {
         Surface(shape = RoundedCornerShape(10.dp), color = Color.White, border = BorderStroke(1.5.dp, PayAmber), shadowElevation = 6.dp,
             modifier = Modifier.semantics { contentDescription = "Ways to pay" }) {
-            Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // STK-161: more ways than fit beside each other (those paid with life are long) go on below
+            FlowRow(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (way in ways) {
                     val label = ManaWays.label(way)
                     val chosen = way == now

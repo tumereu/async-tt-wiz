@@ -127,8 +127,8 @@ internal class PlayedMana(
             is Decision.ChooseReplacement -> decision.options.forEach { go(Answer.Replacement(it.index)) }
             is Decision.ChoosePlayer -> decision.options.forEach { go(Answer.Player(it)) }
             // CR 605.4a: a colour a triggered mana ability asks is said with the activation
-            is Decision.ChooseColor -> (decision.among + if (decision.colorless) listOf(null) else emptyList()).forEach { play(board, given, use.copy(triggered = use.triggered + it), answers, into) }
-            is Decision.ChooseColors -> decision.among.forEach { play(board, given, use.copy(triggered = use.triggered + it), answers, into) }
+            is Decision.ChooseColor -> (decision.among + if (decision.colorless) listOf(null) else emptyList()).forEach { play(board, given, use.triggering(it), answers, into) }
+            is Decision.ChooseColors -> decision.among.forEach { play(board, given, use.triggering(it), answers, into) }
             is Decision.ChooseObjects -> if (decision.min > 1 || decision.total != null) {
                 unsure = true
                 go(Answer.Objects(decision.options.take(decision.min)))

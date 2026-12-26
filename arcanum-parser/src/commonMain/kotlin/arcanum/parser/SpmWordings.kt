@@ -55,7 +55,9 @@ internal object Spm {
     // lci chunk 05: also "reveal that many cards from the top", "a creature card and/or a land card", "on the bottom in a random order"; otj chunk 04: "tapped"
     val LOOK_TOP_N_MAY_PUT_ONTO_BATTLEFIELD = Regex("""([Ll]ook at|[Rr]eveal) (?:the top (\w+) cards|(that many) cards from the top) of your library\. You may put an? (.+?)(?: and/or an? (.+?))? from among them onto the battlefield( tapped)?( and attacking)?\.( It gains [^.]+ until end of turn\.)? Put the rest(?: of the cards)? on the bottom(?: of your library)? in a random order\.""")
     val LOOK_THAT_MANY_ONE_HAND_REST_GRAVEYARD = Regex("""[Ll]ook at that many cards from the top of your library\. Put one of them into your hand and the rest into your graveyard\.""")
-    val BLACK_CAT = Regex("""[Ll]ook at the top (\w+) cards of target opponent's library, exile (\w+) of them face down, then put the rest on the bottom of their library in a random order\. You may play the exiled cards for as long as they remain exiled\. Mana of any type can be spent to cast spells this way\.""")
+    // kld chunk 04: also Gonti's "… on the bottom of that library … You may cast that card for as long as it remains exiled, and mana of any type can
+    // be spent to cast that spell."
+    val BLACK_CAT = Regex("""[Ll]ook at the top (\w+) cards of target opponent's library, exile (\w+) of them face down, then put the rest on the bottom of (?:their|that) library in a random order\. (You may play the exiled cards for as long as they remain exiled\. Mana of any type can be spent to cast spells this way|You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell)\.""")
     val RETURN_SELF_AND_TARGET_FROM_GRAVEYARD = Regex("""Return (.+?) and target (.+?) from your graveyard to the battlefield( tapped)?\.""")
     val PUT_SELF_FROM_HAND_ONTO_BATTLEFIELD = Regex("""Put (.+?) from your hand onto the battlefield\.""")
     val MAY_CAST_FROM_GRAVEYARD_BY_DISCARDING = Regex("""You may cast (.+?) from your graveyard by discarding a card in addition to paying its other costs\.""")

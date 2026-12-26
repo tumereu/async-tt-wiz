@@ -992,7 +992,13 @@ internal object Effects {
                 val cards = objects.flatMap { listOf(it) + components(it) }
                 // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
                 val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).size <= place
-                val order = act.order(owner, scope.self, cards, if (bottom) "Order on the bottom, first on top" else "Order, first on top")
+                val order = act.order(owner, scope.self, cards, when {
+                    bottom -> "Order on the bottom, first on top"
+                    // vcube chunk 10: the cards a search just found
+                    act.searches.any { it.searcher == owner && it.library == owner && it.found.containsAll(cards) } ->
+                        arcanum.engine.decision.Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY
+                    else -> "Order, first on top"
+                })
                 if (cards.size > objects.size) arranged += order
                 val chosen = order.filter { it in objects }
                 if (bottom) chosen else chosen.reversed()

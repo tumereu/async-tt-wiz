@@ -723,3 +723,10 @@ number	item	screenshot	catalog	decisions	sequence
 1136	Waiting for the other player's vote: the vote given in the panel, the permanent marked Voted	votes/waiting.png	STK-291 TBL-253		A vote
 1137	The second voter: the votes so far over the pick bar	votes/second-voter.png	STK-291 TBL-253	ChooseObjects	A vote
 1138	Every vote once the vote is over	votes/result.png	STK-291 TBL-253		A vote
+1139	Picking five cards of your library and graveyard: a big library on a phone	search-both/picker.png	STK-292 STK-286	ChooseObjects	A library and graveyard searched together
+1140	Five picked in both zones	search-both/picked.png	STK-292 STK-286	ChooseObjects	A library and graveyard searched together
+1141	The picked cards to put in order, the rest exiled already	search-both/order.png	STK-292 STK-183	ChooseObjects	A library and graveyard searched together
+1142	The other player's panel of the cards exiled from the library	search-both/other-exiled.png	STK-292 HIS-233		A library and graveyard searched together
+1143	The other player waiting while the cards are put in order	search-both/other-waiting.png	STK-292		A library and graveyard searched together
+1144	The order after dragging the first card down	search-both/order-dragged.png	STK-292 STK-183	ChooseObjects	A library and graveyard searched together
+1145	The same search with an empty graveyard	search-both/empty-graveyard.png	STK-292	ChooseObjects	A library and graveyard searched together

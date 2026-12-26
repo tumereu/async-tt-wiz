@@ -5511,6 +5511,20 @@ internal class Sentences(
             }
             return listOf(Step.Do(effect))
         }
+        // vcube chunk 10: Doomsday: both zones searched together; the rest is every other card in them, also those a replaced search didn't look at
+        Vcube.SEARCH_LIBRARY_AND_GRAVEYARD_EXILE_REST.matchEntire(sentence)?.let { m ->
+            val zones = listOf(Zone.Library, Zone.Graveyard)
+            val all = Objects.Each(Filters.all(ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }), ObjectFilter.OwnedBy(PlayerFilter.You)))
+            return listOf(
+                Step.Do(Effect.Search(Players.You, ObjectFilter.Any, max = Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), zones = zones,
+                    bind = SEARCHED_FOR, searcher = Players.You)),
+                Step.Do(Effect.Move(Objects.Except(all, Objects.Bound(SEARCHED_FOR)), Destination(Zone.Exile))))
+        }
+        if (sentence == Vcube.PUT_CHOSEN_CARDS_ON_TOP)
+            return listOf(Step.Do(Effect.Move(Objects.Bound(SEARCHED_FOR), Destination(Zone.Library, libraryPosition = 0))))
+        Vcube.YOU_LOSE_HALF.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.LoseLife(Players.You, Value.Half(Value.LifeOf(Players.You), roundUp = m.groupValues[1] == "up"))))
+        }
         // vcube chunk 09: Shallow Grave: the topmost card that is a creature card (CR 404.2), "that creature" the permanent it becomes (CR 400.7)
         Vcube.RETURN_TOP_OF_YOUR_GRAVEYARD.matchEntire(sentence)?.let { m ->
             val filter = if (m.groupValues[1].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[1]) ?: return null
@@ -5823,6 +5837,9 @@ internal class Sentences(
 
     /** vcube: the name of what the players voted for ([Step.Vote]). */
     private val VOTES = "votes"
+
+    /** vcube: the name of the cards a search of a library and graveyard chose. */
+    private val SEARCHED_FOR = "found"
 
     /** vcube: the name of the opponent chosen at random. */
     private val RANDOM_OPPONENT = "random opponent"

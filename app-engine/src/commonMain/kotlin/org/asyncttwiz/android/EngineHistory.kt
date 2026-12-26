@@ -217,8 +217,31 @@ object EngineEventText {
         val seen = lazy { seen(state, viewer, sight) }
         val named = ArrayList<Named>()
         val merged = mergedCards(decision, event, state, viewer, names, departed)
-        fun obj(id: ObjectId) = (merged[id] ?: target(TargetRef.Object(id), state, viewer, names, decision.player, seen, departed, event.id)).also { named += it }
-        fun objects(ids: List<ObjectId>) = if (ids.isEmpty()) "nothing" else listed(ids.map { obj(it).text })
+        // HIS-288, HIS-062: a card of a library its chooser picked they saw in that choice, though it is hidden from them again since (a search, the order
+        // cards go on top in): by name to them alone
+        fun looked(id: ObjectId, shown: Named): Named {
+            if (shown.card != null || decision.player.value != viewer || id !in (decision as? Decision.ChooseObjects)?.options.orEmpty()) return shown
+            val library = arcanum.api.Zone.Library
+            val now = state?.obj(id)
+            val known = state?.let { arcanum.engine.Inspect.lastKnown(it, id) }
+            val (name, owner) = when {
+                now != null -> (now.definition?.faces?.getOrNull(now.face)?.name to now.owner).takeIf { now.zone == library }
+                known != null -> (known.characteristics?.name?.takeIf { it.isNotEmpty() } to known.owner).takeIf { known.zone == library }
+                else -> departed[id]?.takeIf { it.obj.zone == library }?.let { it.name to it.obj.owner }
+            } ?: return shown
+            return if (name == null || !shown.text.startsWith(HIDDEN_CARD)) shown else Named(name + shown.text.removePrefix(HIDDEN_CARD), owner.value, name)
+        }
+        fun obj(id: ObjectId) = (merged[id] ?: looked(id, target(TargetRef.Object(id), state, viewer, names, decision.player, seen, departed, event.id))).also { named += it }
+        // HIS-062, CR 401.4 (Doomsday): cards the reader can't see, or of a library, read to everyone but their chooser by name, then the hidden
+        // ones as a count, never in the order they were picked in: that is the order they are offered in to go on top of the library
+        fun objects(ids: List<ObjectId>): String {
+            val read = ids.map { it to obj(it) }
+            val unordered = decision.player.value != viewer && ids.size > 1 &&
+                read.any { (id, n) -> n.text.startsWith(HIDDEN_CARD) || state?.obj(id)?.zone == arcanum.api.Zone.Library }
+            if (!unordered) return if (ids.isEmpty()) "nothing" else listed(read.map { it.second.text })
+            val (hidden, known) = read.map { it.second.text }.sorted().partition { it.startsWith(HIDDEN_CARD) }
+            return listed(known + hidden.groupingBy { it }.eachCount().map { (text, n) -> if (n == 1) text else "$n cards" + text.removePrefix(HIDDEN_CARD) })
+        }
         val item = ObjectAnswers.item(before, state) ?: removedItem(event, before)
         fun player(id: PlayerId) = target(TargetRef.Player(id), state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text
         if (before.about.isNotEmpty()) return perObject(event, before, viewer, item, who, assumed, ::obj, ::player, named)
@@ -275,6 +298,9 @@ object EngineEventText {
         }
         return Answered(text, named)
     }
+
+    /** How [target] begins to say a card the reader can't see ("a card in Bob's library"). */
+    private const val HIDDEN_CARD = "a card"
 
     /**
      * HIS-062, HIS-288 (CR 401.4): whether [decision] puts cards in an order the other players may not know: every order the engine asks (cards

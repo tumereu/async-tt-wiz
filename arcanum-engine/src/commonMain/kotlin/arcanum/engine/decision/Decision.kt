@@ -182,6 +182,9 @@ sealed interface Decision {
 
             /** The [text] of arranging cards put into their owner's graveyard at the same time (CR 404.3): the first chosen lies on top. */
             const val ORDER_INTO_GRAVEYARD = "Order into your graveyard, first on top"
+
+            /** The [text] of arranging the cards a search found as they go on top of their owner's library (CR 401.4): the first chosen lies on top. */
+            const val ORDER_FOUND_ONTO_LIBRARY = "Order on top of your library, first on top"
         }
     }
 

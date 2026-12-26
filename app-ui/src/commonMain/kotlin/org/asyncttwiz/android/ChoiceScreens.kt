@@ -127,6 +127,8 @@ data class ObjectsShape(
                         "cast first" in text -> Triple("Order to cast", "Order", "is cast first, so it resolves last")
                         "on the Stack first" in text -> Triple("Order the copies", "Order", "goes on the Stack first, so it resolves last")
                         text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD -> Triple("Order graveyard", "Order", "is on top of your graveyard")
+                        // STK-292 (owner, 2026-12-25): the cards a search found, a list from the top of the library down
+                        text == Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY -> Triple("Order library", "Order", "is on top of your library")
                         else -> Triple("Order", "Top", "goes on top")
                     }
                     // Owner, 2026-12-25 (gallery 1112, 1113): casts and copies are rows, as triggers to order are; the graveyard's cards too (STK-289)

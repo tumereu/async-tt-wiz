@@ -222,7 +222,8 @@ sideboard is outside the game (CR 103.2a), life is the starting life (CR 103.4),
 first draw in a two-player game (CR 103.8). With `arrangeGraveyards` the owners of two or more cards put into one graveyard at the
 same time arrange them (CR 404.3), in turn order, whatever put them there: a `Decision.ChooseObjects` of all of them, `orders` true, its
 text `ORDER_INTO_GRAVEYARD`, the first chosen on top. Tokens and copies aren't cards and aren't asked about; the order offered is the one
-made without asking; cards from a hidden zone are shown by the question to their owner only. Off (the default) nobody is asked. `Input.StartGame(StartOptions(…))` then runs CR 103 as stages, each
+made without asking; cards from a hidden zone are shown by the question to their owner only. Off (the default) nobody is asked. Cards a search
+just found that go on top of the searcher's library (CR 401.4) are ordered with the text `ORDER_FOUND_ONTO_LIBRARY` instead. `Input.StartGame(StartOptions(…))` then runs CR 103 as stages, each
 committed once done (D58) and redone with its answers when it waits (D29): the starting player (given, chosen by a given
 chooser, or chosen by a player a host-answered die roll picks, CR 103.1); companion reveals in turn order when the deck
 meets the condition (CR 103.2b; one counting from the format's minimum deck size needs `StartOptions.minimumDeckSize`,

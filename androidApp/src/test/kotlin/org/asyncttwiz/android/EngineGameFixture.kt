@@ -36,7 +36,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     /** Bob's deck made of these cards in turn instead (by name: [Choices], "Mountain" or "Storm Spark"). */
     bobCards: List<String> = emptyList(),
     /** Alice's opening hand: these cards (by name: [Choices], up to seven), placed where the start's shuffle deals them to her. */
-    aliceHand: List<String> = emptyList()) {
+    aliceHand: List<String> = emptyList(),
+    /** How many cards each deck has. */
+    deckSize: Int = 30) {
     private val f = TableStatesFixture
     private class Invented(face: DefinitionFace, oracle: OracleCard) {
         val submitted = CardDefinition(face.name, listOf(face)).let { SubmittedDefinition(DeckJson.digest(it), it) }
@@ -211,6 +213,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val VERDICT = "Ember Verdict"
         const val GOAT_GIFT = "Goat for You"
         const val BEAR_GIFT = "Bear for You"
+        /** STK-292 (Doomsday's wording): a free search of one's library and graveyard for five cards, the rest exiled. */
+        const val WINNOWING = "Ember Winnowing"
         /** STK-254 (owner, 2026-12-15; Remembered Ancient's wording on an enters trigger): a free creature entering with three +1/+1 counters
          * that may move any number of them onto the other creatures: how many is asked once per creature. */
         const val HOARDER = "Ember Hoarder"
@@ -432,6 +436,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             "control. Exile each permanent with the most votes or tied for most votes."),
         free("goat-gift", Choices.GOAT_GIFT, "Sorcery", "Target opponent creates a 1/1 white Goat creature token."),
         free("bear-gift", Choices.BEAR_GIFT, "Sorcery", "Target opponent creates a 2/2 green Bear creature token."),
+        free("winnowing", Choices.WINNOWING, "Sorcery", "Search your library and graveyard for five cards and exile the rest. Put the chosen " +
+            "cards on top of your library in any order. You lose half your life, rounded up."),
         free("hoarder", Choices.HOARDER, "Creature — Elemental", "This creature enters with three +1/+1 counters on it.\nWhen this creature " +
             "enters, you may move any number of +1/+1 counters from this creature onto other creatures.", "0", "1"),
         free("reckoning", Choices.RECKONING, "Sorcery", "Each player chooses a permanent they control of each permanent type and sacrifices the rest."),
@@ -527,10 +533,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
 
     /** The deck places the start's shuffle deals Alice's opening hand from, by card. */
     private val handPlaces: Map<Int, Invented> = if (aliceHand.isEmpty()) emptyMap() else
-        singleStreamOrder(LineRandom.secret(ByteArray(32) { 3 }), listOf(startingPlayer, if (startingPlayer == a) b else a).indexOf(a), 30)
+        singleStreamOrder(LineRandom.secret(ByteArray(32) { 3 }), listOf(startingPlayer, if (startingPlayer == a) b else a).indexOf(a), deckSize)
             .take(aliceHand.size).zip(aliceHand.map { choiceCards[it] ?: error("no card $it") }).toMap()
 
-    private val decks = listOf(a, b).associateWith { p -> List(30) { i -> f.id("$p/card/$i") to when {
+    private val decks = listOf(a, b).associateWith { p -> List(deckSize) { i -> f.id("$p/card/$i") to when {
         p == a && i in handPlaces -> handPlaces.getValue(i)
         aliceChoices.isNotEmpty() && p == a -> aliceChoices[i % aliceChoices.size]
         bobChoices.isNotEmpty() && p == b -> bobChoices[i % bobChoices.size]

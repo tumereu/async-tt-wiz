@@ -107,7 +107,8 @@ internal object Khm {
     val SOURCE_WOULD_DEAL_DAMAGE_PREVENT_N = Regex("""If (an? .+?) would deal (combat )?damage to (.+?), prevent (all but )?(\w+) of that damage\.""")
     // khm chunk 08: Valkmira: "counter that spell or ability unless its controller pays {1}." (the spell or ability that targeted, CR 118.12)
     // ogw chunk 02: also "that spell" alone, and any cost ("unless its controller discards a card")
-    val COUNTER_THAT_SPELL_OR_ABILITY_UNLESS = Regex("""[Cc]ounter that spell(?: or ability)? unless its controller (.+)\.""")
+    // akh chunk 04: or plainly, "counter that spell or ability." (CR 701.6a)
+    val COUNTER_THAT_SPELL_OR_ABILITY = Regex("""[Cc]ounter that spell(?: or ability)?(?: unless its controller (.+))?\.""")
     // khm chunk 08: Old-Growth Troll: "It's an Aura enchantment with enchant Forest you control and "Enchanted Forest has '{T}: Add {G}{G}' and '…'"" after
     // returning it to the battlefield (CR 303.4f, 205.1a, 613.1d)
     // thb chunk 08a: Bronzehide Lion: '… and "{G}{W}: Enchanted creature gains indestructible until end of turn," and it loses all other abilities.'

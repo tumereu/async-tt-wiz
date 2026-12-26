@@ -1,0 +1,1 @@
+2: When a card in either deck cares about the order of a graveyard, you now choose the order of your cards that go there at the same time.

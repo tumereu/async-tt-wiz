@@ -217,6 +217,10 @@ sealed interface Effect {
         /** Counters each token enters with ("The token enters with half that many +1/+1 counters on it"), put on as it enters, so
          * replacements on putting counters see them (CR 122.6, 614.1c); amounts fixed as the effect resolves (CR 608.2h). */
         val counters: List<CountersToPut> = emptyList(),
+        // akh chunk 04
+        /** Marks each token has as it is created (an embalmed token, CR 702.128b), so the replacements of its own entering see them
+         * (CR 614.12). */
+        val marks: List<ObjectMark> = emptyList(),
     ) : Effect
     // dsk gaps
     /** "Copy them" (CR 707.12): a copy of each card of [objects], created in the zone the card is in and owned by

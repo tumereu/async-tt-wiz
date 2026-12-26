@@ -279,3 +279,25 @@ fun exertsAsItAttacks(vararg then: Step, targets: List<TargetSlot> = emptyList()
         condition = condition)
 /** "Whenever you exert a creature" (CR 701.43a). */
 val youExertACreature: Trigger = on(EventPattern.KeywordActionDone(arcanum.api.KeywordActionKind.Exert, players = PlayerFilter.You, objects = creature))
+
+
+// ---- Enchant (AKH chunk 05)
+
+val planeswalker: ObjectFilter = ObjectFilter.Type(CardType.Planeswalker)
+/** "Enchant player" (CR 702.5a, 303.4a). */
+val enchantPlayer: Keyword = Keyword.Enchant(TargetKind.Players(PlayerFilter.Any))
+/** "enchanted player": the player this Aura is attached to (CR 303.4b). */
+val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
+/** "At the beginning of your upkeep" (CR 503.1). */
+val yourUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.You)
+/** A -1/-1 counter (CR 122.1). */
+val m1m1: CounterKind = CounterKind.PowerToughness(-1, -1)
+
+
+// ---- Counters, discards and searches (AKH chunk 07)
+
+/** "Whenever you cycle or discard a card": every cycle is a discard (CR 702.29a), so the discard alone, once for a card cycled (CR 702.29d). */
+val youCycleOrDiscardACard: Trigger = on(EventPattern.Discard(ObjectFilter.Any, PlayerFilter.You))
+/** "you may pay [mana]. If you do, [then]" (CR 118.12, 608.2c). */
+fun mayPayIfYouDo(mana: String, vararg then: Step): Array<Step> =
+    arrayOf(Step.Pay(manaCost(mana), payer = Players.You, bind = "paid"), Step.If(Condition.Did("paid"), then = then.toList()))

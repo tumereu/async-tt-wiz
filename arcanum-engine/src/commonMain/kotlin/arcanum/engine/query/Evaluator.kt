@@ -307,6 +307,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val n = value(objects.count).coerceIn(0, library.size)
             if (objects.fromTop) library.take(n) else library.takeLast(n)
         }
+        // vcube, CR 404.2: the last card put into a graveyard is its top one
+        is Objects.TopOfGraveyard -> players(objects.of).mapNotNull { p -> state.cardsIn(Zone.Graveyard, p).lastOrNull { matches(objects.filter, it) } }
         is Objects.Union -> objects.parts.flatMap { objects(it) }.distinct()
         Objects.Affected -> listOfNotNull(ctx.affected)
         // CR 702.95b
@@ -1071,7 +1073,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ((state.turn.turnStarted[p] ?: 0) + state.players.size - 1) / state.players.size
         } ?: 0
         // trk: counted in each player's ledger as a cast finishes (casting.Payment)
-        is Value.SpellsCastThisGame -> players(value.players).sumOf { state.ledgers[it]?.get(SPELLS_CAST) ?: 0 }
+        is Value.SpellsCastThisGame -> players(value.players).sumOf { spellsCast(state.ledgers[it].orEmpty(), value.named) }
         // iko: the player's ledger counts the cards of each name they cycled (CR 702.29c)
         is Value.CycledThisGame -> players(value.players).sumOf { state.ledgers[it]?.get(cycledKey(value.named)) ?: 0 }
         // neo: counted as the spell's casting finished (casting.Payment); a copy wasn't cast (CR 707.10)
@@ -1465,8 +1467,22 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         const val EXTRA_TURN_BEGUN = "extra-turn-begun"
         /** iko: the player ledger key counting the cards named [name] that player cycled this game ([Value.CycledThisGame]). */
         fun cycledKey(name: String): String = "cycled:$name"
-        /** trk: how many spells the player has cast this game ([Value.SpellsCastThisGame]). */
-        const val SPELLS_CAST = "spells-cast"
+        /** trk, akh: the player ledger keys counting the spells that player cast this game ([Value.SpellsCastThisGame]): one key for each name
+         * spells were cast with, this alone for a spell with no name (cast face down, CR 708.2, 708.4). */
+        private const val SPELLS_CAST = "spells-cast"
+
+        /** The key a spell cast with [name] is counted under; a fused split spell's has both its names ("A // B", CR 709.4a). */
+        fun castKey(name: String?): String = if (name.isNullOrEmpty()) SPELLS_CAST else "$SPELLS_CAST:$name"
+
+        /** How many spells [ledger], a player's, counts as cast: all of them, or those with the name [named] (CR 201.2). */
+        private fun spellsCast(ledger: Map<String, Int>, named: String?): Int = ledger.entries.sumOf { (key, count) ->
+            val names = when {
+                key == SPELLS_CAST -> emptyList()
+                key.startsWith("$SPELLS_CAST:") -> key.removePrefix("$SPELLS_CAST:").split(" // ")
+                else -> return@sumOf 0
+            }
+            if (named == null || named in names) count else 0
+        }
 
         /** Day and night as [arcanum.engine.turn.DayNight.of] reads them (0: neither). */
         const val DAY = 1

@@ -658,7 +658,9 @@ internal object Filters {
         // gtc chunk 04: "creature with power less than or equal to the number of +1/+1 counters removed this way"
         // one chunk 10: also "with mana value less than or equal to the mana value of the discarded card"; mh3 chunk 12: "… to your devotion to black"
         // neo chunk 09: "creature with mana value less than X" (X announced, CR 107.3a)
-        GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
+        // akh chunk 06: not "a land card or a creature card with mana value less than or equal to …" (as bro chunk 05's "… 3 or less" above: the
+        // last alternative's own "with", the " or " split owns it)
+        GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             // eld chunk 04c: "its" in the number is the object the filter tests ("… less than or equal to the number of cards in its controller's
             // graveyard")
             // hou chunk 05: "… less than or equal to this creature's power" (this object's number, not the tested one's)
@@ -986,8 +988,9 @@ internal object Filters {
     // chunk 36
     // trk chunk 05: also "a Plains card or nonland permanent card with …": a repeated "card" starts an alternative of its own
     // trk sweep: every "with …" qualifier, not only mana value, power or toughness and keywords (counters, {X}, total power and toughness)
-    private val OR_AN_ALTERNATIVE = Regex(" or an? | card or ")
-    private val OR_LIST_NOT_COMPARISON = Regex(""",? or (?!less\b|greater\b|more\b|fewer\b)|, """)
+    val OR_AN_ALTERNATIVE = Regex(" or an? | card or ")
+    // akh chunk 06: nor "less than or equal to"
+    private val OR_LIST_NOT_COMPARISON = Regex(""",? or (?!less\b|greater\b|more\b|fewer\b|equal\b)|, """)
     // vow chunk 01: also "with flying, deathtouch, or lifelink"
     // rix chunk 03: also "creatures that have first strike, double strike, vigilance, and/or haste" (Path of Mettle)
     private val WITH_KEYWORDS = Regex("""(.+?) (?:with|that have|that has) ([a-z ]+(?:(?:,| or|, or) [a-z ]+)+|[a-z]+)""")
@@ -1848,6 +1851,12 @@ internal object Conditions {
         // trk chunk 08: "this spell is the first spell you've cast this game": judged as it is cast, counting itself (CR 601.2i)
         if (text == "this spell is the first spell you've cast this game")
             return Condition.AsCast(Condition.Compare(Value.SpellsCastThisGame(Players.You), arcanum.api.Comparison.Equal, Value.Fixed(1)))
+        // akh chunk 06: Approach of the Second Sun: "this spell was cast from your hand and you've cast another spell named Approach of the Second Sun
+        // this game" (another: besides this one, counted as its casting finished, CR 601.2i; one countered or cast from anywhere counts too)
+        Akh.CAST_FROM_HAND_AND_ANOTHER_NAMED.matchEntire(text)?.let { m ->
+            return Condition.And(listOf(Condition.CastFrom(Zone.Hand, Objects.Self),
+                Condition.Compare(Value.SpellsCastThisGame(Players.You, named = m.groupValues[1]), Comparison.AtLeast, Value.Fixed(2))))
+        }
         LtrPhrases.condition(text)?.let { return it } // ltr
         VcubePhrases.condition(text)?.let { return it } // vcube
         Mh2Phrases.condition(text, self)?.let { return it } // mh2

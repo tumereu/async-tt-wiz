@@ -407,6 +407,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             device.clock = clock
             device.namedCards = namedCards
             device.ownMainPass = { why -> AppLog.warn("game", gameLog.ownMainPass(device.model.engine, why)) }
+            // STK-289: whether this game's players arrange their graveyards, set at its start
+            if (first) AppLog.info("engine", "Game ${gameId.take(8)}: cards going to a graveyard together are " +
+                if (device.model.engine.arrangesGraveyards) "ordered by their owner" else "put there as they come, nobody asked")
             device.quickAnswers = { line -> AppLog.info("decision", gameLog.quickAnswer(device.model.engine, line)) }
             // Autoplay (owner 2026-12-06): what was remembered or cleared, and each remembered answer given (or left to Control)
             device.autoplayAnswers = { line -> AppLog.info("decision", gameLog.quickAnswer(device.model.engine, line)) }

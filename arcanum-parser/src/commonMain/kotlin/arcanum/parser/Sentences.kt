@@ -4920,6 +4920,12 @@ internal class Sentences(
                     if (parsed != null && context.it == itBefore && all.drop(index + 1).any { IT_WORD.containsMatchIn(it) })
                         if (all.getOrNull(index + 1)?.let { it.startsWith("It ") && !it.startsWith("It has ") } != true || !nameCreatedToken(steps, context, stepsFrom))
                             nameTargetPutOntoBattlefield(steps, context, targetsFrom, stepsFrom)
+                    // rna sweep: in a spell, after a sentence in which a player chooses one object and sacrifices, destroys or moves it ("Target player
+                    // sacrifices a creature.", "Target player exiles a creature they control."), a later "it" or "its" is that object (as it last
+                    // existed, CR 608.2c, 608.2h), not the spell, as chunk 09 read Consume's
+                    if (parsed != null && isSpell && context.it == itBefore && (itBefore == null || itBefore == Objects.Self) &&
+                        all.drop(index + 1).any { IT_OR_ITS.containsMatchIn(it) })
+                        chosenAndActedOn(steps, stepsFrom)?.let { chosen -> context.it = chosen; context.lastKnown = chosen to chosen }
                     context.previous = targetsFrom to stepsFrom
                     // aer sweep: after a sentence about its one new target only, "it" is that target, not this object its trigger is about ("When this
                     // creature enters, target creature you control gets +1/+1 until end of turn. You may put a -1/-1 counter on it.", CR 608.2c)
@@ -4939,6 +4945,22 @@ internal class Sentences(
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
         val named = context.lastPlayer
         return if (event == null && named != null) result.withThatPlayer(named) else result
+    }
+
+    /** rna sweep: the one object steps from [stepsFrom] on had a player choose (exactly one) and then sacrificed, destroyed or moved off the
+     * battlefield or elsewhere ([nameTargetPutOntoBattlefield] names one put onto the battlefield); null: none, or not exactly one. */
+    private fun chosenAndActedOn(steps: List<Step>, stepsFrom: Int): Objects? {
+        val added = steps.drop(stepsFrom)
+        val chosen = added.filterIsInstance<Step.Choose>().singleOrNull { st ->
+            (st.choice as? arcanum.api.Choice.Objects)?.let { it.min == Value.Fixed(1) && it.max == Value.Fixed(1) } == true } ?: return null
+        val bound = Objects.Bound(chosen.bind)
+        val acted = added.any { st -> when (val e = (st as? Step.Do)?.effect) {
+            is Effect.Sacrifice -> e.objects == bound
+            is Effect.Destroy -> e.objects == bound
+            is Effect.Move -> e.objects == bound && e.to.zone != Zone.Battlefield
+            else -> false
+        } }
+        return bound.takeIf { acted }
     }
 
     /** dom chunk 06: after a sentence that creates one token, the next sentence's "It deals …" is that token's damage ("III — Create an X/X black Nightmare Horror
@@ -23048,6 +23070,8 @@ internal class Sentences(
         const val SACRIFICED = "sacrificed"
         val OTHERWISE = Regex("""(?:Otherwise|If it doesn't), (.+)""") // dmu chunk 04: "… if it has seven or more … counters on it. If it doesn't, scry 1."
         val IT_WORD = Regex("""\b[Ii]t\b""")
+        /** rna sweep: "it" or "its". */
+        val IT_OR_ITS = Regex("""\b[Ii]ts?\b""")
         // rix chunk 03: a target named ("target creature you control", "Target creature")
         val TARGET_WORD = Regex("""\b[Tt]arget\b""")
         /** The bound name of the one token a sentence created, named for a later "it" (CR 608.2c). */

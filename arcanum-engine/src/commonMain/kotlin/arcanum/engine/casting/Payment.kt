@@ -261,9 +261,22 @@ internal object Payment {
         val recorder = act.recorder
         var funds = chosen
         val start = recorder.snapshot()
-        val asked = uses.filterIsInstance<ManaUse.Ability>()
+        var asked = uses.filterIsInstance<ManaUse.Ability>()
         // ogw fix 13: tapped for mana, they set off a triggered mana ability that may cost life (CR 605.4a)
-        val hurtful = if (asked.size < 2) emptySet() else Mana.hurtByTapping(start, player, asked.map { it.source }.toSet())
+        val tapping = if (asked.size < 2) Mana.Tapping.NONE else Mana.tapping(start, player, asked.map { it.source }.toSet())
+        val hurtful = tapping.hurt
+        // ogw fix 14: the order may decide what the triggered mana abilities do: one that pays, found by playing it, is kept to while the game goes as it did there
+        if (tapping.played && !recorder.trial) {
+            var found: Mana.Order? = null
+            while (asked.isNotEmpty()) {
+                val order = found ?: Mana.orderOf(recorder.snapshot(), player, asked, funds, goal()) ?: break
+                val step = order.steps.first()
+                funds = playForMana(act, player, step.use, funds) { _, _ -> step.spent }
+                asked = asked.toMutableList().also { it.remove(step.use) }
+                found = order.after(recorder.state, funds)
+            }
+            if (asked.isEmpty()) return funds
+        }
         fun hurts(use: ManaUse.Ability) = hurts(start, use) || use.source in hurtful && Mana.tapsItself(start, use)
         val left = asked.sortedBy { use -> order(start, use).let { if (it == PLAIN && hurts(use)) HURTS else it } }.toMutableList()
         // CR 601.2g: what each takes away: the others that are, tap or read any of it need it to be there still
@@ -412,8 +425,25 @@ internal object Payment {
         Actions.tap(act, listOf(id), tapped = false)
     }
 
+    // ogw fix 14
+    /** Activates the mana ability [use] says while paying (CR 605.3a), its own mana cost paid with the pool mana [spent] gives for it; refused when it gives none or it can't be activated. Returns
+     * [funds] as they are after it. */
+    fun playForMana(act: Act, player: PlayerId, use: ManaUse.Ability, funds: List<Int>, spent: (ManaCost, Mana.Spending) -> List<Int>?): List<Int> {
+        val ready = readied(act.recorder, player, use)
+        val own = ready.own?.let { spent(it, ready.spending!!) ?: refuse("Nothing pays the mana of ${use.source}'s ability (CR 601.2g)") }.orEmpty()
+        return activateForMana(act, player, Next(use, ready.continuation, own, ready.life), funds)
+    }
+
     /** Activates [next] while paying (CR 605.3a): pays its cost and adds its mana. Returns [funds] as they are after it. */
     private fun activateForMana(act: Act, player: PlayerId, next: Next, funds: List<Int>): List<Int> {
+        val pool = act.recorder.state.player(player).manaPool
+        val left = pool.filterIndexed { i, _ -> i !in next.spent }
+        val after = activated(act, player, next, funds)
+        // a triggered mana ability had some of the pool paid: which of it isn't told apart
+        return act.recorder.state.player(player).manaPool.let { now -> if (now.take(left.size) == left) after else now.indices.toList() }
+    }
+
+    private fun activated(act: Act, player: PlayerId, next: Next, funds: List<Int>): List<Int> {
         val recorder = act.recorder
         val use = next.use
         val before = recorder.state.player(player).manaPool.size

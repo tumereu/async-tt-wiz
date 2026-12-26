@@ -174,11 +174,21 @@ internal object Resolution {
         else -> true
     }
 
+    // ogw fix 14
+    /** Runs [step], number [at] of the [steps] of a triggered mana ability that says "Do this only once each turn" (CR 603.2h, 605.4a), counting its action as taken when it was. */
+    fun runCounted(scope: Scope, steps: List<Step>, at: Int, source: arcanum.engine.state.ObjectId?, origin: arcanum.engine.view.AbilityOrigin?, controller: arcanum.engine.state.PlayerId) {
+        val mark = scope.act.recorder.changes.size
+        Steps.run(scope, steps[at])
+        if (at == actionStep(steps) && actionDone(steps[at], scope, changedSince(scope.act.recorder, mark))) actionTakenBy(scope.act, source, origin, controller)
+    }
+
     /** Counts the action of [item]'s ability as taken this turn by its controller, on its source (D41). */
-    private fun actionTakenBy(act: Act, item: StackItem) {
-        val origin = item.origin ?: return
-        val o = item.source?.let { act.state.obj(it) } ?: return
-        val key = arcanum.engine.trigger.Triggers.actionKey(origin, item.controller)
+    private fun actionTakenBy(act: Act, item: StackItem) = actionTakenBy(act, item.source, item.origin, item.controller)
+
+    private fun actionTakenBy(act: Act, source: arcanum.engine.state.ObjectId?, origin: arcanum.engine.view.AbilityOrigin?, controller: arcanum.engine.state.PlayerId) {
+        if (origin == null) return
+        val o = source?.let { act.state.obj(it) } ?: return
+        val key = arcanum.engine.trigger.Triggers.actionKey(origin, controller)
         act.record(arcanum.engine.change.Changes.uses(act.state, o.id, o.uses.copy(
             activations = arcanum.engine.casting.Legality.counted(o.uses.activations, key, act.state.turn.number))))
     }

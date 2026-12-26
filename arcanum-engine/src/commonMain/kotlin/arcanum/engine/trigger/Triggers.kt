@@ -160,10 +160,19 @@ internal object Triggers {
         // CR 605.4a: a colour they ask is chosen as they resolve: said already in a payment, else asked (the payment redone with the answer, D29)
         act.colorsAhead = colors.toMutableList()
         try {
+            // ogw fix 14, CR 603.2h: "triggers only once each turn" counts these too, though they are never put on the Stack
+            mana.forEach { t -> if ((t.ability as Ability.Triggered).let { it.perTurn != null || it.once }) t.source?.let { recordTriggerCount(act, it, t.origin) } }
             mana.forEach { t ->
+                val ability = t.ability as Ability.Triggered
+                if (ability.actionOncePerTurn && actionTaken(recorder.state, t.source, t.origin, t.controller)) return@forEach
+                // CR 603.4: an intervening "if" is checked again as it resolves
+                if (ability.interveningIf?.let { act.evaluator(Context(t.controller, t.source, t.names, event = t.event, origin = t.origin)).holds(it) } == false) return@forEach
                 val scope = arcanum.engine.resolution.Scope(act, arcanum.engine.action.Cause(t.controller, t.source, null,
                     "mana-trigger@${recorder.state.nextTimestamp()}"), t.names, t.event)
-                (t.ability as Ability.Triggered).instructions.steps.forEach { arcanum.engine.resolution.Steps.run(scope, it) }
+                val steps = ability.instructions.steps
+                steps.indices.forEach { i ->
+                    if (ability.actionOncePerTurn) arcanum.engine.resolution.Resolution.runCounted(scope, steps, i, t.source, t.origin, t.controller) else arcanum.engine.resolution.Steps.run(scope, steps[i])
+                }
             }
         } finally {
             act.colorsAhead = null

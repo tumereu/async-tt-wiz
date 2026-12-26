@@ -448,7 +448,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     fun payMana(player: PlayerId, source: ObjectId?, cost: arcanum.api.ManaCost, xCost: Boolean = false,
                 reserved: arcanum.engine.mana.Mana.Reserved = arcanum.engine.mana.Mana.Reserved.NONE) {
         if (arcanum.engine.mana.Mana.needs(cost).isEmpty()) return
-        val snap = arcanum.engine.casting.Snapshot(state)
+        val snap = arcanum.engine.casting.Snapshot(state, trial = recorder.trial)
         val uses = (ask {
             val options = arcanum.engine.mana.Mana.options(snap, player, cost, null, xCost = xCost)
             val suggested = arcanum.engine.mana.Mana.suggestion(snap, player, cost, null, reserved = reserved, xCost = xCost)

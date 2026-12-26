@@ -43,6 +43,9 @@ internal class Snapshot(
     val state: GameState,
     /** The players' preferences trial inputs are performed with ([arcanum.engine.Engine.options]). */
     val prefs: arcanum.engine.Preferences = arcanum.engine.Preferences(),
+    // ogw fix 14
+    /** The game as a payment being looked for would leave it ([arcanum.engine.mana.PlayedMana]): what is paid while that is played isn't looked for by playing in its turn. */
+    val trial: Boolean = false,
     private val viewOf: () -> View = { Layers.view(state) },
 ) {
     val view: View by lazy { viewOf() }
@@ -75,7 +78,7 @@ internal class Snapshot(
     }
 }
 
-internal fun Recorder.snapshot(): Snapshot = Snapshot(state)
+internal fun Recorder.snapshot(): Snapshot = Snapshot(state, trial = trial)
 
 /**
  * A decision's id: [what] is asked of [player] after the game's [GameState.inputCount] inputs. Nothing but an input

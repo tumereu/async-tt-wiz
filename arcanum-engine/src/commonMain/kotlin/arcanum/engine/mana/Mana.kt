@@ -89,6 +89,10 @@ internal object Mana {
         /** How many times it can be used in one payment (counters, energy, a limit each turn). */
         val limit: Int = 1,
         val bonus: List<Yield> = emptyList(),
+        // ogw fix 14
+        /** Its tap sets off a triggered mana ability that does more, or triggers less, than is read here ([Follow]): [bonus] and [does] are only what its text says at most, and what a payment
+         * comes to is found by playing it ([PlayedMana]). */
+        val played: Follow = Follow.Read,
         /** What it adds or takes can't be read from the state (an X it announces, mana inside a "may pay"): not searched, so a
          * search that doesn't find a way can't deny (it may be the way); a player can still pick it by hand. */
         val unknown: Boolean = false,
@@ -133,11 +137,15 @@ internal object Mana {
         /** Interchangeable with [other] in a search: only one of two such needs trying first. */
         fun alike(other: Source) = exclusive && other.exclusive && ownCost == other.ownCost && life == other.life && damage == other.damage &&
             taps.isEmpty() && other.taps.isEmpty() && answers.isEmpty() && other.answers.isEmpty() && (leaves - id).isEmpty() && (other.leaves - other.id).isEmpty() &&
-            leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && limit == other.limit && energy == other.energy && does == other.does && whenMade == other.whenMade &&
+            leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && played == other.played && limit == other.limit && energy == other.energy && does == other.does && whenMade == other.whenMade &&
             reads == null && other.reads == null &&
             yields.map { it.colors to it.amount } == other.yields.map { it.colors to it.amount } && bonus.map { Triple(it.colors, it.amount, it.ifMade) } == other.bonus.map { Triple(it.colors, it.amount, it.ifMade) } &&
             yields.map { it.snow } == other.yields.map { it.snow } && yields.map { it.production } == other.yields.map { it.production }
     }
+
+    // ogw fix 14
+    /** How much of what a triggered mana ability does is read from its text: all of it; all but how often it triggers (CR 603.2h, 603.4), so never more mana or life than read; or less. */
+    enum class Follow { Read, Limited, Played }
 
     /** [amount] mana, each one of [colors] (null: colourless); [choice]: the player picks one of [colors] for all of it, or with
      * [combination] one for each, with [different] no two alike (CR 106.1a). ogw fixes: [each]: how much mana each colour chosen for a combination is ("it produces twice as much
@@ -869,6 +877,8 @@ internal object Mana {
         ability.instructions.steps.forEach(::read)
         // ogw fix 13: what the triggered mana abilities its tap sets off do to their life (CR 605.4a), each with the types of mana it asks for
         val also = if (tapsSelf) triggeredLife(snap, player, id, triggers) else emptyList()
+        // ogw fix 14
+        val played = if (tapsSelf) triggers.filter { it.follow != Follow.Read && it.of(id) }.maxOfOrNull { it.follow } ?: Follow.Read else Follow.Read
         // mh3 fixes: the objects its choice steps may choose, the mana counted from them: each number of them, the first ones (a card
         // stands for any other there: only how many counts), up to MAX_ANNOUNCED
         var picked: List<List<Pair<String, List<ObjectId>>>> = listOf(emptyList())
@@ -905,7 +915,7 @@ internal object Mana {
             val made = Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = left, life = pays.sumOf { it.now } + 2 * paid.size, lifeFor = paid.takeIf { it.isNotEmpty() }?.let { ManaCost(it) },
                 taps = taps, leaves = away,
                 answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, order = order, limit = if (exclusive) 1 else limit,
-                bonus = bonus, unknown = cantRead || ys.isEmpty(), partial = partial,
+                bonus = bonus, played = played, unknown = cantRead || ys.isEmpty(), partial = partial,
                 readsObjects = readsObjects, energy = energy, needsItself = parts.any { arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self })
             // CR 106.12a: which of them trigger may depend on the type of mana it makes
             waysMade(made, also).map { (whenMade, more) ->
@@ -1029,15 +1039,44 @@ internal object Mana {
     }
 
     /** "Whenever you tap a land for mana, add …" (CR 605.1b) as [player] would get it: what taps it, what it adds, and all that its [ability] does, whose controller is [controller]. */
-    private class ManaTrigger(val eval: Evaluator, val controller: PlayerId, val pattern: arcanum.api.EventPattern.Tap, val productions: List<ManaProduction>, val ability: Ability.Triggered)
+    private class ManaTrigger(val eval: Evaluator, val controller: PlayerId, val pattern: arcanum.api.EventPattern.Tap, val productions: List<ManaProduction>, val ability: Ability.Triggered,
+        // ogw fix 14
+        val follow: Follow) {
+        /** Whether tapping [id] for mana may trigger it. */
+        fun of(id: ObjectId): Boolean = (ability.trigger as arcanum.api.Trigger.On).events.any { it is arcanum.api.EventPattern.Tap && eval.matches(it.objects, id) }
+    }
+
+    /** How much of [ability] is read ([Follow]): mana of a fixed amount, and what it does to life. */
+    private fun followOf(ability: Ability.Triggered): Follow {
+        fun fixed(kind: ManaKind) = when (kind) {
+            is ManaKind.Fixed -> kind.times.let { it == null || it is Value.Fixed }
+            is ManaKind.Choose -> kind.amount is Value.Fixed
+            is ManaKind.SameAsProduced -> kind.amount is Value.Fixed
+            else -> false
+        }
+        val on = ability.trigger as arcanum.api.Trigger.On
+        val tap = on.events.first() as arcanum.api.EventPattern.Tap
+        val effects = ability.instructions.steps.map { (it as? Step.Do)?.effect }
+        val read = effects.all { it is Effect.AddMana && fixed(it.mana.kind) || it is Effect.GainLife || it is Effect.LoseLife || it is Effect.DealDamage } && ability.instructions.replacements.isEmpty() &&
+            on == arcanum.api.Trigger.On(on.events) && on.events.size == 1 && tap.by == null
+        val limited = ability.perTurn != null || ability.once || ability.actionOncePerTurn || ability.interveningIf != null || ability.triggersOnlyIf != null
+        return when {
+            !read -> Follow.Played
+            !limited -> Follow.Read
+            effects.any { it is Effect.LoseLife || it is Effect.DealDamage } -> Follow.Played
+            else -> Follow.Limited
+        }
+    }
 
     private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> {
+        // CR 603.2d
+        val moreOften by lazy { snap.view.game.rules.any { it.mechanic is Mechanic.TriggersAdditionalTime } }
         fun read(ability: Ability.Triggered, controller: PlayerId, eval: () -> Evaluator): ManaTrigger? {
             if (!arcanum.engine.trigger.Triggers.isManaTrigger(ability)) return null
             val pattern = (ability.trigger as arcanum.api.Trigger.On).events.firstOrNull() as? arcanum.api.EventPattern.Tap ?: return null
             val productions = ability.instructions.steps.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana) }
                 .filter { add -> add.players != arcanum.api.Players.You || controller == player }.map { it.mana }
-            return ManaTrigger(eval(), controller, pattern, productions, ability)
+            return ManaTrigger(eval(), controller, pattern, productions, ability, if (moreOften) Follow.Played else followOf(ability))
         }
         return snap.state.phasedIn.flatMap { id ->
             snap.view[id]?.characteristics?.abilities.orEmpty().mapNotNull { inst ->
@@ -1093,11 +1132,49 @@ internal object Mana {
     /** Whether [use] taps its own source for mana (CR 106.12). */
     fun tapsItself(snap: Snapshot, use: ManaUse.Ability): Boolean = CostPart.TapSelf in (Legality.instance(snap, use.source, use.ability)?.ability as? Ability.Activated)?.cost?.parts.orEmpty()
 
-    /** Which of [sources] set off, tapped for mana by [player], a triggered mana ability that may cost them life. */
-    fun hurtByTapping(snap: Snapshot, player: PlayerId, sources: Set<ObjectId>): Set<ObjectId> {
-        val triggers = manaTriggers(snap, player).filter { changesLife(it.ability.instructions.steps) }
-        if (triggers.isEmpty()) return emptySet()
-        return sources.filter { id -> triggeredLife(snap, player, id, triggers).any { t -> t.steps.any { it !is LifeStep.Gain } } }.toSet()
+    /** What some sources set off, tapped for mana: which of them a triggered mana ability that may cost life ([hurt]), and whether one of them one whose doing is [played] ([Source.played]). */
+    class Tapping(val hurt: Set<ObjectId>, val played: Boolean) {
+        companion object { val NONE = Tapping(emptySet(), played = false) }
+    }
+
+    /** The [Tapping] of [sources] by [player]. */
+    fun tapping(snap: Snapshot, player: PlayerId, sources: Set<ObjectId>): Tapping {
+        val all = manaTriggers(snap, player)
+        if (all.isEmpty()) return Tapping.NONE
+        val played = all.any { t -> t.follow != Follow.Read && sources.any { t.of(it) } }
+        val triggers = all.filter { changesLife(it.ability.instructions.steps) }
+        return Tapping(if (triggers.isEmpty()) emptySet() else sources.filter { id -> triggeredLife(snap, player, id, triggers).any { t -> t.steps.any { it !is LifeStep.Gain } } }.toSet(), played)
+    }
+
+    // ogw fix 14
+    /** An order of activations that pays, found by playing them: its [steps] left, and [boards], what the game is after each. */
+    class Order(private val game: PlayedMana, val steps: List<PlayedMana.Step>, private val boards: List<Any>) {
+        /** The rest of it, when the game is in [state] as it was there once the first step was taken, with [funds]; null when it isn't, or nothing is left. */
+        fun after(state: arcanum.engine.state.GameState, funds: List<Int>): Order? =
+            if (steps.size < 2 || game.keyOf(state, funds) != boards.first()) null else Order(game, steps.drop(1), boards.drop(1))
+    }
+
+    /** An order in which [player] can activate all of [uses] from the board of [snap], with the pool mana of [funds], and then pay [goal] (CR 601.2g, h), leaving them alive where one does; null
+     * when none is found. */
+    fun orderOf(snap: Snapshot, player: PlayerId, uses: List<ManaUse.Ability>, funds: List<Int>, goal: Goal): Order? {
+        val game = PlayedMana(snap, player, PlayedMana.Steps(), uses.map { it.source }.toSet(), funds) { board, own, spending -> ownWays(board, own, spending, player, goal.spending, emptyList()) }
+        fun pays(board: PlayedMana.Board, alive: Boolean): Boolean {
+            val others = goal.others.filter { p -> (p.use as? ManaUse.Special)?.let { game.kept(board, it.objects.toSet(), untapped = true) } != false }
+            val pool = board.snap.state.player(player).manaPool
+            val mana = board.funds.filter { goal.spending.takes(pool[it]) }.map { goal.spending.payer(pool[it], ManaUse.Pool(it)) }
+            return assign(goal.needs, mana + others) != null && LifeTotals(board.snap, player).let { it.pays(it.now, listOf(LifeAmount.of(goal.symbolLife)) + goal.life, alive) }
+        }
+        val board = game.all(uses) { pays(it, alive = true) } ?: game.all(uses) { pays(it, alive = false) } ?: return null
+        return Order(game, board.path, generateSequence(board) { it.before }.map { it.key }.toList().reversed().drop(1))
+    }
+
+    /** The ways to pay the [own] cost of a mana ability, which takes mana as [spending] says, on [board] ([waysToPay]): what the cost of the payment ([cost]) and the own costs of [others] don't
+     * take first. */
+    private fun ownWays(board: PlayedMana.Board, own: ManaCost, spending: Spending, player: PlayerId, cost: Spending, others: List<Spending>): List<List<Int>> {
+        val pool = board.snap.state.player(player).manaPool
+        val taken = board.funds.filter { spending.takes(pool[it]) }.sortedBy { i -> (others + cost).count { it.takes(pool[i]) } }
+        val payers = taken.map { spending.payer(pool[it], ManaUse.Pool(it)) }
+        return assignments(needs(own), payers) { a -> kindOf(a) to (others + cost).map { o -> if (o.takes(a.unit!!)) o.payer(a.unit, a.use).colors else null } }.map { way -> way.map { taken[it] } }
     }
 
     /** What the triggered mana abilities (CR 605.1b) add when [id] taps for the mana [yields]. */
@@ -1503,11 +1580,14 @@ internal object Mana {
         if (cost.symbols.all { it is ManaSymbol.Generic && it.amount == 0 || it is ManaSymbol.Variable }) return Suggestion(emptyList())
         val payment = PaymentSearch(snap, player, cost, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost), ways, canSpendMana, reserved, pinned + exact, removed,
             exact.filterIsInstance<ManaUse.Ability>().toSet(), lifeBarred)
-        if (payment.impossible()) return Suggestion(emptyList())
+        val played = payment.played
+        if (played == null && payment.impossible()) return Suggestion(emptyList())
         // Without other ways, then with them; each from the fewest side effects up, never a lethal source; then lethal ones
         val wayRounds = if (!canSpendMana) listOf(true) else if (ways.isEmpty()) listOf(false) else listOf(false, true)
         for (keepAlive in listOf(true, false)) for (withWays in wayRounds) for (tier in if (keepAlive) 0..2 else 2..2) {
-            payment.search(tier, withWays, keepAlive, keepOpen = keepAlive)?.let { (uses, kept) -> return Suggestion(payment.withPinned(uses), kept) }
+            // ogw fix 14: the plain order's payment when it pays as it is played, else one found by playing
+            if (played != null) played.suggested(tier, withWays, keepAlive)?.let { return Suggestion(payment.withPinned(it.first), it.second) }
+            else payment.search(tier, withWays, keepAlive, keepOpen = keepAlive)?.let { (uses, kept) -> return Suggestion(payment.withPinned(uses), kept) }
         }
         return Suggestion(emptyList())
     }
@@ -1527,7 +1607,9 @@ internal object Mana {
         if (cost.symbols.all { it is ManaSymbol.Generic && it.amount == 0 || it is ManaSymbol.Variable }) return Verdict.Found(emptyList())
         val payment = PaymentSearch(snap, player, cost, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost, opens), ways, canSpendMana, reserved,
             emptyList(), emptyList(), lifeBarred = lifeBarred)
-        if (!payment.impossible()) payment.search(2, withWays = ways.isNotEmpty() || !canSpendMana, keepAlive = false)?.let { return Verdict.Found(it.first) }
+        val withWays = ways.isNotEmpty() || !canSpendMana
+        payment.played?.let { return it.verdict(withWays) }
+        if (!payment.impossible()) payment.search(2, withWays, keepAlive = false)?.let { return Verdict.Found(it.first) }
         return if (payment.cantTell && !payment.provenNot()) Verdict.Maybe else Verdict.None
     }
 
@@ -1684,6 +1766,99 @@ internal object Mana {
         /** A bound stopped a search, or a source wasn't searched: "not found" proves nothing. */
         var cantTell = all.any { it.unknown || it.partial || it.yields.any { y -> manyColors(y) } }
             get() = field || varies && totals.unsure
+
+        // ogw fix 14
+        /** The payment looked for by playing it, where a triggered mana ability asks for that ([Source.played]); null elsewhere, and while it is being played ([Snapshot.trial]). */
+        val played: Played? by lazy { if (snap.trial || all.none { it.played != Follow.Read }) null else Played() }
+
+        // ogw fix 14
+        /** This payment looked for on boards really played ([PlayedMana]): what the triggered mana abilities do is what the engine does (CR 605.4a). */
+        inner class Played {
+            private val steps = PlayedMana.Steps()
+            private val funds = if (!canSpendMana) emptyList() else snap.state.player(player).manaPool.indices.filter { it !in removedPool }
+            private val main by lazy { game(pinned.flatMap { u -> (u as? ManaUse.Ability)?.let { a -> listOf(a.source) + a.answers.filterIsInstance<Answer.Objects>().flatMap { it.chosen } }.orEmpty() }.toSet()) }
+            private var unsure = false
+            private fun game(named: Set<ObjectId>) = PlayedMana(snap, player, steps, named, funds) { board, own, sp -> ownWays(board, own, sp, player, spending, searched.filter { it.ownCost != null }.map { spendings.own(it) }.distinct()) }
+
+            /** What pays the cost on [board] once its activations are made: null when nothing does. */
+            private fun paid(game: PlayedMana, board: PlayedMana.Board, withWays: Boolean, keepAlive: Boolean): List<ManaUse>? {
+                // CR 601.2h: what the rest of the cost uses is still there
+                if (!game.kept(board, reserved.tapped, untapped = true) || !game.kept(board, reserved.leaving + reserved.needed)) return null
+                if (pinnedSources.any { p -> board.path.none { uses(p, it.use) } }) return null
+                val pool = board.snap.state.player(player).manaPool
+                val there = board.funds.zip(board.from).filter { (i, _) -> spending.takes(pool[i]) }.map { (i, was) -> spending.payer(pool[i], ManaUse.Pool(was ?: -1)) }
+                val others = if (!withWays) emptyList() else capped(specials.filter { game.kept(board, (it.use as ManaUse.Special).objects.toSet(), untapped = true) }, ways)
+                val life by lazy { LifeTotals(board.snap, player) }
+                for (lifeFor in lifeWays) {
+                    val used = assign(needs(cost, lifeFor), there + others) { unsure = true } ?: continue
+                    if (reserved.life.isNotEmpty() || lifeFor.isNotEmpty() || keepAlive) if (!life.pays(life.now, listOf(LifeAmount.of(2 * lifeFor.size)) + reserved.life, keepAlive)) continue
+                    return (used.map { it.use }.filter { it is ManaUse.Special || it is ManaUse.Pool && it.index >= 0 } + board.spent.sorted().map { ManaUse.Pool(it) }).distinct() + board.uses + lifeFor.sorted().map { ManaUse.Life(it) }
+                }
+                return null
+            }
+
+            /** Whether [use] is the pick [p], held exactly where it is one of [exact]. */
+            private fun uses(p: ManaUse.Ability, use: ManaUse.Ability): Boolean = if (p in exact) use == p.copy(triggered = emptyList()) || use == p else
+                use.source == p.source && p.answers.filterIsInstance<Answer.Objects>().let { it.isEmpty() || it == use.answers.filterIsInstance<Answer.Objects>() } && (p.lifeFor == null || p.lifeFor.sameAs(use.lifeFor))
+
+            /** The activations to try on [board], the player's picks first, then those given up the least for. */
+            private fun choices(board: PlayedMana.Board, tier: Int): List<ManaUse.Ability> {
+                val life = board.snap.state.player(player).life
+                val wanted = pinnedSources.filter { p -> board.path.none { uses(p, it.use) } }
+                val there = sources(board.snap, player, reserved).let { listed ->
+                    listed + wanted.filter { p -> p.answers.any { it is Answer.Objects } && listed.none { sameSource(p, it) } }.flatMap { sourcesFor(board.snap, player, it, reserved, anyLife = true) }
+                }.filter { s -> removedSources.none { sameSource(it, s) } && producedBy(board.snap, player, s.id, spending.manaFrom) }
+                if (there.any { s -> s.unknown || s.partial || s.yields.any { manyColors(it) } || goesFirst(s, there) }) unsure = true
+                val picks = there.filter { !it.unknown && it.life <= life }.flatMap { s ->
+                    val held = pinnedSources.any { sameSource(it, s) }
+                    // what its triggered mana abilities ask is asked as they are played
+                    if (s.tier > tier && !held) emptyList() else picks(s.copy(bonus = emptyList())).map { use(it) }
+                }.distinct()
+                return picks.map { u -> wanted.firstOrNull { it in exact && uses(it, u) } ?: u }.partition { u -> wanted.any { uses(it, u) } }.let { (first, rest) -> first + rest }
+            }
+
+            /** Whether [s] could be activated and its source then go for the mana of its own cost, which isn't played ([Source.needsItself]). */
+            private fun goesFirst(s: Source, there: List<Source>): Boolean = s.ownCost != null && !s.needsItself && there.any { it !== s && s.id in it.leaves }
+
+            /** [abilities] in an order in which they pay as they are played, with what else pays. */
+            private fun works(abilities: List<ManaUse.Ability>, withWays: Boolean, keepAlive: Boolean, inOrder: Boolean = false): Pair<List<ManaUse>, PlayedMana.Board>? {
+                val game = game(abilities.map { it.source }.toSet())
+                val board = game.all(abilities, inOrder) { paid(game, it, withWays, keepAlive) != null } ?: return null
+                return paid(game, board, withWays, keepAlive)!! to board
+            }
+
+            private fun found(tier: Int, withWays: Boolean, keepAlive: Boolean): List<ManaUse>? {
+                val board = main.search({ choices(it, tier) }) { paid(main, it, withWays, keepAlive) != null } ?: return null
+                return pruned(paid(main, board, withWays, keepAlive)!!, board, withWays, keepAlive)
+            }
+
+            /** [all], what pays on [board], with nothing tapped for no reason but a player's own picks. */
+            private fun pruned(all: List<ManaUse>, board: PlayedMana.Board, withWays: Boolean, keepAlive: Boolean): List<ManaUse> {
+                var best = all
+                var left = board.uses
+                for (use in board.uses.reversed()) {
+                    if (pinnedSources.any { uses(it, use) }) continue
+                    val fewer = left.toMutableList().also { it.removeAt(it.lastIndexOf(use)) }
+                    works(fewer, withWays, keepAlive, inOrder = true)?.let { (uses, at) -> best = uses; left = at.uses }
+                }
+                return best
+            }
+
+            fun suggested(tier: Int, withWays: Boolean, keepAlive: Boolean): Pair<List<ManaUse>, KeptOpen?>? {
+                search(tier, withWays, keepAlive, keepOpen = keepAlive)?.let { (uses, kept) -> works(uses.filterIsInstance<ManaUse.Ability>(), withWays, keepAlive)?.let { (all, board) -> return pruned(all, board, withWays, keepAlive) to kept } }
+                return found(tier, withWays, keepAlive)?.let { it to null }
+            }
+
+            /** [Mana.verdict] of this payment. */
+            fun verdict(withWays: Boolean): Verdict {
+                val read = if (impossible()) null else search(2, withWays, keepAlive = false)?.first
+                read?.let { uses -> works(uses.filterIsInstance<ManaUse.Ability>(), withWays, keepAlive = false)?.let { return Verdict.Found(it.first) } }
+                // They make no more than read: with that nothing pays
+                if (read == null && !cantTell && all.none { it.played == Follow.Played }) return Verdict.None
+                found(2, withWays, keepAlive = false)?.let { return Verdict.Found(it) }
+                return if (unsure || main.unsure) Verdict.Maybe else Verdict.None
+            }
+        }
 
         private fun sameSource(use: ManaUse.Ability, s: Source): Boolean {
             val objects = use.answers.filterIsInstance<Answer.Objects>()

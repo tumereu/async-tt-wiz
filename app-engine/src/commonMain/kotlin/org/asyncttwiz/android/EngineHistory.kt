@@ -240,6 +240,8 @@ object EngineEventText {
             return Answered("$who ordered the cards going to ${if (who == "You") "your" else "their"} graveyard$assumed, from the top: " +
                 a.chosen.joinToString { obj(it).card ?: "a card" }, named)
         }
+        // HIS-300 (owner, 2026-12-25), CR 701.38a: "Bob voted for Ember Cub"
+        if (before.voting != null) (input.answer as? Answer.Objects)?.let { a -> return Answered("$who voted for ${objects(a.chosen)}$assumed", named) }
         val secretly = if (before.secret) " (secret)" else ""
         val text = when (val a = input.answer) {
             is Answer.YesNo -> when {

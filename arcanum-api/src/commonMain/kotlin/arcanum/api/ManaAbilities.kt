@@ -39,7 +39,7 @@ private fun Instructions.reachableSteps(): List<Step> {
                 is Step.ForEach -> visit(step.steps)
                 is Step.Repeat -> visit(step.steps)
                 is Step.RepeatWhile -> visit(step.steps)
-                is Step.Do, is Step.Bind, is Step.Modify, is Step.Choose, is Step.Manual -> Unit
+                is Step.Do, is Step.Bind, is Step.Modify, is Step.Choose, is Step.Vote, is Step.Manual -> Unit
             }
         }
     }

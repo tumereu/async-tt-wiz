@@ -84,9 +84,12 @@ class GameLog(gameId: String, private val me: PlayerId) {
             if (pending.secret) " (secret)" else ""
         val earlier = pending.answered.takeIf { it.isNotEmpty() }?.let { list -> "; its step answered before: " + list.joinToString { a ->
             "${a.decision.player.value.take(8)} about ${a.about.map { name(state, it) }}: ${a.answer.toString().take(80)}" } }.orEmpty()
+        // STK-291: a vote, with the votes given before this one
+        val voting = pending.voting?.let { v -> "; a vote of ${v.voters.map { it.value.take(8) }}, given so far: " +
+            v.votes.joinToString(prefix = "[", postfix = "]") { "${it.voter.value.take(8)} for ${name(state, it.choice)} (${it.choice})" } }.orEmpty()
         // D10: the object it asks about (a copy's new targets name the spell or ability it copies, CR 707.10c)
         return ("$game ${at(state)}: asks ${d.player.value.take(8)}: ${d.kind} ${d.id.value}$about $asked${d.source?.let { " (source $it)" }.orEmpty()}" +
-            earlier).take(MAX_DECISION)
+            earlier + voting).take(MAX_DECISION)
     }
     private var loggedDecision: arcanum.engine.decision.DecisionId? = null
 
@@ -120,6 +123,9 @@ class GameLog(gameId: String, private val me: PlayerId) {
                 answers.rows.zip(shown.rows).joinToString("; ") { (r, s) -> "${r.cards.map { c -> state.current(c)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }} " +
                     "(${r.decision.player.value.take(8)}${if (r.secret) ", secret" else ""}): ${s.words}" }
         }
+        // STK-291: a finished vote
+        reveal.votes?.let { v -> return "$game ${at(state)}: votes panel in ${reveal.event.take(8)}, called by ${v.item}: " +
+            v.votes.joinToString { "${it.voter.value.take(8)} for ${(it.choice as? ObjectId.Card)?.card?.let { c -> state.current(c) }?.definition?.faces?.firstOrNull()?.name} (${it.choice})" } }
         // STK-241..STK-245: a choice from among the cards, how it was answered, and what was bordered
         reveal.choice?.let { c ->
             fun named(ids: List<arcanum.engine.state.CardId>) = ids.map { id -> state.current(id)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }

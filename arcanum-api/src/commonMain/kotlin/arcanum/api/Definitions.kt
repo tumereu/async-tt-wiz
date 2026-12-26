@@ -510,6 +510,12 @@ sealed interface Step {
         val choice: Choice, val bind: String, val chooser: Players, val remember: Boolean = false, val secret: Boolean = false,
         val atRandom: Boolean = false, val text: String? = null, val they: Players? = null,
     ) : Step
+    // vcube
+    /** "Starting with [startingWith], each player votes for …" (CR 701.38): each player, in turn order from that player, votes for one of
+     * the objects [among] allows ("you" in it is the controller of the spell or ability, whoever votes). A vote is an open choice, seen by
+     * the players voting after it, and isn't a target (CR 115.10a); nobody may abstain, and with nothing to vote for nobody votes. [bind]
+     * names what was voted for, once for each vote; [Objects.MostVotes] reads the result. */
+    @Serializable @SerialName("vote") data class Vote(val among: ObjectFilter, val bind: String, val startingWith: Players = Players.You) : Step
     /** Part of the text the definition can't express. An engine doesn't carry it out: a card with one isn't fully supported. */
     @Serializable @SerialName("manual") data class Manual(val text: String) : Step
 }

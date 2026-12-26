@@ -5430,6 +5430,20 @@ internal class Sentences(
         Vcube.BECOMES_THE_MONARCH.matchEntire(sentence)?.let { m ->
             return listOf(Step.Do(Effect.GiveDesignation(playersIn(m.groupValues[1], context) ?: return null, arcanum.api.Designation.Monarch)))
         }
+        // vcube chunk 10: Council's Judgment: the vote (CR 701.38), then what happens to everything with the most votes at once
+        Vcube.EACH_PLAYER_VOTES_FOR.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Vote(Filters.noun(m.groupValues[1]) ?: return null, bind = VOTES))
+        }
+        Vcube.EACH_WITH_MOST_VOTES.matchEntire(sentence)?.let { m ->
+            Filters.noun(m.groupValues[2]) ?: return null
+            val winners = Objects.MostVotes(VOTES)
+            val effect = when (m.groupValues[1]) {
+                "Exile" -> Effect.Move(winners, Destination(Zone.Exile))
+                "Destroy" -> Effect.Destroy(winners)
+                else -> return null
+            }
+            return listOf(Step.Do(effect))
+        }
         // vcube chunk 09: Shallow Grave: the topmost card that is a creature card (CR 404.2), "that creature" the permanent it becomes (CR 400.7)
         Vcube.RETURN_TOP_OF_YOUR_GRAVEYARD.matchEntire(sentence)?.let { m ->
             val filter = if (m.groupValues[1].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[1]) ?: return null
@@ -5739,6 +5753,9 @@ internal class Sentences(
 
     /** vcube: card memory of what a permanent's own ability put onto the battlefield ("creature put onto the battlefield with this Aura"). */
     private val PUT_ONTO_BATTLEFIELD = "put onto the battlefield"
+
+    /** vcube: the name of what the players voted for ([Step.Vote]). */
+    private val VOTES = "votes"
 
     /** vcube: the name of the opponent chosen at random. */
     private val RANDOM_OPPONENT = "random opponent"

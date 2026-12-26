@@ -205,7 +205,8 @@ sealed interface ObjectFilter {
     @Serializable @SerialName("attachable-by") data class AttachableBy(val attachment: Objects) : ObjectFilter
     /** An ability (on the Stack, or being activated) of [kind] (any when null), whose source matches [source], labelled
      * [label] ("activated or triggered ability you control from an artifact source", "an exhaust ability"). Its
-     * controller is the ability's controller. Spells and abilities in other filters are matched as Stack objects too. */
+     * controller is the ability's controller. Spells and abilities in other filters are matched as Stack objects too. A special
+     * action isn't an activated ability (CR 116.2): it matches only by [keyword], or a [kind] that is a special action. */
     @Serializable @SerialName("ability") data class AbilityOf(
         val kind: AbilityKind? = null, val source: ObjectFilter? = null, val label: AbilityLabel? = null,
         /** An ability from this keyword's expansion ("a modular triggered ability"), or foretelling, the special action the rules give

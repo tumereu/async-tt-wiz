@@ -5599,7 +5599,8 @@ internal class Sentences(
                 return listOf(Step.Do(Effect.DealDamage(Recipients(players = defending), Value.Count(Objects.Each(theirs)), Objects.Self)))
             }
         // vcube chunk 01: Coveted Jewel, "that player draws three cards and gains control of this artifact.": the attacking player (CR 506.2), also when
-        // the attackers have changed controllers since
+        // the attackers have changed controllers since. The active player is the only attacking player: teams, whose players attack together
+        // (CR 805.10a), don't exist in the engine (CR 102.3)
         Vcube.THAT_PLAYER_DRAWS_AND_GAINS_CONTROL_OF_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             val attacks = context.event as? EventPattern.AttacksUnblocked ?: return null
             if (attacks.target != RecipientFilter(players = PlayerFilter.You)) return null
@@ -19847,7 +19848,7 @@ internal class Sentences(
         }
         // blb chunk 06: "Create a token that's a copy of it." (CR 707.2)
         if (sentence == "Create a token that's a copy of it." && context.it != null) {
-            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(context.it!!), count = Value.Fixed(1), controller = Players.You)))
+            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(copiedAsItDied(context.it!!, context)), count = Value.Fixed(1), controller = Players.You)))
         }
         // blb chunk 06: "Return each nonland, nontoken permanent to its owner's hand."
         Blb.RETURN_EACH_TO_HAND.matchEntire(sentence)?.let { m ->
@@ -20154,7 +20155,7 @@ internal class Sentences(
         }
         // blb chunk 02: "Create a token that's a copy of that creature, except it's 1/1." (CR 707.9b)
         Blb.COPY_OF_THAT_EXCEPT_PT.matchEntire(sentence)?.let { m ->
-            val of = context.it ?: return null
+            val of = context.it?.let { copiedAsItDied(it, context) } ?: return null
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of, except = listOf(
                 arcanum.api.CopyException.PowerToughness(m.groupValues[1].toInt(), m.groupValues[2].toInt()))), count = Value.Fixed(1), controller = Players.You)))
         }
@@ -29193,7 +29194,7 @@ internal class Sentences(
         // (chosen as it resolves, not targeted; "it" is the chosen creature)
         // otj chunk 03: "create a tapped and attacking token that's a copy of it." (CR 707.2, 508.4: its controller chooses what it attacks)
         Otj.CREATE_TAPPED_ATTACKING_COPY_OF_IT.matchEntire(sentence)?.let {
-            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(context.it ?: return null), Value.Fixed(1), Players.You, tapped = true,
+            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(context.it?.let { copiedAsItDied(it, context) } ?: return null), Value.Fixed(1), Players.You, tapped = true,
                 attacking = arcanum.api.AttackTarget.Chosen)))
         }
         Otj.CHOOSE_A_AND.matchEntire(sentence)?.let { m ->
@@ -33735,7 +33736,7 @@ internal class Sentences(
         // woe chunk 10: "create two tokens that are copies of it" (of this permanent; as it last existed if it has left, CR 707.2, 608.2h)
         Woe.CREATE_COPIES_OF_IT.matchEntire(sentence)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
-            val of = if (context.selfDied()) Objects.EventObject(EventRole.Before) else context.it ?: return null
+            val of = if (context.selfDied()) Objects.EventObject(EventRole.Before) else context.it?.let { copiedAsItDied(it, context) } ?: return null
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of), Value.Fixed(n), controller = Players.You)))
         }
         // woe chunk 10: "Sacrifice any number of artifacts, enchantments, and/or tokens", "…, then draw that many cards." (chosen as it resolves
@@ -37746,7 +37747,7 @@ internal class Sentences(
         }
         // spm chunk 04: "create a token that's a copy of it, except it isn't legendary." (the creature that dealt the damage, CR 707.9b)
         if (Spm.CREATE_TOKEN_COPY_NOT_LEGENDARY.matches(sentence)) {
-            val it = context.it ?: return null
+            val it = if (context.selfDied()) Objects.EventObject(EventRole.Before) else context.it?.let { copiedAsItDied(it, context) } ?: return null
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(it, except = listOf(spmNotLegendary)), Value.Fixed(1), Players.You)))
         }
         // spm chunk 05: "Return up to six target creature cards with different names from your graveyard to the battlefield." (CR 601.2c)
@@ -40146,7 +40147,7 @@ internal class Sentences(
         // fin chunk 12: "Create a token that's a copy of it, except it has "This Equipment's equip abilities cost {2} less to activate." Sacrifice that
         // token at the beginning of the next upkeep." (CR 707.9b)
         Fin.COPY_OF_IT_EQUIP_LESS_SACRIFICE.matchEntire(text)?.let { m ->
-            val it = context.it ?: return null
+            val it = context.it?.let { copiedAsItDied(it, context) } ?: return null
             val step = m.groupValues[2]
             val ability = Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.AbilityOf(keyword = arcanum.api.Keyword.Equip.Kind, source = ObjectFilter.Is(Objects.Self)),
                 arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return null, Value.Fixed(1)))), affects = arcanum.api.Affected.Objects(Objects.Self))

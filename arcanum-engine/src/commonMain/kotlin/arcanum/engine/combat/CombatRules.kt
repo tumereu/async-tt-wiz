@@ -249,9 +249,9 @@ internal object CombatRules {
             .takeIf { arcanum.engine.mana.Mana.needs(it).isNotEmpty() }
 
     /** The life [costs] ask [player] to pay. */
-    fun lifeOf(snap: Snapshot, player: PlayerId, costs: List<CombatCost>): Int = costs.sumOf { c ->
+    fun lifeOf(snap: Snapshot, player: PlayerId, costs: List<CombatCost>): List<arcanum.engine.mana.LifeAmount> = costs.flatMap { c ->
         val e = snap.evaluator(player, self = c.creature, names = c.names)
-        c.cost.parts.filterIsInstance<arcanum.api.CostPart.PayLife>().sumOf { e.value(it.amount).coerceAtLeast(0) }
+        c.cost.parts.filterIsInstance<arcanum.api.CostPart.PayLife>().map { arcanum.engine.mana.LifeAmount.of(snap.state, player, e, it.amount) }
     }
 
     /** The total mana cost to attack with [attacks] (CR 508.1h), or null. */
@@ -291,8 +291,9 @@ internal object CombatRules {
         if (costs.isEmpty()) return true
         // ogw fix 10: the mana abilities that pay the mana come before the life, which what they gain may pay too (CR 119.4, 508.1i, j)
         val mana = manaOf(costs)
-        if (mana != null && !arcanum.engine.mana.Mana.mayPay(snap, player, mana, null, reserved = arcanum.engine.mana.Mana.Reserved(paidLife = lifeOf(snap, player, costs)))) return false
-        var life = if (mana != null) Int.MAX_VALUE else snap.state.player(player).life
+        if (mana != null && !arcanum.engine.mana.Mana.mayPay(snap, player, mana, null, reserved = arcanum.engine.mana.Mana.Reserved(life = lifeOf(snap, player, costs)))) return false
+        // ogw fix 12: each with the life the ones before leave (CR 119.4)
+        if (mana == null && !arcanum.engine.mana.Mana.lifePays(snap, player, lifeOf(snap, player, costs))) return false
         // Each object a using-up part takes, as one slot with its options
         val slots = mutableListOf<List<ObjectId>>()
         val each = costs.all { c ->
@@ -300,7 +301,7 @@ internal object CombatRules {
             c.cost.parts.all { part ->
                 when (part) {
                     is arcanum.api.CostPart.Mana -> true
-                    is arcanum.api.CostPart.PayLife -> e.value(part.amount).let { n -> (n <= 0 || life >= n).also { life -= n } } // cr 08: 0 life can always be paid (CR 119.4b)
+                    is arcanum.api.CostPart.PayLife -> true
                     arcanum.api.CostPart.TapSelf -> snap.state.obj(c.creature)?.tapped == false
                     arcanum.api.CostPart.UntapSelf -> snap.state.obj(c.creature)?.tapped == true && !arcanum.engine.casting.Costs.cantUntap(snap, c.creature)
                     else -> arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, e, c.creature.takeIf { arcanum.api.CostPart.TapSelf in c.cost.parts },

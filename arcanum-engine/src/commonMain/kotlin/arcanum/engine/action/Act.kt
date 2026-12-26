@@ -455,7 +455,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             Decision.ManaPayment(it, player, source, cost, options, suggested.uses,
                 xCost = xCost, costChoices = arcanum.engine.mana.Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
         } as Answer.ManaPayment).uses
-        arcanum.engine.casting.Payment.payOnResolution(this, player, cost, uses, xCost = xCost)
+        arcanum.engine.casting.Payment.payOnResolution(this, player, cost, uses, xCost = xCost, life = reserved.life)
     }
 
     /** [player] looks at [ids], or everyone sees them when [public]: a [Change.Shown] of those not public already (a

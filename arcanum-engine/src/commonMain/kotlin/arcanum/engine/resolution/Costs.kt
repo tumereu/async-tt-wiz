@@ -52,7 +52,7 @@ internal object Costs {
     /** Whether [part] asks life [payer] may gain from the mana abilities that pay the mana of [parts] first (CR 119.4, 601.2g, h, 608.2g): whether a payment does is asked with the mana
      * ([together]). */
     private fun afterMana(scope: Scope, payer: PlayerId, part: CostPart, parts: List<CostPart>): Boolean = parts.any(::isMana) && when (part) {
-        is CostPart.PayLife -> !Actions.cantLoseLife(scope.act, payer) && Mana.lifeReach(scope.act.recorder.snapshot(), payer) >= scope.value(part.amount)
+        is CostPart.PayLife -> !Actions.cantLoseLife(scope.act, payer) && Mana.lifeReach(scope.act.recorder.snapshot(), payer).let { it >= lifeAmount(scope, payer, part).at(it) }
         is CostPart.OneOf -> part.options.any { way -> way.parts.all { canPay(scope, payer, it) || afterMana(scope, payer, it, parts) } }
         else -> false
     }
@@ -130,6 +130,9 @@ internal object Costs {
         }
     }
 
+    // ogw fix 12
+    private fun lifeAmount(scope: Scope, payer: PlayerId, part: CostPart.PayLife) = arcanum.engine.mana.LifeAmount.of(scope.act.state, payer, scope.eval(), part.amount)
+
     /** Whether the mana [part] asks for may be paid, any X nothing defines being 0, with [reserved] left for the rest of the cost. */
     private fun manaPayable(scope: Scope, payer: PlayerId, part: CostPart, reserved: Mana.Reserved = Mana.Reserved.NONE): Boolean = when (part) {
         is CostPart.Mana -> part.timesChosenAs != null ||
@@ -143,7 +146,7 @@ internal object Costs {
     }
 
     private fun mayPay(scope: Scope, payer: PlayerId, cost: ManaCost, xCost: Boolean = false, reserved: Mana.Reserved = Mana.Reserved.NONE): Boolean =
-        if (Mana.needs(cost).isEmpty()) reserved.paidLife <= 0 || scope.act.state.player(payer).life >= reserved.paidLife
+        if (Mana.needs(cost).isEmpty()) Mana.lifePays(scope.act.recorder.snapshot(), payer, reserved.life)
         else Mana.mayPay(scope.act.recorder.snapshot(), payer, cost, null, reserved = reserved, xCost = xCost)
 
     // ---- The parts of one cost together (aer sweep, CR 118.3, 601.2h)
@@ -287,7 +290,7 @@ internal object Costs {
         ways(rest).forEach { way ->
             val order = inOrder(way)
             val uses = order.mapNotNull { use(scope, payer, it) }
-            val life = order.sumOf { if (it is CostPart.PayLife) scope.value(it.amount).coerceAtLeast(0) else 0 }
+            val life = order.mapNotNull { part -> (part as? CostPart.PayLife)?.let { lifeAmount(scope, payer, it) } }
             // ogw fixes: also what it only needs where it is, for its counters
             val named = uses.filter { it.named }.associateWith { it.options }
             val open = open(uses).map { u -> if (u.options.none { it in sources }) u else Use(u.part, u.options.sortedBy { it in sources }, u.least, false) }
@@ -295,7 +298,7 @@ internal object Costs {
                 if (tried++ >= MAX_TRIED) return Mana.Reserved.NONE
                 val all = (named + chosen).entries
                 val (taps, others) = all.partition { arcanum.engine.casting.Costs.usesOf(it.key.part) == arcanum.engine.casting.Costs.Uses.Taps }
-                val reserved = Mana.Reserved(taps.flatMap { it.value }.toSet(), others.flatMap { it.value }.toSet(), paidLife = life)
+                val reserved = Mana.Reserved(taps.flatMap { it.value }.toSet(), others.flatMap { it.value }.toSet(), life = life)
                 if (payable(reserved)) return reserved
             }
         }

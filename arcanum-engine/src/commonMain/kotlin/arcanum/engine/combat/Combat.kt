@@ -96,7 +96,7 @@ internal object Combat {
      * refuses the declaration ([IllegalArgumentException]). */
     fun payCosts(act: arcanum.engine.action.Act, player: PlayerId, costs: List<CombatCost>) {
         CombatRules.manaOf(costs)?.let {
-            act.payMana(player, null, it, reserved = arcanum.engine.mana.Mana.Reserved(paidLife = CombatRules.lifeOf(Snapshot(act.state), player, costs)))
+            act.payMana(player, null, it, reserved = arcanum.engine.mana.Mana.Reserved(life = CombatRules.lifeOf(Snapshot(act.state), player, costs)))
         }
         costs.forEachIndexed { i, c ->
             val rest = arcanum.api.Cost(c.cost.parts.filter { it !is arcanum.api.CostPart.Mana })

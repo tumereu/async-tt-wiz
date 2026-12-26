@@ -170,7 +170,7 @@ internal object Costs {
             is CostPart.TapObjects -> of(part.what, Zone.Battlefield) { !(state.obj(it)?.tapped ?: true) }
             is CostPart.UntapObjects -> of(part.what, Zone.Battlefield) { untappable(scope, it) }
             // znr sweep: not a permanent that can't be sacrificed, which the sacrifice would leave (CR 701.21a, 118.3)
-            is CostPart.Sacrifice -> of(part.what, Zone.Battlefield, sacrificable(scope))
+            is CostPart.Sacrifice -> of(part.what, Zone.Battlefield, sacrificable(scope, payer))
             is CostPart.Discard -> of(part.what, Zone.Hand, discardable(scope, payer))
             is CostPart.Exile -> of(part.what, part.from)
             is CostPart.ReturnToHand -> of(part.what, Zone.Battlefield)
@@ -451,7 +451,7 @@ internal object Costs {
             val used = chosen.flatten().toSet()
             val rest = parts.drop(i + 1) + later
             chosen.add(when (part) {
-                is CostPart.Sacrifice -> sacrificable(scope).let { can -> choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", rest, used) { it !in used && can(it) } }
+                is CostPart.Sacrifice -> sacrificable(scope, payer).let { can -> choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", rest, used) { it !in used && can(it) } }
                 is CostPart.Exile -> choose(scope, payer, part, part.what, part.from, "exile", rest, used) { it !in used }
                 else -> emptyList()
             })
@@ -495,7 +495,7 @@ internal object Costs {
                 Actions.tap(act, chosen, false, listOf(Meaning.Paid))
             }
             is CostPart.Sacrifice -> {
-                val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", later, extra = sacrificable(scope))
+                val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", later, extra = sacrificable(scope, payer))
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 val moved = Actions.sacrifice(act, cause, chosen, scope.causedBy)
                 scope.bind(part.postBind, NamedValue.Objects(moved.values.toList()))
@@ -672,8 +672,10 @@ internal object Costs {
     /** The objects [payer] could use for [what] in [zone]: their own permanents, or cards they own there. */
     /** znr sweep: whether a permanent can be sacrificed by this cost: not one that can't be ([Actions.cantBeSacrificed], CR 701.21a), so an
      * "unless you sacrifice" or "you may sacrifice … If you do" can't be paid with it (CR 118.3), nor one the spell or ability containing the cost can't
-     * cause its payer to sacrifice ([Scope.causedBy], CR 614.17b). */
-    private fun sacrificable(scope: Scope): (ObjectId) -> Boolean = { id -> !Actions.cantBeSacrificed(scope.act, id, scope.causedBy) }
+     * cause its payer to sacrifice ([Scope.causedBy], CR 614.17b), nor one [payer] doesn't control ("sacrifice it. If you do, …" of a permanent another
+     * player has gained control of). */
+    private fun sacrificable(scope: Scope, payer: PlayerId): (ObjectId) -> Boolean =
+        { id -> scope.act.controllerOf(id) == payer && !Actions.cantBeSacrificed(scope.act, id, scope.causedBy) }
 
     /** emn fixes: whether [payer] can discard a card for this cost: not one the spell or ability containing it can't cause them to discard (CR 614.17b). */
     private fun discardable(scope: Scope, payer: PlayerId): (ObjectId) -> Boolean =

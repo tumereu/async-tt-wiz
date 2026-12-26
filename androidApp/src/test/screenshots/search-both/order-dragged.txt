@@ -1,0 +1,1 @@
+The same list after its first row was dragged down one place: the second card picked is now 1, on top of her library.

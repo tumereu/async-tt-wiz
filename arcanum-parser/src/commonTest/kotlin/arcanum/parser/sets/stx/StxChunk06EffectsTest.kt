@@ -205,7 +205,9 @@ class StxChunk06EffectsTest {
             Mode(Instructions(targets = listOf(targetPlayer.copy(name = "player2", distinctFrom = listOf("player", "player3"))), steps = listOf(
                 draw(1, Players.Target("player2")), loseLife(1, Players.Target("player2"))))),
             Mode(Instructions(targets = listOf(targetPlayer.copy(name = "player3", distinctFrom = listOf("player", "player2"))), steps = listOf(
-                counters(Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("player3"))))), 1)))),
+                // CR 122.6: that player puts them
+                doing(Effect.PutCounters(Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("player3"))))), p1p1, n(1),
+                    by = Players.Target("player3")))))),
         ), min = 2, max = 2, chooser = Players.You, optional = true))),
     )
 

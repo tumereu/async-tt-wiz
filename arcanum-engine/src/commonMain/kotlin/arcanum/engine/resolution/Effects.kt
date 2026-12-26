@@ -988,6 +988,8 @@ internal object Effects {
         fun components(id: ObjectId): List<ObjectId> = act.state.obj(id)?.let { it.mergedAbove + it.mergedBelow }.orEmpty().filterNot { it.token }.map { it.id }
         val arranged = mutableListOf<List<ObjectId>>()
         val place = dest.beneathTop?.let { e.value(it).coerceAtLeast(0) } ?: dest.libraryPosition
+        // vcube fixes, CR 401.7: where each card of several put deep into a library goes, as they move there one after another
+        val deep = HashMap<ObjectId, Changes.Position>()
         if (dest.randomOrder && ids.size > 1) {
             ordered = act.randomObjects(scope.actor, scope.self, ids, ids.size)
         } else if (dest.zone == Zone.Library && place != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
@@ -996,11 +998,30 @@ internal object Effects {
             ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
                 val cards = objects.flatMap { listOf(it) + components(it) }
                 // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
-                val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).size <= place
-                val order = act.order(owner, scope.self, cards, if (bottom) "Order on the bottom, first on top" else "Order, first on top")
+                // (vcube fixes: counted without the cards moved, some of which may lie in that library)
+                val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).count { it !in objects } <= place
+                val order = act.order(owner, scope.self, cards, when {
+                    bottom -> "Order on the bottom, first on top"
+                    // vcube chunk 10: the cards a search just found
+                    act.searches.any { it.searcher == owner && it.library == owner && it.found.containsAll(cards) } ->
+                        arcanum.engine.decision.Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY
+                    else -> "Order, first on top"
+                })
                 if (cards.size > objects.size) arranged += order
                 val chosen = order.filter { it in objects }
-                if (bottom) chosen else chosen.reversed()
+                (if (bottom) chosen else chosen.reversed()).also { moving ->
+                    if (place <= 0) return@also
+                    if (bottom) return@also moving.forEach { deep[it] = Changes.Position.Bottom }
+                    // Right after the [place]th card that stays, whichever of the moved ones still lie above it in that library
+                    val library = act.state.zone(Zone.Library, owner).toMutableList()
+                    for (id in moving) {
+                        library.remove(id)
+                        var staying = 0
+                        val at = library.indexOfFirst { it !in objects && ++staying == place } + 1
+                        library.add(at, id)
+                        deep[id] = Changes.Position.At(at)
+                    }
+                }
             }
         }
         val position = place?.let { Actions.libraryPosition(it) }
@@ -1012,7 +1033,7 @@ internal object Effects {
             val attacks = if (dest.attacking == arcanum.api.AttackTarget.Chosen && dest.zone == Zone.Battlefield && act.state.combat != null)
                 chosenAttackTarget(act, mover ?: controller, scope.self) else attacking
             PlannedMove(
-                id, dest.zone, position, mover,
+                id, dest.zone, deep[id] ?: position, mover,
                 tapped = dest.tapped, faceDown = dest.faceDown, counters = counters, meanings = meaningsOf(from, dest.zone),
                 attachTo = attachTo, transformed = dest.transformed, attacking = attacks, blocking = blocking,
                 randomOrder = dest.randomOrder && dest.zone == Zone.Library && ids.size > 1,
@@ -1401,6 +1422,8 @@ internal object Effects {
 
     private fun putCounters(scope: Scope, effect: Effect.PutCounters) {
         val act = scope.act
+        // hou chunk 12: the player told to put them puts them, not the spell's controller (CR 122.6)
+        val cause = effect.by?.let { scope.players(it).firstOrNull() }?.let { scope.cause.copy(controller = it) } ?: scope.cause
         val ids = scope.affected(effect.objects).filter { act.state.obj(it) != null }.distinct()
         val divided = scope.cause.item?.divided.orEmpty()
         if (effect.distributed && divided.isEmpty() && ids.size > 1) {
@@ -1411,7 +1434,7 @@ internal object Effects {
             val shares = (act.ask { id ->
                 arcanum.engine.decision.Decision.Divide(id, scope.you, scope.self, total, ids.map { TargetRef.Object(it) }, 1)
             } as Answer.Division).shares
-            val got = shares.filter { s -> Actions.putCounters(act, scope.cause, s.target, effect.kind, s.amount) > 0 }
+            val got = shares.filter { s -> Actions.putCounters(act, cause, s.target, effect.kind, s.amount) > 0 }
             scope.bind(effect.postBind, NamedValue.Objects(got.mapNotNull { (it.target as? TargetRef.Object)?.id }))
             return
         }
@@ -1421,7 +1444,7 @@ internal object Effects {
         // reaudit2: the objects counters were actually put on ("If you put +1/+1 counters on five Dragons this way", CR 609.3, 603.12)
         val got = ids.filter { id ->
             val share = divided.firstOrNull { it.target == TargetRef.Object(id) }?.amount
-            Actions.putCounters(act, scope.cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount)) > 0
+            Actions.putCounters(act, cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount)) > 0
         }
         scope.bind(effect.postBind, NamedValue.Objects(got))
     }
@@ -1639,16 +1662,18 @@ internal object Effects {
     )
 
     /** CR 701.6: a countered spell goes to its owner's graveyard; an ability or copy just leaves the Stack. Spells that
-     * can't be countered aren't (CR 701.6b). */
+     * and abilities that can't be countered aren't (CR 101.2). cr 22: several countered by one instruction are countered at once, their cards put
+     * into graveyards in one event (CR 608.2f, 603.2c). */
     fun counter(scope: Scope, ids: List<ObjectId>) {
         val act = scope.act
-        ids.forEach { id ->
-            val item = act.state.stackItems[id] ?: return@forEach
-            if (act.view()[id]?.has { it == Mechanic.CantBeCountered } == true) return@forEach
+        val view = act.view()
+        val countered = ids.distinct().filter { it in act.state.stackItems && !view.cantBeCountered(it) }
+        countered.forEach { id ->
             val index = act.state.stack.indexOf(id).takeIf { act.state.obj(id) == null }
-            act.record(Change.StackItemRemoved(item, index, listOf(Meaning.Countered)))
-            if (act.state.obj(id) != null) Actions.moveTo(act, scope.cause, listOf(id), Zone.Graveyard, listOf(Meaning.Countered))
+            act.record(Change.StackItemRemoved(act.state.stackItems.getValue(id), index, listOf(Meaning.Countered)))
         }
+        val cards = countered.filter { act.state.obj(it) != null }
+        if (cards.isNotEmpty()) Actions.moveTo(act, scope.cause, cards, Zone.Graveyard, listOf(Meaning.Countered))
     }
 
     private fun createEmblem(scope: Scope, player: PlayerId, abilities: List<arcanum.api.Ability>) {

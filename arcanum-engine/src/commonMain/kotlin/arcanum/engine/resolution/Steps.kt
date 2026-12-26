@@ -99,7 +99,9 @@ internal object Steps {
     private fun sacrificedNext(steps: List<Step>, i: Int): Boolean {
         val step = steps[i] as? Step.Choose ?: return false
         return step.choice is Choice.Objects && steps.drop(i + 1).any { later ->
-            ((later as? Step.Do)?.effect as? Effect.Sacrifice)?.objects == arcanum.api.Objects.Bound(step.bind)
+            // cr 22: "Sacrifice a creature, an artifact, and a land.": each choice is one of those sacrificed together
+            ((later as? Step.Do)?.effect as? Effect.Sacrifice)?.objects?.let { of -> val chosen = arcanum.api.Objects.Bound(step.bind)
+                of == chosen || of is arcanum.api.Objects.Union && chosen in of.parts } == true
         }
     }
 

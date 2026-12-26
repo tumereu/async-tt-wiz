@@ -168,7 +168,7 @@ seeded random games of cube cards, failing on any open player decision without a
   `Answer.Colorless`, CR 106.1b); a choice of a colour never does (CR 105.4). Which target "change a target of target spell or ability to this creature"
   changes is a `Decision.Targets` of slot `Decision.Targets.CHANGED_TARGET` (CR 115.7b), its `source` the spell or ability whose
   target changes, so a host can name what it changes to: the source of the ability resolving.
-- `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare
+- `view/` — `View`/`ObjectView`/`Characteristics` (`View.abilityMechanics`: the rules applied to abilities on the Stack, `View.cantBeCountered`; `ObjectView.base`: the values after layer 1 only, to compare
   with), `AbilityOrigin` (an ability's path, D42/D44); `Explanation` (`Inspect.explain`, a host's Inspect): the values
   after layer 1, then each continuous effect that changed the object in the order applied, with its layer, timestamp,
   values before and after and its `EffectSource` (a static ability, an effect object, counters), and the same steps
@@ -222,7 +222,8 @@ sideboard is outside the game (CR 103.2a), life is the starting life (CR 103.4),
 first draw in a two-player game (CR 103.8). With `arrangeGraveyards` the owners of two or more cards put into one graveyard at the
 same time arrange them (CR 404.3), in turn order, whatever put them there: a `Decision.ChooseObjects` of all of them, `orders` true, its
 text `ORDER_INTO_GRAVEYARD`, the first chosen on top. Tokens and copies aren't cards and aren't asked about; the order offered is the one
-made without asking; cards from a hidden zone are shown by the question to their owner only. Off (the default) nobody is asked. `Input.StartGame(StartOptions(…))` then runs CR 103 as stages, each
+made without asking; cards from a hidden zone are shown by the question to their owner only. Off (the default) nobody is asked. Cards a search
+just found that go on top of the searcher's library (CR 401.4) are ordered with the text `ORDER_FOUND_ONTO_LIBRARY` instead. `Input.StartGame(StartOptions(…))` then runs CR 103 as stages, each
 committed once done (D58) and redone with its answers when it waits (D29): the starting player (given, chosen by a given
 chooser, or chosen by a player a host-answered die roll picks, CR 103.1); companion reveals in turn order when the deck
 meets the condition (CR 103.2b; one counting from the format's minimum deck size needs `StartOptions.minimumDeckSize`,

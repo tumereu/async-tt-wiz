@@ -866,6 +866,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     private fun collect(board: WorkBoard): View {
         val objectMechanics = LinkedHashMap<ObjectId, MutableList<AppliedMechanic>>()
         val playerMechanics = LinkedHashMap<PlayerId, MutableList<AppliedMechanic>>()
+        // cr 22: and on abilities on the Stack, which aren't among the board's objects
+        val abilityMechanics = LinkedHashMap<ObjectId, MutableList<AppliedMechanic>>()
         val rules = mutableListOf<AppliedMechanic>()
 
         fun place(e: ContinuousEffect, mechanic: Mechanic, lockedPlayers: List<PlayerId>?) {
@@ -887,8 +889,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                     else list += applied
                 }
                 affects is Affected.Objects -> placedOn(board, e, mechanic, affects.objects)
-                    .filter { it in board.work && state.obj(it)?.phasedOut != true }
-                    .forEach { objectMechanics.getOrPut(it) { mutableListOf() } += applied }
+                    .forEach { id ->
+                        if (id in board.work) { if (state.obj(id)?.phasedOut != true) objectMechanics.getOrPut(id) { mutableListOf() } += applied }
+                        else if (id in state.stackItems) abilityMechanics.getOrPut(id) { mutableListOf() } += applied
+                    }
             }
         }
 
@@ -943,7 +947,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             )
         }
         val players = state.players.associate { it.id to PlayerView(it.id, it.life, playerMechanics[it.id].orEmpty(), it.statuses) }
-        return playable(View(objects, players, GameView(state.statuses, rules), board.devotionAbilities.orEmpty()))
+        return playable(View(objects, players, GameView(state.statuses, rules), board.devotionAbilities.orEmpty(), abilityMechanics))
     }
 
     /**

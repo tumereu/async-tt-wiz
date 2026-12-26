@@ -291,6 +291,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   "if it was kicked/cast" too (`howTheTargetBeforeWasCast`), unread where it may be this object's own (CR 608.2c).
 - "Instead of putting it into your graveyard" about a discard = `EventPattern.Discard.to = Graveyard`; "instead of putting
   it anywhere else" leaves it null and still applies after another replacement (CR 616.1f).
+- In a spell or a noncreature permanent's ability, "Other ..." after an instruction on a group is other than that group as
+  it was before the instruction: the group is bound first (`Sentences.otherThanTheGroupBefore`, CR 608.2c), and a group a
+  later "those"/"they" names is bound the same way (`Sentences.namingTheGroupOnce`). Never repeat the group's filter.
+- A set's `<set>Effect`/`<set>Modify` hook sees "You may pay X. If you do, ..." as one merged sentence: keep a rule's groups
+  free of "." and of a leading If/When, or it swallows the payment (CR 118.12).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -461,6 +466,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   line in the table of `OgwTriggeredManaPlayedScenariosTest`. A source without such effects must cost the search nothing.
 - An "instead" that starts by moving the object itself (`Actions.goesOn`) happens in the same event: what leaves together
   sees each other leave. A one-use prevention covers everything its source deals in one event (CR 614.6, 615.8).
+- A trigger with one legal target takes it without asking: give the board two to assert `Decision.Targets`. An unaffordable
+  cast doesn't throw: assert through `Engine.options`.
+- `paying = listOf("Mountain")` is always the first one, even when tapped; the next is `"Mountain#1"`.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

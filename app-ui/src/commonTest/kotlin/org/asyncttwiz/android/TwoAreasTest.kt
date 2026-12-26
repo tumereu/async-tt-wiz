@@ -107,4 +107,15 @@ class TwoAreasTest {
         assertTrue(shape.rows)
         assertEquals("Graveyard", sourcelessName(asked))
     }
+
+    // STK-292, CR 401.4 (owner, 2026-12-25): the cards a search of a library and a graveyard found go on top of the library in the order of the same
+    // list, its top row the top of the library
+    @Test fun anOrderOfFoundCardsIsAListFromTheTopOfTheLibrary() {
+        val cards = (1..5).map { ObjectId.Card(CardId("c$it"), 0) }
+        val shape = ObjectsShape.of(Decision.ChooseObjects(DecisionId("o"), PlayerId("a"), null, cards, 5, 5,
+            Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY), desktop = false)
+        assertEquals("Order library", shape.title)
+        assertEquals("Drag them by their handles into order, then OK: 1 is on top of your library.", shape.instruction)
+        assertTrue(shape.rows)
+    }
 }

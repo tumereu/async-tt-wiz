@@ -178,12 +178,12 @@ internal object Actions {
         // exiled from the top of a library
         val outerChanging = act.changingZones
         act.changingZones = outerChanging + planned.map { it.id }
-        val replaced = try { planned.mapNotNull { plan ->
-            val o = act.obj(plan.id) ?: return@mapNotNull null
+        val replaced = try { inChoosingOrder(act, planned) { plan ->
+            val o = act.obj(plan.id) ?: return@inChoosingOrder null
             // emn chunk 01: CR 111.8: a token that has left the battlefield stays in the zone it is in
-            if (o.token && o.zone != Zone.Battlefield) return@mapNotNull null
-            if (underLeftPlayer(act, plan)) return@mapNotNull null
-            val pm = faceEntering(plan, o) ?: return@mapNotNull null
+            if (o.token && o.zone != Zone.Battlefield) return@inChoosingOrder null
+            if (underLeftPlayer(act, plan)) return@inChoosingOrder null
+            val pm = atNight(act, o, faceEntering(plan, o) ?: return@inChoosingOrder null)
             // reaudit cr 07, CR 614.12: entering, it is judged by other objects' replacements as it will exist on the battlefield ("Creatures your
             // opponents control enter tapped"): under the player it enters under, face down, as the copy it enters as, back face up; cr 41: as what the
             // instruction says it is ("It's an enchantment.", CR 611.2e), with its own static abilities, what was chosen for them as it enters and the
@@ -280,7 +280,7 @@ internal object Actions {
                 EnteringBoard(act.board(), it.id, it.controller ?: act.state.objOrThrow(it.id).owner) {
                     entered(act, act.state.objOrThrow(it.id), it)?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch)[id] } } } } }
             .filterNot { underLeftPlayer(act, it) }
-            .mapNotNull { pm -> faceEntering(pm, act.state.objOrThrow(pm.id)) }
+            .mapNotNull { pm -> act.state.objOrThrow(pm.id).let { o -> faceEntering(pm, o)?.let { atNight(act, o, it) } } }
             .mapNotNull { auraEntering(act, it) }
             .let { arrangeInLibraries(act, cause, planned, it) }
         // cr 03, CR 701.3d, 702.103f: a bestowed Aura attached to a permanent that leaves the battlefield becomes unattached as it leaves and
@@ -305,6 +305,30 @@ internal object Actions {
         // CR 610.3: "until" returns happen right after the event, without the Stack
         if (result.isNotEmpty()) arcanum.engine.trigger.Triggers.runOneShots(act)
         return result
+    }
+
+    // cr 22
+    /** [each] of [moves], one event, in the order the choices about them are made: the active player's objects first, then each other player's in turn
+     * order (CR 616.1, 101.4), one player's as given; an object is its controller's (else its owner's), one entering the battlefield the player's it
+     * enters under. The results in the order of [moves]. */
+    private fun inChoosingOrder(act: Act, moves: List<PlannedMove>, each: (PlannedMove) -> PlannedMove?): List<PlannedMove> {
+        if (moves.size < 2) return moves.mapNotNull(each)
+        val order = act.state.apnap()
+        fun turn(m: PlannedMove): Int {
+            val owner = act.obj(m.id)?.owner
+            val player = if (m.to == Zone.Battlefield) m.controller ?: owner else act.controllerOf(m.id) ?: owner
+            return order.indexOf(player).let { if (it < 0) order.size else it }
+        }
+        return moves.withIndex().sortedBy { (_, m) -> turn(m) }.map { (i, m) -> i to each(m) }.sortedBy { it.first }.mapNotNull { it.second }
+    }
+
+    /** CR 702.145b: [m] with [o], a daybound double-faced card entering the battlefield at night, entering transformed; not one that won't have daybound
+     * there ("Creatures lose all abilities", CR 614.12). */
+    private fun atNight(act: Act, o: GameObject, m: PlannedMove): PlannedMove = when {
+        m.to != Zone.Battlefield || m.faceDown || m.transformed || m.melding || !arcanum.engine.turn.DayNight.entersTransformed(act.state, o) -> m
+        stripsEntering(act, o.definition, m.entersAs) && entered(act, o, m)?.let { (scratch, id) ->
+            arcanum.engine.Engine.view(scratch)[id]?.characteristics?.abilities.orEmpty().none { it.ability == Keyword.Daybound } } == true -> m
+        else -> m.copy(transformed = true)
     }
 
     // cr 20
@@ -679,7 +703,7 @@ internal object Actions {
             var after = mv.after.copy(timestamp = stamp)
             if (m.memory.values.isNotEmpty()) after = after.copy(linked = m.memory)
             if (m.faceDown) m.faceDownAs?.let { face -> after = arcanum.engine.state.ObjectStatus.FaceDownAs(face).let { after.withStatus(it.key, it) } }
-            if (backUp(o, m) || !m.faceDown && arcanum.engine.turn.DayNight.entersTransformed(scratch, after)) after = after.copy(face = 1)
+            if (backUp(o, m)) after = after.copy(face = 1)
             mv.copy(after = after)
         }
         scratch.apply(Change.ZoneChange(listOf(moved)))
@@ -958,8 +982,6 @@ internal object Actions {
                 }
                 if (toBattlefield && m.attachTo != null) after = after.copy(attachedTo = m.attachTo)
                 if (toBattlefield && backUp(before, m)) after = after.copy(face = 1)
-                // CR 702.145b: at night a daybound card enters transformed
-                if (toBattlefield && !m.faceDown && arcanum.engine.turn.DayNight.entersTransformed(scratch, after)) after = after.copy(face = 1)
                 // CR 709.5d: a Room enters with the half cast as a spell unlocked
                 if (toBattlefield && before.zone == Zone.Stack && arcanum.engine.room.Rooms.isRoom(before.definition))
                     after = after.copy(marks = after.marks + arcanum.api.ObjectMark.Unlocked(arcanum.engine.room.Rooms.door(before.face)))
@@ -2033,6 +2055,10 @@ internal object Actions {
                 is Modification.EntersWithCounters -> if (mod.ifEntersAs.let { it != null && !e.matches(it, o.id) }) now
                     else now.copy(o = o.copy(counters = o.counters + CounterEntry(mod.kind, e.value(mod.amount), o.timestamp)))
                 Modification.Skip -> return null
+                // cr 22: its own "enters under the control of an opponent of your choice" (CR 616.1b, 614.12a): the player its "as enters" choice of
+                // this replacement chose just before, kept on the token's memory
+                is Modification.EntersUnderControlOf -> e.with(e.ctx.copy(enteringMemory = o.linked)).players(mod.players).firstOrNull()?.let { p ->
+                    now.copy(o = o.copy(controller = p, controlSince = act.state.turn.controlStarts(p))) } ?: now
                 is Modification.EntersAs -> now.copy(entersAs = now.entersAs + mod.mechanics)
                 is Modification.EntersWithAbilities -> now.copy(entersAs = now.entersAs + Mechanic.GainAbilities(mod.abilities))
                 // trk: "instead it enters tapped and attacking" (CR 508.4): chosen as the tokens are created
@@ -2263,7 +2289,10 @@ internal object Actions {
                 proposed = { s -> Change.Created(listOf(Placed(s.there(), 0))) },
                 modify = { s, r, _ -> modifyTokenEntering(act, s, r, seenAs(s)) },
                 instead = { _, _ -> }, linked = linked, board = seenAs,
-                skip = { r, _ -> !Replacements.changesTokenEntering(r.mechanic) },
+                skip = { r, _ -> !Replacements.changesTokenEntering(r.mechanic) &&
+                    !(r.source == t.id && r.effect == null && r.mechanic.modify.any { it is Modification.EntersUnderControlOf }) },
+                // cr 22, CR 110.2: its own replacements are applied by the player it enters under by now
+                adjust = { r, s -> if (r.source == t.id && r.effect == null) r.copy(controller = s.o.controller ?: controller) else r },
                 extra = own,
                 more = { s -> if (granting || givenEntering(s.entersAs)) existing(s).let { (view, id) -> grantedThere(view, id, t.id) } else emptyList() },
                 eventUses = eventUses, used = early,

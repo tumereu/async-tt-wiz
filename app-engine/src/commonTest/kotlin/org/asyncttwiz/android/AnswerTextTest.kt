@@ -284,7 +284,8 @@ class AnswerTextTest {
             return EngineEventText.of(event, board, viewer, names, Departed.NONE)
         }
         // "In any order" and costs; scry (CR 701.22a) and surveil (CR 701.25a)
-        for (text in listOf("Order, first on top", "Order on top, first on top", "Order on the bottom, first on top")) {
+        for (text in listOf("Order, first on top", "Order on top, first on top", "Order on the bottom, first on top",
+            Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY)) {
             assertEquals("Bob ordered the cards", answered(text, listOf(cub, bolt), "alice"), text)
             assertEquals("Bob ordered the cards", answered(text, listOf(bolt, cub), "alice"), text)
             assertEquals("Bob ordered the cards (assumed)", answered(text, listOf(bolt, cub), "alice", alice), text)
@@ -293,6 +294,30 @@ class AnswerTextTest {
         // The orders everyone sees keep their cards
         for (text in listOf("Order to cast, first cast first", "Order the copies: the first one chosen goes on the Stack first"))
             assertEquals("Bob chose Storm Bolt in Bob's graveyard and Ember Cub in Bob's graveyard", answered(text, listOf(bolt, cub), "alice"), text)
+    }
+
+    // HIS-062, HIS-288, CR 701.23e, 401.4 (owner, 2026-12-25): the cards Bob picks of his library and graveyard together: Alice reads those of the
+    // public graveyard by name and only how many of his library, the same whatever order he picked them in (the order list opens in it)
+    @Test fun aSearchOfALibraryAndGraveyardNamesOnlyTheGraveyardsCards() {
+        val bolt = id("bob.bolt")
+        val (lynx, moth, newt) = listOf("lynx", "moth", "newt").map { id("bob.$it") }
+        val library = mapOf(lynx to "Pale Lynx", moth to "Pale Moth", newt to "Pale Newt")
+        val board = GameState.of(listOf(PlayerState(alice, 20), PlayerState(bob, 20, library = library.keys.toList(), graveyard = listOf(cub, bolt))),
+            library.entries.associate { (i, name) -> i to card(i, bob, Zone.Library, name, 4) } +
+                mapOf(cub to card(cub, bob, Zone.Graveyard, "Ember Cub", 2), bolt to card(bolt, bob, Zone.Graveyard, "Storm Bolt", 3)),
+            turn = TurnState(3, bob, TurnStep.PrecombatMain))
+        fun answered(vararg picked: ObjectId, viewer: String = "alice"): String {
+            val asked = Pending(Decision.ChooseObjects(DecisionId("d"), bob, wave, library.keys.toList() + listOf(cub, bolt), picked.size, picked.size,
+                "Search your library and graveyard for five cards and exile the rest."), resolving)
+            return EngineEventText.of(event("bob", Answer.Objects(picked.toList()), asked, null), board, viewer, names, Departed.NONE)
+        }
+        val said = "Bob chose Ember Cub in Bob's graveyard, Storm Bolt in Bob's graveyard and 3 cards in Bob's library"
+        assertEquals(said, answered(moth, bolt, lynx, cub, newt))
+        assertEquals(said, answered(cub, newt, bolt, moth, lynx))
+        assertEquals("Bob chose Ember Cub in Bob's graveyard and a card in Bob's library", answered(moth, cub))
+        assertEquals("Bob chose 2 cards in Bob's library", answered(newt, lynx))
+        // He saw them as he picked: his own line names them, in his order, though they are hidden from him in his library again
+        assertEquals("You chose Pale Moth in your library, Ember Cub in your graveyard and Pale Lynx in your library", answered(moth, cub, lynx, viewer = "bob"))
     }
 
     // HIS-288 (owner, 2026-12-15), HIS-062: "its owner puts it on their choice of the top or bottom of their library" reads where the card went;

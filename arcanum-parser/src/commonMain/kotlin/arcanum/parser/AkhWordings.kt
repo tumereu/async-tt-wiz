@@ -12,6 +12,8 @@ internal object Akh {
     val GAIN_CONTROL_OF_THOSE = Regex("""You gain control of (?:those (.+)|them)\.""")
     // akh chunk 03: Onward // Victory: the sentence a "where X is its power" ends begins with a target ("Target creature gets +X/+0 …")
     val TARGET_SUBJECT_BEFORE_WHERE_X = Regex("""(?:^|\. )Target [^.]*$""")
+    // akh sweep: in a trigger, "another target creature you control gets +X/+0 …, where X is its power" (an object target the X sentence begins with)
+    val TARGET_GETS_BEFORE_WHERE_X = Regex("""(?:^|\. )(?:[Uu]ntil end of turn, )?(?:[Uu]p to one )?(?:[Oo]ther |[Aa]nother )?[Tt]arget [^.]*?\bgets \+X/\+[X0][^.]*$""")
     // akh chunk 04: Vizier of Many Faces: "…, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in
     // addition to its other types." (those only for an embalmed token, CR 702.128b, 707.9b)
     val IF_EMBALMED_EXCEPT = Regex("""if (.+?) was embalmed, (.+)""")
@@ -27,6 +29,12 @@ internal object Akh {
     // akh chunk 06: Gideon, Martial Paragon: "Those creatures get +1/+1 until end of turn." after "Untap all creatures you control."
     // akh chunk 06: Vizier of Deferment, after "you may exile target creature if it attacked or blocked this turn."
     val RETURN_EXILED_AT_NEXT_END_STEP = Regex("""Return (?:that card|it) to the battlefield under (its owner's|your) control at the beginning of the next end step\.""")
+    // akh sweep: "Return that card …" in any form after an exile ("to its owner's hand", "tapped", at once or at the next end step)
+    val RETURN_THAT_CARD = Regex("""Return (?:that card|it) (?:to|under) .+\.""")
+    // akh sweep: words in a later sentence for the group an earlier instruction acted on
+    val THOSE_OR_THEM = Regex("""\b(?:[Tt]hose [a-z]+|[Tt]hey|[Tt]hem)\b""")
+    // akh sweep: "other creatures" in a sentence after another one
+    val THEN_OTHER_CREATURES = Regex("""\. (?:[^.]*\b)?(?:[Ee]ach other|[Aa]ll other|[Oo]ther) [^.]*\bcreatures?\b""")
     val THOSE_CREATURES_GET = Regex("""Those creatures get ([+-]\d+)/([+-]\d+) until end of turn\.""")
     // akh chunk 06: Vizier of Deferment: "… if it attacked or blocked this turn" (the target the effect names)
     val IT_ATTACKED_OR_BLOCKED_THIS_TURN = Regex("""it (attacked or blocked|attacked|blocked) this turn""")

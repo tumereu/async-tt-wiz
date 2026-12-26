@@ -34,8 +34,17 @@ data class View(
     /** thb fixes: the static abilities that modify devotion of each object that has one, as they are after copy, control and
      * text-changing effects (layers 1–3): devotion is worked out from them, not from the final abilities (CR 700.5a). */
     val devotionAbilities: Map<ObjectId, List<AbilityInstance>> = emptyMap(),
+    // cr 22
+    /** The rules applied to activated and triggered abilities on the Stack, which are objects without characteristics (CR 109.1, 113.9):
+     * "Spells and abilities can't be countered." */
+    val abilityMechanics: Map<ObjectId, List<AppliedMechanic>> = emptyMap(),
 ) {
     operator fun get(id: ObjectId): ObjectView? = objects[id]
+
+    // cr 22
+    /** Whether a spell or ability on the Stack can't be countered (CR 101.2, 701.6a). */
+    fun cantBeCountered(id: ObjectId): Boolean =
+        (objects[id]?.mechanics ?: abilityMechanics[id].orEmpty()).any { it.mechanic == Mechanic.CantBeCountered }
 }
 
 /** One object as the view sees it. */

@@ -187,6 +187,165 @@ class EngineCombatTest {
         assertTrue(plains.all { paid.objects.getValue(table.obj(it)).tapped }, "both Plains pay")
     }
 
+    /** [state]'s board with [attacks] staged on the lanes: each creature with the card it attacks, null for the player. */
+    private fun staged(state: GameState, vararg attacks: Pair<String, String?>) = table.board(state).copy(combat = org.asyncttwiz.protocol.CombatArea(
+        EngineProjection.COMBAT_ID, attacks.map { (card, target) -> org.asyncttwiz.protocol.CombatPair(EngineProjection.pairId(card),
+            listOf(org.asyncttwiz.protocol.CombatOccurrence(EngineProjection.attackId(card), card)), attackTarget = target) }))
+
+    private fun named(text: String?): String? = text?.let { t -> CombatFlow.playersNamed(t, listOf(alice, bob)) { if (it == alice) "Alice" else "Bob" } }
+
+    // TBL-212, TRN-116 (independent review, 2026-12-24: "Reckless Hound attacks each combat if able: 0 of the 1 requirements that can be obeyed are (CR
+    // 508.1d)"): an attack that isn't allowed says in plain words which creature must attack, whom when it attacks something else, and
+    // how many can attack (CR 508.1c, 508.1d)
+    @Test fun anAttackThatIsntAllowedSaysWhyInPlainWords() {
+        Cards.invent("Reckless Hound", "{1}{R}", "Creature — Dog", "This creature attacks each combat if able.", "2/1")
+        Cards.invent("Bait of the Crowd", "{1}{R}", "Enchantment — Aura", "Enchant creature\nAll creatures attack enchanted creature's controller each combat if able.")
+        Cards.invent("Lone Warden", "{4}{W}", "Planeswalker — Warden", "[+1]: You gain 1 life.", loyalty = "5")
+        val (hound, bear) = table.put(alice, Zone.Battlefield, "Reckless Hound", "Stout Bear")
+        val state = table.state()
+        val none = CombatFlow.shown(state, table.board(state), "game")
+        assertEquals("Reckless Hound must attack if able.", named(none.noneRefusal))
+        assertEquals("Reckless Hound must attack if able.", named(CombatFlow.shown(state, staged(state, bear to null), "game").draftRefusal))
+        assertNull(CombatFlow.shown(state, staged(state, hound to null), "game").draftRefusal)
+        // An Aura that makes every creature attack Bob: attacking his planeswalker isn't that
+        val (ogre) = table.put(bob, Zone.Battlefield, "Hill Ogre")
+        val (bait) = table.put(alice, Zone.Battlefield, "Bait of the Crowd")
+        table.update(bait) { it.copy(attachedTo = arcanum.engine.state.TargetRef.Object(table.obj(ogre))) }
+        val (warden) = table.put(bob, Zone.Battlefield, "Lone Warden")
+        table.update(warden) { it.copy(counters = listOf(CounterEntry(CounterKind.Loyalty, 5, 1))) }
+        val baited = table.state()
+        assertEquals("Stout Bear must attack Bob if able.", named(CombatFlow.shown(baited, staged(baited, hound to null, bear to warden), "game").draftRefusal))
+        assertNull(CombatFlow.shown(baited, staged(baited, hound to null, bear to null), "game").draftRefusal)
+    }
+
+    // TBL-212, TRN-116 (CR 508.1c): too many attackers
+    @Test fun tooManyAttackersSaysHowManyCan() {
+        Cards.invent("Narrow Gate", "{2}{W}", "Enchantment", "No more than two creatures can attack you each combat.")
+        val (bear, brute, ogre) = table.put(alice, Zone.Battlefield, "Stout Bear", "Ironhide Brute", "Hill Ogre")
+        table.put(bob, Zone.Battlefield, "Narrow Gate")
+        val state = table.state()
+        assertEquals("Only 2 creatures can attack Bob.",
+            named(CombatFlow.shown(state, staged(state, bear to null, brute to null, ogre to null), "game").draftRefusal))
+        assertNull(CombatFlow.shown(state, staged(state, bear to null, brute to null), "game").draftRefusal)
+    }
+
+    // TBL-212, TRN-116 (CR 509.1a, 509.1c): a block that isn't allowed says which creature must block, whom when it blocks another, and which
+    // attacker must be blocked
+    @Test fun aBlockThatIsntAllowedSaysWhyInPlainWords() {
+        Cards.invent("Eager Sentry", "{1}{W}", "Creature — Human Soldier", "This creature attacks or blocks each combat if able.", "1/3")
+        Cards.invent("Baited Boar", "{2}{G}", "Creature — Boar", "This creature must be blocked if able.", "3/3")
+        val (bear, boar) = table.put(alice, Zone.Battlefield, "Stout Bear", "Baited Boar")
+        val (sentry) = table.put(bob, Zone.Battlefield, "Eager Sentry")
+        val alone = toBlockers(declaredAttackers(listOf(LaneAttack(bear))))
+        fun why(state: GameState, vararg blocks: LaneBlock) = run(state).let { CombatFlow.blockRefusal(it, blocks.toList()) }
+        assertEquals("Eager Sentry must block if able.", why(alone))
+        assertNull(why(alone, LaneBlock(sentry, bear)))
+        val both = toBlockers(declaredAttackers(listOf(LaneAttack(bear), LaneAttack(boar))))
+        assertEquals("Baited Boar must be blocked if able.", why(both, LaneBlock(sentry, bear)))
+        assertEquals("Eager Sentry can block only one creature.", why(both, LaneBlock(sentry, bear), LaneBlock(sentry, boar)))
+        assertNull(why(both, LaneBlock(sentry, boar)))
+    }
+
+    // TBL-212, CMB-028 (owner, 2026-12-24: the player's name and the engine's reason; CR 302.6, 508.1a, 509.1a, 702.3b, 702.9b): a creature that can't
+    // attack or block says why when it is tapped, came under your control this turn, has defender, or the attacker has flying; else that it
+    // can't attack that player, or block that attacker
+    @Test fun aCreatureThatCantAttackOrBlockSaysWhy() {
+        Cards.invent("Moss Rampart", "{1}{G}", "Creature — Wall", "Defender", "0/4")
+        Cards.invent("Dawn Heron", "{2}{U}", "Creature — Bird", "Flying", "2/2")
+        Cards.invent("Sly Dunewalker", "{2}{B}", "Creature — Rogue", "This creature can't be blocked by creatures with power 2 or less.", "2/2")
+        Cards.invent("Closed Gate", "{4}{W}", "Enchantment", "Creatures can't attack you.")
+        val (heron, dunewalker, bear, rampart) = table.put(alice, Zone.Battlefield, "Dawn Heron", "Sly Dunewalker", "Stout Bear", "Moss Rampart")
+        val (bobBear, bobOgre) = table.put(bob, Zone.Battlefield, "Stout Bear", "Hill Ogre")
+        table.update(bobOgre) { it.copy(tapped = true) }
+        val blocking = toBlockers(declaredAttackers(listOf(LaneAttack(heron), LaneAttack(dunewalker), LaneAttack(bear))))
+        fun block(blocker: String, attacker: String) = named(CombatFlow.blockRefusal(run(blocking), listOf(LaneBlock(blocker, attacker))))
+        assertEquals("Hill Ogre is tapped.", block(bobOgre, bear))
+        assertEquals("Dawn Heron has flying.", block(bobBear, heron))
+        assertEquals("Stout Bear can't block Sly Dunewalker.", block(bobBear, dunewalker))
+        assertNull(block(bobBear, bear))
+        table.update(dunewalker) { it.copy(tapped = true) }
+        table.update(bear) { it.copy(controlSince = arcanum.engine.state.ControlSince(PlayerId(alice), table.turn)) }
+        table.put(bob, Zone.Battlefield, "Closed Gate")
+        val state = table.state()
+        fun attack(attacker: String) = named(CombatFlow.attackRefusal(run(state), listOf(LaneAttack(attacker))))
+        assertEquals("Sly Dunewalker is tapped.", attack(dunewalker))
+        assertEquals("Stout Bear came under your control this turn.", attack(bear))
+        assertEquals("Moss Rampart has defender.", attack(rampart))
+        assertEquals("Dawn Heron can't attack Bob now.", attack(heron))
+    }
+
+    // CMB-028, CMB-034 (CR 508.1c, 509.1b): a creature that can't attack or block alone may be staged when another may join it (it was in no list, so
+    // it could never attack or block); alone it is refused, saying so
+    @Test fun aCreatureThatCantAttackOrBlockAloneMayJoinAnother() {
+        Cards.invent("Craven Packmate", "{1}{R}", "Creature — Wolf", "This creature can't attack or block alone.", "3/2")
+        val (packmate, bear) = table.put(alice, Zone.Battlefield, "Craven Packmate", "Stout Bear")
+        val (bobPackmate, bobBear) = table.put(bob, Zone.Battlefield, "Craven Packmate", "Stout Bear")
+        val state = table.state()
+        assertEquals(mapOf(packmate to listOf<String?>(null), bear to listOf<String?>(null)), CombatFlow.choices(run(state)).attacks)
+        assertEquals("Craven Packmate can't attack alone.", CombatFlow.attackRefusal(run(state), listOf(LaneAttack(packmate))))
+        val blocking = toBlockers(declaredAttackers(listOf(LaneAttack(packmate), LaneAttack(bear))))
+        val both = setOf(packmate, bear)
+        assertEquals(mapOf(bobPackmate to both, bobBear to both), CombatFlow.choices(run(blocking)).blocks.mapValues { it.value.toSet() })
+        assertEquals("Craven Packmate can't block alone.", CombatFlow.blockRefusal(run(blocking), listOf(LaneBlock(bobPackmate, bear))))
+    }
+
+    // CMB-107 (owner, 2026-12-24; CR 508.1d, 701.15b): the creatures that must attack are named: as their own text says, or goaded; not a tapped
+    // one, one that only keeps another company, or any while attacking costs something; with room for fewer of them, each that could
+    @Test fun theCreaturesThatMustAttackAreNamed() {
+        Cards.invent("Reckless Hound", "{1}{R}", "Creature — Dog", "This creature attacks each combat if able.", "2/1")
+        Cards.invent("Craven Raider", "{1}{B}", "Creature — Orc", "This creature can't attack or block alone.\nThis creature attacks each combat if able.", "3/2")
+        val (bear, raider) = table.put(alice, Zone.Battlefield, "Stout Bear", "Craven Raider")
+        fun must() = CombatFlow.choices(run(table.state())).must
+        assertEquals(setOf(raider), must(), "the Bear is only its company")
+        val (hound, tired, ogre) = table.put(alice, Zone.Battlefield, "Reckless Hound", "Reckless Hound", "Hill Ogre")
+        table.update(tired) { it.copy(tapped = true) }
+        table.update(ogre) { it.copy(statuses = it.statuses + arcanum.engine.state.ObjectStatus.Goaded(listOf(PlayerId(bob)))) }
+        assertEquals(setOf(raider, hound, ogre), must())
+        table.put(bob, Zone.Battlefield, Cards.invent("Narrow Gate", "{2}{W}", "Enchantment", "No more than two creatures can attack you each combat."))
+        assertEquals(setOf(raider, hound, ogre), must(), "two of the three")
+        // Enough for two attackers: the Raider can't attack alone
+        table.put(alice, Zone.Battlefield, "Plains", "Plains", "Plains", "Plains")
+        table.put(bob, Zone.Battlefield, Cards.invent("Mistward Prison", "{2}{W}", "Enchantment",
+            "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."))
+        assertEquals(emptySet(), must(), "none has to pay")
+        assertEquals(setOf(bear, raider, hound, ogre), CombatFlow.choices(run(table.state())).attacks.keys, "each may")
+    }
+
+    // CMB-107 (owner, 2026-12-24; CR 509.1c): the creatures that must block are named, not a tapped one, nor any for an attacker that must
+    // be blocked by one of them
+    @Test fun theCreaturesThatMustBlockAreNamed() {
+        Cards.invent("Eager Sentry", "{1}{W}", "Creature — Human Soldier", "This creature attacks or blocks each combat if able.", "1/3")
+        Cards.invent("Baited Boar", "{2}{G}", "Creature — Boar", "This creature must be blocked if able.", "3/3")
+        val (boar) = table.put(alice, Zone.Battlefield, "Baited Boar")
+        val (sentry) = table.put(bob, Zone.Battlefield, "Eager Sentry", "Hill Ogre")
+        fun must() = CombatFlow.choices(run(toBlockers(declaredAttackers(listOf(LaneAttack(boar)))))).must
+        assertEquals(setOf(sentry), must(), "the Ogre may block the Boar instead")
+        table.update(sentry) { it.copy(tapped = true) }
+        assertEquals(emptySet(), must(), "a tapped one can't")
+    }
+
+    // CMB-034 (CR 509.1c): a creature that must block may be given any attacker, and an attacker that must be blocked leaves the others their blocks
+    // (only the blocks of the least declaration were offered)
+    @Test fun aRequirementLeavesTheChoiceOfBlocks() {
+        Cards.invent("Eager Sentry", "{1}{W}", "Creature — Human Soldier", "This creature attacks or blocks each combat if able.", "1/3")
+        Cards.invent("Baited Boar", "{2}{G}", "Creature — Boar", "This creature must be blocked if able.", "3/3")
+        val (bear, boar) = table.put(alice, Zone.Battlefield, "Stout Bear", "Baited Boar")
+        val (sentry, ogre) = table.put(bob, Zone.Battlefield, "Eager Sentry", "Hill Ogre")
+        val blocking = toBlockers(declaredAttackers(listOf(LaneAttack(bear), LaneAttack(boar))))
+        val both = setOf(bear, boar)
+        assertEquals(mapOf(sentry to both, ogre to both), CombatFlow.choices(run(blocking)).blocks.mapValues { it.value.toSet() })
+    }
+
+    // CMB-034 (CR 702.111b, 509.1a): an attacker with menace is offered to each creature that can block it beside another, not to a tapped one
+    @Test fun anAttackerWithMenaceIsOfferedToCreaturesAbleToBlock() {
+        Cards.invent("Grim Marauder", "{2}{B}", "Creature — Orc", "Menace", "3/2")
+        val (marauder) = table.put(alice, Zone.Battlefield, "Grim Marauder")
+        val (bear, ogre) = table.put(bob, Zone.Battlefield, "Stout Bear", "Hill Ogre")
+        table.put(bob, Zone.Battlefield, "Ironhide Brute", tapped = true)
+        val blocking = toBlockers(declaredAttackers(listOf(LaneAttack(marauder))))
+        assertEquals(mapOf(bear to listOf(marauder), ogre to listOf(marauder)), CombatFlow.choices(run(blocking)).blocks)
+    }
+
     // CMB-098 (CR 508.1h, 508.1i, 508.1j): before anything is declared, the flow of a board awaiting attackers holds the payment the
     // lanes' declaration asks (the costs panel's): {2} for the staged Bear, nothing declared by looking; picks are filled and checked
     // around it, and the declaration made with the panel's payment pays with exactly those sources

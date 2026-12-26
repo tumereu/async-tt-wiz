@@ -25,7 +25,8 @@ internal object Neo {
     val EXILE_ONE_FACE_DOWN_WITH_COUNTER_REST_BOTTOM = Regex("""Exile one(?: of them)? face down(?: with an? (\S+) counter on it)?(?:, then| and) put the rest on the bottom of your library in any order\.""")
     // neo chunk 10: "Up to X target creatures phase out."
     // afr chunk 08: also "any number of other target creatures you control phase out."
-    val UP_TO_N_TARGET_PHASE_OUT = Regex("""(?:[Uu]p to (that many|\w+)|[Aa]ny number of) (other )?target (.+) phase out\.""")
+    // vcube chunk 08: also "up to one target creature phases out."
+    val UP_TO_N_TARGET_PHASE_OUT = Regex("""(?:[Uu]p to (that many|\w+)|[Aa]ny number of) (other )?target (.+) phases? out\.""")
     // neo chunk 10: "For each of them, put your choice of a reach counter, a vigilance counter, or a trample counter on it."
     val FOR_EACH_OF_THEM_CHOICE_OF_COUNTERS = Regex("""For each of them, put your choice of (an? \S+ counter(?:, an? \S+ counter)*,? or an? \S+ counter) on it\.""")
     // neo chunk 10: "Tatsunari and target Frog you control can't be blocked this turn except by creatures with flying or reach."

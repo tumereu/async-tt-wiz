@@ -1,0 +1,1 @@
+3: A multikicker card's extra in the cast panel now says Multikicker, as the card does, instead of Kicker.

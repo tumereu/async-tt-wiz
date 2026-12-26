@@ -75,8 +75,8 @@ fun TurnStepIcon(turn: TurnState) {
 }
 
 @Composable
-fun StepIcon(position: TurnPosition?) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).semantics { hideFromAccessibility() }) {
+fun StepIcon(position: TurnPosition?, side: androidx.compose.ui.unit.Dp = 2.dp) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(horizontal = side).semantics { hideFromAccessibility() }) {
         MenuIcon(position?.label ?: "Choose phase / step", Modifier.size(20.dp), tint = LocalContentColor.current)
         Text(position?.let(::stepLabel) ?: "?", Modifier.fillMaxWidth(), fontSize = 9.sp, lineHeight = 10.sp,
             letterSpacing = 0.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)

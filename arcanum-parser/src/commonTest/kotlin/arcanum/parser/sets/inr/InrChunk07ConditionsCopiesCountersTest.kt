@@ -308,11 +308,14 @@ class InrChunk07ConditionsCopiesCountersTest {
     )
 
     // CR 608.2h (each keyword checked as it resolves), 611.2c (the creatures you control then), 702.118 (skulk)
+    // hou chunk 06: the keyword abilities those creatures have then, each as it is (a "hexproof from" or trample over planeswalkers variant is
+    // gained as that variant, CR 702.11d, 702.19c)
     @Test
     fun odilaLunarCaptain() {
         val yours = and(creature, you)
         val keywords = listOf(Keyword.FirstStrike, Keyword.Flying, Keyword.Deathtouch, Keyword.DoubleStrike, Keyword.Haste, Keyword.Hexproof,
-            Keyword.Indestructible, Keyword.Lifelink, Keyword.Menace, Keyword.Reach, Keyword.Skulk, Keyword.Trample, Keyword.Vigilance)
+            Keyword.Indestructible, Keyword.Lifelink, Keyword.Menace, Keyword.Reach, Keyword.Skulk, Keyword.Trample, Keyword.TrampleOverPlaneswalkers,
+            Keyword.Vigilance)
         card(
             name = "Odila, Lunar Captain",
             cost = "{3}{W}",
@@ -322,9 +325,8 @@ class InrChunk07ConditionsCopiesCountersTest {
                 At the beginning of each combat, creatures you control gain first strike until end of turn if a creature you control has first strike. The same is true for flying, deathtouch, double strike, haste, hexproof, indestructible, lifelink, menace, reach, skulk, trample, and vigilance.
             """,
         ) parsesTo abilities(
-            triggered(stepBegins(TurnStep.BeginningOfCombat, PlayerFilter.Any), *keywords.map { k ->
-                Step.If(Condition.Exists(and(yours, kw(k.kind)), atLeast = 1), then = listOf(gains(Objects.Each(yours), k)))
-            }.toTypedArray()),
+            triggered(stepBegins(TurnStep.BeginningOfCombat, PlayerFilter.Any), doing(Effect.ApplyMechanics(listOf(Mechanic.GainAbilitiesOf(
+                Objects.Each(yours), onlyKeywords = keywords.map { it.kind }, asResolved = true)), Affected.Objects(Objects.Each(yours)), Duration.EndOfTurn))),
         )
     }
 

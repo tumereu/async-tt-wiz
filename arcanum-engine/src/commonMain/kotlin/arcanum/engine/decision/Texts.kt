@@ -62,30 +62,49 @@ internal object Texts {
     private val EVENT_WORDS = Regex("\\b(?:when|whenever|the next time)\\b", RegexOption.IGNORE_CASE)
 
     /** The sentences of [text], one line or sentence each, a mode's bullet left out. */
-    private fun sentences(text: String): List<String> =
+    fun sentences(text: String): List<String> =
         text.lines().flatMap { line -> line.removePrefix("• ").split(Regex("""(?<=[.!?])\s+(?=[A-Z])""")) }
             .map { it.trim() }.filter { it.isNotEmpty() }
 
-    private val MAY = Regex("""\bmay\b""", RegexOption.IGNORE_CASE)
+    val MAY = Regex("""\bmay\b""", RegexOption.IGNORE_CASE)
 
-    /**
-     * The prompt of the "you may" [step] of [ability] (CR 608.2d): its sentence of the ability's text when the text has
-     * one "may" sentence for each optional step, else the whole text; plain words for what it does when there is no text.
-     */
     /** Whether [step] is one of [ability]'s own optional steps, not one a keyword action expands into (discover's cast, CR 701.57a). */
     fun printedMay(ability: Ability?, step: Step): Boolean {
         val optional = instructionsOf(ability)?.let { optionalSteps(it) }.orEmpty()
         return optional.any { it === step } || step in optional
     }
 
+    /**
+     * The prompt of the "you may" [step] of [ability] (CR 608.2d): its sentence of the ability's text when the text has
+     * one "may" sentence for each optional step, else the one whose "may" does what the step does ("you may cast …" of a cast), else the
+     * whole text; plain words for what it does when there is no text.
+     */
     fun may(ability: Ability?, step: Step): String {
         val text = of(ability) ?: return "You may: ${describe(maySteps(step))}"
         val mays = sentences(text).filter { MAY.containsMatchIn(it) }
         val optional = instructionsOf(ability)?.let { optionalSteps(it) }.orEmpty()
         val index = optional.indexOfFirst { it === step }.takeIf { it >= 0 } ?: optional.indexOf(step)
         if (mays.size == optional.size && index >= 0) return mays[index]
-        return mays.singleOrNull() ?: text
+        return mays.singleOrNull() ?: mays.singleOrNull { sentence -> MAY_DO.findAll(sentence).any { it.groupValues[1].lowercase() in verbs(step) } } ?: text
     }
+
+    /** The word after "may" ("you may instead create …": create). */
+    private val MAY_DO = Regex("""\bmay (?:(?:instead|also|then|still) )?([a-z]+)""", RegexOption.IGNORE_CASE)
+
+    /** The printed verbs of what the optional [step] does. */
+    private fun verbs(step: Step): Set<String> = maySteps(step).flatMap { s ->
+        when (val effect = (s as? Step.Do)?.effect) {
+            null -> emptyList()
+            is Effect.Cast -> listOf("cast", "play")
+            is Effect.CopySpell -> listOf("copy")
+            is Effect.Move -> listOf("exile", "put", "return")
+            is Effect.PutCounters -> listOf("put")
+            is Effect.Draw -> listOf("draw")
+            is Effect.Transform -> listOf("transform")
+            is Effect.Sacrifice -> listOf("sacrifice")
+            else -> emptyList()
+        }
+    }.toSet()
 
     private val PAY = Regex("""\bpay""", RegexOption.IGNORE_CASE)
 
@@ -157,13 +176,19 @@ internal object Texts {
         return chosen.singleOrNull()?.let { line -> sentences(line).joinToString(" ") } ?: otherwise
     }
 
+    /** [labels] of a choice's options, those that read alike with their place ("sacrifice (1)", "sacrifice (2)"). */
+    fun toldApart(labels: List<String>): List<String> = labels.mapIndexed { i, t -> if (labels.count { it == t } > 1) "$t (${i + 1})" else t }
+
+    /** Whether [step] is optional: a "you may", or a cost paid by choice. */
+    fun optional(step: Step): Boolean = step is Step.May || step is Step.Pay && !step.mandatory && step.cost == null
+
     private fun maySteps(step: Step): List<Step> = when (step) {
         is Step.May -> step.steps
         is Step.Pay -> step.steps
         else -> listOf(step)
     }
 
-    private fun instructionsOf(ability: Ability?): Instructions? = when (ability) {
+    fun instructionsOf(ability: Ability?): Instructions? = when (ability) {
         is Ability.Spell -> ability.instructions
         is Ability.Activated -> ability.instructions
         is Ability.Triggered -> ability.instructions
@@ -176,9 +201,10 @@ internal object Texts {
         val all = instructions.modes?.options.orEmpty().flatMap { it.instructions.steps } + instructions.steps
         val found = mutableListOf<Step>()
         fun walk(s: Step) {
+            if (optional(s)) found += s
             when (s) {
-                is Step.May -> { found += s; s.steps.forEach(::walk) }
-                is Step.Pay -> { if (!s.mandatory && s.cost == null) found += s; s.steps.forEach(::walk) }
+                is Step.May -> s.steps.forEach(::walk)
+                is Step.Pay -> s.steps.forEach(::walk)
                 is Step.Simultaneously -> s.steps.forEach(::walk)
                 is Step.If -> { s.then.forEach(::walk); s.otherwise.forEach(::walk) }
                 is Step.ForEach -> s.steps.forEach(::walk)
@@ -251,6 +277,8 @@ internal object Texts {
         arcanum.api.NumericProperty.Toughness -> "toughness"
         arcanum.api.NumericProperty.ManaValue -> "mana value"
         arcanum.api.NumericProperty.Loyalty -> "loyalty"
+        // aer fixes: "remove two +1/+1 counters from among creatures you control"
+        is arcanum.api.NumericProperty.Counters -> property.kind?.let { "${arcanum.engine.resolution.Effects.counterLabel(it)} counters" } ?: "counters"
         else -> "number"
     }
 

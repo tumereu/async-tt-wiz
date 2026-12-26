@@ -7,6 +7,7 @@ import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.scenario.scenario
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 /** Duskmourn's choices in play: beholding as a cost, targets with one controller, and cards with different powers. */
@@ -58,7 +59,7 @@ class DskChoicesScenariosTest {
         assertFailsWith<IllegalArgumentException> { alice.casts(ordeal, targets = listOf(bear, brute)) }
     }
 
-    // CR 601.2c: that player chooses one of them; the other can't block
+    // CR 601.2c, STK-260: that player chooses one of them, asked in that sentence; the other can't block
     @Test
     fun thatPlayerChooses() = scenario {
         alice.battlefield("Mountain")
@@ -66,6 +67,7 @@ class DskChoicesScenariosTest {
         bob.battlefield(bear, "Elvish Seer")
         alice.casts(ordeal, targets = listOf(bear, "Elvish Seer"))
         allPass()
+        assertEquals("That player chooses one of those creatures.", decision<Decision.ChooseObjects>().text)
         bob.chooses(bear)
         expect {
             bob.graveyard has bear

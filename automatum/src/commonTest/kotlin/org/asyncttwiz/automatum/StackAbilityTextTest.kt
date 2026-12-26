@@ -91,6 +91,8 @@ class StackAbilityTextTest {
         val items = flow.state.stack.map { flow.state.stackItems.getValue(it) }
         assertEquals(listOf("Cycling ability", "Cycling trigger"), items.map { StackAbilityText.kind(it) })
         assertTrue(StackAbilityText.cycling(items[0]))
+        // STK-285: the keyword a question of the ability is titled by; none for the card's own trigger
+        assertEquals(listOf("Cycling", null), items.map { StackAbilityText.keywordName(it) })
         assertEquals("each opponent mills 4 cards", StackAbilityText.effect(items[1], source = "Shattered Reason"))
         // The structured items the table gets say the same
         val board = table.board(flow.state)

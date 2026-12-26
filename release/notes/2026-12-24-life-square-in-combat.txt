@@ -1,0 +1,1 @@
+3: While blockers are chosen, the life you would lose now shows only on your name in the combat area, no longer as a second number hanging off your life total.

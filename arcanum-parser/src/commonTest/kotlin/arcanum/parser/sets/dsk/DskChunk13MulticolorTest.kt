@@ -339,7 +339,7 @@ class DskChunk13MulticolorTest {
             mechanics = listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(CounterKind.PowerToughness(1, 1), Value.Fixed(1))))),
             affects = Affected.Objects(Objects.Self),
-            condition = Condition.CastFrom(Zone.Graveyard, Objects.Self),
+            condition = Condition.CastFrom(Zone.Graveyard, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You),
         ),
     )
 

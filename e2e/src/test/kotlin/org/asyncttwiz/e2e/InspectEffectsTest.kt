@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
+import arcanum.api.TurnStep
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -63,7 +64,9 @@ class InspectEffectsTest : E2e() {
     }
 
     // TBL-134, CR 508.1d (owner, 2026-12-01: "a certain player" was a stand-in; the card's words kept, the player in brackets): Alice's
-    // Ember Warcry makes Bob's Ember Cub attack a player other than her: holding the Cub, both read "other than you (Alice)"
+    // Ember Warcry makes Bob's Ember Cub attack a player other than her: holding the Cub, both read "other than you (Alice)".
+    // CMB-107, TBL-212 (owner, 2026-12-24): in Bob's next turn his Cub's badge "must attack" shows on both tables while he declares attackers; going on
+    // without it is refused in plain words, and staged it carries the badge no more
     @Test fun aRequirementNamesThePlayer() {
         startGame(TestDeck("Warcries", listOf(TestCards.mountain to 20, TestCards.warcry to 20)),
             TestDeck("Cubs", listOf(TestCards.mountain to 20, TestCards.cub to 20)), bobStarts = true,
@@ -93,5 +96,23 @@ class InspectEffectsTest : E2e() {
         holding(bob.battlefieldCard("Ember Cub")) {
             assertTrue(lines(bob).any { it.startsWith("Attacks a player other than you (${alice.name}) if able") }, "${lines(bob)}")
         }
+        val mustAttack = hasContentDescription("must attack")
+        alice.hold("To combat")
+        waitUntil("Bob's next Main 1", along = listOf(alice)) { bob.inOwnMain() && bob.state.turn.number == 3 }
+        assertFalse(bob.shows(mustAttack), "no badge in his main phase: ${bob.screen()}")
+        bob.tap("To combat")
+        waitUntil("Bob declaring attackers", along = listOf(alice)) {
+            bob.state.turn.step == TurnStep.DeclareAttackers && bob.stepArrow() == "No attack"
+        }
+        bob.combatWorkedOut(this)
+        waitUntil("the Cub's badge on both tables: ${bob.screen()} ${alice.screen()}", along = listOf(alice)) {
+            bob.shows(mustAttack) && alice.shows(mustAttack)
+        }
+        run(skip = java.time.Duration.ofSeconds(1))
+        bob.node(hasTestTag("main-button")).performClick()
+        waitUntil("why he can't go on without it: ${bob.screen()}") { bob.showsText("Ember Cub must attack if able.") }
+        assertEquals(TurnStep.DeclareAttackers, bob.state.turn.step, "nothing declared")
+        bob.stageAttacker("Ember Cub", this)
+        waitUntil("the Cub staged, its badge gone: ${bob.screen()}") { bob.stepArrow() == "Attack (1)" && !bob.shows(mustAttack) }
     }
 }

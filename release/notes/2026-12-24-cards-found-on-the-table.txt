@@ -1,0 +1,1 @@
+3: When you answer for each of several cards that aren't on the battlefield, the panel now says a tap finds the card on the table, not on the battlefield.

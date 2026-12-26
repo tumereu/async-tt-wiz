@@ -41,7 +41,8 @@ val PayAmber = Color(0xffd08a1e)
  */
 @Composable
 fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipAreas: CombatChipAreas? = null,
-    bounds: (TableItem) -> TableBounds) {
+    /** WEB-144: told where each chip lies, bright with its card under a desktop overlay's dimming; null elsewhere. */
+    openings: PromptOpenings? = null, bounds: (TableItem) -> TableBounds) {
     if (!toolkit.paying) return
     var open by remember { mutableStateOf<String?>(null) }
     val paying = toolkit.paySources()
@@ -50,7 +51,7 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
     val piles = scene.battlefieldGroups.filter { group -> group.kind == BattlefieldGroup.Kind.Stack && group.members.size > 1 &&
         group.key != scene.expandedGroup && group.members.all { it in paying } }
     val piled = piles.flatMapTo(HashSet()) { it.members }
-    PileChips(toolkit, scene, piles, chipAreas, bounds)
+    PileChips(toolkit, scene, piles, chipAreas, openings, bounds)
     val chips = paying.filterNot { it in piled }.mapNotNull { card ->
         val item = scene.items.firstOrNull { it.cardId == card && it.battlefieldCard } ?: return@mapNotNull null
         val shown = bounds(item)
@@ -68,7 +69,8 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
         // TBL-240 (owner, 2026-11-26): a chip with one way is drawn only; where it sticks out past the card a touch is the card's
         val passive = chipAreas.takeIf { !several }
         if (passive != null) DisposableEffect(passive, chip.item) { onDispose { passive.remove(chip.item, CombatChipAreas.PAYS) } }
-        CornerPlaced(chip.bounds, passive?.let { areas -> { at: TableBounds -> areas.put(chip.item, at, CombatChipAreas.PAYS) } }) {
+        if (openings != null) DisposableEffect(openings, chip.item) { onDispose { openings.chip(chip.item, null) } }
+        CornerPlaced(chip.bounds, { at -> passive?.put(chip.item, at, CombatChipAreas.PAYS); openings?.chip(chip.item, at) }) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color.White, border = BorderStroke(1.5.dp, PayAmber), shadowElevation = 2.dp,
                 modifier = Modifier.testTag(PAY_CHIP_TAG).semantics {
                     contentDescription = "Pays $label: ${chip.name}${if (several) ", tap for its ways" else ""}"
@@ -94,7 +96,7 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
  */
 @Composable
 private fun PileChips(toolkit: TableToolkitController, scene: TableScene, piles: List<BattlefieldGroup>, chipAreas: CombatChipAreas?,
-    bounds: (TableItem) -> TableBounds) {
+    openings: PromptOpenings?, bounds: (TableItem) -> TableBounds) {
     val chips = piles.mapNotNull { pile ->
         val items = pile.members.mapNotNull { card -> scene.items.firstOrNull { it.cardId == card && it.battlefieldCard } }
         if (items.isEmpty()) return@mapNotNull null
@@ -110,7 +112,8 @@ private fun PileChips(toolkit: TableToolkitController, scene: TableScene, piles:
     for ((pile, whole, words) in chips) key(pile.key) {
         val (label, name, item) = words
         if (chipAreas != null) DisposableEffect(chipAreas, item) { onDispose { chipAreas.remove(item, CombatChipAreas.PAYS) } }
-        CornerPlaced(whole, chipAreas?.let { areas -> { at: TableBounds -> areas.put(item, at, CombatChipAreas.PAYS) } }) {
+        if (openings != null) DisposableEffect(openings, item) { onDispose { openings.chip(item, null) } }
+        CornerPlaced(whole, { at -> chipAreas?.put(item, at, CombatChipAreas.PAYS); openings?.chip(item, at) }) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color.White, border = BorderStroke(1.5.dp, PayAmber), shadowElevation = 2.dp,
                 modifier = Modifier.testTag(PAY_CHIP_TAG).semantics { contentDescription = "Pays $label: $name ×${pile.members.size}" }) {
                 CardText(label, Modifier.padding(horizontal = 4.dp), style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium))

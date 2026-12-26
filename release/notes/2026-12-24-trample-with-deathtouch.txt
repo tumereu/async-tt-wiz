@@ -1,0 +1,1 @@
+3: A trampling creature counts the damage a creature with deathtouch deals to the same blocker as lethal.

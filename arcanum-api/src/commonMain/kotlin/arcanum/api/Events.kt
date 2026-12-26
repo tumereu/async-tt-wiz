@@ -37,6 +37,10 @@ sealed interface EventPattern {
          * from anywhere" (descend, CR 700.11) is the card there (CR 110.4a), not a face-down 2/2 or a modal card's land face that died
          * (CR 708.2a, 712.6a); also [EventRole.Object]. */
         val asPut: Boolean = false,
+        // hou chunk 06
+        /** Only a move that isn't a card being cycled ("If a card that has a cycling ability would be put into your graveyard from anywhere and it
+         * wasn't cycled": not the discard that pays a cycling or typecycling ability's cost, CR 702.29c, 702.29f). */
+        val notCycled: Boolean = false,
     ) : EventPattern
     /** A spell matching [spell] is cast by a player matching [by], from [from] when given ("whenever you cast a spell
      * from exile"). Role object = the spell; role targeted = the objects it targeted as it was cast. */
@@ -314,6 +318,10 @@ sealed interface EventPattern {
     ) : EventPattern
     /** A player completes a dungeon (CR 309.7, "Whenever you complete a dungeon"). */
     @Serializable @SerialName("completes-dungeon") data class CompletesDungeon(val players: PlayerFilter) : EventPattern
+    // vcube
+    /** A player matching [players] becomes the monarch (CR 726.1): not when the monarch is told to become it again. [Players.EventPlayer] is that
+     * player. */
+    @Serializable @SerialName("becomes-monarch") data class BecomesMonarch(val players: PlayerFilter) : EventPattern
     /** A permanent matching [objects] is given an unlocked designation (CR 709.5h), as it enters or later; [thisDoor]:
      * only the half the triggered ability is printed on ("When you unlock this door"); [fully]: only when it then has
      * both ("whenever you fully unlock a Room", CR 709.5i). Role object (the permanent); [Players.EventPlayer] is its

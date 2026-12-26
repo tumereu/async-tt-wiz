@@ -1,6 +1,5 @@
 package org.asyncttwiz.android
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -8,9 +7,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +62,8 @@ class DivisionDraft(val division: DamageDivision, start: Map<MtgRef, Int>,
     val refusal: String? get() = Divisions.refusal(division, shares)
     /** The rows in their shown order: the creatures (what tramples over shows on the panel's bottom line, CMB-033). */
     val rows: List<MtgRef> get() = order
+    /** CMB-092 (owner, 2026-12-24): in order, with more than one creature to order: each has its place and its handle. */
+    val ordered: Boolean get() = inOrder && order.size > 1
 
     fun mode(inOrder: Boolean) {
         if (inOrder == this.inOrder) return
@@ -81,6 +80,14 @@ class DivisionDraft(val division: DamageDivision, start: Map<MtgRef, Int>,
         val most = if (division.trampleTo != null) division.amount - others else division.amount
         free = free + (target to amount.coerceIn(0, most.coerceAtLeast(0)))
     }
+}
+
+/** CMB-092: the hint beside the In order / Free switch; [over]: whom the damage tramples over to. With one creature (owner,
+ * 2026-12-24) there is nothing to reorder: it says where the damage goes. */
+fun divisionHint(draft: DivisionDraft, over: String?): String = when {
+    !draft.inOrder -> "Any division of all ${draft.division.amount} damage."
+    draft.ordered -> "Drag to reorder: each gets lethal damage in turn, the rest goes on."
+    else -> "Lethal damage first" + (if (over == null) "" else ", the rest tramples over to $over") + "."
 }
 
 /**
@@ -108,8 +115,8 @@ fun DivisionRows(draft: DivisionDraft, play: TableBoard, names: Map<String, Stri
                     }
                 }
             }
-            Text(draft.refusal ?: if (draft.inOrder) "Drag to reorder: each gets lethal damage in turn, the rest goes on."
-                else "Any division of all ${division.amount} damage.", Modifier.weight(1f), fontSize = 11.sp, lineHeight = 13.sp,
+            Text(draft.refusal ?: divisionHint(draft, division.trampleTo?.let { refName(play, names, it) }), Modifier.weight(1f),
+                fontSize = 11.sp, lineHeight = 13.sp,
                 maxLines = 2, color = if (draft.refusal != null) PreviewRed else Color(0xff4b5a5f))
         }
         val step = with(LocalDensity.current) { 46.dp.toPx() }
@@ -130,8 +137,10 @@ fun DivisionRows(draft: DivisionDraft, play: TableBoard, names: Map<String, Stri
                 .background(if (creature) Color(0xfff7f9f9) else Color(0xfff6f3fb), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp)
                 .semantics { contentDescription = "$name: $amount"; if (lethal) stateDescription = "lethal"; customActions = actions },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // In order, a creature's place in the order and the handle that moves it; the trample row never moves
-                if (draft.inOrder && creature) Text("≡", Modifier.pointerInput(ref) {
+                // In order, a creature's place in the order and the handle that moves it, when there are several to order; the trample
+                // row never moves
+                val ordered = draft.ordered && creature
+                if (ordered) Text("≡", Modifier.pointerInput(ref) {
                     var moved = 0f
                     detectVerticalDragGestures(onDragStart = { moved = 0f }) { change, dy ->
                         change.consume()
@@ -153,7 +162,7 @@ fun DivisionRows(draft: DivisionDraft, play: TableBoard, names: Map<String, Stri
                     }
                     else -> {}
                 }
-                Text(if (draft.inOrder && creature) "${index + 1}. $name" else name, Modifier.weight(1f), fontSize = 13.sp,
+                Text(if (ordered) "${index + 1}. $name" else name, Modifier.weight(1f), fontSize = 13.sp,
                     lineHeight = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     color = Color(0xff263238))
                 if (draft.inOrder) DamageChip(amount, lethal)
@@ -365,41 +374,50 @@ fun BandAttached(scene: TableScene?, content: @Composable () -> Unit) {
 val BAND_PANEL_WIDTH = 400.dp
 
 /**
- * The viewer's division still to come in this damage step (I-D29, I-D33, STK-034): while another division is open, they
- * may give theirs early in the same rows as the dialog (CMB-033), applied when it opens. Ready gives it, Withdraw takes it
- * back.
+ * STK-034 (CR 510.1c–d): the division of combat damage [viewer] may give early: one of theirs among those still to come in this damage step
+ * ([coming]) while another player divides ([divider]: whose division is open) at the newest event ([newest]). The first of them not
+ * [given] yet, once all are the last; null when there is none.
+ */
+fun earlyDivision(viewer: String, divider: String?, newest: Boolean, coming: List<DamageDivision>,
+    given: (DamageDivision) -> Boolean): DamageDivision? {
+    if (divider == null || divider == viewer || !newest) return null
+    val own = coming.filter { it.player == viewer }
+    return own.firstOrNull { !given(it) } ?: own.lastOrNull()
+}
+
+/**
+ * The viewer's division still to come in this damage step (I-D29, I-D33, STK-034, CMB-094): while another player's is open, they
+ * may give theirs early in the same panel (CMB-033), applied when it opens. Ready gives it, Withdraw takes it back, the eye hides the
+ * panel to look at the table.
  */
 @Composable
 fun EarlyDivisionPanel(combat: CombatController, play: TableBoard, division: DamageDivision, names: Map<String, String>,
     enabled: Boolean) {
     val given = combat.early(play, division)
     val start = given?.shares?.associate { it.target to it.amount } ?: division.suggested
-    val draft = remember(division.source, given) { DivisionDraft(division, start, free = Divisions.orderFree(division)) }
-    // Combat review #9: Inspect folds the panel away to look at the combat area, as the division dialog's does
+    val draft = remember(division.source, division.firstStrike, given) { DivisionDraft(division, start, free = Divisions.orderFree(division)) }
     var hidden by remember(division.source, division.firstStrike) { mutableStateOf(false) }
-    if (hidden) {
-        AutomatumDockBar("Early division hidden") {
-            Text("Your division comes later", Modifier.weight(1f), fontSize = 13.sp)
-            BarButton("Divide early", Icons.Outlined.CallSplit) { hidden = false }
-        }
-        return
+    EarlyDivisionLog(division)
+    val computed = LocalComputedBoard.current.cards[division.source]
+    AutomatumDockPanel("Early division", hidden, { hidden = !hidden }, "early division", buttons = {
+        TrampleChip(draft, play, names)
+        if (given != null) BarButton("Withdraw", Icons.AutoMirrored.Outlined.Undo, enabled = enabled) { combat.withdrawEarly(division) }
+        ChoiceButton("Ready", Icons.Outlined.Check, enabled = enabled && draft.refusal == null &&
+            draft.shares != given?.shares?.associate { it.target to it.amount }, primary = true) { combat.giveEarly(division, draft.shares) }
+    }, resizable = false) {
+        Text(if (given != null) "Ready: applied when your division comes up." else "You may divide now; it is applied when your division comes up.",
+            fontSize = 12.sp, lineHeight = 14.sp, color = Color(0xff4b5a5f))
+        DivisionContent(draft, play, names, null, computed?.power, computed?.keywords.orEmpty())
     }
-    Surface(Modifier.fillMaxWidth().semantics { contentDescription = "Early division" }, shape = RoundedCornerShape(0.dp),
-        color = Color.White, shadowElevation = 6.dp, border = BorderStroke(2.dp, AutomatumViolet)) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("${combatName(play, division.source)} — divide ${division.amount} damage", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(if (given != null) "Ready: applied when your division comes up." else "You may divide now; it is applied when your division comes up.",
-                fontSize = 11.sp, color = Color(0xff4b5a5f))
-            DivisionRows(draft, play, names)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                BarButton("Inspect", Icons.Outlined.ZoomIn, Modifier.semantics { contentDescription = "Inspect the table" }) { hidden = true }
-                TrampleChip(draft, play, names)
-                Spacer(Modifier.weight(1f))
-                if (given != null) BarButton("Withdraw", Icons.AutoMirrored.Outlined.Undo, enabled = enabled) { combat.withdrawEarly(division) }
-                ChoiceButton("Ready", Icons.Outlined.Check, enabled = enabled && draft.refusal == null &&
-                    draft.shares != given?.shares?.associate { it.target to it.amount }, primary = true) { combat.giveEarly(division, draft.shares) }
-            }
-        }
+}
+
+/** The early division's panel opening and closing, for the report (STK-034). */
+@Composable
+private fun EarlyDivisionLog(division: DamageDivision) {
+    DisposableEffect(division.source, division.firstStrike) {
+        AppLog.info("combat", "Early division of ${division.source} opens: ${division.amount} damage among ${division.among.size}" +
+            if (division.firstStrike) ", first-strike step" else "")
+        onDispose { AppLog.info("combat", "Early division of ${division.source} closes") }
     }
 }
 

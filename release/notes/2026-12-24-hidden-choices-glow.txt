@@ -1,0 +1,1 @@
+2: When cards you can pick for a choice are out of sight, under the open panel or past the edge of the screen, the border of the battlefields glows purple on that side and shows how many are there.

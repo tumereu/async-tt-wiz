@@ -158,7 +158,7 @@ class M19Chunk01EquipMillAndWordingsTest {
             move(Objects.LibraryCards(Players.You, n(7), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
                 Duration.EndOfTurn)),
-            ifThen(Condition.CastFrom(Zone.Hand, Objects.Self), add(ManaKind.Choose(n(10)))),
+            ifThen(Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You), add(ManaKind.Choose(n(10)))),
         ),
     )
 

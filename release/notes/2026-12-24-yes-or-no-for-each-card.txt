@@ -1,0 +1,1 @@
+2: When you decide yes or no for each of several cards, such as cards you may cast, the panel now shows the question.

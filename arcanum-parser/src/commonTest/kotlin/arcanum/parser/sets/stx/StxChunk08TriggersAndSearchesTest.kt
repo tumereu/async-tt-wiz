@@ -32,6 +32,8 @@ class StxChunk08TriggersAndSearchesTest {
     )
 
     // CR 608.2h: each keyword's condition is checked as the ability resolves
+    // hou chunk 06: the keyword abilities creatures you control have then, each as it is (a "hexproof from" or trample over planeswalkers variant
+    // is gained as that variant, CR 702.11d, 702.19c), kept whatever happens to them later (CR 611.2c)
     @Test
     fun thunderousOrator() = card(
         name = "Booming Lecturer",
@@ -44,10 +46,10 @@ class StxChunk08TriggersAndSearchesTest {
         """,
     ) parsesTo abilities(
         Keyword.Vigilance,
-        triggered(attacksSelf, *listOf(Keyword.Flying, Keyword.FirstStrike, Keyword.DoubleStrike, Keyword.Deathtouch, Keyword.Indestructible,
-            Keyword.Lifelink, Keyword.Menace, Keyword.Trample).map { k ->
-            ifThen(Condition.Exists(and(creature, kw(k.kind), you), atLeast = 1), gains(Objects.Self, k))
-        }.toTypedArray()),
+        triggered(attacksSelf, doing(Effect.ApplyMechanics(listOf(Mechanic.GainAbilitiesOf(Objects.Each(and(creature, you)),
+            onlyKeywords = listOf(Keyword.Flying, Keyword.FirstStrike, Keyword.DoubleStrike, Keyword.Deathtouch, Keyword.Indestructible, Keyword.Lifelink,
+                Keyword.Menace, Keyword.Trample, Keyword.TrampleOverPlaneswalkers), asResolved = true)),
+            Affected.Objects(Objects.Self), Duration.EndOfTurn))),
     )
 
     // CR 601.2b: X announced; CR 701.23a: both zones are searched, the library shuffled; an opponent of your choice chooses; the rest leave before the shuffle

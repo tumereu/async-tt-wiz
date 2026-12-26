@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  * does, with no rule explanation popping up.
  */
 class KeywordExplainerTest : E2e() {
-    // TBL-240, TBL-104, CMB-035, CMB-064: holding the flying badge of a staged attacker's copy inspects the card
+    // TBL-240, TBL-104, CMB-064: holding the flying badge of a staged attacker's copy inspects the card
     @Test fun holdingAKeywordBadgeInspectsTheCard() {
         startGame(TestDeck.larks(), deal = { a, _ -> "Mountain" in hand(a) && "Cinder Lark" in hand(a) })
         bothOpen()

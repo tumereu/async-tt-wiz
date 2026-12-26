@@ -8,6 +8,10 @@
 # (OracleParser.kt, that line its only conflict) is resolved so, without stopping (scripts/lib/version-merge.py), and one
 # only in the parser's rule lists (Sentences.kt, Phrases.kt) where both sides only added lines by keeping both additions
 # (scripts/lib/additions-merge.py), as the merge gate resolves them; also when one merge has both.
+# One only in the generated test-card fixture (tests/fixtures/card-catalog/AllPrintings.json), alone or with one on the
+# VERSION line, is resolved as in the gate too: master's is taken and recorded again from the merge's test cards, unless
+# the branch changed one of its hand-edited sets (scripts/lib/test-card-fixture.py). That is a build, which can wait an
+# hour for a slot ($ATW_GRADLE_SLOT, default gradle-slot.sh); if it fails, 4 as for any other conflict, saying why.
 #   sync-master.sh <CODE>
 set -u
 [ $# = 1 ] || { echo "Usage: sync-master.sh <CODE>" >&2; exit 2; }
@@ -16,8 +20,15 @@ T=$(cd "$(dirname "$0")" && pwd)
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "Run it in the worktree of $branch" >&2; exit 2; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit first: the worktree has changes" >&2; exit 2; }
 resolved() { # the merge's conflicts, when they are all of those kinds: committed, with a line for each
-  local file how lines=() lib=$T/../../../scripts/lib kt=arcanum-parser/src/commonMain/kotlin/arcanum/parser
-  for file in $(git diff --name-only --diff-filter=U); do
+  local file files how lines=() lib=$T/../../../scripts/lib kt=arcanum-parser/src/commonMain/kotlin/arcanum/parser
+  local fixture=tests/fixtures/card-catalog/AllPrintings.json record= log
+  files=$(git diff --name-only --diff-filter=U)
+  if grep -qxF "$fixture" <<<"$files"; then
+    record=1
+    for file in $files; do case $file in "$fixture"|$kt/OracleParser.kt) ;; *) return 1 ;; esac; done
+  fi
+  for file in $files; do
+    [ "$file" != "$fixture" ] || continue
     case $file in
       $kt/OracleParser.kt)
         how=$(python3 "$lib/version-merge.py" "$file") || return 1
@@ -32,6 +43,23 @@ resolved() { # the merge's conflicts, when they are all of those kinds: committe
     esac
     git add "$file" || return 1
   done
+  if [ -n "$record" ]; then # last, as it compiles the merge
+    python3 "$lib/test-card-fixture.py" theirs || return 1
+    log=$(git rev-parse --path-format=absolute --git-dir)/record-test-cards.log
+    echo "The test-card fixture conflicts with master: recording it again (a build; it can wait long for a slot; log: $log)"
+    # --rerun: Gradle doesn't know that the test writes the file, so after an earlier recording from the same master and
+    # cards it would call the task up to date and leave master's copy. Staged even when recording failed, or aborting the
+    # merge would refuse to touch it.
+    "${ATW_GRADLE_SLOT:-$T/gradle-slot.sh}" :androidApp:testDebugUnitTest --rerun -PtestCards=record --tests '*TestCardsFixtureTest*' >"$log" 2>&1
+    how=$?
+    git add "$fixture" || return 1
+    if [ $how != 0 ]; then
+      { grep -E ' FAILED$|^e: ' "$log" | grep -v '^> Task' | head -20; sed -n '/^\* What went wrong:/,/^\* Try:/p' "$log" | head -30
+        echo "Recording the test-card fixture again failed (exit $how; the whole log: $log)"; } >&2
+      return 1
+    fi
+    lines+=("Re-recorded the test-card fixture after a conflict with master")
+  fi
   [ ${#lines[@]} -gt 0 ] && git commit -q --no-edit && printf '%s\n' "${lines[@]}"
 }
 if git merge-base --is-ancestor master HEAD; then

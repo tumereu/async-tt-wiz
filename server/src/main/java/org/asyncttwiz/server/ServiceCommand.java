@@ -5,14 +5,18 @@ import java.util.logging.Level;
 import java.util.logging.LogManager;
 import org.asyncttwiz.server.database.MigrationCommand;
 
-/** Same distribution exposes explicit migration and service commands, never automatic migration. */
+/** Same distribution exposes explicit migration, service and admin commands (SYS-215), never automatic migration. */
 public final class ServiceCommand {
     private ServiceCommand() {}
 
     public static void main(String[] args) {
         if (args.length == 1 && args[0].equals("migrate")) { MigrationCommand.main(args); return; }
+        if (args.length > 0 && args[0].equals("rewind")) {
+            System.exit(AdminClient.INSTANCE.rewind(java.util.Arrays.asList(args).subList(1, args.length),
+                    ServiceSettings.adminSocket(System.getenv()), System.out, System.err));
+        }
         if (args.length != 1 || !args[0].equals("serve")) {
-            System.err.println("Usage: server serve|migrate");
+            System.err.println("Usage: server serve|migrate|rewind");
             System.exit(2);
         }
         // Library startup/SQL exceptions may include raw URLs/credentials. Only fixed messages below

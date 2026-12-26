@@ -205,6 +205,7 @@ class MidChunk01FlashbackScenariosTest {
         answer(Answer.Player(carol.id))
         val pick = decision<Decision.ChooseObjects>()
         assertEquals(carol.id, pick.player)
+        assertEquals("An opponent chooses one of them.", pick.text) // STK-260
         carol.chooses(brute)
         resolveAll()
         expect {

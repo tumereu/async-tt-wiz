@@ -1,0 +1,1 @@
+3: Tapping a greyed button above a raised hand card now shakes it and says why it can't be used, as holding it does.

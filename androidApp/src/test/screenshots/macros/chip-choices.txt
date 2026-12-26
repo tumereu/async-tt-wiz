@@ -1,1 +1,1 @@
-Alice tapped the Thopter's "Made this round" chip in the review: its choices open, from This exact one to Any that fits.
+Alice tapped the Thopter's chip in the review: every way a later round may choose it, the one it has now checked.

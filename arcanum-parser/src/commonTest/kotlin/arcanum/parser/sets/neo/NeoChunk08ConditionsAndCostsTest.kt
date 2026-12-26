@@ -256,7 +256,7 @@ class NeoChunk08ConditionsAndCostsTest {
                 doing(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, attachedTo = Recipients(objects = Objects.Self)))),
                 shuffle,
             ), player = Players.You),
-            interveningIf = Condition.CastFrom(null, Objects.EventObject(EventRole.After))),
+            interveningIf = Condition.CastFrom(null, Objects.EventObject(EventRole.After), by = PlayerFilter.You)),
     )
 
     // CR 506.5 (attacks alone), 611.2f (the next spell, as it is cast), 601.2f

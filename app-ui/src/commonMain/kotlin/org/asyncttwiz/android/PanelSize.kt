@@ -97,7 +97,7 @@ class PanelSizePreferences(platform: AppPlatform, private val layout: AppLayout 
  * padding), at most the shared panel size high ([default] until a panel is first resized), with the drag handle at the
  * middle of the panel's top edge while some of the content is cut off ([PanelSizes.handle]) and [resizable]. A drag resizes it, and
  * with it every such panel, and the size is kept on the device when the finger lifts. WEB-141: in a desktop centred overlay
- * ([LocalPromptDim]), which grows both ways, the content grows twice the drag, so the edge follows the pointer. [what] names
+ * ([PromptDim.centred]), which grows both ways, the content grows twice the drag, so the edge follows the pointer. [what] names
  * the panel in the log.
  */
 @Composable
@@ -118,7 +118,7 @@ fun ResizablePanelContent(default: Dp, what: String, modifier: Modifier = Modifi
     val scroll = rememberScrollState()
     var shown by remember { mutableIntStateOf(0) }
     var room by remember { mutableIntStateOf(0) }
-    val growth = if (LocalPromptDim.current != null) 2f else 1f
+    val growth = if (LocalPromptDim.current?.centred == true) 2f else 1f
     val current by rememberUpdatedState(size)
     val density = LocalDensity.current
     Box {

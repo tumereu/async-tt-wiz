@@ -72,7 +72,9 @@ class GameLog(gameId: String, private val me: PlayerId) {
             // STK-229: a pile choice's piles, a face-down one's cards by id only
             is Decision.ChooseOption -> "${d.options}" + d.piles?.let { piles -> " piles " +
                 "${piles.first.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }} / " +
-                if (piles.secondFaceDown) "face down ${piles.second}" else "${piles.second.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }}" }.orEmpty()
+                if (piles.secondFaceDown) "face down ${piles.second}" else "${piles.second.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }}" }.orEmpty() +
+                // STK-284: the ways to pay that can't be paid now
+                if (d.unpayable.isEmpty()) "" else ", can't be paid now: ${d.unpayable}"
             else -> ""
         }
         // 6QKG9L: a decision asked once per object ("for each creature … unless they pay"): the object it is about, and the answers
@@ -82,9 +84,12 @@ class GameLog(gameId: String, private val me: PlayerId) {
             if (pending.secret) " (secret)" else ""
         val earlier = pending.answered.takeIf { it.isNotEmpty() }?.let { list -> "; its step answered before: " + list.joinToString { a ->
             "${a.decision.player.value.take(8)} about ${a.about.map { name(state, it) }}: ${a.answer.toString().take(80)}" } }.orEmpty()
+        // STK-291: a vote, with the votes given before this one
+        val voting = pending.voting?.let { v -> "; a vote of ${v.voters.map { it.value.take(8) }}, given so far: " +
+            v.votes.joinToString(prefix = "[", postfix = "]") { "${it.voter.value.take(8)} for ${name(state, it.choice)} (${it.choice})" } }.orEmpty()
         // D10: the object it asks about (a copy's new targets name the spell or ability it copies, CR 707.10c)
         return ("$game ${at(state)}: asks ${d.player.value.take(8)}: ${d.kind} ${d.id.value}$about $asked${d.source?.let { " (source $it)" }.orEmpty()}" +
-            earlier).take(MAX_DECISION)
+            earlier + voting).take(MAX_DECISION)
     }
     private var loggedDecision: arcanum.engine.decision.DecisionId? = null
 
@@ -118,6 +123,9 @@ class GameLog(gameId: String, private val me: PlayerId) {
                 answers.rows.zip(shown.rows).joinToString("; ") { (r, s) -> "${r.cards.map { c -> state.current(c)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }} " +
                     "(${r.decision.player.value.take(8)}${if (r.secret) ", secret" else ""}): ${s.words}" }
         }
+        // STK-291: a finished vote
+        reveal.votes?.let { v -> return "$game ${at(state)}: votes panel in ${reveal.event.take(8)}, called by ${v.item}: " +
+            v.votes.joinToString { "${it.voter.value.take(8)} for ${(it.choice as? ObjectId.Card)?.card?.let { c -> state.current(c) }?.definition?.faces?.firstOrNull()?.name} (${it.choice})" } }
         // STK-241..STK-245: a choice from among the cards, how it was answered, and what was bordered
         reveal.choice?.let { c ->
             fun named(ids: List<arcanum.engine.state.CardId>) = ids.map { id -> state.current(id)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }
@@ -155,13 +163,13 @@ class GameLog(gameId: String, private val me: PlayerId) {
             put("life", listOf(mine.life.toString()))
             put("hand", mine.hand.map { name(s, it) })
             put("library", listOf("${mine.library.size} cards"))
-            put("battlefield", s.battlefield.filter { s.obj(it)?.controller == me }.map { onTable(s, it) })
+            put("battlefield", s.battlefield.filter { s.obj(it)?.heldBy == me }.map { onTable(s, it) })
             put("graveyard", mine.graveyard.map { name(s, it) })
             other?.let { o ->
                 put("their life", listOf(o.life.toString()))
                 put("their hand", listOf("${o.hand.size} cards"))
                 put("their library", listOf("${o.library.size} cards"))
-                put("their battlefield", s.battlefield.filter { s.obj(it)?.controller == o.id }.map { onTable(s, it) })
+                put("their battlefield", s.battlefield.filter { s.obj(it)?.heldBy == o.id }.map { onTable(s, it) })
                 put("their graveyard", o.graveyard.map { name(s, it) })
             }
             put("exile", s.exile.map { name(s, it) })

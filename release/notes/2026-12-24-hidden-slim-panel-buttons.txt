@@ -1,0 +1,1 @@
+2: Hiding the slim bar of a choice with its eye no longer takes Done, None or Pay away with it, and the next choice's bar opens shown.

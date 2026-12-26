@@ -71,7 +71,7 @@ class LciChunk14TokensCostsDamageScenariosTest {
         alice.battlefield("Swamp", "Swamp")
         alice.hand(recompense, idol)
         bob.battlefield(ogre)
-        alice.casts(recompense, target = ogre, option = "Pay life")
+        alice.casts(recompense, target = ogre, option = "Pay 3 life")
         resolveAll()
         expect {
             alice.life shouldBe 17

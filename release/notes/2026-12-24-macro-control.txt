@@ -1,0 +1,1 @@
+2: While you record a macro, your response mode is Control and you are asked every choice, also one with a single answer, so each is a step of the macro. Your own mode is back when you stop.

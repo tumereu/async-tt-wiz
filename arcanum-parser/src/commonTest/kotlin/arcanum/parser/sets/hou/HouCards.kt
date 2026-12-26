@@ -271,3 +271,11 @@ fun addOne(color: String): Ability = activated(cost(tap), add(arcanum.api.ManaKi
 fun cycling(text: String): Keyword = Keyword.Cycling(manaCost(text))
 /** "When you cycle this card" (CR 702.29c: from whatever zone the card is in). */
 val youCycleThis: Trigger = on(EventPattern.Cycle(ObjectFilter.Is(Objects.Self), PlayerFilter.You))
+
+// ---- Deserts (HOU chunk 05)
+
+/** "you control a Desert or there is a Desert card in your graveyard" (either one, CR 603.4, 611.3a). */
+val desertCondition: Condition = Condition.Or(listOf(
+    Condition.Exists(and(sub("Desert"), you), atLeast = 1),
+    Condition.Exists(inYourGraveyard(sub("Desert")), atLeast = 1),
+))

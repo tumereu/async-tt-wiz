@@ -154,8 +154,8 @@ class EngineTableGesturesTest {
         kit.tap(kit.item(spark, PlayZone.HAND))
         assertNull(toolkit.hand.raised, "not raised")
         assertEquals(spark, toolkit.shaking?.id, "it shakes")
-        // TBL-212: saying why: its cast is there, but nothing pays for it
-        assertEquals(CANT_PAY, toolkit.shaking?.reason)
+        // TBL-212, TBL-252 (owner, 2026-12-24): saying why: its cast is there, but nothing pays for it
+        assertEquals("Not enough mana.", toolkit.shaking?.reason)
         assertTrue(toolkit.cardPlays(kit.alice.play())!!.of(spark).none { it.legal }, "Inspect lists why")
         val mountain = kit.playLand()
         kit.tap(kit.item(spark, PlayZone.HAND))
@@ -247,6 +247,130 @@ class EngineTableGesturesTest {
         }
         assertNull(toolkit.combat.selected, "it lasts only for its combat step")
         assertTrue(Engine.options(kit.state(), kit.me, org.asyncttwiz.protocol.game.EnginePreferences.of(kit.state())).none { it is Input.DeclareAttackers })
+    }
+
+    /** Alice declaring attackers with a ready Cub and one cast this turn, which can't attack (CR 302.6). Returns the latter. */
+    private fun declaringWithACubJustCast(): String {
+        kit.toReadyCub()
+        kit.playLand()
+        val fresh = kit.castCub()
+        kit.toAttacks()
+        toolkit.combat.show(kit.alice.play(), AutomatumBoards.combat(kit.alice.play()))
+        return fresh
+    }
+
+    // TBL-118, TBL-212, CMB-028 (independent review, 2026-12-24: a refused tap said why in a bar over the hand, a refused drag of the same creature
+    // shook it): while attackers are declared a creature that can't attack shakes on a tap, saying why, exactly as when it is dragged to a lane
+    @Test fun aRefusedTapInCombatShakesAsTheDragDoes() {
+        val fresh = declaringWithACubJustCast()
+        kit.tap(kit.item(fresh))
+        val tapped = assertNotNull(toolkit.shaking, "the tap shakes it")
+        assertNull(toolkit.error, "no bar")
+        assertEquals("Ember Cub came under your control this turn.", tapped.reason)
+        assertTrue(kit.alice.device.model.table.attackDraft.orEmpty().isEmpty(), "not staged")
+        val lane = kit.scene().combatDrops.first { it.destination.role == org.asyncttwiz.protocol.CombatRole.ATTACKER }
+        val (gestures, _) = kit.gestures()
+        kit.drag(gestures, kit.item(fresh).bounds.center, lane.landing)
+        val dragged = assertNotNull(toolkit.shaking)
+        assertEquals(tapped.serial + 1, dragged.serial, "the drag shakes it once more")
+        assertEquals(tapped.id to tapped.reason, dragged.id to dragged.reason)
+        assertNull(toolkit.error, "no bar")
+    }
+
+    // TBL-212 (independent review, 2026-12-24): the engine's reason worked out after the refusal (off the main thread in the app) takes the place of
+    // the words said meanwhile, for a tap and for a drag: the card doesn't shake again
+    @Test fun aReasonThatComesLaterTakesTheWordsPlace() {
+        val fresh = declaringWithACubJustCast()
+        val waiting = ArrayDeque<() -> Unit>()
+        val held = object : AutomatumWork {
+            override fun <T> run(work: () -> T, done: (T) -> Unit) { waiting.addLast { done(work()) } }
+        }
+        val table = TableToolkitController(f.a, { kit.alice.play() }, { kit.routes.canAct() }, { action, _ -> kit.routes.local(listOf(action)) },
+            automatumWork = held, playBatch = { actions, id -> kit.routes.local(actions, id) }, engine = kit.routes)
+        table.combat.show(kit.alice.play(), AutomatumBoards.combat(kit.alice.play()))
+        val (gestures, _) = kit.gestures(by = table)
+        val lane = kit.scene().combatDrops.first { it.destination.role == org.asyncttwiz.protocol.CombatRole.ATTACKER }
+        for (refused in listOf({ kit.tap(kit.item(fresh), by = table) }, { kit.drag(gestures, kit.item(fresh).bounds.center, lane.landing) })) {
+            waiting.clear()
+            refused()
+            val shake = assertNotNull(table.shaking, "it shakes at once")
+            assertEquals("Ember Cub can't attack Bob now.", shake.reason)
+            while (waiting.isNotEmpty()) waiting.removeFirst()()
+            assertEquals(shake.copy(reason = "Ember Cub came under your control this turn."), table.shaking, "the reason, no new shake")
+            assertNull(table.error, "no bar")
+        }
+    }
+
+    /** Alice in her declare attackers step with a ready Skyguard (flying), Bob with an Ash Pup and a Thornwall (reach). Returns the Skyguard and the Pup. */
+    private fun flyerAgainstPupAndReach(): Pair<EngineTableKit, Pair<String, String>> {
+        val his = listOf(EngineGameFixture.Choices.PUP, EngineGameFixture.Choices.THORNWALL)
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.SKYGUARD), bobCards = his)))
+        kit.bobMain = { s ->
+            val next = his.firstOrNull { kit.field(it, kit.other).isEmpty() }
+                ?.let { kit.scenario.cards(s, kit.other, s.player(kit.other).hand, it).firstOrNull() }
+            next?.let { kit.bob.send(kit.scenario.cast(s, kit.other, Input.Cast(kit.other, it))) }
+            next != null
+        }
+        kit.opening()
+        val bird = kit.atw(kit.hand(EngineGameFixture.Choices.SKYGUARD).first())
+        assertTrue(kit.toolkit.cast.start(bird), "the Skyguard is cast: ${kit.toolkit.error}")
+        kit.playOn("the Skyguard on the battlefield") { kit.aliceMain() && kit.field(EngineGameFixture.Choices.SKYGUARD).isNotEmpty() }
+        assertTrue(kit.toolkit.automatumStep(TableActionIntent.End(kit.scope)), "End turn")
+        kit.playOn("Alice's next Main 1 with a ready Skyguard", rounds = 40) {
+            kit.aliceMain() && kit.field(EngineGameFixture.Choices.SKYGUARD).any { Engine.view(kit.state())[it]?.summoningSick == false }
+        }
+        assertTrue(his.all { kit.field(it, kit.other).isNotEmpty() }, "Bob's creatures: ${his.map { kit.field(it, kit.other).size }}")
+        kit.toAttacks()
+        kit.toolkit.combat.show(kit.alice.play(), AutomatumBoards.combat(kit.alice.play()))
+        return kit to (bird to kit.atw(kit.field(EngineGameFixture.Choices.PUP, kit.other).first()))
+    }
+
+    // TBL-212, CMB-040 (independent review, 2026-12-24: "That can't block there." whatever the reason; owner: "the attacker has flying"): one of Bob's
+    // creatures placed to assume a block it can't make shakes with the engine's reason, dragged and tapped alike
+    @Test fun aBlockToAssumeIsRefusedInItsOwnWords() {
+        val (kit, cards) = flyerAgainstPupAndReach()
+        val (bird, pup) = cards
+        kit.scenario.online[kit.f.b] = false
+        kit.alice.tick(kit.scenario.sim.now + 120_000)
+        assertTrue(kit.toolkit.stage(kit.alice.play(), listOf(bird), null), "the Skyguard staged: ${kit.toolkit.error}")
+        kit.settle()
+        assertTrue(kit.toolkit.automatumStep(TableActionIntent.Next(kit.scope)), "Attack (1)")
+        kit.settle()
+        kit.alice.tick(kit.scenario.sim.now + 121_000)
+        val placed = assertNotNull(kit.routes.assuming(), "she places his blocks to assume")
+        kit.toolkit.combat.show(placed.board(kit.alice.play()), AutomatumBoards.combat(placed.board(kit.alice.play())))
+        val slot = kit.scene().combatDrops.first { it.destination.role == org.asyncttwiz.protocol.CombatRole.BLOCKER }
+        val (gestures, _) = kit.gestures()
+        kit.drag(gestures, kit.item(pup).bounds.center, slot.landing)
+        val dragged = assertNotNull(kit.toolkit.shaking, "the drag is refused")
+        assertEquals(pup to "Ember Skyguard has flying.", dragged.id to dragged.reason)
+        kit.tap(kit.item(pup))
+        val tapped = assertNotNull(kit.toolkit.shaking)
+        assertEquals(dragged.serial + 1, tapped.serial, "a tap is refused too")
+        assertEquals(dragged.id to dragged.reason, tapped.id to tapped.reason)
+        assertNull(kit.toolkit.error, "no bar")
+        assertTrue(placed.blocks.isEmpty(), "no block placed")
+    }
+
+    // TBL-118, TBL-212, CMB-034 (owner, 2026-12-24: the engine's reason; the tap said "Ash Pup can't block now." in a bar): on Bob's own table his creature
+    // that can't block the one attacker shakes on a tap, saying why
+    @Test fun aCreatureThatCantBlockSaysWhyOnATap() {
+        val (kit, cards) = flyerAgainstPupAndReach()
+        val (bird, pup) = cards
+        assertTrue(kit.toolkit.stage(kit.alice.play(), listOf(bird), null), "the Skyguard staged: ${kit.toolkit.error}")
+        kit.settle(bobActs = false)
+        assertTrue(kit.toolkit.automatumStep(TableActionIntent.Next(kit.scope)), "Attack (1)")
+        // His own phone's game, which gets Alice's attack after hers has it
+        kit.playOn("Bob declaring blockers", bobActs = false) {
+            val his = kit.bob.device.model.engine
+            Engine.options(his, kit.other, org.asyncttwiz.protocol.game.EnginePreferences.of(his)).any { it is Input.DeclareBlockers }
+        }
+        kit.bobToolkit.combat.show(kit.bob.play(), AutomatumBoards.combat(kit.bob.play()))
+        kit.tap(kit.item(pup, viewer = kit.f.b), kit.bobToolkit, kit.f.b)
+        val shake = assertNotNull(kit.bobToolkit.shaking, "the tap shakes it")
+        assertEquals(pup to "Ember Skyguard has flying.", shake.id to shake.reason)
+        assertNull(kit.bobToolkit.error, "no bar")
+        assertNull(kit.bobToolkit.combat.selected, "not picked")
     }
 
     // CMB-003, CMB-032, CMB-028 (owner, 2026-11-06): while attackers are declared, a staged attacker's copy is selected by

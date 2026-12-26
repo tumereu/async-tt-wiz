@@ -1,0 +1,1 @@
+2: A number you type into an X, a damage division or another choice now counts as soon as you go on: OK and Cast take what the field says, without the tick or Done on the keyboard first.

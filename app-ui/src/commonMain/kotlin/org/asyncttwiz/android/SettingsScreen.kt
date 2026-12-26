@@ -71,6 +71,8 @@ fun SettingsContent(catalog: CatalogViewModel?, accountId: String, logout: () ->
                 LayoutSetting()
                 CardMoveSpeedSetting(accountId)
                 EventTextSetting(accountId)
+                // SYS-212: a trial, off by default
+                PanToChoicesSetting()
                 EdgeToEdgeSetting()
                 // SYS-210: the navigation bar on the table (Android only)
                 HideNavigationSetting()
@@ -130,6 +132,7 @@ private fun DesktopSettings(catalog: CatalogViewModel?, accountId: String, logou
             LayoutSetting()
             CardMoveSpeedSetting(accountId)
             EventTextSetting(accountId)
+            PanToChoicesSetting()
             EdgeToEdgeSetting()
             // SYS-210: the navigation bar on the table (Android only)
             HideNavigationSetting()

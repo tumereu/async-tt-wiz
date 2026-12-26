@@ -1,0 +1,1 @@
+2: Creatures that must attack or block now carry a mark saying so, until you have chosen for them.

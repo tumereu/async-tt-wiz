@@ -16,6 +16,9 @@ const val FAN_GLIDE_SECONDS = .12f
 /** ZON-139: the finger's moves this recent tell its speed as it lets go of the fan; slower than [MIN_FLICK] dp/s is no flick. */
 private const val FLICK_WINDOW_MILLIS = 100L
 private const val MIN_FLICK = 150f
+/** SYS-212: how many frames the cards have lain still, and no finger is down, before the table's own pan goes on: the steps of one
+ * board after another (TBL-202) aren't crept between. */
+private const val GLIDE_QUIET_FRAMES = 3
 
 /** The ONLY pointer arbiter on the table, including docks/hands. Scene, preview and gesture distances
  * are dp; hosts convert raw pointer pixels with [pointFromPixels], including pan deltas/centroids. */
@@ -100,6 +103,24 @@ class TableGestureCoordinator(
     private val world get() = scene.world?.withBottomInset(panelInset())
     private data class SpringReturn(val from: TableCamera, val to: TableCamera, var start: Long? = null)
     private var spring: SpringReturn? = null
+    /** SYS-212 (owner, 2026-12-24): the table panning by itself from [from] to [to] over [millis], leaving the camera [end]. It counts
+     * its own frames ([glide]): [played] ms so far, [frame] the time of the last, [quiet] frames since it was last held. */
+    private class CameraGlide(val from: TableCamera, val to: TableCamera, val end: TableCamera, val millis: Int) {
+        var played = 0L
+        var frame: Long? = null
+        var quiet = GLIDE_QUIET_FRAMES
+    }
+    private var cameraGlide: CameraGlide? = null
+    /** SYS-212: whether the table is panning by itself ([glideTo]). */
+    val gliding get() = cameraGlide != null
+    /** Where the table is on its way to (its own pan, SYS-212, or the spring back into its bounds, TBL-014); null at rest. */
+    val heading: TableCamera? get() = cameraGlide?.to ?: spring?.to
+    /** The camera it will leave once it is there: [heading], but for a camera never touched ([CameraGlide.end]). */
+    val headingEnd: TableCamera? get() = cameraGlide?.end ?: spring?.to
+    /** SYS-212: the camera the table's own pan left last, so its steps are told from the player's moves. */
+    var glidedTo: TableCamera? = null; private set
+    /** SYS-212: told each time the player moves the table themselves (a pan, a zoom, a fit). */
+    var onNavigate: () -> Unit = {}
     /** ZON-081 (I-D50): a hand pulled past its end springs back like the battlefield (TBL-014). */
     private data class HandSpring(val viewport: String, val from: Float, var start: Long? = null)
     private var handSpring: HandSpring? = null
@@ -449,8 +470,45 @@ class TableGestureCoordinator(
         transform(TablePoint(0f, 0f), factor, at)
         cancel()
     }
+    /** SYS-212: pans the table by itself from [from], where it is, to [to] over [millis], leaving the camera [end] (in place of a pan
+     * of its own still under way, and of a spring back). */
+    fun glideTo(from: TableCamera, to: TableCamera, end: TableCamera, millis: Int) {
+        spring = null
+        cameraGlide = CameraGlide(from, to, end, millis.coerceAtLeast(1))
+    }
+    /** SYS-212: a frame at [time] (ms) of the table's own pan, easing out as cards do (TBL-038). It stands still while a finger is down
+     * (a tap lets it go on, the player's own move ends it) and while [held] (cards are flying), going on once that has been over
+     * for a few frames. */
+    fun glide(time: Long, held: Boolean = false) {
+        val g = cameraGlide ?: return
+        if (held || capture != null) { g.frame = null; g.quiet = 0; return }
+        if (g.quiet < GLIDE_QUIET_FRAMES) { g.quiet++; return }
+        val last = g.frame
+        g.frame = time
+        if (last == null) return
+        g.played += (time - last).coerceAtLeast(0)
+        val t = g.played.toFloat() / g.millis
+        if (t >= 1f) return finishGlide()
+        val eased = 1f - (1f - t) * (1f - t)
+        fun mix(a: Float, b: Float) = a + (b - a) * eased
+        TableCamera(mix(g.from.x, g.to.x), mix(g.from.y, g.to.y), mix(g.from.zoom, g.to.zoom)).let { glideCamera(it, it) }
+    }
+    /** SYS-212: the table's own pan is where it goes at once (it has played, or the table is made anew). */
+    fun finishGlide() {
+        val g = cameraGlide ?: return
+        cameraGlide = null
+        glideCamera(g.to, g.end)
+    }
+    /** Shows [camera], the table's layout keeping [left] (the same but for a camera never touched, TBL-121). */
+    private fun glideCamera(camera: TableCamera, left: TableCamera) {
+        glidedTo = left
+        scene = scene.copy(camera = camera)
+        emit(TableIntent.Camera(left))
+    }
     private fun navigate(camera: TableCamera, elastic: Boolean = false) {
         spring = null
+        cameraGlide = null
+        onNavigate()
         gestureNavigated = true
         navigationCamera = camera.takeIf { elastic }
         val bounded = gestureWorld ?: world

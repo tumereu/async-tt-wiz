@@ -161,7 +161,7 @@ internal object Setup {
     /** The start of an option taking an action "any time you could mulligan" (CR 103.5b): "Use 1: [card name]". */
     const val USE = "Use"
 
-    fun newGame(seats: List<Seat>, startingLife: Int, skipFirstDraw: Boolean): GameState {
+    fun newGame(seats: List<Seat>, startingLife: Int, skipFirstDraw: Boolean, arrangeGraveyards: Boolean = false): GameState {
         require(seats.isNotEmpty()) { "A game needs players" }
         require(seats.map { it.player }.distinct().size == seats.size) { "Every player sits once" }
         val cards = seats.flatMap { it.deck + it.sideboard }.map { it.card }
@@ -187,6 +187,7 @@ internal object Setup {
             _priority = PriorityState(null),
             _timestampCounter = stamp,
             _skipFirstDraw = skipFirstDraw,
+            _arrangesGraveyards = arrangeGraveyards,
         )
     }
 

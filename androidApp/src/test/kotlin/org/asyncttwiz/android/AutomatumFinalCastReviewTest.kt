@@ -89,6 +89,39 @@ class AutomatumFinalCastReviewTest {
         compose.onNodeWithText("OK").assertIsNotEnabled()
     }
 
+    // STK-138, STK-052, CR 601.2c: "target permanent with mana value X" with a target only at 2: at the values before it the panel says why it can't go on, and
+    // + passes them, so X is no dead end
+    @Test fun anXThatLeavesNothingToTargetIsSaidAndPassed() {
+        val answers = object : FlowQuestions by Answers() {
+            val given = mutableListOf<Answer>()
+            override fun answer(answer: Answer): Boolean { given += answer; return true }
+            override fun most(decision: Decision): Int? = 2
+            override fun refused(decision: Decision, value: Int): String? = "Nothing to target with this X.".takeIf { value != 2 }
+        }
+        val x = Decision.Announce(DecisionId("x"), PlayerId("alice"), null, "X", min = 0)
+        compose.setContent { MaterialTheme { OpenSection(answers, answers, tableBoard(TableStatesFixture.initial), emptyMap(), x) } }
+        compose.onNodeWithText("Nothing to target with this X.").assertExists()
+        compose.onNodeWithText("OK").assertIsNotEnabled()
+        repeat(2) { compose.onNodeWithContentDescription("One more").performClick() }
+        compose.onNodeWithText("Nothing to target with this X.").assertDoesNotExist()
+        compose.onNodeWithText("OK").assertIsEnabled().performClick()
+        assertEquals(listOf<Answer>(Answer.Number(2)), answers.given)
+    }
+
+    // STK-138, SYS-046: − and + that answer at once pass the values that can't be, and say where they go when that isn't one step
+    @Test fun aStepperPassesWhatItIsToldToSkip() {
+        val value = androidx.compose.runtime.mutableIntStateOf(2)
+        compose.setContent { MaterialTheme { Stepper(value.intValue, 0, 6, skips = { it !in setOf(2, 5, 6) }) { value.intValue = it } } }
+        compose.onNodeWithContentDescription("One less").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Up to 5").performClick()
+        compose.onNodeWithContentDescription("Value 5").assertExists()
+        compose.onNodeWithContentDescription("One more").performClick()
+        compose.onNodeWithContentDescription("One more").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("One less").performClick()
+        compose.onNodeWithContentDescription("Down to 2").performClick()
+        assertEquals(2, value.intValue)
+    }
+
     // STK-041, STK-193, finalreview-cast #1 (I-D27, CR 201.3): "choose a card name" is a name field with suggestions from the device's card
     // catalog; the engine's listed names (the game's cards, the other player's hidden hand among them) are never shown
     @Test fun cardNameIsTypedWithCatalogSuggestions() {

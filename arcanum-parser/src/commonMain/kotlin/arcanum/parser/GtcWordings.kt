@@ -24,7 +24,8 @@ internal object Gtc {
     val RETURN_ALL_TO_HAND = Regex("""Return all (.+) to their owners?'s? hands?\.""")
     val EXILE_ALL = Regex("""Exile all (.+)\.""")
     val DRAW_CARDS_EQUAL_TO = Regex("""Draw cards equal to (.+)\.""")
-    val TAP_X_TARGETS = Regex("""Tap X target (.+)\.""")
+    // vcube chunk 07: also "Untap X target lands."
+    val TAP_X_TARGETS = Regex("""(Tap|Untap) X target (.+)\.""")
     // vow chunk 08: also "Target creature doesn't untap during its controller's next untap step."
     // akh chunk 03: also "Up to three target lands don't untap during their controller's next untap step."; aer chunk 02, emn chunk 03: "That land"
     val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|That land|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?|Up to (\w+) target ([a-z]+(?: [a-z]+)*?)) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
@@ -34,7 +35,7 @@ internal object Gtc {
     val REVEAL_UNTIL_INTO_GRAVEYARD = Regex("""(Target player|target player|Each opponent|each opponent|That player|that player) reveals cards from the top of their library until they reveal (a|an|X|two|three|four|five) (.+?) cards?, then puts (?:those cards|all cards revealed this way) into their graveyard\.""")
     val ITS_CONTROLLER_LOSES = Regex("""Its controller loses (\d+) life\.""")
     val ADD_ADDITIONAL = Regex("""Add an additional (\{.\})\.""")
-    val TARGET_PLAYER_SACRIFICES = Regex("""Target player sacrifices (?!all )(.+?)(?: of their choice)?(?:, then gains life equal to that creature's (toughness))?\.""") // inr chunk 09: the player chooses either way, CR 701.21a
+    val TARGET_PLAYER_SACRIFICES = Regex("""(Target player|Target opponent|That player) sacrifices (?!all )(.+?)(?: of their choice)?(?:, then gains life equal to that creature's (toughness))?\.""") // inr chunk 09: the player chooses either way, CR 701.21a
     val ITS_CONTROLLER_MILLS_EQUAL = Regex("""Its controller mills cards equal to that creature's (power|toughness)\.""")
     val EXILE_TOP_THEN_PUT_ONTO_BATTLEFIELD = Regex("""Exile the top (\w+) cards of (that player's|your) library, then put an? (.+?) card from among them onto the battlefield under your control\.""")
     val REMOVE_A_COUNTER_FROM = Regex("""Remove a counter from (target .+)\.""")
@@ -94,7 +95,8 @@ internal object Gtc {
     // war chunk 05: also "from among them" (Tamiyo, Collector of Tales)
     val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) (?:revealed this way|from among them) into your hand and the rest (into your graveyard|on the bottom of your library in any order)\.""")
     val SELF_GAINS_PROTECTION_OF_CHOICE = Regex("""(.+) gains protection from the color of your choice until end of turn\.""")
-    val IT_HAS_QUOTED = Regex("""It has "(.+)"\.?""")
+    // ogw chunk 01: also of several tokens ("They have …", "Those tokens have …")
+    val IT_HAS_QUOTED = Regex("""(?:It has|They have|The tokens have|Those tokens have) "(.+)"\.?""")
     val RETURN_A_CARD_NAMED = Regex("""Return a card named (.+) from your graveyard to the battlefield\.""")
     val LOOK_AT_TOP_OF_TARGET_PLAYERS = Regex("""Look at the top (\w+) cards of target player's library\. Put one back and the rest into that player's graveyard\.""")
     val RETURN_THEN_THAT_PLAYER_DISCARDS = Regex("""Return target (.+?) to its owner's hand, then that player discards a card\.""")
@@ -161,7 +163,8 @@ internal object Gtc {
     val PUT_X_COUNTERS_POWER_OF_EXILED = Regex("""Put X (\S+) counters on target (.+?), where X is the power of the card you exiled\.""")
     // grn chunk 03: also "… to target player." (Gravitic Punch; a player, opponent, or player-or-planeswalker/battle target as [gtcRecipients] reads it)
     val TARGET_DEALS_DAMAGE_EQUAL_POWER = Regex("""Target (.+?) deals damage equal to its power to (any (?:other )?target|target (?:player|opponent)(?: or (?:planeswalker|battle))?)\.""")
-    val REMOVE_ALL_COUNTERS_FROM_TARGET = Regex("""Remove all (\S+) counters from target (.+)\.""")
+    // hou chunk 04: also "from it", "from that creature" and from this object ("target" kept in the second group)
+    val REMOVE_ALL_COUNTERS_FROM_TARGET = Regex("""Remove all (\S+) counters from (.+)\.""")
     val UNTAP_EACH = Regex("""Untap each (.+)\.""")
     val TARGET_PLAYER_DRAWS_AND_LOSES = Regex("""Target player draws (\w+) cards and loses (\d+) life\.""")
     // rvr chunk 03: also "the number of cards that player owns in exile"
@@ -179,7 +182,8 @@ internal object Gtc {
     val ENTER_AS_COPY_EXCEPT_HAS_QUOTED = Regex("""You may have (.+?) enter as a copy of (?:any|an?) (.+?), except it has "(.+)"\.?""")
     // inr chunk 09: madness; otj fixes: plot, "The top card of your library has plot."; mh3 chunk 07: emerge
     val CARDS_HAVE_SCAVENGE = Regex("""(Each .+?|The top card of your library) has (scavenge|madness|plot|emerge)\. The \2 cost is equal to its mana cost\.""")
-    val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks a player and isn't blocked""")
+    // hou chunk 04: also "this creature attacks and isn't blocked" (whatever it attacks, CR 509.3g)
+    val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks( a player)? and isn't blocked""")
     val A_CREATURE_BLOCKS = Regex("""an? (.+) blocks""")
     val PLAYER_CASTS_FROM_HAND = Regex("""a player casts a spell from their hand""")
     // mid chunk 10: also "you cast a spell from your graveyard" (in "When this enchantment enters and whenever …")

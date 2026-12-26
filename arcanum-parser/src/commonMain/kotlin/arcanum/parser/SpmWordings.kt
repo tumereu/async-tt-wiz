@@ -151,7 +151,9 @@ internal object SpmPhrases {
         // spm chunk 07: "it was cast from your graveyard" (this permanent, CR 400.7d)
         WAS_CAST_FROM.matchEntire(text)?.let { m ->
             if (m.groupValues[1] !in PRONOUNS && !isSelf(m.groupValues[1])) return null
-            return Condition.CastFrom(when (m.groupValues[2]) { "graveyard" -> Zone.Graveyard; "hand" -> Zone.Hand; else -> return null }, Objects.Self)
+            // xln fixes: from "your" graveyard or hand, one you own (CR 400.3), whoever cast it
+            return Condition.CastFrom(when (m.groupValues[2]) { "graveyard" -> Zone.Graveyard; "hand" -> Zone.Hand; else -> return null }, Objects.Self,
+                owner = PlayerFilter.You)
         }
         // spm chunk 03: "Hydro-Man is a creature"
         IS_A_TYPE.matchEntire(text)?.let { m ->
@@ -181,7 +183,7 @@ internal object SpmPhrases {
     }
 
     /** spm chunk 08: a spell cast from anywhere other than its caster's hand (CR 601.2a). */
-    val notFromHand: ObjectFilter get() = ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))
+    val notFromHand: ObjectFilter get() = Filters.notFromOwnHand()
 
     /** spm chunk 08: "you play a land from exile or cast a spell from exile", "you play a land or cast a spell from anywhere other than your
      * hand" (CR 305.1, 601.2a). */

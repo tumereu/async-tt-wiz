@@ -275,7 +275,7 @@ class EclChunk11BlueTest {
     ) parsesTo abilities(
         costsLess("{1}", Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Each(and(sub("Elemental"), you)), arcanum.api.Combine.Greatest)),
         Keyword.Flying,
-        triggered(entersSelf, move(Objects.Each(and(not(sub("Elemental")), creature)), Zone.Hand), interveningIf = Condition.CastFrom(null, Objects.Self)),
+        triggered(entersSelf, move(Objects.Each(and(not(sub("Elemental")), creature)), Zone.Hand), interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 401.4: the owner chooses the top or the bottom

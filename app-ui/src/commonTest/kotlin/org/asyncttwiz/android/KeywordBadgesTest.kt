@@ -1,5 +1,7 @@
 package org.asyncttwiz.android
 
+import org.asyncttwiz.automatum.CombatChoices
+import org.asyncttwiz.automatum.CombatShown
 import org.asyncttwiz.automatum.ComputedCard
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,6 +36,21 @@ class KeywordBadgesTest {
         assertEquals(listOf("ward {1}", "ward"), KeywordBadges.of(card("Ward", "Ward", wards = listOf("Ward {1}", "Ward"))).map { it.words })
         assertEquals(listOf("ward"), KeywordBadges.of(card("Ward")).map { it.words })
         assertTrue(KeywordBadges.of(card("Ward", wards = listOf("Ward {2}"))).all { it.keyword == "Ward" })
+    }
+
+    // CMB-107 (owner, 2026-12-24): while attackers (blockers) are declared, a creature that must attack (block) says so until it is among them;
+    // none does once the declaration may be made, as when only one of them can attack; outside a declaration none does
+    @Test fun aCreatureThatMustAttackOrBlockSaysSoUntilItIsDeclared() {
+        fun shown(attackers: Boolean, refused: String? = "Ember Cub must attack if able.") =
+            CombatShown(CombatChoices("alice", attackers, must = setOf("cub", "hound")), draftRefusal = refused)
+        val attack = KeywordBadges.MUST_ATTACK
+        assertEquals(mapOf("cub" to attack, "hound" to attack), KeywordBadges.must(shown(attackers = true), emptySet()))
+        assertEquals("must attack", attack.words)
+        assertEquals(mapOf("hound" to attack), KeywordBadges.must(shown(attackers = true), setOf("cub")))
+        assertEquals(emptyMap(), KeywordBadges.must(shown(attackers = true, refused = null), setOf("cub")), "only one can attack")
+        assertEquals(mapOf("cub" to KeywordBadges.MUST_BLOCK), KeywordBadges.must(shown(attackers = false), setOf("hound")))
+        assertEquals("must block", KeywordBadges.MUST_BLOCK.words)
+        assertEquals(emptyMap(), KeywordBadges.must(CombatShown.NONE, emptySet()))
     }
 
     // CMB-064, CMB-104 (owner, 2026-12-23): in combat every creature on both battlefields in the "In combat" style; outside it every

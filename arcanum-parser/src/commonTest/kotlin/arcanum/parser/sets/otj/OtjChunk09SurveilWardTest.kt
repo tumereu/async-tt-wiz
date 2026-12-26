@@ -16,7 +16,9 @@ class OtjChunk09SurveilWardTest {
         modify = listOf(Modification.EntersTapped))), affects = Affected.Objects(Objects.Self))
     private fun addColorless(mana: String) = activated(cost(tap), Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(mana)!!)), Players.You)))
     private val desert = sub("Desert")
-    private fun castThisTurn(from: Zone?) = Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = from), atLeast = 1,
+    // xln fixes: "from your hand" is a card you own (CR 400.3)
+    private fun castThisTurn(from: Zone?) = Condition.HappenedThisTurn(EventPattern.Cast(if (from == Zone.Hand) ObjectFilter.OwnedBy(PlayerFilter.You)
+        else ObjectFilter.Any, PlayerFilter.You, from = from), atLeast = 1,
         measure = Measure.Events)
     private fun ward(mana: String) = Keyword.Ward(manaCost(mana))
     private val wardReminder = "(Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays"

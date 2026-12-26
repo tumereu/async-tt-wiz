@@ -1,13 +1,18 @@
 package arcanum.engine.resolution
 
 import arcanum.api.Ability
+import arcanum.api.CardType
 import arcanum.api.Condition
 import arcanum.api.Cost
+import arcanum.api.CostObjects
 import arcanum.api.CostPart
 import arcanum.api.Effect
+import arcanum.api.ManaCost
+import arcanum.api.ObjectFilter
 import arcanum.api.Players
 import arcanum.api.Step
 import arcanum.api.Value
+import arcanum.api.Zone
 import arcanum.engine.CardSupport
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
@@ -90,6 +95,63 @@ class ResolutionCostsTest {
         resolve()
         assertEquals(null, pending)
         expect { alice.life shouldBe 20 }
+    }
+
+    // CR 118.12, 608.2d: each way to pay says what it takes, with its objects and amount (they read "sacrifice", "life", "{2}"); one there are
+    // no words for keeps its name
+    @Test
+    fun eachWayToPaySaysWhatItTakes() = scenario {
+        fun sacrifice(filter: ObjectFilter) = CostPart.Sacrifice(CostObjects.Choose(filter, Value.Fixed(1)))
+        val shrine = payer("Twofold Shrine", "{1}", "Enchantment", CostPart.OneOf(listOf(sacrifice(ObjectFilter.Type(CardType.Creature)),
+            CostPart.PayLife(Value.Fixed(5)), CostPart.Mana(ManaCost.parse("{2}")!!), sacrifice(ObjectFilter.HasName)).map { Cost(listOf(it)) }))
+        alice.battlefield(shrine, elf, "Forest", "Forest")
+        alice.activates(shrine)
+        resolve()
+        answer(Answer.YesNo(true))
+        assertEquals(listOf("sacrifice a creature", "pay 5 life", "pay {2}", "sacrifice"), decision<Decision.ChooseOption>().options)
+        answer(Answer.Option("pay 5 life"))
+        expect { alice.life shouldBe 18 }
+    }
+
+    // CR 118.12, 608.2d: two ways to pay that read alike are told apart, and the way chosen is the one paid (it was always the first)
+    @Test
+    fun theSecondOfTwoWaysThatReadAlikeIsPaid() = scenario {
+        // With a filter the engine has no words for, both read "sacrifice"
+        fun sacrifice(type: CardType) = Cost(listOf(CostPart.Sacrifice(CostObjects.Choose(
+            ObjectFilter.And(listOf(ObjectFilter.Type(type), ObjectFilter.HasName)), Value.Fixed(1)))))
+        val altar = payer("Echo Altar", "{1}", "Enchantment", CostPart.OneOf(listOf(sacrifice(CardType.Artifact), sacrifice(CardType.Land))))
+        val relic = Cards.invent("Echo Relic", "{1}", "Artifact")
+        alice.battlefield(altar, relic, "Forest")
+        alice.activates(altar)
+        resolve()
+        answer(Answer.YesNo(true))
+        val ways = decision<Decision.ChooseOption>().options
+        assertEquals(listOf("sacrifice (1)", "sacrifice (2)"), ways)
+        answer(Answer.Option(ways[1]))
+        expect {
+            alice.graveyard has "Forest"
+            alice.battlefield has relic
+            alice.life shouldBe 23
+        }
+    }
+
+    // STK-054, CR 118.12, 401.4: cards put on the bottom of the library together as a cost are put in order there, and the question says it is
+    // the bottom (it asked for an order "on top"): the first of them ends up nearest the top
+    @Test
+    fun cardsPutOnTheBottomAsACostAreOrderedThere() = scenario {
+        val well = payer("Echo Well", "{1}", "Enchantment",
+            CostPart.PutOnBottomOfLibrary(CostObjects.Choose(ObjectFilter.Any, Value.Fixed(2)), from = Zone.Graveyard))
+        val (first, second, third) = listOf("Echo Leaf", "Echo Husk", "Echo Stem").map { Cards.invent(it, "{0}", "Sorcery", "") }
+        alice.battlefield(well)
+        alice.graveyard(first, second, third)
+        alice.library("Forest")
+        alice.activates(well)
+        resolve()
+        answer(Answer.YesNo(true))
+        alice.chooses(first, second)
+        assertEquals("Order on the bottom, first on top", decision<Decision.ChooseObjects>().text)
+        alice.chooses(second, first)
+        expect { alice.library.names shouldBe listOf("Forest", second, first) }
     }
 
     // A cost part the definition can't express (CardSupport.manualParts names it) can't be paid, so nothing is asked by hand

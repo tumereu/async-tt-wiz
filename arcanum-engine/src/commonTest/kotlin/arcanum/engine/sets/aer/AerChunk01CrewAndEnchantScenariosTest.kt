@@ -28,6 +28,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** The two ways to pay the Pride's crew cost as their buttons say them. */
+private const val CREATURES = "Tap any number of other untapped creatures you control with total power 3 or more"
+private const val COUNTER = "Remove a loyalty counter from a planeswalker you control"
+
 /**
  * AER chunk 01 in play: the invented names carry the oracle text of Daredevil Dragster, Heart of Kiran, Peacewalker Colossus, Aerial and Siege
  * Modification, Gremlin Infestation, Mechanized Production, Tezzeret's Touch and Caught in the Brights. The chunk's other cards play as
@@ -50,6 +54,17 @@ class AerChunk01CrewAndEnchantScenariosTest {
         {1}{W}: Another target Vehicle you control becomes an artifact creature until end of turn.
         ${crew(4)}
     """, "6/6")
+    private val harness = Cards.invent("Aer Oathbound Harness", "{2}", "Artifact — Equipment", """
+        Equipped creature gets +2/+2.
+        You may remove a loyalty counter from a planeswalker you control rather than pay this Equipment's equip cost.
+        Equip {3} ({3}: Attach to target creature you control. Equip only as a sorcery.)
+    """)
+    private val bargain = Cards.invent("Aer Oathbound Bargain", "{1}{U}", "Sorcery", """
+        As an additional cost to cast this spell, remove a loyalty counter from a planeswalker you control or pay {2}.
+        Draw two cards.
+    """)
+    private val reading = Cards.invent("Aer Free Reading", "{U}", "Sorcery",
+        "You may cast an instant or sorcery spell with mana value 3 or less from your hand without paying its mana cost.")
     private val grinder = Cards.invent("Heavywheel Grinder", "{4}", "Artifact — Vehicle", crew(3), "6/6")
     private val rivalGrinder = Cards.invent("Aer01 Rival Grinder", "{4}", "Artifact — Vehicle", crew(3), "6/6")
 
@@ -192,7 +207,8 @@ class AerChunk01CrewAndEnchantScenariosTest {
         alice.battlefield(pride, grinder, ox)
         alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
         alice.activates(pride)
-        assertEquals(listOf("Tap creatures", "Remove a loyalty counter"), decision<Decision.ChooseOption>().options)
+        assertEquals(listOf("Tap any number of other untapped creatures you control with total power 3 or more",
+            "Remove a loyalty counter from a planeswalker you control"), decision<Decision.ChooseOption>().options)
         option("Remove a loyalty counter")
         expect {
             hearthWarden.counters(loyalty) shouldBe 2
@@ -228,7 +244,7 @@ class AerChunk01CrewAndEnchantScenariosTest {
     fun prideCrewedWithTheOxCostsNoLoyalty() = scenario {
         alice.battlefield(pride, ox)
         alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
-        alice.activates(pride, option = "Tap creatures", choosing = listOf(ox))
+        alice.activates(pride, option = "Tap any number", choosing = listOf(ox))
         resolveAll()
         expect {
             pride.types shouldBe artifactCreature
@@ -237,9 +253,10 @@ class AerChunk01CrewAndEnchantScenariosTest {
         }
     }
 
-    /** The Cub's power 1 can't crew 3, so only a loyalty counter is left: Alice is asked just which of her two planeswalkers gives it, never
-     * Bob's. The last counter of one kills it with the crew ability on the Stack, which resolves all the same. */
-    // CR 118.3 (a cost it can't pay in full isn't one to choose), 306.9, 704.5i, 113.7a (the ability doesn't need what paid for it)
+    /** The Cub's power 1 can't crew 3, so only a loyalty counter is left: Alice is asked for it all the same (aer fixes, the owner's answer
+     * of 2026-12-24: the engine took that way unasked), then which of her two planeswalkers gives it, never Bob's. The last counter of one kills
+     * it with the crew ability on the Stack, which resolves all the same. */
+    // CR 118.3 (a cost it can't pay in full isn't one to choose), 601.2b, 306.9, 704.5i, 113.7a (the ability doesn't need what paid for it)
     @Test
     fun prideTakesAPlaneswalkersLastCounterWhenTheCrewIsTooWeak() = scenario(players = 3) {
         alice.battlefield(pride, cub)
@@ -247,6 +264,7 @@ class AerChunk01CrewAndEnchantScenariosTest {
         alice.battlefield(stormWarden, counters = listOf(loyalty to 1))
         bob.battlefield(rivalWarden, counters = listOf(loyalty to 4))
         alice.activates(pride)
+        option("Remove a loyalty counter")
         assertEquals(setOf(card(hearthWarden), card(stormWarden)), decision<Decision.ChooseObjects>().options.toSet())
         alice.chooses(stormWarden)
         expect {
@@ -267,7 +285,8 @@ class AerChunk01CrewAndEnchantScenariosTest {
         bob.battlefield(rivalWarden, counters = listOf(loyalty to 4))
         assertTrue(Engine.options(state, alice.id).filterIsInstance<Input.Activate>().none { it.source == card(pride) }, "crew isn't offered")
         val neither = assertFailsWith<IllegalArgumentException> { alice.activates(pride) }
-        assertEquals("None of [Tap creatures, Remove a loyalty counter] can be paid", neither.message)
+        assertEquals("None of [Tap any number of other untapped creatures you control with total power 3 or more, " +
+            "Remove a loyalty counter from a planeswalker you control] can be paid", neither.message)
         val tooWeak = assertFailsWith<IllegalArgumentException> { alice.activates(grinder) }
         assertEquals("Their total power can't reach 3", tooWeak.message)
     }
@@ -285,6 +304,7 @@ class AerChunk01CrewAndEnchantScenariosTest {
         bob.passes()
         carol.passes()
         alice.activates(pride)
+        option("Remove a loyalty counter")
         resolveAll()
         advanceTo(TurnStep.DeclareBlockers)
         alice.blocks(pride to kite)
@@ -294,6 +314,91 @@ class AerChunk01CrewAndEnchantScenariosTest {
             alice.life shouldBe 20
             bob.graveyard has kite
             pride.zone shouldBe Zone.Battlefield
+        }
+    }
+
+    /** The only way left removes a loyalty counter: it isn't taken for Alice. The question names the way that can't be paid, which is refused and
+     * not listed; cancelling pays nothing. */
+    // CR 601.2b, 602.2b (how a cost is paid is announced by its player), 118.3, 734.1 (an activation not completed is reversed)
+    @Test
+    fun aLoyaltyCounterIsNeverRemovedUnasked() = scenario(players = 3) {
+        alice.battlefield(pride, cub)
+        alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
+        alice.activates(pride)
+        val asked = decision<Decision.ChooseOption>()
+        assertEquals(listOf(CREATURES, COUNTER), asked.options)
+        assertEquals(listOf(CREATURES), asked.unpayable)
+        assertEquals(listOf(Answer.Option(COUNTER)), Engine.options(state, alice.id).filterIsInstance<Input.Answer>().map { it.answer })
+        assertEquals("That way can't be paid now: $CREATURES", assertFailsWith<IllegalArgumentException> { answer(Answer.Option(CREATURES)) }.message)
+        perform(Input.Cancel(alice.id))
+        assertNull(pending)
+        expect {
+            stack.isEmpty()
+            hearthWarden.counters(loyalty) shouldBe 3
+            cub.tapped shouldBe false
+            pride.types shouldBe listOf(CardType.Artifact)
+        }
+    }
+
+    /** Both ways can be paid: neither is named as unpayable. With the only planeswalker Bob's, the Ox's power is taken for the cost unasked. */
+    // CR 601.2b, 118.3
+    @Test
+    fun onlyACounterThatCouldBeRemovedIsAskedAbout() = scenario(players = 3) {
+        alice.battlefield(pride, ox)
+        alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
+        bob.battlefield(rivalWarden, counters = listOf(loyalty to 4))
+        alice.activates(pride)
+        assertEquals(emptyList(), decision<Decision.ChooseOption>().unpayable)
+        perform(Input.Cancel(alice.id))
+        move(hearthWarden, Zone.Graveyard)
+        alice.activates(pride)
+        assertEquals(listOf(card(ox)), decision<Decision.ChooseObjects>().options)
+    }
+
+    /** With three lands both the equip cost of {3} and the counter can pay; with only the Forest left the mana is told apart the same way. */
+    // CR 118.3, 118.9, 602.2b, 702.6a
+    @Test
+    fun manaThatIsntThereIsAWayThatCantBePaid() = scenario {
+        alice.battlefield(harness, ox, "Forest", "Plains", "Island")
+        alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
+        alice.activates(harness)
+        assertEquals(emptyList(), decision<Decision.ChooseOption>().unpayable)
+        perform(Input.Cancel(alice.id))
+        move("Plains", Zone.Graveyard)
+        move("Island", Zone.Graveyard)
+        alice.activates(harness)
+        assertEquals(listOf("Pay {3}"), decision<Decision.ChooseOption>().unpayable)
+        assertEquals(listOf(Answer.Option(COUNTER)), Engine.options(state, alice.id).filterIsInstance<Input.Answer>().map { it.answer })
+        option("Remove a loyalty counter")
+        targets(ox)
+        resolveAll()
+        expect {
+            hearthWarden.counters(loyalty) shouldBe 2
+            ox.power shouldBe 6
+            "Forest".tapped shouldBe false
+        }
+    }
+
+    /** A spell's own cost that a loyalty counter can pay asks the same way, here of a spell cast while another resolves: Alice has no mana left for
+     * the {2}, and the counter isn't taken for her. */
+    // CR 118.8, 601.2b, 608.2g
+    @Test
+    fun aSpellsCostAsksForTheCounterToo() = scenario {
+        alice.battlefield("Island")
+        alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
+        alice.hand(reading, bargain)
+        alice.library("Plains", "Plains")
+        alice.casts(reading)
+        playOut(bargain)
+        val asked = decision<Decision.ChooseOption>()
+        assertEquals(listOf(COUNTER, "Pay {2}"), asked.options)
+        assertEquals(listOf("Pay {2}"), asked.unpayable)
+        assertEquals(listOf(Answer.Option(COUNTER)), Engine.options(state, alice.id).filterIsInstance<Input.Answer>().map { it.answer })
+        playOut(options = listOf(COUNTER))
+        expect {
+            hearthWarden.counters(loyalty) shouldBe 2
+            alice.hand.size shouldBe 2
+            alice.graveyard has bargain
         }
     }
 

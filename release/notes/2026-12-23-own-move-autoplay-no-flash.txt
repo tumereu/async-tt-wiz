@@ -1,0 +1,1 @@
+3: When Autoplay answers a question your own move just opened, such as the order of your triggers it remembers, its choice panel no longer flashes open for a moment.

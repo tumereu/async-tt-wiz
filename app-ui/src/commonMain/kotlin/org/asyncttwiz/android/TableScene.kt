@@ -112,6 +112,11 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     currentRuntime.centreAction?.run?.invoke()
                 } else if (currentRuntime.boardTap != null) {
                     // HIS-095: while playback runs a tap on the table only pauses it
+                    AppLog.info("game", "Tap on the table while playback runs pauses it (HIS-165): " + when {
+                        intent is TableIntent.Actions -> "on ${if (owner.tapOnHand) "hand card" else "item"} ${intent.itemId}"
+                        owner.tapOnHand -> "on the hand"
+                        else -> "on the empty table"
+                    })
                     currentRuntime.boardTap?.invoke()
                 } else if (intent is TableIntent.Actions) {
                     val captured = owner.capturedActions ?: intent
@@ -157,6 +162,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         owner.combatDrag = { item -> toolkit?.combatDraggable(item) ?: true }
         owner
     }
+    // WEB-144 (owner, 2026-12-24): on the desktop table what an overlay's dimming leaves bright and clickable
+    val openings = remember(coordinator) { PromptOpenings { presentation?.invoke() } }
     // TBL-240 (owner 2026-11-25): a touch on a combat chip or badge that takes none of its own is its card's
     val chipAreas = remember(coordinator) { CombatChipAreas().also { areas -> coordinator.chipHit = areas::hit } }
     var preview by remember(coordinator) { mutableStateOf(TableGesturePreview()) }
@@ -182,7 +189,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         coordinator.holdInspects = desktopFrame == null
         mouse.hoverChips = desktopHover
         mouse.moved = { clockEpoch++; preview = coordinator.preview }
-        mouse.quickLookAllowed = { toolkit?.peek == null && toolkit?.popupItem == null }
+        // WEB-144: nor over a card left bright under an overlay's dimming, which would lie over the look
+        mouse.quickLookAllowed = { toolkit?.peek == null && toolkit?.popupItem == null && !openings.dimming }
         // WEB-031: F zooms to fit, as a double click on the empty battlefield does
         toolkit?.fitTable = if (desktopFrame == null) null else ({ coordinator.fit(); clockEpoch++; preview = coordinator.preview })
         mouse.chipTarget = { item ->
@@ -309,7 +317,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             preview = coordinator.preview
         }) }
     val presenceDot = rememberPresenceDot(runtime.opponentPresence)
-    // D2 (SYS-041): the table pans past an open Automatum panel by its height
+    // D2 (SYS-041): the table pans past an open Automatum panel by its height; TBL-250: which also shrinks the battlefields' window
     val dockedPanels = remember(coordinator) { DockedPanels().also { panels -> coordinator.panelInset = { panels.height } } }
     val computedBoard = rememberComputedBoard(play, accountId)
     // STK-220 (faults HY55HQ, EXFKFB): every Inspect on the table names the players, the other zones' chip's popup too, not only
@@ -409,7 +417,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         // ZON-079 (owner playtest 2026-11-04 #9): raising or lowering a hand card, opening or closing a battlefield group
         // (TBL-122), a source joining or leaving a payment's pile (STK-024) and the desktop hand card the mouse is on rising
         // (WEB-015) are the only layout changes that animate, at the card move speed; any other layout change (camera, panels)
-        // or a new size jumps ([LaidBefore])
+        // or a new size jumps ([LaidBefore]; SYS-212: but a board coming while the table pans by itself still animates)
         val currentSceneNow by rememberUpdatedState(sceneNow)
         val laidBefore = remember(animation) { LaidBefore(Snapshot.withoutReadObservation { sceneNow.value }) }
         // CMB-001 (owner playtest 2026-11-16): whether the scene animated to last had the combat band open, for the log of
@@ -419,7 +427,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         val drawnBefore = remember(animation) { arrayOf(targetScene) }
         LaunchedEffect(animation, play.nodeId, runtime.sceneVersion) {
             snapshotFlow { currentSceneNow.value }
-                .map { now -> laidBefore.next(now) }
+                .map { now -> laidBefore.next(now, glided = now.laid.camera == coordinator.glidedTo) }
                 .distinctUntilChangedBy { it.now.scene.animationTargets }
                 .collectLatest { step ->
                     val target = step.now.scene
@@ -532,7 +540,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 CustomAccessibilityAction("Pan right") { coordinator.panBy(84f, 0f); true },
                 CustomAccessibilityAction("Pan up") { coordinator.panBy(0f, -84f); true },
                 CustomAccessibilityAction("Pan down") { coordinator.panBy(0f, 84f); true },
-                 CustomAccessibilityAction("Fit table") { scene.world?.fit()?.let { layout = layout.copy(camera = it) }; true }
+                 CustomAccessibilityAction("Fit table") { coordinator.fit(); clockEpoch++; true }
             ) + scene.viewports.filter { it.maxScrollY > 0 }.flatMap { p -> listOf(
                 CustomAccessibilityAction("Scroll docks up") { layout = layout.copy(scrollY = layout.scrollY + (p.id to (p.scrollY - 68f).coerceAtLeast(0f))); true },
                 CustomAccessibilityAction("Scroll docks down") { layout = layout.copy(scrollY = layout.scrollY + (p.id to (p.scrollY + 68f).coerceAtMost(p.maxScrollY))); true }
@@ -599,6 +607,13 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             val placingBlocks = assumingBlocks || LocalEngineRoutes.current?.mayAct() != false
             val attackGlow = if (runtime.reviewing || !writable) emptySet() else toolkit?.combat?.let {
                 it.attackable(play, accountId) + if (placingBlocks) it.blockable(play, accountId, assumingBlocks) else emptySet() }.orEmpty()
+            // CMB-034, CMB-040: the creature picked as the blocker to place (their own, or the defender's to assume it) is framed in violet
+            val blocker = if (runtime.reviewing || !writable || !placingBlocks) null else toolkit?.combat?.let { c ->
+                c.selected?.takeIf { it in c.blockable(play, accountId, assumingBlocks) } }
+            LaunchedEffect(blocker) {
+                if (blocker != null) AppLog.info("combat", "The blocker to place on ${accountId.take(8)}'s table is framed: $blocker" +
+                    if (assumingBlocks) " (to assume)" else "")
+            }
             // CMB-095, CMB-096 (owner playtest 2026-11-21): while the viewer declares attackers or blockers a chip says so, the
             // combat band glows orange (owner 2026-11-21, E13) and what can't take part is dimmed: the cards on their battlefield
             // that can't, the other player's permanents and their hand (owner 2026-11-22, F2)
@@ -619,14 +634,19 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 tween(DeclaringLook.FADE_MILLIS), label = "Declaring")
             // CMB-097 (E13): the orange band and its waves, under the table, which lets them through its band
             DeclaringBand(declaringLevel) { rendered.value.scene }
-            val shakeOffset = remember(shaking) { androidx.compose.animation.core.Animatable(0f) }
-            LaunchedEffect(shaking) { if (shaking != null) shakeOffset.animateTo(0f, shakeKeyframes()) }
+            val shakeOffset = remember(shaking?.serial) { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(shaking?.serial) { if (shaking != null) shakeOffset.animateTo(0f, shakeKeyframes()) }
             // TBL-118 (owner 2026-11-19): the shake's reason rises from the item it shook (in the middle when the table doesn't
             // draw it)
             val refusalBubbles = LocalRefusalBubbles.current
             val canvasOrigin = remember { arrayOf(androidx.compose.ui.geometry.Offset.Zero) }
+            val saidShake = remember { arrayOf<TableToolkitController.Shake?>(null) }
             LaunchedEffect(shaking) {
                 val s = shaking ?: return@LaunchedEffect
+                val said = saidShake[0]
+                saidShake[0] = s
+                // TBL-212: the engine's reason for the same refusal, worked out a moment after it: the bubble's words change
+                if (said?.serial == s.serial) { refusalBubbles?.reword(said.reason, s.reason); return@LaunchedEffect }
                 val item = rendered.value.scene.items.firstOrNull { it.id == s.id || it.cardId == s.id }
                 val anchor = item?.bounds?.let { b -> androidx.compose.ui.geometry.Rect(canvasOrigin[0].x + b.x * density,
                     canvasOrigin[0].y + b.y * density, canvasOrigin[0].x + b.right * density, canvasOrigin[0].y + b.bottom * density) }
@@ -682,7 +702,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     attackable = glows.attack, expandGlow = glows.expand, mana = glows.mana, pressed = pressGlow.value, picked = glows.picked, pileBadges = false,
                     // WEB-140: what the mouse is over on the desktop table (not while it is on a hand card's chips above it)
                     hovered = mouse.hovered?.takeIf { desktopFrame != null && !desktopHover.overChips && it.kind != TableItemKind.HAND }?.id,
-                    declaring = declaringLevel.value)
+                    declaring = declaringLevel.value, blocker = blocker)
             }
             // STK-047 (owner, 2026-11-12): a pile holding a card the viewer may target or choose glows over its whole face,
             // pulsing, in a layer of its own
@@ -744,9 +764,14 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             StateChipsOverlay(scene, play, accountId, holdChips)
             heldChips?.let { PlayerChipsInspect(scene, it, accountId) }
             // STK-024 (owner playtest 2026-11-09): each source paying the open payment carries the mana it pays at its corner
-            if (toolkit != null && !runtime.reviewing) PaymentCornerChips(toolkit, scene, chipAreas) { item -> rendered.value.items[item.id]?.bounds ?: item.bounds }
+            if (toolkit != null && !runtime.reviewing) PaymentCornerChips(toolkit, scene, chipAreas, openings.takeIf { desktopGeometry != null }) { item ->
+                rendered.value.items[item.id]?.bounds ?: item.bounds }
             // STK-047 (owner 2026-11-11, which pick is which): what each picked card is for, at its other corner
             if (toolkit != null && !runtime.reviewing) PickRoleChips(toolkit, play, scene, chipAreas) { item -> rendered.value.items[item.id]?.bounds ?: item.bounds }
+            // TBL-250, SYS-212 (owner, 2026-12-24): the open choice's cards out of view: the glow at the window's borders toward them, and
+            // the table's own pans to them ("Pan to show choices")
+            if (toolkit != null) ChoicesInView(toolkit, play, sceneNow, dockedPanels, coordinator, runtime.reviewing, landscape,
+                DEFAULT_CARD_MOVE_SPEED * moveMultiplier, flying = { progress.isRunning })
             // LOB-136, LOB-137 (owner, 2026-11-08): chat messages as speech bubbles at the life squares, over what lies there;
             // last here, so a tap on the other player's takes that tap from the table and its chips
             runtime.chatBubbles?.let { ChatBubblesOverlay(scene, accountId, it, tableWidth, tableHeight) }
@@ -775,7 +800,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     accountId, play.board.turn.accountId, TableGesturePreview(), alphas, artwork, drawCache, pileBadges = false)
             }
         }
-        CompositionLocalProvider(LocalDesktopGeometry provides desktopGeometry, LocalHandFront provides handFront) {
+        CompositionLocalProvider(LocalDesktopGeometry provides desktopGeometry, LocalHandFront provides handFront,
+            LocalPromptOpenings provides openings.takeIf { desktopGeometry != null }) {
         TableBoardOverlays(game, play, accountId, runtime, scene, rendered, sceneNow)
         // WEB-020: on the desktop table the top row is the screen's, above the table
         if (desktopGeometry == null) TableChromeHeader(game, play, accountId, landscape, runtime, toolkit, compactHeader, scene.appearance)
@@ -940,15 +966,18 @@ class LaidScene(val scene: TableScene, val laid: TableLayoutState, val size: Pai
 class SceneStep(val now: LaidScene, val navigation: Boolean, val raiseOnly: Boolean, val cameraOnly: Boolean)
 
 /** The scene laid out before ([next] compares each with it, as the table's layout changes). */
-private class LaidBefore(private var before: LaidScene) {
-    fun next(now: LaidScene): SceneStep {
+internal class LaidBefore(private var before: LaidScene) {
+    /** [glided]: the table's own pan left the camera [now] has (SYS-212): alone it jumps as any camera change, but a new board (or
+     * another layout change) in the same step animates as it would without it, never drawn at once for a pan nobody made. */
+    fun next(now: LaidScene, glided: Boolean = false): SceneStep {
         val was = before
         before = now
-        val raiseOnly = was.laid != now.laid &&
-            was.laid.copy(raised = now.laid.raised, expandedGroup = now.laid.expandedGroup, paying = now.laid.paying,
-                hovered = now.laid.hovered) == now.laid
-        val navigation = was.laid != now.laid && !raiseOnly || was.size != now.size
         val cameraOnly = was.inputs === now.inputs && was.size == now.size && was.laid.copy(camera = now.laid.camera) == now.laid
+        val laid = if (glided && !cameraOnly) was.laid.copy(camera = now.laid.camera) else was.laid
+        val raiseOnly = laid != now.laid &&
+            laid.copy(raised = now.laid.raised, expandedGroup = now.laid.expandedGroup, paying = now.laid.paying,
+                hovered = now.laid.hovered) == now.laid
+        val navigation = laid != now.laid && !raiseOnly || was.size != now.size
         return SceneStep(now, navigation, raiseOnly, cameraOnly)
     }
 }

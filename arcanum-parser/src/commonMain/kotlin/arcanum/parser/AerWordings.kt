@@ -8,6 +8,8 @@ import arcanum.api.Value
 
 /** AER (Aether Revolt) wordings, read by the aer rules in [Sentences]. */
 internal object Aer {
+    // sweep: an Aura's own name, when the enchanted permanent left
+    val RETURN_TO_OWNERS_HAND = Regex("""[Rr]eturn (.+) to its owner's hand\.""")
     // aer chunk 01: Heart of Kiran, "You may remove a loyalty counter from a planeswalker you control rather than pay Heart of Kiran's crew cost."
     // (keywords that are activated abilities: their cost is an activation cost, CR 118.9, 602.2b)
     val MAY_RATHER_THAN_PAY_KEYWORD_COST = Regex("""You may (.+?) rather than pay (.+)'s (crew|equip|saddle|cycling|reconfigure|fortify) cost\.""")

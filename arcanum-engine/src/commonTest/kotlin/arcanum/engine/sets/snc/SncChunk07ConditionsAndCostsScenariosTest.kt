@@ -242,7 +242,7 @@ class SncChunk07ConditionsAndCostsScenariosTest {
         bob.hand("Island")
         carol.battlefield(three)
         carol.hand("Forest")
-        alice.casts(ravager, option = "Pay life")
+        alice.casts(ravager, option = "Pay 4 life")
         resolveAll()
         expect {
             alice.life shouldBe 16

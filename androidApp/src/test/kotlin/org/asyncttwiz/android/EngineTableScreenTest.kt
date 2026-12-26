@@ -208,8 +208,8 @@ class EngineTableScreenTest {
         assertTrue(kit.scenario.cards(kit.state(), kit.other, kit.state().player(kit.other).graveyard, "Storm Spark").isNotEmpty(), "it resolved")
     }
 
-    // CMB-035, CMB-028: a staged attacker's real card carries no chip in the declare attackers step: its lane names the
-    // target, so there is neither a violet "→ <target>" chip nor the grey "attacking" one
+    // CMB-035, CMB-028: a staged attacker's real card carries no chip: its lane names the target, so there is no "→ <target>" chip, and
+    // no card says that it is attacking (owner, 2026-12-24)
     @Test fun aStagedAttackerCarriesNoTargetChip() {
         val cub = kit.toReadyCub()
         kit.toAttacks()

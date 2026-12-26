@@ -1,0 +1,1 @@
+3: Dividing a trampling creature's damage with a single blocker no longer offers to reorder it; the panel says the rest tramples over.

@@ -109,6 +109,8 @@ class OneChunk07MillScryConditionsTest {
 
     // CR 701.22c: each opponent decides in turn order; CR 707.9b: the copy's exceptions (its colour replaced, its types added); CR 608.2h: "wasn't an
     // Aura" as it last existed
+    // hou chunk 06: that is the target as it last existed on the battlefield (a bestowed Aura was an Aura, its card in exile isn't, CR 400.7,
+    // 702.103b), not the card in exile
     @Test
     fun seraphineVeiledReaper() = card(
         name = "Seraphine, Veiled Reaper",
@@ -127,7 +129,7 @@ class OneChunk07MillScryConditionsTest {
         loyalty(0, draw(2), eachOpponentMayScry(1)),
         loyalty(-3,
             move(target("permanent"), Zone.Exile, postBind = "exiled"),
-            Step.If(Condition.ObjectMatches(Objects.Bound("exiled"), not(sub("Aura"))), then = listOf(
+            Step.If(Condition.ObjectMatches(target("permanent"), not(sub("Aura"))), then = listOf(
                 doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("exiled"), listOf(
                     CopyException.PowerToughness(1, 1),
                     CopyException.Colors(listOf(ColorRef.Literal(Color.White))),

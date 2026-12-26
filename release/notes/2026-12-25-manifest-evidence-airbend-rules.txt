@@ -1,0 +1,1 @@
+3: Rules fixes: cards that can't enter the battlefield can't be manifested or cloaked either, manifest dread puts both cards into the graveyard then, collecting evidence 0 needs no card, and copies of spells can be airbent.

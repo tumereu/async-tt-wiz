@@ -2,6 +2,7 @@ package arcanum.parser.sets.neo
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
@@ -278,8 +279,8 @@ class NeoChunk09ChooseCounterCreateDamageTest {
         text = "Tremor Wave deals 2 damage to any target and 1 damage to each nonartifact creature target opponent controls.",
     ) parsesTo abilities(
         spell(
-            damage(2, toAny),
-            damage(1, toObjects(Objects.Each(and(not(artifact), creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("opponent"))))))),
+            atOnce(damage(2, toAny),
+                damage(1, toObjects(Objects.Each(and(not(artifact), creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("opponent")))))))),
             targets = listOf(anyTarget, targetOpponent),
         ),
     )
@@ -350,8 +351,7 @@ class NeoChunk09ChooseCounterCreateDamageTest {
     ) parsesTo abilities(
         triggered(enters(or(ObjectFilter.Is(Objects.Self), and(another, artifact, you))), counters(Objects.Self, 1, charge)),
         activated(cost(mana("{4}"), sacrificeSelf),
-            damage(chargeCounters, Recipients(players = Players.Target("player"))),
-            damage(chargeCounters, toObjects(target("creature"))),
+            atOnce(damage(chargeCounters, Recipients(players = Players.Target("player"))), damage(chargeCounters, toObjects(target("creature")))),
             targets = listOf(targetPlayer, slot("creature", creature, min = 0))),
     )
 }

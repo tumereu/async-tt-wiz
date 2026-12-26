@@ -236,16 +236,22 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
     var carriedFrom: String? = null
     /** The repeat of a macro the event is part of ([GameEvent.macro]). */
     var macro: MacroMark? = null
+    /** Whether the event's author is asked every choice of theirs from its first input on ([Host.askEveryChoice]: a macro recorded or repeated,
+     * STK-277), as a host's own step just before that input where it changes anything; null: as the state has it. An event that starts a new line
+     * ends it for the others: a repeat it branches from is over there, and whoever still records says so with their next event. */
+    var everyChoice: Boolean? = null
     private val timestampBefore = model.engine.timestampCounter
     private val lineBefore = model.table.line
     private var line = lineBefore
     private val steps = mutableListOf<EngineStep>()
     private val table = mutableListOf<TableChange>()
     private val randomSteps = mutableSetOf<Int>()
+    /** What the engine decided by itself ([Outcome.notes]), each with how many steps there were with it ([takeBack]). */
+    private val noted = mutableListOf<Pair<Int, String>>()
     private var done = false
     /** What the model kept of the state this builder began on, while its engine state is still that one ([pristine]):
-     * [abandon] puts it back, with the outcome of the first input performed. */
-    private val keptBefore = model.kept()
+     * [abandon] puts it back, with the outcome of the first input performed. Null once that state is another ([forgetKept]). */
+    private var keptBefore: GameModel.Kept? = model.kept()
     private var pristine = true
 
     /** Whether the event was built or abandoned: nothing more can be made on it. */
@@ -266,6 +272,9 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
     /** The engine steps made so far, in order. */
     val engineSteps: List<EngineStep> get() = steps.toList()
 
+    /** What the engine decided by itself in what is made so far ([Outcome.notes]), each once: for the log of who makes the event. */
+    val notes: List<String> get() = noted.map { it.second }.distinct()
+
     /** The inputs performed so far that weren't answers to the engine's random decisions (those come from the line's
      * stream): what a player's flow chose, in order. */
     val playerInputs: List<Input> get() = steps.withIndex().mapNotNull { (i, step) -> step.input?.takeIf { i !in randomSteps } }
@@ -278,22 +287,60 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
      * [assumedBy]: the input is another player's, assumed by this one (I-D56 §3). */
     fun perform(input: Input, trace: EngineTrace = EngineTrace.None, assumedBy: PlayerId? = null): Outcome {
         check(!done) { "The event was built or abandoned" }
+        val before = mark()
+        askEveryChoice()
         val random = model.engine.pending?.decision as? Decision.Random
         // The layers once per state: the model's view of the state given, the outcome's of the state after it
         val kept = if (trace == EngineTrace.None) model.keptOutcome(input) else null
-        val outcome = kept ?: Engine.perform(model.engine, input, model.keptView(), EnginePreferences.of(model.engine), trace)
-        if (pristine && trace == EngineTrace.None) keptBefore.outcomes[input] = outcome
+        val outcome = kept ?: try { Engine.perform(model.engine, input, model.keptView(), EnginePreferences.of(model.engine), trace) }
+            catch (refused: RuntimeException) {
+                // A refused input changes nothing: whether every choice is asked, put for it, goes back too
+                if (steps.size > before.steps) takeBack(before)
+                throw refused
+            }
+        if (pristine && trace == EngineTrace.None) keptBefore?.outcomes?.set(input, outcome)
         pristine = false
         model.changing()
         outcome.changes.forEach { model.engine.apply(it) }
         model.keep(outcome.view)
         steps += EngineStep(input, outcome.changes, assumedBy)
+        outcome.notes.forEach { noted += steps.size to it }
         if (random != null && input is Input.Answer && input.decision == random.id) {
             line = line.next(random.player)
             randomSteps += steps.size - 1
         }
         return outcome
     }
+
+    /** [everyChoice] in the state before the event's first input. Never while a decision is open: what a question asks doesn't change under it. */
+    private fun askEveryChoice() {
+        if (steps.any { it.input != null }) return
+        val self = PlayerId(author)
+        val over = if (startsLine) model.engine.askedEveryChoice.filter { it != self } else emptyList()
+        val changes = (over.map { it to false } + listOfNotNull(everyChoice?.let { self to it }))
+            .mapNotNull { (player, on) -> Host.askEveryChoice(model.engine, player, on) }
+        if (changes.isEmpty()) return
+        pristine = false
+        model.changing()
+        changes.forEach(model.engine::apply)
+        steps += EngineStep(null, changes)
+    }
+
+    /** Another player's same event took the place of the one this draft is made on, which had said [said] of its author's choices ([GameSession.received], SYS-077): this one
+     * says it now ([saying]). False when it isn't this one's to say, or not yet ([perform] says it then). */
+    internal fun say(said: Change.AskedEveryChoice): Boolean {
+        val now = saying(steps, said) ?: return false
+        forgetKept()
+        val moved = randomSteps.map { it + now.size - steps.size }
+        randomSteps.clear()
+        randomSteps += moved
+        steps.clear()
+        steps += now
+        return true
+    }
+
+    /** The state the draft began on is another now ([GameSession.received]): what was kept of it isn't put back. */
+    internal fun forgetKept() { keptBefore = null }
 
     /** The answer the stream of the player [decision] names gives it on the line (I-D56 §9, each player's own stream), without
      * making it. */
@@ -362,6 +409,7 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
             for (change in step.changes.asReversed()) model.engine.revert(change)
             randomSteps.remove(steps.size)
         }
+        noted.removeAll { (made, _) -> made > steps.size }
         model.engine.rewindTimestampCounter(mark.counter)
         line = mark.line
     }
@@ -394,6 +442,20 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
         for (step in steps.asReversed()) for (change in step.changes.asReversed()) model.engine.revert(change)
         model.engine.rewindTimestampCounter(timestampBefore)
         // The engine state is the one it began on again
-        model.restore(keptBefore)
+        keptBefore?.let(model::restore)
     }
+}
+
+/**
+ * The engine [steps] of an event that says [said] of its author's choices in the place of the event before it: where [EventBuilder.perform] puts it, just before the first input,
+ * or nothing where it takes back what that one said. Null for an event that can't say it: without an input, or begun with a decision open ([arcanum.engine.Host.askEveryChoice]).
+ */
+internal fun saying(steps: List<EngineStep>, said: Change.AskedEveryChoice): List<EngineStep>? {
+    val first = steps.indexOfFirst { it.input != null }
+    if (first < 0 || steps.firstNotNullOfOrNull { step -> step.changes.firstNotNullOfOrNull { it as? Change.PendingSet } }?.before != null) return null
+    val at = steps.take(first).indexOfFirst { step -> step.changes.any { it is Change.AskedEveryChoice } }
+    if (at < 0) return steps.take(first) + EngineStep(null, listOf(said)) + steps.drop(first)
+    val (own, others) = steps[at].changes.partition { it is Change.AskedEveryChoice && it.player == said.player }
+    val changes = if (own.isEmpty()) others + said else others
+    return steps.take(at) + listOfNotNull(EngineStep(null, changes).takeIf { changes.isNotEmpty() }) + steps.drop(at + 1)
 }

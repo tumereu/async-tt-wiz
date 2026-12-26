@@ -38,7 +38,8 @@ internal object Vow {
     // vow chunk 06: Bride's Gown: "Equipped creature gets +2/+0. It gets an additional +0/+2 and has first strike as long as …"
     val ATTACHED_STATIC_THEN_IT = Regex("""(Equipped creature|Enchanted creature) ([^.]+)\. It ([^.]+\.)""")
     // vow chunk 06: Mindleech Ghoul
-    val EACH_OPPONENT_EXILES_FROM_HAND = Regex("""[Ee]ach opponent exiles a card from their hand\.""")
+    // hou chunk 05: also "Each opponent exiles two cards from their hand."
+    val EACH_OPPONENT_EXILES_FROM_HAND = Regex("""[Ee]ach opponent exiles (a|\w+) cards? from their hand\.""")
     // vow chunk 06: Screaming Swarm
     val PUT_SELF_FROM_GRAVEYARD_FROM_TOP = Regex("""[Pp]ut this card from your graveyard into your library (\w+) from the top\.""")
     // vow chunk 07: Savior of Ollenbock: "this creature trains" (a trigger, CR 702.149c)

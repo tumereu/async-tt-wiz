@@ -33,7 +33,9 @@ internal class EngineTableKit(val scenario: EngineCombatScenario = EngineCombatS
 
     private fun toolkit(viewer: String, game: EngineGame, routes: EngineTableRoutes) =
         TableToolkitController(viewer, { game.play() }, { routes.canAct() && routes.review == null },
-            { action, _ -> routes.local(listOf(action)) }, playBatch = { actions, id -> routes.local(actions, id) }, engine = routes)
+            { action, _ -> routes.local(listOf(action)) }, playBatch = { actions, id -> routes.local(actions, id) }, engine = routes,
+            // As the app's table: at it whoever's move it is (TRN-064, STK-034)
+            atTable = { routes.review == null })
 
     fun state(): GameState = alice.device.model.engine
     fun atw(id: ObjectId): String = (id as ObjectId.Card).card.value

@@ -34,21 +34,27 @@ import org.asyncttwiz.automatum.HandCastOptions
 data class CastRequest(val session: Long, val version: Long? = null, val board: Long? = null, val op: CastOp,
     val stacks: List<List<String>>? = null)
 
-/** What a [CastRequest] asks. The page's own choices travel with each step ([CastChoices]): the engine side keeps only the flows. */
+/** What a [CastRequest] asks. The page's own choices travel with each step ([CastChoices]): the engine side keeps only the flows. [Start.quick],
+ * [FromHand.quick] and [Begin.quick]: whether the player is on Quick, which the flow keeps (STK-283, [org.asyncttwiz.automatum.CastFlow.quick]). */
 @Serializable
 sealed interface CastOp {
     /** A hand card cast [way] (the first offered when null) with the extras [extras] (ZON-004, I-D50). */
     @Serializable @SerialName("start") data class Start(val cardId: String, val way: Input? = null, val extras: List<Int> = emptyList(),
-        val autotap: Boolean = true) : CastOp
+        val autotap: Boolean = true, val quick: Boolean = false) : CastOp
     /** A tap on a raised hand card (ZON-079, ZON-080): cast at once without a choice, else the panel. [known]: its chips. */
     @Serializable @SerialName("from-hand") data class FromHand(val cardId: String, val known: HandCastChips? = null,
-        val autotap: Boolean = true) : CastOp
+        val autotap: Boolean = true, val quick: Boolean = false) : CastOp
     /** What a card menu offers ([input]: a cast one way, a land play, an ability or special action), §3 I4. */
-    @Serializable @SerialName("begin") data class Begin(val cardId: String, val input: Input, val autotap: Boolean = true) : CastOp
-    /** A hand card's panel's way [way] with the extras [times] (ZON-080, ZON-082), on the board named. */
-    @Serializable @SerialName("hand-choice") data class HandChoice(val way: Int, val times: List<Int>, val choices: CastChoices) : CastOp
-    /** The open question answered, an earlier one changed or opened again, or another way ([CastChange]). */
-    @Serializable @SerialName("update") data class Update(val change: CastChange, val choices: CastChoices) : CastOp
+    @Serializable @SerialName("begin") data class Begin(val cardId: String, val input: Input, val autotap: Boolean = true,
+        val quick: Boolean = false) : CastOp
+    /** A hand card's panel's way [way] with the extras [times] (ZON-080, ZON-082), on the board named; as it changes to another way, [times] are
+     * the open way's, and the extras the new one has too stay on while they can be paid (ZON-113). */
+    @Serializable @SerialName("hand-choice") data class HandChoice(val way: Int, val times: List<Int>, val choices: CastChoices,
+        /** STK-140: which extra each of [times] counts ([org.asyncttwiz.automatum.CastExtraChip.key]); null: by place. */
+        val keys: List<String>? = null) : CastOp
+    /** The open question answered, an earlier one changed or opened again, or another way ([CastChange]). [stops]: with only the payment
+     * left the panel shows it and waits for Cast (STK-023: a tap in a raised hand card's panel), else the cast goes out. */
+    @Serializable @SerialName("update") data class Update(val change: CastChange, val choices: CastChoices, val stops: Boolean = false) : CastOp
     /** STK-024: a source tapped (or a chip) whose uses are [ways]; [belongs] tells the payment's uses of it. */
     @Serializable @SerialName("tap") data class Tap(val ways: List<ManaUse>, val belongs: ManaBelongs, val what: String,
         val current: List<ManaUse>, val taps: ManaTapsWire, val autotap: Boolean) : CastOp
@@ -77,9 +83,10 @@ sealed interface CastOp {
 data class CastChoices(val autotap: Boolean = true, val keep: List<ManaUse>? = null, val custom: Boolean = false,
     val taps: ManaTapsWire = ManaTapsWire())
 
-/** A hand card's panel's chosen way and extras. */
+/** A hand card's panel's chosen way and extras ([keys]: which extra each of [times] counts, [org.asyncttwiz.automatum.CastExtraChip.key],
+ * STK-140: the counts reach their own extras on a board whose extras before them differ). */
 @Serializable
-data class HandChoiceWire(val way: Int, val times: List<Int>)
+data class HandChoiceWire(val way: Int, val times: List<Int>, val keys: List<String>? = null)
 
 /** A change to the open flow. */
 @Serializable
@@ -104,15 +111,15 @@ data class ManaTapsWire(val tapped: List<ManaUse> = emptyList(), val chosen: Lis
 
 /** Castability §3 ([arcanum.engine.Selection]) as it crosses. */
 @Serializable
-data class SelectionWire(val candidates: List<TargetRef>, val done: Boolean) {
-    fun selection() = arcanum.engine.Selection(candidates, done)
-    companion object { fun of(s: arcanum.engine.Selection) = SelectionWire(s.candidates, s.done) }
+data class SelectionWire(val candidates: List<TargetRef>, val done: Boolean, val unpayable: List<TargetRef> = emptyList()) {
+    fun selection() = arcanum.engine.Selection(candidates, done, unpayable)
+    companion object { fun of(s: arcanum.engine.Selection) = SelectionWire(s.candidates, s.done, s.unpayable) }
 }
 
 /** STK-023: the most an announced number ([decision]) may be so that the cast can still be paid, and the values known not
- * to be payable ([org.asyncttwiz.automatum.HandCasts.Announceable]). */
+ * to be payable, to leave nothing to target or to be forbidden by a rule ([org.asyncttwiz.automatum.HandCasts.Announceable]). */
 @Serializable
-data class AnnouncedMost(val decision: DecisionId, val most: Int, val unpayable: Set<Int> = emptySet())
+data class AnnouncedMost(val decision: DecisionId, val most: Int, val unpayable: Set<Int> = emptySet(), val untargeted: Set<Int> = emptySet(), val prohibited: Set<Int> = emptySet())
 
 /**
  * The open flow as the page draws it: [version] names it in the session's later steps. [cardId] is the card cast, played

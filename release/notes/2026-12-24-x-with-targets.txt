@@ -1,0 +1,1 @@
+2: X can now be raised to a value that works also when 0 doesn't: for a target like "creature with mana value X", for a cost like "sacrifice a creature with mana value X", or when a rule stops you from casting cheap spells. The panel says why an X can't be chosen.

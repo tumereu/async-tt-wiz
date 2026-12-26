@@ -74,10 +74,9 @@ data class CardFaceValues(val tint: org.asyncttwiz.automatum.FrameTint?, val car
     val words: String get() = (cardTypes + listOfNotNull(corner.ifEmpty { null })).joinToString(", ")
 
     companion object {
-        /** The values [play]'s board has for card [cardId] as the battlefield or (off it) its bottom row shows them; null without. */
+        /** The values [play]'s board has for card [cardId] as the battlefield or (off it) its bottom row shows them, or a token gone from it last had ([TableBoard.gone]); null without. */
         fun of(play: TableBoard, cardId: String): CardFaceValues? {
-            val computed = play.values?.computed ?: return null
-            val card = computed.cards[cardId] ?: computed.offBattlefield[cardId] ?: return null
+            val card = play.values?.computed?.let { it.cards[cardId] ?: it.offBattlefield[cardId] } ?: play.gone[cardId] ?: return null
             return CardFaceValues(card.frame, card.cardTypes, card.corner.orEmpty(),
                 card.corner?.let { computedCornerColor(card.trend) }, card.manaCost)
         }
@@ -473,52 +472,81 @@ data class ChoiceArea(val label: String, val icon: ImageVector, val ordered: Boo
 
 /**
  * The cards of a choice between two places (I-D48), by key: they start in the first area; [tap] moves a card at once to
- * the end of the other area (and back), [place] puts it at a position; with one area only, a tap moves it to the end.
+ * the end of the other area (and back), [place] puts it at a position. With one area only (an order, STK-054) taps put the
+ * cards in order from its start, one after another: [inOrder] is how many of them stand there now, those not yet tapped after them.
  */
 @Stable
-class TwoAreas(first: List<String>, second: List<String> = emptyList()) {
+class TwoAreas(first: List<String>, second: List<String> = emptyList(), inOrder: Int = 0) {
     var first by mutableStateOf(first); private set
     var second by mutableStateOf(second); private set
+    var inOrder by mutableStateOf(inOrder); private set
 
     fun inSecond(key: String) = key in second
 
     companion object {
         /** STK-176: kept in a panel's saved state, so hiding it with the eye keeps where the cards were put. */
         val Saver = androidx.compose.runtime.saveable.listSaver<TwoAreas, ArrayList<String>>(
-            save = { listOf(ArrayList(it.first), ArrayList(it.second)) }, restore = { TwoAreas(it[0], it[1]) })
+            save = { listOf(ArrayList(it.first), ArrayList(it.second), ArrayList(it.first.take(it.inOrder))) },
+            restore = { TwoAreas(it[0], it[1], it[2].size) })
     }
 
-    fun tap(key: String, single: Boolean = false) {
+    /** A tap on [key]. [single]: there is one area, an order: the card takes the next place after those in order, or, in order already,
+     * goes back among the rest. [one]: the second area takes one card (STK-231): it goes there instead of the one there. */
+    fun tap(key: String, single: Boolean = false, one: Boolean = false) {
         when {
-            single -> if (key in first) first = first - key + key
-            key in first -> { first = first - key; second = second + key }
+            single -> {
+                val at = first.indexOf(key)
+                if (at < 0) return
+                val ordered = at < inOrder
+                if (ordered) inOrder--
+                first = (first - key).toMutableList().apply { add(inOrder, key) }
+                if (!ordered) inOrder++
+            }
+            key in first -> {
+                val back = if (one) second else emptyList()
+                first = first - key + back; second = second - back.toSet() + key
+            }
             key in second -> { second = second - key; first = first + key }
         }
     }
 
-    /** Puts [key] into the second area ([toSecond]) or the first at [index] (among the others there). */
+    /** Puts [key] into the second area ([toSecond]) or the first at [index] (among the others there); in an order, dropped among or
+     * right after those in order it is in order too. */
     fun place(key: String, toSecond: Boolean, index: Int) {
+        if (first.indexOf(key) in 0 until inOrder) inOrder--
         val a = first - key
         val b = second - key
         if (toSecond) { first = a; second = b.toMutableList().apply { add(index.coerceIn(0, size), key) } }
-        else { second = b; first = a.toMutableList().apply { add(index.coerceIn(0, size), key) } }
+        else {
+            second = b; first = a.toMutableList().apply { add(index.coerceIn(0, size), key) }
+            if (index <= inOrder) inOrder++
+        }
     }
 
     fun allTo(toSecond: Boolean) {
         if (toSecond) { second = second + first; first = emptyList() } else { first = first + second; second = emptyList() }
+    }
+
+    /** STK-055: what a new board offers is [keys]: a card no longer among them is gone, a new one waits at the end of the first area. */
+    fun fit(keys: List<String>) {
+        val waiting = first.filter { it in keys } + keys.filter { it !in first && it !in second }
+        val put = second.filter { it in keys }
+        if (waiting != first) first = waiting
+        if (put != second) second = put
     }
 }
 
 /**
  * A choice between two places (I-D48; [second] null: one place, putting cards in order): two labelled areas of cards
  * drawn like battlefield cards. A tap moves a card to the end of the other area, a drag places it where it is dropped
- * (in either area), holding inspects it; "All to …" (icon, tooltip on hold) moves every card. Reused for every choice of
- * this shape: scry, surveil, piles, discarding, a mulligan's bottom.
+ * (in either area), holding inspects it; "All to …" (icon, tooltip on hold) moves every card. [one]: the second area takes
+ * one card, a tap on another swaps them (STK-231). Reused for every choice of this shape: scry, surveil, piles, discarding,
+ * a mulligan's bottom.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: ChoiceArea, second: ChoiceArea?,
-    inspector: ChoiceInspector, modifier: Modifier = Modifier) {
+    inspector: ChoiceInspector, modifier: Modifier = Modifier, one: Boolean = false) {
     val bounds = remember { mutableStateMapOf<String, Rect>() }
     val areas = remember { mutableStateMapOf<Boolean, Rect>() }
     var dragged by remember { mutableStateOf<String?>(null) }
@@ -557,6 +585,8 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
             b.center.y < at.y - half || abs(b.center.y - at.y) <= half && b.center.x < at.x
         }
         state.place(key, toSecond, index)
+        AppLog.info("decision", "Card dropped in ${listOfNotNull(first.label, second?.label).joinToString(" / ")}: ${cards[key]?.name} ($key); now " +
+            "${state.first.map { cards[it]?.name }} | ${state.second.map { cards[it]?.name }}")
     }
     Box(modifier.onGloballyPositioned { origin = it.boundsInRoot().topLeft; box = it }) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -586,7 +616,12 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
                                 .graphicsLayer { slides[key]?.value?.let { translationX = it.x; translationY = it.y } }
                                 .zIndex(if (slides[key]?.isRunning == true) 1f else 0f)
                                 .alpha(if (dragged == key) .3f else 1f)
-                                .choiceCardGestures(key, tap = { state.tap(key, single = second == null) },
+                                .choiceCardGestures(key, tap = {
+                                        state.tap(key, single = second == null, one = one)
+                                        AppLog.info("decision", "Card tapped in ${listOfNotNull(first.label, second?.label).joinToString(" / ")}: " +
+                                            "${card.name} ($key); now ${state.first.map { cards[it]?.name }}" +
+                                            if (second == null) ", ${state.inOrder} in order" else " | ${state.second.map { cards[it]?.name }}")
+                                    },
                                     hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved, drag = { phase, at ->
                                         when (phase) {
                                             DragPhase.Start -> { dragged = key; pointer = at }
@@ -643,17 +678,19 @@ fun BarButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, en
     }
 }
 
-/** A choice's button with an icon and its text (I-D48); [primary]: filled violet. */
+/** A choice's button with an icon and its text (I-D48); [primary]: filled violet; [whole]: on as many lines as the text needs (STK-182), else cut
+ * to one. */
 @Composable
 fun ChoiceButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true,
-    primary: Boolean = false, onClick: () -> Unit) {
+    primary: Boolean = false, whole: Boolean = false, onClick: () -> Unit) {
     val content: @Composable RowScope.() -> Unit = {
         Icon(icon, null, Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         // TBL-159 (problem report 9HBW6Y): an option holding a cost ("Pay {3}{B}") shows it in mana symbols
-        CardText(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CardText(text, maxLines = if (whole) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
     }
-    val padding = PaddingValues(start = 12.dp, end = 16.dp)
+    // Room above and below more than one line; the button's least height holds one with it
+    val padding = if (whole) PaddingValues(start = 12.dp, top = 6.dp, end = 16.dp, bottom = 6.dp) else PaddingValues(start = 12.dp, end = 16.dp)
     if (primary) Button(onClick, modifier, enabled = enabled, contentPadding = padding,
         colors = ButtonDefaults.buttonColors(containerColor = AutomatumViolet), content = content)
     else OutlinedButton(onClick, modifier, enabled = enabled, contentPadding = padding,

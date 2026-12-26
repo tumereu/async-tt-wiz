@@ -31,12 +31,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import arcanum.api.Zone
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.state.GameState
 import arcanum.engine.state.PlayerId
 import org.asyncttwiz.protocol.game.GameDevice
 
@@ -49,8 +52,14 @@ val PER_OBJECT_ANSWER_HEIGHT = 40.dp
 /** STK-254: what a row still to come says. */
 const val PER_OBJECT_LATER = "Later"
 
-/** STK-254, STK-255: the instruction of a question asked once per object. WEB-143: the phone taps, the desktop clicks. */
-fun perObjectHint(desktop: Boolean) = "Answer for each card in turn. ${PointerWords.tap(desktop)} a card to find it on the battlefield."
+/** STK-254, STK-255: the instruction of a question asked once per object, whose cards lie on the battlefield or elsewhere (owner,
+ * 2026-12-24: exiled cards aren't looked for on the battlefield). WEB-143: the phone taps, the desktop clicks. */
+fun perObjectHint(desktop: Boolean, onBattlefield: Boolean = true) =
+    "Answer for each card in turn. ${PointerWords.tap(desktop)} a card to find it on the ${if (onBattlefield) "battlefield" else "table"}."
+
+/** Whether the objects [chooser]'s question is asked about lie on the battlefield in [state]; one gone since it was answered doesn't count. */
+fun onBattlefield(chooser: PerObjectChooser, state: GameState?): Boolean =
+    chooser.rows.flatMap { it.about }.none { id -> state?.obj(id)?.let { it.zone != Zone.Battlefield } == true }
 
 /**
  * STK-254, STK-257 (owner, 2026-12-15): one object's row in a per-object panel: its card (holding inspects it, a tap blinks it on the table,
@@ -82,15 +91,25 @@ fun PerObjectRowView(cards: List<ChoiceCardData>, index: Int, current: Boolean, 
 }
 
 /**
- * STK-254 (owner, 2026-12-15, problem report 6QKG9L): a question asked once per object, for its chooser: the cost (a "you may pay"),
- * then the objects of the step they answer for, one per row ([PerObjectChooser]): those answered with their answer in words, the one
- * asked now highlighted with the question's buttons (STK-256: no Remember), those to come dimmed, "Later". Answered one at a time.
+ * STK-254 (owner, 2026-12-15, problem report 6QKG9L): a question asked once per object, for its chooser: the yes or no it asks ("Cast
+ * Dawnmend Prayer without paying its mana cost?", STK-259; not when it only repeats clauses of the text shown above, STK-181) and the
+ * cost (a "you may pay"), then the objects of the step they answer for, one per row ([PerObjectChooser]): those answered with their
+ * answer in words, the one asked now highlighted with the question's buttons (STK-256: no Remember), those to come dimmed, "Later".
+ * Answered one at a time.
  */
 @Composable
 fun PerObjectSection(questions: FlowQuestions, play: TableBoard, names: Map<String, String>, decision: Decision, chooser: PerObjectChooser,
     inspector: ChoiceInspector) {
     val viewer = LocalChoiceFrame.current.viewer
-    (decision as? Decision.May)?.cost?.let { CostLine(it) }
+    if (decision is Decision.May) {
+        // STK-259 (independent review, 2026-12-24: No and Yes stood under no question): above the rows, so no row changes its height
+        val asks = !QuestionLine.repeats(decision.text, LocalChoiceFrame.current.shownText)
+        LaunchedEffect(decision.id) {
+            AppLog.info("decision", "Per-object question ${decision.id.value}: \"${decision.text.take(160)}\"${if (asks) "" else " (in the text shown above: not again)"}")
+        }
+        if (asks) CardText(decision.text, Modifier.semantics { contentDescription = "Question: ${decision.text}" }, style = TextStyle(fontSize = 12.sp))
+        decision.cost?.let { CostLine(it) }
+    }
     Column(Modifier.fillMaxWidth().semantics { contentDescription = "Asked for each card, ${chooser.rows.size}" },
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for ((i, row) in chooser.rows.withIndex()) {

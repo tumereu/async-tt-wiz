@@ -1,5 +1,9 @@
 package org.asyncttwiz.android
 
+import org.asyncttwiz.protocol.CombatArea
+import org.asyncttwiz.protocol.CombatOccurrence
+import org.asyncttwiz.protocol.CombatPair
+import org.asyncttwiz.protocol.PlayState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -9,9 +13,9 @@ class DesktopZoomTest {
     private val windows = listOf(1440f to 900f, 1920f to 1080f)
 
     /** The desktop table in a [width] × [height] window (the surface under its top row), Alice and Bob with three cards
-     * each on their battlefields and Alice seven in hand, untouched ([camera] null: the opening view) or at [camera]. */
-    private fun desktop(width: Float, height: Float, camera: TableCamera? = null): TableScene {
-        val board = tableBoard(TableFixture.play(board = 3, hand = 7))
+     * each on their battlefields and Alice seven in hand ([play]), untouched ([camera] null: the opening view) or at [camera]. */
+    private fun desktop(width: Float, height: Float, camera: TableCamera? = null, play: PlayState = TableFixture.play(board = 3, hand = 7)): TableScene {
+        val board = tableBoard(play)
         return TablePresentation.scene(TableFixture.game, board, "a", width, height - DesktopTable.topRow(width), true,
             TableLayoutState(camera ?: TableCamera()), appearance = DesktopCardAppearance, landscapeHome = true,
             handRow = HandRow.cards(board, "a"), desktop = DesktopFrame())
@@ -70,6 +74,28 @@ class DesktopZoomTest {
             assertEquals(TablePresentation.MAX_ZOOM, events.filterIsInstance<TableIntent.Camera>().last().camera.zoom, .0001f,
                 "${width}x$height: zoomed in to 2×")
         }
+    }
+
+    // WEB-084, CMB-062, CMB-001 (independent review and owner, 2026-12-24: at the phone's size a chip was 12 px high beside cards of 80):
+    // the combat band's target chips are twice the phone's size at the same zoom, their lanes with them, and the closed band as tall as
+    // one row of them
+    @Test fun desktopTargetChipsAreTwiceThePhones() {
+        val calm = TableFixture.play(board = 3, hand = 7)
+        val attacked = calm.copy(board = calm.board.copy(combat = CombatArea("combat", listOf(
+            CombatPair("pair", attackers = listOf(CombatOccurrence("attacker", "a/BATTLEFIELD/0")))))))
+        for ((scene, times) in listOf(desktop(1440f, 900f, play = attacked) to 2f, TableFixture.scene(attacked) to 1f)) {
+            val lane = scene.combatLabels.first()
+            val zoom = scene.camera.zoom
+            assertEquals(times * CombatStackPresentation.CHIP_HEIGHT * zoom, lane.chip.height, .01f)
+            assertEquals(times * CombatStackPresentation.CHIP_FONT * zoom, lane.fontSize, .01f)
+            assertEquals(times * CombatStackPresentation.chipWidth(lane.label, lane.value) * zoom, lane.chip.width, .05f)
+            val preview = CombatStackPresentation.chipWidth(lane.label, CombatStackPresentation.previewRoom(lane.value))
+            assertTrue(times * preview * zoom <= lane.bounds.width - 2 * lane.inset + .05f, "$times: room for the preview's \"20 → −88\" in $lane")
+            assertTrue(lane.chip.y >= lane.bounds.y && lane.chip.bottom <= lane.bounds.bottom, "$times: the chip in its row: $lane")
+        }
+        val closed = desktop(1440f, 900f, play = calm)
+        assertEquals(2 * CombatStackPresentation.CHIP_ROW * closed.camera.zoom,
+            closed.fields.last().gridBounds.y - closed.fields.first().gridBounds.bottom, .01f)
     }
 
     // TBL-010: the phone table's least zoom stays 0.65×

@@ -1,0 +1,1 @@
+3: Paying with a card that sacrifices artifacts or creatures for mana no longer fails when it sacrifices itself, or another card you also use for mana.

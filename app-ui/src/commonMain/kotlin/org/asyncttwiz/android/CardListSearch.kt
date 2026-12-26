@@ -173,13 +173,16 @@ class CardListSearch(private val worker: ExecutorService, private val post: (() 
                     is CatalogCardSearch.Page -> state.copy(loading = false, metadata = page.metadata,
                         cards = (state.cards + page.cards).distinctBy { it.key }, next = page.next)
                     is CatalogCardSearch.Invalid -> state.copy(loading = false, error = page.error.message)
-                    null -> state.copy(loading = false, error = when (failure) {
-                        is CatalogNotInstalledException -> "Card records are not installed. Download card records, then search."
-                        is CatalogSearchNotReadyException -> failure.message
-                        else -> "Card records could not be read. Try again."
-                    })
+                    null -> state.copy(loading = false, error = cardRecordsFailure(failure))
                 }
             }
         }
     }
 }
+
+/** Why the device's card records couldn't be searched ([failure]), in plain words: in the deck editor's search and where a card is named (STK-041). */
+fun cardRecordsFailure(failure: Throwable?): String = when (failure) {
+    is CatalogNotInstalledException -> "Card records are not installed. Download card records, then search."
+    is CatalogSearchNotReadyException -> failure.message
+    else -> null
+} ?: "Card records could not be read. Try again."

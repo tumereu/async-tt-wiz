@@ -72,7 +72,10 @@ fun DrawScope.drawTable(scene: TableScene, viewer: String, turnPlayer: String, p
     hovered: String? = null,
     /** CMB-097 (owner 2026-11-21, E13): how far the combat band's cream has given way to the declaring band under the table
      * (0–1, fading as declaring starts and ends). */
-    declaring: Float = 0f) {
+    declaring: Float = 0f,
+    /** CMB-034, CMB-032: the creature picked as the blocker to place, by card id: its battlefield card (in a stack that member, CMB-071)
+     * has the violet frame its copy on the band gets ([CombatAreaOverlay]). */
+    blocker: String? = null) {
     val density = density
     with(TableCardPainter(density, scene, cache, artwork)) {
     for (f in scene.fields) {
@@ -206,6 +209,8 @@ fun DrawScope.drawTable(scene: TableScene, viewer: String, turnPlayer: String, p
                 size(b.width + 2 * outset + 4, b.height + 2 * outset + 4), style = Stroke(6 * density))
             drawRect(AutotapAmber, xy(b.x - outset, b.y - outset), size(b.width + 2 * outset, b.height + 2 * outset), style = Stroke(2.5f * density))
         }
+        if (blocker != null && i.cardId == blocker && i.battlefieldCard)
+            drawRoundRect(AutomatumViolet, xy(b.x - 2f, b.y - 2f), size(b.width + 4f, b.height + 4f), CornerRadius(3 * density), style = Stroke(3 * density))
         val chosen = picked.isNotEmpty() && (i.cardId in picked || i.sourceId in picked || i.id in picked)
         if (chosen || glow.isNotEmpty() && (i.cardId in glow || i.sourceId in glow || i.id in glow)) {
             // TBL-117, STK-047 (owner playtest 2026-11-06): under a finger the target's glow grows a little and brightens;

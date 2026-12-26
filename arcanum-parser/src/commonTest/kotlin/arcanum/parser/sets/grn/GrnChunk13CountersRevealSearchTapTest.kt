@@ -164,9 +164,9 @@ class GrnChunk13CountersRevealSearchTapTest {
             doing(Effect.Search(Players.Target("opponent"), ObjectFilter.ChosenName("name"), max = n(4),
                 zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
             Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "exiled from hand"),
-            move(Objects.Bound("found"), Zone.Exile),
+            Step.Do(Effect.Move(Objects.Bound("found"), arcanum.api.Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
             doing(Effect.Shuffle(Players.Target("opponent"))),
-            doing(Effect.Draw(Players.Target("opponent"), Value.Count(Objects.Bound("exiled from hand")))),
+            doing(Effect.Draw(Players.Target("opponent"), Value.Count(Objects.Where(Objects.Bound("exiled from hand"), ObjectFilter.Is(Objects.Bound("exiled this way")))))),
             targets = listOf(targetOpponent),
         ),
     )

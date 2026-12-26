@@ -102,7 +102,7 @@ class SoiChunk03InvestigateTest {
             spell(
                 doing(Effect.Move(Objects.Union(listOf(creatureTarget, Objects.Each(and(not(ObjectFilter.Is(creatureTarget)), creature,
                     ObjectFilter.SameNameAs(creatureTarget), ObjectFilter.ControlledBy(PlayerFilter.Is(itsController)))))),
-                    Destination(Zone.Exile), preBind = "exiled this way")),
+                    Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
                 Step.Repeat(Value.Count(Objects.Where(Objects.Bound("exiled this way"), and(not(token), creature))),
                     listOf(Step.ForEach(Each.Players(itsController), "player", listOf(investigate()), together = true))),
                 targets = listOf(slot("creature", creature)),

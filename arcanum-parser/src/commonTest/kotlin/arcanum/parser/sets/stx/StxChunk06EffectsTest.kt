@@ -175,7 +175,7 @@ class StxChunk06EffectsTest {
                 targets = listOf(slot("creature", creature, min = 0))),
             loyalty(-3, draw(2)),
             loyalty(-7,
-                doing(Effect.Move(target("permanents"), Destination(Zone.Exile), preBind = "permanent", postBind = "exiled")),
+                doing(Effect.Move(target("permanents"), Destination(Zone.Exile), preBind = "permanent", postBind = "exiled", arrivedOnly = true)),
                 Step.ForEach(Each.Objects(Objects.Bound("permanent")), "each", listOf(doing(Effect.CreateToken(
                     creatureToken("Elemental", listOf(Color.Blue, Color.Red), 4, 4), n(1), Players.ControllerOf(Objects.Bound("each")))))),
                 targets = listOf(slot("permanents", and(permanentFilter), min = 0, max = 5))),

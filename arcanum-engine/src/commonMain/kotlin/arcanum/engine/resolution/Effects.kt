@@ -1028,13 +1028,23 @@ internal object Effects {
         if (batch != null) {
             // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile
             // a creature card they revealed this way until Valki leaves the battlefield", CR 101.4)
-            batch += Batched(scope, moves, effect.postBind, then = { after -> moved(scope, effect, from, after, arranged) })
+            batch += Batched(scope, moves, effect.postBind, then = { result -> arrived(scope, effect, ids, spellCopies, result); moved(scope, effect, from, moves.flatMap { result.all(it.id) }, arranged) })
             return
         }
         val moved = act.keepingOnTop(effect.keptOnTop?.let { scope.objects(it) }.orEmpty()) { Actions.move(act, scope.cause, moves) }
         val after = moves.flatMap { moved.all(it.id) }
         scope.bind(effect.postBind, NamedValue.Objects(after))
+        arrived(scope, effect, ids, spellCopies, moved)
         moved(scope, effect, from, after, arranged)
+    }
+
+    /** hou fixes: [Effect.Move.arrivedOnly]: of the objects [ids] that [effect] moved, its names keep only those now in the zone it moves them to: one a
+     * replacement effect sent elsewhere wasn't "exiled this way" (CR 608.2c, 614.6). [copies]: copies of spells, gone once they left the Stack (CR 707.10a). */
+    private fun arrived(scope: Scope, effect: Effect.Move, ids: List<ObjectId>, copies: List<ObjectId>, moved: arcanum.engine.action.Moved) {
+        if (!effect.arrivedOnly) return
+        val there = ids.associateWith { id -> moved.all(id).filter { scope.act.state.obj(it)?.zone == effect.to.zone } }.filterValues { it.isNotEmpty() }
+        scope.bind(effect.preBind, NamedValue.Objects(there.keys.toList() + copies.filter { scope.act.state.stackItems[it] == null }))
+        scope.bind(effect.postBind, NamedValue.Objects(there.values.flatten()))
     }
 
     /** What [effect] does once its objects have moved and become [after] (CR 400.7), the first of them from [from]; [arranged]: the orders their
@@ -2233,9 +2243,10 @@ internal object Effects {
         val enduring = act.state.apnap().flatMap { p -> owned.filter { it.first == p } }
         val counters = enduring.filter { (p, ids) ->
             act.chooseOption(p, ids.single(), listOf(KeywordExpansions.ENDURE_COUNTERS, KeywordExpansions.ENDURE_SPIRIT)) == KeywordExpansions.ENDURE_COUNTERS
-        }.map { it.second.single() }
-        val got = counters.filter { act.state.obj(it)?.zone == Zone.Battlefield &&
-            Actions.putCounters(act, scope.cause, TargetRef.Object(it), CounterKind.PowerToughness(1, 1), n) > 0 }.toSet()
+        }.map { (p, ids) -> p to ids.single() }
+        // hou fixes: each permanent's controller puts the counters on it (CR 701.63a), whoever controls the effect
+        val got = counters.filter { (p, id) -> act.state.obj(id)?.zone == Zone.Battlefield &&
+            Actions.putCounters(act, scope.cause.copy(controller = p), TargetRef.Object(id), CounterKind.PowerToughness(1, 1), n) > 0 }.map { it.second }.toSet()
         val values = Actions.tokenValues(act, scope.eval(), KeywordExpansions.enduredSpirit(Value.Fixed(n)))
         val spirits = enduring.filter { it.second.single() !in got }.groupBy { it.first }.map { (p, theirs) -> Actions.TokenRequest(values!!, theirs.size, p) }
         if (spirits.isNotEmpty()) tokensCreated(scope, Actions.createTokensTogether(act, scope.cause, spirits).flatten(), null, null)
@@ -2360,6 +2371,8 @@ internal object Effects {
             return
         }
         val cause = scope.cause
+        // hou fixes: the player doing the action puts its counters ("its controller amasses", CR 122.6, 701.34a, 701.47a, 701.56a), whoever controls the effect
+        val putter = if (scope.actor == scope.you) cause else cause.copy(controller = scope.actor)
         when (action) {
             // CR 701.34a: choose any number of permanents and/or players with counters; give each another of each kind
             KeywordAction.Proliferate -> {
@@ -2373,7 +2386,7 @@ internal object Effects {
                         is TargetRef.Object -> act.state.objOrThrow(ref.id).counters.map { it.kind }
                         is TargetRef.Player -> act.state.player(ref.id).counters.map { it.kind }
                     }
-                    kinds.forEach { Actions.putCounters(act, cause, ref, it, 1) }
+                    kinds.forEach { Actions.putCounters(act, putter, ref, it, 1) }
                 }
             }
             // CR 701.36a: choose a creature token you control and create a copy of it
@@ -2420,7 +2433,7 @@ internal object Effects {
                     toughness = arcanum.api.PrintedNumber.Fixed(0))), 1, scope.actor)
                 val army = armies().takeIf { it.isNotEmpty() }?.let { act.chooseObjects(scope.actor, scope.self, it, 1, 1, "Amass").first() }
                 if (army != null) {
-                    Actions.putCounters(act, cause, TargetRef.Object(army), CounterKind.PowerToughness(1, 1), count)
+                    Actions.putCounters(act, putter, TargetRef.Object(army), CounterKind.PowerToughness(1, 1), count)
                     // hob: "If it isn't a [subtype], it becomes a [subtype] in addition to its other types" (for good)
                     if (act.state.obj(army)?.zone == Zone.Battlefield && scope.eval().characteristics(army)?.hasSubtype(action.subtype) != true)
                         applyMechanics(scope, listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(action.subtype)))), null,
@@ -2469,7 +2482,7 @@ internal object Effects {
             is KeywordAction.Double -> when (val what = action.what) {
                 is arcanum.api.Doubled.Counters -> onBattlefield(scope, what.objects).forEach { id ->
                     act.state.objOrThrow(id).counters.filter { what.kind == null || it.kind == what.kind }.forEach { c ->
-                        Actions.putCounters(act, cause, TargetRef.Object(id), c.kind, c.count)
+                        Actions.putCounters(act, putter, TargetRef.Object(id), c.kind, c.count)
                     }
                 }
                 is arcanum.api.Doubled.Life -> scope.players(what.players).forEach { Actions.gainLife(act, cause, it, act.state.player(it).life) }
@@ -2517,7 +2530,7 @@ internal object Effects {
                 (suspended + permanents).forEach { id ->
                     val choice = act.chooseOption(scope.actor, id, listOf(TIME_ADD, TIME_REMOVE, TIME_NEITHER))
                     when (choice) {
-                        TIME_ADD -> Actions.putCounters(act, cause, TargetRef.Object(id), CounterKind.Time, 1)
+                        TIME_ADD -> Actions.putCounters(act, putter, TargetRef.Object(id), CounterKind.Time, 1)
                         TIME_REMOVE -> Actions.removeCounters(act, TargetRef.Object(id), CounterKind.Time, 1)
                     }
                 }
@@ -2579,7 +2592,8 @@ internal object Effects {
      * 701.44c) and they may put the card into their graveyard. CR 701.44b: it has explored once that is done, even if some of it was impossible. */
     private fun explore(scope: Scope, explorer: ObjectId, controller: PlayerId) {
         val act = scope.act
-        fun counter() { if (act.state.obj(explorer)?.zone == Zone.Battlefield) Actions.putCounters(act, scope.cause, TargetRef.Object(explorer), CounterKind.PowerToughness(1, 1), 1) }
+        // hou fixes: "that player puts a +1/+1 counter on the exploring permanent": its controller, whoever controls the effect
+        fun counter() { if (act.state.obj(explorer)?.zone == Zone.Battlefield) Actions.putCounters(act, scope.cause.copy(controller = controller), TargetRef.Object(explorer), CounterKind.PowerToughness(1, 1), 1) }
         val top = act.state.cardsIn(Zone.Library, controller).firstOrNull()
         var revealed = top
         if (top == null) counter()

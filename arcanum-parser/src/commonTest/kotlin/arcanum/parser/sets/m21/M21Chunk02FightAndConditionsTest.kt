@@ -336,9 +336,9 @@ class M21Chunk02FightAndConditionsTest {
                     max = count(and(ObjectFilter.OwnedBy(PlayerFilter.Is(opponent)), or(inZone(Zone.Graveyard), inZone(Zone.Hand), inZone(Zone.Library)))),
                     zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "exiled from hand"),
-                move(Objects.Bound("found"), Zone.Exile),
+                Step.Do(Effect.Move(Objects.Bound("found"), arcanum.api.Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
                 doing(Effect.Shuffle(opponent)),
-                doing(Effect.CreateToken(creatureToken("Zombie", listOf(Color.Black), 2, 2), Value.Count(Objects.Bound("exiled from hand")), opponent)),
+                doing(Effect.CreateToken(creatureToken("Zombie", listOf(Color.Black), 2, 2), Value.Count(Objects.Where(Objects.Bound("exiled from hand"), ObjectFilter.Is(Objects.Bound("exiled this way")))), opponent)),
                 targets = listOf(targetOpponent),
             ),
         )

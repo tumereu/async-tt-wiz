@@ -5048,8 +5048,8 @@ internal class Sentences(
                 }
             }
         } finally { announcedX = outerX }
-        val base = Instructions(targets = context.targets, steps = delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
-            context.targets), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
+        val base = Instructions(targets = context.targets, steps = arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
+            context.targets), text), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
         val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withX(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
@@ -5127,6 +5127,57 @@ internal class Sentences(
             step is Step.Pay && step.steps.any { exiles(it) }
         return if (steps.any { exiles(it) }) boundExileReturns(steps) else steps
     }
+
+    /**
+     * hou fixes: "for each creature exiled this way", "if a permanent was returned this way", "each card put into your graveyard this way": the names a
+     * move gives the objects it moved are of those it put into that zone, not of one a replacement effect sent elsewhere ([Effect.Move.arrivedOnly], CR
+     * 608.2c, 614.6). A count that already looks only at objects in that zone is left as it is, and so is a name of "that card" moved on ("Exile
+     * target creature you control, then return that card to the battlefield"), which finds the card wherever it went (CR 400.7j).
+     */
+    private fun arrivedThisWay(steps: List<Step>, text: String): List<Step> {
+        val zones = THIS_WAY.findAll(text).flatMap { m ->
+            when (m.groupValues[1].ifEmpty { m.groupValues[2] }) {
+                "exiled", "exile" -> listOf(Zone.Exile)
+                "returned", "return" -> listOf(Zone.Hand)
+                else -> listOf(Zone.Graveyard)
+            }
+        }.toSet()
+        if (zones.isEmpty() || THEN_RETURN_THAT.containsMatchIn(text)) return steps
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        val all = json.encodeToJsonElement(serializer, steps)
+        fun zone(e: kotlinx.serialization.json.JsonElement?): Zone? = e?.let { json.decodeFromJsonElement(Zone.serializer(), it) }
+        /** Whether [e] names the objects bound as [name] other than to look at those in [zone] only. */
+        fun names(e: kotlinx.serialization.json.JsonElement, name: String, zone: String): Boolean = when (e) {
+            is kotlinx.serialization.json.JsonArray -> e.any { names(it, name, zone) }
+            is kotlinx.serialization.json.JsonObject ->
+                if (e["type"] == TYPE_AND && zone in e.toString()) false
+                else if (e["filter"]?.toString()?.contains(zone) == true) e.any { (k, v) -> k != "objects" && k != "from" && names(v, name, zone) }
+                else (e["type"] == TYPE_BOUND || e["type"] == TYPE_NON_EMPTY) && e["name"] == kotlinx.serialization.json.JsonPrimitive(name) || e.values.any { names(it, name, zone) }
+            else -> false
+        }
+        fun marked(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { marked(it) })
+            is kotlinx.serialization.json.JsonObject -> {
+                val inner = e.mapValues { marked(it.value) }
+                val to = if (e["type"] == TYPE_MOVE) zone((e["to"] as? kotlinx.serialization.json.JsonObject)?.get("zone")) else null
+                // what was exiled is marked only where it is named as it was ("its controller"): the counts of the cards in exile
+                // ([postBind]) aren't yet
+                val binds = listOfNotNull(e["preBind"], e["postBind"].takeIf { to != Zone.Exile }).mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+                val used = to != null && to in zones && json.encodeToString(ObjectFilter.serializer(), ObjectFilter.InZone(to)).let { inZone -> binds.any { names(all, it, inZone) } }
+                kotlinx.serialization.json.JsonObject(if (used) inner + ("arrivedOnly" to kotlinx.serialization.json.JsonPrimitive(true)) else inner)
+            }
+            else -> e
+        }
+        val marked = marked(all)
+        return if (marked == all) steps else json.decodeFromJsonElement(serializer, marked)
+    }
+    private val THIS_WAY = Regex("""\b(?:(exiled?|returned|graveyards?)(?: (?:an? |another )?(?:[\w-]+ ){0,3}(?:cards?|permanents?|creatures?))?|(return) \w+ or more [\w -]+) this way\b""")
+    private val THEN_RETURN_THAT = Regex("""\bthen return (?:that card|those cards|it|them) to the battlefield\b""")
+    private val TYPE_AND = kotlinx.serialization.json.JsonPrimitive("and")
+    private val TYPE_MOVE = kotlinx.serialization.json.JsonPrimitive("move")
+    private val TYPE_BOUND = kotlinx.serialization.json.JsonPrimitive("bound")
+    private val TYPE_NON_EMPTY = kotlinx.serialization.json.JsonPrimitive("non-empty")
 
     private fun boundExileReturns(steps: List<Step>): List<Step> {
         val remembered = Objects.Remembered(EXILED_WITH)
@@ -24318,7 +24369,7 @@ internal class Sentences(
                     hobSlot("creature", Filters.all(one, ObjectFilter.OwnedBy(PlayerFilter.You))).copy(onlyIf = arcanum.api.Condition.Not(kicked)),
                     hobSlot("creatures", Filters.all(many, ObjectFilter.OwnedBy(PlayerFilter.You)), min = 0, max = null).copy(onlyIf = kicked)),
                 steps = listOf(
-                    Step.Do(Effect.Move(Objects.Union(listOf(Objects.Target("creature"), Objects.Target("creatures"))), Destination(Zone.Hand), postBind = "returned")),
+                    Step.Do(Effect.Move(Objects.Union(listOf(Objects.Target("creature"), Objects.Target("creatures"))), Destination(Zone.Hand), postBind = "returned", arrivedOnly = true)),
                     Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.Upkeep, whose = PlayerFilter.Any)),
                         Instructions(steps = listOf(Step.Do(Effect.CreateToken(token, count, Players.You)))))))))
         }
@@ -28925,10 +28976,12 @@ internal class Sentences(
             if (move.to.zone != Zone.Exile) return null
             val search = steps.firstNotNullOfOrNull { (it as? Step.Do)?.effect as? Effect.Search } ?: return null
             if (Zone.Hand !in search.zones) return null
-            val count = Value.Count(Objects.Bound("exiled from hand"))
+            // hou fixes: only those really exiled count (CR 614.6)
+            val exiled = move.preBind ?: "exiled this way"
+            val count = Value.Count(Objects.Where(Objects.Bound("exiled from hand"), ObjectFilter.Is(Objects.Bound(exiled))))
             val then = if (m.groupValues[1].isEmpty()) Effect.Draw(search.library, count)
                 else Effect.CreateToken(Tokens.spec(m.groupValues[1])?.takeIf { it.first == 1 }?.second ?: return null, count, search.library)
-            return steps.dropLast(1) + Step.Bind(Objects.Where(move.objects, ObjectFilter.InZone(Zone.Hand)), "exiled from hand") + steps.last() +
+            return steps.dropLast(1) + Step.Bind(Objects.Where(move.objects, ObjectFilter.InZone(Zone.Hand)), "exiled from hand") + Step.Do(move.copy(preBind = exiled, arrivedOnly = true)) +
                 Step.Do(Effect.Shuffle(search.library)) + Step.Do(then)
         }
         // bro chunk 16: "You gain 1 life for each card exiled this way." after "Exile target player's graveyard.": the cards actually exiled
@@ -29891,9 +29944,10 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.Search(owner, ObjectFilter.SameNameAs(Objects.Bound("exiled")), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), ObjectFilter.InZone(Zone.Hand)), "fromHand"),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
+                // hou fixes: only those really exiled count (CR 614.6)
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
                 Step.Do(Effect.Shuffle(owner)),
-                Step.Do(Effect.Draw(owner, Value.Count(Objects.Bound("fromHand"))))))
+                Step.Do(Effect.Draw(owner, Value.Count(Objects.Where(Objects.Bound("fromHand"), ObjectFilter.Is(Objects.Bound("exiled this way"))))))))
         }
         // mkm chunk 03: "Search your library for a basic land card. If evidence was collected, instead search your library for a creature or land
         // card. Reveal that card, put it into your hand, then shuffle." (one search or the other, CR 701.23, 701.59c)
@@ -31019,10 +31073,12 @@ internal class Sentences(
                 val bind = move.postBind ?: "returned"
                 return steps.dropLast(1) + Step.Do(move.copy(postBind = bind)) + Step.If(arcanum.api.Condition.NonEmpty(bind), then = then)
             }
-            val moved = move.objects.takeIf { it is Objects.Bound && move.to.zone == Zone.Hand } ?: return null
+            if (move.objects !is Objects.Bound || move.to.zone != Zone.Hand) return null
             val kind = Filters.noun(if (m.groupValues[1] == "another") "another " + m.groupValues[2] else m.groupValues[2]) ?: return null
             val then = effect(m.groupValues[4].replaceFirstChar { it.uppercase() }, context) ?: return null
-            return steps + Step.If(arcanum.api.Condition.ObjectMatches(moved, kind), then = then)
+            // hou fixes: named as it moves, only if it was really returned (a replacement may exile it instead, CR 614.6)
+            val bind = move.preBind ?: "returned"
+            return steps.dropLast(1) + Step.Do(move.copy(preBind = bind)) + Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound(bind), kind), then = then)
         }
         // otj chunk 08: "If you can't, create a Treasure token." after a mandatory choice: nothing was chosen (CR 609.3)
         Otj.IF_YOU_CANT.matchEntire(sentence)?.let { m ->
@@ -33686,9 +33742,10 @@ internal class Sentences(
             return first + listOf(
                 Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(Objects.Bound(bind)), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), ObjectFilter.InZone(Zone.Hand)), "from hand"),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
+                // hou fixes: only those really exiled count (CR 614.6)
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), preBind = "exiled", arrivedOnly = true)),
                 Step.Do(Effect.Shuffle(player)),
-                Step.Do(Effect.Draw(player, Value.Count(Objects.Bound("from hand")))))
+                Step.Do(Effect.Draw(player, Value.Count(Objects.Where(Objects.Bound("from hand"), ObjectFilter.Is(Objects.Bound("exiled")))))))
         }
         // woe chunk 08: "Choose a number between 0 and 10. Destroy all creatures with power greater than or equal to the chosen number." (chosen as
         // it resolves, CR 608.2d)

@@ -310,7 +310,7 @@ class DmuChunk06ChoicesAndExileTest {
         val permanent = Objects.Bound("permanent")
         val player = Players.ControllerOf(permanent)
         abilities(spell(
-            doing(Effect.Move(Objects.Union(names.map { target(it) }), Destination(Zone.Exile), preBind = "exiled")),
+            doing(Effect.Move(Objects.Union(names.map { target(it) }), Destination(Zone.Exile), preBind = "exiled", arrivedOnly = true)),
             Step.ForEach(Each.Objects(Objects.Bound("exiled")), bind = "permanent", steps = listOf(
                 doing(Effect.RevealUntil(ObjectFilter.Shares(SharedQuality.CardType, permanent), player, n(1), reveal = true, foundBind = "found")),
                 move(Objects.Bound("found"), Zone.Battlefield, controller = player),

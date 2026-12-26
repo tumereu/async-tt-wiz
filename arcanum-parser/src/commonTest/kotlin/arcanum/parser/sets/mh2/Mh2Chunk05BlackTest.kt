@@ -207,7 +207,7 @@ class Mh2Chunk05BlackTest {
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(4), fromTop = true), Players.You, bind = "seen")),
             Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("seen")), bind = "kept", chooser = Players.You),
             move(Objects.Bound("kept"), Zone.Hand),
-            move(Objects.Except(Objects.Bound("seen"), Objects.Bound("kept")), Zone.Graveyard, postBind = "milled"),
+            Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("kept")), arcanum.api.Destination(Zone.Graveyard), postBind = "milled", arrivedOnly = true)),
             doing(Effect.GainLife(Players.You, Value.Of(NumericProperty.Power, Objects.Where(Objects.Bound("milled"), creature), Combine.Greatest))),
         ),
     )

@@ -163,7 +163,7 @@ class OtjChunk10ConditionsTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(entersSelf, move(target("permanent"), Zone.Hand, postBind = "returned"),
+        triggered(entersSelf, Step.Do(Effect.Move(target("permanent"), arcanum.api.Destination(Zone.Hand), postBind = "returned", arrivedOnly = true)),
             Step.If(Condition.NonEmpty("returned"), then = listOf(counters(Objects.Self))),
             targets = listOf(slot("permanent", and(not(sub("Faerie")), nonland, permanentFilter, you), min = 0))),
     )

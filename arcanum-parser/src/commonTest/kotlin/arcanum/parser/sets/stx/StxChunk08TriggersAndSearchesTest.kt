@@ -90,9 +90,9 @@ class StxChunk08TriggersAndSearchesTest {
                 Step.Do(Effect.Counter(target("spell"))),
                 Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(countered), max = all, zones = zones, bind = "found", searcher = Players.You, min = n(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "from hand"),
-                move(Objects.Bound("found"), Zone.Exile),
+                Step.Do(Effect.Move(Objects.Bound("found"), arcanum.api.Destination(Zone.Exile), preBind = "exiled", arrivedOnly = true)),
                 Step.Do(Effect.Shuffle(player)),
-                Step.Do(Effect.Draw(player, Value.Count(Objects.Bound("from hand")))),
+                Step.Do(Effect.Draw(player, Value.Count(Objects.Where(Objects.Bound("from hand"), ObjectFilter.Is(Objects.Bound("exiled")))))),
                 targets = listOf(slot("spell", instantOrSorcerySpell)),
             ),
         )

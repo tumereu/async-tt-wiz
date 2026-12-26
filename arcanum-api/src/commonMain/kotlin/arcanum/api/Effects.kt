@@ -83,6 +83,11 @@ sealed interface Effect {
          * the object that moved them is by then; if it has already happened since this ability triggered (or since this spell or ability was put on
          * the Stack), nothing is moved (CR 610.3, 610.3a, b). */
         val untilEvent: EventPattern? = null,
+        // hou fixes
+        /** [preBind] and [postBind] name only the objects this effect actually put into [to]'s zone: "for each creature exiled this way", "if a permanent
+         * was returned this way" aren't about one that a replacement effect sent elsewhere (CR 608.2c, 614.6). False: every object it moved, wherever
+         * each went ("its controller", "return that card", CR 400.7j). */
+        val arrivedOnly: Boolean = false,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,

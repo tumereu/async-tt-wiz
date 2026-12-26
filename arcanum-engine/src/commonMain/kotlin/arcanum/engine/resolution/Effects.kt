@@ -1640,16 +1640,18 @@ internal object Effects {
     )
 
     /** CR 701.6: a countered spell goes to its owner's graveyard; an ability or copy just leaves the Stack. Spells that
-     * can't be countered aren't (CR 701.6b). */
+     * and abilities that can't be countered aren't (CR 101.2). cr 22: several countered by one instruction are countered at once, their cards put
+     * into graveyards in one event (CR 608.2f, 603.2c). */
     fun counter(scope: Scope, ids: List<ObjectId>) {
         val act = scope.act
-        ids.forEach { id ->
-            val item = act.state.stackItems[id] ?: return@forEach
-            if (act.view()[id]?.has { it == Mechanic.CantBeCountered } == true) return@forEach
+        val view = act.view()
+        val countered = ids.distinct().filter { it in act.state.stackItems && !view.cantBeCountered(it) }
+        countered.forEach { id ->
             val index = act.state.stack.indexOf(id).takeIf { act.state.obj(id) == null }
-            act.record(Change.StackItemRemoved(item, index, listOf(Meaning.Countered)))
-            if (act.state.obj(id) != null) Actions.moveTo(act, scope.cause, listOf(id), Zone.Graveyard, listOf(Meaning.Countered))
+            act.record(Change.StackItemRemoved(act.state.stackItems.getValue(id), index, listOf(Meaning.Countered)))
         }
+        val cards = countered.filter { act.state.obj(it) != null }
+        if (cards.isNotEmpty()) Actions.moveTo(act, scope.cause, cards, Zone.Graveyard, listOf(Meaning.Countered))
     }
 
     private fun createEmblem(scope: Scope, player: PlayerId, abilities: List<arcanum.api.Ability>) {

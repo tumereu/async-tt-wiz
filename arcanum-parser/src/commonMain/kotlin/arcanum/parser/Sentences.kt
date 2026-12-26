@@ -20731,7 +20731,7 @@ internal class Sentences(
             val it = context.it ?: return null
             if (context.event !is EventPattern.StepBegins) return null
             val cost = Cost(listOf(CostPart.Mana(ManaCost.parse("{X}")!!, x = Value.Of(arcanum.api.NumericProperty.ManaValue, it, arcanum.api.Combine.Single))))
-            return unlessPays(Players.EventPlayer, cost, listOf(Step.Do(Effect.Sacrifice(it))))
+            return unlessPays(Players.EventPlayer, cost, listOf(Step.Do(Effect.Sacrifice(it, by = Players.EventPlayer)))) // cr 22: not one they no longer control (CR 701.21a)
         }
         // rtr chunk 01: "Sacrifice it unless you return another creature you control to its owner's hand.", "Sacrifice it unless
         // you pay {1}." (CR 118.12a)

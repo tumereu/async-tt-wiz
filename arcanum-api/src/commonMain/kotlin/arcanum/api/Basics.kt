@@ -119,6 +119,10 @@ sealed interface Status {
     @Serializable @SerialName("blocked") data object Blocked : Status
     @Serializable @SerialName("unblocked") data object Unblocked : Status
     @Serializable @SerialName("goaded") data object Goaded : Status
+    // reaudit cr 17
+    /** Came under its controller's control since the beginning of that player's last upkeep, during their upkeep the one before it (echo,
+     * CR 702.30a): it entered, was created or changed hands since then, whatever it was or could do at the time. */
+    @Serializable @SerialName("came-under-control-since-last-upkeep") data object CameUnderControlSinceLastUpkeep : Status
     /** Has [mark] ("monstrous", "suspected"). */
     @Serializable @SerialName("marked") data class Marked(val mark: ObjectMark) : Status
 }

@@ -3,7 +3,6 @@ package arcanum.engine.change
 import arcanum.api.CounterKind
 import arcanum.api.Zone
 import arcanum.engine.Pending
-import arcanum.engine.state.ControlSince
 import arcanum.engine.state.CounterEntry
 import arcanum.engine.state.EffectObject
 import arcanum.engine.state.GameObject
@@ -77,7 +76,7 @@ object Changes {
                 counters = counters.groupBy({ it.first }, { it.second }).map { (kind, n) -> CounterEntry(kind, n.sum(), stamp) }
                     .filter { it.count > 0 },
                 timestamp = stamp,
-                controlSince = if (to == Zone.Battlefield) ControlSince(newController!!, state.turn.number) else null,
+                controlSince = if (to == Zone.Battlefield) state.turn.controlStarts(newController!!) else null,
                 cast = if (keepsCastFacts) before.cast else null,
                 statuses = before.statuses.filter { it.keptMoving(keepsCastFacts) },
                 uses = if (keepsCastFacts && before.uses.modeTurns.isNotEmpty()) UseCounts(modeTurns = before.uses.modeTurns) else UseCounts.NONE,

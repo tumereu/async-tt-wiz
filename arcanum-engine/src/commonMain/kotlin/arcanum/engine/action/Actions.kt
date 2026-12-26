@@ -2212,11 +2212,15 @@ internal object Actions {
             // cr 18: a condition of the token's own ability, for the token as it will exist (bloodthirst, CR 702.54a, 614.12)
             fun holds(r: Replacement, o: GameObject) = r.mechanic.condition?.let {
                 Evaluator(boardWith(o), Context(you = r.controller, self = o.id, names = r.names)).holds(it) } ?: true
-            fun firstOf(kind: (Modification) -> Boolean): Replacement? = Replacements.candidates(act, cause).firstOrNull { r ->
-                r.key !in early && r.key !in controlApplied && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind) &&
-                    Replacements.matches(act, r, Change.Created(listOf(Placed(shaped, 0))), boardWith(shaped)).isNotEmpty()
-            }
-            firstOf { it is Modification.EntersUnderControlOf }?.let { r ->
+            // rix sweep, CR 616.1b, c: which of several is the choice of the player the token would enter under
+            fun firstOf(kind: (Modification) -> Boolean): Replacement? = Replacements.candidates(act, cause).filter { r ->
+                r.key !in early && r.key !in controlApplied && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind)
+            }.mapNotNull { r -> Replacements.matches(act, r, Change.Created(listOf(Placed(shaped, 0))), boardWith(shaped)).firstOrNull()?.let { r to it } }
+                .ifEmpty { null }?.let { Replacements.choose(act, it, shaped.controller ?: controller, cause.source).first }
+            // rix sweep, CR 616.1f: each such effect in turn, as those before it leave the token's controller (Alice's takes Carol's token, then Carol's
+            // applies to a token that would enter under an opponent of hers), as for a card
+            while (true) {
+                val r = firstOf { it is Modification.EntersUnderControlOf } ?: break
                 early += r.key
                 Replacements.useUp(act, r, eventUses)
                 val e = Evaluator(boardWith(shaped), Context(you = r.controller, self = r.source ?: shaped.id, names = r.names))

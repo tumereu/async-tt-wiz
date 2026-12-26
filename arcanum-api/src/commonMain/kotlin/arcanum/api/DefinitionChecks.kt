@@ -442,6 +442,8 @@ object DefinitionChecks {
                     // paid, and the rest of the resolution reads it as X (CR 107.3f, 118.12)
                     if (element.typeName() == "pay") visitAll(element["cost"] ?: JsonArray(emptyList())) { part ->
                         if (part.typeName() == "mana" && "x" !in part && part.string("cost")?.contains("{X}") == true) announced += "X"
+                        // rix sweep: also as an amount of something else ("you may pay X life", "sacrifice X lands")
+                        listOf("amount", "count").mapNotNull { part[it] as? JsonObject }.filter { it.typeName() == "announced" }.forEach { announced += it.string("name") ?: "X" }
                     }
                     when (element.typeName()) {
                         "bound", "excess", "did", "could-not", "won-flip", "non-empty", "chose", "chosen", "chosen-name", "searched" ->

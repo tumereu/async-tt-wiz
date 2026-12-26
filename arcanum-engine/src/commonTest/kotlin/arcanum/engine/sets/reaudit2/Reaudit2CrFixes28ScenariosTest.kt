@@ -210,6 +210,19 @@ class Reaudit2CrFixes28ScenariosTest {
         expect { alice.hand has raider }
     }
 
+    private val drifter = Cards.invent("Starlane Drifter C28", "{4}{R}", "Creature — Human Pilot",
+        "Warp {1}{R} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)", "3/2")
+
+    // CR 702.185a, 608.3g: and a warped one's
+    @Test
+    fun aCopyOfAWarpedCreatureIsExiledToo() = scenario {
+        copied(drifter) { alternativeOf(drifter, Keyword.Warp.Kind) }
+        advanceTo(TurnStep.End)
+        playOut()
+        assertTrue(tokens().isEmpty(), "the token is exiled")
+        expect { alice.exile has drifter }
+    }
+
     // cast for its mana cost there is no such trigger, for the copy either
     @Test
     fun aCopyOfAnOrdinaryCastStays() = scenario {

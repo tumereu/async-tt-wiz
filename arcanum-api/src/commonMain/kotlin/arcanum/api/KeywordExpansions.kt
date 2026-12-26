@@ -321,12 +321,10 @@ object KeywordExpansions {
         // 608.3g); the exiled card is a warped card (702.185b).
         is Keyword.Warp -> listOf(
             Ability.Static(listOf(Mechanic.AlternativeCost(Keyword.Warp.Kind, keyword.cost, from = Zone.Hand)), affects = Affected.Objects(Objects.Self)),
-            Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
-                modify = listOf(Modification.AsEnters(listOf(Step.Do(Effect.CreateDelayedTrigger(
-                    Trigger.On(EventPattern.StepBegins(TurnStep.End, whose = PlayerFilter.Any)), warpExile))))))),
-                condition = Condition.Paid(Keyword.Warp.Kind, times = 1, of = Objects.Self), affects = Affected.Objects(Objects.Self),
-                // reaudit cr 10: it functions on the Stack (CR 702.185a): a permanent that will have no abilities is exiled all the same (614.12)
-                functionsIn = listOf(Zone.Stack)),
+            // cr 28, CR 608.3g: a delayed trigger the spell's static ability creates as the permanent enters, a token its copy becomes too, whatever
+            // abilities the permanent will have
+            Ability.Static(listOf(Mechanic.DelayedTriggerAsEnters(Trigger.On(EventPattern.StepBegins(TurnStep.End, whose = PlayerFilter.Any)), warpExile,
+                Condition.Paid(Keyword.Warp.Kind, times = 1, of = Objects.Self))), affects = Affected.Objects(Objects.Self)),
         )
         // eoe: CR 702.184a: "Tap another untapped creature you control: Put a number of charge counters on this permanent equal to the
         // tapped creature's power. Activate only as a sorcery." (or another number a static ability says, 702.184c)
@@ -902,7 +900,7 @@ object KeywordExpansions {
     /** eoe: what warp's delayed trigger does at the beginning of the next end step (CR 702.185a, b): exile the permanent; the card is a
      * warped card, and its owner may cast it from exile after the current turn has ended for as long as it remains exiled. */
     val warpExile: Instructions get() = Instructions(steps = listOf(
-        Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile), postBind = WARP_EXILED)),
+        Step.Do(Effect.Move(Objects.SelfAfter, Destination(Zone.Exile), postBind = WARP_EXILED)),
         Step.Do(Effect.Mark(Objects.Bound(WARP_EXILED), ObjectMark.Warped)),
         Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You,
             condition = Condition.Not(Condition.ObjectMatches(Objects.Bound(WARP_EXILED), ObjectFilter.ThisTurn(

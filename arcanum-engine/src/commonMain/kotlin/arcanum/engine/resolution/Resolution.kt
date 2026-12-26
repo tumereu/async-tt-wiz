@@ -314,7 +314,7 @@ internal object Resolution {
     }
 
     /** dmr sweep: the delayed triggered abilities the resolving permanent spell's static abilities create as the permanent it becomes
-     * enters ([Mechanic.DelayedTriggerAsEnters], CR 608.3g: dash, blitz), read from the spell, controlled by its controller as it resolves
+     * enters ([Mechanic.DelayedTriggerAsEnters], CR 608.3g: dash, blitz, warp), read from the spell, controlled by its controller as it resolves
      * (CR 603.7d); "this" in them is the spell, [arcanum.api.Objects.SelfAfter] the permanent. Each is made with its timestamp once the
      * permanent has entered. cr 28, CR 608.3f, 707.10: for a copy of a spell too, whose token isn't its next object, so that is named to them. */
     private fun delayedAsEnters(act: Act, item: StackItem): List<(Long, ObjectId) -> Change> {

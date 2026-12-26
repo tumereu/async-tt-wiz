@@ -303,7 +303,7 @@ sealed interface Mechanic {
     /** A static ability of a permanent spell that functions on the Stack: as the permanent the spell becomes is put onto the
      * battlefield, if [condition] holds of the spell then, it creates a delayed triggered ability ([trigger], [instructions]; CR 608.3g,
      * 603.7a), controlled by the spell's controller: it exists apart from the permanent, so it still triggers if the permanent loses
-     * its abilities. In it, [Objects.Self] is the spell and [Objects.SelfAfter] the permanent it becomes (CR 400.7). (Dash, blitz; "If
+     * its abilities. In it, [Objects.Self] is the spell and [Objects.SelfAfter] the permanent it becomes (CR 400.7). (Dash, blitz, warp; "If
      * you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning
      * of the next cleanup step.") */
     @Serializable @SerialName("delayed-trigger-as-enters") data class DelayedTriggerAsEnters(

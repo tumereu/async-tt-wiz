@@ -1,0 +1,1 @@
+2: When the other player responded while you repeat a macro, the rounds left are offered with one button once that round is finished.

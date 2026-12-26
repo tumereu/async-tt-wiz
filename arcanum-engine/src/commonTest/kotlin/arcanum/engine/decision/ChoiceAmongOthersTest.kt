@@ -117,6 +117,42 @@ class ChoiceAmongOthersTest {
         expect { knight.controller shouldBe alice.id }
     }
 
+    private val conjuring = Cards.invent("Ember Conjuring", "{0}", "Sorcery", "Exile the top six cards of your library. You may cast up to two sorcery spells " +
+        "with mana value 3 or less from among them without paying their mana costs. Put the exiled cards not cast this way on the bottom of your library in a random order.")
+    private val lesson = Cards.invent("Ember Lesson", "{1}{R}", "Sorcery", "You gain 2 life.")
+    private val treatise = Cards.invent("Ember Treatise", "{4}{R}", "Sorcery", "You gain 5 life.")
+
+    // CR 608.2g, 601.3e: which of the exiled cards to cast is a choice from among them too, asked in the card's words
+    @Test
+    fun aCastFromAmongListsTheCardsThatCantBeCast() = scenario {
+        alice.library("Forest", lesson, bear, treatise, "Swamp", knight, "Island")
+        alice.hand(conjuring)
+        alice.casts(conjuring)
+        resolveAll()
+        val (d, options, others) = choice()
+        assertTrue(d.among)
+        assertEquals("You may cast up to two sorcery spells with mana value 3 or less from among them without paying their mana costs.", d.text)
+        assertEquals(listOf<String?>(lesson), options)
+        assertEquals(setOf("Forest", bear, treatise, "Swamp", knight), others.toSet())
+        alice.chooses(lesson)
+        resolveAll()
+        expect { alice.life shouldBe 22 }
+        assertTrue(chosenWithoutAsking().isEmpty(), "one choice, asked")
+    }
+
+    // CR 609.3, 608.2g: none of the exiled cards can be cast: nothing is asked, and the empty choice is recorded with all of them
+    @Test
+    fun aGroupWithNothingToCastIsRecordedAsAnEmptyChoice() = scenario {
+        alice.library("Forest", treatise, bear, "Swamp", knight, "Plains", "Island")
+        alice.hand(conjuring)
+        alice.casts(conjuring)
+        resolveAll()
+        assertEquals(null, pending)
+        val chosen = chosenWithoutAsking().single()
+        assertTrue(chosen.chosen.isEmpty() && chosen.options.isEmpty())
+        assertEquals(setOf<String?>("Forest", treatise, bear, "Swamp", knight, "Plains"), names(chosen.others).toSet())
+    }
+
     // ---- One combination: chosen without asking (CR 609.3), and recorded for the hosts
 
     private val inquisition = Cards.invent("Ember Inquisition", "{B}", "Sorcery",

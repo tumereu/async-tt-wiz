@@ -77,6 +77,18 @@ class TargetSpansTest {
     @Test fun aKeywordActionsTargetHasNoSpan() = assertEquals(listOf(null),
         phrases("Stone Heave", "Sorcery", "Earthbend 2.", cost = "{G}"))
 
+    // CR 701.41a: the target of another sentence keeps its phrase, wherever its line sits
+    @Test fun aKeywordActionsTargetBesideOneTheTextNames() {
+        assertEquals(listOf(null, "target creature"), phrases("Ember Pact", "Sorcery", """
+            Support 2. (Put a +1/+1 counter on each of up to two target creatures.)
+            Gain control of target creature until end of turn.
+        """))
+        assertEquals(listOf("target creature", null), phrases("Ember Drive", "Sorcery", """
+            Ember Drive deals 2 damage to target creature.
+            Support 2. (Put a +1/+1 counter on each of up to two target creatures.)
+        """))
+    }
+
     @Test fun targetWordsThatNameNoTarget() = assertEquals(emptyList(),
         TargetSpans.phrases("Whenever this creature becomes the target of a spell that targets only it, choose new targets for it."))
 }

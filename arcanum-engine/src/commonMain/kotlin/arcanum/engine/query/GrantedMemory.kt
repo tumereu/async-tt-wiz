@@ -94,6 +94,8 @@ internal object GrantedMemory {
         when (e) {
             is CopyException.AddAbilities -> null
             is CopyException.IfType -> e.copy(then = withoutAdded(e.then))
+            // akh chunk 04
+            is CopyException.IfMarked -> e.copy(then = withoutAdded(e.then))
             else -> e
         }
     }

@@ -93,7 +93,7 @@ class EldChunk02FoodTest {
     ) parsesTo abilities(
         Keyword.Vigilance,
         Keyword.Trample,
-        triggered(entersSelf, create(food, n(3)), interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self)),
+        triggered(entersSelf, create(food, n(3)), interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
         activated(cost(CostPart.Sacrifice(CostObjects.Choose(aFood, count = n(3)))), move(Objects.Self, Zone.Battlefield, postBind = "returned"),
             rules = anyTime.copy(condition = Condition.YourTurn)),
     )

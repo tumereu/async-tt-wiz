@@ -78,7 +78,7 @@ class Mh3Chunk02EnergyTest {
         Keyword.FirstStrike,
         triggered(entersSelf,
             getEnergy(2),
-            ifThen(Condition.CastFrom(Zone.Hand, of = Objects.Self),
+            ifThen(Condition.CastFrom(Zone.Hand, of = Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You),
                 doing(Effect.RevealUntil(filter = nonland, library = Players.You, count = n(1), reveal = false, into = Zone.Exile, foundBind = "found", restBind = "rest")),
                 Step.May(listOf(doing(Effect.Cast(Objects.Bound("found"), PlayKind.Cast,
                     cost = cost(CostPart.PayEnergy(Value.Of(NumericProperty.ManaValue, Objects.Bound("found"), Combine.Single))), caster = Players.You))),
@@ -432,7 +432,7 @@ class Mh3Chunk02EnergyTest {
         """,
     ) parsesTo abilities(
         entersGetEnergy(2),
-        triggered(youCast(ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))), damage(1, eachOpponent)),
+        triggered(youCast(ObjectFilter.Not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))))), damage(1, eachOpponent)),
         activated(cost(tap, payEnergy(2)),
             move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             ifThen(Condition.NonEmpty("exiled"),

@@ -45,7 +45,7 @@ class RuleExplainerTest {
             MaterialTheme {
                 Box(Modifier.fillMaxSize().background(Color(0xffe6ece9)), contentAlignment = Alignment.Center) {
                     Column(Modifier.width(360.dp).background(Color.White).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("You may pay", fontSize = 15.sp)
+                        Text("Forage?", fontSize = 15.sp)
                         Text("You may forage. If you do, put two +1/+1 counters on it.", fontSize = 12.sp)
                         CostLine(Cost(listOf(CostPart.Action(KeywordAction.Forage))))
                     }

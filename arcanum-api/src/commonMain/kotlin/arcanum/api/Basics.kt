@@ -170,6 +170,11 @@ sealed interface ObjectMark {
      * another player gains control of it. Not a copiable value. Set by the engine; "your Ring-bearer" is a creature you control
      * with it (701.54e). */
     @Serializable @SerialName("ring-bearer") data object RingBearer : ObjectMark
+    // akh
+    /** An embalmed token (CR 702.128b): created by a resolving embalm ability, which gives it this mark as it is created
+     * ([Effect.CreateToken.marks]), so the replacements of its own entering see it (CR 614.12). Not a copiable value: a copy of an
+     * embalmed token isn't embalmed. */
+    @Serializable @SerialName("embalmed") data object Embalmed : ObjectMark
     /** Any other mark by name. */
     @Serializable @SerialName("named") data class Named(val name: String) : ObjectMark
 }

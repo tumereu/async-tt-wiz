@@ -17,6 +17,7 @@ import arcanum.engine.sets.blb.resolveAll
 import arcanum.engine.sets.blb.targets
 import arcanum.engine.sets.blb.targetsIfAsked
 import arcanum.engine.sets.ecl.paySuggested
+import arcanum.engine.sets.ltr.playOut
 import arcanum.engine.state.TargetRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,6 +37,8 @@ class AerChunk02WordingsScenariosTest {
         If one or more counters would be put on an artifact or creature you control, that many plus one of each of those kinds of counters are put on that permanent instead.
         If you would get one or more counters, you get that many plus one of each of those kinds of counters instead.
     """, "2/3")
+    private val veilcloth = Cards.invent("Echoing Veilcloth", "{2}{U}", "Enchantment", "You may have this enchantment enter as a copy of any enchantment on the battlefield.")
+    private val budling = Cards.invent("Gladeheart Budling", "{2}{G}", "Enchantment Creature — Spirit", "This creature enters with two +1/+1 counters on it.", "1/1")
     private val lifewarden = Cards.invent("Radiant Lifewarden", "{5}{W}{W}", "Creature — Angel", """
         Flying
         If you would lose the game, instead exile this creature and your life total becomes equal to your starting life total.
@@ -208,6 +211,20 @@ class AerChunk02WordingsScenariosTest {
             alice.counters(poison) shouldBe 4
             carol.counters(poison) shouldBe 2
             golem.counters(p1p1) shouldBe 3
+        }
+    }
+
+    // CR 614.12, 707.5, 122.6: as a copy of the Budling the Veilcloth will be a creature on the battlefield, so the Marshback adds one to the two
+    // counters it enters with, though the card itself is no artifact or creature
+    @Test
+    fun marshbackAddsACounterToAnEnchantmentThatEntersAsACreature() = scenario {
+        alice.battlefield(marshback, budling, "Island", "Island", "Island")
+        alice.hand(veilcloth)
+        alice.casts(veilcloth)
+        playOut(budling)
+        expect {
+            card(veilcloth).view.name shouldBe budling
+            veilcloth.counters(p1p1) shouldBe 3
         }
     }
 

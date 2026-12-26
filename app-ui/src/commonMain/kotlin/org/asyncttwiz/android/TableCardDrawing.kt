@@ -381,7 +381,7 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         val artTop = y + titleBand * tz
         val artEnd = y + cardHeight - (40f - artBottom) * tz
         if (mode == TableArtworkMode.ART_CROP && artEnd > artTop) drawTableArtwork(requireNotNull(art),
-            TableBounds(x + 2 * ez, artTop, cardWidth - 4 * ez, artEnd - artTop), i.artwork?.turned == true)
+            TableBounds(x + 2 * ez, artTop, cardWidth - 4 * ez, artEnd - artTop), i.artwork?.turned == true, i.artwork?.smallPart)
         else if (artEnd > artTop) {
             paint.textSize = 17 * z * density
             clipRect(x * density, artTop * density, (x + cardWidth) * density, artEnd * density) {
@@ -449,7 +449,7 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         drawPath(shape, AbilityTokenColor)
         val art = i.artwork?.key?.let(artwork::get)
         clipPath(shape) {
-            if (art != null) drawTableArtwork(art, body, i.artwork?.turned == true)
+            if (art != null) drawTableArtwork(art, body, i.artwork?.turned == true, i.artwork?.smallPart)
             else {
                 drawRect(AbilityTokenArtColor, xy(body.x, body.y), size(body.width, body.height))
                 paint.textSize = 12 * z * density; paint.color = NativeColors.WHITE

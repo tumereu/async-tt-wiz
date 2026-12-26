@@ -43,7 +43,8 @@ import org.asyncttwiz.appui.simpleClassName
  * arrive later on the page's thread, and a reader that can't wait for them works them out on the page.
  *
  * [state] is the game's own state the board shows (full information, never changed); [board] the board itself; [table]
- * the game's table state beside it (what the worker gets with the board: null, nothing goes to it); [lines] the game's
+ * the game's table state beside it (what the worker gets with the board: null, nothing goes to it); [acting] the state the
+ * viewer's own next action begins from ([org.asyncttwiz.protocol.game.EngineView.acting]), which the shared flow runs on; [lines] the game's
  * record of the line each of its boards stands on, so the worker gets the board as the events from the one it holds
  * ([BoardTransfer.since]) rather than a snapshot (null: always a snapshot).
  */
@@ -69,6 +70,7 @@ class EngineBoardValues constructor(
     /** CMB-040: for [onLanes]' boards, the number of the board whose lanes this one draws more on (its combat asked of the
      * worker's device with these lanes); null otherwise. */
     private val lanesOf: Long? = null,
+    private val acting: GameState = state,
 ) {
     /** TRN-062 (owner problem report 5DDSKK): the cards the viewer puts on the bottom of their library now, right after a
      * mulligan ([AutomatumOpening.bottomOwed]); worked out with the board, on the engine thread. */
@@ -311,7 +313,7 @@ class EngineBoardValues constructor(
      * it; inline on it), with what its panel reads ([SharedFlow.prepared], SYS-025). Null when it can't be read. */
     fun sharedFlow(): SharedFlow? = if (flowWorked) sharedFlow else engine.await {
         if (!flowWorked) {
-            val flow = try { SharedFlow.of(state, board.board, gameId, DeviceRandom::seed).prepared() } catch (problem: Exception) {
+            val flow = try { SharedFlow.of(acting, board.board, gameId, DeviceRandom::seed).prepared() } catch (problem: Exception) {
                 AppLog.warn("automatum", "Couldn't read the shared flow: ${simpleClassName(problem)}")
                 null
             }
@@ -385,7 +387,7 @@ class EngineBoardValues constructor(
      * attacker places to assume): its combat worked out anew on it, the rest shared. */
     fun onLanes(next: org.asyncttwiz.protocol.BoardState): EngineBoardValues =
         EngineBoardValues(viewer, computed, board.copy(board = next), gameId, state, view, visible, engine, table, lines, device = device,
-            lanesOf = lanesOf ?: number).also {
+            lanesOf = lanesOf ?: number, acting = acting).also {
             it.handPlays = handPlays; it.cardPlays = cardPlays
         }
 
@@ -406,7 +408,7 @@ class EngineBoardValues constructor(
          */
         fun make(board: EngineProjection.Board, gameId: String, state: GameState, viewer: String, view: View?,
             visible: Set<ObjectId>, engine: EngineWorker, table: TableState? = null,
-            lines: org.asyncttwiz.automatum.boundary.BoardLines? = null): EngineBoardValues {
+            lines: org.asyncttwiz.automatum.boundary.BoardLines? = null, acting: GameState = state): EngineBoardValues {
             val shown = try { view ?: arcanum.engine.Engine.view(state) } catch (problem: Exception) { null }
             val computed = try {
                 ComputedBoard.of(board.board, board.definitions, AutomatumBoards.definitions(board.definitions), viewer, state,
@@ -416,7 +418,7 @@ class EngineBoardValues constructor(
                 ComputedBoard.failed("Automatum couldn't work this board out (${problem.message?.take(120) ?: simpleClassName(problem)})")
             }
             made++
-            return EngineBoardValues(viewer, computed, board, gameId, state, shown, visible, engine, table, lines)
+            return EngineBoardValues(viewer, computed, board, gameId, state, shown, visible, engine, table, lines, acting = acting)
         }
 
         /** For tests: forget the count. */

@@ -53,15 +53,17 @@ import org.asyncttwiz.appui.screenHeightDp
  * One place for every Automatum panel (UI review #4, decided for the owner 2026-11-03): like the cast panel (I-D47), the
  * table's full width with its bottom exactly on the top of the viewer's hand row [hand] (the table's bottom without one),
  * so the hand is never covered. In landscape it is at most [LANDSCAPE_WIDTH] wide from the left edge, so the combat area and
- * its damage preview in the middle of the wide table stay visible (CMB-029); there [hand] is the bottom bar's part of the hand
+ * its damage preview in the middle of the wide table stay visible (CMB-029; [PromptPlace.MainButton]: from the right edge, over the
+ * main button, HIS-279); there [hand] is the bottom bar's part of the hand
  * ([handRow]), so the panel stands on the bar, and the hand's cards standing over the battlefield are drawn in front of it
- * ([LocalHandFront], STK-044, owner 2026-11-26).
+ * ([LocalHandFront], STK-044, owner 2026-11-26). [givesWay]: it is a macro's bar or question, not one of the panels those are out of the
+ * way of ([DockedPanels.occupied]).
  */
 @Composable
-fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, content: @Composable () -> Unit) {
-    // WEB-019: on the desktop table a strip bottom-centre or a centred overlay, by [place]
-    LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, content); return }
-    val docked = rememberDockedPanel()
+fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, givesWay: Boolean = false, lit: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
+    // WEB-019: on the desktop table a strip bottom-centre or a centred overlay, by [place]; WEB-144: [lit], the cards its dimming leaves out
+    LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, givesWay, lit, content); return }
+    val docked = rememberDockedPanel(givesWay)
     val placed = remember { arrayOfNulls<Rect>(1) }
     Layout(content = { CompositionLocalProvider(LocalDockedPanel provides docked, content = content) },
         modifier = Modifier.fillMaxSize().handInFront(placed)) { measurables, constraints ->
@@ -70,9 +72,10 @@ fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, conten
             else constraints.maxWidth
         val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom))
         val height = placeable?.height ?: 0
-        docked.stands(TableBounds(0f, (bottom - height).toDp().value, (placeable?.width ?: 0).toDp().value, height.toDp().value))
-        placed[0] = placeable?.let { Rect(0f, (bottom - it.height).toFloat(), it.width.toFloat(), bottom.toFloat()) }
-        layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(0, bottom - placeable.height) }
+        val x = if (place == PromptPlace.MainButton) constraints.maxWidth - width else 0
+        docked.stands(TableBounds(x.toDp().value, (bottom - height).toDp().value, (placeable?.width ?: 0).toDp().value, height.toDp().value))
+        placed[0] = placeable?.let { Rect(x.toFloat(), (bottom - it.height).toFloat(), (x + it.width).toFloat(), bottom.toFloat()) }
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(x, bottom - placeable.height) }
     }
 }
 
@@ -109,8 +112,9 @@ class DockedPanels {
     fun report(key: Any, height: Float) { if (height > 0f) heights[key] = height else heights.remove(key) }
 
     /** TBL-250: an open panel or bar: where it stands (dp on the table; null: a centred overlay, WEB-019), whether it is [hidden] now
-     * (with its eye, or stepping aside for a card's blink, STK-262), and whether it [blocks] the table (an overlay that shows). */
-    data class Place(val bounds: TableBounds?, val hidden: Boolean = false, val blocks: Boolean = false)
+     * (with its eye, or stepping aside for a card's blink, STK-262), and whether it [blocks] the table (an overlay that shows).
+     * [givesWay]: it is a macro's bar or question ([occupied]). */
+    data class Place(val bounds: TableBounds?, val hidden: Boolean = false, val blocks: Boolean = false, val givesWay: Boolean = false)
     private val places = LinkedHashMap<Any, Place>()
     /** [places] as what follows them sees them: changed only when one does, so the measuring that tells of them reads no state. */
     private var shown by mutableStateOf<List<Place>>(emptyList())
@@ -119,6 +123,8 @@ class DockedPanels {
     val covering: List<TableBounds> get() = shown.filter { !it.hidden }.mapNotNull { it.bounds }
     /** WEB-019: a centred overlay dims the table, which takes no input. */
     val blocking: Boolean get() = shown.any { it.blocks }
+    /** STK-271 (owner, 2026-12-23): whether one of the game's own panels is open, hidden with its eye or not: macros' bars and question are out of its way. */
+    val occupied: Boolean get() = shown.any { !it.givesWay }
     fun place(key: Any, place: Place?) {
         if (places[key] == place) return
         if (place == null) places.remove(key) else places[key] = place
@@ -128,9 +134,10 @@ class DockedPanels {
 
 val LocalDockedPanels = compositionLocalOf<DockedPanels?> { null }
 
-/** One panel or bar, telling the table's [DockedPanels] ([panels]; null: drawn without a table) of itself while it is open. */
-class DockedPanel(private val panels: DockedPanels?) {
-    private var place = DockedPanels.Place(null)
+/** One panel or bar, telling the table's [DockedPanels] ([panels]; null: drawn without a table) of itself while it is open. [givesWay]: it is a macro's
+ * bar or question, out of the way of every other. */
+class DockedPanel(private val panels: DockedPanels?, private val givesWay: Boolean = false) {
+    private var place = DockedPanels.Place(null, givesWay = givesWay)
     private fun tell(next: DockedPanels.Place) {
         place = next
         // Drawing nothing (yet), it isn't open
@@ -139,16 +146,16 @@ class DockedPanel(private val panels: DockedPanels?) {
     /** Measured: it stands at [bounds] (dp on the table). */
     fun stands(bounds: TableBounds) { panels?.report(this, bounds.height); tell(place.copy(bounds = bounds)) }
     /** WEB-019: it is a centred overlay, which [blocks] the table while it shows. */
-    fun overlay(blocks: Boolean) { panels?.report(this, 0f); tell(DockedPanels.Place(null, hidden = !blocks, blocks = blocks)) }
+    fun overlay(blocks: Boolean) { panels?.report(this, 0f); tell(DockedPanels.Place(null, hidden = !blocks, blocks = blocks, givesWay = givesWay)) }
     fun hidden(now: Boolean) { if (place.bounds != null) tell(place.copy(hidden = now)) else place = place.copy(hidden = now) }
-    fun closed() { place = DockedPanels.Place(null); panels?.report(this, 0f); panels?.place(this, null) }
+    fun closed() { place = DockedPanels.Place(null, givesWay = givesWay); panels?.report(this, 0f); panels?.place(this, null) }
 }
 
 /** The [DockedPanel] of the panel composing this, open until it leaves. */
 @Composable
-fun rememberDockedPanel(): DockedPanel {
+fun rememberDockedPanel(givesWay: Boolean = false): DockedPanel {
     val panels = LocalDockedPanels.current
-    val panel = remember(panels) { DockedPanel(panels) }
+    val panel = remember(panels, givesWay) { DockedPanel(panels, givesWay) }
     DisposableEffect(panel) { onDispose { panel.closed() } }
     return panel
 }

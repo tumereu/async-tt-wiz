@@ -80,23 +80,23 @@ class EngineCardPlaysTest {
         assertEquals(1, flow.state.player(PlayerId(alice)).manaPool.size)
     }
 
-    // SYS-067 (CR 305.2): lands played through Automatum count one per turn: after the first, a second is greyed as used
-    @Test fun aSecondLandIsGreyedAsUsed() {
+    // SYS-067, TBL-252 (CR 305.2; owner, 2026-12-24): lands played through Automatum count one per turn: after the first, a second is greyed
+    // as a land played already
+    @Test fun aSecondLandIsGreyedAsALandWasPlayed() {
         val (first, second) = table.put(alice, Zone.Hand, "Mountain", "Mountain")
         val state = table.state()
         val played = start(state, assertNotNull(table.plays(state).of(first).single().input)).state
         val greyed = table.plays(played).of(second).single()
         assertNull(greyed.input)
-        assertEquals(CardPlay.Refusal.Used(), greyed.refusal)
+        assertEquals(CardPlay.Refusal.LandPlayed, greyed.refusal)
     }
 
     // TBL-123 (owner, 2026-11-29: a once-per-game special action refused said "this turn"): the engine's limits on uses are
-    // each told in their own period (a turn's, CR 602.5b and 305.2; a game's, a once-per-game special action's; or at all)
+    // each told in their own period (a turn's, CR 602.5b; a game's, a once-per-game special action's; or at all)
     @Test fun aUseLimitIsToldInItsOwnPeriod() {
         assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Game), CardPlays.legacy("Can't activate that: only once each game", false))
         assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Turn),
             CardPlays.legacy("Can't activate that: only 2 time(s) each turn (CR 602.5b)", false))
-        assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Turn), CardPlays.legacy("Can't play that: no land plays left this turn (CR 305.2)", false))
         assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Ever), CardPlays.legacy("Can't activate that: only once", false))
     }
 

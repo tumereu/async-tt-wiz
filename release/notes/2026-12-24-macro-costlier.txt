@@ -1,0 +1,1 @@
+2: A repeated macro stops before a round that would cost more life or use up more than the round you recorded.

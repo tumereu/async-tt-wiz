@@ -1,0 +1,1 @@
+2: A cost that removes several counters now offers only permanents that have enough of them, and when it takes them from among several you choose how many each one gives.

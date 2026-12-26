@@ -115,7 +115,7 @@ object CardFrames {
                 is Step.ForEach -> visit(step.steps)
                 is Step.Repeat -> visit(step.steps)
                 is Step.RepeatWhile -> visit(step.steps)
-                is Step.Bind, is Step.Modify, is Step.Choose, is Step.Manual -> Unit
+                is Step.Bind, is Step.Modify, is Step.Choose, is Step.Vote, is Step.Manual -> Unit
             }
         }
         fun visit(instructions: Instructions) {

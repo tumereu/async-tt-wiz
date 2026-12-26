@@ -1,6 +1,7 @@
 package org.asyncttwiz.e2e
 
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
@@ -46,7 +47,8 @@ class PodBestOfTest : E2e() {
 
         waitUntil("Alice's lobby with the match score") { alice.shows(hasTestTag("lobby-match-score")) }
         waitUntil("the score counts the game") {
-            alice.showsText("Match (best of 1): You 0–1 ${bob.name} · ${bob.name} won the match")
+            alice.shows(hasContentDescription("Match (best of 1): You 0–1 ${bob.name} · ${bob.name} won the match", substring = true)) &&
+                alice.showsText("Best of 1 · ${bob.name} won the match")
         }
         waitUntil("Alice's Ready") { alice.shows(hasTestTag("lobby-ready") and isEnabled()) }
         alice.tagged("lobby-ready").performClick()

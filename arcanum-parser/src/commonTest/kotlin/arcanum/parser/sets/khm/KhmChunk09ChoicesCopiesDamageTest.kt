@@ -222,7 +222,8 @@ class KhmChunk09ChoicesCopiesDamageTest {
             targets = listOf(slot("creature", creatureYouControl)), rules = asSorcery),
     )
 
-    // CR 111.4, 205.4a: a snow artifact token with its name; CR 608.2g, 305.9: a spell cast as it resolves, the cards not cast to the bottom
+    // CR 111.4, 205.4a: a snow artifact token with its name; CR 608.2g: a spell cast as it resolves, the cards not cast to the bottom; CR 601.3e: each card
+    // judged as the spell it would be (a land's Adventure too)
     @Test
     fun brynjaFrostCarver() {
         val looked = Objects.Bound("looked")
@@ -241,8 +242,7 @@ class KhmChunk09ChoicesCopiesDamageTest {
             activated(cost(mana("{3}"), tap), create(TokenSpec.Defined(manalith))),
             activated(cost(mana("{6}{R}{G}"), tap),
                 doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(4), fromTop = true), Players.You, bind = "looked")),
-                Step.Choose(Choice.Objects(nonland, n(0), n(1), from = looked), bind = "chosen", chooser = Players.You),
-                doing(Effect.Cast(chosen, PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+                doing(Effect.Cast(looked, PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1, resultingSpell = nonland)),
                 doing(Effect.Move(Objects.Where(looked, inZone(Zone.Library)), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))),
         )
     }

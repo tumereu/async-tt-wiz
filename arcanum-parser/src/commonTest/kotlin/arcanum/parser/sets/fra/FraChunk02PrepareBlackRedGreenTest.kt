@@ -177,7 +177,7 @@ class FraChunk02PrepareBlackRedGreenTest {
                 {T}: Add {C}. This mana can't be spent to cast spells from your hand.
             """,
         ) to abilities(entersPrepared, activated(cost(tap),
-            Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{C}")!!), restriction = not(ObjectFilter.WasCast(Zone.Hand))), Players.You)))),
+            Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{C}")!!), restriction = not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))))), Players.You)))),
         card(
             name = "Spirit Binding",
             cost = "{2}{R/G}",

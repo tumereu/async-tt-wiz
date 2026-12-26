@@ -40,6 +40,7 @@ import arcanum.api.TokenSpec
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
@@ -331,8 +332,7 @@ class RvrChunk04EffectsTest {
         text = "When this creature enters, it deals 2 damage to target opponent and 2 damage to up to one target creature or planeswalker.",
     ) parsesTo abilities(
         triggered(entersSelf,
-            damage(2, Recipients(players = Players.Target("opponent"))),
-            damage(2, toObjects(target("permanent"))),
+            atOnce(damage(2, Recipients(players = Players.Target("opponent"))), damage(2, toObjects(target("permanent")))),
             targets = listOf(targetOpponent, slot("permanent", or(creature, planeswalker), min = 0))),
     )
 

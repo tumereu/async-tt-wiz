@@ -249,15 +249,16 @@ object KeywordExpansions {
                 Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile), postBind = "rebound")),
                 Step.Do(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.Upkeep, PlayerFilter.You)),
                     Instructions(steps = listOf(Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("rebound"), withoutPaying = true, how = PlayKind.Cast, caster = Players.You))), player = Players.You))))))))),
-            condition = Condition.CastFrom(Zone.Hand, of = Objects.Self), affects = Affected.Objects(Objects.Self)))
+            // xln fixes: "If this spell was cast from your hand" (CR 702.88a): its controller's, not an opponent's (CR 400.3)
+            condition = Condition.CastFrom(Zone.Hand, of = Objects.Self, owner = PlayerFilter.You), affects = Affected.Objects(Objects.Self)))
         // CR 702.147a: "This creature can't block" and "When this creature attacks, sacrifice it at end of combat."
         Keyword.Decayed -> listOf(
             Ability.Static(listOf(Mechanic.CantBlock(attackers = ObjectFilter.Any)), affects = Affected.Objects(Objects.Self)),
             Ability.Triggered(Trigger.On(EventPattern.Attack(ObjectFilter.Is(Objects.Self))),
                 steps(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.EndOfCombat, whose = PlayerFilter.Any)),
                     steps(Effect.Sacrifice(Objects.Self, by = Players.You))))))
-        // CR 702.124a: deck construction in Commander only
-        Keyword.Partner -> emptyList()
+        // CR 702.124a, k: deck construction in Commander only
+        Keyword.Partner, Keyword.ChooseABackground -> emptyList()
         // CR 702.28b: can't be blocked by creatures without shadow, and can block only creatures with shadow
         Keyword.Shadow -> static(Mechanic.CantBeBlockedBy(ObjectFilter.Not(has(Keyword.Shadow))), Mechanic.CanBlockOnly(has(Keyword.Shadow)))
         // CR 702.92a: "When this Equipment enters, create a 0/0 black Phyrexian Germ creature token, then attach this
@@ -723,7 +724,7 @@ object KeywordExpansions {
                     Instructions(steps = listOf(Step.Do(Effect.Move(returned, Destination(Zone.Battlefield, tapped = true, controller = Players.You))))))),
             )
         }
-        // CR 701.39a, b: a +1/+1 counter on each of the targets
+        // CR 701.41a: a +1/+1 counter on each of the targets
         is KeywordAction.Support -> listOf(Step.Do(Effect.PutCounters(Objects.Target(action.slot), CounterKind.PowerToughness(1, 1), Value.Fixed(1))))
         // CR 701.57a: exile cards from the top until a nonland card with mana value N or less; you may cast it without paying its mana
         // cost if the resulting spell's mana value is N or less, else put it into your hand; the rest on the bottom in a random order; exiled face up, not revealed (CR 406.3, 701.20a)
@@ -737,14 +738,15 @@ object KeywordExpansions {
                 Step.If(Condition.Not(Condition.Did("discover-cast")), listOf(Step.Do(Effect.Move(Objects.Bound("discovered"), Destination(Zone.Hand))))),
                 Step.Do(Effect.Move(Objects.Bound("discover-rest"), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
         }
-        // CR 701.63a: its controller puts N +1/+1 counters on it or creates an N/N white Spirit creature token (counters only while it is
-        // on the battlefield); enduring 0 does nothing (701.63b)
+        // CR 701.63a: its controller puts N +1/+1 counters on it, or creates an N/N white Spirit creature token unless they did (also when no
+        // counter could be put on it, or it is gone); enduring 0 does nothing (701.63b). One permanent's: an engine has each of several choose
         is KeywordAction.Endure -> listOf(Step.If(Condition.Compare(action.count, Comparison.Greater, Value.Fixed(0)), then = listOf(
             Step.Choose(Choice.Option(listOf(ENDURE_COUNTERS, ENDURE_SPIRIT)), bind = "endure", chooser = Players.ControllerOf(action.objects)),
             Step.If(Condition.And(listOf(Condition.Chose("endure", ENDURE_COUNTERS), Condition.ObjectMatches(action.objects, ObjectFilter.InZone(Zone.Battlefield)))),
-                then = listOf(Step.Do(Effect.PutCounters(action.objects, CounterKind.PowerToughness(1, 1), action.count))),
-                otherwise = listOf(Step.Do(Effect.CreateToken(TokenSpec.Defined(SPIRIT_TOKEN, power = action.count, toughness = action.count), Value.Fixed(1),
-                    Players.ControllerOf(action.objects))))))))
+                then = listOf(
+                    Step.Do(Effect.PutCounters(action.objects, CounterKind.PowerToughness(1, 1), action.count, postBind = "endured")),
+                    Step.If(Condition.Not(Condition.NonEmpty("endured")), then = listOf(spiritFor(action)))),
+                otherwise = listOf(spiritFor(action))))))
         // CR 701.48a: you may reveal a Lesson card you own from outside the game and put it into your hand, or discard a card to draw a
         // card
         KeywordAction.Learn -> listOf(
@@ -796,8 +798,16 @@ object KeywordExpansions {
         Step.Do(Effect.Reveal(Objects.Bound("lesson"))),
         Step.Do(Effect.Move(Objects.Bound("lesson"), Destination(Zone.Hand))))
 
-    private const val ENDURE_COUNTERS = "+1/+1 counters"
-    private const val ENDURE_SPIRIT = "Spirit token"
+    /** The two ways to endure (CR 701.63a), as the options of the choice. */
+    const val ENDURE_COUNTERS = "+1/+1 counters"
+    const val ENDURE_SPIRIT = "Spirit token"
+
+    private fun spiritFor(action: KeywordAction.Endure): Step =
+        Step.Do(Effect.CreateToken(enduredSpirit(action.count), Value.Fixed(1), Players.ControllerOf(action.objects)))
+
+    /** The [count]/[count] white Spirit creature token enduring creates (CR 701.63a). */
+    fun enduredSpirit(count: Value): TokenSpec = TokenSpec.Defined(SPIRIT_TOKEN, power = count, toughness = count)
+
     private const val LEARN_LESSON = "a Lesson card from outside the game"
     private const val LEARN_RUMMAGE = "discard a card to draw a card"
     private const val LEARN_NOTHING = "nothing"

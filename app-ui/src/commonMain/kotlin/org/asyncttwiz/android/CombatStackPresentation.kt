@@ -410,8 +410,8 @@ object CombatStackPresentation {
     fun stack(board: BoardState, cardWidth: Float, cardHeight: Float): StackGeometry {
         require(cardWidth > 0 && cardHeight >= cardWidth)
         val ids = CombatStackRules.stack(board).cards
-        val visible = ids.take(1).map { id ->
-            val card = requireNotNull(CombatStackRules.inspection(board, id)).copy(tapped = false)
+        val visible = ids.take(1).mapNotNull { id ->
+            val card = CombatStackRules.inspection(board, id)?.copy(tapped = false) ?: return@mapNotNull null.also { cardless(board, id) }
             val effect = board.stackEffects.find { it.id == id }
             OccurrenceDrawing(id, card, TableBounds(0f, 0f,
                 cardWidth, cardHeight), effect != null, effect?.frozen != null,
@@ -419,6 +419,19 @@ object CombatStackPresentation {
         }
         return StackGeometry(maxOf(cardWidth, visible.maxOfOrNull { it.bounds.x + it.bounds.width } ?: 0f),
             maxOf(cardHeight, visible.maxOfOrNull { it.bounds.y + it.bounds.height } ?: 0f), ids.size, visible, ids.toList())
+    }
+
+    /** Fault report N9V6GN: the Stack's top entry [id] has no card to draw on [board]: it isn't drawn (the table is), and it is reported once. */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    private fun cardless(board: BoardState, id: String) {
+        val seen = leftOut.load()
+        if (id in seen) return
+        leftOut.store((seen + id).toList().takeLast(50).toSet())
+        val effect = board.stackEffects.find { it.id == id }
+        org.asyncttwiz.protocol.Faults.report("CombatStackPresentation", "Stack entry without its card", mapOf("entry" to id,
+            "source" to (effect?.sourceId ?: "no entry data"), "kind" to effect?.item?.kind.toString(),
+            "stack" to CombatStackRules.stack(board).cards.joinToString(), "entries" to board.stackEffects.joinToString { "${it.id} from ${it.sourceId}" },
+            "turn" to "${board.turn.number} ${board.turn.step}"))
     }
 
     fun label(state: TableBoard, drawing: OccurrenceDrawing): String {

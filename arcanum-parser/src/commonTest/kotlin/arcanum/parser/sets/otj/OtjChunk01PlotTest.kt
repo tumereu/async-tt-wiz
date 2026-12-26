@@ -163,7 +163,7 @@ class OtjChunk01PlotTest {
         """,
     ) parsesTo abilities(
         Keyword.Prowess,
-        triggered(on(EventPattern.Cast(and(or(instant, sorcery), ObjectFilter.Multicolored, spellFilter), PlayerFilter.You, from = Zone.Hand)),
+        triggered(on(EventPattern.Cast(and(or(instant, sorcery), ObjectFilter.Multicolored, spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), PlayerFilter.You, from = Zone.Hand)),
             doing(Effect.SpellGets(Objects.EventObject(EventRole.Object), listOf(Mechanic.Replacement(
                 EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), from = Zone.Stack, to = Zone.Graveyard, resolving = true),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile)), Modification.EntersMarked(ObjectMark.Plotted))))))),

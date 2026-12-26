@@ -334,7 +334,7 @@ fun GameState.apply(change: Change); fun GameState.revert(change: Change)   // t
 
 | Group | For | Functions |
 | --- | --- | --- |
-| `CastScreen` | a host's cast and activation screens | `castCosts`, `selection`, `finishable`, `finishableWith`, `fillPayment`, `announcedMayPay`, `anyReduction`, `refusal` |
+| `CastScreen` | a host's cast and activation screens | `castCosts`, `selection`, `finishable`, `finishableWith`, `fillPayment`, `announcedMayPay`, `announcedRefusal`, `payableWithGaps`, `refusal` |
 | `CombatDeclarations` | declaring attackers and blockers | `attackCosts`, `blockCosts` |
 | `Inspect` | a host's Inspect | `explain` (one object or several), `restrictions`, `lastKnown`, `events` |
 | `Host` | a host running games | `shouldPassFor`, `passCheck`, `decider`, `loopKey`, `visible`, `revealed`, `unknownOrder`, `reorderUnknown`, `samePosition` |

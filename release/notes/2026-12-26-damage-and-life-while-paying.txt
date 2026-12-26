@@ -1,0 +1,1 @@
+3: When your lands' damage is prevented or increased, or a cost is half your life, the game now knows exactly what you can pay for, and Autotap uses your lands in an order that works.

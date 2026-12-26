@@ -1,0 +1,1 @@
+2: A spell another player gained control of now counts as theirs: you are stopped to respond to it, and its text says who "you" is.

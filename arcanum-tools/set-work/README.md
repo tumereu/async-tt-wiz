@@ -63,6 +63,13 @@ least 90% legal or restricted in Vintage, never set type `funny` or `memorabilia
 playtest grab-bags aren't candidates. Sets not released yet, sets without cards and online-only sets are left out. The
 order only keeps progress easy to follow; it needn't be exact.
 
+## Card lists
+Single cards from any printings are done the same way as a set: `<plan>/names.txt` makes `<CODE>` a card list (one name per
+line, a card's whole name or its front face's; `#` comments; `== Title` starts a group, and each group becomes one chunk).
+`<CODE>` must not be a real set's code. Every step and script below takes it like a set's; only the close differs: the names
+go into `supported-cards.txt` under a comment naming the list, not into `supported-sets.txt`; `setSupport` checks them only
+with `-Psets=<CODE>` (`merge-to-master.sh` does so at the close); and the release note is the coordinator's.
+
 ## Steps
 Below, `<code>` is the set code in lower case, `<CODE>` in upper case, `<plan>` is `~/projects/atw-cache/set-plans/<CODE>`,
 `bin/` is `arcanum-tools/set-work/bin/`, and `<wt>` the set's worktree. Prompts are in [prompts.md](prompts.md); fill in
@@ -103,7 +110,10 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
      Supported cards changed outside the set, cube changes and cards no longer read must be 0 or named with a reason.
    - Merge the accepted chunk: `bin/merge-to-master.sh <code> --chunk` in `<wt>`. Exit 4 (conflict with master): the next
      worker's `sync-master.sh` meets it, resolves it and reruns `set-tests.sh <code> --full`; retry the merge after its
-     chunk. Exit 5 (checks failed on the merge with master, the app's included: the script goes through the merge gate,
+     chunk. (A conflict only in the generated test-card fixture, the parser's VERSION line or both isn't one: the gate
+     and `sync-master.sh` take master's fixture and record it again, a build that can wait an hour for a slot, so
+     `sync-master.sh` may need to run in the background; stopped midway, `git merge --abort` and run it again.)
+     Exit 5 (checks failed on the merge with master, the app's included: the script goes through the merge gate,
      `scripts/merge-gate.sh`): give the failures to the next worker ("First fix:" in its prompt).
      Exit 3: retry in a few minutes. With no worker left to run, send a fix worker with just that.
    - Stop the worker (TaskStop), even if it says it is waiting for background work: a finished worker woken later by a

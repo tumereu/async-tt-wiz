@@ -76,9 +76,13 @@ object StackLine {
     fun entryPieces(play: TableBoard, top: String, viewer: String, names: Map<String, String>): List<StackTextPiece>? {
         val effect = play.board.stackEffects.singleOrNull { it.id == top } ?: return null
         val item = effect.item ?: return null
-        val who = if (item.controller == viewer) "You" else PlayerNames.of(names, item.controller, "The other player", "StackLine")
+        fun called(player: String) = PlayerNames.of(names, player, "The other player", "StackLine")
+        val decoded = StackAbilityText.decoded(item)
+        // CR 112.2 (push review 2026-12-24): who cast a spell stays so when another player gains control of it; its "you" and colours are its controller's
+        val caster = decoded?.controller?.value ?: item.controller
+        val who = if (caster == viewer) "You" else called(caster)
         // STK-212: the viewer's own entry is "Your copy of …", never "You's"
-        val whose = if (item.controller == viewer) "Your" else "$who's"
+        val whose = if (item.controller == viewer) "Your" else "${called(item.controller)}'s"
         val card = CombatStackRules.inspection(play.board, top)
         val visible = card != null && !effect.faceDown && (effect.frozen != null || CardVisibility.isVisibleFaceUp(play.board, card, viewer))
         val face = if (!visible || card == null) null else play.definitions.firstOrNull { it.digest == card.definition }?.definition?.faces
@@ -92,7 +96,7 @@ object StackLine {
             MtgStackKind.Activated, MtgStackKind.Triggered -> ability?.let { if (it.copy) it.name else "${it.source}'s ${it.kind.replaceFirstChar { c -> c.lowercase() }}" }
                 ?: unnamed(visible, "$whose ability", top)
         }
-        val engine = if (visible) StackAbilityText.decoded(item) else null
+        val engine = decoded.takeIf { visible }
         // The effect with its targets in place (owner 2026-11-07); the targets it doesn't name follow it
         val targeted = if (engine != null) StackAbilityText.targetedEffect(engine, face?.rulesText, name) else null
         if (engine != null && targeted != null) noteShort(top, StackAbilityText.text(engine, face?.rulesText), targeted.text { "<target>" })

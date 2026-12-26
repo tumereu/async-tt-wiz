@@ -1,0 +1,1 @@
+2: A copy of a spell whose targets depend on its X now asks whether you want to choose new targets for it; it used to keep the old ones without asking.

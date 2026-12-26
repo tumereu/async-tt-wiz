@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * A loop repeated many times (a host's shortcut, CR 732.2a) can grow a life total, counters or marked damage past what a number
+ * A loop repeated many times (a host's shortcut, CR 733.2a) can grow a life total, counters or marked damage past what a number
  * holds: they stay at the largest number instead of wrapping around to a negative one (a player at a huge life total never
  * loses for it, CR 104.3b, 704.5a).
  */

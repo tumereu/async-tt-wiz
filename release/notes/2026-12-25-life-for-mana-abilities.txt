@@ -1,0 +1,1 @@
+3: Mana abilities that cost mana themselves can now be paid for with life where the rules allow it (Phyrexian mana, or "you may pay 2 life rather than pay that mana"), so spells you can afford that way are castable.

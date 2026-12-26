@@ -2,6 +2,7 @@ package arcanum.parser.sets.m20
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -64,8 +65,7 @@ class M20Chunk03aEffectsTest {
     ) parsesTo abilities(
         loyalty(1, damage(2, toAny), targets = listOf(anyTarget)),
         loyalty(-2,
-            damage(4, toObjects(target("creature"))),
-            damage(2, Recipients(players = Players.ControllerOf(target("creature")))),
+            atOnce(damage(4, toObjects(target("creature"))), damage(2, Recipients(players = Players.ControllerOf(target("creature"))))),
             targets = listOf(slot("creature", creature))),
         loyalty(-8,
             damage(10, Recipients(objects = Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("player"))))),

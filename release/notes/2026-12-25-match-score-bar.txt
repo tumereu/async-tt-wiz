@@ -1,0 +1,1 @@
+2: The lobby of a pod's game now shows the match score as one bar, you on the left and the other player on the right. It turns teal once the match is won, with the winner's number in gold.

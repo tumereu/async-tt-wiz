@@ -29,6 +29,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import kotlin.test.Test
@@ -61,7 +62,7 @@ class AkhChunk03AftermathTest {
             Maiming deals 2 damage to target creature and 2 damage to target player or planeswalker.
         """) to abilities(
             Keyword.Aftermath,
-            spell(damage(2, toObjects(target("creature"))), damage(2, Recipients(target = "player or planeswalker")),
+            spell(atOnce(damage(2, toObjects(target("creature"))), damage(2, Recipients(target = "player or planeswalker"))),
                 targets = listOf(creatureSlot(), playerOrPlaneswalker)),
         ),
     )

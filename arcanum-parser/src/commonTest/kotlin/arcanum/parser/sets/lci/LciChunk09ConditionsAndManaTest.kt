@@ -231,7 +231,7 @@ class LciChunk09ConditionsAndManaTest {
             Step.Do(Effect.Move(Objects.Each(and(creature, inZone(Zone.Graveyard), not(ObjectFilter.Is(Objects.Bound("sacrificed"))))),
                 Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.Each(and(creature, inZone(Zone.Graveyard),
                     not(ObjectFilter.Is(Objects.Bound("sacrificed"))))))))),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 106.6, 106.6a: only for a creature spell of the chosen type, which can't be countered

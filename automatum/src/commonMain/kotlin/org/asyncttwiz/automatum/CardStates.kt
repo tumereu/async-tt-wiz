@@ -44,10 +44,17 @@ internal object CardStates {
         }
     }
 
-    /** [o]'s states as the chip reads them, the most telling first; [statuses] its statuses as its view has them. */
-    fun words(o: GameObject, statuses: List<ObjectStatus>): List<String> = words(o, Shown(statuses))
+    /** TBL-253 (owner, 2026-12-25): what a permanent someone voted for in the vote being taken says (CR 701.38). */
+    const val VOTED = "Voted"
 
-    private fun words(o: GameObject, shown: Shown): List<String> = buildList {
+    /** Whether [id] has a vote in the vote being taken on [state]. */
+    fun voted(state: GameState, id: arcanum.engine.state.ObjectId): Boolean = state.pending?.voting?.votes.orEmpty().any { it.choice == id }
+
+    /** [o]'s states as the chip reads them, the most telling first; [statuses] its statuses as its view has them, [voted] as [voted] says. */
+    fun words(o: GameObject, statuses: List<ObjectStatus>, voted: Boolean = false): List<String> = words(o, Shown(statuses), voted)
+
+    private fun words(o: GameObject, shown: Shown, voted: Boolean): List<String> = buildList {
+        if (voted) add(VOTED)
         if (ObjectMark.RingBearer in o.marks) add("Ring-bearer")
         if (shown.goadedBy.isNotEmpty()) add("Goaded")
         if (o.phasedOut) add("Phased out")
@@ -70,6 +77,8 @@ internal object CardStates {
         is ObjectMark.Named -> mark.name.replaceFirstChar { it.uppercase() }
         // Shown otherwise: as its own word first, by [doors], or as a face-down permanent
         ObjectMark.RingBearer, is ObjectMark.Unlocked, ObjectMark.Manifested, ObjectMark.Cloaked -> null
+        // Not shown: being embalmed (CR 702.128b) matters only to the copy exceptions its own card states
+        ObjectMark.Embalmed -> null
     }
 
     /** A Room's doors (CR 709.5): nothing while both are locked. */
@@ -94,7 +103,7 @@ internal object CardStates {
         objectName: (arcanum.engine.state.ObjectId) -> String? = { id -> state.obj(id)?.let { it.definition.faces.getOrNull(it.face)?.name } }): List<EffectChange> = buildList {
         fun who(id: String) = if (id == viewer) "you" else PlayerNames.of(names, id, "the opponent", "CardStates")
         val shown = Shown(statuses)
-        for (word in words(o, shown)) when (word) {
+        for (word in words(o, shown, voted(state, o.id))) when (word) {
             "Ring-bearer" -> {
                 val tempted = state.player(o.controller ?: o.owner).statuses.playerStatus<PlayerStatus.RingTempted>()?.times ?: 0
                 val level = tempted.coerceIn(1, RulesGlossary.ringLevels.size)

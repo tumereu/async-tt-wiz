@@ -310,6 +310,16 @@ class ExampleCardsTest {
         assertEquals(1, DefinitionChecks.problems(onDeath(EventRole.OtherCombatant)).size)
         // grn chunk 04, CR 603.10a: the object a zone change tests ("that creature" of "enters or dies": the one that died, as it last existed)
         assertEquals(emptyList(), DefinitionChecks.problems(onDeath(EventRole.Object)))
+        // grn sweep, CR 603.2, 708.8: with several events, a role every one of them has: turning a permanent face up makes no new object, so
+        // "it" of "enters or is turned face up" is the event's object, never an "after" one that event lacks
+        val entersOrTurnedUp = Trigger.On(listOf(EventPattern.ZoneChange(ObjectFilter.Type(CardType.Creature), to = Zone.Battlefield),
+            EventPattern.TurnedFaceUp(ObjectFilter.Type(CardType.Creature))))
+        fun onEitherEvent(role: EventRole) = CardDefinition(Layout.Normal, listOf(FaceDefinition("Unveiled Ledger", abilities = listOf(
+            Ability.Triggered(entersOrTurnedUp, Instructions(steps = listOf(Step.Do(Effect.Tap(Objects.EventObject(role))))))))))
+        assertEquals(1, DefinitionChecks.problems(onEitherEvent(EventRole.After)).size)
+        assertEquals(emptyList(), DefinitionChecks.problems(onEitherEvent(EventRole.Object)))
+        assertEquals(setOf(EventRole.Object, EventRole.Before, EventRole.After), DefinitionChecks.eventRoles(entersOrTurnedUp.events.first()))
+        assertEquals(setOf<EventRole>(EventRole.Object), DefinitionChecks.eventRoles(entersOrTurnedUp.events.last()))
         // CR 614.1a, 614.6: a replacement's "instead" instructions run with the event it replaces, not the trigger's: a cast trigger
         // giving the spell "exile it instead of putting it into your graveyard as it resolves" reads that zone change's card
         val cast = Trigger.On(EventPattern.Cast(ObjectFilter.Type(CardType.Instant), PlayerFilter.You))

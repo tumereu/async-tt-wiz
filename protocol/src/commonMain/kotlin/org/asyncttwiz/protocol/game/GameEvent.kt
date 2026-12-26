@@ -33,6 +33,14 @@ data class GameEvent(
     /** The first step when it is an assumed input (I-D56 §13: an assumed input always begins its own event). */
     val assumed: EngineStep? get() = engine?.steps?.firstOrNull { it.input != null }?.takeIf { it.assumedBy != null }
 
+    /** Whether its author is asked every choice of theirs from this event on ([EventBuilder.everyChoice]: a macro recorded or repeated), or null
+     * where it changes nothing about that. */
+    val everyChoice: Boolean? get() = engine?.steps?.takeWhile { it.input == null }
+        ?.firstNotNullOfOrNull { step -> step.changes.firstNotNullOfOrNull { change -> (change as? Change.AskedEveryChoice)?.takeIf { it.player.value == author }?.after } }
+
+    /** Whether the line it starts put the libraries' unknown parts in a new order ([EventBuilder.startLine]). */
+    val reshuffles: Boolean get() = engine?.steps?.firstOrNull()?.let { step -> step.input == null && step.changes.any { it is Change.Reorder } } == true
+
     /** The line this event starts (I-D56 §9: its first step reshuffles the libraries' unknown parts), or null. */
     val startsLine: Int? get() = table.firstNotNullOfOrNull { (it as? TableChange.LineMoved)?.takeIf { m -> m.before.number != m.after.number }?.after?.number }
 }
@@ -65,7 +73,8 @@ data class EnginePart(val timestampBefore: Long, val steps: List<EngineStep>) {
 }
 
 /** [input] and the [changes] [arcanum.engine.Engine.perform] made for it; [input] null for a host's own changes made
- * without the engine (a new line's reshuffle of the libraries' unknown parts, I-D56 §9). [assumedBy]: the input is the
+ * without the engine (a new line's reshuffle of the libraries' unknown parts, I-D56 §9; a player asked every choice from here on,
+ * [EventBuilder.everyChoice]). [assumedBy]: the input is the
  * other player's, assumed by this player (I-D56 §3); confirmed when that player's local head moves past it. */
 @Serializable
 data class EngineStep(val input: Input? = null, val changes: List<Change>, val assumedBy: PlayerId? = null)

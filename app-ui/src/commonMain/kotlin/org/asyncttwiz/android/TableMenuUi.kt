@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material3.*
@@ -38,7 +39,8 @@ private val tempPileName = Regex("temp [1-4]")
 
 /** Semantic names, not font-dependent unicode. Values and P/T arithmetic remain actual text. */
 fun menuIcon(name: String): ImageVector {
-    val n = name.lowercase()
+    // An entry marked experimental keeps its own icon
+    val n = name.lowercase().removeSuffix(" (experimental)")
     return when {
         n == "timeline" -> Icons.Outlined.History
         n == "game log" -> Icons.AutoMirrored.Outlined.ListAlt
@@ -49,16 +51,12 @@ fun menuIcon(name: String): ImageVector {
         n == "autoplay" -> Icons.Outlined.Autorenew
         n == "clear answer" -> Icons.Outlined.DeleteOutline
         // Macros (owner 2026-12-06)
-        n == "record macro" -> Icons.Outlined.FiberManualRecord
+        n == "record macro" -> Icons.Filled.FiberManualRecord
         n == "macros" -> Icons.Outlined.Repeat
         n == "stop recording" || n == "stop" -> Icons.Outlined.StopCircle
         n == "delete macro" -> Icons.Outlined.DeleteOutline
-        n == "skip to end" -> Icons.Outlined.SkipNext
-        n == "skip 10" -> Icons.Outlined.FastForward
-        n == "stop here" -> Icons.Outlined.PanTool
+        n == "review" -> Icons.Outlined.Checklist
         n.startsWith("repeat ×") -> Icons.Outlined.Repeat
-        n == "decrease rounds" -> Icons.Outlined.Remove
-        n == "increase rounds" -> Icons.Outlined.Add
         n == "ready" -> Icons.Outlined.CheckCircleOutline
         // Automatum's quick actions (CMB-028, CMB-029, CMB-034, TRN-059): each its own icon, before the generic matches
         n == "pass" -> Icons.AutoMirrored.Outlined.ArrowForward
@@ -180,11 +178,12 @@ fun swordsIcon(name: String): Boolean {
     return n.startsWith("rest →") || "declare" in n && n != "declare blockers"
 }
 
-/** Bounded context panel: wrap content, never reserve an empty fullscreen sheet. */
+/** Bounded context panel: wrap content, never reserve an empty fullscreen sheet. [footer]: what stays in sight under the scrolling
+ * [content], however long that is. */
 @Composable
 fun TableMenuPanel(onDismiss: () -> Unit, width: Dp = 384.dp, title: String? = null,
     border: Color? = null, titleDescription: String? = title, titleColor: Color? = null,
-    gap: Dp = 4.dp, contentPadding: Dp = 12.dp, content: @Composable ColumnScope.() -> Unit) {
+    gap: Dp = 4.dp, contentPadding: Dp = 12.dp, footer: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         MenuWindowDimming()
         val bubbles = rememberRefusalBubbles()
@@ -200,7 +199,7 @@ fun TableMenuPanel(onDismiss: () -> Unit, width: Dp = 384.dp, title: String? = n
             .semantics { titleDescription?.let { paneTitle = it } },
             color = Color.White, contentColor = MenuInk, shape = RoundedCornerShape(10.dp),
             border = border?.let { BorderStroke(2.dp, it) }, shadowElevation = 12.dp) {
-            Column(Modifier.padding(contentPadding).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+            val scrolling: @Composable (Modifier) -> Unit = { place -> Column(place.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
                 if (title != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (titleColor != null) {
                         Box(Modifier.size(24.dp).background(titleColor))
@@ -210,6 +209,11 @@ fun TableMenuPanel(onDismiss: () -> Unit, width: Dp = 384.dp, title: String? = n
                     ManualActionSquare("Close", "", bordered = false, onClick = onDismiss)
                 }
                 CompositionLocalProvider(LocalRefusalBubbles provides bubbles) { content() }
+            } }
+            if (footer == null) scrolling(Modifier.padding(contentPadding))
+            else Column(Modifier.padding(contentPadding), verticalArrangement = Arrangement.spacedBy(gap)) {
+                scrolling(Modifier.weight(1f, fill = false))
+                CompositionLocalProvider(LocalRefusalBubbles provides bubbles) { footer() }
             }
         }
         // TBL-118: the panel is a window of its own: its shakes' bubbles show in it

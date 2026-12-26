@@ -1,0 +1,1 @@
+2: A mode whose target depends on X, such as "Exile target creature with mana value X or less", can now be chosen. It was greyed when nothing fitted X = 0.

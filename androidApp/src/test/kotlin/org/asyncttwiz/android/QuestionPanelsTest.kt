@@ -190,6 +190,18 @@ class QuestionPanelsTest {
         assertEquals(listOf<Answer>(Answer.ColorChoice(arcanum.api.Color.Green)), q.answers)
     }
 
+    // STK-287 (owner, 2026-12-23), CR 106.7: "one mana of any type that a land you control could produce" with a land that makes {C}: a
+    // {C} button after the colours, which answers colourless
+    @Test fun aColourOrColorless() {
+        kit.opening()
+        val line = "{T}: Add one mana of any type that a land you control could produce."
+        val q = show(Decision.ChooseColor(id("color-colorless"), kit.me, spark(), listOf(arcanum.api.Color.Blue, arcanum.api.Color.Green), colorless = true), line)
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/color-colorless.png",
+            "Choosing the type of mana a land could produce: the swatch buttons Blue and Green, then a {C} button, Colorless, after them.")
+        compose.onNodeWithText("Colorless").performClick()
+        assertEquals(listOf<Answer>(Answer.Colorless), q.answers)
+    }
+
     // STK-263 (owner, 2026-12-23), CR 106.1a: two mana of different colours: one panel where two colours are tapped on, then OK; OK
     // waits for exactly two, and a tap takes a colour back off
     @Test fun twoDifferentColours() {
@@ -530,20 +542,23 @@ class QuestionPanelsTest {
     @Test fun anOrderOfSpellsToCast() {
         val (q, cards) = showOrder("Order to cast, first cast first", "You may cast any number of spells from among them without paying their mana costs.")
         compose.onNode(hasText("Order to cast") and isHeading()).assertExists()
-        compose.onNodeWithText("Drag the cards into order, or tap them in order: 1 is cast first, so it resolves last.").assertExists()
+        compose.onNodeWithText("Drag them by their handles into order, then OK: 1 is cast first, so it resolves last.").assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/questions/order-to-cast.png",
-            "Several spells to cast one after another as something resolves: the panel is titled \"Order to cast\", its hint says \"1 is cast first, so it resolves last.\", the three cards numbered from 1 below.")
+            "Several spells to cast one after another as something resolves: the panel is titled \"Order to cast\", its hint says \"1 is cast first, so it resolves last.\", and the three spells are rows with their card and text, 1 at the top, each with a handle to drag it by.")
+        // The first row dragged under the second, by its handle
+        compose.onAllNodesWithContentDescription("Drag to reorder").onFirst().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 8f)) }; up() }
+        compose.waitForIdle()
         compose.onNodeWithText("OK").performClick()
-        assertEquals(listOf<Answer>(Answer.Objects(cards)), q.answers)
+        assertEquals(listOf<Answer>(Answer.Objects(listOf(cards[1], cards[0], cards[2]))), q.answers)
     }
 
     // STK-054, CR 707.10d (owner, 2026-12-24): several copies to put on the Stack, 1 the first there, so it resolves last
     @Test fun anOrderOfCopies() {
         showOrder("Order the copies: the first one chosen goes on the Stack first", "Copy target instant or sorcery spell for each other target it could have.")
         compose.onNode(hasText("Order the copies") and isHeading()).assertExists()
-        compose.onNodeWithText("Drag the cards into order, or tap them in order: 1 goes on the Stack first, so it resolves last.").assertExists()
+        compose.onNodeWithText("Drag them by their handles into order, then OK: 1 goes on the Stack first, so it resolves last.").assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/questions/order-copies.png",
-            "Several copies to put on the Stack: the panel is titled \"Order the copies\", its hint says \"1 goes on the Stack first, so it resolves last.\", the three cards numbered from 1 below.")
+            "Several copies to put on the Stack: the panel is titled \"Order the copies\", its hint says \"1 goes on the Stack first, so it resolves last.\", and there is a row for each copy with its card and text, 1 at the top, each with a handle to drag it by.")
     }
 
     // STK-182, CR 118.12 (owner, 2026-12-24): the ways to pay a cost say on their buttons what each takes, on as many lines as that needs (a button's

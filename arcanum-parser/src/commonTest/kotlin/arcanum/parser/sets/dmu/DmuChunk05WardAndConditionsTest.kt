@@ -80,7 +80,8 @@ class DmuChunk05WardAndConditionsTest {
         Keyword.Vigilance,
         Keyword.Ward(manaCost("{2}")),
         static(has(Keyword.Vigilance), affects = Objects.Each(and(another, sub("Zombie"), you))),
-        triggered(dies(and(another, legendary, creature, you)), doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.EventObject(arcanum.api.EventRole.After), except = listOf(
+        // the creature as it last existed on the battlefield, not its card (CR 603.10a, 608.2h, 707.2)
+        triggered(dies(and(another, legendary, creature, you)), doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.EventObject(arcanum.api.EventRole.Before), except = listOf(
             CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)),
             CopyException.PowerToughness(2, 2),
             CopyException.Colors(listOf(ColorRef.Literal(Color.Black)), add = true),

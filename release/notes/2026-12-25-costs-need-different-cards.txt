@@ -1,0 +1,1 @@
+2: When an effect lets you pay a cost with several parts, such as "sacrifice an artifact and a creature", one card can no longer pay for two of them, and you are only asked when you can pay all of it; the same goes for costs like "discard two cards with the same name" or "sacrifice one or more creatures".

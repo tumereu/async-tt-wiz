@@ -67,8 +67,10 @@ sealed interface CostPart {
     // isd
     /** "Pay its mana cost" where "it" is [objects], an object another part of the same cost chooses ("Exile a creature card from
      * your graveyard and pay its mana cost"): the mana cost of each of them, known once those choices are made (CR 601.2b, 601.2f);
-     * an {X} in it is 0 (CR 107.3h). */
-    @Serializable @SerialName("mana-cost-of") data class ManaCostOf(val objects: Objects) : CostPart
+     * an {X} in it is 0 (CR 107.3h). As a cost paid on resolution (CR 118.12), [objects] is what an earlier instruction named ("sacrifice
+     * it unless you pay its mana cost" of a creature just put onto the battlefield).
+     * vcube chunk 03: [less]: that cost "reduced by {2}", a cost reduction (CR 118.7); null: not reduced. */
+    @Serializable @SerialName("mana-cost-of") data class ManaCostOf(val objects: Objects, val less: ManaCost? = null) : CostPart
     /** "Its mana cost reduced by [less]" (the object's own mana cost, [less] taken off as a cost reduction, CR 118.7; a foretell cost an
      * effect gives, CR 702.143d: "Its foretell cost is its mana cost reduced by {2}"). */
     @Serializable @SerialName("its-mana-cost-less") data class ItsManaCostLess(val less: ManaCost) : CostPart
@@ -214,6 +216,11 @@ data class ManaProduction(
     /** "This mana can't be spent to pay generic mana costs" (CR 106.6): it pays only symbols of a type or colour, never generic mana
      * ({2}, {X}, the generic half of {2/W}; CR 107.4b). */
     val notForGeneric: Boolean = false,
+    // ogw chunk 01
+    /** Besides what [restriction] allows, it may "pay a cost that contains {C}" (CR 106.6): any part of a total cost with the colorless mana
+     * symbol in it (CR 107.4c, 601.2f), a spell's or an ability's whatever its color, also one paid as a spell or ability resolves (CR
+     * 118.12). {C/W} is a colored hybrid symbol (CR 107.4e), not {C}. */
+    val alsoCostsWithColorless: Boolean = false,
     /** Words for players: the printed sentence of each of its riders ([restriction], [onlyCostsWithX], [spellGets], [keptUntil],
      * [whenSpent]) as the text that made it says them ("Spend this mana only to cast creature spells.", "Until end of turn, you don't
      * lose this mana as steps and phases end."), in printed order; empty when it has none or they aren't known. An engine carries

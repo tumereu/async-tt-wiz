@@ -10,7 +10,17 @@ import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
 
 /** One target slot of a spell or ability as cast: [key] is where its targets are kept in the Stack item. */
-internal data class SlotOf(val key: String, val slot: TargetSlot, val modePosition: Int?)
+internal data class SlotOf(val key: String, val slot: TargetSlot, val modePosition: Int?) {
+    /** [targets] as this slot's text names them: a mode chosen again reads its own other slots, not the earlier time's (CR 700.2d). */
+    fun seen(targets: Map<String, List<TargetRef>>): Map<String, List<TargetRef>> {
+        val own = "@${modePosition ?: return targets}"
+        return targets + targets.filterKeys { it.endsWith(own) }.mapKeys { it.key.removeSuffix(own) }
+    }
+
+    /** [names] with the other slots' targets, as this slot's text names them ([seen]). */
+    fun othersNamed(names: arcanum.engine.state.Bindings, targets: Map<String, List<TargetRef>>): arcanum.engine.state.Bindings =
+        seen(targets).entries.filter { it.key != key && it.key != slot.name }.fold(names) { b, (k, v) -> b.with(k, arcanum.engine.state.NamedValue.Targets(v)) }
+}
 
 /**
  * Choosing targets (CR 115, 601.2c): the slots of a spell or ability with its chosen modes, and which objects and

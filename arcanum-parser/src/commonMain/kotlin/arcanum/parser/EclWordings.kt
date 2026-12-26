@@ -154,7 +154,7 @@ internal object Ecl {
     val GETS_X_AND_UP_TO_ONE_GETS = Regex("""[Tt]arget (.+?) gets \+X/\+0 until end of turn and up to one target (.+?) gets -0/-X until end of turn\.""")
     val ATTACKS_OR_BLOCKS_DIFFERENCE = Regex("""Whenever (.+?) attacks or blocks, it gets \+X/\+X until end of turn, where X is the difference between its power and toughness\.""")
     val EXILE_UNTIL_NONLAND_CAST_IF_LIFE = Regex("""Exile cards from the top of your library until you exile a nonland card\. You may cast that card without paying its mana cost if the spell's mana value is less than or equal to the amount of life you gained this turn\. Otherwise, put it into your hand\.""")
-    val BECOMES_SUBTYPES_BASE_PT = Regex("""(?:If (.+?) is an? ([A-Z]\w+), )?(.+?) becomes an? ((?:[A-Z]\w+ )*[A-Z]\w+) with base power and toughness (\d+)/(\d+)( and protection from each of your opponents| and gains [a-z, ]+)?\.""") // mkm chunk 03: "… and gains vigilance."
+    val BECOMES_SUBTYPES_BASE_PT = Regex("""(?:If (.+?) is an? ([A-Z]\w+), )?(.+?) becomes an? ((?:[A-Z]\w+ )*[A-Z]\w+) with base power and toughness (\d+)/(\d+)( and protection from each of your opponents| and gains [a-z, ]+|(?:, [a-z ]+)*,? and [a-z ]+)?\.""") // mkm chunk 03: "… and gains vigilance."
     val ADD_ANY_COLOR_BECOMES_THAT_COLOR = Regex("""Add one mana of any color\. (.+?) becomes that color until end of turn\.""")
     // otj chunk 01: also "exile that spell instead of … as it resolves. If you do, it becomes plotted." (Lilah)
     // war chunk 03: also "… If you do, return it to your hand at the beginning of the next end step." (Feather)
@@ -180,6 +180,9 @@ internal object EclPhrases {
 
     fun value(text: String): Value? {
         if (text == "the number of colors among permanents you control") return colorsAmongPermanents
+        // ogw chunk 02: General Tazri: "the number of colors among Ally creatures you control" (each color once, a colorless one none, CR 105.2)
+        if (text.startsWith("the number of colors among "))
+            Filters.objects(text.removePrefix("the number of colors among "))?.let { return Value.CountDistinct(it, SharedQuality.Color) }
         // ecl chunk 10
         if (text == "your life total") return Value.LifeOf(Players.You)
         ENTERED_UNDER_YOUR_CONTROL.matchEntire(text)?.let { m ->
@@ -277,10 +280,11 @@ internal object EclPhrases {
     fun event(text: String, self: Set<String>): EventPattern? {
         // ecl chunk 11: "you cast a spell with mana value 4 or greater", "you cast an instant or sorcery spell from your hand"
         YOU_CAST_FROM_YOUR_HAND.matchEntire(text)?.let { m ->
-            return EventPattern.Cast(Filters.noun(m.groupValues[1] + " spell") ?: return null, PlayerFilter.You, from = Zone.Hand)
+            return EventPattern.Cast(Filters.castFromOwn(Filters.noun(m.groupValues[1] + " spell") ?: return null), PlayerFilter.You, from = Zone.Hand)
         }
-        // xln chunk 04: Sunbird's Invocation, "you cast a spell from your hand" (any spell; cast from that zone, CR 601.2a)
-        if (text == "you cast a spell from your hand") return EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Hand)
+        // xln chunk 04: Sunbird's Invocation, "you cast a spell from your hand" (any spell; cast from that zone, CR 601.2a); xln fixes: a card
+        // you own (CR 400.3), not one cast from an opponent's hand
+        if (text == "you cast a spell from your hand") return EventPattern.Cast(Filters.castFromOwn(ObjectFilter.Any), PlayerFilter.You, from = Zone.Hand)
         YOU_CAST_WITH_SINGLE_TARGET.matchEntire(text)?.let { m ->
             return EventPattern.Cast(Filters.all(Filters.noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.SingleTarget()), PlayerFilter.You)
         }

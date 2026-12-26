@@ -73,7 +73,9 @@ class GrnChunk04PermanentsTest {
             affects = Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
             affects = Objects.Each(and(nonland, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
-        playerStatic(Mechanic.CantPlayLands(and(land, inZone(Zone.Hand))), Mechanic.CantCast(ObjectFilter.WasCast(Zone.Hand))),
+        // xln fixes: "your hand", a card you own (CR 400.3)
+        playerStatic(Mechanic.CantPlayLands(and(land, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
+            Mechanic.CantCast(and(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         activated(manaCost("{3}{R}"), destroy(Objects.Self)),
     )
 

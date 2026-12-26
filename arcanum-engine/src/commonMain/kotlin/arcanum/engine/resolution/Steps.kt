@@ -6,6 +6,7 @@ import arcanum.api.Color
 import arcanum.api.Each
 import arcanum.api.Effect
 import arcanum.api.Modification
+import arcanum.api.Objects
 import arcanum.api.Step
 import arcanum.engine.CardSupport
 import arcanum.engine.action.Act
@@ -50,14 +51,11 @@ internal class Scope(
     var batch: MutableList<Batched>? = null,
     var entering: PlannedMove? = null,
 ) {
-    /** znr fixes: an optional cost the payer chose to pay as this resolves is under way ("you may [X]. If you do", "unless [player]
-     * [X]", CR 118.12, 118.12a): the payer does X by their own choice, so the spell or ability doesn't cause it. */
-    var payingChosenCost: Boolean = false
-
-    /** znr fixes: the controller of the spell or ability causing a sacrifice now, for "spells and abilities your opponents control can't
-     * cause you to sacrifice permanents" ([arcanum.engine.action.Actions.cantBeSacrificed]); null while a chosen cost is paid, which no
-     * spell or ability causes (CR 118.12, 701.21a). war chunk 05: likewise of a discard ([arcanum.engine.action.Actions.cantBeMadeToDiscard]). */
-    val sacrificeCausedBy: PlayerId? get() = if (payingChosenCost) null else cause.controller
+    /** emn fixes: the controller of the spell or ability causing a sacrifice or discard now, for "spells and abilities your opponents control can't cause you to
+     * sacrifice permanents (discard cards)" ([arcanum.engine.action.Actions.cantBeSacrificed], [arcanum.engine.action.Actions.cantBeMadeToDiscard]). The costs
+     * it contains ("you may [X]. If you do", "unless [player] [X]", ward) are its instructions too, which their payer carries out (CR 118.1, 118.12), so one that
+     * includes what it can't cause can't be paid (CR 614.17b). Another player's than [cause]'s for a cost to attack or block that player's ability asks. */
+    var causedBy: PlayerId = cause.controller
 
     val you: PlayerId get() = cause.controller
     val self: ObjectId? get() = cause.source
@@ -157,6 +155,7 @@ internal object Steps {
                 // three cards" with two there): not asked, the choice is no
                 val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
                 if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.cardsIn(arcanum.api.Zone.Library, player).size) return
+                if (nothingToCast(scope, step.steps)) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -220,14 +219,6 @@ internal object Steps {
         val e = scope.eval()
         val names = scope.objects(cast.objects).mapNotNull { e.characteristics(it)?.name }.ifEmpty { return null }
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
-    }
-
-    /** znr fixes: runs [block] as the payment of [step]: an optional one is the payer's own choice, not caused by the resolving spell or
-     * ability (CR 118.12, 118.12a; [Scope.payingChosenCost]); a mandatory one ("[X]. If you can't, …") is. */
-    private fun chosenCost(scope: Scope, step: Step.Pay, block: () -> Unit) {
-        val saved = scope.payingChosenCost
-        scope.payingChosenCost = !step.mandatory
-        try { block() } finally { scope.payingChosenCost = saved }
     }
 
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
@@ -338,12 +329,20 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
+                if (nothingToCast(sc, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
         together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, bind, scopes) { run(it, s, sacrificing) }; it.batch = null } }
+    }
+
+    /** ogw chunk 02: [steps] one after another, each for all of [scopes] at once, its zone changes and tokens one event (CR 608.2f): what a replacement
+     * does instead for several objects of one event (CR 614.6). [scope]: the replacement's own. */
+    fun runTogether(scope: Scope, scopes: List<Scope>, steps: List<Step>) {
+        if (scopes.size == 1) return run(scopes.single(), steps)
+        steps.forEachIndexed { i, step -> stepTogether(scope, scopes, step, bind = "", sacrificing = sacrificedNext(steps, i)) }
     }
 
     /**
@@ -374,7 +373,8 @@ internal object Steps {
     private fun actorOf(scope: Scope, value: NamedValue): PlayerId =
         (value as? NamedValue.Players)?.ids?.firstOrNull() ?: scope.actor
 
-    private fun group(parts: List<NamedValue>): NamedValue? {
+    /** One name's values in several loops or scopes as one: the group of all of them. */
+    fun group(parts: List<NamedValue>): NamedValue? {
         if (parts.isEmpty()) return null
         return when (val first = parts.first()) {
             is NamedValue.Objects -> NamedValue.Objects(parts.filterIsInstance<NamedValue.Objects>().flatMap { it.ids })
@@ -407,6 +407,9 @@ internal object Steps {
                 (min..max).map { NamedValue.Number(it) }
             }
             is Choice.Option -> offered(choice, e).map { NamedValue.Option(it) }
+            // vcube chunk 01: "choose an opponent at random": a lone player needs no randomness
+            is Choice.Player -> act.state.apnap().filter { e.matches(choice.filter, it) }.map { NamedValue.Players(listOf(it)) }
+                .let { if (it.size == 1) return it.single() else it }
             else -> error("$choice can't be chosen at random")
         }
         if (options.isEmpty()) return null
@@ -417,7 +420,7 @@ internal object Steps {
     private fun choose(scope: Scope, step: Step.Choose, sacrificing: Boolean = false) {
         val act = scope.act
         // inr sweep: "an opponent chooses" with several opponents: the controller picks which one chooses (CR 102.3), not the first
-        val chooser = scope.players(step.chooser).let { all -> act.choosePlayer(scope.you, scope.self, all) } ?: return
+        val chooser = scope.players(step.chooser).let { all -> act.whoChooses(scope.you, scope.self, all) } ?: return
         val e = scope.eval()
         val source = scope.self
         // 6QKG9L: a secret choice's decision says so (Pending.secret), so a host shows its answer only to who knows it
@@ -460,11 +463,12 @@ internal object Steps {
                 val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) }
                 val e2 = scope.eval()
                 val options = pool.filter { act.state.obj(it) != null && e2.matches(choice.filter, it) &&
-                    !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.sacrificeCausedBy)) &&
+                    !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.causedBy)) &&
                     (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) } + referred
                 // gtc, dgm: "an artifact and a land": one object for each, all different, as many as can be (CR 701.21a, 609.3)
                 val oneEach = choice.oneEach?.let { filters -> { ids: List<ObjectId> -> standingForOneEach(e2, filters, ids) } }
-                val most = oneEach?.invoke(options)
+                // emn fixes, I-D18: with nothing to choose from, the number asked for stands: that none fits may be the chooser's to know
+                val most = oneEach?.invoke(options)?.takeIf { it > 0 }
                 // "from among them": the group's cards it can't choose, shown to the chooser with the options (not permanents or
                 // spells, which the table shows where they are)
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options &&
@@ -561,22 +565,22 @@ internal object Steps {
         return if (cost != null) {
             val text = arcanum.engine.decision.Texts.pay(scope.cause.item?.ability, "Pay ${Costs.describe(cost)}?")
             // I-D18: whether cards only the payer sees decide if it can be paid (filled in first when unknown)
-            var hidden = false
-            var payable = false
-            chosenCost(scope, step) { hidden = Costs.hiddenDecides(scope, payer, cost); payable = Costs.canPay(scope, payer, cost) }
+            val hidden = Costs.hiddenDecides(scope, payer, cost)
+            val payable = Costs.canPay(scope, payer, cost)
             when {
-                !payable -> PayOutcome.CouldNotPay.also { act.cannotPay(payer, scope.self, text, cost, hidden) }
+                !payable -> PayOutcome.CouldNotPay.also { act.cannotPay(payer, scope.self, text, cost, hidden, may = !step.mandatory) }
                 !step.mandatory && !act.yesNo(payer, scope.self, text, cost) -> PayOutcome.Declined
-                else -> { withActor(scope, payer) { chosenCost(scope, step) { Costs.pay(scope, payer, cost) } }; PayOutcome.Paid }
+                else -> { withActor(scope, payer) { Costs.pay(scope, payer, cost) }; PayOutcome.Paid }
             }
         } else {
-            if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
+            if (nothingToCast(scope, step.steps)) PayOutcome.CouldNotPay
+            else if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
                 val draws = act.drawsBegun
                 val damage = act.damageBegun
                 val chosenBefore = step.steps.filterIsInstance<Step.Choose>().associate { it.bind to scope.names[it.bind] }
-                withActor(scope, payer) { chosenCost(scope, step) { run(scope, step.steps) } }
+                withActor(scope, payer) { run(scope, step.steps) }
                 // CR 608.2c: "if you do" asks whether the action was performed, not whether it was chosen: steps that made no
                 // event (what they move or sacrifice is gone) and chose nothing weren't done. cr 05: a draw is done once begun, from an
                 // empty library or replaced too (CR 121.3, 118.11, 118.12); grn fixes: so is damage the player had the source deal, prevented
@@ -584,6 +588,17 @@ internal object Steps {
                 if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.drawsBegun > draws || act.damageBegun > damage) PayOutcome.Paid
                 else PayOutcome.CouldNotPay
             }
+        }
+    }
+
+    /** aer fixes: whether [steps] only cast a card the text names ("You may cast that card without paying its mana cost.") and there is none: nothing was
+     * revealed or chosen before, or it has gone (CR 400.7). There is no choice then, so none is asked (CR 608.2d). A card that is there is asked about
+     * even when it can't be cast, and so are cards looked for in a zone ("a spell from your hand"): skipping those would tell what a hidden card is. */
+    private fun nothingToCast(scope: Scope, steps: List<Step>): Boolean {
+        val cast = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.Cast ?: return false
+        return when (cast.objects) {
+            is Objects.Each, is Objects.Where, is Objects.Except, is Objects.Union, is Objects.Random -> false
+            else -> scope.objects(cast.objects).none { scope.act.state.obj(it) != null }
         }
     }
 

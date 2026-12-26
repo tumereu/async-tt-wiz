@@ -1,0 +1,1 @@
+3: A creature that can't have -1/-1 counters put on it can no longer pay for blight.

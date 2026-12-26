@@ -521,9 +521,10 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
                     types = if (e.replaceTypes) e.add.distinct() else (f.types + e.add).distinct(),
                     // woe fixes: setting both card types and creature types ("it's a legendary Human Mercenary Villain creature") replaces the
                     // creature types too (CR 205.1a)
-                    subtypes = (if (e.replaceTypes) f.subtypes.filter { s -> Subtypes.kindOf(s).types.any { it in e.add } }
+                    // emn chunk 13: a type it already has is listed once (a Spirit copied as "a Spirit in addition to its other types", CR 205.1b)
+                    subtypes = ((if (e.replaceTypes) f.subtypes.filter { s -> Subtypes.kindOf(s).types.any { it in e.add } }
                         else f.subtypes).let { kept -> if (e.replaceSubtypes) kept.filter { Subtypes.kindOf(it) != SubtypeKind.Creature } else kept } +
-                        e.addSubtypes.mapNotNull { (it as? arcanum.api.SubtypeRef.Literal)?.subtype },
+                        e.addSubtypes.mapNotNull { (it as? arcanum.api.SubtypeRef.Literal)?.subtype }).distinct(),
                     supertypes = ((f.supertypes + e.addSupertypes).distinct() - e.removeSupertypes.toSet()),
                 )
                 // one chunk 07: the final colours are the copiable value, whatever the mana cost says (CR 707.9b)

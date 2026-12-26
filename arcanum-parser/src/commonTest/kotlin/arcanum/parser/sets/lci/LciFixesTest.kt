@@ -53,7 +53,7 @@ class LciFixesTest {
                 Step.Choose(Choice.Objects(and(creature, power(Comparison.AtMost, 2), ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))),
                     Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You))),
             Step.Do(Effect.Destroy(Objects.Except(Objects.Each(creature), Objects.Bound("chosen")))),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 603.2: "during their turn": only a spell its caster casts during their own turn triggers it; CR 508.1c: that player's creatures can't

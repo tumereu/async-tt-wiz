@@ -388,19 +388,23 @@ class SharedFlowController(
         val pick = pick ?: return null
         pickTextOf?.let { (of, now, text) -> if (of === pick.decision && now == picked) return text }
         val announcing = org.asyncttwiz.automatum.PickText.announcing(flow.state.pending?.continuation, pick.decision, flow.state)
-        val source = when (val what = announcing?.what) {
+        // STK-047 (owner, 2026-12-25): a copy's new targets (CR 707.10c) are picked in the text of the spell or ability it copies, on the Stack
+        val copied = (pick.decision as? Decision.Targets)?.source?.let { flow.state.stackItems[it] }
+        val resolving = flow.state.pending?.continuation as? arcanum.engine.decision.Continuation.Resolving
+        val source = if (announcing == null) copied?.source else when (val what = announcing.what) {
             is arcanum.engine.decision.Announced.Ability -> what.source
             is arcanum.engine.decision.Announced.Trigger -> what.trigger.source
             is arcanum.engine.decision.Announced.Spell -> what.card
-            null -> null
         }
-        val text = announcing?.let {
-            runCatching { org.asyncttwiz.automatum.PickText.of(flow.state, it, pick.decision, emptyList(), picked,
-                source?.let { s -> rulesTextOf(play, atwCard(s)) }) }
-                .onFailure { problem -> AppLog.warn("decision", "No pick text for ${pick.decision.id.value}: $problem") }.getOrNull()
-        }
+        val rules = source?.let { s -> rulesTextOf(play, atwCard(s)) }
+        val text = runCatching {
+            if (announcing != null) org.asyncttwiz.automatum.PickText.of(flow.state, announcing, pick.decision, emptyList(), picked, rules)
+            else if (copied != null && resolving != null)
+                org.asyncttwiz.automatum.PickText.ofCopy(flow.state, copied, resolving, pick.decision as Decision.Targets, picked, rules)
+            else null
+        }.onFailure { problem -> AppLog.warn("decision", "No pick text for ${pick.decision.id.value}: $problem") }.getOrNull()
         if (pickTextOf?.first !== pick.decision) AppLog.info("decision", "Pick text for ${pick.decision.id.value} (${pick.decision.kind}, " +
-            "${if (flow.state.pending?.continuation is arcanum.engine.decision.Continuation.PlacingTriggers) "placing triggers" else "other"}, source $source): " +
+            "${if (flow.state.pending?.continuation is arcanum.engine.decision.Continuation.PlacingTriggers) "placing triggers" else if (announcing == null && copied != null) "new targets of ${copied.id}, X ${copied.announced}, targets now ${copied.targets}" else "other"}, source $source): " +
             (text?.let { t -> "now \"${t.now}\", ${t.parts.size} parts, roles ${t.roles.map { it.second }}" } ?: "none"))
         pickTextOf = Triple(pick.decision, picked, text)
         return text
@@ -618,9 +622,10 @@ class SharedFlowController(
         }
     }
 
-    /** I-D27: the viewer sees what the rules let them see; the deciding player also the cards their own choice offers in
-     * zones that aren't public (their library during a search). An object that left a public zone face up (a trigger's
-     * source that died) shows what it was there (CR 608.2h). Objects in public zones are named only when visible to
+    /** I-D27: the viewer sees what the rules let them see; the deciding player also the cards their own choice offers or names in
+     * zones that aren't public (their library during a search, [SharedShown.offered]), never one that only comes with the question
+     * (HIS-062, CR 402.3; push review 2026-12-24: the card another player drew, in the event of a trigger to order). An object that
+     * left a public zone face up (a trigger's source that died) shows what it was there (CR 608.2h). Objects in public zones are named only when visible to
      * the viewer, so a face-down creature stays hidden from the player dividing damage onto it (#4). Someone choosing for
      * the other player sees that player's hidden cards only as hidden cards. An option that has left (STK-060) shows what it was.
      * Problem report JN5UQN: an option the same engine step made before asking (connive's drawn card, CR 701.50a: the step is
@@ -635,6 +640,15 @@ class SharedFlowController(
         if (org.asyncttwiz.automatum.LastKnown.public(flow.state, id)) return true
         val deciding = flow.decision?.player?.value == viewer
         val obj = flow.state.obj(id)
+        // STK-181, STK-178 (problem report N6J6XR, CR 608.2g, 601.2): a spell cast while something resolves asks its own questions (its
+        // kicker, its targets), but the state still holds its card where it was cast from: its caster sees it, others where that is public
+        if (obj == null && id is ObjectId.Card && id == flow.decision?.source) {
+            val before = flow.state.objects.values.firstOrNull { it.card == id.card }
+            val sees = before != null && (deciding || before.id in flow.value.visible)
+            if (loggedMade.add("source/${flow.decision?.id?.value}/$id/$sees")) AppLog.info("decision", "Choice ${flow.decision?.id?.value} is asked by $id, made in the " +
+                "same step (${before?.definition?.faces?.firstOrNull()?.name ?: "no such card"}, now ${before?.zone}): ${if (sees) "shown" else "hidden"}")
+            if (sees) return true
+        }
         if (obj == null && deciding && id is ObjectId.Card && (flow.decision as? Decision.ChooseObjects)?.options?.contains(id) == true) {
             val before = flow.state.objects.values.firstOrNull { it.card == id.card }
             val own = before != null && before.owner.value == viewer && before.zone !in PUBLIC_ZONES
@@ -644,7 +658,7 @@ class SharedFlowController(
                 if (own) "shown to its owner face up" else "hidden")
             return own
         }
-        return deciding && obj != null && obj.zone !in PUBLIC_ZONES
+        return deciding && obj != null && obj.zone !in PUBLIC_ZONES && id in flow.offered
     }
     /** The options [shown] logged as made in the step that asks about them (one line each). */
     private val loggedMade = mutableSetOf<String>()
@@ -769,6 +783,29 @@ class SharedShown(val value: SharedFlowValue, val play: TableBoard) {
     val payment: Decision.ManaPayment? get() = value.payment
     /** The top of the Stack, which resolves next (CR 405.5); null when the Stack is empty. */
     val top: StackItem? get() = state.stack.lastOrNull()?.let { state.stackItems[it] }
+
+    /**
+     * HIS-062, CR 402.3: the objects the open decision itself offers or names, which the player deciding it is shown whatever zone they
+     * are in (I-D27): its source, what a "you may" is about, a choice's options and the cards beside them, the rest of a zone it searches
+     * (STK-056), piles but a face-down one (STK-229), the sources of triggers and replacements to order, and what a question asked once
+     * per object is asked about (STK-254). Not what only comes with it: a trigger's event may hold the card another player drew.
+     */
+    val offered: Set<ObjectId> by lazy {
+        val open = decision ?: return@lazy emptySet<ObjectId>()
+        val own: List<ObjectId> = when (open) {
+            is Decision.May -> open.about
+            is Decision.ChooseObjects -> open.options + open.others +
+                (if (ObjectsShape.of(open).search) searchedOthers(state, open) else emptyList())
+            is Decision.ChooseOption -> open.naming.values.toList() +
+                open.piles?.let { piles -> if (piles.secondFaceDown) piles.first else piles.first + piles.second }.orEmpty()
+            is Decision.Targets -> open.options.filterIsInstance<TargetRef.Object>().map { it.id }
+            is Decision.OrderTriggers -> open.triggers.mapNotNull { it.source }
+            is Decision.ChooseReplacement -> open.options.mapNotNull { it.source }
+            else -> emptyList()
+        }
+        val asked = state.pending?.takeIf { it.decision.id == open.id }?.let { it.about + it.group.flatten() }.orEmpty()
+        (listOfNotNull(open.source) + own + asked).toSet()
+    }
 
     /** The printed text of [item]'s ability (a spell's text, an ability's line), when it has one. */
     fun text(item: StackItem): String? = org.asyncttwiz.automatum.CastFlow.text(item.ability)

@@ -255,7 +255,7 @@ class TmtChunk13MulticoloredTest {
             Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), n(1), from = Objects.Each(and(inZone(Zone.Outside), ObjectFilter.OwnedBy(PlayerFilter.You)))),
                 bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Hand),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 506.1: one beginning of combat step per combat phase; CR 500.8: the additional combat phase

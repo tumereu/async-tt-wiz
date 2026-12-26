@@ -58,7 +58,7 @@ class AfrFixesTest {
         triggered(entersSelf,
             Step.Bind(Objects.Each(and(not(ObjectFilter.OfColor(ColorRef.Literal(Color.Blue))), creature)), "tapped"),
             tapIt(Objects.Bound("tapped")), doesntUntap(Objects.Bound("tapped")),
-            interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self)),
+            interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
     )
 
     // CR 706.3a, b (the results table is part of the ability), 706.3c ("You may roll again": the same die again, and the table again;

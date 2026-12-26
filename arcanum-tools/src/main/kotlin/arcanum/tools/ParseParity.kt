@@ -9,7 +9,7 @@ import kotlin.system.exitProcess
  * The parity of the JVM's and Kotlin/Wasm's parse of the supported cards (the browser parses card text on the device on
  * Kotlin/Wasm, Android on the JVM): `inputs <folder>` writes every card of the supported sets (as [setCards] gives them to
  * setSupport) and of `supported-cards.txt` from the pinned MTGJSON file to `<folder>/inputs.jsonl` (`inputs <folder> <codes>`:
- * also the cards of these sets, comma-separated, as a set in progress); arcanum-parser's
+ * also the cards of these sets or card lists, comma-separated, as a set in progress); arcanum-parser's
  * ParseParityTest parses them on each platform into `jvm.tsv` and `wasm.tsv`; `compare <folder>` lists every card whose
  * result differs and exits with 1 when there is any. The files stay in the build folder, never committed.
  */
@@ -18,7 +18,7 @@ fun main(args: Array<String>) {
     when (args.getOrNull(0)) {
         "inputs" -> {
             val also = args.getOrNull(2)?.split(',')?.map { it.trim().uppercase() }?.filter { it.isNotEmpty() }.orEmpty()
-            val (version, cards) = parityCards(also.toSet())
+            val (version, cards) = orStop { parityCards(also.toSet()) }
             folder.mkdirs()
             writeParityInputs(cards, File(folder, "inputs.jsonl"))
             val with = if (also.isEmpty()) "" else " and of ${also.joinToString()}"
@@ -40,27 +40,25 @@ fun main(args: Array<String>) {
 
 /** The supported cards from one pass over the pinned file: the [setCards] of each supported set and of the sets [also],
  * and the cards of `supported-cards.txt` (their first printing), once per name, sorted by name; and the file's MTGJSON
- * version. Stops when a set isn't in the file. */
+ * version. A code of [also] that is a [CardList] adds its cards. Stops when a set isn't in the file. */
 internal fun parityCards(also: Set<String> = emptySet()): Pair<String, List<SetCard>> {
-    val sets = supportedSets().keys + also
+    val lists = also.mapNotNull(CardList::of)
+    val listed = CardListReader(lists)
+    val sets = supportedSets().keys + also - lists.map { it.code }.toSet()
     val wanted = supportedCards()
     val cards = LinkedHashMap<String, SetCard>()
     val seen = HashSet<String>()
     val file = PinnedMtgJson.file()
     val version = forEachSet(file) { set ->
         seen += set.code
+        listed.read(set)
         if (set.code in sets) {
             setCards(set.cards, keepOnline = onlineSet(set.cards)).forEach { cards.putIfAbsent(it.name, it) }
         } else {
-            val records = playableRecords(set.cards)
-            val byId = records.associateBy { it.get("uuid").asString }
-            for (record in frontRecords(records)) {
-                val name = record.get("name").asString
-                if ((name in wanted || name.substringBefore(" // ") in wanted) && name !in cards)
-                    cards[name] = SetCard(name, record.get("layout")?.asString ?: "normal", printedFaces(record, byId))
-            }
+            namedCards(set.cards, wanted).forEach { cards.putIfAbsent(it.name, it) }
         }
     }
+    lists.flatMap(listed::cards).forEach { cards.putIfAbsent(it.name, it) }
     check(seen.containsAll(sets)) { "Sets not in the pinned MTGJSON file $file: ${(sets - seen).sorted().joinToString()}" }
     return version to cards.values.sortedBy { it.name }
 }

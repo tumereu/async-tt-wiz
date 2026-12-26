@@ -106,8 +106,9 @@ internal object Khm {
     // rix chunk 03: also "prevent all but 1 of that damage" (Temple Altisaur: of each damage event, all but that much, CR 615.1a)
     val SOURCE_WOULD_DEAL_DAMAGE_PREVENT_N = Regex("""If (an? .+?) would deal (combat )?damage to (.+?), prevent (all but )?(\w+) of that damage\.""")
     // khm chunk 08: Valkmira: "counter that spell or ability unless its controller pays {1}." (the spell or ability that targeted, CR 118.12)
+    // ogw chunk 02: also "that spell" alone, and any cost ("unless its controller discards a card")
     // akh chunk 04: or plainly, "counter that spell or ability." (CR 701.6a)
-    val COUNTER_THAT_SPELL_OR_ABILITY = Regex("""[Cc]ounter that spell or ability(?: unless its controller pays ((?:\{[^}]+\})+))?\.""")
+    val COUNTER_THAT_SPELL_OR_ABILITY = Regex("""[Cc]ounter that spell(?: or ability)?(?: unless its controller (.+))?\.""")
     // khm chunk 08: Old-Growth Troll: "It's an Aura enchantment with enchant Forest you control and "Enchanted Forest has '{T}: Add {G}{G}' and '…'"" after
     // returning it to the battlefield (CR 303.4f, 205.1a, 613.1d)
     // thb chunk 08a: Bronzehide Lion: '… and "{G}{W}: Enchanted creature gains indestructible until end of turn," and it loses all other abilities.'
@@ -155,7 +156,7 @@ internal object Khm {
     // damage equal to its power to that permanent."
     val CHOOSE_UP_TO_ONE_TARGET_THEN_TO_THAT = Regex("""Choose up to one target (.+?)\. (.+?) to that (?:permanent|creature|planeswalker)\.""")
     // khm chunk 10: Absorb Identity: "You may have Shapeshifters you control become copies of that creature until end of turn."
-    val MAY_HAVE_BECOME_COPIES_OF_THAT_UNTIL_EOT = Regex("""You may have (.+?) become copies of that creature until end of turn\.""")
+    val MAY_HAVE_BECOME_COPIES_OF_THAT_UNTIL_EOT = Regex("""You may have (.+?) become copies of that (creature|card) until end of turn\.""") // ogw chunk 02: "that card"
     // khm chunk 10: Kaya the Inexorable's emblem: "you may cast a legendary spell from your hand, from your graveyard, or from among cards you own in
     // exile without paying its mana cost."
     val MAY_CAST_FROM_ZONES_FREE = Regex("""[Yy]ou may cast an? (.+?) spell from (.+?) without paying its mana cost\.""")

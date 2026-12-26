@@ -35,6 +35,7 @@ internal class ViewBoard(override val state: GameState, val view: View) : Board 
     }
     override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = view[id]?.has(mechanic) == true
     override fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = view[id]?.mechanics.orEmpty()
+    override fun gameRules(): List<arcanum.engine.view.AppliedMechanic> = view.game.rules
     override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = view.devotionAbilities[id].orEmpty()
 }
 
@@ -70,6 +71,7 @@ internal class Snapshot(
             characteristics = view[id]?.characteristics, counters = o.counters, damage = o.damage, tapped = o.tapped,
             token = o.token, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
             attacking = state.combat?.attackers.orEmpty().any { it.id == id }, marks = o.marks,
+            frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
         )
     }
 }

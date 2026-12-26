@@ -370,16 +370,13 @@ class EmnChunk03EffectsScenariosTest {
         }
     }
 
-    // CR 601.2b, 107.3a: X may be 0: nothing is discarded and nothing is targeted
+    // CR 601.2b, 107.3a: X may be 0: nothing is discarded and nothing is targeted, and neither is asked
     @Test
     fun theFuryForZero() = scenario {
         alice.battlefield("Mountain", "Mountain", "Mountain")
         alice.hand(fury, otter)
         bob.battlefield(boar)
         alice.casts(fury, x = 0)
-        targets() // up to 0 targets
-        chooseNone() // 0 cards
-        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
         resolveAll()
         expect {
             alice.hand.names shouldBe listOf(otter)

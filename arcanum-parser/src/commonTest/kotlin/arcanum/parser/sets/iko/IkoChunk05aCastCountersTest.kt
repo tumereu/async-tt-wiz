@@ -59,7 +59,7 @@ class IkoChunk05aCastCountersTest {
         pt = "1/3",
         text = "Your opponents can't cast spells from anywhere other than their hands.",
     ) parsesTo abilities(
-        playerStatic(Mechanic.CantCast(not(ObjectFilter.WasCast(Zone.Hand))), players = Players.Each(PlayerFilter.Opponent)),
+        playerStatic(Mechanic.CantCast(not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Affected)))))), players = Players.Each(PlayerFilter.Opponent)),
     )
 
     // CR 702.140a (a creature spell with mutate, cast mutating or not), 601.2f, 603.4 (intervening if: the spell cast has mutate)

@@ -241,7 +241,7 @@ class TdmChunk11BlackTest {
                 ),
             ),
             affects = Affected.Objects(objects = Objects.Self),
-            condition = Condition.CastFrom(zone = Zone.Graveyard, of = Objects.Self),
+            condition = Condition.CastFrom(zone = Zone.Graveyard, of = Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You),
         ),
     )
 
@@ -424,7 +424,7 @@ class TdmChunk11BlackTest {
                     ),
                 ),
             ),
-            interveningIf = Condition.CastFrom(zone = null, of = Objects.EventObject(role = EventRole.After)),
+            interveningIf = Condition.CastFrom(zone = null, of = Objects.EventObject(role = EventRole.After), by = PlayerFilter.You),
         ),
     )
 

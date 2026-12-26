@@ -261,7 +261,7 @@ class FdnChunk08EffectsTest {
             When this creature dies, if it had a revival counter on it, return it to the battlefield with one fewer revival counter on it at the beginning of the next end step.
         """,
     ) parsesTo abilities(
-        static(Mechanic.Replacement(enteringSelf, modify = listOf(Modification.EntersWithCounters(revival, n(8)))), condition = Condition.CastFrom(null, Objects.Self)),
+        static(Mechanic.Replacement(enteringSelf, modify = listOf(Modification.EntersWithCounters(revival, n(8)))), condition = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
         triggered(diesSelf,
             Step.Bind(Objects.EventObject(EventRole.After), "dead"),
             Step.Bind(Objects.EventObject(EventRole.Before), "was"),

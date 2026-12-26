@@ -10,7 +10,7 @@ app. Design: `docs/specs/arcanum-automatum.md` §4.1 and §7 (§7.0 is the API, 
 ```kotlin
 // the core
 Engine.view(state): View                         // characteristics after layers (CR 613), rules in force
-Engine.options(state, player[, view], prefs): List<Input> // what a player may do now: exact (every input listed is accepted)
+Engine.options(state, player[, view], prefs[, leftOut]): List<Input> // what a player may do now: exact (every input listed is accepted); leftOut gets why each cast and activation tried isn't listed
 Engine.perform(state, input[, view], prefs, trace?): Outcome // Outcome(changes, pending); never writes `state`; trace: see Tracing
 Engine.newGame(seats, startingLife, skipFirstDraw): GameState // a game before it begins; Input.StartGame starts it (CR 103)
 Engine.result(state): GameResult?                // Won(player) or Draw once the game is over (CR 104)
@@ -19,14 +19,15 @@ Preferences(noSkipWhenNoChoice)                  // the players' settings, given
 // a host's cast and activation screens
 CastScreen.finishable(state): Boolean // whether the open cast or activation can still be finished; false only with proof (a bound says true)
 CastScreen.finishableWith(state, answer): Boolean // finishable once answer is given to the open decision
-CastScreen.anyReduction(state): Boolean // whether a reduction may come to apply to the open cast as its choices are made (what it costs needn't rise with X then)
-CastScreen.announcedMayPay(state, value): Boolean // false: proof that this X and every larger one can't be paid, even at the most every reduction could take
-CastScreen.selection(state, picked): Selection // the candidates that may be picked with these picked, and whether these are a finished selection, a total reached (CR 601.2c, 601.2f, 701.59a)
-CastScreen.castCosts(state): CastCosts // the smallest cost among the ways through the open choices, whether there can be others, Autotap's sources for it, the way to it
+CastScreen.payableWithGaps(state): Boolean // whether a bigger X may be possible where a smaller one isn't: a reduction may come to apply to the open cast as its choices are made, mana be spent on it only then, X say what may be chosen for it, or a rule prohibit spells of some mana values
+CastScreen.announcedRefusal(state, value): AnnouncedRefusal? // why this X can't be announced where another may be: too few targets with it ("target permanent with mana value X"), nothing to pay with that has it, or the spell prohibited with it
+CastScreen.announcedMayPay(state, value): Boolean // false: proof that this X and every larger one can't be paid, even at the most every reduction could take and with all mana a choice may let be spent on it, or as it asks more of something than there is ("Discard X cards")
+CastScreen.selection(state, picked): Selection // the candidates that may be picked with these picked, those only their cost leaves out, and whether these are a finished selection, a total reached (CR 601.2c, 601.2f, 701.59a)
+CastScreen.castCosts(state): CastCosts // the smallest cost among the ways through the open choices, whether there can be others, Autotap's sources for it, the way to it, and why it can't be cast
 CastScreen.fillPayment(state, pinned, removed, exact): List<ManaUse> // the open payment around a player's picks: pinned sources stay (their colour free), exact uses stay as given, removed aren't used, Autotap's order fills in the rest
 CastScreen.refusal(state, input[, view]): String?    // why perform refuses a land play, cast or activation at once, without performing it
 CastScreen.prohibitions(state, input[, view]): List<String> // for a host's log when a cast is refused with "can't cast it": each rule prohibiting it (CR 101.2), its source card and the spells it names
-CastScreen.leftOut(state, input[, view, prefs]): String? // why options leaves out a cast or activation: its refusal, what refuses it as it is begun (targets, cost objects), "Not enough mana" (MANA_UNPAYABLE), or no choices lead to its end (NO_WAY)
+CastScreen.leftOut(state, input[, view, prefs]): String? // why options leaves out a cast or activation: its refusal, what refuses it as it is begun (targets, NOTHING_TO_TARGET when there is none at all; cost objects), "Not enough mana" (MANA_UNPAYABLE; MANA_BARRED when only some mana, or none, may be spent on it), or no choices lead to its end (NO_WAY)
 
 // combat declarations
 CombatDeclarations.attackCosts(state, attacks[, view]): List<CombatCost> // the costs a declaration of attackers asks, each attacker's, X worked out (CR 508.1h)
@@ -57,6 +58,7 @@ Host.decider(state, player): PlayerId          // who makes this player's decisi
 Host.revealed(before, changes, viewer[, beforeView, afterView]): Set<CardId> // cards the changes show the viewer at some moment, new to them
 Host.unknownOrder(state, player): List<List<ObjectId>> // the library's parts whose order nobody knows (CR 401.2), without what the step waiting on an open decision has read
 Host.reorderUnknown(state, player, parts): Change.Reorder? // a host's new random order of those parts, known places kept
+Host.askEveryChoice(state, player, on): Change.AskedEveryChoice? // from now on this player is asked choices with one possible answer too (see Every choice asked)
 Host.loopKey(state): LoopKey                   // the state without ids, timestamps, history: finding loops (CR 104.4b)
 Host.loopKey(state, viewer): LoopKey           // the position as one player could tell it (their hidden cards and every counter left out); place(id) / objectAt(place) find an object in the same place of another state
 
@@ -289,6 +291,10 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
 - **The pile choice** (two separated piles, an `Effect.SeparatePiles`) is a `Decision.ChooseOption` with options "first" and
   "second" and `piles` naming both piles' cards, `secondFaceDown` when the second is face down: a host shows the face-up piles'
   cards and only the count of a face-down one, whose cards only the separator has seen.
+- **A way to pay that is the only one** ("you may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost",
+  too weak to crew it) is taken without asking, but for one that removes a loyalty counter (`casting/Answers.askedAnyway`): the player is asked
+  with every way as an option, `Decision.ChooseOption.unpayable` naming those that can't be paid now, which are refused. A host may answer it
+  itself for a player who doesn't want to be asked, and an activation is cancelled rather than answered to pay nothing.
 - **A card by name:** "create a copy of the card with the chosen name" asks the host for that card
   (`Decision.NamedCard`, answered `Answer.NamedCard(definition)`, like a random result): the engine has no cards of its own.
 - Foretelling (CR 702.143) is a special action the rules give a card in a hand (`AbilityOrigin.Rule("foretell")`), taken
@@ -340,6 +346,20 @@ with one creature, a search of a library nobody sees) stay automatic either way 
 resolution (`Step.Choose`), discards with a filter, costs paid on resolution and their choices, the companion reveal at
 the start; not casting and activating, which the player does themselves.
 
+### Every choice asked
+
+A choice with a single possible answer that depends on nothing hidden is the engine's to make (P5). `Host.askEveryChoice(state, player, on)` gives the
+change after which it is asked of that player all the same, for a host that needs each choice as such: when a player's play is recorded to be made again on
+another board, the same choice may have more answers there. It is kept in the state (`GameState.askedEveryChoice`), so every copy of the game asks alike, and
+follows the decider while a player is controlled. Null while a decision is open: its step is redone with the answers so far and has to ask the same.
+
+Asked then: objects, targets, a player, a colour, a number, a type or an option of which only one can be chosen, all of a group where as many must be, the only
+payable half of "A or B", the only face or cost a spell an effect casts can be cast with where its card has several, each counter a text says to remove "a" or "N"
+of, and "you may pay" a cost that can't be paid (`payable = false`). A target "of an
+opponent's choice" is that opponent's choice, so it is their setting that counts. Still not asked: anything with nothing to choose, who makes a choice when only
+one player could, the order of one thing, which half of a cost no other is left for ("remove all counters"), damage that can be divided one way only, an X that
+can only be 0, a card's only face, mana "of the chosen color", and whatever a mana ability needs while it pays for something.
+
 Every answer, a player's or the host's, is checked against its decision before anything happens (`AnswerCheck`: kind,
 allowed values, counts, uniqueness, zones): a wrong one is refused with
 `IllegalArgumentException`. A card name is checked only as far as the engine can know cards it hasn't met: a basic land
@@ -378,7 +398,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   replacement decision while paying waits (`Choices.paying`, D29);
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather
   than pay"), bestow (an Aura spell and permanent while bestowed, a creature once it stops being, CR 702.103b, e, f),
-  splice (CR 702.47: cards in hand offered as the spell is cast, their text added after its own, their costs added, a
+  splice (CR 702.47: cards in hand offered as the spell is cast, by an effect too, their text added after its own, their costs added, a
   card whose target names clash with the spell's not offered), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
   CR 611.2f; all coloured mana reduced comes off together, from as many of the cost's symbols as can be, CR 601.2f, 118.13a), Phyrexian, hybrid, snow,
   restricted mana; an ability activated for an alternative cost when its own can't be paid (CR 118.9, 602.2b);
@@ -400,7 +420,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   with new ids, last known information and "as enters" steps, counters a permanent or token enters
   with put on it through counter replacements (CR 122.6, one entry per kind), damage with
   protection, prevention effects and shields (amounts left, "can't be prevented"), infect, wither,
-  deathtouch, lifelink, toxic and excess; life (paying life is losing it, through life-loss replacements, CR 119.4), counters, tapping, tokens (D35 ids), draws,
+  deathtouch, lifelink, toxic and excess, all that one instruction deals being one event, a recipient of two of its amounts dealt their
+  sum (CR 608.2f, 614.5); life (paying life is losing it, through life-loss replacements, CR 119.4), counters, tapping, tokens (D35 ids), draws,
   mills, discards (cards put into one library position together in their owner's order, CR
   401.4), host-ordered shuffles (D25; the random decision names the whole library as it is shuffled, `RandomKind.Objects.library`); mana costs paid while resolving
   ("unless … pays", ward) with a payment decision, not asked when they can't be paid (CR
@@ -408,7 +429,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   (CR 614, 616): own replacements first, control, copy, transformed, then the affected player's
   order when it matters, prevention effects among them (CR 616.1: not asked when one prevents all
   and the others only change the amount, or when only prevention is left: shields last; identical effects, two copies of
-  one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event; "instead", modifications, optional ones, linked
+  one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event, a one-use prevention used up by all of it (CR 615.8); "instead" (one that goes on with the moving object, "exile it instead and create …", changes where it goes in that same event, CR 614.6), modifications, optional ones, linked
   "when applied" triggers (not when a later replacement put the card elsewhere: a madness card on top of the library isn't cast, CR 603.11), one-use shields and
   regeneration (D26); a shield several sources deal damage to at once prevents what the effects before it leave of all their damage,
   its player asked, a source at a time, only when it matters which (CR 615.7, 616.1f), a shield counter all of it (CR 122.1c); damage a
@@ -433,9 +454,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   effect (CR 608.2g) with the casting flow's own plan (face, modes, optional costs, X, targets, cost objects, mana;
   without paying its mana cost with X 0, for another cost such as madness, or for its own or an alternative cost the
   card has or another object gives it, within its limit each turn, the player choosing which (CR 601.2b, 118.9; none
-  when the effect's terms are one, CR 118.9a, none face down, no warp or sneak cost, CR 702.185a, 702.190a, none of another face, and no way that has no
-  legal target or too few objects to pay with; bestowed it is judged as the Aura spell, CR 702.103d); not cast without legal targets, nor with an X that
-  makes it a spell its player can't cast, CR 601.2e), the card going to the graveyard/exile/battlefield (an
+  when the effect's terms are one, CR 118.9a, none face down, no warp or sneak cost, CR 702.185a, 702.190a, none of another face; bestowed it is judged as
+  the Aura spell, CR 702.103d); offered are only the faces and costs it can be cast with, a single one taken, and with none it isn't cast and nothing is
+  asked; nor is it cast with an X that makes it a spell its player can't cast, CR 601.2e), the card going to the graveyard/exile/battlefield (an
   Adventure to exile, castable from there as the creature, CR 716.4); mana paid on resolution as a
   `ManaPayment` decision, asked only when a payment is found (CR 118.3); an X nothing defines chosen by the payer as they pay, up
   to the most they may pay, and read as X by the rest (CR 107.3f); "its mana cost" the source's (X as 0 unless it is a spell, CR

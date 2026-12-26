@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -130,6 +131,105 @@ class EngineHandCastsTest {
         val shown = assertNotNull(HandCasts.announceable(flow, cap = 30))
         assertEquals(3, shown.most)
         assertEquals(setOf(0, 1), shown.unpayable)
+    }
+
+    // STK-023, STK-052, STK-141, CR 106.6, 202.3e: a land whose mana is only for spells with mana value 4 or greater and two Forests: Doomfire ({X}{R}) can be
+    // cast, with X = 3 and no other: the smaller values the stepper passes are known not to be payable, and 3 is the most
+    @Test fun manaForBigSpellsOnlyLeavesGapsBelowTheXThatMakesItOne() {
+        val cinder = arcanum.engine.cards.Cards.invent("Hand Cinder Land", null, "Land", "{T}: Add two mana of any one color. Spend this mana only to cast spells with mana value 4 or greater.")
+        table.put(alice, Zone.Battlefield, cinder, "Forest", "Forest")
+        val (doomfire) = table.put(alice, Zone.Hand, "Doomfire")
+        val state = table.state()
+        val flow = CastFlow.start(table.source(state), alice, HandPlays.of(state, alice, null).of(doomfire).first(), CastFlow.Seeds(table::seed))
+        assertIs<Decision.Announce>(flow.pending)
+        val shown = assertNotNull(HandCasts.announceable(flow, cap = 30))
+        assertEquals(3, shown.most)
+        assertEquals(setOf(0, 1, 2), shown.unpayable)
+    }
+
+    // STK-138, CR 601.2b, c: "target nonland permanent with mana value X" with only an artifact of 2 to target: the smaller values, which leave nothing to
+    // target, are no dead end but passed on the way to 2, the most; with "X or less" everything from 2 on works
+    @Test fun anXThatSaysWhatCanBeTargetedIsLookedThrough() =
+        assertEquals(HandCasts.Announceable(2, untargeted = setOf(0, 1)), recalled("Hand Recall", "mana value X"))
+
+    @Test fun anXThatBoundsWhatCanBeTargetedIsLookedThrough() =
+        assertEquals(HandCasts.Announceable(3, untargeted = setOf(0, 1)), recalled("Hand Wide Recall", "mana value X or less"))
+
+    // STK-023, STK-138: with thirty Islands more than twenty values in a row leave nothing to target, which is known of each: 2 is still the most
+    @Test fun anXWithNothingToTargetIsKnownHoweverMuchManaThereIs() {
+        val shown = recalled("Hand Recall", "mana value X", islands = 30)
+        assertEquals(2, shown.most)
+        assertEquals(setOf(0, 1), shown.untargeted)
+    }
+
+    /** What the X stepper offers for "{X}{U}: Return target nonland permanent with [which]" with [islands] Islands and an artifact of mana value 2. */
+    private fun recalled(name: String, which: String, islands: Int = 4): HandCasts.Announceable {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, cards.invent("Hand Plain Relic", "{2}", "Artifact", ""), *Array(islands) { "Island" })
+        return stepper(cards.invent(name, "{X}{U}", "Instant", "Return target nonland permanent with $which to its owner's hand."))
+    }
+
+    /** What the X stepper offers for casting the card named [name] from Alice's hand. */
+    private fun stepper(name: String): HandCasts.Announceable {
+        val (card) = table.put(alice, Zone.Hand, name)
+        val state = table.state()
+        return stepper(state, HandPlays.of(state, alice, null).of(card).first())
+    }
+
+    private fun stepper(state: arcanum.engine.state.GameState, begin: Input): HandCasts.Announceable {
+        val flow = CastFlow.start(table.source(state), alice, begin, CastFlow.Seeds(table::seed))
+        assertIs<Decision.Announce>(flow.pending)
+        return assertNotNull(HandCasts.announceable(flow, cap = 30))
+    }
+
+    // STK-023, STK-138, CR 601.2d, 601.2h: X cards to discard and X damage divided as one likes: with three other cards in hand 3 is the most: a bigger X only asks more, so the look ends there
+    @Test fun anXOfCardsToDiscardEndsAtTheCardsThereAre() {
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain")
+        table.put(alice, Zone.Hand, "Mountain", "Mountain", "Mountain")
+        val volley = arcanum.engine.cards.Cards.invent("Hand Rash Volley", "{1}{R}", "Sorcery", "As an additional cost to cast this spell, discard X cards.\n" +
+            "Hand Rash Volley deals X damage divided as you choose among any number of targets.")
+        assertEquals(HandCasts.Announceable(3), stepper(volley))
+    }
+
+    // STK-023, STK-138, CR 107.3a, 601.2h, 702.34a: the same of an X in a flashback cost, looked at value by value because of a rule about some spells: with three cards in hand 3 is the most
+    @Test fun anXOfAFlashbackCostEndsAtTheCardsThereAre() {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain", cards.invent("Hand Austere Shrine", "{1}", "Enchantment", "You can't cast permanent spells."))
+        table.put(alice, Zone.Hand, "Mountain", "Mountain", "Mountain")
+        val (embers) = table.put(alice, Zone.Graveyard, cards.invent("Hand Spread Embers", "{X}{X}{R}", "Sorcery",
+            "Hand Spread Embers deals X damage divided as you choose among any number of targets.\nFlashback—{R}{R}, Discard X cards."))
+        val state = table.state()
+        val begin = arcanum.engine.Engine.options(state, arcanum.engine.state.PlayerId(alice)).filterIsInstance<Input.Cast>().single { it.card == table.obj(embers) }
+        assertEquals(HandCasts.Announceable(3), stepper(state, begin))
+    }
+
+    // STK-052, STK-138, CR 601.2b, 601.2h: "sacrifice an artifact or creature with mana value X" with ones of 2 and 5: X can be those, with nothing to pay with at the values below and between
+    @Test fun anXThatSaysWhatIsSacrificedIsLookedThrough() {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain", cards.invent("Hand Plain Relic", "{2}", "Artifact", ""), cards.invent("Hand Large Golem", "{5}", "Artifact Creature — Golem", "", "5/5"))
+        val volley = cards.invent("Hand Costly Volley", "{1}{R}", "Sorcery", "As an additional cost to cast this spell, sacrifice an artifact or creature with mana value X.\n" +
+            "Hand Costly Volley deals X damage divided as you choose among any number of target creatures.")
+        assertEquals(HandCasts.Announceable(5, unpayable = setOf(0, 1, 3, 4)), stepper(volley))
+    }
+
+    // STK-023, STK-138, CR 606.6: "[−X]: Return target creature card with mana value X": of cards of 2 and 5, X can only be 2 with three loyalty counters, which end the look
+    @Test fun anXOfLoyaltyEndsAtTheCountersThereAre() {
+        val cards = arcanum.engine.cards.Cards
+        val (caller) = table.put(alice, Zone.Battlefield, cards.invent("Hand Grave Caller", "{2}{W}{B}", "Legendary Planeswalker — Sorin",
+            "[−X]: Return target creature card with mana value X from your graveyard to the battlefield. That creature is a Vampire in addition to its other types.", loyalty = "4"))
+        table.update(caller) { it.copy(counters = listOf(arcanum.engine.state.CounterEntry(arcanum.api.CounterKind.Loyalty, 3, 1))) }
+        table.put(alice, Zone.Graveyard, cards.invent("Hand Old Boar", "{1}{G}", "Creature — Boar", "", "2/2"), cards.invent("Hand Great Wurm", "{4}{G}", "Creature — Wurm", "", "5/5"))
+        val state = table.state()
+        val begin = arcanum.engine.Engine.options(state, arcanum.engine.state.PlayerId(alice)).filterIsInstance<Input.Activate>().single { it.source == table.obj(caller) }
+        assertEquals(HandCasts.Announceable(2, untargeted = setOf(0, 1)), stepper(state, begin))
+    }
+
+    // STK-023, STK-138, CR 202.3e, 601.2e, 601.3a: "Your opponents can't cast spells with mana value 3 or less": {X}{R} can be cast with X = 3 or more: the values before are known to be
+    // forbidden and passed
+    @Test fun anXThatARuleForbidsIsLookedThrough() {
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain", "Mountain", "Mountain", "Mountain")
+        table.put(table.bob, Zone.Battlefield, arcanum.engine.cards.Cards.invent("Hand Quiet Warden", "{1}{W}", "Creature — Human", "Your opponents can't cast spells with mana value 3 or less.", "2/2"))
+        assertEquals(HandCasts.Announceable(4, prohibited = setOf(0, 1, 2)), stepper("Doomfire"))
     }
 
     // STK-052, STK-141 (castability review): twelve reducers for kicked spells, which never apply to the unkicked Giant, could take
@@ -297,6 +397,41 @@ class EngineHandCastsTest {
         assertTrue(chips.chips.single().affordable)
         assertEquals(mountains.toSet(), chips.chips.single().sources)
         assertEquals(mountains.toSet(), chips.sources)
+    }
+
+    // TBL-212, TBL-252, ZON-112, CR 305.1, 307.1, 601.2g, 602.2b (review and owner, 2026-12-24): a greyed chip carries why it can't be used, as the
+    // card menu says it: a land's play and a sorcery in the other player's turn their timing, an ability or a spell its missing mana; the
+    // card has a reason of its own once nothing of it can be done
+    @Test fun aGreyedChipCarriesWhyItCantBeUsed() {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, "Mountain")
+        val (musing) = table.put(alice, Zone.Hand, cards.invent("Ember Musing", "{3}{R}", "Sorcery", "Draw two cards.\nCycling {1}"))
+        val (flats) = table.put(alice, Zone.Hand, cards.invent("Ash Flats", null, "Land", "{T}: Add {R}.\nCycling {2}"))
+        fun why(card: String) = assertNotNull(chips(card)).chips.map { it.refused?.refusal }
+        assertEquals(listOf(CardPlay.Refusal.Mana, null), why(musing))
+        assertEquals(listOf(null, CardPlay.Refusal.Mana), why(flats))
+        table.active = table.bob
+        assertEquals(listOf(CardPlay.Refusal.Timing, null), why(musing))
+        assertEquals(listOf<CardPlay.Refusal?>(CardPlay.Refusal.Timing, CardPlay.Refusal.Mana), why(flats))
+        assertNull(assertNotNull(chips(musing)).refused, "it can be cycled")
+        assertEquals(CardPlay.Refusal.Timing, assertNotNull(chips(flats)).refused?.refusal)
+        table.priority = table.bob
+        assertEquals(List<CardPlay.Refusal?>(2) { CardPlay.Refusal.Priority(table.bob) }, why(musing))
+    }
+
+    // TBL-212, TBL-252, CR 118.9 (owner, 2026-12-24): a card none of whose ways can be done says what they all lack, or, when they fail differently,
+    // nothing in particular; a way with an extra that can't be paid says so of itself (CR 702.33a)
+    @Test fun aCardSaysWhatAllItsWaysLack() {
+        val cards = arcanum.engine.cards.Cards
+        val (dasher) = table.put(alice, Zone.Hand, cards.invent("Ember Dasher", "{3}{R}", "Creature — Goblin", "Dash {1}{R}", "3/1"))
+        val (gale) = table.put(alice, Zone.Hand, cards.invent("Ember Gale", "{4}{U}", "Instant",
+            "You may exile a blue card from your hand rather than pay this spell's mana cost.\nDraw two cards."))
+        val (kicker) = table.put(alice, Zone.Hand, cards.invent("Ember Kicker", "{0}", "Creature — Goblin", "Kicker {2}", "2/2"))
+        assertEquals(List<CardPlay.Refusal?>(2) { CardPlay.Refusal.Mana }, assertNotNull(chips(dasher)).chips.map { it.refused?.refusal })
+        assertEquals(CardPlay.Refusal.Mana, assertNotNull(chips(dasher)).refused?.refusal)
+        assertIs<CardPlay.Refusal.Other>(assertNotNull(chips(gale)).refused?.refusal)
+        assertEquals(listOf(null, CardPlay.Refusal.Mana), assertNotNull(chips(kicker)).chips.map { it.refused?.refusal })
+        assertNull(assertNotNull(chips(kicker)).refused, "it can be cast unkicked")
     }
 
     // ZON-079, ZON-102 (owner 2026-11-07): a greyed way beside the regular cast is no choice (the raised card's tap casts it); a card

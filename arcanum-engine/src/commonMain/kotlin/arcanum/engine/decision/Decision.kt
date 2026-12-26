@@ -182,6 +182,10 @@ sealed interface Decision {
         /** For choosing one of two separated piles (options "first" and "second", CR 701.20 Fact or Fiction style): the piles'
          * cards, so a host can show them; null for other choices. */
         val piles: Piles? = null,
+        /** aer fixes: for a choice between ways to pay a cost (CR 601.2b, 602.2b) that is asked even when only one of them can be paid now, since
+         * that one takes something its payer may want to keep (a loyalty counter): those of [options] that can't be paid now (CR 118.3). They are
+         * refused; a host shows them as such, and may answer with the one left for a player who doesn't want to be asked. Empty for other choices. */
+        val unpayable: List<String> = emptyList(),
     ) : Decision
 
     /** The two piles of a pile choice ([ChooseOption.piles]): [first] answers "first", [second] "second". [secondFaceDown]: the
@@ -190,11 +194,13 @@ sealed interface Decision {
     @Serializable
     data class Piles(val first: List<ObjectId>, val second: List<ObjectId>, val secondFaceDown: Boolean = false)
 
-    /** Choose a colour among [among]. */
+    /** Choose a colour among [among], answered with [Answer.ColorChoice]; [colorless]: colourless is offered too, answered with
+     * [Answer.Colorless] ("one mana of any type that a land you control could produce": a type includes colorless, CR 106.7). */
     @Serializable @SerialName("color")
     data class ChooseColor(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val among: List<Color>,
+        val colorless: Boolean = false,
     ) : Decision
 
     /**

@@ -28,6 +28,14 @@ class AutoplayTest {
         "When this creature enters, you gain 1 life.\nWhen this creature enters, you gain 2 life.\nWhen this creature enters, you may draw a card.", "1/1")
     private val mirror = arcanum.engine.cards.Cards.invent("Opal Mirror", "{0}", "Sorcery", "Create a token that's a copy of target creature you control.")
 
+    private val reading = arcanum.engine.cards.Cards.invent("Opal Reading", "{0}", "Sorcery", "Draw a card.")
+    private val sight = arcanum.engine.cards.Cards.invent("Opal Sight", "{4}", "Sorcery", "You gain 3 life.\nMiracle {1}")
+    private val echo = arcanum.engine.cards.Cards.invent("Opal Echo", "{5}", "Sorcery", "You gain 4 life.\nMiracle {1}")
+    private val augur = arcanum.engine.cards.Cards.invent("Opal Augur", "{0}", "Creature — Elemental",
+        "You may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery card this way, " +
+            "copy that card and you may cast the copy. That copy costs {2} less to cast.", "1/1")
+    private val trail = arcanum.engine.cards.Cards.invent("Opal Trail", "{0}", "Sorcery", "Target creature you control explores.")
+
     private class Game(val server: AsyncServer) {
         val alice = server.alice
         val bob = server.bob
@@ -188,6 +196,56 @@ class AutoplayTest {
         assertNull(Autoplays.answerOf(model, may, Autoplay().with(yes).without(yes)), "cleared: asked")
         assertNull(Autoplays.answerOf(model, may, Autoplay().with(yes.copy(ability = yes.ability.copy(name = duo)))), "another card's ability")
         assertNull(Autoplays.answerOf(model, may.copy(payable = false), Autoplay().with(yes)), "a yes that can't be paid")
+    }
+
+    /** Alice's first turn (nothing drawn in it yet, CR 103.8a), [drawn] on top of her library and [held] in her hand, of a deck of [deck]. */
+    private fun first(deck: List<String>, drawn: String, vararg held: String): Game = (1L..400L).asSequence()
+        .map { seed -> game(List(40) { deck[it % deck.size] }, seed) }
+        .first { g -> g.s().player(g.alice).let { p -> g.name(p.library.first()) == drawn && held.all { n -> p.hand.any { g.name(it) == n } } } }
+
+    // STK-232, STK-265, CR 702.94a (push review 2026-12-24): the reveal of a card as it is drawn is the drawn card's own question (miracle), not the
+    // spell's that draws it: her answer is remembered for that card, and another miracle card the same spell draws is still asked about
+    @Test
+    fun aRememberedRevealIsTheDrawnCardsOwn() {
+        val deck = listOf(reading, sight, echo)
+        fun reveal(card: String): Pair<GameModel, Decision.May> {
+            val g = first(deck, card, reading)
+            g.cast(reading)
+            return g.server.state() to assertIs<Decision.May>(g.pending(), "the reveal of $card")
+        }
+        val (drawnSight, may) = reveal(sight)
+        assertTrue(Autoplays.rememberable(drawnSight, may), "a \"you may\" as a spell resolves: it has the switch")
+        val no = assertIs<Remembered.May>(Autoplays.entry(drawnSight, may, Answer.YesNo(false)))
+        assertEquals(AbilityKey(sight, "You may reveal this card as you draw it."), no.ability)
+        assertEquals(listOf((may.source as ObjectId.Card).card.value), no.cards, "listed with the card itself")
+        assertEquals(Answer.YesNo(false), Autoplays.answerOf(drawnSight, may, Autoplay().with(no))?.answer)
+        val (drawnEcho, other) = reveal(echo)
+        assertEquals(may.text, other.text, "asked in the same words")
+        assertNull(Autoplays.answerOf(drawnEcho, other, Autoplay().with(no)), "another miracle card: asked")
+        val yes = assertIs<Remembered.May>(Autoplays.entry(drawnEcho, other, Answer.YesNo(true)))
+        val both = Autoplay().with(no).with(yes)
+        assertEquals(2, both.remembered.size, "each card's own")
+        assertEquals(Answer.YesNo(false), Autoplays.answerOf(drawnSight, may, both)?.answer)
+        assertEquals(Answer.YesNo(true), Autoplays.answerOf(drawnEcho, other, both)?.answer)
+    }
+
+    // STK-232, STK-265 (push review 2026-12-24): a permanent's "You may reveal the first card you draw each turn as you draw it." is that
+    // permanent's, whatever draws the card; an explore's question stays the spell's that has the creature explore (CR 701.44a)
+    @Test
+    fun aRememberedAnswerIsForTheAbilityThatAsks() {
+        val drawing = first(listOf(augur, reading), reading, augur, reading)
+        drawing.cast(augur)
+        drawing.cast(reading)
+        val reveal = assertIs<Decision.May>(drawing.pending(), "the Augur's reveal")
+        val kept = assertIs<Remembered.May>(Autoplays.entry(drawing.server.state(), reveal, Answer.YesNo(true)))
+        assertEquals(AbilityKey(augur, "You may reveal the first card you draw each turn as you draw it."), kept.ability)
+        assertEquals(Answer.YesNo(true), Autoplays.answerOf(drawing.server.state(), reveal, Autoplay().with(kept))?.answer)
+        val exploring = first(listOf(augur, trail), trail, augur, trail)
+        exploring.cast(augur)
+        exploring.cast(trail, target = exploring.s().battlefield.single { exploring.name(it) == augur })
+        val explore = assertIs<Decision.May>(exploring.pending(), "the explorer's card")
+        val entry = assertIs<Remembered.May>(Autoplays.entry(exploring.server.state(), explore, Answer.YesNo(true)))
+        assertEquals(trail, entry.ability.name)
     }
 
     // STK-237, STK-238, SYS-071, STK-036: the server takes another device's assumption of Alice's "you may" only as her remembered

@@ -24,7 +24,8 @@ internal object Gtc {
     val RETURN_ALL_TO_HAND = Regex("""Return all (.+) to their owners?'s? hands?\.""")
     val EXILE_ALL = Regex("""Exile all (.+)\.""")
     val DRAW_CARDS_EQUAL_TO = Regex("""Draw cards equal to (.+)\.""")
-    val TAP_X_TARGETS = Regex("""Tap X target (.+)\.""")
+    // vcube chunk 07: also "Untap X target lands."
+    val TAP_X_TARGETS = Regex("""(Tap|Untap) X target (.+)\.""")
     // vow chunk 08: also "Target creature doesn't untap during its controller's next untap step."
     // akh chunk 03: also "Up to three target lands don't untap during their controller's next untap step."; aer chunk 02, emn chunk 03: "That land"
     val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|That land|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?|Up to (\w+) target ([a-z]+(?: [a-z]+)*?)) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
@@ -94,7 +95,8 @@ internal object Gtc {
     // war chunk 05: also "from among them" (Tamiyo, Collector of Tales)
     val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) (?:revealed this way|from among them) into your hand and the rest (into your graveyard|on the bottom of your library in any order)\.""")
     val SELF_GAINS_PROTECTION_OF_CHOICE = Regex("""(.+) gains protection from the color of your choice until end of turn\.""")
-    val IT_HAS_QUOTED = Regex("""It has "(.+)"\.?""")
+    // ogw chunk 01: also of several tokens ("They have …", "Those tokens have …")
+    val IT_HAS_QUOTED = Regex("""(?:It has|They have|The tokens have|Those tokens have) "(.+)"\.?""")
     val RETURN_A_CARD_NAMED = Regex("""Return a card named (.+) from your graveyard to the battlefield\.""")
     val LOOK_AT_TOP_OF_TARGET_PLAYERS = Regex("""Look at the top (\w+) cards of target player's library\. Put one back and the rest into that player's graveyard\.""")
     val RETURN_THEN_THAT_PLAYER_DISCARDS = Regex("""Return target (.+?) to its owner's hand, then that player discards a card\.""")

@@ -100,7 +100,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * ability, is marked [arcanum.engine.change.Meaning.WhileCasting]. */
     var casting: Pair<arcanum.engine.state.PlayerId, ObjectId>? = null
     // grn fixes
-    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too: the source
+    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too, and 0 damage: the source
      * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",
      * CR 118.11, 118.12). */
     var damageBegun: Int = 0
@@ -162,6 +162,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             copiable = v?.copiable?.takeIf { it != arcanum.engine.view.Copiable.plain(o) },
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
                 else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
+            frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
         )
     }
 
@@ -237,10 +238,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * choice" off and the skip depends on cards only they may see ([hiddenDecides]). */
     fun asksAnyway(player: PlayerId, hiddenDecides: Boolean): Boolean = hiddenDecides && !recorder.prefs.skipsWhenNoChoice(player)
 
-    /** A cost [player] can't pay ("you may discard a land card", CR 118.3): asked anyway when [asksAnyway] (I-D18), with
-     * only "no" accepted ([Decision.May.payable]). */
-    fun cannotPay(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost?, hiddenDecides: Boolean) {
-        if (!asksAnyway(player, hiddenDecides)) return
+    /** Whether [player] is asked a choice with a single possible answer too ([GameState.askedEveryChoice]). */
+    fun asksEvery(player: PlayerId): Boolean = state.asksEvery(player)
+
+    /** A cost [player] can't pay ("you may discard a land card", CR 118.3): asked anyway when [asksAnyway] (I-D18), or when paying is theirs to choose ([may])
+     * and they [asksEvery], with only "no" accepted ([Decision.May.payable]). */
+    fun cannotPay(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost?, hiddenDecides: Boolean, may: Boolean) {
+        if (!asksAnyway(player, hiddenDecides) && !(may && asksEvery(player))) return
         val yes = (ask { Decision.May(it, player, source, text, cost, payable = false) } as Answer.YesNo).yes
         require(!yes) { "The cost can't be paid" }
     }
@@ -262,8 +266,9 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /**
      * Chooses [min]..[max] of [options]; with no more options than [min] all are chosen without asking (CR 609.3: the one
      * combination that is legal), and with none nothing is asked, unless [asksAnyway] for [hiddenDecides] (I-D18): then the forced
-     * choice is asked with only that answer (all of them, or none). Any other count leaves more than one combination ("up to",
-     * a "you may", more options than are chosen) and is asked. [others]: the cards of the group chosen from that can't be chosen
+     * choice is asked with only that answer (all of them, or none). With a [max] of 0 ("discard X cards", X = 0) nothing is asked whatever is
+     * hidden: the number, not the cards, leaves no choice, so [max] is always the number asked for, never one worked out from [options].
+     * A player who [asksEvery] is asked a forced choice too where there is something to choose. Any other count leaves more than one combination ("up to", a "you may", more options than are chosen) and is asked. [others]: the cards of the group chosen from that can't be chosen
      * ([Decision.ChooseObjects.others]); [among]: the choice is from among such a group ([Decision.ChooseObjects.among]), and one
      * made without asking is recorded as [GameEvent.ChosenWithoutAsking] for the hosts to show. [they]: the players [text]'s "they"
      * means ([Decision.ChooseObjects.they]).
@@ -279,7 +284,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             else -> null
         }
         if (forced != null) {
-            if (!asksAnyway(player, hiddenDecides)) {
+            if (max != null && max <= 0 || !asksAnyway(player, hiddenDecides) && !(forced.isNotEmpty() && asksEvery(player))) {
                 if (among) record(Change.Happened(GameEvent.ChosenWithoutAsking(player, forced, options, others, text)))
                 return forced
             }
@@ -311,74 +316,111 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return chosen
     }
 
+    // ogw chunk 07
+    /**
+     * The mana made by the ability that last tapped [id] for mana (CR 106.12), in any player's pool and also if spent since: not what an earlier
+     * one made and is still in a pool. Null when [id] wasn't tapped for mana in this call (triggered mana abilities resolve in the same one).
+     */
+    fun madeByTapping(id: ObjectId): List<arcanum.engine.state.ManaUnit>? {
+        val added = arcanum.engine.change.Meaning.ManaAdded
+        val tapped = recorder.changes.indexOfLast { it is Change.Status && it.id == id && it.flag == arcanum.engine.state.StatusFlag.Tapped && it.after && added in it.meanings }
+        if (tapped < 0) return null
+        return recorder.changes.drop(tapped + 1).filterIsInstance<Change.ManaPool>().filter { added in it.meanings }
+            .flatMap { it.after.drop(it.before.size) }.filter { it.source == id }
+    }
+
     /** Colours already said for the choices coming (a payment's triggered mana abilities, CR 605.4a). */
     var colorsAhead: MutableList<Color>? = null
 
     fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color {
-        if (among.size == 1) return among.single()
+        // A payment asks nothing new ([asksEvery] is for choices of their own)
+        if (among.size == 1 && (colorsAhead != null || !asksEvery(player))) return among.single()
         colorsAhead?.firstOrNull { it in among }?.let { said -> colorsAhead?.remove(said); return said }
         return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
+    }
+
+    /** rna fixes: a type of mana among [among] and colourless when [colorless] ("one mana of any type that a land you control could
+     * produce", CR 106.7): null is colourless; asked only when there are two or more. */
+    fun chooseManaType(player: PlayerId, source: ObjectId?, among: List<Color>, colorless: Boolean): Color? {
+        if (!colorless) return chooseColor(player, source, among)
+        if (among.isEmpty()) return null
+        return when (val answer = ask { Decision.ChooseColor(it, player, source, among, colorless = true) }) {
+            is Answer.Colorless -> null
+            else -> (answer as Answer.ColorChoice).color
+        }
     }
 
     /**
      * [min] to [max] different colours among [among], chosen at once ([Decision.ChooseColors]; CR 105.1, 106.1a): those [colorsAhead]
      * says first (a payment's triggered mana abilities, CR 605.4a), the rest asked; all that are offered without asking when no more
-     * are offered than must be chosen.
+     * are offered than must be chosen, and none when none can be.
      */
     fun chooseColors(player: PlayerId, source: ObjectId?, among: List<Color>, min: Int, max: Int): List<Color> {
         val offered = among.distinct()
         val most = minOf(max, offered.size)
         val least = minOf(min, most)
+        if (most <= 0) return emptyList()
         val said = mutableListOf<Color>()
         colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
         if (said.isNotEmpty() && said.size >= least) return said
         val rest = offered - said.toSet()
-        if (rest.size <= least - said.size) return said + rest
+        if (rest.size <= least - said.size && (rest.isEmpty() || colorsAhead != null || !asksEvery(player))) return said + rest
         return said + (ask { Decision.ChooseColors(it, player, source, rest, least - said.size, most - said.size) } as Answer.Colors).chosen
     }
 
     fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int =
-        if (max == min) min else (ask { Decision.ChooseNumber(it, player, source, min, max) } as Answer.Number).value
+        if (max == min && !(max > 0 && asksEvery(player))) min else (ask { Decision.ChooseNumber(it, player, source, min, max) } as Answer.Number).value
 
-    fun choosePlayer(player: PlayerId, source: ObjectId?, options: List<PlayerId>): PlayerId? = when (options.size) {
-        0 -> null
-        1 -> options.single()
+    fun choosePlayer(player: PlayerId, source: ObjectId?, options: List<PlayerId>): PlayerId? = when {
+        options.isEmpty() -> null
+        options.size == 1 && !asksEvery(player) -> options.single()
         else -> (ask { Decision.ChoosePlayer(it, player, source, options) } as Answer.Player).player
     }
+
+    /** Which of [options] makes a choice ("an opponent chooses"): [player] picks one of several (CR 102.3). Whose choice it is isn't one of theirs where only
+     * one could make it, so that is never asked ([asksEvery]). */
+    fun whoChooses(player: PlayerId, source: ObjectId?, options: List<PlayerId>): PlayerId? = options.singleOrNull() ?: choosePlayer(player, source, options)
 
     /** [naming]: the object an option names ([Decision.ChooseOption.naming]); [piles]: the piles a pile choice is between
      * ([Decision.ChooseOption.piles]). */
     fun chooseOption(player: PlayerId, source: ObjectId?, options: List<String>, naming: Map<String, ObjectId> = emptyMap(), text: String? = null,
         piles: Decision.Piles? = null): String =
-        if (options.size == 1) options.single() else (ask { Decision.ChooseOption(it, player, source, options, text, naming, piles) } as Answer.Option).chosen
+        if (options.size == 1 && !asksEvery(player)) options.single() else (ask { Decision.ChooseOption(it, player, source, options, text, naming, piles) } as Answer.Option).chosen
 
     fun chooseSubtype(player: PlayerId, source: ObjectId?, among: List<Subtype>?): Subtype =
         (ask { Decision.ChooseSubtype(it, player, source, among) } as Answer.SubtypeChoice).subtype
 
     fun chooseCardType(player: PlayerId, source: ObjectId?, among: List<CardType>): CardType =
-        if (among.size == 1) among.single() else (ask { Decision.ChooseCardType(it, player, source, among) } as Answer.CardTypeChoice).cardType
+        if (among.size == 1 && !asksEvery(player)) among.single() else (ask { Decision.ChooseCardType(it, player, source, among) } as Answer.CardTypeChoice).cardType
 
     fun chooseCardName(player: PlayerId, source: ObjectId?, filter: ObjectFilter): String =
         (ask { Decision.ChooseCardName(it, player, source, filter) } as Answer.CardName).name
 
+    /** [min] to [max] of the legal targets [options] (CR 601.2c); not asked when there is none or none can be chosen ("up to X", X = 0). */
     fun chooseTargets(player: PlayerId, source: ObjectId?, slot: String, options: List<TargetRef>, min: Int, max: Int?): List<TargetRef> {
-        if (options.isEmpty()) return emptyList()
+        if (options.isEmpty() || max != null && max <= 0) return emptyList()
         val chosen = (ask { Decision.Targets(it, player, source, slot, options, min, max) } as Answer.Targets).chosen
         require(chosen.all { it in options }) { "Not a legal target: $chosen" }
         return chosen
     }
 
+    /** Chooses one of [options] for [slot] where only several leave a choice (or one, of a player who [asksEvery]); null with none. */
+    fun chooseOne(player: PlayerId, source: ObjectId?, slot: String, options: List<TargetRef>): TargetRef? =
+        if (options.isEmpty() || options.size == 1 && !asksEvery(player)) options.firstOrNull() else chooseTargets(player, source, slot, options, 1, 1).single()
+
     /** A random result, answered by the host at once (D25). */
     fun random(player: PlayerId, source: ObjectId?, what: RandomKind): Answer = ask { Decision.Random(it, player, source, what) }
 
     /** [player] pays mana [cost] while something resolves (CR 118.12, 608.2g): how is asked ([Decision.ManaPayment], with
-     * the engine's suggestion, §7.8), then it is paid. [xCost]: the cost contains {X} (mh3 fixes, CR 106.6). */
-    fun payMana(player: PlayerId, source: ObjectId?, cost: arcanum.api.ManaCost, xCost: Boolean = false) {
+     * the engine's suggestion, §7.8), then it is paid. [xCost]: the cost contains {X} (mh3 fixes, CR 106.6). [reserved]: what the rest of the
+     * cost could be paid with, which the suggestion leaves for it (aer sweep). */
+    fun payMana(player: PlayerId, source: ObjectId?, cost: arcanum.api.ManaCost, xCost: Boolean = false,
+                reserved: arcanum.engine.mana.Mana.Reserved = arcanum.engine.mana.Mana.Reserved.NONE) {
         if (arcanum.engine.mana.Mana.needs(cost).isEmpty()) return
         val snap = arcanum.engine.casting.Snapshot(state)
         val uses = (ask {
             val options = arcanum.engine.mana.Mana.options(snap, player, cost, null, xCost = xCost)
-            val suggested = arcanum.engine.mana.Mana.suggestion(snap, player, cost, null, xCost = xCost)
+            val suggested = arcanum.engine.mana.Mana.suggestion(snap, player, cost, null, reserved = reserved, xCost = xCost)
             Decision.ManaPayment(it, player, source, cost, options, suggested.uses,
                 xCost = xCost, costChoices = arcanum.engine.mana.Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
         } as Answer.ManaPayment).uses
@@ -386,10 +428,10 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     }
 
     /** [player] looks at [ids], or everyone sees them when [public]: a [Change.Shown] of those not public already (a
-     * search, scry, look or reveal; what a host shows each player, [arcanum.engine.Host.revealed]). */
-    fun show(player: PlayerId, ids: List<ObjectId>, public: Boolean = false) {
+     * search, scry, look or reveal; what a host shows each player, [arcanum.engine.Host.revealed]). [look]: [Change.Shown.look]. */
+    fun show(player: PlayerId, ids: List<ObjectId>, public: Boolean = false, look: Boolean = false) {
         val hidden = ids.distinct().filter { id -> state.obj(id)?.let { !Knowledge.public(it) } == true }
-        if (hidden.isNotEmpty()) record(Change.Shown(if (public) null else player, hidden))
+        if (hidden.isNotEmpty()) record(Change.Shown(if (public) null else player, hidden, look))
     }
 
     /** Ids for "[count] of [among] at random"; [library]: the whole library a shuffle is of ([RandomKind.Objects.library]). */

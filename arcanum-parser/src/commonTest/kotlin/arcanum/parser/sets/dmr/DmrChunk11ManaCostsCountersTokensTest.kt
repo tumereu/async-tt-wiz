@@ -22,7 +22,7 @@ class DmrChunk11ManaCostsCountersTokensTest {
         name = "Ash Stoker", cost = "{3}{R}", type = "Creature — Elemental", pt = "3/3",
         text = "When this creature enters, if you cast it from your hand, add {R}{R}{R}.",
     ) parsesTo abilities(
-        triggered(entersSelf, addManaStep("{R}{R}{R}"), interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self)),
+        triggered(entersSelf, addManaStep("{R}{R}{R}"), interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
     )
 
     // CR 602.2, 106.3: a mana ability that works from the hand; exiling this card is its cost

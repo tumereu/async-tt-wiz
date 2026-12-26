@@ -37,6 +37,7 @@ import arcanum.api.SharedQuality
 import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
+import arcanum.api.PlayKind
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.PrintedNumber
@@ -323,3 +324,22 @@ fun revoltAtEndStep(vararg steps: Step): Ability =
 /** "Revolt — This creature enters with [n] +1/+1 counters on it if a permanent left the battlefield under your control this turn." (CR 614.1c) */
 fun revoltEntersWith(amount: Int): Ability = static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
     modify = listOf(Modification.EntersWithCounters(p1p1, n(amount)))), condition = permanentLeftThisTurn).copy(abilityWord = "Revolt")
+
+// ---- Chunks 05-10
+
+/** "a 1/1 colorless Servo artifact creature token" */
+val servo: TokenSpec = creatureToken("Servo", emptyList(), 1, 1, types = listOf(CardType.Artifact, CardType.Creature))
+
+/** "target player or planeswalker" (CR 115.1), and damage dealt to it. */
+val playerOrPlaneswalker = TargetSlot("player or planeswalker", TargetKind.Either(planeswalker, PlayerFilter.Any), min = n(1), max = n(1))
+val toPlayerOrPlaneswalker = Recipients(target = "player or planeswalker")
+
+/** "You may cast a spell with mana value [most] or less from your hand without paying its mana cost." (CR 601.3e, 608.2g; rulings register) */
+fun mayCastFromHand(most: Int): Step = doing(Effect.Cast(
+    Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
+    PlayKind.Cast,
+    withoutPaying = true,
+    caster = Players.You,
+    resultingSpell = and(nonland, manaValue(Comparison.AtMost, most)),
+    upTo = 1,
+))

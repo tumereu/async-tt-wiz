@@ -3178,7 +3178,7 @@ class GameDevice(
             is TableChange.BlockDraft -> c.copy(before = t.blockDraft)
             is TableChange.Suggestion -> if (t.suggestion != c.before) return null else c
             is TableChange.ResultOk -> if ((c.player in t.resultOks) == c.ok) return null else c
-            is TableChange.LineMoved -> return null
+            is TableChange.LineMoved, is TableChange.AdminRewind -> return null
         }
     }
 
@@ -5412,7 +5412,10 @@ class GameDevice(
         if (answer == null) answerGone()
         val cut = ownMarks(gone)
         val mark = cut.firstOrNull() ?: return
-        run?.takeIf { r -> cut.any { it.run == r.from } }?.let { endRun(stopped(if (answer != null) MacroCause.Acted(by) else MacroCause.ByHand(by))) }
+        // SYS-215: the server's admin is no player to name
+        val admin = by.value == TableChange.AdminRewind.AUTHOR
+        val takenBack = MacroCause.TakenBack(by.takeUnless { admin })
+        run?.takeIf { r -> cut.any { it.run == r.from } }?.let { endRun(stopped(if (answer != null) MacroCause.Acted(by) else if (admin) takenBack else MacroCause.ByHand(by))) }
         val stands = ownMarks(session.shownView())
         val left = stands.lastOrNull { it.run == mark.run }
         macroLog("${cut.count { it.run == mark.run }} events of the repeat after ${mark.run.take(8)} left the line, from round ${mark.round}/${mark.rounds} on: " +
@@ -5434,7 +5437,7 @@ class GameDevice(
             }
             left == null -> forget(mark.run)
             else -> {
-                val now = Ended(ended.macro, ended.run, ended.rounds, left.round, stopped(MacroCause.TakenBack(by)))
+                val now = Ended(ended.macro, ended.run, ended.rounds, left.round, stopped(takenBack))
                 if (toldRun == mark.run) runEnded = now else keep(now)
             }
         }

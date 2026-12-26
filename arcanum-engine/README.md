@@ -441,7 +441,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   instruction makes it, its own static abilities, counters and choices so far, CR 614.12, 611.2e), a
   move that can't happen takes only self-replacements (CR 614.17c), and a move's objects are left out of choices and of cards taken
   from a library while its replacements apply (CR 614.13a, b); a token enters under another's control or as a copy first (CR
-  616.1b, c), then as its other replacements have it, in its controller's order where that matters (CR 616.1e). Resolution (CR 608): target
+  616.1b, c), by its own "enter as a copy of" too when it has one there (a token copy of a clone card; an exception for a mark, as
+  "if this creature was embalmed", only with that mark, CR 614.12, 702.128b), then as its other replacements have it, in its
+  controller's order where that matters (CR 616.1e). Resolution (CR 608): target
   re-check and fizzling (the card leaving through `Events.run`, so a replacement's order waits), partial
   legality, every `Step` and every `Effect` (keyword actions
   without a table entry are done directly or by hand), effect objects with locked sets (CR

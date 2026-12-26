@@ -12,7 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class MarkRulesTest {
     private val marks: List<ObjectMark> = listOf(ObjectMark.Monstrous, ObjectMark.Renowned, ObjectMark.Suspected, ObjectMark.Saddled, ObjectMark.Solved,
         ObjectMark.Unlocked(Door.Left), ObjectMark.Unlocked(Door.Right), ObjectMark.Manifested, ObjectMark.Prepared, ObjectMark.Harnessed, ObjectMark.Warped,
-        ObjectMark.Foretold, ObjectMark.Plotted, ObjectMark.Cloaked, ObjectMark.RingBearer, ObjectMark.Named("tribute paid"))
+        ObjectMark.Foretold, ObjectMark.Plotted, ObjectMark.Cloaked, ObjectMark.RingBearer, ObjectMark.Embalmed, ObjectMark.Named("tribute paid"))
 
     // A rule's name is the mark's stored name, and the table holds each rule once
     @Test
@@ -26,7 +26,7 @@ class MarkRulesTest {
         assertEquals(MarkRules.all.toSet(), marks.map(MarkRules::of).toSet(), "the list above has every rule")
     }
 
-    // CR 701.37b, 702.112b, 701.60b, 702.171b, 720.3b, 709.5c, 701.40a, 723.3a, 701.64b, 701.58a, 701.54b: permanents only
+    // CR 701.37b, 702.112b, 701.60b, 702.171b, 720.3b, 709.5c, 701.40a, 723.3a, 701.64b, 701.58a, 701.54b, 702.128b: permanents only
     // CR 702.185b, 702.143a, d, 702.170c: cards in exile only
     @Test
     fun whereEachMarkLives() {
@@ -43,7 +43,7 @@ class MarkRulesTest {
         (marks - ObjectMark.Suspected).forEach { assertTrue(MarkRules.of(it).abilities.isEmpty(), "$it") }
     }
 
-    // CR 702.171b; 701.60a; 701.40a; 701.58a; 723.3b, c; 709.5g; 701.54a; 701.37b, 702.112b, 720.3b, 701.64b: only leaving the battlefield
+    // CR 702.171b; 701.60a; 701.40a; 701.58a; 723.3b, c; 709.5g; 701.54a; 701.37b, 702.112b, 720.3b, 701.64b, 702.128b: only leaving the battlefield
     @Test
     fun whenEachMarkClears() {
         assertEquals(setOf<MarkClear>(MarkClear.EndOfTurn), MarkRules.of(ObjectMark.Saddled).clears)
@@ -53,7 +53,7 @@ class MarkRulesTest {
         assertEquals(setOf<MarkClear>(MarkClear.TurnedFaceUp), MarkRules.of(ObjectMark.Cloaked).clears)
         assertEquals(setOf(MarkClear.ByEffect, MarkClear.ItsCopyCast), MarkRules.of(ObjectMark.Prepared).clears)
         assertEquals(setOf(MarkClear.ReplacedByAnother, MarkClear.ControlChanges), MarkRules.of(ObjectMark.RingBearer).clears)
-        listOf(ObjectMark.Monstrous, ObjectMark.Renowned, ObjectMark.Solved, ObjectMark.Harnessed).forEach {
+        listOf(ObjectMark.Monstrous, ObjectMark.Renowned, ObjectMark.Solved, ObjectMark.Harnessed, ObjectMark.Embalmed).forEach {
             assertTrue(MarkRules.of(it).clears.isEmpty(), "$it")
         }
     }

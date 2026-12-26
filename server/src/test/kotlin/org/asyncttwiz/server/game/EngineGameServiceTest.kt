@@ -1373,6 +1373,189 @@ class EngineGameServiceTest {
         assertEquals(1, f.codec().decodeModel(f.snapshot().state).engine.turn.number)
     }
 
+    /** Everything stored of games, plays and notices, table by table, to compare before and after. */
+    private fun stored(runtime: ServiceRuntime): Map<String, String?> = runtime.transaction { c ->
+        val sql = org.jooq.impl.DSL.using(c, org.jooq.SQLDialect.POSTGRES)
+        listOf("game", "game_play", "game_revision", "game_inbox", "game_outbox", "engine_play", "engine_event", "engine_checkpoint", "engine_seat",
+            "engine_async_round", "account_activity", "activity_summary").associateWith { table ->
+            sql.fetchOne("SELECT md5(string_agg(t::text, ',' ORDER BY t::text)) FROM $table t")!!.get(0, String::class.java) }
+    }
+
+    private fun Fixture.play() = games.head(a, game.id).summary.playId!!
+    private fun Fixture.line() = snapshot().let { s -> s.events.map { codec().decodeEvent(it) } }
+    private fun Fixture.rewind(target: String?, dryRun: Boolean = false, force: Boolean = false, reason: String = "stuck on a bug", play: String = play()) =
+        games.adminRewind(play, target, reason, dryRun, force)
+
+    /** How often [player] was told of [game] so far, and whether that says it is their move. */
+    private fun told(runtime: ServiceRuntime, player: AccountService.Principal, game: String): Pair<Int, Boolean?> = runtime.transaction { c ->
+        val sql = org.jooq.impl.DSL.using(c, org.jooq.SQLDialect.POSTGRES)
+        val owner = UUID.fromString(player.account.accountId)
+        val event = org.asyncttwiz.server.generated.tables.AccountActivity.ACCOUNT_ACTIVITY
+        sql.fetchCount(event, event.ACCOUNT_ID.eq(owner).and(event.GAME_ID.eq(UUID.fromString(game)))) to
+            sql.select(ACTIVITY_SUMMARY.YOUR_MOVE).from(ACTIVITY_SUMMARY).where(ACTIVITY_SUMMARY.ACCOUNT_ID.eq(owner))
+                .and(ACTIVITY_SUMMARY.GAME_ID.eq(UUID.fromString(game))).and(ACTIVITY_SUMMARY.KIND.eq("GAME")).fetchOne(ACTIVITY_SUMMARY.YOUR_MOVE)
+    }
+
+    // SYS-215, HIS-298, HIS-299, HIS-042, HIS-192 (owner, 2026-12-25): the admin takes a running game back: a dry run says it all and changes nothing; the
+    // rewind leaves the state of the point it goes to (its libraries reshuffled as an undo's), one event as its record, both players shown it as an undo, an
+    // open undo request closed, whoever the game waits for told, and the old line stored. The game plays on, warm or cold; the old line is stale
+    @Test fun `the admin takes a running game back to an earlier event`() = withService { runtime ->
+        val f = Fixture(runtime, engine = true, tag = "ar")
+        f.events(24)
+        val line = f.line()
+        val (at, target) = line.withIndex().first { (i, _) -> i == line.size - 11 }.let { it.index to it.value.id }
+        val gone = line.drop(at + 1)
+        val before = f.snapshot()
+        val pointBefore = modelAt(f, target)
+        val asker = if (before.localHeads[f.a.account.accountId] == before.headId) f.owner else f.recipient
+        assertEquals("accepted", asker.execute(GameAction.EngineRequestRewind(target, "please")).outcome)
+        val untouched = stored(runtime)
+        val dry = f.rewind(target, dryRun = true)
+        assertNull(dry.refused)
+        assertEquals(untouched, stored(runtime), "a dry run changes nothing")
+        for (event in gone) assertTrue(dry.report.any { event.id in it }, "the dry run names ${event.id}")
+        val toldBefore = listOf(f.a, f.b).associateWith { told(runtime, it, f.game.id).first }
+        val revision = f.games.head(f.a, f.game.id).summary.revision
+
+        val done = f.rewind(target)
+        assertNull(done.refused, done.refused)
+        // (the record's own id is new each time)
+        val record = f.snapshot().headId
+        assertEquals(dry.report.filterNot { it.startsWith("Player ") }, done.report.filterNot { it.startsWith("Player ") }, "the dry run told what the rewind did")
+        val after = f.snapshot()
+        assertEquals(before.lines + 1, after.lines)
+        assertFalse(after.lineBranch)
+        assertNull(after.rewindRequest, "the undo request is closed")
+        val event = f.line().last()
+        assertEquals(target, event.parentId)
+        assertEquals(org.asyncttwiz.protocol.game.TableChange.AdminRewind.AUTHOR, event.author)
+        assertEquals(after.lines, event.startsLine)
+        val change = event.table.filterIsInstance<org.asyncttwiz.protocol.game.TableChange.AdminRewind>().single()
+        assertEquals(before.headId to "stuck on a bug", change.from to change.reason)
+        val model = f.codec().decodeModel(after.state)
+        assertEquals(pointBefore.engine.turn, model.engine.turn)
+        assertEquals(change.turn to change.step, model.engine.turn.number to model.engine.turn.step)
+        assertTrue(event.reshuffles, "the libraries are reshuffled")
+        for (p in model.engine.players) {
+            assertEquals(pointBefore.engine.player(p.id).hand.toList(), p.hand.toList())
+            assertEquals(pointBefore.engine.player(p.id).library.toSet(), p.library.toSet())
+        }
+        // What each player had seen goes back as another player's undo does, by nobody of the two
+        for (p in listOf(f.a, f.b)) {
+            val mine = f.snapshot(p)
+            val seen = gone.indexOfFirst { it.id == before.localHeads[p.account.accountId] } + 1
+            assertTrue(seen > 0)
+            assertEquals(gone.take(seen).map { it.id }, mine.takenBack.map { f.codec().decodeEvent(it).id })
+            assertEquals(org.asyncttwiz.protocol.game.TableChange.AdminRewind.AUTHOR, mine.undoneBy)
+            assertEquals(target, mine.localHeads[p.account.accountId])
+            val sent = f.revisions(p, revision).single()
+            assertEquals(target, sent.engine!!.target)
+            assertEquals(org.asyncttwiz.protocol.game.TableChange.AdminRewind.AUTHOR, sent.engine!!.rewoundBy)
+            assertEquals(record, f.codec().decodeEvent(sent.engineEvent!!).id)
+        }
+        // Whoever the game waits for is told anew, nobody else is left with a notice of their move
+        val waits = runtime.transaction { c -> f.games.engineGames.waits(org.jooq.impl.DSL.using(c, org.jooq.SQLDialect.POSTGRES), UUID.fromString(f.play())) }!!
+        assertTrue(waits.values.any { it })
+        for (p in listOf(f.a, f.b)) {
+            val (count, move) = told(runtime, p, f.game.id)
+            assertEquals(if (waits.getValue(p.account.accountId)) 1 else 0, count - toldBefore.getValue(p))
+            assertEquals(waits.getValue(p.account.accountId), move == true)
+        }
+        // The old line stays stored, on nobody's line; a move made on it is stale
+        val kept = runtime.transaction { c -> org.jooq.impl.DSL.using(c, org.jooq.SQLDialect.POSTGRES).fetch("SELECT id FROM engine_event").map { it.get(0).toString() } }
+        assertTrue(kept.containsAll(gone.map { it.id }))
+        assertTrue(f.line().none { e -> gone.any { it.id == e.id } })
+        assertEquals("stale", f.owner.execute(GameAction.Submit(Submission(id(), before.headId, listOf(Act.Perform(Input.PassPriority(f.alice)))))).reason)
+        // A server started anew has the same, and the game plays on
+        val cold = GameService(runtime).head(f.a, f.game.id).engine!!
+        assertEquals(after.copy(state = ""), cold.copy(state = ""))
+        assertTrue(f.codec().decodeModel(cold.state).sameAs(f.codec().decodeModel(after.state)), "the same state (written in another order: worked out from the start)")
+        f.events(6)
+        assertEquals(record, f.line().let { l -> l[l.indexOfFirst { it.parentId == target } ].id })
+    }
+
+    private fun modelAt(f: Fixture, target: String): GameModel {
+        val snapshot = f.snapshot()
+        val model = f.codec().decodeModel(snapshot.base!!)
+        for (event in f.line()) { model.apply(event); if (event.id == target) return model }
+        error("no event $target")
+    }
+
+    // SYS-215, HIS-042, HIS-297: with the game's "Reshuffle libraries on undo" off the libraries keep their order; a player's own undo past the admin's rewind
+    // takes only what came after its point, and never brings the old line back
+    @Test fun `the admin's rewind keeps the libraries with the switch off, and an undo past it leaves the old line away`() = withService { runtime ->
+        val f = Fixture(runtime, engine = true, tag = "ak", reveals = AssumeReveals(reshuffleOnUndo = false))
+        val start = f.snapshot().headId
+        val alice = f.device(f.a)
+        val keep = Input.Answer(alice.model.engine.pending!!.decision.id, Answer.Option("Keep"))
+        assertEquals("accepted", f.owner.execute(GameAction.Submit(alice.act(id(), keep))).outcome)
+        val kept = alice.pending.single().id
+        val bob = f.device(f.b)
+        f.recipient.execute(GameAction.Submit(bob.act(id(), Input.Answer(bob.model.engine.pending!!.decision.id, Answer.Option("Keep")))))
+        val old = f.snapshot().headId
+        val libraries = f.codec().decodeModel(f.snapshot().state).engine.let { e -> e.players.map { it.library.toList() } }
+        assertNull(f.rewind(kept).refused)
+        val record = f.snapshot().headId
+        assertFalse(f.line().last().reshuffles)
+        assertEquals(libraries, f.codec().decodeModel(f.snapshot().state).engine.let { e -> e.players.map { it.library.toList() } })
+        // Doing it again there is refused: nothing has happened since
+        assertTrue("already" in f.rewind(kept).refused!!)
+        val undo = f.owner.execute(GameAction.EngineRewind(start))
+        assertEquals("accepted", undo.outcome, undo.reason)
+        val undone = f.snapshot()
+        assertEquals(start, undone.headId)
+        assertTrue(f.line().none { it.id == record || it.id == old })
+        val again = f.device(f.a)
+        assertEquals("accepted", f.owner.execute(GameAction.Submit(again.act(id(), keep, newLine = undone.lines, reshuffle = false))).outcome)
+    }
+
+    // SYS-215: what the admin's rewind can't do is refused with the reason, and nothing changes; without a point a dry run lists the last events
+    @Test fun `an admin's rewind that doesn't fit is refused and changes nothing`() = withService { runtime ->
+        val f = Fixture(runtime, engine = true, tag = "an")
+        f.events(8)
+        val line = f.line()
+        val target = line[line.size - 4].id
+        val old = line.last().id
+        assertNull(f.rewind(target).refused)
+        f.events(2)
+        val before = stored(runtime)
+        fun refused(part: String, answer: GameService.AdminAnswer) = assertTrue(part in answer.refused.orEmpty(), "$part: ${answer.refused}")
+        refused("no play id", f.rewind(target, play = "x"))
+        refused("no play", f.rewind(target, play = id()))
+        refused("no event", f.rewind(id()))
+        refused("no event", f.rewind("x"))
+        refused("old line", f.rewind(old))
+        refused("already the last event", f.rewind(f.snapshot().headId))
+        refused("game's start", f.rewind(f.snapshot().rootId))
+        refused("needs a reason", f.rewind(target, reason = " "))
+        refused("needs an event", f.rewind(null))
+        val list = f.rewind(null, dryRun = true)
+        assertNull(list.refused)
+        assertEquals(f.line().takeLast(30).map { it.id }, list.report.map { it.substringBefore(' ') })
+        assertEquals(before, stored(runtime))
+        assertEquals("accepted", f.owner.execute(GameAction.Submit(Submission(id(), f.snapshot().headId, listOf(Act.Perform(Input.Concede(f.alice)))))).outcome)
+        val ended = stored(runtime)
+        val play = runtime.transaction { c -> org.jooq.impl.DSL.using(c, org.jooq.SQLDialect.POSTGRES).fetchOne("SELECT id FROM game_play")!!.get(0).toString() }
+        refused("match has ended", f.rewind(target, force = true, play = play))
+        assertEquals(ended, stored(runtime))
+    }
+
+    // SYS-215, TRN-065: a result the rules gave, still waiting for the players' OKs, is taken back only with --force-finished
+    @Test fun `a result waiting for its OKs is taken back only when the admin insists`() = withService { runtime ->
+        // No card is left to draw: Bob loses at his first draw step (CR 104.3c)
+        val f = Fixture(runtime, engine = true, tag = "af", deck = List(7) { "Forest" })
+        fun over() = Engine.result(f.codec().decodeModel(f.snapshot().state).engine) != null
+        var guard = 0
+        while (!over()) { assertTrue(guard++ < 60, "no result"); f.events(1) }
+        val line = f.line()
+        val target = line[line.size - 2].id
+        val before = stored(runtime)
+        assertTrue("--force-finished" in f.rewind(target).refused!!)
+        assertEquals(before, stored(runtime))
+        assertNull(f.rewind(target, force = true).refused)
+        assertFalse(over())
+        assertEquals(GameLifecycle.ACTIVE, f.games.head(f.a, f.game.id).summary.lifecycle)
+    }
 }
 
 /** The server's [event] received and played back at once (a device that shows events as they arrive, I-D56 §7). */

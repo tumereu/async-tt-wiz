@@ -302,6 +302,10 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
         broadcast(events, target = target, rewoundBy = p.value)
     }
 
+    /** SYS-215: the server's admin takes the game back to just after [target]. */
+    fun adminRewind(target: String): GameEvent =
+        server.adminRewind(target).also { broadcast(listOf(it), target = target, rewoundBy = TableChange.AdminRewind.AUTHOR) }
+
     /** Delivers [p]'s next [count] messages (all when null), in order. */
     fun deliver(p: PlayerId, count: Int? = null) {
         val queue = inbox.getValue(p)

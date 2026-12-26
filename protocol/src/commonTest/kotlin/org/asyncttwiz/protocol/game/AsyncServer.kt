@@ -228,6 +228,24 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
         return events
     }
 
+    /** SYS-215, as the server: its admin takes the main line back to just after [target]: one event, the record of it, follows and starts a new line. */
+    fun adminRewind(target: String): GameEvent {
+        val gone = MainLine.after(history, head, target)!!.map { it.id }.toSet()
+        val from = head
+        store.remove(gone)
+        val model = history.stateAt(target)
+        lines++; lineBranch = false
+        val builder = EventBuilder(model, "admin$lines", target, TableChange.AdminRewind.AUTHOR)
+        builder.startLine(lines, reveals.reshuffleOnUndo)
+        builder.table(TableChange.AdminRewind(from, model.engine.turn.number, model.engine.turn.step, "stuck"))
+        val event = builder.build()
+        add(event, model)
+        heads.replaceEach { _, h -> if (h in gone) target else if (h == target) event.id else h }
+        takenBackFrom.clear()
+        request = null
+        return event
+    }
+
     fun state(): GameModel = warm?.takeIf { it.at == head }?.model?.copy() ?: history.stateAt(head)
     fun stateAt(id: String): GameModel = history.stateAt(id)
     fun line(): List<GameEvent> = MainLine.after(history, head, "root")!!

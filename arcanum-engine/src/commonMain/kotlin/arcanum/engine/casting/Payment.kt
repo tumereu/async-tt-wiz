@@ -830,9 +830,13 @@ internal object Payment {
         val s = recorder.state
         val id = plan.itemId
         val o = s.objOrThrow(id)
-        // trk: CR 601.2i: the spell is cast now; counted before the "as cast" conditions, so "the first spell you've cast this game" sees 1
-        val castBefore = s.ledgers[plan.player]?.get(arcanum.engine.query.Evaluator.SPELLS_CAST) ?: 0
-        recorder.record(Change.Ledger(plan.player, arcanum.engine.query.Evaluator.SPELLS_CAST, castBefore, castBefore + 1))
+        // trk: CR 601.2i: the spell is cast now; counted before the "as cast" conditions, so "the first spell you've cast this game" sees 1.
+        // akh: counted by the name or names it has as it is cast, for "you've cast another spell named Approach of the Second Sun this game"
+        // (CR 201.2). The name is read before the count changes: the view is usually still the payment's then, not a layer run of its own
+        val castKey = arcanum.engine.query.Evaluator.castKey(
+            recorder.snapshot().evaluator(plan.player, self = id, names = names, stackItem = plan.item).characteristics(id)?.name)
+        val castBefore = s.ledgers[plan.player]?.get(castKey) ?: 0
+        recorder.record(Change.Ledger(plan.player, castKey, castBefore, castBefore + 1))
         // woe, otj: CR 601.2i: "if you controlled a Faerie as you cast this spell", "if you controlled a Mount as you cast this spell" are
         // answered now, once, with the spell's choices
         val asCast = (asCastConditions(plan.instructions) + permanentAsCastConditions(recorder, id, o.definition)).distinct().let { conditions ->

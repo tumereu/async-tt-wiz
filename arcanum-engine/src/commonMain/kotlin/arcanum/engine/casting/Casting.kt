@@ -59,8 +59,7 @@ internal object Casting {
         // CR 305.1: a special action; the land simply enters the battlefield (CR 712.8: with the face played up)
         val turn = s.turn
         recorder.record(Changes.step(s, turn.copy(landsPlayed = turn.landsPlayed + (input.player to (turn.landsPlayed[input.player] ?: 0) + 1))))
-        // The face played is up as it enters, so that face's "as this land enters" applies (CR 712.8, 614.12)
-        s.obj(input.card)?.let { if (input.face != it.face) recorder.record(Change.Face(input.card, it.face, input.face)) }
+        faceUpToPlay(recorder, input.card, input.face)
         // Through the event pipeline: "enters tapped", "as this land enters" choices (CR 614.12); a choice waits
         // eoe: "Each land played this way enters tapped" (the permission it is played with, CR 614.1c)
         val fromHand = s.obj(input.card)?.let { it.zone == Zone.Hand && it.owner == input.player } == true
@@ -88,6 +87,14 @@ internal object Casting {
         if (entering is Progress.Waiting) return entering
         keepPriority(recorder, input.player)
         return Progress.Done
+    }
+
+    /** The land [card] as it is played: the [face] played is up as it enters, and one exiled face down is turned face up before it's played (CR 712.8,
+     * 406.3a), so that this face's "as this land enters" and "enters tapped" apply (CR 614.12). */
+    fun faceUpToPlay(recorder: Recorder, card: ObjectId, face: Int) {
+        val o = recorder.state.obj(card) ?: return
+        if (o.faceDown) recorder.record(Change.Status(card, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false))
+        if (face != o.face) recorder.record(Change.Face(card, o.face, face))
     }
 
     fun cast(recorder: Recorder, input: Input.Cast, from: Int = recorder.changes.size): Progress {

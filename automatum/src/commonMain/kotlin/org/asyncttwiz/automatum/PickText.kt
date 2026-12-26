@@ -91,12 +91,15 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
         fun ofCopy(state: GameState, item: arcanum.engine.state.StackItem, resolving: Continuation.Resolving, decision: Decision.Targets,
             picked: List<TargetRef> = emptyList(), rulesText: String? = null): PickText? {
             // Not a slot of its own ("change a target of target spell": which target changes, CR 115.7b)
-            if (decision.slot !in item.targets) return null
+            val slot = decision.slot.substringBefore(':')
+            if (slot !in item.targets) return null
             val what = What.of(state, item, rulesText) ?: return null
-            val before = item.targets.filterValues { it.isNotEmpty() }.keys.takeWhile { it != decision.slot }.toList()
-            // One answer for each slot before this one: when some slot wasn't asked about, which is which isn't known, and none is named
+            val questions = item.targets.filterValues { it.isNotEmpty() }.keys.flatMap { key ->
+                item.targetPlayers[key]?.distinct()?.map { key to "$key:$it" } ?: listOf(key to key) }
+            val before = questions.takeWhile { it.second != decision.slot }.map { it.first }
+            // One answer for each slot before this one, or for each player of one with a target for each of several (CR 601.2c, "slot:player"): when some slot wasn't asked about, which is which isn't known, and none is named
             val made = resolving.answers.takeLastWhile { it is arcanum.engine.decision.Answer.Targets }.map { (it as arcanum.engine.decision.Answer.Targets).chosen }
-            return of(what, decision, item.modes, if (made.size == before.size) before.zip(made).toMap() else emptyMap(), emptyList(), picked)
+            return of(what, decision, item.modes, if (made.size == before.size) before.zip(made).groupBy({ it.first }, { it.second }).mapValues { it.value.flatten() } else emptyMap(), emptyList(), picked)
         }
 
         private fun of(what: What, decision: Decision?, modes: List<Int>, chosenTargets: Map<String, List<TargetRef>>,

@@ -104,7 +104,8 @@ class MkmChunk02InvestigateTest {
         ),
     )
 
-    // CR 709.3: a split card's halves; CR 608.2g, 601.2: cast while it resolves, at most one card from each opponent's graveyard; CR 614.1a
+    // CR 709.3: a split card's halves; CR 608.2g: cast while it resolves in the order you choose, at most one from each opponent's graveyard, each judged as
+    // the spell it would be (CR 601.3e); CR 614.1a
     @Test
     fun driftwoodWrackage() = cardFaces(
         Layout.Split,
@@ -124,11 +125,8 @@ class MkmChunk02InvestigateTest {
         ) to abilities(
             spell(
                 mill(3, players = Players.Each(PlayerFilter.Opponent)),
-                Step.ForEach(Each.Players(Players.Each(PlayerFilter.Opponent)), "opponent", listOf(
-                    Step.Choose(Choice.Objects(and(not(land), ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("opponent")))),
-                        n(0), n(1)), bind = "toCast", chooser = Players.You),
-                    doing(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, bind = "cast", caster = Players.You)),
-                ), together = true),
+                doing(Effect.Cast(Objects.Each(and(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Opponent))), PlayKind.Cast, withoutPaying = true,
+                    bind = "cast", caster = Players.You, resultingSpell = nonland, anyNumber = true, onePerOwner = true)),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound("cast")), to = Zone.Graveyard),
                     modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), affects = null, duration = Duration.Indefinitely)),
             ),

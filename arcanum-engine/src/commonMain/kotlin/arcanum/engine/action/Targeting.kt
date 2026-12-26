@@ -5,6 +5,8 @@ import arcanum.api.ObjectFilter
 import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
 import arcanum.api.Zone
+import arcanum.engine.casting.SlotOf
+import arcanum.engine.mutate.Mutate
 import arcanum.engine.query.Context
 import arcanum.engine.query.Evaluator
 import arcanum.engine.state.Bindings
@@ -19,6 +21,19 @@ import arcanum.engine.view.AppliedMechanic
  * the target" (CR 702.11, 702.18) look at the spell or ability and its source; protection at the source (CR 702.16b).
  */
 internal object Targeting {
+    // cr 42
+    /** The target slots of [item], a spell or ability on the Stack, each with the key its targets are kept under: its instructions' and its chosen modes'
+     * ([arcanum.engine.casting.Targets.slots], CR 700.2d), and the one a keyword gives a spell: an Aura spell's enchant (CR 303.4a), a mutating
+     * creature spell's (CR 702.140a). [newCopy]: those of a copy of it about to be put there. */
+    fun slotsOf(act: Act, item: arcanum.engine.state.StackItem, newCopy: Boolean = false): List<SlotOf> {
+        val own = arcanum.engine.casting.Targets.slots(Replacements.instructionsOf(item.ability) ?: arcanum.api.Instructions(), item.modes)
+        return own + item.targets.keys.filter { key -> own.none { it.key == key } }.mapNotNull { key ->
+            val slot = arcanum.engine.resolution.Effects.enchantSlotOf(act, item.id, key)
+                ?: (if (newCopy) Mutate.slotOfNewCopy else Mutate.slot).takeIf { it.name == key }
+            slot?.let { SlotOf(key, it, null) }
+        }
+    }
+
     fun options(
         act: Act, slot: TargetSlot, controller: PlayerId, source: ObjectId?, names: Bindings,
         chosen: Map<String, List<TargetRef>> = emptyMap(), self: ObjectId? = null, item: arcanum.engine.state.StackItem? = null,

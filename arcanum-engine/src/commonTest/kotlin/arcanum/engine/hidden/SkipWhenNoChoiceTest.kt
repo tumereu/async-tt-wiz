@@ -250,6 +250,32 @@ class SkipWhenNoChoiceTest {
         }
     }
 
+    private val overture = Cards.invent("Kindled Overture", "{G}", "Sorcery",
+        "You gain 1 life. You may cast a spell with mana value 2 or less from your hand without paying its mana cost.")
+
+    /** "You may cast a spell with mana value 2 or less from your hand" with none: off, the choice is asked with nothing to choose,
+     * as only alice knows she has none. */
+    // I-D18, CR 608.2g
+    @Test
+    fun aSpellToCastFromHandWithNoneIsAskedWhenOff() = everyWay { on ->
+        alice.skipWhenNoChoice = on
+        alice.battlefield("Forest")
+        alice.hand(overture, "Island")
+        alice.casts(overture)
+        allPass()
+        if (!on) {
+            val choice = pending as? Decision.ChooseObjects ?: fail("Expected the choice to be asked: $pending")
+            assertEquals(Triple(emptyList(), 0, 0), Triple(choice.options, choice.min, choice.max))
+            assertFalse(choice.among, "a choice from the hand, not from among cards just revealed")
+            alice.answers(Answer.Objects(emptyList()))
+        }
+        assertNull(pending, "on=$on")
+        expect {
+            alice.life shouldBe 21
+            alice.hand.size shouldBe 1
+        }
+    }
+
     /** emn fixes: "a creature card and a land card in your hand" with neither there: off, asked with nothing to choose, since that no card fits is hers to know. */
     // I-D18, CR 609.3
     @Test

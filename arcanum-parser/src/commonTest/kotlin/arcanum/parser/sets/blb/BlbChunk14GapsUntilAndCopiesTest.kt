@@ -244,7 +244,8 @@ class BlbChunk14GapsUntilAndCopiesTest {
 
     /**
      * One card of each card type (an artifact creature card stands for one of its types, CR 205.2a); "this way" counts
-     * the cards exiled. The spell is cast while this one resolves (CR 608.2g) and the other exiled cards go to the hand.
+     * the cards exiled. The spell is cast while this one resolves (CR 608.2g), each card judged as the spell it would be
+     * (CR 601.3e), and the exiled cards not cast go to the hand.
      */
     @Test
     fun omenOfRuin() = card(
@@ -273,15 +274,11 @@ class BlbChunk14GapsUntilAndCopiesTest {
                 Step.If(
                     Condition.Compare(Value.Count(Objects.Bound("exiled")), Comparison.AtLeast, one(4)),
                     then = listOf(
-                        Step.Choose(
-                            Choice.Objects(ObjectFilter.Not(land), min = one(0), max = one(1), from = Objects.Bound("exiled")),
-                            bind = "cast",
-                            chooser = Players.You,
-                        ),
-                        Step.Do(Effect.Cast(Objects.Bound("cast"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+                        Step.Do(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, bind = "cast", caster = Players.You, upTo = 1,
+                            resultingSpell = ObjectFilter.Not(land))),
                     ),
                 ),
-                Step.Do(Effect.Move(Objects.Except(Objects.Bound("exiled"), Objects.Bound("cast")), Destination(Zone.Hand))),
+                Step.Do(Effect.Move(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), Destination(Zone.Hand))),
             ),
         )),
     )

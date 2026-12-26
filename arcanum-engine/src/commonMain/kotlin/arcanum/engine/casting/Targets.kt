@@ -10,17 +10,7 @@ import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
 
 /** One target slot of a spell or ability as cast: [key] is where its targets are kept in the Stack item. */
-internal data class SlotOf(val key: String, val slot: TargetSlot, val modePosition: Int?) {
-    /** [targets] as this slot's text names them: a mode chosen again reads its own other slots, not the earlier time's (CR 700.2d). */
-    fun seen(targets: Map<String, List<TargetRef>>): Map<String, List<TargetRef>> {
-        val own = "@${modePosition ?: return targets}"
-        return targets + targets.filterKeys { it.endsWith(own) }.mapKeys { it.key.removeSuffix(own) }
-    }
-
-    /** [names] with the other slots' targets, as this slot's text names them ([seen]). */
-    fun othersNamed(names: arcanum.engine.state.Bindings, targets: Map<String, List<TargetRef>>): arcanum.engine.state.Bindings =
-        seen(targets).entries.filter { it.key != key && it.key != slot.name }.fold(names) { b, (k, v) -> b.with(k, arcanum.engine.state.NamedValue.Targets(v)) }
-}
+internal data class SlotOf(val key: String, val slot: TargetSlot, val modePosition: Int?)
 
 /**
  * Choosing targets (CR 115, 601.2c): the slots of a spell or ability with its chosen modes, and which objects and
@@ -39,6 +29,12 @@ internal object Targets {
         }
         return own + fromModes
     }
+
+    // cr 42
+    /** The [targets] the slot [of], one of [slots], reads as those of the others: each by its key, and those of its own mode by their names too, as each time
+     * a mode is chosen it has targets of its own (CR 700.2d). */
+    fun others(of: SlotOf, slots: List<SlotOf>, targets: Map<String, List<TargetRef>>): Map<String, List<TargetRef>> = targets - of.key +
+        slots.filter { of.modePosition != null && it.modePosition == of.modePosition && it.key != of.key }.mapNotNull { s -> targets[s.key]?.let { s.slot.name to it } }
 
     /** Whether [ref] is a legal target for [slot] of the spell or ability [item] (from [source]) controlled by [player]. */
     fun isLegal(snap: Snapshot, eval: Evaluator, item: ObjectId, source: ObjectId?, slot: TargetSlot, ref: TargetRef): Boolean = when (ref) {

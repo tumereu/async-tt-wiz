@@ -262,4 +262,34 @@ class PickTextTest {
         answered()
         assertEquals(cast, shown.toList())
     }
+
+    // STK-288, STK-047, CR 601.2c, 707.10c: a target chosen for each opponent is picked for the copy in the spell's text too
+    @Test fun aCopysNewTargetForAnOpponentShowsTheCopiedSpellsText() {
+        val sparks = Cards.invent("Pick Each Foe Sparks", "{0}", "Sorcery", "For each opponent, destroy up to one target creature that player controls.")
+        val echo = Cards.invent("Pick Each Foe Echo", "{0}", "Instant", "Copy target instant or sorcery spell. You may choose new targets for the copy.")
+        table.put(table.bob, Zone.Battlefield, "Elvish Seer", "Thicketwood Elves")
+        val (first) = table.put(alice, Zone.Hand, sparks)
+        val (second) = table.put(alice, Zone.Hand, echo)
+        val state = table.state()
+        fun perform(input: Input) = arcanum.engine.Engine.perform(state, input, org.asyncttwiz.protocol.game.EnginePreferences.of(state)).changes.forEach(state::apply)
+        fun answered() = repeat(6) {
+            when (val d = state.pending?.decision) {
+                is Decision.Targets -> perform(Input.Answer(d.id, Answer.Targets(listOf(d.options.first()))))
+                is Decision.ManaPayment -> perform(Input.Answer(d.id, Answer.ManaPayment(d.suggestion)))
+                else -> {}
+            }
+        }
+        perform(Input.Cast(PlayerId(alice), table.obj(first)))
+        val cast = assertIs<Decision.Targets>(state.pending?.decision)
+        val castText = assertNotNull(PickText.of(state, assertIs<arcanum.engine.decision.Continuation.Announcing>(state.pending?.continuation), cast, emptyList())).shown { "?" }
+        answered()
+        perform(Input.Cast(PlayerId(alice), table.obj(second)))
+        answered()
+        repeat(4) { if (state.pending == null) state.priority.holder?.let { perform(Input.PassPriority(it)) } }
+        perform(Input.Answer(assertIs<Decision.May>(state.pending?.decision, "asked about new targets").id, Answer.YesNo(true)))
+        val pick = assertIs<Decision.Targets>(state.pending?.decision)
+        assertEquals(cast.slot, pick.slot)
+        val resolving = assertIs<arcanum.engine.decision.Continuation.Resolving>(state.pending?.continuation)
+        assertEquals(castText, assertNotNull(PickText.ofCopy(state, state.stackItems.getValue(assertNotNull(pick.source)), resolving, pick)).shown { "?" })
+    }
 }

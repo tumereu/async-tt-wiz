@@ -80,15 +80,14 @@ class DungeonRoomWordingsTest {
     )
 
     // CR 309.4c, 601.2, 608.2g, 701.20a: "Draw three cards and reveal them. You may cast one of them without paying its mana cost."
-    // (cast while the room ability resolves; a land among them can't be cast)
+    // (cast while the room ability resolves, each judged as the spell it would be, CR 601.3e)
     @Test
     fun drawRevealAndCastOneFree() = assertEquals(
         listOf(Instructions(steps = listOf(
             Step.Do(Effect.Draw(Players.You, Value.Fixed(3), postBind = "drawn")),
             Step.Do(Effect.Reveal(bound("drawn"))),
-            Step.Choose(Choice.Objects(ObjectFilter.Not(type(CardType.Land)), min = Value.Fixed(0), max = Value.Fixed(1), from = bound("drawn")),
-                bind = "toCast", chooser = Players.You),
-            Step.Do(Effect.Cast(bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+            Step.Do(Effect.Cast(bound("drawn"), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1,
+                resultingSpell = ObjectFilter.Not(type(CardType.Land)))),
         ))),
         rooms("Gloomwater Warren", "Archmage's Study" to
             "Draw three cards and reveal them. You may cast one of them without paying its mana cost."),

@@ -2,7 +2,9 @@ package arcanum.engine.decision
 
 import arcanum.api.Ability
 import arcanum.api.Choice
+import arcanum.api.Effect
 import arcanum.api.ObjectFilter
+import arcanum.api.Objects
 import arcanum.api.Step
 import arcanum.api.Value
 import arcanum.api.Zone
@@ -24,15 +26,26 @@ internal object ChoiceQuestion {
     fun of(item: StackItem?, step: Step.Choose): String = of(item?.ability, item?.modes.orEmpty(), step)
 
     /** The question of [step], a choice of objects made as [ability] resolves with its modes [modes] chosen; "Choose" when its text asks for none. */
-    fun of(ability: Ability?, modes: List<Int>, step: Step.Choose): String {
+    fun of(ability: Ability?, modes: List<Int>, step: Step.Choose): String = question(ability, modes, step) ?: "Choose"
+
+    // cr 42
+    /** The question of which cards to cast, the choice [effect] makes itself as [item] resolves ([Effect.Cast.upTo], [Effect.Cast.anyNumber]): "You may cast a
+     * spell from among them without paying its mana cost." (CR 608.2g). For one that isn't a step of its own (a die's result) the first sentence that
+     * allows a cast. */
+    fun of(item: StackItem?, effect: Effect.Cast): String =
+        question(item?.ability, item?.modes.orEmpty(), effect) ?: Texts.sentence(item, "may (?:cast|play)", "Choose a card to cast")
+
+    /** The question of the choice [asks] makes, a [Step.Choose] or an [Effect.Cast]; null when the text asks for none. */
+    private fun question(ability: Ability?, modes: List<Int>, asks: Any): String? {
         val instructions = Texts.instructionsOf(ability)
         val options = instructions?.modes?.options.orEmpty()
-        val mode = modes.firstNotNullOfOrNull { options.getOrNull(it)?.takeIf { m -> asked(m.instructions.steps).any { a -> a.step === step } } }
+        val mode = modes.firstNotNullOfOrNull { options.getOrNull(it)?.takeIf { m -> asked(m.instructions.steps).any { a -> a.asks === asks } } }
         val modeLines = options.mapNotNull { it.text }.flatMap(Texts::sentences).toSet()
         val part = mode?.text?.let(Texts::sentences) ?: Texts.sentences(Texts.of(ability).orEmpty()).filter { it !in modeLines && !it.endsWith("—") }
         val asked = asked(mode?.instructions?.steps ?: instructions?.steps.orEmpty())
-        val at = asked.indexOfFirst { it.step === step }.takeIf { it >= 0 } ?: asked.indexOfFirst { it.step == step }
-        return sentence(part, asked, at, modal = mode == null && options.isNotEmpty())?.let(::withoutSearch) ?: "Choose"
+        val at = asked.indexOfFirst { it.asks === asks }.takeIf { it >= 0 } ?: asked.indexOfFirst { it.asks == asks }
+        if (at < 0 && asks is Effect.Cast) return null
+        return sentence(part, asked, at, modal = mode == null && options.isNotEmpty())?.let(::withoutSearch)
     }
 
     /** The question of a vote (CR 701.38) [ability]'s text calls for: "Vote for a nonland permanent you don't control."; for a voter other than
@@ -56,7 +69,7 @@ internal object ChoiceQuestion {
         val own = asked.getOrNull(at) ?: return picking.first()
         if (picking.size == asked.size) return picking[at]
         var fit = picking
-        for (words in listOfNotNull(own.where, CONDITION.takeIf { own.conditional }, Texts.MAY.takeIf { own.optional }))
+        for (words in listOfNotNull(CASTS.takeIf { own.casts }, own.where, CONDITION.takeIf { own.conditional }, Texts.MAY.takeIf { own.optional }))
             fit = fit.filter { words.containsMatchIn(it) }.ifEmpty { fit }
         if (own.optional && fit.none { Texts.MAY.containsMatchIn(it) }) fit = part.filter { Texts.MAY.containsMatchIn(it) }.ifEmpty { fit }
         return fit[asked.take(at).count { it.like(own) }.coerceAtMost(fit.lastIndex)]
@@ -75,12 +88,14 @@ internal object ChoiceQuestion {
         return PUTS_FOUND.find(sentence)?.groupValues?.get(1)?.replaceFirstChar { it.uppercase() }
     }
 
-    /** A choice of objects among an ability's steps whose words are the text's own: whether it may be declined ("you may", none of them) and is made on
-     * an "if", and what a sentence about it speaks of ([where]): objects already in hand ("one of them", "milled this way") or their zone. */
-    private class Asked(val step: Step.Choose, objects: Choice.Objects, val optional: Boolean, val conditional: Boolean) {
-        val where: Regex? = if (objects.from != null) AMONG else ZONES[zone(objects.filter)]
+    /** A choice of objects among an ability's steps whose words are the text's own, which [asks] makes, a [Step.Choose] or (cr 42) an [Effect.Cast]:
+     * whether it may be declined ("you may", none of them) and is made on an "if", and what a sentence about it speaks of ([where]): objects already
+     * in hand ("one of them", "milled this way"; no [filter]) or their zone. */
+    private class Asked(val asks: Any, filter: ObjectFilter?, val optional: Boolean, val conditional: Boolean) {
+        val where: Regex? = if (filter == null) AMONG else ZONES[zone(filter)]
+        val casts: Boolean get() = asks is Effect.Cast
 
-        fun like(other: Asked) = where === other.where && optional == other.optional && conditional == other.conditional
+        fun like(other: Asked) = where === other.where && optional == other.optional && conditional == other.conditional && casts == other.casts
 
         /** The hand, graveyard or exile the objects are in; null for anywhere else, or several of these. */
         private fun zone(filter: ObjectFilter): Zone? = Evaluator.zonesIn(filter).filter { it in ZONES }.singleOrNull()
@@ -93,7 +108,13 @@ internal object ChoiceQuestion {
             is Step.Choose -> {
                 val objects = s.choice as? Choice.Objects
                 if (objects == null || s.text != null || s.atRandom) emptyList()
-                else listOf(Asked(s, objects, optional = may || objects.min == Value.Fixed(0), conditional = on))
+                else listOf(Asked(s, objects.filter.takeIf { objects.from == null }, optional = may || objects.min == Value.Fixed(0), conditional = on))
+            }
+            // cr 42: which of several cards to cast ("You may cast one of those two cards"), or none of them
+            is Step.Do -> {
+                val cast = s.effect as? Effect.Cast
+                if (cast == null || cast.upTo == null && !cast.anyNumber) emptyList()
+                else listOf(Asked(cast, (cast.objects as? Objects.Each)?.filter, optional = true, conditional = on))
             }
             is Step.If -> asked(s.then, may, on = true) + asked(s.otherwise, may, on = true)
             is Step.May -> asked(s.steps, inside, on)
@@ -136,6 +157,7 @@ internal object ChoiceQuestion {
     private val AMONG = Regex("""\bof (?:them|those|these|the)\b|\bamong\b|\bthis way\b|\bexiled with\b|\b[Pp]uts? (?:up to )?(?:one|two|three) (?:into|onto|on|back)\b""")
     private val ZONES = mapOf<Zone, Regex>(Zone.Hand to Regex("""\b[Hh]ands?\b"""), Zone.Graveyard to Regex("""\b[Gg]raveyards?\b"""), Zone.Exile to Regex("""\b[Ee]xiled?\b"""))
     private val CONDITION = Regex("""^(?:Then )?(?:[Ii]f|Otherwise)\b""")
+    private val CASTS = Regex("""\bmay (?:cast|play)\b""", RegexOption.IGNORE_CASE)
     private val SEARCH = Regex("""\bsearch\b""", RegexOption.IGNORE_CASE)
     private val THEN_SEARCH = Regex(""",? then search\b""")
     private val PUTS_FOUND = Regex(""", (puts? (?:up to )?(?:one|two|three)\b.*)""")

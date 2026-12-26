@@ -482,22 +482,26 @@ class EffectCastingTest {
 
     private val savant = Cards.invent("Quarry Savant", "{1}", "Creature — Human Wizard", "{T}: You may cast an instant or sorcery spell from your hand without paying its mana cost.", "1/1")
 
-    /** A card of her hand that can't be cast after all stays hidden; one that is cast is shown to everyone. */
+    private val savants = Cards.invent("Quarry Savants", "{1}", "Creature — Human Wizard",
+        "{T}: You may cast any number of spells from your hand without paying their mana costs.", "1/1")
+
+    /** A card of her hand that can't be cast stays hidden: as the only one it isn't offered (cr 42), and one chosen where several may be isn't cast after
+     * all. One that is cast is shown to everyone. */
     // CR 400.2, 601.2c, 734.1
     @Test
     fun aCardThatIsntCastIsntShown() {
-        fun Scenario.savantCasts(creature: Boolean): Boolean {
-            alice.battlefield(savant)
+        fun Scenario.savantCasts(creature: Boolean, who: String = savant, offered: Boolean = true): Boolean {
+            alice.battlefield(who)
             if (creature) bob.battlefield(cub)
             alice.hand(scuffle, "Forest")
-            alice.activates(savant)
+            alice.activates(who)
             allPass()
-            alice.chooses(scuffle)
+            if (offered) alice.chooses(scuffle)
             assertNull(pending)
             return applied.any { it is Change.Shown && it.to == null }
         }
-        scenario {
-            assertTrue(!savantCasts(creature = false))
+        for ((who, offered) in listOf(savant to false, savants to true)) scenario {
+            assertTrue(!savantCasts(creature = false, who, offered), who)
             expect {
                 stack.names shouldBe emptyList()
                 alice.hand has scuffle

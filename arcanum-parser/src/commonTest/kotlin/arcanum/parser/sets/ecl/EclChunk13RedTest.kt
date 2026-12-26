@@ -220,7 +220,7 @@ class EclChunk13RedTest {
             targets = listOf(slot("creature", creature))),
     )
 
-    // CR 614.1a: the spell gets the replacement; CR 122.1: a dream counter on the card in exile
+    // CR 614.1a: the spell gets the replacement; CR 122.1: a dream counter on the card in exile; CR 601.3e: each card judged as the spell it would be
     @Test
     fun colossusReverist() = card(
         name = "Colossus Reverist",
@@ -237,9 +237,8 @@ class EclChunk13RedTest {
                 EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), from = Zone.Stack, to = Zone.Graveyard, resolving = true),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile, counters = listOf(CountersToPut(CounterKind.Named("dream"), n(1))))))))))),
         triggered(attacksSelf,
-            Step.Choose(Choice.Objects(and(inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.HasCounter(CounterKind.Named("dream"), atLeast = 1)),
-                n(0), n(1)), bind = "chosen", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("chosen"), PlayKind.Cast, withoutPaying = true, caster = Players.You))),
+            doing(Effect.Cast(Objects.Each(and(inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.HasCounter(CounterKind.Named("dream"), atLeast = 1))),
+                PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1, resultingSpell = nonland))),
     )
 
     // CR 702.21a: ward paid with life, given to other creatures too

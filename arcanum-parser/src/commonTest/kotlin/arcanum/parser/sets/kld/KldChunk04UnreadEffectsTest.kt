@@ -372,8 +372,8 @@ class KldChunk04UnreadEffectsTest {
         triggered(on(EventPattern.ZoneChange(and(permanentFilter, you), from = Zone.Battlefield, to = Zone.Graveyard)), getEnergy(1)),
         activated(cost(tap, payEnergy(6)),
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(6), fromTop = true), Players.You, bind = "looked")),
-            Step.Choose(Choice.Objects(nonland, n(0), n(1), from = looked), bind = "chosen", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("chosen"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+            // CR 601.3e: judged by the spell it would become, so a card with a land face may be cast as its other face
+            doing(Effect.Cast(looked, PlayKind.Cast, withoutPaying = true, caster = Players.You, resultingSpell = nonland, upTo = 1)),
             doing(Effect.Move(Objects.Where(looked, inZone(Zone.Library)), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))),
     )
 }

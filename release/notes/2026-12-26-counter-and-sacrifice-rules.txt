@@ -1,0 +1,1 @@
+3: Some rules fixes: abilities that can't be countered are no longer countered, you can't sacrifice another player's permanent to pay a cost, a Saga that can't be sacrificed stays, and Werewolves entering at night get their night side's counters.

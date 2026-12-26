@@ -1,0 +1,1 @@
+3: Rules fix: when an effect returns a copy of a spell to a hand, exiles it or puts it into a library, the copy is now gone; before, nothing happened and the copy still resolved.

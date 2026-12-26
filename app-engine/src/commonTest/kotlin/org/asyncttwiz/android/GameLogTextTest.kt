@@ -66,6 +66,23 @@ class GameLogTextTest {
         assertEquals(listOf("Bob" to "bob", " cast a card" to null), EngineEventText.pieces(EngineEventText.of(cast, state, "alice", names, Departed.NONE), marks))
     }
 
+    // HIS-298 (owner, 2026-12-25): the admin's rewind says where the game went back to, the same to both players and with nobody's name; its reason isn't shown
+    @Test fun theAdminsRewindSaysWhereTo() {
+        fun text(turn: Int, step: TurnStep, viewer: String) = event(org.asyncttwiz.protocol.game.TableChange.AdminRewind.AUTHOR, turn, step).let { e ->
+            assertEquals(false, EngineEventText.hidden(e))
+            val text = EngineEventText.of(e, state, viewer, names, Departed.NONE)
+            assertEquals(listOf(text to null), EngineEventText.pieces(text, EngineEventText.marks(e, state, viewer, names, Departed.NONE)))
+            text
+        }
+        for (viewer in listOf("alice", "bob")) {
+            assertEquals("The game was rewound to T7 · Combat by the admin", text(7, TurnStep.BeginningOfCombat, viewer))
+            assertEquals("The game was rewound to the opening by the admin", text(0, TurnStep.Upkeep, viewer))
+        }
+    }
+
+    private fun event(author: String, turn: Int, step: TurnStep) = GameEvent("r", "p", author,
+        table = listOf(org.asyncttwiz.protocol.game.TableChange.AdminRewind("old", turn, step, "stuck on a bug")))
+
     // HIS-240: a name is found only as a whole word, the longest first, and the pieces' words are the text
     @Test fun namesAreWholeWords() {
         val marks = listOf(EventTextMark("Bob", "bob"), EventTextMark("Bob Spark", "alice"), EventTextMark("You", "alice"))

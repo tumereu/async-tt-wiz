@@ -20,6 +20,7 @@ import arcanum.api.Timing
 import arcanum.api.Trigger
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -116,8 +117,7 @@ class XlnChunk10TokensDamageDestroyTest {
         text = "When this creature enters, it deals 3 damage to target opponent or planeswalker and 3 damage to up to one target creature.",
     ) parsesTo abilities(
         triggered(entersSelf,
-            damage(3, Recipients(target = "opponent or planeswalker")),
-            damage(3, toObjects(target("creature"))),
+            atOnce(damage(3, Recipients(target = "opponent or planeswalker")), damage(3, toObjects(target("creature")))),
             targets = listOf(
                 TargetSlot("opponent or planeswalker", TargetKind.Either(ObjectFilter.Type(CardType.Planeswalker), PlayerFilter.Opponent),
                     min = n(1), max = n(1)),
@@ -286,7 +286,7 @@ class XlnChunk10TokensDamageDestroyTest {
             rules = ActivationRules(timing = Timing.Any, activatedBy = PlayerFilter.You, condition = Condition.YourTurn)),
     )
 
-    // CR 603.4, 601.2a: it was cast from the hand; 205.3a: every creature that isn't a Dinosaur
+    // CR 603.4, 601.2a: you cast it, from a hand you own (CR 400.3; xln fixes); 205.3a: every creature that isn't a Dinosaur
     @Test
     fun dawningSunsAvatar() = card(
         name = "Dawning Sun's Avatar",
@@ -295,7 +295,7 @@ class XlnChunk10TokensDamageDestroyTest {
         pt = "7/7",
         text = "When this creature enters, if you cast it from your hand, destroy all non-Dinosaur creatures.",
     ) parsesTo abilities(
-        triggered(entersSelf, destroy(Objects.Each(and(not(sub("Dinosaur")), creature))), interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self)),
+        triggered(entersSelf, destroy(Objects.Each(and(not(sub("Dinosaur")), creature))), interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
     )
 
     // CR 701.8a, 205.3a

@@ -225,6 +225,10 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     /** What the engine decided by itself in this call that a host may want in its log ([arcanum.engine.Outcome.notes]). */
     val notes = mutableListOf<String>()
 
+    // ogw fix 14
+    /** What is recorded is only tried, for a payment looked for ([arcanum.engine.casting.Snapshot.trial]). */
+    var trial = false
+
     init {
         // The recorder's state is its own (D56): its view is kept until a change can make it differ. [view], when given,
         // is the view of [state] as it is.
@@ -234,6 +238,18 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     /** What the instructions being run now are (their changes carry it, [Change.causedBy]); set by
      * [arcanum.engine.resolution.Steps.run]. */
     internal var by: CausedBy? = null
+
+    /** Runs [block], what a player does themselves while something resolves (the mana abilities and the life that pay what it asks, CR 605.3a, 118.12): no spell or ability
+     * makes its changes ([CausedBy]). */
+    inline fun <T> ownAction(block: () -> T): T {
+        val outer = by
+        by = null
+        try {
+            return block()
+        } finally {
+            by = outer
+        }
+    }
 
     /** [justBefore]: the game just before a change that looks back (CR 603.10) and is noticed only after it took effect
      * ([arcanum.engine.sba.ControlChanges]). */

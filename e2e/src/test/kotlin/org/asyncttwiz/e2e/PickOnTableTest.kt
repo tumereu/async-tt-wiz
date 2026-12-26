@@ -96,6 +96,30 @@ class PickOnTableTest : E2e() {
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 
+    // STK-160, STK-161 (owner, 2026-12-26), CR 107.4f: Alice's only source, Ember Orchid ("{R/P}, {T}: Add {G}{G}"), pays for Orchid Vow with 2 life for its
+    // own cost: its chip and its ways say so, and the cast takes the life
+    @Test fun aSourcePaidWithLifeSaysSoAndTakesIt() {
+        start(deck(TestCards.orchid to 20, TestCards.orchidVow to 20), mapOf("Ember Orchid" to 1, "Orchid Vow" to 1), PlaySettings(autotap = false))
+        plays("Ember Orchid")
+        alice.playFromHand("Orchid Vow", this)
+        waitUntil("the panel, nothing paying: ${alice.screen()}") { alice.shows(hasContentDescription("Not paid: ", substring = true)) }
+        alice.tap("Hide cast panel")
+        waitUntil("the panel hidden") { alice.showsControl("Show cast panel") }
+        alice.battlefieldCard("Ember Orchid").performClick()
+        val withLife = "Pay 2 life: Add {G}{G}"
+        waitUntil("the Orchid paying with life: ${alice.screen()}") { alice.shows(alice.chip(withLife)) && alice.mainSays("Cast") }
+        alice.node(alice.chip(withLife)).performClick()
+        waitUntil("the Orchid's ways") { alice.shows(hasContentDescription("Pay with {G}")) }
+        alice.node(hasContentDescription("Pay with $withLife, paying")).performClick()
+        waitUntil("the ways closed, Cast usable") { !alice.shows(hasContentDescription("Pay with {G}")) && alice.mainSays("Cast") }
+        val life = alice.state.player(alice.me).life
+        alice.tap("Cast")
+        waitUntil("Orchid Vow resolved, 2 life paid", along = listOf(bob)) {
+            alice.state.stack.isEmpty() && alice.inOwnMain() && alice.state.player(alice.me).life == life - 2
+        }
+        assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
+    }
+
     // TRN-063, TRN-114, TRN-117, STK-052 (owner playtest 2026-11-09): Cast is the step button; a quick double tap on it casts once, the second tap
     // ignored whatever the button says by then
     @Test fun castIsTheStepButtonAndAQuickDoubleTapCastsOnce() {

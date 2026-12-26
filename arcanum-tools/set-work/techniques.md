@@ -22,8 +22,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "If you do" after a step that can fail (a mandatory exile, move or sacrifice): bind the moved objects (`postBind`) and
   check `Condition.NonEmpty`. A mandatory `Step.Pay` counts as paid even when nothing moved, so `Did` is wrong there.
 - "You may pay/sacrifice/discard ... If you do" = `Step.Pay(mandatory = false, ...)` + `Step.If(Did)`; audits calling it
-  unclear are false alarms. Its rest is read sentence by sentence, every later sentence belongs to it, and after
-  "create a ... token" a later "it" is the token (bound `token`, CR 608.2c).
+  unclear are false alarms. Its rest is read sentence by sentence, every later sentence belongs to it. After any sentence
+  creating exactly one token a later "it" is that token (bound `token`, CR 608.2c), the source of "It deals ..." too.
+- "<effect> unless you <cost>" = `Step.Pay(cost, payer = You, bind = "paid")` + `If(Not(Did("paid")), [effect])`. A cost
+  part choosing objects spans only the objects' phrase ("two creatures"): audits saying its verb is missing are false alarms.
 - A delayed trigger made by a triggered ability ("return it at the beginning of the next end step") has its own event:
   bind the outer event's object first (`Step.Bind(EventObject(After), "<name>")`) and use `Bound` inside (CR 603.7c);
   a step-begins delayed trigger does it itself (`Sentences.delayedEventReferences`: the target named before, else a
@@ -60,7 +62,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   this card" the graveyard card (`SelfAfter`, CR 400.7), so a later "When you do" can happen.
 - "It" as an instruction's subject ("It deals damage equal to its power to ...") has one reading, `Sentences.itSubject`
   (the trigger's other object, else what the instructions named or targeted before, else this object; CR 608.2c, 608.2h),
-  asked before a rule adds its own target slots; "its <number>" reads `Context.its()`. New rules use both.
+  asked before a rule adds its own target slots; "its <number>" reads `Context.its()`. New rules use both. `its()` reads
+  `lastKnown` only when it matches `context.it`: a rule naming an object for a later "its <number>" (a sacrificed one)
+  sets both. "that player" in a spell with one object target is that target's controller (`thatPlayerOfTheTarget`).
 - "that spell" in a cast-or-copy trigger is `EventObject(EventRole.Object)`. "Each opponent may X. If they don't/do, Y" runs
   Y per opponent inside the loop, whatever Y's subject (CR 608.2c). "for each ..., <one token/draw/damage/life/mill/discard/
   counter instruction>" is that instruction with the count as its amount (`Sentences.scaledByCount`), never a `Repeat`.
@@ -78,7 +82,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   replacement's exiles too (`ChangeDestination.remember`); on a transforming card every exile on either face links to
   "exiled with" on the other (one object, CR 607.1b). "target card exiled with <self>" needs `InZone(Exile)` or the engine
   looks only on the battlefield. A number kept for later ("the chosen number", noted as it enters) is `Effect.Note(key,
-  value)` read by `Value.Remembered(key)`.
+  value)` read by `Value.Remembered(key)`; "the chosen <noun>" after "As ... enters, choose <noun>" is
+  `Objects.Remembered("chosen")`. A card filter of a cost or a graveyard move needs no `Category(Card)`.
 - "that creature"/"it" in a damage trigger goes through `Sentences.damageThatRole` (the damaged one when this object dealt
   it, the source when only it is named a creature); in a block trigger it is `EventRole.OtherCombatant`. "Blocks a Y"
   triggers are `perAttacker`, "becomes blocked by a Y" `perBlocker` (CR 509.3b-c). "That player" of a permanent entering
@@ -160,7 +165,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A tap or sacrifice cost "an untapped creature you control" = `CostObjects.Choose(creature, n)`: control and untapped are
   implicit, not in the filter; a source tapped by the same cost's {T} can't also be the tapped creature (`tappedByCost`).
 - Ability words: `abilityWord = "<word>"` on the static, spell or triggered ability; a condition on a trigger is
-  `interveningIf` ("if you control ..."), a "while" on an attack trigger is `triggersOnlyIf`.
+  `interveningIf` ("if you control ..."), a "while" on an attack trigger is `triggersOnlyIf`. A spell's own ability-word
+  paragraph ("<Word> — If ..., X.") is a second spell ability with that `abilityWord` (the engine merges a spell's spell
+  abilities); "deals N instead if ..." is one `Step.If`. "target <subtype>" slots are named after the subtype.
 - "you may <a choice you make>" (put counters on a creature you control) = `Choose` zero-or-one, not `May` + `Choose`;
   when another player makes the choice ("you may have target opponent sacrifice") it stays `May` (CR 608.2d).
 - "you may look ... If you do, ..." is one `Step.May`: a `Step.Pay(steps = [LookAt])` never counts as done.
@@ -169,6 +176,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "If [condition settled at cast: main phase, kicked, paid], [targeted effect]": those target slots
   are `onlyIf` (CR 601.2c). In "If kicked, ... instead", a slot only one version names is `onlyIf` that version (kicked or
   not); one both name stays unconditional. "Kicker {A} and/or {B}" is two kicker costs, "kicked twice" `Paid(times = 2)`.
+  "(its|this spell's) <keyword> cost was paid" = `Condition.Paid(kind, Self)` for any keyword (`KeywordKind.byId`); not
+  madness or miracle, cast by their own trigger's `Effect.Cast`, which records no keyword.
+- "deals damage equal to N ... and you gain that much life" binds `DealDamage.amountBind` (the amount told, before
+  prevention and replacement, CR 608.2h); `DealDamage.bind` is the damage actually dealt ("the damage dealt this way").
+- "<player> skips their next <step> step" = `ApplyMechanics(SkipStep, Players(p), Indefinitely, uses = 1)`; each skip
+  uses up the oldest such effect (CR 614.10a).
 - Type-setting (CR 205.1a-b): "becomes a ... creature" replaces card types; "artifact creature", "still a <type>" and "in
   addition to its other types" keep all prior types and subtypes; "[creature type] artifact creature" replaces creature
   types only (`replaceSubtypes` is per kind), also beside "still a land"; a copy exception "it's a ... creature" sets types.
@@ -189,8 +202,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Damage triggers pick `EventPattern.Damage.per` (CR 603.2c): `Recipient` for "X is dealt damage", `Source` for "X deals
   [combat] damage" with no recipient, default `SourceAndRecipient` for "a source deals damage to Y".
 - "each other player" / "for each other player" is every player but you (`PlayerFilter.Not(You)`), never "opponent":
-  teammates are other players but not opponents (CR 102.3). "Two or more creatures died" counts objects once
-  (`Measure.Objects`), not events (CR 700.4).
+  teammates are other players but not opponents (CR 102.3). "Two or more creatures died" and "for each creature that
+  died this turn" count objects (`Measure.Objects`), not events: one zone change of several objects is one event, so
+  `Measure.Events` fits only "if ... this turn" conditions (CR 700.4).
+- "you cast it [from your hand]" = `Condition.CastFrom(zone, of, by = You[, owner = You])` (CR 601.2a; "your hand" is a
+  card you own, CR 400.3); a passive "it was cast" leaves both null. Cast events and statics: "from your hand"
+  `Filters.castFromOwn(spell)`, "anywhere other than your (their) hand" `Filters.notFromOwnHand(owner)`.
 - "secretly choose A, B, or C" = `Step.Choose(..., secret = true)` (the engine keeps who knows it); "Reveal the <choice>
   you chose" is a cost, `CostPart.RevealChoice`, unpayable without a choice.
 - A battle (Siege) test card is built with `OracleCard(name, cost, type, text, defense = "5")`: `card()` has no defense.
@@ -262,39 +279,56 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "Choose <card type> or <card type>. ... of the chosen type" = `Type(Chosen("type"))`, not a subtype (CR 205.2a); "As
   this enters, choose <card type list>" is `Choice.CardType`, never an object choice.
 - In a filter's number ("with mana value less than or equal to its power") "its" is `Objects.Tested`; `Value.AsResolved`
-  inside an `ApplyMechanics` mechanic is fixed as the effect is created. "Cast it without paying its mana cost" with no
+  inside an `ApplyMechanics` mechanic or its affected filter is fixed as the effect is created, while the filter stays a
+  rule judged as the turn goes on (CR 611.2c). "Cast it without paying its mana cost" with no
   zone named = `AlternativeCost(Cost(empty), withoutPaying = true)` over `WasCast()`.
 - Adventure cards parse per face; "a creature spell that has an Adventure" = `ObjectFilter.HasAdventure`. "Your commander"
   = `ObjectFilter.CommanderOf(You)` (matches nothing: no commanders).
+- "You may <cost> rather than pay ~'s crew/equip/... cost" = `Mechanic.AbilityAlternativeCost(AbilityOf(source = Is(Self),
+  keyword), cost)`. "N damage to A and M damage to B" is one `DealDamage` with `also` (CR 608.2f). "[A] unless [player] has
+  ~ deal N damage to them" = `Choice.Option("damage", ...)` + `If(Chose)`.
+- After a sentence with one object target, "its power", "if it has/was ..." is that target's (`itsOfTheTargetBefore`), and
+  "if it was kicked/cast" too (`howTheTargetBeforeWasCast`), unread where it may be this object's own (CR 608.2c).
+- "Instead of putting it into your graveyard" about a discard = `EventPattern.Discard.to = Graveyard`; "instead of putting
+  it anywhere else" leaves it null and still applies after another replacement (CR 616.1f).
+- In a spell or a noncreature permanent's ability, "Other ..." after an instruction on a group is other than that group as
+  it was before the instruction: the group is bound first (`Sentences.otherThanTheGroupBefore`, CR 608.2c), and a group a
+  later "those"/"they" names is bound the same way (`Sentences.namingTheGroupOnce`). Never repeat the group's filter.
+- A set's `<set>Effect`/`<set>Modify` hook sees "You may pay X. If you do, ..." as one merged sentence: keep a rule's groups
+  free of "." and of a leading If/When, or it swallows the payment (CR 118.12).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
   afterwards only `move(name, zone)`, which fires no triggers: kill a creature with a damage spell to see a dies trigger.
   Face-down in exile: `put(alice, listOf(x), Zone.Exile, faceDown = true)`; another player's permanent: `effect(carol,
-  Mechanic.ControlledBy(Players.You), on = listOf(x), duration = Duration.Indefinitely)`.
+  Mechanic.ControlledBy(Players.You), on = listOf(x), duration = Duration.Indefinitely)`; it is summoning sick for its new
+  controller (its `controlSince`): a second `effect(... GainAbilities(listOf(Keyword.Haste)) ...)` lets it attack.
 - `turn(step = Upkeep)` or `turn(step = End)` fires none of that step's triggers: start in `PrecombatMain` and
   `advanceTo(Upkeep, turn = n)` / `advanceTo(TurnStep.End)`. "In your opening hand": `table(cards(...))` + `startGame`. Going past
   turn 1 needs a library for each player who draws (an empty library loses the game).
 - Opponent's turn: `turn(number = 2, active = bob)`, or `priority = alice` to act in it. After any resolution the active
   player gets priority (CR 117.3b): on your turn `alice.passes()` before the opponent acts; with 3 players priority then
   goes in turn order from the active player (bob active: carol, then alice). `Engine.options(state, p.id)` is empty
-  without priority.
+  without priority: to act in another player's step, `while (state.priority.holder != carol.id) passPriority()` first.
 - `casts(...)` answers targets in slot order, `modes`, `x`, `kicked` (0 declines; without it a kicker card stops at a May
   and later expectations can pass vacuously: assert the spell resolved), `option` ("A or B" costs), `choosing` (cost
   objects), `paying` ("name#1" = the second land of that name). Leftover decisions stay open for `answer(...)`.
-  `kicked = 2` answers both Mays of a two-kicker card; to kick only one, answer the Mays by hand. Several "up to one"
+  `kicked = 2` answers both Mays of a two-kicker card; to kick only one, answer the Mays by hand. With `kicked` and no
+  targets `Decision.Targets` stays open and shows only the slots of the version cast (CR 702.33g): check its `slot`. Several "up to one"
   slots: `while (pending is Decision.Targets) answer(Answer.Targets(emptyList()))`, then pay.
 - Casting never throws for missing mana, and `Engine.options` lists unaffordable activations: test "can't pay" with
   `decision<Decision.ManaPayment>().suggestion` empty. A spell
   with no legal target throws `IllegalArgumentException`, as does casting without permission, a failed activation
   condition, or a cost with no object to sacrifice or discard; the refused cast or activation can leave its `Targets` or
-  `ManaPayment` open, so test one refusal per scenario. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
+  `ManaPayment` open, so test one refusal per scenario, as its last move. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
   itself (CR 107.3b): no `x`. Test a target limit through `decision<Decision.Targets>().max`, not by over-supplying targets.
 - Auto-answers: a cast's or a trigger's lone legal target (a trigger's May is then pending: `playOut(picks)`), a lone
   sacrifice or discard choice, a scry of a one-card library and a cast with one possible payment ask nothing; add a
   second option to test the decision. An activated ability's targets and a trigger's "up to one" slot are asked even
   with one option: `Answer.Targets(decision<Decision.Targets>().options)`. An "up to N" slot with no legal target asks
-  nothing and `casts(target = x)` drops an illegal x silently: test a filter with a legal card beside it.
+  nothing and `casts(target = x)` drops an illegal x silently: test a filter with a legal card beside it. A lone target
+  that may or may not be auto-picked: `(pending as? Decision.Targets)?.let { answer(...) }`. A search filter: check
+  `assertFails { chooses(<not allowed>) }` before the right choice.
   A `Choice.Objects` with fewer cards available than its minimum takes them all without asking (CR 609.3).
   Searches always ask `chooses(...)`. A "library and/or graveyard" search first asks `ChooseOption` with lowercase labels: `playOut(..., options = listOf("graveyard"))`. An optional "you may pay" asks `YesNo`, then `ManaPayment` even for one land.
 - A trigger with targets or a "may": `resolveAll()` after the cast, then `Answer.Targets`, `allPass()`, then
@@ -314,7 +348,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   `ManaPayment` suggestion); a one-of additional cost is a `ChooseOption` ("Tap", "Pay {1}").
 - Combat with a trampler or several blockers needs `divideAsSuggested()` once `pending is Decision.Divide` (pass until
   then); trample excess is power minus blocker toughness. An unblockable attacker skips the declare-blockers step.
-  Attack after `advanceTo(TurnStep.DeclareAttackers)`; check "can't block" with `assertFailsWith` on `blocks`.
+  Attack after `advanceTo(TurnStep.DeclareAttackers)`; check "can't block" with `assertFailsWith` on `blocks`. A defender
+  with no creatures gets no blockers decision (don't call `blocks`). "Assign as though it weren't blocked" asks
+  `Decision.Divide` with blocker and player in `among`: all to one, a split throws (CR 510.1c).
 - Names: `name.zone` needs a unique name; a card in several zones (a token copy sharing a name) is ambiguous. Library
   fillers are basic lands (only the five basic land types have test cards). Tokens are named "<Subtype> Token". A copied permanent keeps
   its own name in `battlefield.names`: read its characteristics instead.
@@ -322,10 +358,15 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   separator `ChooseObjects`, then the chooser `Answer.Option("first"/"second")`; several copies of a spell are ordered by
   their controller (`ChooseObjects`).
 - Several defenders: `perform(Input.DeclareAttackers(alice.id, listOf(Attack(card(a), TargetRef.Player(bob.id)), ...)))`;
-  `attach(curse, "bob")` attaches to a player. Random results: `random({ _ -> Answer.RandomObjects(listOf(card(x))) })`,
-  `random(Answer.CoinFlip(true))`.
+  `attach(curse, "bob")` attaches to a player; at a planeswalker `TargetRef.Object(card(pw, owner = bob))`, then answer
+  an attack tax's `ManaPayment`. "Each opponent sacrifices ... of their choice": `playOut(<name>)` answers each pick. Random results: `random({ _ -> Answer.RandomObjects(listOf(card(x))) })`,
+  `random(Answer.CoinFlip(true))` (heads; an uncalled heads/tails flip is won by nobody, CR 705.2).
 - A card with several ways to cast it (two flashback permissions): `casts(card, way = Engine.options(...).way)`;
-  `castsOf(player, name)` lists another player's ways.
+  `castsOf(player, name)` lists another player's ways. Pick a printed permission by `(way.permission?.ability as?
+  AbilityOrigin.Printed)?.index`; one granted by another card has `way.alternative is AbilityOrigin.FromAbility`.
+- "A source of your choice" may be a spell: `alice.chooses(spell)`. A damage source: `log mentions "<Name> dealt N
+  damage"`. Two same-named permanents: `card(name, 0/1)`. An exile-from-graveyard cost is chosen after the mana
+  payment: `activates`, then `playOut()`, not `choosing`. Flash over your own spell: `casts(a)`, then `casts(b)`.
 - Set support files hold shared drivers (`resolveAll`, `playOut`, `ownAlternative` for an alternative cost); import the
   one `helpers.md` lists under "Shared scenario drivers" (its package, file and line) rather than copying it.
 - Counters: proliferate is `decision<Decision.Targets>()` with slot "proliferate" (asks nothing when nothing has a
@@ -385,13 +426,19 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A `ForEach` whose only step is `DealDamage` is one damage event (CR 608.2f); a `ForEach` that casts copies asks the
   controller the order one at a time: answer with `alice.chooses(name)`.
 - Player names in `target(...)`/`defender =` are lowercase ("carol"); `card(x)` inside `expect {}` is a
-  CardRef. `battlefield(...)` doesn't apply "enters with N counters": pass `counters =`. Coin flips: `scenario(seed = n)`.
+  CardRef. `battlefield(...)` doesn't apply "enters with N counters": pass `counters =` (it applies to every card of
+  that call: give the one card its own call). Coin flips: `scenario(seed = n)`.
 - "Put onto the battlefield tapped and attacking" (or a token "that's attacking") asks its controller `Decision.Targets`
   slot "attacking", once per object, when several players, planeswalkers or battles could be attacked (CR 508.4). A mana
   ability's choice of objects counting its mana is asked on activation.
 - Engine facts: a search for N plain cards in a hidden zone finds min(N, available) (CR 701.23d), so give the library
-  more cards when the test needs the choice; a cost or effect moving a library card makes an ability no mana ability
-  (CR 605.1a); an "instead" replacement of one card in a multi-card move replaces only that card (CR 614.6).
+  more cards when the test needs the choice; a spell's second paragraph read as another `Ability.Spell` is one spell, so
+  with its target gone none of it happens (CR 608.2b); entering replacements a static grants on the battlefield (riot)
+  apply as a card enters (CR 614.12), but tokens still ignore "as enters" choices; a cost or effect moving a library card makes an ability no mana ability
+  (CR 605.1a); an "instead" replacement of one card in a multi-card move replaces only that card (CR 614.6); a resolving
+  instant that moves itself stays there, not in the graveyard (CR 608.2n); a card cast out of an until-leaves exile is a
+  new object, so the exiler leaving returns nothing (CR 400.7); a stolen spell's permanent is its new controller's while
+  `CastFacts.caster` stays (CR 110.2b); an Equipment that becomes a land falls off (CR 704.5n).
 - `castsWithoutCosts` skips target legality and doesn't use up "the next spell" effects: test those with `casts(name)` and
   `decision<Decision.Targets>().options`. Castability: `Engine.options(state, id).filterIsInstance<Input.Cast>()` (`casts`
   starts even an unaffordable cast); activatability: `.any { it is Input.Activate && it.source == card(x) }` while that
@@ -404,6 +451,24 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   judged with the board just before the deaths as well (CR 603.10a): a doubler dying in the same wrath still doubles.
 - Adamant and other mana-spent conditions follow exactly the lands put out: give exactly the lands the cost needs. An
   order of several cards onto the top or bottom of a library is answered with `alice.chooses(top, next, ...)`.
+- One permanent pays once: for mana in one of the ways that could tap it (`Mana.oncePerObject`), and for one part of a cost
+  paid as something resolves (CR 118.3); probe both with a single object that fits two parts. An optional extra cost that
+  can't be met is `Decision.May.payable == false`. "Left under your control" judges the last controller, not the owner.
+- Engine code about *cards* of a hand, library, graveyard or exile uses `state.cardsIn(zone, owner)`: a token or copy may
+  lie there (CR 109.2a). A copy of a spell has no `state.obj`, only its `stackItems` entry (CR 707.10a).
+- Nothing is asked where only choosing nothing is possible (X = 0, "up to 0"): no `targets()`/`chooseNone()` there.
+- `Engine.options` offers sample blocks only: test a double block with `blocks(a to x, b to x)`, a forbidden one with
+  `assertFailsWith`.
+- The payment search and tapping by hand must agree; test both (castable, and the suggested payment carried out). What may pay
+  a cost is `Mana.Spending`, a mana ability's own cost apart (`Mana.Spendings.own`, `Mana.activationMana` as changed); what
+  replaces a tapped permanent's mana is `Mana.tapReplacements`; life is followed in order (`Mana.Source`, `LifeTotals`); a
+  triggered mana ability doing more than adding fixed mana is played on copies (`mana/PlayedMana.kt`): one more case is one
+  line in the table of `OgwTriggeredManaPlayedScenariosTest`. A source without such effects must cost the search nothing.
+- An "instead" that starts by moving the object itself (`Actions.goesOn`) happens in the same event: what leaves together
+  sees each other leave. A one-use prevention covers everything its source deals in one event (CR 614.6, 615.8).
+- A trigger with one legal target takes it without asking: give the board two to assert `Decision.Targets`. An unaffordable
+  cast doesn't throw: assert through `Engine.options`.
+- `paying = listOf("Mountain")` is always the first one, even when tapped; the next is `"Mountain#1"`.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one
@@ -433,3 +498,5 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   source calling `arcanum.parser.OracleParser.INSTANCE.parse(new arcanum.parser.OracleCard(name, cost, type, text, p, t,
   null, null, null))` and printing it, run with `java` from `arcanum-tools/build/explain-java.txt` on `explain-classpath.txt`
   with `arcanum-parser/build/classes/kotlin/jvm/main` in place of its parser jar (the jar is stale between explain runs).
+- Tests compile on Kotlin/Wasm too (the merge gate does it, `set-tests.sh --full` only main code): give a shared
+  `listOf(CardType.A, CardType.B)` val its type, `List<CardType>`.

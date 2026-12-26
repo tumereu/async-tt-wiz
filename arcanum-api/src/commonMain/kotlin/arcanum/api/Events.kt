@@ -318,6 +318,10 @@ sealed interface EventPattern {
     ) : EventPattern
     /** A player completes a dungeon (CR 309.7, "Whenever you complete a dungeon"). */
     @Serializable @SerialName("completes-dungeon") data class CompletesDungeon(val players: PlayerFilter) : EventPattern
+    // vcube
+    /** A player matching [players] becomes the monarch (CR 726.1): not when the monarch is told to become it again. [Players.EventPlayer] is that
+     * player. */
+    @Serializable @SerialName("becomes-monarch") data class BecomesMonarch(val players: PlayerFilter) : EventPattern
     /** A permanent matching [objects] is given an unlocked designation (CR 709.5h), as it enters or later; [thisDoor]:
      * only the half the triggered ability is printed on ("When you unlock this door"); [fully]: only when it then has
      * both ("whenever you fully unlock a Room", CR 709.5i). Role object (the permanent); [Players.EventPlayer] is its
@@ -493,7 +497,8 @@ sealed interface Trigger {
         val events: List<EventPattern>, val oneOrMore: Boolean = false, val atLeast: Int? = null,
         /** With [oneOrMore]: one batch per player the events are about ("deal combat damage to a player": one trigger per
          * player dealt damage, each with its own "that player" and amount); damage to an object, one per object ("to a player or battle",
-         * CR 310.6). */
+         * CR 310.6); an attack on a planeswalker or battle, one per planeswalker or battle attacked, not per player defending it ("attacks a
+         * planeswalker you control with one or more creatures", CR 508.3e, 603.2c). */
         val batchPerPlayer: Boolean = false,
         val nthThisTurn: Int? = null, val during: TurnStep? = null,
         // hob

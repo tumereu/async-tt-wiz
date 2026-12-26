@@ -328,7 +328,7 @@ class DmuChunk07GrantsAndPermissionsTest {
         """,
     ) parsesTo abilities(
         Keyword.Menace,
-        triggered(on(EventPattern.Cast(and(sub("Dragon"), creature, spellFilter), PlayerFilter.You, from = Zone.Graveyard)),
+        triggered(on(EventPattern.Cast(and(sub("Dragon"), creature, spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), PlayerFilter.You, from = Zone.Graveyard)),
             doing(Effect.SpellGets(Objects.EventObject(EventRole.Object), listOf(has(triggered(diesSelf, move(Objects.EventObject(EventRole.After), Zone.Exile, postBind = "exiled"))))))),
     )
 

@@ -1,0 +1,1 @@
+3: The pause on combat damage is no longer cut short, and a card shown large in the middle no longer flies in twice, when both phones make the same move at once.

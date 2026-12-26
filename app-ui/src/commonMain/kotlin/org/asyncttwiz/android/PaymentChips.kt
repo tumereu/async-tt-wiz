@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,7 +42,8 @@ val PayAmber = Color(0xffd08a1e)
  */
 @Composable
 fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipAreas: CombatChipAreas? = null,
-    bounds: (TableItem) -> TableBounds) {
+    /** WEB-144: told where each chip lies, bright with its card under a desktop overlay's dimming; null elsewhere. */
+    openings: PromptOpenings? = null, bounds: (TableItem) -> TableBounds) {
     if (!toolkit.paying) return
     var open by remember { mutableStateOf<String?>(null) }
     val paying = toolkit.paySources()
@@ -50,7 +52,7 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
     val piles = scene.battlefieldGroups.filter { group -> group.kind == BattlefieldGroup.Kind.Stack && group.members.size > 1 &&
         group.key != scene.expandedGroup && group.members.all { it in paying } }
     val piled = piles.flatMapTo(HashSet()) { it.members }
-    PileChips(toolkit, scene, piles, chipAreas, bounds)
+    PileChips(toolkit, scene, piles, chipAreas, openings, bounds)
     val chips = paying.filterNot { it in piled }.mapNotNull { card ->
         val item = scene.items.firstOrNull { it.cardId == card && it.battlefieldCard } ?: return@mapNotNull null
         val shown = bounds(item)
@@ -68,7 +70,8 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
         // TBL-240 (owner, 2026-11-26): a chip with one way is drawn only; where it sticks out past the card a touch is the card's
         val passive = chipAreas.takeIf { !several }
         if (passive != null) DisposableEffect(passive, chip.item) { onDispose { passive.remove(chip.item, CombatChipAreas.PAYS) } }
-        CornerPlaced(chip.bounds, passive?.let { areas -> { at: TableBounds -> areas.put(chip.item, at, CombatChipAreas.PAYS) } }) {
+        if (openings != null) DisposableEffect(openings, chip.item) { onDispose { openings.chip(chip.item, null) } }
+        CornerPlaced(chip.bounds, { at -> passive?.put(chip.item, at, CombatChipAreas.PAYS); openings?.chip(chip.item, at) }) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color.White, border = BorderStroke(1.5.dp, PayAmber), shadowElevation = 2.dp,
                 modifier = Modifier.testTag(PAY_CHIP_TAG).semantics {
                     contentDescription = "Pays $label: ${chip.name}${if (several) ", tap for its ways" else ""}"
@@ -77,8 +80,8 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
                     AppLog.info("cast", "Corner chip of $card tapped: ways ${ways.joinToString { ManaWays.label(it) }}")
                     open = if (open == card) null else card
                 } else Modifier)) {
-                Row(Modifier.padding(horizontal = 4.dp, vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CardText(label, style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium))
+                Row(Modifier.chipPadding(label), verticalAlignment = Alignment.CenterVertically) {
+                    CardText(chipLines(label), style = CHIP_TEXT)
                     if (several) Text(" ▾", fontSize = 9.sp, color = PayAmber)
                 }
             }
@@ -94,7 +97,7 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
  */
 @Composable
 private fun PileChips(toolkit: TableToolkitController, scene: TableScene, piles: List<BattlefieldGroup>, chipAreas: CombatChipAreas?,
-    bounds: (TableItem) -> TableBounds) {
+    openings: PromptOpenings?, bounds: (TableItem) -> TableBounds) {
     val chips = piles.mapNotNull { pile ->
         val items = pile.members.mapNotNull { card -> scene.items.firstOrNull { it.cardId == card && it.battlefieldCard } }
         if (items.isEmpty()) return@mapNotNull null
@@ -110,25 +113,44 @@ private fun PileChips(toolkit: TableToolkitController, scene: TableScene, piles:
     for ((pile, whole, words) in chips) key(pile.key) {
         val (label, name, item) = words
         if (chipAreas != null) DisposableEffect(chipAreas, item) { onDispose { chipAreas.remove(item, CombatChipAreas.PAYS) } }
-        CornerPlaced(whole, chipAreas?.let { areas -> { at: TableBounds -> areas.put(item, at, CombatChipAreas.PAYS) } }) {
+        if (openings != null) DisposableEffect(openings, item) { onDispose { openings.chip(item, null) } }
+        CornerPlaced(whole, { at -> chipAreas?.put(item, at, CombatChipAreas.PAYS); openings?.chip(item, at) }) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color.White, border = BorderStroke(1.5.dp, PayAmber), shadowElevation = 2.dp,
                 modifier = Modifier.testTag(PAY_CHIP_TAG).semantics { contentDescription = "Pays $label: $name ×${pile.members.size}" }) {
-                CardText(label, Modifier.padding(horizontal = 4.dp), style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium))
+                CardText(chipLines(label), Modifier.chipPadding(label), style = CHIP_TEXT)
             }
         }
     }
 }
 
+private val CHIP_TEXT = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+
+/** STK-160: a corner chip's [label] on lines of its own for the cost and the effect of a way paid with life ("Pay 2 life:" over
+ * "Add {G}{G}"), so the chip stays narrow and off the chips of the cards beside it. */
+private fun chipLines(label: String): String = label.replace(" · ", "\n").replace(" life: ", " life:\n")
+
+/** A corner chip's padding: with a line of its own for the cost the symbols need room above the chip's edge. */
+private fun Modifier.chipPadding(label: String): Modifier = padding(horizontal = 4.dp, vertical = if ('\n' in chipLines(label)) 2.dp else 0.dp)
+
 /** STK-024: the mana a pile of paying sources produces, as its chip says it: the mana symbols in order of colour (W, U, B, R, G,
- * then colourless and the rest), then each way that spends no mana with its count ("{R}{R} Convoke ×2"). */
+ * then colourless and the rest), then each way that spends no mana with its count ("{R}{R} Convoke ×2"), then what its sources paid
+ * partly with life come to together, their life and all their mana ("{G} · Pay 4 life: Add {G}{G}{G}{G}"). */
 fun pileLabel(uses: List<ManaUse>): String {
-    val labels = uses.map(ManaWays::label)
+    val (withLife, plain) = uses.filterIsInstance<ManaUse.Ability>().filter { ManaWays.lifeOf(it) > 0 }.let { it to uses - it.toSet() }
+    val life = if (withLife.isEmpty()) "" else
+        ManaWays.withLife(withLife.sumOf(ManaWays::lifeOf), inColorOrder(withLife.map(ManaWays::manaOf)))
+    val labels = plain.map(ManaWays::label)
     val (mana, ways) = labels.partition { it.startsWith("{") }
-    val order = "WUBRGC"
-    val symbols = mana.flatMap { label -> label.split('}').filter { it.isNotEmpty() }.map { "$it}" } }
-        .sortedBy { symbol -> order.indexOf(symbol.trim('{', '}').firstOrNull() ?: 'Z').let { if (it < 0) order.length else it } }
     val named = ways.groupingBy { it }.eachCount().entries.joinToString(" ") { (way, n) -> if (n == 1) way else "$way ×$n" }
-    return listOf(symbols.joinToString(""), named).filter { it.isNotEmpty() }.joinToString(" ")
+    val rest = listOf(inColorOrder(mana), named).filter { it.isNotEmpty() }.joinToString(" ")
+    return listOf(rest, life).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+/** The mana symbols of [labels] in order of colour (W, U, B, R, G, then colourless and the rest). */
+private fun inColorOrder(labels: List<String>): String {
+    val order = "WUBRGC"
+    return labels.flatMap { label -> label.split('}').filter { it.isNotEmpty() }.map { "$it}" } }
+        .sortedBy { symbol -> order.indexOf(symbol.trim('{', '}').firstOrNull() ?: 'Z').let { if (it < 0) order.length else it } }.joinToString("")
 }
 
 /** The test tag of a picked card's role chip (STK-047). */
@@ -207,6 +229,7 @@ private fun androidx.compose.ui.layout.Placeable.PlacementScope.place(placeable:
 }
 
 /** A source's ways as chips under its card, the way it pays now marked; a tap on one chooses it, a tap elsewhere closes. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WaysPopup(ways: List<ManaUse>, now: ManaUse, cardHeight: Float, dismiss: () -> Unit, choose: (ManaUse) -> Unit) {
     // Below the card, so the card stays in view
@@ -215,7 +238,8 @@ private fun WaysPopup(ways: List<ManaUse>, now: ManaUse, cardHeight: Float, dism
         properties = PopupProperties(focusable = true)) {
         Surface(shape = RoundedCornerShape(10.dp), color = Color.White, border = BorderStroke(1.5.dp, PayAmber), shadowElevation = 6.dp,
             modifier = Modifier.semantics { contentDescription = "Ways to pay" }) {
-            Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // STK-161: more ways than fit beside each other (those paid with life are long) go on below
+            FlowRow(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (way in ways) {
                     val label = ManaWays.label(way)
                     val chosen = way == now

@@ -1,0 +1,1 @@
+3: Autotap no longer takes two damage from two lands of the same kind where one damage is enough, and uses the second one when you have picked the first yourself.

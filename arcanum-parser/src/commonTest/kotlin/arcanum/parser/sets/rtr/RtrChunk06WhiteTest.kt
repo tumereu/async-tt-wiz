@@ -267,7 +267,7 @@ class RtrChunk06WhiteTest {
         triggered(thisEnters, create(creatureToken("Bird", listOf(Color.White), 1, 1, Keyword.Flying))),
     )
 
-    /** CR 118.12a in the enchanted permanent's controller's upkeep: they pay its mana value or sacrifice it. */
+    /** CR 118.12a in the enchanted permanent's controller's upkeep: they pay its mana value or sacrifice it, if they still control it (CR 701.21a). */
     @Test
     fun spiritLevy() = card(
         name = "Spirit Levy",
@@ -282,7 +282,7 @@ class RtrChunk06WhiteTest {
         triggered(Rtr.step(TurnStep.Upkeep, PlayerFilter.Is(Players.ControllerOf(enchanted))),
             Step.Pay(Cost(listOf(CostPart.Mana(Rtr.mana("{X}"), x = Value.Of(arcanum.api.NumericProperty.ManaValue, enchanted, arcanum.api.Combine.Single)))),
                 payer = Players.EventPlayer, bind = "paid"),
-            Step.If(Condition.Not(Condition.Did("paid")), then = listOf(Step.Do(Effect.Sacrifice(enchanted))))),
+            Step.If(Condition.Not(Condition.Did("paid")), then = listOf(Step.Do(Effect.Sacrifice(enchanted, by = Players.EventPlayer))))),
     )
 
     /** "Until end of turn, …" in front: the same pump and keywords as written after. */

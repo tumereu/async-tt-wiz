@@ -1,0 +1,1 @@
+3: When something of yours or another player's adds mana as you tap a land, the game now follows all it does in what you can pay for: extra mana only once each turn, under a condition or if you want it, and lands it taps or sacrifices. Extra mana that comes only once each turn no longer comes for every land.

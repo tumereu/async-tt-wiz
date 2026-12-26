@@ -35,4 +35,14 @@ class ModeSummaryOrderTest {
         val label = answerLabel(Questions, tableBoard(TableStatesFixture.initial), emptyMap(), modes, Answer.Modes(listOf(2, 0)))
         assertEquals("You gain 3 life. · Scry 2.", label)
     }
+
+    // STK-040: with entwine the count fits for the printed number or for all of them (CR 702.42a), and the title says so
+    @Test
+    fun entwineTakesThePrintedNumberOrAll() {
+        val entwine = modes.copy(options = modes.options + ModeOption(3, "Untap a land."), max = 4, fewerThanAll = 2)
+        assertEquals("Choose 2 or all 4", choiceWhat(entwine))
+        assertEquals(listOf(2, 4), (0..5).filter { entwine.allows(it) })
+        assertEquals("Choose 2", choiceWhat(modes))
+        assertEquals(listOf(2), (0..5).filter { modes.allows(it) })
+    }
 }

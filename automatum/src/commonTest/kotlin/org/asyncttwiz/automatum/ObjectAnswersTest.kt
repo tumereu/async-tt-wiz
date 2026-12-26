@@ -65,4 +65,11 @@ class ObjectAnswersTest {
         assertEquals("life", ObjectAnswers.costWords(payLife, null))
         assertEquals("2 life and {1}", ObjectAnswers.costWords(Cost(listOf(CostPart.PayLife(Value.Fixed(2)), CostPart.Mana(arcanum.api.ManaCost.parse("{1}")!!))), null))
     }
+
+    // HIS-288: "sacrifice it unless you pay its mana cost reduced by {2}" (CR 118.7)
+    @Test fun theManaCostOfAnObject() {
+        val it = arcanum.api.Objects.Bound("put")
+        assertEquals("its mana cost", ObjectAnswers.costWords(Cost(listOf(CostPart.ManaCostOf(it))), null))
+        assertEquals("its mana cost reduced by {2}", ObjectAnswers.costWords(Cost(listOf(CostPart.ManaCostOf(it, arcanum.api.ManaCost.parse("{2}")))), null))
+    }
 }

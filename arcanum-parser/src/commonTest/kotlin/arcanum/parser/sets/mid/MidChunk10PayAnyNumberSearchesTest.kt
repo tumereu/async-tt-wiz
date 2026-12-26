@@ -268,7 +268,7 @@ class MidChunk10PayAnyNumberSearchesTest {
         text = "When this enchantment enters and whenever you cast a spell from your graveyard, create a 1/1 blue Bird creature token with flying and \"This token can block only creatures with flying.\"",
     ) parsesTo abilities(
         triggered(Trigger.On(listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
-            EventPattern.Cast(ObjectFilter.Any, by = PlayerFilter.You, from = Zone.Graveyard))),
+            EventPattern.Cast(ObjectFilter.OwnedBy(PlayerFilter.You), by = PlayerFilter.You, from = Zone.Graveyard))),
             create(creatureToken("Bird", listOf(Color.Blue), 1, 1, abilities = listOf(Keyword.Flying,
                 static(Mechanic.CanBlockOnly(and(creature, kw(Keyword.Flying)))))), bind = "token")),
     )

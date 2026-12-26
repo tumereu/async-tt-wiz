@@ -86,6 +86,20 @@ class TableArtworkTest {
         assertEquals(full.key, full.copy(turned = true).key, "the same picture")
     }
 
+    // SYS-072, TBL-019, TBL-149 (push review 2026-12-24): the provider's one art crop of a token printing of two halves is its upper half's: the lower
+    // half's small picture is its own art, cut from the whole printed picture in the app's frame; a custom picture is drawn whole
+    @Test fun aLowerHalfsSmallPictureIsCutFromTheWholePrintedPicture() {
+        val lower = full.copy(face = 1, turned = true).forTable()
+        assertEquals("normal", lower.size, "not the art crop")
+        assertEquals(TableArtworkMode.ART_CROP, tableArtworkMode(lower, true))
+        val part = assertNotNull(lower.smallPart)
+        assertTrue(part.left > .5f && part.top > .4f && part.right < 1f && part.bottom < 1f, "in the printed card's lower half: $part")
+        assertTrue(partZoom(part) >= 3f, "asked for large enough for that part to be sharp")
+        assertNull(full.forTable().smallPart)
+        assertEquals(1f, partZoom(full.forTable().smallPart))
+        assertNull(custom.copy(turned = true).forTable().smallPart)
+    }
+
     // TBL-019
     @Test fun unavailableImagesKeepTheTypeIconFallback() {
         for (reference in listOf(full.forTable(), custom.forTable(), null)) {

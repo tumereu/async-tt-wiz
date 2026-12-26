@@ -81,7 +81,7 @@ internal fun cardModel(layout: String, faces: List<OracleCard>): CardModel = try
 
 /** Set types and layouts that aren't playable cards (report §9); a card printed only in these isn't in the corpus. */
 private val EXCLUDED_SET_TYPES = setOf("funny", "memorabilia", "token", "minigame", "alchemy", "vanguard", "treasure_chest")
-private val EXCLUDED_LAYOUTS = setOf("token", "double_faced_token", "art_series", "emblem", "planar", "scheme", "vanguard",
+internal val EXCLUDED_LAYOUTS = setOf("token", "double_faced_token", "art_series", "emblem", "planar", "scheme", "vanguard",
     "augment", "host", "reversible_card", "sticker")
 
 /**

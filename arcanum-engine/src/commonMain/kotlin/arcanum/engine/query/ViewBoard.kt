@@ -38,12 +38,12 @@ internal object Lki {
                 is Change.ZoneChange -> change.moves.firstOrNull { it.before.id == id }?.let { m ->
                     return m.seen ?: ObjectSnapshot(m.before.id, m.before.owner, m.before.controller, m.before.zone, printed(m.before),
                         m.before.counters, m.before.damage, m.before.tapped, m.before.token, m.before.attachedTo, m.before.cast, m.before.linked,
-                        arcanum.engine.state.snapshotStatuses(m.before), marks = m.before.marks)
+                        arcanum.engine.state.snapshotStatuses(m.before), marks = m.before.marks, frontFaceCost = FrontFaces.cost(state, m.before))
                 }
                 is Change.Removed -> change.objects.firstOrNull { it.obj.id == id }?.let { p ->
                     val o = p.obj
                     return ObjectSnapshot(o.id, o.owner, o.controller, o.zone, printed(o), o.counters, o.damage, o.tapped, o.token,
-                        o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o), marks = o.marks)
+                        o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o), marks = o.marks, frontFaceCost = FrontFaces.cost(state, o))
                 }
                 // khm sweep: a copy of a spell that has ceased to exist, as it last was on the Stack ("if a spell you controlled dealt damage
                 // to it this turn", CR 707.10a, 608.2h)

@@ -1,0 +1,1 @@
+3: A copy with several targets now asks only once whether you want to choose new targets for it.

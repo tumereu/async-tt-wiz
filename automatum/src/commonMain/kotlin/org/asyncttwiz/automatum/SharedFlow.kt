@@ -310,8 +310,9 @@ class SharedFlow private constructor(
         payment?.let { pays(it.suggestion) }
     }
 
-    /** The objects whose identity [player] may be shown now (D60, I-D27): public cards and their own. */
-    fun visible(player: String): Set<ObjectId> = Host.visible(state, PlayerId(player))
+    /** The objects whose identity [player] may be shown now (D60, I-D27): public cards and their own, and the hidden cards what is
+     * resolving has shown them so far ([shownWhileResolving]). */
+    fun visible(player: String): Set<ObjectId> = Host.visible(state, PlayerId(player)) + shownWhileResolving(state, PlayerId(player))
 
     /** Whether [id] is an option of the open choice that no longer exists and was face up as it last existed (an explorer that left the
      * battlefield, CR 701.44c, d): what it was stays public, so it is shown by what it was. */
@@ -340,9 +341,8 @@ class SharedFlow private constructor(
          * they were bound, each once. Empty when [state] isn't resolving [item].
          */
         fun resolutionObjects(state: GameState, item: ObjectId): List<ObjectId> {
-            val resolving = generateSequence(state.pending?.continuation) { it.then }
-                .filterIsInstance<arcanum.engine.decision.Continuation.Resolving>().firstOrNull { it.item == item } ?: return emptyList()
-            return resolving.names.values.values.flatMap { value ->
+            val now = resolving(state).firstOrNull { it.item == item } ?: return emptyList()
+            return now.names.values.values.flatMap { value ->
                 when (value) {
                     is arcanum.engine.state.NamedValue.Objects -> value.ids
                     is arcanum.engine.state.NamedValue.Targets -> value.refs.filterIsInstance<TargetRef.Object>().map { it.id }
@@ -350,5 +350,18 @@ class SharedFlow private constructor(
                 }
             }.distinct()
         }
+
+        /** What [state]'s open decision waits in the middle of resolving, the innermost first. */
+        private fun resolving(state: GameState): Sequence<arcanum.engine.decision.Continuation.Resolving> =
+            generateSequence(state.pending?.continuation) { it.then }.filterIsInstance<arcanum.engine.decision.Continuation.Resolving>()
+
+        /**
+         * STK-030, HIS-062 (CR 701.20a, 701.20e): the hidden cards the spell or ability resolving in [state] has shown [player] in its
+         * earlier steps, looked at by them or revealed to everyone, so a later step's question may show the card it is about ("Look at
+         * the top card of target player's library. You may …"). Never one only another player looked at.
+         */
+        fun shownWhileResolving(state: GameState, player: PlayerId): Set<ObjectId> =
+            resolving(state).flatMap { it.shown }.filter { it.to == null || it.to == player }.flatMap { it.ids }
+                .filter { state.obj(it) != null }.toSet()
     }
 }

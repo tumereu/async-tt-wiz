@@ -71,6 +71,22 @@ class OutsideTheGameStartTest {
         }
     }
 
+    // STK-289, STK-290 (owner, 2026-12-25), CR 404.3: both players order their graveyards when Alice's main deck has a card that reads one's order; in
+    // Side it counts only with a wish in her main deck
+    @Test fun `a game asks for the order of graveyards when a deck has a card that cares`() = withService { runtime ->
+        fun asks(tag: String, vararg deck: Pair<SavedDeckSection, Pair<String, Int>>): Boolean {
+            val f = Fixture(runtime, tag, deck.toList())
+            assertEquals("accepted", f.execute(f.a, GameAction.Ready).outcome)
+            assertEquals("accepted", f.execute(f.b, GameAction.Ready).outcome)
+            val snapshot = f.games.head(f.a, f.game.id).engine!!
+            return EngineJson(EngineJson.decodeDefinitions(snapshot.definitions)).decodeModel(snapshot.state).engine.arrangesGraveyards
+        }
+        val exhumation = "Ember Exhumation"
+        assertTrue(asks("g1", SavedDeckSection.MAINBOARD to (forest to 36), SavedDeckSection.MAINBOARD to (exhumation to 4)))
+        assertFalse(asks("g2", SavedDeckSection.MAINBOARD to (forest to 40), SavedDeckSection.SIDEBOARD to (exhumation to 1)))
+        assertTrue(asks("g3", SavedDeckSection.MAINBOARD to (forest to 36), SavedDeckSection.MAINBOARD to (wish to 4), SavedDeckSection.SIDEBOARD to (exhumation to 1)))
+    }
+
     @Test fun `a constructed game's cards outside the game are the deck's Side and Maybe`() = withService { runtime ->
         val f = Fixture(runtime, "s", listOf(SavedDeckSection.MAINBOARD to (forest to 36), SavedDeckSection.MAINBOARD to (wish to 4),
             SavedDeckSection.SIDEBOARD to (hound to 2), SavedDeckSection.MAYBEBOARD to (herald to 1)))

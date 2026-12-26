@@ -5,10 +5,11 @@ import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 
 /**
- * mh3 sweep: the counters a "remove N counters" cost of no one kind takes ("Remove two counters from this creature", "Remove three
- * counters from among creatures you control"): any counters, of whichever kinds the payer chooses (CR 118.3, 601.2h, 602.2b). The payer
- * picks one counter at a time where there is a choice; where every remaining counter must go, or only one kind is left, they are taken
- * without asking.
+ * mh3 sweep: the counters a "remove N counters" cost takes when the payer chooses them: of whichever kinds when it names none ("Remove two
+ * counters from this creature", "Remove three counters from among creatures you control"), and as many from each object as they like when it
+ * takes them from among several ("Remove two +1/+1 counters from among creatures you control") (CR 118.3, 601.2h, 602.2b). The payer picks
+ * one counter at a time where there is a choice; where every remaining counter must go, or all are of one kind on one object, they are
+ * taken without asking.
  */
 internal object CounterCosts {
     /** Where paying stands after the [picks] so far. */
@@ -21,11 +22,17 @@ internal object CounterCosts {
         data object Unpayable : Progress
     }
 
+    /** Whether [amount] says how many counters come off (a number printed, announced or chosen), so that which ones is a choice (CR 608.2d), not all of them
+     * ("remove all counters from it"). */
+    fun counted(amount: arcanum.api.Value): Boolean =
+        amount is arcanum.api.Value.Fixed || amount is arcanum.api.Value.Announced || amount is arcanum.api.Value.Bound
+
     /**
      * The counters [n] are taken from: from each of [ids] ([distributed] false) or from among them, after [picks] (labels of earlier
-     * answers, in order); rna: only counters of [kind] when given. [name] names an object in a label when there are several.
+     * answers, in order); rna: only counters of [kind] when given. [name] names an object in a label when there are several. [every]: each counter
+     * whose kind or object is the payer's to choose is asked, also where only one can be picked ([arcanum.engine.state.GameState.askedEveryChoice]).
      */
-    fun progress(state: GameState, ids: List<ObjectId>, n: Int, distributed: Boolean, picks: List<String>, kind: CounterKind? = null,
+    fun progress(state: GameState, ids: List<ObjectId>, n: Int, distributed: Boolean, picks: List<String>, kind: CounterKind? = null, every: Boolean = false,
                  name: (ObjectId) -> String): Progress {
         val left = ids.distinct().associateWith { id ->
             state.obj(id)?.counters.orEmpty().filter { it.count > 0 && (kind == null || it.kind == kind) }.associate { it.kind to it.count }.toMutableMap()
@@ -49,7 +56,7 @@ internal object CounterCosts {
             val pool = group.flatMap { id -> left.getValue(id).filterValues { it > 0 }.map { (kind, count) -> Triple(id, kind, count) } }
             val available = pool.sumOf { it.third }
             if (available < need) return Progress.Unpayable
-            if (pool.size == 1 || available == need) pool.forEach { (id, kind, count) -> take(id, kind, if (pool.size == 1) need else count) }
+            if (!(every && (kind == null || distributed)) && (pool.size == 1 || available == need)) pool.forEach { (id, kind, count) -> take(id, kind, if (pool.size == 1) need else count) }
             else return Progress.Ask(pool.map { (id, kind, _) -> labels.getValue(id to kind) })
         }
         return Progress.Done(taken.flatMap { (id, kinds) -> kinds.filterValues { it > 0 }.map { (kind, count) -> Triple(id, kind, count) } })

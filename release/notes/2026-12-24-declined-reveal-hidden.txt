@@ -1,0 +1,1 @@
+2: When you draw a card you may reveal, like one with miracle, and keep it hidden, the game log no longer tells your opponent what you were asked or by which card; it only says that you chose.

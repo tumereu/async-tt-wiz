@@ -1,0 +1,1 @@
+3: Tapping a target you can't pay for now says it costs too much, not that it isn't a legal target.

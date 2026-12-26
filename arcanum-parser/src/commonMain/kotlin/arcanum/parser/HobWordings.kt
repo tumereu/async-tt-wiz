@@ -39,7 +39,8 @@ internal object Hob {
     // m21 chunk 04a: also "a creature of their choice with flying"
     // war chunk 06: also "a creature of their choice that attacked or blocked this turn"
     // emn chunk 02: also several ("three creatures of their choice")
-    val TARGET_OPPONENT_SACRIFICES = Regex("""Target opponent sacrifices ((?:${Numbers.WORD_PATTERN}) .+?) of their choice( with [^.]+| that [^.]+)?\.""")
+    // ogw chunk 01: also without "of their choice" (the sacrificing player chooses all the same, CR 701.21a), but not "with the greatest …"
+    val TARGET_OPPONENT_SACRIFICES = Regex("""Target opponent sacrifices ((?:${Numbers.WORD_PATTERN}) (?:(?! of their choice| with the ).)+?)(?: of their choice( with [^.]+| that [^.]+)?)?\.""")
     val IF_THAT_CREATURE_IS_COUNTER_ON_IT = Regex("""If that creature is an? (.+?), put an? (\S+) counter on it\.""")
     // otj chunk 12: also "target opponent" and "lose first strike and double strike"
     val CREATURES_TARGET_PLAYER_CONTROLS_GET = Regex("""(Creatures) target (player|opponent) controls (?:get ([+-]\d+)/([+-]\d+)|lose (.+?)) until end of turn\.""")
@@ -85,7 +86,7 @@ internal object Hob {
     val IF_DWARF_MAY_ATTACH = Regex("""If it's an? (.+?), you may attach an? (.+?) you control to it\.""")
     val CHOOSE_TYPE_TREASURE_PER = Regex("""Choose a creature type\. Create a (\w+) token for each creature you control of that type\.""")
     val INSTANT_SORCERY_COST_X_LESS_EQUIPPED = Regex("""(.+? spells you cast) cost \{X\} less to cast, where X is equipped creature's power\.""")
-    val ATTACH_SELF_TO_TARGET_DWARF = Regex("""[Aa]ttach (?:it|this Equipment) to target (.+)\.""")
+    val ATTACH_SELF_TO_TARGET_DWARF = Regex("""[Aa]ttach (it|this Equipment) to target (.+)\.""")
 
     // hob chunk 07: drawing and landfall
     val OPPONENT_DRAWS_NTH = Regex("""an opponent draws their (\w+) card each turn""")
@@ -138,7 +139,7 @@ internal object Hob {
     val SUPPER = Regex("""Put onto the battlefield under your control all (.+?) in your opponents' graveyards that were put there from the battlefield this turn\. They are (\w+) artifacts with "(.+)"""")
     val GETS_AND_DEALS = Regex("""(.+?) gets \+(\d+)/\+(\d+) until end of turn and deals (\d+) damage to each opponent\.""")
     val DEALS_DIVIDED_AMONG = Regex("""(?:He|She|It|(.+?)) deals (\d+) damage divided as you choose among one, two, or three targets\.""")
-    val DEALS_DAMAGE_EQUAL_NUMBER_ANY = Regex("""(?:He|She|It|(.+?)) deals damage equal to (the number of .+?|the sacrificed \w+'s (?:power|toughness|mana value)) to any target\.""")
+    val DEALS_DAMAGE_EQUAL_NUMBER_ANY = Regex("""(?:He|She|It|(.+?)) deals damage equal to (the number of .+?|(?:\d+ plus )?the sacrificed \w+'s (?:power|toughness|mana value)) to any target\.""")
     val REVEAL_TOP_RANDOM_ONTO = Regex("""Reveal the top (\w+) cards of your library\. Put a random (.+?) card from among them onto the battlefield\. Put the rest on the bottom of your library in a random order\.""")
     val QUEST_COUNTER_SACRIFICE_SEARCH = Regex("""Put an? (\w+) counter on (.+?)\. If it has (\w+) or more \w+ counters on it, sacrifice it\. If you do, search your hand and/or library for an? (.+?) card and put it onto the battlefield\. If you search your library this way, shuffle\.""")
     val CREATE_NAMED_ARTIFACT_CREATURE_TOKEN = Regex("""[Cc]reate an? (\d+)/(\d+) colorless ([A-Z][a-z]+) artifact creature token with ([a-z]+) named ([A-Z][A-Za-z ]+)\.""")

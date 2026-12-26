@@ -407,8 +407,10 @@ class DskGapsScenariosTest {
         answer(Answer.YesNo(true))
         payWith("mana cost {2}{R}")
         answer(Answer.ManaPayment((pending as Decision.ManaPayment).suggestion))
+        // The second copy: with the Mountains tapped the {0} is the only cost it can be cast for, so it is paid without a choice (CR 601.2h)
         answer(Answer.YesNo(true))
-        payWith("{0}")
+        assertNull(pending)
+        assertEquals(2, state.stack.size)
         allPass()
         allPass()
 

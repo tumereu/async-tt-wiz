@@ -105,6 +105,8 @@ object MarkRules {
     private val CLOAKED = MarkRule("cloaked", PERMANENT, clears = setOf(MarkClear.TurnedFaceUp))
     // CR 701.54a, b
     private val RING_BEARER = MarkRule("ring-bearer", PERMANENT, clears = setOf(MarkClear.ReplacedByAnother, MarkClear.ControlChanges))
+    // CR 702.128b: a token's for as long as it exists (it ceases to exist off the battlefield, CR 704.5d)
+    private val EMBALMED = MarkRule("embalmed", PERMANENT)
     private val NAMED = MarkRule("named", PERMANENT, clears = setOf(MarkClear.ByEffect))
 
     /** The rules of [mark]. */
@@ -123,12 +125,13 @@ object MarkRules {
         ObjectMark.Plotted -> PLOTTED
         ObjectMark.Cloaked -> CLOAKED
         ObjectMark.RingBearer -> RING_BEARER
+        ObjectMark.Embalmed -> EMBALMED
         is ObjectMark.Named -> NAMED
     }
 
     /** Every rule of the table, each once. */
     val all: List<MarkRule> = listOf(MONSTROUS, RENOWNED, SUSPECTED, SADDLED, SOLVED, UNLOCKED, MANIFESTED, PREPARED, HARNESSED, WARPED, FORETOLD,
-        PLOTTED, CLOAKED, RING_BEARER, NAMED)
+        PLOTTED, CLOAKED, RING_BEARER, EMBALMED, NAMED)
 
     /** The rule whose [MarkRule.name] is [name], or null. */
     fun named(name: String): MarkRule? = all.firstOrNull { it.name == name }

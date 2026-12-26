@@ -1,1 +1,1 @@
-In landscape Alice casts an Ember Whelp with Autotap off: the cast panel stands at the left over her three Mountains, so its own top edge glows with "+3"; her mana rocks to its right are in view.
+In landscape Alice casts an Ember Whelp with Autotap off: the cast panel stands at the left over her three Mountains, so its own top and right edges glow, with "+3" at the top; her mana rocks to its right are in view.

@@ -127,10 +127,11 @@ sealed interface SettingsChange {
         override fun of(settings: PlaySettings) = settings.copy(autoplay = settings.autoplay.with(entry))
     }
 
-    /** Macros (owner 2026-12-06): [macro] saved (one with its id replaced; the oldest goes past [Macros.MAX_SAVED]). */
+    /** Macros (owner 2026-12-06): [macro] saved (one with its id changed in its place; the oldest goes past [Macros.MAX_SAVED]). */
     @Serializable @SerialName("save-macro")
     data class SaveMacro(val macro: Macro) : SettingsChange {
-        override fun of(settings: PlaySettings) = settings.copy(macros = (settings.macros.filterNot { it.id == macro.id } + macro).takeLast(Macros.MAX_SAVED))
+        override fun of(settings: PlaySettings) = settings.copy(macros = if (settings.macros.any { it.id == macro.id })
+            settings.macros.map { if (it.id == macro.id) macro else it } else (settings.macros + macro).takeLast(Macros.MAX_SAVED))
     }
 
     /** Macros: the macro [id] deleted. */
@@ -300,5 +301,21 @@ sealed interface TableChange {
             return table.copy(line = after)
         }
         override fun inverse() = copy(before = after, after = before)
+    }
+
+    /**
+     * SYS-215: the server's admin took the game back from the event [from] to the event this one is made on, whose turn and step are [turn] and [step],
+     * because of [reason] (kept for whoever looks into the game, shown nowhere). It changes nothing on the table: the event holding it is the game's
+     * record of it, by [AUTHOR], with the start of its new line. Never made by a player's device.
+     */
+    @Serializable @SerialName("admin-rewind")
+    data class AdminRewind(val from: String, val turn: Int, val step: arcanum.api.TurnStep, val reason: String) : TableChange {
+        override fun apply(table: TableState): TableState = table
+        override fun inverse() = this
+
+        companion object {
+            /** The author of the admin's events and who an admin's rewind is by: no player's account. */
+            const val AUTHOR = "00000000-0000-0000-0000-000000000000"
+        }
     }
 }

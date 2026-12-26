@@ -545,7 +545,7 @@ class MomChunk01TransformTest {
             text = "Whenever you cast an instant or sorcery spell from your hand, you may copy that spell. You may choose new targets for the copy.",
             colorIndicator = "U",
         ) to abilities(
-            triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter), PlayerFilter.You, from = Zone.Hand)),
+            triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), PlayerFilter.You, from = Zone.Hand)),
                 Step.May(listOf(doing(Effect.CopySpell(Objects.EventObject(arcanum.api.EventRole.Object), controller = Players.You, newTargets = true))),
                     player = Players.You)),
         ),

@@ -8,10 +8,11 @@
 # its folder (named at the end) for a look.
 # The cases version to sync test how the parser's conflicts are resolved (its VERSION, rules both sides added to a list),
 # in the gate and in set work's sync-master.sh (a set branch's worktree; its base snapshot is already master's, so no
-# snapshot is taken).
+# snapshot is taken). The cases fixture and sync_fixture test how the generated test-card fixture is recorded again, in both
+# (the slot stub records it, from the files e2e/card-*; it fails while $NORECORD exists).
 #   scripts/merge-gate-test.sh [case...]    cases: two three conflict red culprit culprit_own culprit_names crash stop
 #                                           old version version_other sentences sentences_version additions sync
-#                                           (default: all)
+#                                           daemon_lost fixture sync_fixture (default: all)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 gate_script=$here/scripts/merge-gate.sh
@@ -35,12 +36,17 @@ rules_kt() { # rules_kt <rule>...: one of the parser's rule lists, with those ru
     printf '    )\n}\n'
 }
 rules_in() { git -C "$c/repo" show "$1:$2" | sed -n 's/^        \(.*\),$/\1/p' | xargs; } # rules_in <branch> <list's file>
+fixture=tests/fixtures/card-catalog/AllPrintings.json
+fixture_json() { # fixture_json <hand-edited set's text> [e2e card's file name]...: the test-card fixture, as recorded
+    python3 -c 'import json, sys
+print(json.dumps({"meta": 1, "data": {"E2E": [f"{i + 1} e2e/{n}" for i, n in enumerate(sorted(sys.argv[2:]))], "TST": sys.argv[1]}}, indent=1))' "$@"
+}
 setup() { # setup <case>: the case's own folders, stubs and throwaway repository: master with the modules :core and
     # :app-ui (which depends on it), docs, an origin and the master hook; lanes are branched in the worktree work
     c=$root/$1
     mkdir -p "$c/home" "$c/bin" "$c/out" "$c/hooks"
     export HOME=$c/home ATW_LOCKS=$c/locks ATW_GATE_LOGS=$c/logs ATW_GATE_WORKTREE=$c/verify ATW_GRADLE_SLOT=$c/bin/slot
-    export STAGES=$c/stages SLOW=$c/slow BREAKS=$c/breaks PATH=$c/bin:$path0
+    export STAGES=$c/stages SLOW=$c/slow BREAKS=$c/breaks LOST=$c/lost NORECORD=$c/norecord PATH=$c/bin:$path0
     git config --global user.name "Gate Test"
     git config --global user.email gate-test@example.invalid
     cat >"$c/bin/slot" <<'EOF'
@@ -48,10 +54,26 @@ setup() { # setup <case>: the case's own folders, stubs and throwaway repository
 shift # the gate's Kotlin daemon options
 lanes=$(find . -name 'lane-*' -not -path './.git/*' | sed 's|.*/lane-||; s|\..*||' | sort | xargs)
 echo "$lanes | $*" >>"$STAGES"
+if [[ " $* " == *" -PtestCards=record "* ]]; then
+    [[ " $* " == *" --rerun "* ]] || exit 1
+    python3 - <<'PY' || exit 1
+import glob, json
+path = "tests/fixtures/card-catalog/AllPrintings.json"
+root = json.load(open(path))
+root["data"]["E2E"] = [f"{i + 1} {name}" for i, name in enumerate(sorted(glob.glob("e2e/card-*")))]
+open(path, "w").write(json.dumps(root, indent=1) + "\n")
+PY
+    [ ! -e "$NORECORD" ] || { echo "TestCardsFixtureTest > theFixtureHoldsTheTestCards FAILED"; exit 1; }
+fi
 [ ! -s "$SLOW" ] || sleep "$(cat "$SLOW")"
 [ ! -e FAIL ] || { echo "org.example.LaneTest > breaks FAILED"; exit 1; }
 # $BREAKS: a lane, then what a build with it in the merge prints
 if [ -s "$BREAKS" ] && read -r lane line <"$BREAKS" && [[ " $lanes " == *" $lane "* ]]; then echo "$line"; exit 1; fi
+# $LOST: how many more runs lose the Kotlin daemon mid-compile, whose fallback compile then "succeeds"
+if [ -s "$LOST" ] && [ "$(cat "$LOST")" -gt 0 ]; then
+    echo $(($(cat "$LOST") - 1)) >"$LOST"
+    echo "w: Connection to the Kotlin daemon has been unexpectedly lost. Using fallback strategy."
+fi
 echo "BUILD SUCCESSFUL"
 EOF
     printf '#!/bin/sh\nexit 1\n' >"$c/bin/pgrep"
@@ -75,6 +97,7 @@ EOF
     mkdir -p "$c/repo/$(dirname "$parser")" && parser_kt 10 base >"$c/repo/$parser"
     rules_kt draw gain >"$c/repo/$sentences"
     rules_kt creature land >"$c/repo/$phrases"
+    mkdir -p "$c/repo/e2e" "$c/repo/$(dirname "$fixture")" && fixture_json byhand >"$c/repo/$fixture"
     echo notes >"$c/repo/docs/notes.md"
     git -C "$c/repo" add -A && git -C "$c/repo" commit -q -m start && git -C "$c/repo" tag start
     git init -q --bare "$c/origin.git"
@@ -528,8 +551,97 @@ case_sync() { # sync-master.sh merging master into a set branch: a clash on VERS
         ! git -C "$c/set-mno" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-mno" status --porcelain)" ] && ! grep -q "^Resolved" "$out-mno"'
 }
 
+case_daemon_lost() { # a build that lost its Kotlin daemon mid-compile passes without its tests: it runs once more, and
+    # losing the daemon again fails the gate
+    setup daemon_lost
+    lane a core/lane-a.txt
+    echo 1 >"$LOST"
+    gate a --light --extra ":core:jvmTest"
+    await a
+    check "a lost daemon: the check ran twice, then merged" eval 'exits a 0 && in_master a && stages "a | :core:jvmTest" "a | :core:jvmTest"'
+    check "it says why it ran again" said a "the Kotlin daemon was lost mid-compile"
+    lane b core/lane-b.txt
+    echo 2 >"$LOST" && : >"$STAGES"
+    gate b --light --extra ":core:jvmTest"
+    await b
+    check "lost twice: exit 5, not merged" eval 'exits b 5 && ! in_master b'
+    check "it says the tests may not have run" said b "lost mid-compile again"
+}
+
+case_fixture() { # lanes adding test cards, queued together: the fixture is recorded again on the merge, also beside VERSION
+    setup fixture
+    lane a "$fixture=$(fixture_json byhand card-a)" e2e/card-a
+    lane b "$fixture=$(fixture_json byhand card-b)" e2e/card-b "$parser=$(parser_kt 12 base)"
+    lane d "$fixture=$(fixture_json byhand card-d)" e2e/card-d "$parser=$(parser_kt 14 base)"
+    lane e "$fixture=$(fixture_json byhand card-e)" e2e/card-e core/same.txt="from e"
+    lane f "$fixture=$(fixture_json "by f" card-f)" e2e/card-f
+    lane g "$fixture=$(fixture_json byhand card-g)" e2e/card-g "$sentences=$(rules_kt draw gain gDig)"
+    local said="merge-gate: Re-recorded the test-card fixture after a conflict with master" name before
+    hold
+    gate a --light --extra ":core:jvmTest"
+    gate b --light --extra ":core:jvmTest"
+    check "both queued" until_true 20 queued 2
+    let_go
+    await a b
+    check "both exit 0, both in master, one merge commit each, pushed" eval 'exits a 0 && exits b 0 && in_master a && in_master b && first_parents 2 && pushed'
+    check "master's fixture holds both cards" eval '[ "$(git -C "$c/repo" show "master:$fixture")" = "$(fixture_json byhand card-a card-b)" ]'
+    check "recorded once, before the one shared check" eval '[ "$(grep -c testCards=record "$STAGES")" = 1 ] && [ "$(wc -l <"$STAGES")" = 2 ] && tail -1 "$STAGES" | grep -q ":core:jvmTest"'
+    check "both gates say so" eval 'grep -qx "$said" "$c/out/a" && grep -qx "$said" "$c/out/b"'
+    : >"$NORECORD"
+    before=$(git -C "$c/repo" rev-parse master)
+    gate d --light --extra ":core:jvmTest"
+    await d
+    check "recording fails: 4, saying why, master untouched" eval 'exits d 4 && said d "recording the test-card fixture again after a conflict with master failed" &&
+        said d "theFixtureHoldsTheTestCards FAILED" && ! said d "Re-recorded" && ! said d "resolved" && [ "$(git -C "$c/repo" rev-parse master)" = "$before" ]'
+    rm -f "$NORECORD"
+    gate d --light --extra ":core:jvmTest"
+    await d
+    check "with the parser's VERSION: both resolved" eval 'exits d 0 && in_master d && version_is 15 && grep -qx "$said" "$c/out/d" && said d "VERSION 12 and 14 -> 15" &&
+        [ "$(git -C "$c/repo" show "master:$fixture")" = "$(fixture_json byhand card-a card-b card-d)" ]'
+    to_master core/same.txt="from master" "$sentences=$(rules_kt draw gain masters)"
+    : >"$STAGES"
+    for name in e f g; do gate $name --light --extra ":core:jvmTest"; await $name; done
+    check "with another file clashing: 4, naming both, nothing recorded" eval 'exits e 4 && said e "conflict with master in: core/same.txt $fixture"'
+    check "a hand-edited set the branch changed: 4, naming it" eval 'exits f 4 && said f "the branch changed what isn'"'"'t recorded from TestCards (set TST)"'
+    check "with the parser's rule lists: 4" eval 'exits g 4 && said g "$fixture"'
+    check "no build for any of them, the queue empty" eval '[ ! -s "$STAGES" ] && drained'
+}
+
+case_sync_fixture() { # the same in sync-master.sh
+    setup sync_fixture
+    local sync=$here/arcanum-tools/set-work/bin/sync-master.sh out=$c/out/sync said="Re-recorded the test-card fixture after a conflict with master"
+    set_branch() { # set_branch <code> <path=text>...: set/<code> off start in its own worktree, its base snapshot master's
+        local code=$1 f; shift
+        git -C "$c/repo" worktree add -q -b "set/$code" "$c/set-$code" start
+        for f in "$@"; do mkdir -p "$c/set-$code/$(dirname "${f%%=*}")"; echo "${f#*=}" >"$c/set-$code/${f%%=*}"; done
+        git -C "$c/set-$code" add -A && git -C "$c/set-$code" commit -qm "set $code"
+        mkdir -p "$HOME/projects/atw-cache/set-plans/${code^^}"
+        git -C "$c/repo" rev-parse master >"$HOME/projects/atw-cache/set-plans/${code^^}/parser-base.ref"
+    }
+    sync_rc() { (cd "$c/set-$1" && "$sync" "${1^^}") >"$out-$1" 2>&1; echo $?; }
+    synced() { git -C "$c/set-$1" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-$1" status --porcelain)" ]; }
+    aborted() { ! git -C "$c/set-$1" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-$1" status --porcelain)" ]; }
+    mkdir -p "$c/repo/e2e"
+    to_master "$fixture=$(fixture_json "by master" card-m)" e2e/card-m "$parser=$(parser_kt 11 base)" core/same.txt="from master"
+    set_branch abc "$fixture=$(fixture_json byhand card-a)" e2e/card-a
+    : >"$NORECORD"
+    check "recording fails: 4, saying why, the merge aborted" eval '[ "$(sync_rc abc)" = 4 ] && aborted abc && grep -q "^Recording the test-card fixture again failed" "$out-abc" && ! grep -qx "$said" "$out-abc"'
+    rm -f "$NORECORD"
+    check "the fixture only: merged, both cards, master's hand-edited set, said so" eval '[ "$(sync_rc abc)" = 0 ] && synced abc && grep -qx "$said" "$out-abc" &&
+        [ "$(cat "$c/set-abc/$fixture")" = "$(fixture_json "by master" card-a card-m)" ]'
+    set_branch def "$fixture=$(fixture_json byhand card-d)" e2e/card-d "$parser=$(parser_kt 14 base)"
+    check "with the parser's VERSION: both resolved" eval '[ "$(sync_rc def)" = 0 ] && synced def && grep -qx "$said" "$out-def" &&
+        grep -q "VERSION 14 and 11 -> 15" "$out-def" && [ "$(cat "$c/set-def/$fixture")" = "$(fixture_json "by master" card-d card-m)" ]'
+    : >"$STAGES"
+    set_branch ghi "$fixture=$(fixture_json byhand card-g)" e2e/card-g core/same.txt="from ghi"
+    check "with another file: 4, the merge aborted" eval '[ "$(sync_rc ghi)" = 4 ] && aborted ghi'
+    set_branch jkl "$fixture=$(fixture_json "by jkl" card-j)" e2e/card-j
+    check "a hand-edited set the branch changed: 4, naming it" eval '[ "$(sync_rc jkl)" = 4 ] && aborted jkl && grep -q "(set TST)" "$out-jkl"'
+    check "no build for either" eval '[ ! -s "$STAGES" ]'
+}
+
 all=(two three conflict red culprit culprit_own culprit_names crash stop old version version_other sentences sentences_version
-    additions sync)
+    additions sync daemon_lost fixture sync_fixture)
 cases=("$@")
 [ $# -gt 0 ] || cases=("${all[@]}")
 for name in "${cases[@]}"; do

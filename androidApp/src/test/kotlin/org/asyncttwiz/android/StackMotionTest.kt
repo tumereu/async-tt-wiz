@@ -79,4 +79,23 @@ class StackMotionTest {
         assertSame(live, live.withoutEntries(setOf("entry:spark")))
         assertSame(cast, cast.withoutEntries(emptySet()))
     }
+
+    // HIS-112, HIS-132, TBL-125 (fault report N9V6GN): a spell's own trigger (storm) landed while the spell is still held: the trigger stays
+    // on the Stack with the spell's card to draw it with, and the spell itself is off it; both held, the card is gone too
+    @Test fun aLandedTriggerKeepsTheCardOfItsHeldSpell() {
+        val game = EngineGame(f.game.id, f.a, f.base, f.snapshot(), worker = EngineWorker.Direct)
+        val live = game.shown!!.board
+        val spell = live.board.cards.first()
+        val stack = live.board.containers.single { it.zone == PlayZone.STACK }
+        val board = live.copy(board = live.board.copy(
+            containers = live.board.containers.map { if (it.id == stack.id) it.copy(cards = listOf("entry:storm", "entry:spell")) else it.copy(cards = it.cards - spell.id) },
+            stackEffects = listOf(StackEffect("entry:storm", spell.id), StackEffect("entry:spell", spell.id, item = org.asyncttwiz.protocol.MtgStackItem(
+                org.asyncttwiz.protocol.MtgRef.Card(spell.id, 0), org.asyncttwiz.protocol.MtgStackKind.Spell, f.a, timestamp = 1)))))
+        val held = board.withoutEntries(setOf("entry:spell"))
+        assertEquals(listOf("entry:storm"), held.board.containers.single { it.zone == PlayZone.STACK }.cards)
+        assertTrue(held.board.cards.any { it.id == spell.id }, "the storm is drawn with the spell's card")
+        assertEquals("entry:storm", CombatStackPresentation.stack(held.board, 28f, 40f).visible.single().viewId)
+        val both = board.withoutEntries(setOf("entry:spell", "entry:storm"))
+        assertTrue(both.board.cards.none { it.id == spell.id } && both.board.containers.single { it.zone == PlayZone.STACK }.cards.isEmpty())
+    }
 }

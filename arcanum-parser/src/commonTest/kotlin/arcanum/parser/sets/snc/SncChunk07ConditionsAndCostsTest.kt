@@ -224,7 +224,7 @@ class SncChunk07ConditionsAndCostsTest {
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(of = Players.You, count = n(1), fromTop = true))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, additionalCost = cost(
             CostPart.RemoveCounters(null, n(1), CostObjects.Choose(creatureYouControl, count = n(1))))),
-            affects = Objects.Each(and(nonland, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 105.2 (exactly three colors), 106.6 (restricted mana), 601.2a

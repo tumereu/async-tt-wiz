@@ -72,4 +72,49 @@ class TapToWatchTest : E2e() {
         bob.battlefieldCard("Mountain", owner = alice).performClick()
         bobWatches()
     }
+
+    // HIS-159, HIS-160, HIS-094 (owner, 2026-12-25: "I click to begin playback and it near instantly reappears, often 3-4 times in
+    // succession"): Alice is still playing when Bob taps. His engine thread took in her newer events before his tap, so the
+    // boards of those, still at the catch-up's pause, reach his screen after it: none of them brings the centre text back
+    @Test fun movesStillArrivingDontBringTheCentreTextBackAfterTheTap() {
+        startGame(TestDeck.thirds(TestCards.herald), TestDeck.glimmers(), aliceSettings = PlaySettings(assume = org.asyncttwiz.protocol.game.AssumeResolves.Always),
+            deal = { a, _ -> "Mountain" in hand(a) && "Ember Herald" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        away(bob, alice)
+        alice.playFromHand("Mountain", this)
+        waitUntil("the Mountain on the battlefield, all of it on the server") {
+            alice.field("Mountain").isNotEmpty() && alice.inOwnMain() && alice.engine { device.session.pending.isEmpty() }
+        }
+        val held = HeldWorker()
+        bob = restart(bob, held)
+        bob.openGame(game, this)
+        waitUntil("Bob's catch-up with its centre text") { bob.status == GameDevice.Status.CatchUp && bob.showsWatch() }
+        val waiting = bob.engine { device.session.buffered.size }
+
+        // Alice plays on; Bob's engine has her new events, his screen doesn't show their boards yet
+        held.holding = true
+        alice.playFromHand("Ember Herald", this)
+        waitUntil("the Herald on Alice's battlefield, all of it on Bob's phone") {
+            alice.field("Ember Herald").isNotEmpty() && alice.inOwnMain() && alice.engine { device.session.pending.isEmpty() } &&
+                bob.engine { device.session.buffered.size } > waiting
+        }
+        bob.tapToWatch()
+        run()
+        assertTrue(!bob.showsWatch(), "the centre text goes at once")
+        bob.engine { }
+        var paused = 0
+        while (held.releaseNext()) {
+            run()
+            if (bob.status == GameDevice.Status.CatchUp) paused++
+            assertTrue(!bob.showsWatch(), "the centre text came back after the tap: board v${bob.shown.version}, ${bob.status}")
+        }
+        assertTrue(paused > 0, "boards from before the tap reached the screen after it")
+        held.release()
+        waitUntil("Bob watched it all, never asked to tap again") {
+            assertTrue(!bob.showsWatch(), "the centre text came back in playback: ${bob.status}")
+            if (bob.status is GameDevice.Status.Stopped) bob.playAlong()
+            !bob.shown.behind && bob.status !is GameDevice.Status.Playing
+        }
+    }
 }

@@ -54,7 +54,7 @@ class HobChunk10BlueTest {
         """,
         pt = "2/2",
     ) parsesTo abilities(
-        static(Mechanic.CostChange(and(spellFilter, you, not(ObjectFilter.WasCast(Zone.Hand))), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
+        static(Mechanic.CostChange(and(spellFilter, you, not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))))), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
         triggered(attacksSelf,
             // reaudit fixes 12: the spell's types, judged on the face it is cast as (CR 601.3e)
             Step.Do(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,

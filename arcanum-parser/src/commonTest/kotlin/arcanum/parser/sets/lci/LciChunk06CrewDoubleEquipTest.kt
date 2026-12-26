@@ -95,11 +95,11 @@ class LciChunk06CrewDoubleEquipTest {
                 duration = Duration.EndOfTurn,
             )),
             untilEndOfTurn(
-                Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Play, topOnly = true, holder = PlayerFilter.You),
+                Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
+                Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Land, topOnly = true, holder = PlayerFilter.You),
             ),
             untilEndOfTurn(
-                Objects.Each(and(not(land), inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
+                Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
                 Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
             ),
         ),

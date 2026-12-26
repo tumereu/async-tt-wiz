@@ -1,0 +1,1 @@
+2: A repeated macro no longer passes once too often, which could stop it early or move your turn on.

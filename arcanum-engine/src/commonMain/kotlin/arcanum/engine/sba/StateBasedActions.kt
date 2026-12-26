@@ -177,7 +177,9 @@ internal object StateBasedActions {
                 val final = c.abilities.mapNotNull { ((it.ability as? Ability.Triggered)?.trigger as? Trigger.Chapter)?.chapters?.maxOrNull() }.maxOrNull()
                 val busy = state.stackItems.values.any { it.source == id && (it.ability as? Ability.Triggered)?.trigger is Trigger.Chapter } ||
                     state.triggered.any { it.source == id && (it.ability as? Ability.Triggered)?.trigger is Trigger.Chapter }
-                if (final != null && o.counters(CounterKind.Lore) >= final && !busy) sacrificed += id
+                if (final != null && o.counters(CounterKind.Lore) >= final && !busy &&
+                    // cr 22, CR 101.2, 701.21a: one that can't be sacrificed stays
+                    !Actions.cantBeSacrificed(act, id, null)) sacrificed += id
             }
         }
 
@@ -295,7 +297,7 @@ internal object StateBasedActions {
 
     /**
      * CR 303.4d, 303.4f, 704.5m: whether Aura [aura], controlled by [controller] and with enchant abilities allowing
-     * [enchant], can be attached to [host]: a permanent (not a phased-out one, CR 702.26b) other than itself or a player still in the game, each of [enchant]
+     * [enchant], can be attached to [host]: a permanent, or a card in a zone [enchant] names (not a phased-out one, CR 702.26b) other than itself or a player still in the game, each of [enchant]
      * allowing it, without protection from the Aura (CR 702.16c). Also asked of an Aura about to enter (CR 303.4f, i).
      */
     internal fun canEnchant(
@@ -304,7 +306,8 @@ internal object StateBasedActions {
     ): Boolean {
         val e = arcanum.engine.query.Evaluator(board, Context(controller, aura))
         return when (host) {
-            is TargetRef.Object -> act.state.obj(host.id)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true && host.id != aura && enchant.all { what ->
+            // vcube chunk 02: a card in the zone its enchant abilities name ("enchant creature card in a graveyard", CR 303.4a, 303.4c), else a permanent
+            is TargetRef.Object -> act.state.obj(host.id)?.let { !it.phasedOut && it.zone in enchantedZones(enchant) } == true && host.id != aura && enchant.all { what ->
                 when (what) {
                     is TargetKind.Objects -> e.matches(what.filter, host.id)
                     is TargetKind.Either -> e.matches(what.objects, host.id)
@@ -320,6 +323,17 @@ internal object StateBasedActions {
             }
         } && !protectedFrom(act, host, aura, board)
     }
+
+    // vcube chunk 02
+    /** The zones an object that an Aura with [enchant] can enchant may be in: those all of its enchant abilities name (CR 702.5c), the battlefield
+     * for one that names none (CR 109.2). */
+    internal fun enchantedZones(enchant: List<TargetKind>): Set<Zone> = enchant.map { what ->
+        when (what) {
+            is TargetKind.Objects -> arcanum.engine.query.Evaluator.zonesIn(what.filter)
+            is TargetKind.Either -> arcanum.engine.query.Evaluator.zonesIn(what.objects)
+            is TargetKind.Players -> emptySet()
+        }.ifEmpty { setOf(Zone.Battlefield) }
+    }.reduceOrNull { a, b -> a intersect b } ?: setOf(Zone.Battlefield)
 
     /** CR 702.16c, d: a permanent or player with protection can't be enchanted by an Aura, or equipped or fortified by
      * an Equipment or Fortification, with that quality. */

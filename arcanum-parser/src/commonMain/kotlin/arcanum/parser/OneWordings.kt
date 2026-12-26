@@ -123,7 +123,8 @@ internal object OnePhrases {
     }
 
     // one chunk 06: "a graveyard has twenty or more cards in it" (any player's, CR 404.1)
-    private val A_GRAVEYARD_HAS = Regex("""a graveyard has (\w+) or more cards in it""")
+    // vcube chunk 08: "a library has twenty or fewer cards in it" (any player's, CR 401.1)
+    private val A_ZONE_HAS = Regex("""a (graveyard|library) has (\w+) or (more|fewer) cards in it""")
     // one chunk 06: "enchanted creature has toxic" (any toxic value, CR 702.164)
     private val ATTACHED_HAS_KEYWORD = Regex("""(?:enchanted|equipped) creature has (\w+)""")
     // one chunk 06: "… as you activate this ability": the value then, already how a where-X value of an activated ability is read (CR 602.2b, 601.2b)
@@ -188,10 +189,12 @@ internal object OnePhrases {
             return if (m.groupValues[3] == "more") Condition.Exists(filter, atLeast = n)
                 else Condition.Compare(Value.Count(Objects.Each(filter)), Comparison.AtMost, Value.Fixed(n))
         }
-        A_GRAVEYARD_HAS.matchEntire(text)?.let { m ->
-            val n = Numbers.count(m.groupValues[1]) ?: return null
-            return Condition.PlayerExists(PlayerFilter.Where(Condition.Exists(
-                ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Tested)))), atLeast = n)), atLeast = 1)
+        A_ZONE_HAS.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            val cards = ObjectFilter.And(listOf(ObjectFilter.InZone(if (m.groupValues[1] == "library") Zone.Library else Zone.Graveyard),
+                ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Tested))))
+            return Condition.PlayerExists(PlayerFilter.Where(
+                if (m.groupValues[3] == "more") Condition.Exists(cards, atLeast = n) else Condition.Not(Condition.Exists(cards, atLeast = n + 1))), atLeast = 1)
         }
         ATTACHED_HAS_KEYWORD.matchEntire(text)?.let { m ->
             val kind = keywordKind(m.groupValues[1]) ?: return null

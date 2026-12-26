@@ -115,7 +115,9 @@ internal object OtjPhrases {
     fun condition(text: String): arcanum.api.Condition? {
         // otj chunk 05: "you haven't cast a spell from your hand this turn" (CR 601.2a: where it was cast from); otj chunk 09: from anywhere
         HAVENT_CAST_A_SPELL.matchEntire(text)?.let { m -> return arcanum.api.Condition.Not(arcanum.api.Condition.HappenedThisTurn(
-            arcanum.api.EventPattern.Cast(arcanum.api.ObjectFilter.Any, arcanum.api.PlayerFilter.You, from = arcanum.api.Zone.Hand.takeIf { m.groupValues[1].isNotEmpty() }),
+            // xln fixes: "from your hand" is a card you own (CR 400.3)
+            if (m.groupValues[1].isEmpty()) arcanum.api.EventPattern.Cast(arcanum.api.ObjectFilter.Any, arcanum.api.PlayerFilter.You)
+            else arcanum.api.EventPattern.Cast(Filters.castFromOwn(arcanum.api.ObjectFilter.Any), arcanum.api.PlayerFilter.You, from = arcanum.api.Zone.Hand),
             atLeast = 1, measure = arcanum.api.Measure.Events)) }
         // otj chunk 05: "you've committed a crime this turn" (CR 700.13)
         if (text == "you've committed a crime this turn") return arcanum.api.Condition.HappenedThisTurn(

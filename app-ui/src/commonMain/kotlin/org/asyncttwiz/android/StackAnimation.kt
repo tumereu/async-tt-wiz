@@ -125,7 +125,8 @@ object StackSchedule {
 /**
  * The spec's step 1 rule ("until it lands its Stack entry isn't shown"): [this] board without the Stack entries [entries]
  * (ids "entry:…"), as it looks while their plays are shown and before they land: no entry in the Stack (the HUD, the count), and a spell's card gone from where it was cast from (it flies in from there). The same board when none
- * of them is on it.
+ * of them is on it. A held spell's card stays among the board's cards while an entry left on the Stack comes from it (fault report N9V6GN:
+ * the spell's own trigger, a storm, lands before it and is drawn with that card).
  */
 fun TableBoard.withoutEntries(entries: Collection<String>): TableBoard {
     if (entries.isEmpty()) return this
@@ -140,7 +141,8 @@ fun TableBoard.withoutEntries(entries: Collection<String>): TableBoard {
             else -> c
         }
     }
-    return copy(board = board.copy(cards = if (spells.isEmpty()) board.cards else board.cards.filterNot { it.id in spells },
+    val sources = board.stackEffects.filterNot { it.id in ids }.mapTo(HashSet()) { it.sourceId }
+    return copy(board = board.copy(cards = if (spells.isEmpty()) board.cards else board.cards.filterNot { it.id in spells && it.id !in sources },
         containers = containers, stackEffects = board.stackEffects.filterNot { it.id in ids },
         stackTextMarks = board.stackTextMarks - ids))
 }

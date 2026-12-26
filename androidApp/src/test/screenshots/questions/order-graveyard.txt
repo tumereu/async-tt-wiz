@@ -1,0 +1,1 @@
+Three of your cards go to your graveyard together: the panel is titled "Order graveyard", its hint says "1 is on top of your graveyard.", and there is a row for each card with its picture and text, in the order they would lie in by themselves, each with a handle.

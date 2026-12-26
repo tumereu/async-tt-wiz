@@ -253,8 +253,8 @@ class BroChunk02UnearthTest {
         """,
         pt = "2/7",
     ) parsesTo abilities(
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(inYourGraveyard(land)))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You)),
+            affects = Affected.Objects(Objects.Each(inYourGraveyard()))),
         Keyword.Unearth(manaCost("{G}{G}")),
     )
 

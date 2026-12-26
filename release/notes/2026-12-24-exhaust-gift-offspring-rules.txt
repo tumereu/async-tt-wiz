@@ -1,0 +1,1 @@
+3: Rules fixes for exhaust, gifts and offspring: an exhaust ability that adds mana can pay for a spell again when an effect lets it be used again, a gift comes before the chosen modes of a spell, a gift from a copied creature counts as given even if the copy is gone, and an ability a card gives your creature spells stays on the creature.

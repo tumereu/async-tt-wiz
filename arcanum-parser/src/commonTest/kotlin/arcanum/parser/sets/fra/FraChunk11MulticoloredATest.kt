@@ -326,7 +326,7 @@ class FraChunk11MulticoloredATest {
                 Step.Choose(Choice.Objects(nonland, n(1), n(1), from = Objects.Bound("revealed")), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.Remember("exiled", Objects.Bound("exiled"))),
-                targets = listOf(targetOpponent), interveningIf = Condition.CastFrom(null, Objects.Self)),
+                targets = listOf(targetOpponent), interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
             static(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, manaAsAnyColor = true), affects = Objects.Remembered("exiled"),
                 condition = threshold, abilityWord = "Threshold"),
         )

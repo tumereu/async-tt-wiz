@@ -1,0 +1,1 @@
+2: In the panel a tapped hand card opens, tapping a mode, a colour or another option no longer casts the spell at once: it shows what pays, and Cast sends it. Casting from a button above the card is as quick as before.

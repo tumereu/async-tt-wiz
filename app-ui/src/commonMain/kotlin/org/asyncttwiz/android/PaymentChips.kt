@@ -80,7 +80,7 @@ fun PaymentCornerChips(toolkit: TableToolkitController, scene: TableScene, chipA
                     AppLog.info("cast", "Corner chip of $card tapped: ways ${ways.joinToString { ManaWays.label(it) }}")
                     open = if (open == card) null else card
                 } else Modifier)) {
-                Row(Modifier.padding(horizontal = 4.dp, vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.chipPadding(label), verticalAlignment = Alignment.CenterVertically) {
                     CardText(chipLines(label), style = CHIP_TEXT)
                     if (several) Text(" ▾", fontSize = 9.sp, color = PayAmber)
                 }
@@ -117,7 +117,7 @@ private fun PileChips(toolkit: TableToolkitController, scene: TableScene, piles:
         CornerPlaced(whole, { at -> chipAreas?.put(item, at, CombatChipAreas.PAYS); openings?.chip(item, at) }) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color.White, border = BorderStroke(1.5.dp, PayAmber), shadowElevation = 2.dp,
                 modifier = Modifier.testTag(PAY_CHIP_TAG).semantics { contentDescription = "Pays $label: $name ×${pile.members.size}" }) {
-                CardText(chipLines(label), Modifier.padding(horizontal = 4.dp), style = CHIP_TEXT)
+                CardText(chipLines(label), Modifier.chipPadding(label), style = CHIP_TEXT)
             }
         }
     }
@@ -128,6 +128,9 @@ private val CHIP_TEXT = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medi
 /** STK-160: a corner chip's [label] on lines of its own for the cost and the effect of a way paid with life ("Pay 2 life:" over
  * "Add {G}{G}"), so the chip stays narrow and off the chips of the cards beside it. */
 private fun chipLines(label: String): String = label.replace(" · ", "\n").replace(" life: ", " life:\n")
+
+/** A corner chip's padding: with a line of its own for the cost the symbols need room above the chip's edge. */
+private fun Modifier.chipPadding(label: String): Modifier = padding(horizontal = 4.dp, vertical = if ('\n' in chipLines(label)) 2.dp else 0.dp)
 
 /** STK-024: the mana a pile of paying sources produces, as its chip says it: the mana symbols in order of colour (W, U, B, R, G,
  * then colourless and the rest), then each way that spends no mana with its count ("{R}{R} Convoke ×2"), then what its sources paid

@@ -348,12 +348,20 @@ internal object Triggers {
     private fun looksBack(m: arcanum.engine.change.Move): Boolean =
         m.from == Zone.Battlefield || ((m.to == Zone.Hand || m.to == Zone.Library) && m.from != Zone.Hand && m.from != Zone.Library)
 
+    /** cr 28, CR 702.154d, 607.2h: whether [change] is [s]'s object enlisting a creature for another of its enlist abilities than the one [s] is of. */
+    private fun forOtherEnlist(change: Change, s: Source): Boolean {
+        val enlisted = (change as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.Enlisted ?: return false
+        val keyword = (s.origin as? AbilityOrigin.Expansion)?.keyword ?: return false
+        return s.id == enlisted.attacker && enlisted.instance != null && keyword.key != enlisted.instance
+    }
+
     private fun check(
         state: GameState, board: ViewBoard, now: View, change: Change, s: Source, sees: Seen = Seen.Whole,
     ): List<WaitingTrigger> {
         // cr 06: with the granter's or the pair's memory its condition reads too ("a spell of the chosen color", CR 607.2d, 607.5)
         val names = grantedNames(board.state, s.id, s.origin)
         val e = Evaluator(board, Context(s.controller, s.id, names))
+        if (forOtherEnlist(change, s)) return emptyList()
         val seen = withoutMutedFor(state, board, now, change, s) ?: return emptyList()
         val nowBoard = ViewBoard(state, now)
         val lookBack = sees is Seen.Before
@@ -530,12 +538,20 @@ internal object Triggers {
             val from = c.before?.count ?: 0
             val to = c.after?.count ?: 0
             // CR 702.155a: read ahead: the turn it entered, only the chapter of exactly its number of lore counters
-            val o = e.board.state.obj(holder)
-            val readAhead = o != null && o.controlSince?.turn == e.board.state.turn.number &&
-                e.characteristics(holder)?.hasKeyword(arcanum.api.Keyword.ReadAhead) == true
+            // (cr 28: a change of its control isn't entering, so the turn's events say it, not since when its controller has it)
+            val readAhead = e.characteristics(holder)?.hasKeyword(arcanum.api.Keyword.ReadAhead) == true && enteredThisTurn(e.board.state, holder)
             trigger.chapters.filter { it in (from + 1)..to && (!readAhead || it == to) }
                 .map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(holder))), amount = it) }
         }.orEmpty()
+
+    /** Whether the permanent [id] entered the battlefield this turn, as a card or as a token. */
+    private fun enteredThisTurn(state: GameState, id: ObjectId): Boolean = state.eventsOf(state.turn.number).any { change ->
+        when (change) {
+            is Change.ZoneChange -> change.moves.any { it.to == Zone.Battlefield && it.after.id == id }
+            is Change.Created -> change.objects.any { it.obj.id == id }
+            else -> false
+        }
+    }
 
     private fun batch(instances: List<TriggerEvent>): TriggerEvent {
         val roles = instances.flatMap { it.objects }.groupBy { it.role }.map { (role, list) -> RoleObjects(role, list.flatMap { it.ids }.distinct()) }

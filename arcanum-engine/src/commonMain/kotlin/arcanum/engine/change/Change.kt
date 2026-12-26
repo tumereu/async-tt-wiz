@@ -548,10 +548,11 @@ sealed interface GameEvent {
         val player: PlayerId, val manifested: ObjectId?, val rest: List<ObjectId>,
     ) : GameEvent
     // tla
-    /** [attacker] enlisted [enlisted]: tapped it as it attacked (CR 702.154a, c). */
     /** A mutating creature spell, card [card], merged with [permanent] as it resolved, on top or under it (CR 702.140c, d). */
     @Serializable @SerialName("mutated") data class Mutated(val permanent: ObjectId, val card: ObjectId, val onTop: Boolean) : GameEvent
-    @Serializable @SerialName("enlisted") data class Enlisted(val attacker: ObjectId, val enlisted: ObjectId) : GameEvent
+    /** [attacker] enlisted [enlisted]: tapped it as it attacked (CR 702.154a, c). cr 28: [instance]: the key of the enlist ability whose cost that
+     * was, the only one whose linked ability triggers (CR 702.154d, 607.2h); empty when the attacker has lost it since. */
+    @Serializable @SerialName("enlisted") data class Enlisted(val attacker: ObjectId, val enlisted: ObjectId, val instance: String? = null) : GameEvent
     // afr
     /** [attacker] became an attacking creature as attackers were declared, with power [power] then (CR 508.1k); recorded right
      * after the declaration ([Change.Combat] with [Meaning.AttackersDeclared]). Pack tactics totals it. */

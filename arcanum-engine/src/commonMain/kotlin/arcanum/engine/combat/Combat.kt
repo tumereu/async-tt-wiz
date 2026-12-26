@@ -145,7 +145,11 @@ internal object Combat {
         val view = Snapshot(state).view
         attacks.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0))) }
         // CR 702.154a, c: "When you do" (the linked trigger, 607.2h) sees each creature an attacker enlisted
-        attacks.forEach { a -> a.enlisted.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.Enlisted(a.attacker, it))) } }
+        // cr 28, CR 702.154d: each for one of the attacker's enlist abilities, which are all alike
+        attacks.filter { it.enlisted.isNotEmpty() }.forEach { a ->
+            val instances = view[a.attacker]?.characteristics?.abilities.orEmpty().filter { it.ability == arcanum.api.Keyword.Enlist }.map { it.origin.key }
+            a.enlisted.forEachIndexed { i, id -> record(Change.Happened(arcanum.engine.change.GameEvent.Enlisted(a.attacker, id, instances.getOrNull(i).orEmpty()))) }
+        }
     }
 
     /** As the declare blockers step begins: defending players who can't block anything declare no blockers (P5). */

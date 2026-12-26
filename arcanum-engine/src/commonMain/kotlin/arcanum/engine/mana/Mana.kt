@@ -117,6 +117,8 @@ internal object Mana {
         /** Its cost needs its source where it is when it is paid: to tap or untap it, or for its counters. One that doesn't can be activated and its source then go for the mana
          * of its own cost: on the Stack it exists apart from its source (CR 113.7a, 601.2g-h, 602.2a, b). */
         val needsItself: Boolean = false,
+        /** cr 19: the label of an ability used up that may be activated only as though it hadn't been (CR 702.177b): one in a payment. */
+        val again: arcanum.api.AbilityLabel? = null,
     ) {
         // ogw fix 12
         /** The life it costs whatever life its controller has. */
@@ -137,7 +139,7 @@ internal object Mana {
         /** Interchangeable with [other] in a search: only one of two such needs trying first. */
         fun alike(other: Source) = exclusive && other.exclusive && ownCost == other.ownCost && life == other.life && damage == other.damage &&
             taps.isEmpty() && other.taps.isEmpty() && answers.isEmpty() && other.answers.isEmpty() && (leaves - id).isEmpty() && (other.leaves - other.id).isEmpty() &&
-            leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && played == other.played && limit == other.limit && energy == other.energy && does == other.does && whenMade == other.whenMade &&
+            leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && played == other.played && limit == other.limit && again == other.again && energy == other.energy && does == other.does && whenMade == other.whenMade &&
             reads == null && other.reads == null &&
             yields.map { it.colors to it.amount } == other.yields.map { it.colors to it.amount } && bonus.map { Triple(it.colors, it.amount, it.ifMade) } == other.bonus.map { Triple(it.colors, it.amount, it.ifMade) } &&
             yields.map { it.snow } == other.yields.map { it.snow } && yields.map { it.production } == other.yields.map { it.production }
@@ -749,6 +751,7 @@ internal object Mana {
         val pays = mutableListOf<LifeAmount>()
         var energy = 0
         var limit = Legality.manaUsesLeft(snap, id, inst)
+        val again = ability.label?.takeIf { Legality.manaUsedAgain(snap, id, inst) }
         var exclusive = false
         var tier = 0
         val leaves = mutableSetOf<ObjectId>()
@@ -916,7 +919,7 @@ internal object Mana {
                 taps = taps, leaves = away,
                 answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, order = order, limit = if (exclusive) 1 else limit,
                 bonus = bonus, played = played, unknown = cantRead || ys.isEmpty(), partial = partial,
-                readsObjects = readsObjects, energy = energy, needsItself = parts.any { arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self })
+                readsObjects = readsObjects, energy = energy, needsItself = parts.any { arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self }, again = again)
             // CR 106.12a: which of them trigger may depend on the type of mana it makes
             waysMade(made, also).map { (whenMade, more) ->
                 val steps = (itself + more).filter { it.now > 0 || it.read != null || it is LifeStep.Damage && it.others.isNotEmpty() }
@@ -1155,9 +1158,9 @@ internal object Mana {
     }
 
     /** An order in which [player] can activate all of [uses] from the board of [snap], with the pool mana of [funds], and then pay [goal] (CR 601.2g, h), leaving them alive where one does; null
-     * when none is found. */
-    fun orderOf(snap: Snapshot, player: PlayerId, uses: List<ManaUse.Ability>, funds: List<Int>, goal: Goal): Order? {
-        val game = PlayedMana(snap, player, PlayedMana.Steps(), uses.map { it.source }.toSet(), funds) { board, own, spending -> ownWays(board, own, spending, player, goal.spending, emptyList()) }
+     * when none is found. [begun]: the label of the ability whose activation it pays for (CR 702.177b). */
+    fun orderOf(snap: Snapshot, player: PlayerId, uses: List<ManaUse.Ability>, funds: List<Int>, goal: Goal, begun: arcanum.api.AbilityLabel? = null): Order? {
+        val game = PlayedMana(snap, player, PlayedMana.Steps(), uses.map { it.source }.toSet(), funds, begun) { board, own, spending -> ownWays(board, own, spending, player, goal.spending, emptyList()) }
         fun pays(board: PlayedMana.Board, alive: Boolean): Boolean {
             val others = goal.others.filter { p -> (p.use as? ManaUse.Special)?.let { game.kept(board, it.objects.toSet(), untapped = true) } != false }
             val pool = board.snap.state.player(player).manaPool
@@ -2157,6 +2160,7 @@ internal object Mana {
             val used = chosen.count { it.source.id == s.id && it.source.origin == s.origin }
             if (used >= s.limit || s.ownCost != null && used >= uses.getValue(s.id to s.origin)) return false
             if (s.energy > 0 && chosen.sumOf { it.source.energy } + s.energy > p.energy) return false
+            if (s.again != null && chosen.any { it.source.again == s.again }) return false
             if (s.leaves.isNotEmpty() && chosen.any { c -> c.source.leaves.any { it in s.leaves } }) return false
             // Two that would take each other away: whichever went first, the other would be gone
             if (s.leaves.isNotEmpty() && chosen.any { c -> c.source.id != s.id && c.source.id in s.leaves && s.id in c.source.leaves }) return false

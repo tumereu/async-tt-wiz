@@ -28,6 +28,8 @@ internal class PlayedMana(
     named: Set<ObjectId>,
     /** The pool mana that may be spent. */
     funds: List<Int> = start.state.player(player).manaPool.indices.toList(),
+    /** The label of the ability whose activation is paid for, where [start] doesn't have it on the Stack (CR 702.177b). */
+    private val begun: arcanum.api.AbilityLabel? = null,
     /** The ways to pay a mana ability's own cost, which takes mana as the spending says, from the pool of a board (its indices, among those of the funds). */
     private val ways: (Board, ManaCost, Mana.Spending) -> List<List<Int>>,
 ) {
@@ -92,7 +94,7 @@ internal class PlayedMana(
             val recorder = Recorder(board.snap.state.deepCopy(), board.snap.view, prefs).also { it.trial = true }
             var spent = emptyList<Int>()
             try {
-                val funds = Payment.playForMana(Act(recorder, Asker(answers, "played")), player, use, board.funds) { own, spending ->
+                val funds = Payment.playForMana(Act(recorder, Asker(answers, "played")), player, use, board.funds, begun) { own, spending ->
                     val all = ways(board, own, spending)
                     most = maxOf(most, all.size)
                     all.getOrNull(way)?.also { spent = it }

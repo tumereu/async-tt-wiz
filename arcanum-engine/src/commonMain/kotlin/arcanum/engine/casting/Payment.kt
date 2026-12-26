@@ -153,7 +153,7 @@ internal object Payment {
         }
         // CR 601.2g: mana abilities are activated before costs are paid
         val specials = uses.filterIsInstance<ManaUse.Special>()
-        val funds = recorder.ownAction { activateAll(act, player, uses, chosenPool) {
+        val funds = recorder.ownAction { activateAll(act, player, uses, chosenPool, begun = (plan.ability as? Ability.Activated)?.label) {
             val board = Plan(recorder.state, plan.c).snap
             Mana.Goal(board, Mana.needs(cost, lifeFor), plan.spendingAt(board),
                 others = Mana.specialPayers(board, player, plan.manaWays).filter { a -> (a.use as ManaUse.Special).let { one -> specials.any { it.way == one.way && it.objects.containsAll(one.objects) } } },
@@ -256,8 +256,9 @@ internal object Payment {
      * ([chosen], by index, and what the abilities added, less what their own costs spent); the rest of the pool is left alone,
      * and mana left over stays in the pool. [goal]: what the mana is for in the end, so an own cost spends what isn't needed, and of several
      * with one the first goes after which the others and the goal can still be paid ([Mana.spendFor]).
+     * [begun]: the label of the ability being activated, whose activation this pays (exhaust, CR 702.177b).
      */
-    private fun activateAll(act: Act, player: PlayerId, uses: List<ManaUse>, chosen: List<Int>, goal: () -> Mana.Goal): List<Int> {
+    private fun activateAll(act: Act, player: PlayerId, uses: List<ManaUse>, chosen: List<Int>, begun: arcanum.api.AbilityLabel? = null, goal: () -> Mana.Goal): List<Int> {
         val recorder = act.recorder
         var funds = chosen
         val start = recorder.snapshot()
@@ -269,9 +270,9 @@ internal object Payment {
         if (tapping.played && !recorder.trial) {
             var found: Mana.Order? = null
             while (asked.isNotEmpty()) {
-                val order = found ?: Mana.orderOf(recorder.snapshot(), player, asked, funds, goal()) ?: break
+                val order = found ?: Mana.orderOf(recorder.snapshot(), player, asked, funds, goal(), begun) ?: break
                 val step = order.steps.first()
-                funds = playForMana(act, player, step.use, funds) { _, _ -> step.spent }
+                funds = playForMana(act, player, step.use, funds, begun) { _, _ -> step.spent }
                 asked = asked.toMutableList().also { it.remove(step.use) }
                 found = order.after(recorder.state, funds)
             }
@@ -286,7 +287,10 @@ internal object Payment {
         val apart = if (takes.isEmpty()) emptySet() else left.filter { use -> Mana.sourcesFor(start, player, use).let { of -> of.isNotEmpty() && of.all { it.ownCost != null && !it.needsItself } } }.toSet()
         // By their place in [left] as they were: the same ability may be used twice
         val activated = mutableListOf<Pair<ManaUse.Ability, Readied>>()
-        fun waits(use: ManaUse.Ability): Boolean = takes[use].orEmpty().let { gone ->
+        // cr 19: an exhaust ability used as though it hadn't been goes before the others with its label (CR 702.177b)
+        fun instance(use: ManaUse.Ability) = Legality.instance(start, use.source, use.ability)
+        val again = left.filter { use -> left.size > 1 && instance(use)?.let { Legality.manaUsedAgain(start, use.source, it, begun) } == true }.associateWith { (instance(it)?.ability as? Ability.Activated)?.label }
+        fun waits(use: ManaUse.Ability): Boolean = use !in again && again.isNotEmpty() && (instance(use)?.ability as? Ability.Activated)?.label.let { label -> label != null && left.any { again[it] == label } } || takes[use].orEmpty().let { gone ->
             gone.isNotEmpty() && left.any { it !== use && (it.source in gone && it !in apart || it.answers.any { a -> a is Answer.Objects && a.chosen.any { o -> o in gone } }) }
         }
         fun next(): Next? {
@@ -301,7 +305,7 @@ internal object Payment {
                 val ready = activated.firstOrNull { it.first == use }?.second?.let { was ->
                     // the mana there is now, not as it was activated
                     Readied(was.continuation, was.own, Plan(recorder.state, was.continuation!!, every = false).spending, was.life)
-                } ?: (try { readied(recorder, player, use) } catch (e: IllegalArgumentException) {
+                } ?: (try { readied(recorder, player, use, begun) } catch (e: IllegalArgumentException) {
                     // One that can't be activated (yet: the life another gains comes first, CR 119.4) is no reason to refuse the payment while another can
                     if (refused == null) refused = e
                     null
@@ -321,9 +325,9 @@ internal object Payment {
             val gone = takes[next.use].orEmpty()
             if (gone.isNotEmpty()) left.filter { it in apart && it.source in gone && activated.none { (use, _) -> use.source == it.source } }.forEach { use ->
                 val inst = Legality.instance(recorder.snapshot(), use.source, use.ability)
-                if (inst != null && activated.count { (other, _) -> other.source == use.source && other.ability == use.ability } >= Legality.manaUsesLeft(recorder.snapshot(), use.source, inst))
+                if (inst != null && activated.count { (other, _) -> other.source == use.source && other.ability == use.ability } >= Legality.manaUsesLeft(recorder.snapshot(), use.source, inst, begun))
                     refuse("${use.source} can't be activated for mana again")
-                activated += use to readied(recorder, player, use, activated.size)
+                activated += use to readied(recorder, player, use, begun, activated.size)
             }
             funds = activateForMana(act, player, next, funds)
         }
@@ -368,13 +372,13 @@ internal object Payment {
     private class Readied(val continuation: Continuation.Announcing?, val own: ManaCost? = null, val spending: Mana.Spending? = null, val life: Set<Int> = emptySet())
 
     /** [use] readied to be activated now, the [nth] of those activated before any of them is paid for. Refused when its choices aren't answered. */
-    private fun readied(recorder: Recorder, player: PlayerId, use: ManaUse.Ability, nth: Int = 0): Readied {
+    private fun readied(recorder: Recorder, player: PlayerId, use: ManaUse.Ability, begun: arcanum.api.AbilityLabel?, nth: Int = 0): Readied {
         val snap = recorder.snapshot()
         val inst = Legality.instance(snap, use.source, use.ability) ?: refuse("${use.source} has no ability ${use.ability.key}")
         val ability = inst.ability as? Ability.Activated ?: refuse("Not an activated ability")
         if (!Legality.isManaAbility(ability)) refuse("Only mana abilities can be activated while paying (CR 605.3a)")
         if (!Mana.canActivate(snap, player, use.source, inst)) refuse("${use.source} can't be activated for mana now")
-        if (Legality.manaUsesLeft(snap, use.source, inst) <= 0) refuse("${use.source} can't be activated for mana again")
+        if (Legality.manaUsesLeft(snap, use.source, inst, begun) <= 0) refuse("${use.source} can't be activated for mana again")
         // ogw fixes: one an effect makes cost mana is paid for as any other (CR 601.2f, 602.2b)
         if (use.lifeFor == null && Mana.isSimple(ability) && use.answers.isEmpty() && Mana.activationMana(snap, player, use.source, inst, null) == null &&
             // ogw sweep: nor one whose mana the order of its replacements decides (CR 616.1)
@@ -426,10 +430,10 @@ internal object Payment {
     }
 
     // ogw fix 14
-    /** Activates the mana ability [use] says while paying (CR 605.3a), its own mana cost paid with the pool mana [spent] gives for it; refused when it gives none or it can't be activated. Returns
-     * [funds] as they are after it. */
-    fun playForMana(act: Act, player: PlayerId, use: ManaUse.Ability, funds: List<Int>, spent: (ManaCost, Mana.Spending) -> List<Int>?): List<Int> {
-        val ready = readied(act.recorder, player, use)
+    /** Activates the mana ability [use] says while paying (CR 605.3a), its own mana cost paid with the pool mana [spent] gives for it; refused when it gives none or it can't be activated. [begun]: as in [activateAll].
+     * Returns [funds] as they are after it. */
+    fun playForMana(act: Act, player: PlayerId, use: ManaUse.Ability, funds: List<Int>, begun: arcanum.api.AbilityLabel?, spent: (ManaCost, Mana.Spending) -> List<Int>?): List<Int> {
+        val ready = readied(act.recorder, player, use, begun)
         val own = ready.own?.let { spent(it, ready.spending!!) ?: refuse("Nothing pays the mana of ${use.source}'s ability (CR 601.2g)") }.orEmpty()
         return activateForMana(act, player, Next(use, ready.continuation, own, ready.life), funds)
     }
@@ -899,11 +903,13 @@ internal object Payment {
                     names = Bindings(mapOf(arcanum.engine.resolution.Effects.FOLLOWS_SPELL to NamedValue.Objects(listOfNotNull(id, next)))))
             })
         }
+        // cr 19, CR 611.3d: a keyword a static ability gave that let the spell be cast for its cost stays with it and the permanent it becomes
+        val kept = plan.alternative?.let { (inst, _) -> KeptGrants.asCast(recorder, plan.snap, id, inst, plan.player) } == true
         // eoe: cast for a warp cost another object gave the card in hand (Tannuk, CR 702.185a): the spell keeps warp, so the permanent it
         // becomes is exiled at the beginning of the next end step and may be cast later
         plan.alternative?.let { (inst, m) ->
             if (m.keyword != Keyword.Warp.Kind) return@let
-            if (recorder.snapshot().view[id]?.characteristics?.hasKeyword(Keyword.Warp.Kind) == true) return@let
+            if (kept || recorder.snapshot().view[id]?.characteristics?.hasKeyword(Keyword.Warp.Kind) == true) return@let
             recorder.record(Changes.effect(recorder.state) { t ->
                 val next = (id as? ObjectId.Card)?.next()
                 EffectObject(EffectId("warp:$id"), listOf(Mechanic.GainAbilities(listOf(Keyword.Warp(m.cost)))),

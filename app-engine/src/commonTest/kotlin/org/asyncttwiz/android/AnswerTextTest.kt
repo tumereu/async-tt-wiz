@@ -83,6 +83,27 @@ class AnswerTextTest {
             listOf(Change.PendingSet(before, after)) + more, assumedBy))))
     private fun read(event: GameEvent, viewer: String) = EngineEventText.of(event, state, viewer, names, Departed.NONE)
 
+    // HIS-300, CR 701.38a: a vote says who voted for what, to both players; STK-291: the log names the vote it is one of
+    @Test fun aVoteSaysWhatWasVotedFor() {
+        val choice = Decision.ChooseObjects(DecisionId("wave/0.1"), bob, wave, listOf(cub), 1, 1, "Vote for a nonland permanent they don't control.", they = listOf(alice))
+        val voters = arcanum.engine.decision.Voting(listOf(alice, bob), listOf(arcanum.engine.decision.Vote(alice, cub)))
+        val event = event("bob", Answer.Objects(listOf(cub)), Pending(choice, resolving, voting = voters), null)
+        assertEquals("Bob voted for Bob's Ember Cub", read(event, "alice"))
+        assertEquals("You voted for your Ember Cub", read(event, "bob"))
+        val open = state.deepCopy().also { it.apply(Change.PendingSet(null, Pending(choice, resolving, voting = voters))) }
+        val line = GameLog("game", alice).decision(open).orEmpty()
+        assertTrue("a vote of [alice, bob], given so far: [alice for Ember Cub" in line, line)
+    }
+
+    // STK-291: the most votes first, those with as many in the order of their first vote; the reader is "you"
+    @Test fun theVotesAreCountedForEachPermanent() {
+        fun vote(voter: PlayerId, choice: ObjectId) = arcanum.engine.decision.Vote(voter, choice)
+        val carol = PlayerId("carol")
+        val tally = VoteTally.of(listOf(vote(alice, sage), vote(bob, cub), vote(carol, cub)))
+        assertEquals(listOf<ObjectId>(cub, sage), tally.rows.map { it.choice })
+        assertEquals(listOf("2 votes: you, Carol", "1 vote: Alice"), tally.rows.map { it.words(bob, names + ("carol" to "Carol")) })
+    }
+
     // HIS-289: Bob pays for his Ember Cub while the question goes on to Alice's Ember Sage: his answer for it, as chosen
     @Test fun aPerObjectAnswerNamesItsObjectWhileTheStepStillAsks() {
         val bobs = Pending(may(0, bob), resolving, about = listOf(cub))

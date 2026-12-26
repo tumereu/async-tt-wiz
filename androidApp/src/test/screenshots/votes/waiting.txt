@@ -1,0 +1,1 @@
+Alice voted for the Goat and waits for Bob's vote: the Goat's chip says "Voted" and the votes panel lists it as a card with "1 vote: you"; a tap on the row flashes the Goat on the battlefield.

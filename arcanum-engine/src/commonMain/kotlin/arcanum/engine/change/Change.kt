@@ -490,6 +490,10 @@ sealed interface GameEvent {
         /** The ability's label ("whenever you activate an exhaust ability", CR 702.177a). */
         val label: arcanum.api.AbilityLabel? = null,
     ) : GameEvent
+    // vcube
+    /** A player voted (CR 701.38a); each vote is one event, recorded in the order given once every player has voted. [name] is the name of
+     * what they voted for, which may be gone right after (a token). */
+    @Serializable @SerialName("voted") data class Voted(val vote: arcanum.engine.decision.Vote, val name: String? = null) : GameEvent
     /** [ids] were revealed to every player (CR 701.20). */
     @Serializable @SerialName("revealed") data class Revealed(val player: PlayerId, val ids: List<ObjectId>) : GameEvent
     /**

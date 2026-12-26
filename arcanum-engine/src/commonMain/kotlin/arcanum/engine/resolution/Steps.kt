@@ -182,9 +182,33 @@ internal object Steps {
                 } while (times < REPEAT_LIMIT && scope.holds(step.condition))
             }
             is Step.Choose -> choose(scope, step)
+            is Step.Vote -> vote(scope, step)
             // Text a definition couldn't express: not carried out. CardSupport.manualParts names it, so the card isn't supported
             is Step.Manual -> Unit
         }
+    }
+
+    // vcube
+    /** CR 701.38a: each player votes in turn order from [Step.Vote.startingWith]; the votes given are open to the players still to vote
+     * ([Act.voting]), and are recorded together once all are in. Voting isn't targeting (CR 115.10a). */
+    private fun vote(scope: Scope, step: Step.Vote) {
+        val act = scope.act
+        val first = scope.players(step.startingWith).firstOrNull() ?: scope.you
+        val voters = act.state.playersFrom(first)
+        val e = scope.eval()
+        val options = e.inZonesOf(step.among).filter { act.state.obj(it) != null && e.matches(step.among, it) }
+        val votes = mutableListOf<arcanum.engine.decision.Vote>()
+        if (options.isNotEmpty()) voters.forEach { voter ->
+            act.voting = arcanum.engine.decision.Voting(voters, votes.toList())
+            // The card's "you" is the player it works for, another than the voter then
+            val theirs = voter != scope.you
+            val chosen = act.chooseObjects(voter, scope.self, options, 1, 1, arcanum.engine.decision.ChoiceQuestion.vote(scope.cause.item?.ability, theirs),
+                they = if (theirs) listOf(scope.you) else emptyList()).single()
+            votes += arcanum.engine.decision.Vote(voter, chosen)
+        }
+        act.voting = null
+        votes.forEach { act.record(Change.Happened(arcanum.engine.change.GameEvent.Voted(it, e.characteristics(it.choice)?.name))) }
+        scope.bind(step.bind, NamedValue.Objects(votes.map { it.choice }))
     }
 
     /** Runs [block] with [Act.askingSecretly] set when [secret] (a "secretly choose", [Step.Choose.secret]). */

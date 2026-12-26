@@ -202,6 +202,11 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         /** STK-254..STK-257 (problem report 6QKG9L, Killing Wave's wording): a free "For each creature, its controller sacrifices it unless
          * they pay 2 life." sorcery: one question per creature. */
         const val CULLING = "Ember Culling"
+        /** STK-291 (Council's Judgment's wording): a free vote on the permanents its caster doesn't control, and two free sorceries that give the
+         * other player something to vote for. */
+        const val VERDICT = "Ember Verdict"
+        const val GOAT_GIFT = "Goat for You"
+        const val BEAR_GIFT = "Bear for You"
         /** STK-254 (owner, 2026-12-15; Remembered Ancient's wording on an enters trigger): a free creature entering with three +1/+1 counters
          * that may move any number of them onto the other creatures: how many is asked once per creature. */
         const val HOARDER = "Ember Hoarder"
@@ -416,6 +421,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("fork", Choices.FORK, "Artifact", "{T}: Add {R} or {U}."),
         free("lantern", Choices.LANTERN, "Artifact", "{T}: Add {R}.\n{2}: You gain 1 life."),
         free("culling", Choices.CULLING, "Sorcery", "For each creature, its controller sacrifices it unless they pay 2 life."),
+        free("verdict", Choices.VERDICT, "Sorcery", "Will of the council — Starting with you, each player votes for a nonland permanent you don't " +
+            "control. Exile each permanent with the most votes or tied for most votes."),
+        free("goat-gift", Choices.GOAT_GIFT, "Sorcery", "Target opponent creates a 1/1 white Goat creature token."),
+        free("bear-gift", Choices.BEAR_GIFT, "Sorcery", "Target opponent creates a 2/2 green Bear creature token."),
         free("hoarder", Choices.HOARDER, "Creature — Elemental", "This creature enters with three +1/+1 counters on it.\nWhen this creature " +
             "enters, you may move any number of +1/+1 counters from this creature onto other creatures.", "0", "1"),
         free("reckoning", Choices.RECKONING, "Sorcery", "Each player chooses a permanent they control of each permanent type and sacrifices the rest."),

@@ -35,6 +35,17 @@ internal object ChoiceQuestion {
         return sentence(part, asked, at, modal = mode == null && options.isNotEmpty())?.let(::withoutSearch) ?: "Choose"
     }
 
+    /** The question of a vote (CR 701.38) [ability]'s text calls for: "Vote for a nonland permanent you don't control."; for a voter other than
+     * the text's "you" ([theirs]), "… they don't control.", "they" being that player ([Decision.ChooseObjects.they]). */
+    fun vote(ability: Ability?, theirs: Boolean): String {
+        val what = Texts.sentences(Texts.of(ability).orEmpty()).firstNotNullOfOrNull { VOTES_FOR.find(it) }?.groupValues?.get(1) ?: return "Vote"
+        return "Vote for " + if (theirs) what.replace(YOUR, "their").replace(YOU, "they") else what
+    }
+
+    private val VOTES_FOR = Regex("""\bvotes? for (.+)""")
+    private val YOU = Regex("""\byou\b""")
+    private val YOUR = Regex("""\byour\b""")
+
     /** The sentence of [part] that asks for the choice at [at] among [asked]; [modal]: "Choose one." there chooses modes. */
     private fun sentence(part: List<String>, asked: List<Asked>, at: Int, modal: Boolean): String? {
         fun chooses(s: String) = CHOOSES.containsMatchIn(s) && !(modal && CHOOSES_MODES.containsMatchIn(s))

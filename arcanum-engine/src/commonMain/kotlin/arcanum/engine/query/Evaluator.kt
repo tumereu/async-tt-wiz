@@ -807,9 +807,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     internal fun matchesAbility(filter: ObjectFilter.AbilityOf, item: arcanum.engine.state.StackItem): Boolean {
         if (item.kind != StackItemKind.Activated && item.kind != StackItemKind.Triggered) return false
         val ability = item.ability
+        // cr 26, CR 116.2, 602.1: a special action (suspending, plotting, turning face up), a provisional item while its cost is paid, isn't an
+        // activated ability: only a filter naming its kind or keyword matches it ("foretelling costs {1} less", "mana only to unlock a door")
+        val special = ability is Ability.SpecialAction
         val kindOk = when (filter.kind) {
-            null -> true
-            AbilityKind.Activated -> item.kind == StackItemKind.Activated
+            null -> !special || filter.keyword != null
+            AbilityKind.Activated -> item.kind == StackItemKind.Activated && !special
             AbilityKind.Triggered -> item.kind == StackItemKind.Triggered
             AbilityKind.Static -> false
             AbilityKind.Mana -> ability?.isManaAbility() == true

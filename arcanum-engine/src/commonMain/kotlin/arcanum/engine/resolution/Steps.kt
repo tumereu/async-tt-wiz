@@ -305,11 +305,13 @@ internal object Steps {
                 // Its order is chosen as it goes, so what comes after it isn't known: its question is about this object alone (STK-254)
                 askingFor(scopes[next], step.bind, listOf(scopes[next])) { run(scopes[next], step.steps) }
             }
-        } else if (step.steps.all { (it as? Step.Do)?.effect is arcanum.api.Effect.CreateToken }) {
-            // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event
-            together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, step.steps) }; it.batch = null } }
         } else {
-            scopes.forEach { askingFor(it, step.bind, scopes) { run(it, step.steps) } }
+            // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event; cr 14: those of "you may create"
+            // too (myriad, CR 702.116a), and when more is done with each ("… that attacks that opponent this turn if able", encore, CR 702.141a), after it
+            val creating = step.steps.takeWhile(::createsToken)
+            if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
+            val rest = step.steps.drop(creating.size)
+            if (rest.isNotEmpty()) scopes.forEach { askingFor(it, step.bind, scopes) { run(it, rest) } }
         }
         // Names bound inside the loop become the group of all of them (CR 608.2c)
         var merged = outer
@@ -318,6 +320,13 @@ internal object Steps {
             group(scopes.mapNotNull { sc -> sc.names[name]?.takeIf { it != outer[name] } })?.let { merged = merged.with(name, it) }
         }
         scope.names = merged
+    }
+
+    /** Whether [step] only creates tokens, or only may. */
+    private fun createsToken(step: Step): Boolean = when (step) {
+        is Step.Do -> step.effect is arcanum.api.Effect.CreateToken
+        is Step.May -> step.steps.isNotEmpty() && step.steps.all(::createsToken)
+        else -> false
     }
 
     /** One step of a "together" loop for every player's [scopes]. "Each player may search …, put them onto the

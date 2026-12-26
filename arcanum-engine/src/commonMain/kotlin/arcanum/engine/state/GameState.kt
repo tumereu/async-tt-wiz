@@ -49,6 +49,7 @@ data class GameState internal constructor(
     @SerialName("emptyDraws") internal var _emptyDraws: List<PlayerId> = emptyList(),
     @SerialName("spent") internal var _spent: Map<PlayerId, SpentOnSpells> = emptyMap(),
     @SerialName("askedEveryChoice") internal var _askedEveryChoice: Set<PlayerId> = emptySet(),
+    @SerialName("arrangesGraveyards") internal var _arrangesGraveyards: Boolean = false,
 ) {
     /** In turn order (CR 101.4, D61). */
     val players: List<PlayerState> get() = _players
@@ -118,6 +119,11 @@ data class GameState internal constructor(
     /** The starting player skips the draw step of turn 1 (CR 103.8a, two players); the host sets false where nobody
      * skips it (CR 103.8c). A setting of the game, not changed by play. */
     val skipFirstDraw: Boolean get() = _skipFirstDraw
+
+    /** Whether the owner of two or more cards put into their graveyard at the same time is asked to arrange them (CR 404.3). A setting of the
+     * game ([arcanum.engine.Engine.newGame]), not changed by play: a host turns it on where some card reads a graveyard's order; off, the
+     * cards lie in the order the engine moved them and nobody is asked. */
+    val arrangesGraveyards: Boolean get() = _arrangesGraveyards
 
     /** The engine's cached view of its own working copy (never set on a host's state). */
     @kotlinx.serialization.Transient
@@ -266,7 +272,7 @@ data class GameState internal constructor(
         return players(this) == players(o) && objects == o.objects && battlefield == o.battlefield && stack == o.stack &&
             exile == o.exile && command == o.command && stackItems == o.stackItems && effects == o.effects &&
             delayedTriggers == o.delayedTriggers && turn == o.turn && priority == o.priority && combat == o.combat &&
-            statuses == o.statuses && pending == o.pending && skipFirstDraw == o.skipFirstDraw && ledgers == o.ledgers &&
+            statuses == o.statuses && pending == o.pending && skipFirstDraw == o.skipFirstDraw && arrangesGraveyards == o.arrangesGraveyards && ledgers == o.ledgers &&
             inputCount == o.inputCount && triggered == o.triggered && _libraryPlaces == o._libraryPlaces &&
             emptyDraws == o.emptyDraws && spent == o.spent
     }

@@ -310,7 +310,8 @@ internal object KeywordExpansionsMore {
         // cost an additional cost of the spell when chosen ([Mode.extraCost])
         Keyword.Spree, Keyword.Tiered -> emptyList()
         // CR 702.42a: "You may choose all modes of this spell instead of just the number specified. If you do, you pay an additional
-        // [cost]." (the engine lets all modes be chosen; the cost is added once more than one is)
+        // [cost]." (the engine lets that number or all modes be chosen, and adds the cost once
+        // for all of them: the number specified isn't known here, so [times] is right only for "choose one")
         is Keyword.Entwine -> listOf(Ability.Static(listOf(Mechanic.AdditionalCost(Keyword.Entwine.Kind, keyword.cost,
             times = Value.Min(listOf(Value.Fixed(1), Value.Difference(Value.ModesChosen, Value.Fixed(1)))))), affects = self))
         // CR 702.168a, d: "You may cast this card as a 2/2 face-down creature with ward {2}, no name, no subtypes, and no mana cost by

@@ -68,6 +68,13 @@ internal interface Board {
     /** The zone of an object that doesn't exist yet but is being tested as it would be (CR 614.12): an entering token. */
     fun proposedZone(id: ObjectId): Zone? = null
 
+    /** cr 14: how an object that doesn't exist yet was cast: a token a copy of a spell becomes (CR 707.10, 608.3f). */
+    fun castFacts(id: ObjectId): arcanum.engine.state.CastFacts? = null
+
+    /** cr 14: the card types [id], about to enter the battlefield, has there from its copiable values, ignoring type-changing effects (a copy effect
+     * isn't one, CR 613.1a, d; 702.44a); null: its own as printed. */
+    fun enteringTypes(id: ObjectId): List<CardType>? = null
+
     /** reaudit cr 07: the objects of the zone change whose replacements are being applied (CR 614.13a, b): an effect applied as a permanent
      * enters can't choose them, and cards milled or exiled from the top of a library leave out those entering the battlefield from it. */
     val changingZones: Set<ObjectId> get() = emptySet()
@@ -307,6 +314,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val n = value(objects.count).coerceIn(0, library.size)
             if (objects.fromTop) library.take(n) else library.takeLast(n)
         }
+        // vcube, CR 404.2: the last card put into a graveyard is its top one
+        is Objects.TopOfGraveyard -> players(objects.of).mapNotNull { p -> state.cardsIn(Zone.Graveyard, p).lastOrNull { matches(objects.filter, it) } }
         is Objects.Union -> objects.parts.flatMap { objects(it) }.distinct()
         Objects.Affected -> listOfNotNull(ctx.affected)
         // CR 702.95b
@@ -592,7 +601,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 ObjectCategory.StackAbility -> state.stackItems[id]?.kind.let { it == StackItemKind.Activated || it == StackItemKind.Triggered }
             }
             is ObjectFilter.Type -> {
-                val types = if (filter.ignoringTypeChanges) o?.printedTypes() else c?.types
+                val types = if (filter.ignoringTypeChanges) board.enteringTypes(id) ?: o?.printedTypes() else c?.types
                 cardTypes(filter.cardType).any { types.orEmpty().contains(it) }
             }
             is ObjectFilter.Super -> c?.supertypes.orEmpty().contains(filter.supertype)
@@ -869,7 +878,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     /** What happened to [id] as an object: a card's facts, a copy of a spell's own (CR 707.10), or as it last existed. */
-    private fun facts(id: ObjectId) = state.obj(id)?.cast ?: copyFacts(id) ?: lki(id)?.cast
+    private fun facts(id: ObjectId) = state.obj(id)?.cast ?: board.castFacts(id) ?: copyFacts(id) ?: lki(id)?.cast
 
     /** cr 18: whether [paid] counts for the ability being read: a keyword's own ability counts only the payments made for that instance of the
      * keyword (CR 702.56b, 702.157b); any other ability ("if its offspring cost was paid") counts all of them. */
@@ -1395,6 +1404,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val paid = (if (condition.alternative) listOfNotNull(facts.alternative)
                 else facts.paid + listOfNotNull(facts.alternative?.takeIf { condition.keyword != null }))
                 .filter { it.keyword == condition.keyword && (condition.costIndex == null || it.costIndex == condition.costIndex) && ofThisInstance(it) }
+                // cr 14, CR 702.138b, 707.10: it escaped only when it was cast from a graveyard; a copy of an escaped spell wasn't cast
+                .filter { it.keyword != Keyword.Escape.Kind || facts.castFrom == Zone.Graveyard }
             paid.sumOf { it.times } >= condition.times
         }
         // woe, otj: held as the spell became cast (CR 601.2i); a copy wasn't cast (CR 707.10)

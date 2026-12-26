@@ -76,6 +76,10 @@ sealed interface Objects {
     /** The activated ability itself as it resolves, an object on the Stack (CR 113.1a, 113.7a): only what it was activated with is read
      * from it ("If mana from a Treasure was spent to activate this ability", [Value.ManaSpent], CR 106.3, 601.2h, 602.2b). */
     @Serializable @SerialName("this-ability") data object ThisAbility : Objects
+    // vcube
+    /** The topmost card matching [filter] in the graveyard of each of [of] ("the top creature card of your graveyard": not a test of the graveyard's
+     * top card). It reads the order of a graveyard (CR 404.2, 404.3), as nothing else here does. */
+    @Serializable @SerialName("top-of-graveyard") data class TopOfGraveyard(val of: Players, val filter: ObjectFilter) : Objects
 }
 
 /**

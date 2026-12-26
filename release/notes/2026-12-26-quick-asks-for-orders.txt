@@ -1,0 +1,1 @@
+2: Quick no longer decides an order of different cards for you: when you may choose their order, such as for cards going on the bottom of your library, you are now asked.

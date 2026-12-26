@@ -1,0 +1,1 @@
+3: When a creature that was a copy of another one dies, cards that make a token copy of it, such as Ratadrabik of Urborg, now copy what it was on the battlefield, not the copying card itself.

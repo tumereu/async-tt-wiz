@@ -278,13 +278,14 @@ internal object Costs {
             val order = inOrder(way)
             val uses = order.mapNotNull { use(scope, payer, it) }
             val life = order.sumOf { if (it is CostPart.PayLife) scope.value(it.amount).coerceAtLeast(0) else 0 }
-            val named = uses.filter { it.named && arcanum.engine.casting.Costs.usesOf(it.part) != null }.associateWith { it.options }
+            // ogw fixes: also what it only needs where it is, for its counters
+            val named = uses.filter { it.named }.associateWith { it.options }
             val open = open(uses).map { u -> if (u.options.none { it in sources }) u else Use(u.part, u.options.sortedBy { it in sources }, u.least, false) }
             taken(scope, open).forEach { chosen ->
                 if (tried++ >= MAX_TRIED) return Mana.Reserved.NONE
                 val all = (named + chosen).entries
                 val (taps, others) = all.partition { arcanum.engine.casting.Costs.usesOf(it.key.part) == arcanum.engine.casting.Costs.Uses.Taps }
-                val reserved = Mana.Reserved(taps.flatMap { it.value }.toSet(), others.flatMap { it.value }.toSet(), life)
+                val reserved = Mana.Reserved(taps.flatMap { it.value }.toSet(), others.flatMap { it.value }.toSet(), paidLife = life)
                 if (payable(reserved)) return reserved
             }
         }

@@ -35,6 +35,7 @@ class EveryChoiceAskedTest {
     private val novice = Cards.invent("Quarry Novice", "{0}", "Creature — Human", "When this creature enters, you may pay {2}. If you do, draw a card.", "1/1")
     private val mirror = Cards.invent("Quarry Mirror", null, "Land", "{T}: Add one mana of any type that a land you control could produce.")
     private val glass = Cards.invent("Quarry Glass", null, "Land", "{T}: Add one mana of any type that a land you control could produce.")
+    private val barrens = Cards.invent("Quarry Barrens", null, "Land", "{T}: Add {C}.")
     private val trinket = Cards.invent("Quarry Trinket", "{G}", "Artifact")
     private val unwinding = Cards.invent("Quarry Unwinding", "{0}", "Sorcery", "Remove a counter from target permanent.")
     private val scouring = Cards.invent("Quarry Scouring", "{0}", "Sorcery", "Remove all counters from target creature.")
@@ -206,6 +207,21 @@ class EveryChoiceAskedTest {
         assertEquals(listOf<Color>(Color.Green), decision<Decision.ChooseColor>().among)
         answer(Answer.ColorChoice(Color.Green))
         assertEquals(listOf<Color?>(Color.Green), alice.pool.map { it.color })
+    }
+
+    // CR 106.1b, 106.7: the only type a mana ability can make, colorless, is asked like the only colour is; a payment asks nothing new
+    @Test
+    fun colorlessAsTheOnlyTypeOfAManaAbilityIsAskedButNotInAPayment() = scenario {
+        alice.battlefield(mirror, glass, barrens)
+        alice.hand(golem)
+        askEvery(alice)
+        alice.casts(golem, paying = listOf(barrens, mirror))
+        assertNull(pending)
+        resolveAll()
+        alice.activates(glass)
+        assertEquals(emptyList<Color>() to true, decision<Decision.ChooseColor>().let { it.among to it.colorless })
+        answer(Answer.Colorless)
+        assertEquals(listOf<Color?>(null), alice.pool.map { it.color })
     }
 
     // CR 608.2d: "a counter" of no named kind is a choice, "all counters" isn't

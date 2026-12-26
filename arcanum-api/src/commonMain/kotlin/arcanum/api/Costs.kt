@@ -239,7 +239,7 @@ data class Total(val property: NumericProperty, val atLeast: Value, val exactly:
 @Serializable
 sealed interface ManaKind {
     /** One mana of any type the triggering mana ability produced, [amount] of it ("adds one additional mana of any type
-     * that land produced"). */
+     * that land produced"): a type, so colorless too when that ability made it (CR 106.1b, 106.12a). */
     @Serializable @SerialName("same-as-produced") data class SameAsProduced(val amount: Value) : ManaKind
     /** These symbols ("{G}{G}", "{C}"), [times] times when given ("Add {G} for each Elf you control"). */
     @Serializable @SerialName("fixed") data class Fixed(val mana: ManaCost, val times: Value? = null) : ManaKind
@@ -253,7 +253,8 @@ sealed interface ManaKind {
          * colours to choose from. */
         val different: Boolean = false,
     ) : ManaKind
-    /** [amount] mana of any colour/type a land matching [filter] could produce (Reflecting Pool style). */
+    /** [amount] mana of any type a land matching [filter] could produce (Reflecting Pool style): colorless too when one could
+     * make it (CR 106.1b, 106.7); not for "any color" such a land could produce, since colorless isn't a color (CR 105.4). */
     @Serializable @SerialName("as-could") data class AsCouldProduce(val filter: ObjectFilter, val amount: Value) : ManaKind
     // ecl
     /** One mana of each colour among [objects] ("For each color among permanents you control, add one mana of that color", CR 105.4,

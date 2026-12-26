@@ -186,6 +186,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     val reserved: Mana.Reserved get() {
         val tapped = mutableSetOf<ObjectId>()
         val leaving = mutableSetOf<ObjectId>()
+        // ogw fixes: what it needs where it is for something else (counters to remove from it, a card to reveal)
+        val needed = mutableSetOf<ObjectId>()
+        // ogw sweep, CR 116.2: a special action is about its source, which is still there when it's done: the creature turned face up, the card plotted, the door unlocked
+        if (isSpecialAction) needed += sourceId
         var life = 0
         total.parts.forEach { kp ->
             val chosen = (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty()
@@ -196,11 +200,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 is CostPart.ReturnToHand -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.Exile -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PutOnBottomOfLibrary -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
+                is CostPart.Discard -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PayLife -> life += eval.value(part.amount)
-                else -> Unit
+                is CostPart.Loyalty -> needed += sourceId
+                else -> if (Costs.objectsOf(part) == arcanum.api.CostObjects.Self) needed += sourceId else needed += chosen
             }
         }
-        return Mana.Reserved(tapped, leaving, life)
+        return Mana.Reserved(tapped, leaving, needed, life)
     }
 
     val overloaded = alternative?.second?.keyword == Keyword.Overload.Kind
@@ -1355,27 +1361,19 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (choices.names[key] != null && (!combination || different)) return@forEachIndexed
             val choosing = Mana.withChosenColors(a, step)
             val yields = Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(choosing))), manaNames())
-            if (combination && chosen.size >= yields.sumOf { it.amount }) return@forEachIndexed
+            if (combination && chosen.size >= yields.sumOf { it.choices }) return@forEachIndexed
             // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
             val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(choosing))),
                 manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
             // CR 106.7: "any type … could produce": colourless is one of the types to choose from where it could make it
-            val colorless = add.mana.kind is ManaKind.AsCouldProduce && offered.isNotEmpty() && yields.any { it.choice && null in it.colors }
+            val colorless = add.mana.kind is ManaKind.AsCouldProduce && yields.any { null in it.colors }
+            val types = offered.size + if (colorless) 1 else 0
             // "Mana of the chosen color" has nothing left to choose
-            if (offered.size + (if (colorless) 1 else 0) < 2 && (!every || offered.isEmpty() || Mana.colorSaid(choosing))) return@forEachIndexed
+            if (types < 2 && (!every || types == 0 || Mana.colorSaid(choosing))) return@forEachIndexed
             // CR 106.1a: as many different colours as it makes mana (no more mana than colours to choose from, Mana.yields)
-            return if (different) Question.ManaColors(key, offered, yields.sumOf { it.amount }) else Question.ManaColor(key, offered, colorless)
+            return if (different) Question.ManaColors(key, offered, yields.sumOf { it.choices }) else Question.ManaColor(key, offered, colorless)
         }
         return null
-    }
-
-    /** The colour choices ([COLOR]) not made yet of "any type … could produce" where colourless is one of the types (CR 106.7): answered with no colour, the mana is colourless. */
-    fun colorlessUnsaid(): List<String> {
-        val a = ability as? Ability.Activated ?: return emptyList()
-        return a.instructions.steps.withIndex().filter { (i, step) ->
-            ((step as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind is ManaKind.AsCouldProduce && choices.names["$COLOR$i"] == null &&
-                Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(step))), manaNames()).any { it.choice && null in it.colors }
-        }.map { (i, _) -> "$COLOR$i" }
     }
 
     /** [names] and the objects chosen for costs under the names they get as they were (`preBind`), before paying: what

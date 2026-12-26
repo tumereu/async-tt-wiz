@@ -87,9 +87,6 @@ internal interface Board {
     /** eoe: whether a rule matching [mechanic] applies to [id] in the finished view (false part-way through the layers). */
     fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = false
 
-    /** rna fixes: the rules of the game in the finished view ([arcanum.engine.view.GameView.rules]; none part-way through the layers). */
-    fun gameRules(): List<arcanum.engine.view.AppliedMechanic> = emptyList()
-
     /** dft: the rules that apply to [id] in the finished view (none part-way through the layers). */
     fun mechanicsOf(id: ObjectId): List<arcanum.api.Mechanic> = appliedMechanicsOf(id).map { it.mechanic }
 
@@ -767,7 +764,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
-            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana, id)
+            is ObjectFilter.CouldProduce -> c != null && (couldProduceNow(id, filter.mana) ?: couldProduce(c, filter.mana, id))
             // mh2: its mana cost is exactly that (CR 202.1)
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
@@ -1001,26 +998,36 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is CardTypeRef.Remembered -> listOfNotNull((selfMemory(ref.key) as? NamedValue.CardTypeValue)?.cardType)
     }
 
+    // ogw sweep
+    /** Whether [id], on the battlefield, could produce [mana], one symbol: what its mana abilities would make now, replaced as it would be (CR 106.7); null where that can't be worked
+     * out: elsewhere, or while the game's view is being made. */
+    private fun couldProduceNow(id: ObjectId, mana: arcanum.api.ManaCost): Boolean? {
+        val view = (board as? ViewBoard)?.view ?: (board as? arcanum.engine.casting.ViewBoard)?.view ?: return null
+        if (state.obj(id)?.zone != arcanum.api.Zone.Battlefield || view[id] == null) return null
+        val wanted = when (val symbol = mana.symbols.singleOrNull()) {
+            is arcanum.api.ManaSymbol.Colored -> symbol.color
+            is arcanum.api.ManaSymbol.Colorless -> null
+            else -> return false
+        }
+        return wanted in arcanum.engine.mana.Mana.couldProduce(arcanum.engine.casting.Snapshot(state) { view }, this, listOf(id))
+    }
+
     /** mh2: whether one of [c]'s mana abilities (those its basic land types give included, CR 305.6) adds mana of [mana]'s kind, one symbol:
      * a colour or colourless (CR 106.7). [id]: the object [c] is, so that "any type that a land you control could produce" can read its
      * controller's lands ([couldProduceThrough]); null for an object that reading asks about, whose own such abilities it follows itself. */
-    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost, id: ObjectId? = null, subject: ObjectId? = id): Boolean {
+    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost, id: ObjectId? = null): Boolean {
         val symbol = mana.symbols.singleOrNull() ?: return false
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
         val colorless = symbol is arcanum.api.ManaSymbol.Colorless
-        fun makes(symbols: List<arcanum.api.ManaSymbol>) = symbols.any { s ->
-            (colorless && (s is arcanum.api.ManaSymbol.Colorless || s is arcanum.api.ManaSymbol.Generic)) ||
-                (color != null && s is arcanum.api.ManaSymbol.Colored && s.color == color)
-        }
         return c.abilities.any { inst ->
             val a = inst.ability as? arcanum.api.Ability.Activated ?: return@any false
             if (!a.isManaAbility()) return@any false
-            val adds = a.instructions.steps.mapNotNull { (it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana }
-            // rna fixes: what a replacement makes it produce instead (CR 106.7: taking into account any applicable replacement effects)
-            subject?.let { producedInstead(it, a, adds) }?.let { return@any makes(it.symbols) }
-            adds.any { add ->
+            a.instructions.steps.mapNotNull { (it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana }.any { add ->
                 when (val kind = add.mana.kind) {
-                    is arcanum.api.ManaKind.Fixed -> makes(kind.mana.symbols)
+                    is arcanum.api.ManaKind.Fixed -> kind.mana.symbols.any { s ->
+                        (colorless && (s is arcanum.api.ManaSymbol.Colorless || s is arcanum.api.ManaSymbol.Generic)) ||
+                            (color != null && s is arcanum.api.ManaSymbol.Colored && s.color == color)
+                    }
                     is arcanum.api.ManaKind.Choose -> color != null && (kind.colors == null || kind.colors!!.flatMap { colors(it) }.contains(color))
                     is arcanum.api.ManaKind.EachColorAmong -> color != null
                     // rna chunk 04: "any type that a land you control could produce" (a Reflecting Pool): what those other lands could produce
@@ -1030,35 +1037,6 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 }
             }
         }
-    }
-
-    /** rna fixes: the mana a replacement makes [id] produce instead of any other type and amount when its mana ability [a] (with {T} in
-     * its cost, CR 106.12) resolves with [adds] (CR 106.7, 614.1a; the condition read with that amount as the event's: "for two or more
-     * mana"); null when none applies. The amount of a choice or a count is read as it is now. */
-    private fun producedInstead(id: ObjectId, a: arcanum.api.Ability.Activated, adds: List<arcanum.api.Effect.AddMana>): arcanum.api.ManaCost? {
-        if (arcanum.api.CostPart.TapSelf !in a.cost.parts) return null
-        val rules = board.gameRules()
-        if (rules.isEmpty()) return null
-        val amount = adds.sumOf { add ->
-            when (val kind = add.mana.kind) {
-                is arcanum.api.ManaKind.Fixed -> kind.mana.symbols.sumOf { (it as? arcanum.api.ManaSymbol.Generic)?.amount ?: 1 } * (kind.times?.let { value(it) } ?: 1)
-                is arcanum.api.ManaKind.Choose -> value(kind.amount)
-                is arcanum.api.ManaKind.AsCouldProduce -> value(kind.amount)
-                else -> 1
-            }
-        }
-        if (amount <= 0) return null
-        rules.forEach { applied ->
-            val r = applied.mechanic as? arcanum.api.Mechanic.Replacement ?: return@forEach
-            val tap = r.event as? arcanum.api.EventPattern.Tap ?: return@forEach
-            val instead = r.modify.singleOrNull() as? arcanum.api.Modification.ProducesInstead ?: return@forEach
-            if (tap.forMana != true || r.optional || r.instead != null) return@forEach
-            val e = with(Context(you = applied.controller, self = applied.source, names = applied.names))
-            if (!e.matches(tap.objects, id) || (tap.by != null && controllerOf(id)?.let { e.matches(tap.by!!, it) } != true)) return@forEach
-            if (r.condition?.let { e.with(e.ctx.copy(event = arcanum.engine.state.TriggerEvent(amount = amount))).holds(it) } == false) return@forEach
-            return instead.mana
-        }
-        return null
     }
 
     /** rna chunk 04: whether an object [filter] matches, read as [reader]'s controller, could produce [mana], through another such "could
@@ -1072,7 +1050,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val id = queue.removeAt(0)
             if (!read.add(id)) continue
             val c = characteristics(id) ?: continue
-            if (couldProduce(c, mana, subject = id)) return true
+            if (couldProduceNow(id, mana) ?: couldProduce(c, mana)) return true
             c.abilities.forEach { inst ->
                 val a = inst.ability as? arcanum.api.Ability.Activated ?: return@forEach
                 if (!a.isManaAbility()) return@forEach

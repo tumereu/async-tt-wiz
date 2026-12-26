@@ -78,6 +78,23 @@ internal data class Cause(
     val key: String,
 )
 
+// ogw fixes
+/** The mana an ability of [source] has made so far, held back until all of it is known, for what replaces it as [source] is tapped for mana (CR 106.12b). */
+internal class Producing(val source: ObjectId) {
+    val units = mutableListOf<arcanum.engine.state.ManaUnit>()
+    /** Who gets it. */
+    var player: PlayerId? = null
+        private set
+
+    /** Takes [made] when it is [from]'s, for [to]; false when it isn't its mana. */
+    fun add(from: ObjectId?, to: PlayerId, made: List<arcanum.engine.state.ManaUnit>): Boolean {
+        if (from != source) return false
+        if (player == null) player = to
+        units += made
+        return true
+    }
+}
+
 /**
  * One flow's working context: the [recorder] whose state changes are made on, and the [asker] for its decisions. The
  * view of the game is worked out again only when something changed.
@@ -316,6 +333,10 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return chosen
     }
 
+    /** Where in this call's changes [id] was last tapped for mana. */
+    private fun lastTapForMana(id: ObjectId): Int? = recorder.changes.indexOfLast { it is Change.Status && it.id == id && it.flag == arcanum.engine.state.StatusFlag.Tapped && it.after &&
+        arcanum.engine.change.Meaning.ManaAdded in it.meanings }.takeIf { it >= 0 }
+
     // ogw chunk 07
     /**
      * The mana made by the ability that last tapped [id] for mana (CR 106.12), in any player's pool and also if spent since: not what an earlier
@@ -323,28 +344,38 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      */
     fun madeByTapping(id: ObjectId): List<arcanum.engine.state.ManaUnit>? {
         val added = arcanum.engine.change.Meaning.ManaAdded
-        val tapped = recorder.changes.indexOfLast { it is Change.Status && it.id == id && it.flag == arcanum.engine.state.StatusFlag.Tapped && it.after && added in it.meanings }
-        if (tapped < 0) return null
+        val tapped = lastTapForMana(id) ?: return null
         return recorder.changes.drop(tapped + 1).filterIsInstance<Change.ManaPool>().filter { added in it.meanings }
             .flatMap { it.after.drop(it.before.size) }.filter { it.source == id }
     }
 
-    /** Colours already said for the choices coming (a payment's triggered mana abilities, CR 605.4a). */
-    var colorsAhead: MutableList<Color>? = null
+    // ogw fixes
+    /** How many triggered abilities waited as [id] was last tapped for mana in this call: those after them triggered since. Null when none did. */
+    fun waitingAsTapped(id: ObjectId): Int? = lastTapForMana(id)?.let { tapped ->
+        recorder.changes.drop(tapped + 1).firstNotNullOfOrNull { it as? Change.TriggersWaiting }?.before?.size }
 
-    fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color {
-        // A payment asks nothing new ([asksEvery] is for choices of their own)
-        if (among.size == 1 && (colorsAhead != null || !asksEvery(player))) return among.single()
-        colorsAhead?.firstOrNull { it in among }?.let { said -> colorsAhead?.remove(said); return said }
-        return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
-    }
+    /** The mana an ability tapping its permanent for mana makes, while it resolves and something replaces it ([arcanum.engine.mana.Mana.TapReplacements]). */
+    var producing: Producing? = null
+
+    /** Colours (null: colorless) already said for the choices coming (a payment's triggered mana abilities, CR 605.4a). */
+    var colorsAhead: MutableList<Color?>? = null
+
+    fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color =
+        checkNotNull(chooseManaType(player, source, among, colorless = false)) { "Colorless isn't a colour (CR 105.4)" }
 
     /** rna fixes: a type of mana among [among] and colourless when [colorless] ("one mana of any type that a land you control could
-     * produce", CR 106.7): null is colourless; asked only when there are two or more. */
+     * produce", "… that land produced", CR 106.1b, 106.7): null is colourless; the only one there is without asking, unless the player is
+     * asked every choice. */
     fun chooseManaType(player: PlayerId, source: ObjectId?, among: List<Color>, colorless: Boolean): Color? {
-        if (!colorless) return chooseColor(player, source, among)
-        if (among.isEmpty()) return null
-        return when (val answer = ask { Decision.ChooseColor(it, player, source, among, colorless = true) }) {
+        val types: List<Color?> = if (colorless) among + null else among
+        // A payment asks nothing new ([asksEvery] is for choices of their own)
+        if (types.size == 1 && (colorsAhead != null || !asksEvery(player))) return types.single()
+        colorsAhead?.let { ahead ->
+            // Colorless said ahead goes first: only a choice of a type can take it, a colour any choice
+            val said = if (colorless && null in ahead) ahead.indexOf(null) else ahead.indexOfFirst { it in types }
+            if (said >= 0) return ahead.removeAt(said)
+        }
+        return when (val answer = ask { Decision.ChooseColor(it, player, source, among, colorless) }) {
             is Answer.Colorless -> null
             else -> (answer as Answer.ColorChoice).color
         }
@@ -361,7 +392,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         val least = minOf(min, most)
         if (most <= 0) return emptyList()
         val said = mutableListOf<Color>()
-        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
+        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (c != null && said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
         if (said.isNotEmpty() && said.size >= least) return said
         val rest = offered - said.toSet()
         if (rest.size <= least - said.size && (rest.isEmpty() || colorsAhead != null || !asksEvery(player))) return said + rest

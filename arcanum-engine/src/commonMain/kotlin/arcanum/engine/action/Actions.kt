@@ -187,7 +187,10 @@ internal object Actions {
                 entered(act, o, m)?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch) to id } } }
             val asEntering = { m: PlannedMove ->
                 if (m.to != Zone.Battlefield) act.board()
-                else EnteringBoard(act.board(), m.id, m.controller ?: o.owner) { existing(m)?.let { (view, id) -> view[id] } }
+                // cr 14: a copy's types are the copied object's ("if it's entering as a creature", sunburst, ignoring type-changing effects, CR 702.44a, 707.2)
+                else EnteringBoard(act.board(), m.id, m.controller ?: o.owner, types = {
+                    enteringFace(act, o, m.copy(entersAs = emptyList()))?.let { f -> m.copyOf?.let { (_, except) -> arcanum.engine.view.Copiable.exceptions(f, except) } ?: f }?.types
+                }) { existing(m)?.let { (view, id) -> view[id] } }
             }
             // rna chunk 02: and the replacements of its entering that other objects' static abilities would grant it there (CR 614.12), worked
             // out once for each way it may enter; cr 41: or the instruction ("It gains riot")

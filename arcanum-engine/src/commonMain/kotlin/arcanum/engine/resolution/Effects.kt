@@ -1579,7 +1579,9 @@ internal object Effects {
                 fun evaluator(s: arcanum.engine.casting.SlotOf) = act.evaluator(arcanum.engine.query.Context(controller, original.source,
                     s.othersNamed(original.names, now), stackItem = original))
                 val changeable = targets.entries.mapNotNull { (slot, chosen) ->
-                    (slots.firstOrNull { it.key == slot } ?: enchantSlotOf(act, id, slot)?.let { arcanum.engine.casting.SlotOf(slot, it, null) })?.let { chosen to it } }
+                    // cr 14, CR 702.140a: or a mutating creature spell's target
+                    (slots.firstOrNull { it.key == slot } ?: (enchantSlotOf(act, id, slot) ?: arcanum.engine.mutate.Mutate.slotOfNewCopy.takeIf { it.name == slot })
+                        ?.let { arcanum.engine.casting.SlotOf(slot, it, null) })?.let { chosen to it } }
                 // One question for the copy, asked only when some target of it could be another (a single other legal target counts; owner,
                 // 2026-12-25); then its targets are chosen one slot after another as a cast's are, the present ones among them (CR 707.10c)
                 val asked = changeable.count { (chosen, s) -> legalWith(s, targets).let { newTargets(s, chosen, it, it, targets, evaluator(s)) } != null }
@@ -2079,8 +2081,13 @@ internal object Effects {
         val chooser = scope.players(effect.chooser).firstOrNull() ?: scope.actor
         scope.objects(effect.objects).forEach { id ->
             val item = act.state.stackItems[id] ?: return@forEach
-            val instructions = arcanum.engine.action.Replacements.instructionsOf(item.ability) ?: return@forEach
-            val slots = arcanum.engine.casting.Targets.slots(instructions, item.modes)
+            // cr 14: none for a permanent spell, whose only target is a keyword's
+            val instructions = arcanum.engine.action.Replacements.instructionsOf(item.ability)
+            val slots = instructions?.let { arcanum.engine.casting.Targets.slots(it, item.modes) }.orEmpty().let { own ->
+                // cr 14: and the target a keyword gives the spell: an Aura spell's enchant (CR 303.4a), a mutating spell's creature (CR 702.140a)
+                own + item.targets.keys.filter { k -> own.none { it.key == k } }.mapNotNull { k ->
+                    (enchantSlotOf(act, id, k) ?: arcanum.engine.mutate.Mutate.slot.takeIf { it.name == k })?.let { arcanum.engine.casting.SlotOf(k, it, null) } }
+            }
             val fixed = effect.to?.let { scope.objects(it).firstOrNull() }
             // reaudit cr 13, CR 112.2, 115.7: legal for its controller now (one who just gained control of it, "and you may choose new targets for it")
             val controller = Resolution.controllerOf(act, item)

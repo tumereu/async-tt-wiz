@@ -375,6 +375,9 @@ object TestCards {
     val martyr = card("Ember Martyr", "Creature — Elemental", "{0}", "When this creature dies, you gain 2 life.", "1", "1")
     /** A free board wipe (HIS-112: several Ember Martyrs dying at once, their triggers shown one after another). */
     val reckoning = card("Ember Reckoning", "Sorcery", "{0}", "Destroy all creatures.")
+    /** STK-289 (VCUBE chunk 09): a free instant that reads a graveyard's order. */
+    val exhumation = card("Ember Exhumation", "Instant", "{0}", "Return the top creature card of your graveyard to the battlefield. That " +
+        "creature gains haste until end of turn. Exile it at the beginning of the next end step.")
     /** A free creature with a trigger of its own when another of its controller's creatures dies (with an Ember Martyr
      * dying: two different triggers, one of a source that has left the battlefield; problem report 3UE2NW). */
     val mourner = card("Ember Mourner", "Creature — Elemental", "{0}", "Whenever another creature you control dies, you gain 1 life.", "1", "1")

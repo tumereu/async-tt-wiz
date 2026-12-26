@@ -303,6 +303,9 @@ object WhoActs {
         val listed = Engine.options(s, decision.player, model.keptView(), EnginePreferences.of(s)).filterIsInstance<Input.Answer>()
             .filter { it.decision == decision.id }
         val alike = (decision as? Decision.ChooseObjects)?.let { alikeFor(s, it.player, it) }
+        // STK-289, SYS-063: the engine lists an order's cards once, but every other order is an answer too (CR 401.4, 404.3, 608.2g)
+        if (decision is Decision.ChooseObjects && decision.orders && alike != null && decision.options.map { alike(it) }.distinct().size > 1)
+            return QuickJudgement(null, "an order of ${decision.options.size} different cards is theirs to choose" + apart(alike))
         val only = listed.singleOrNull() ?: alike?.let { alikeAnswer(it, listed) }
             ?: return QuickJudgement(null, "${listed.size} answers listed" + apart(alike))
         if (autotap && decision is Decision.ManaPayment) return QuickJudgement(only, "Autotap pays it (SYS-209)")
@@ -436,11 +439,12 @@ object WhoActs {
      * [chooser]'s choice on [state]: alike cards ([AlikeCards]: identical in everything the rules can tell apart, owner 2026-12-12) where
      * the chooser may see them, else the object itself (a card
      * hidden from them is never alike another, so no answer given for them tells them two hidden cards are the same). The cards of a
-     * choice from among a group ([decision], [Decision.ChooseObjects.among]) were shown to its chooser, so they see those too.
+     * choice from among a group ([decision], [Decision.ChooseObjects.among]) were shown to its chooser, so they see those too, and
+     * who puts cards in order looks at them ([Decision.ChooseObjects.orders]).
      */
     internal fun alikeFor(state: GameState, chooser: arcanum.engine.state.PlayerId, decision: Decision? = null): AlikeCards {
         val choice = decision as? Decision.ChooseObjects
-        val group = choice?.takeIf { it.among }?.let { it.options + it.others }.orEmpty()
+        val group = choice?.takeIf { it.among || it.orders }?.let { it.options + it.others }.orEmpty()
         val seen = arcanum.engine.Host.visible(state, chooser) + group
         return AlikeCards.of(state, (choice?.options ?: seen).filter { it in seen })
     }

@@ -159,12 +159,24 @@ sealed interface Decision {
          * after it. Empty when its words name no other player. */
         val they: List<PlayerId> = emptyList(),
     ) : Decision {
+        /** Whether the answer puts all of [options] in an order, the first chosen first (CR 401.4, 404.3, 608.2g): as many answers as there are orders,
+         * though every one of them names the same objects. */
+        val orders: Boolean get() = options.size > 1 && min == options.size && max == options.size && text.startsWith(ORDER)
+
         /** [text] with [name]'s name for each of [they] in brackets after its first "they" ("… they (Bob) control."), the card's words
          * kept; as [text] when [they] is empty or it has no "they". */
         fun named(name: (PlayerId) -> String): String {
             if (they.isEmpty()) return text
             val word = THEY_WORD.find(text) ?: return text
             return text.substring(0, word.range.last + 1) + " (" + they.joinToString { name(it) } + ")" + text.substring(word.range.last + 1)
+        }
+
+        companion object {
+            /** What the [text] of every choice of an order ([orders]) begins with. */
+            const val ORDER = "Order"
+
+            /** The [text] of arranging cards put into their owner's graveyard at the same time (CR 404.3): the first chosen lies on top. */
+            const val ORDER_INTO_GRAVEYARD = "Order into your graveyard, first on top"
         }
     }
 

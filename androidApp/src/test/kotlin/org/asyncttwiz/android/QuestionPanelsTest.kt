@@ -561,6 +561,33 @@ class QuestionPanelsTest {
             "Several copies to put on the Stack: the panel is titled \"Order the copies\", its hint says \"1 goes on the Stack first, so it resolves last.\", and there is a row for each copy with its card and text, 1 at the top, each with a handle to drag it by.")
     }
 
+    // STK-289, STK-183, CR 404.3 (owner, 2026-12-25): the cards going to your graveyard together: the list triggers are ordered in, the top row the
+    // top of the graveyard; OK answers them from the top down
+    @Test fun anOrderOfAGraveyard() {
+        val (q, cards) = showOrder(Decision.ChooseObjects.ORDER_INTO_GRAVEYARD, "Destroy all creatures.")
+        compose.onNode(hasText("Order graveyard") and isHeading()).assertExists()
+        compose.onNodeWithText("Drag them by their handles into order, then OK: 1 is on top of your graveyard.").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard.png",
+            "Three of your cards go to your graveyard together: the panel is titled \"Order graveyard\", its hint says \"1 is on top of your graveyard.\", and there is a row for each card with its picture and text, in the order they would lie in by themselves, each with a handle.")
+        compose.onAllNodesWithContentDescription("Drag to reorder").onFirst().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 8f)) }; up() }
+        compose.waitForIdle()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard-dragged.png",
+            "The same panel after its first row was dragged down one place by its handle: the Ember Cub is now 1, on top of the graveyard, and the Storm Spark 2.")
+        compose.onNodeWithText("OK").performClick()
+        assertEquals(listOf<Answer>(Answer.Objects(listOf(cards[1], cards[0], cards[2]))), q.answers)
+    }
+
+    // STK-289, STK-178, CR 704.3: creatures that die together with no one card destroying them: the same panel without a source
+    @Test fun anOrderOfAGraveyardOfNoOneCard() {
+        kit.opening()
+        val library = kit.state().player(kit.me).library
+        val cards = kit.scenario.cards(kit.state(), kit.me, library, "Ember Cub").take(1) + kit.scenario.cards(kit.state(), kit.me, library, "Storm Spark").take(1)
+        show(Decision.ChooseObjects(id("order"), kit.me, null, cards, 2, 2, Decision.ChooseObjects.ORDER_INTO_GRAVEYARD), null, withSource = false)
+        compose.onNode(hasText("Order graveyard") and isHeading()).assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard-no-source.png",
+            "Two cards go to your graveyard together and no one card put them there (creatures dying of damage at the same time): the same \"Order graveyard\" list, with no source card at its right.")
+    }
+
     // STK-182, CR 118.12 (owner, 2026-12-24): the ways to pay a cost say on their buttons what each takes, on as many lines as that needs (a button's
     // text was cut to one line); a tap on one answers it
     @Test fun theWaysToPayACostAreSaidWhole() {

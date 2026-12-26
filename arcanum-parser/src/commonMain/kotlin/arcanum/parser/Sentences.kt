@@ -5380,6 +5380,13 @@ internal class Sentences(
         Vcube.BECOMES_THE_MONARCH.matchEntire(sentence)?.let { m ->
             return listOf(Step.Do(Effect.GiveDesignation(playersIn(m.groupValues[1], context) ?: return null, arcanum.api.Designation.Monarch)))
         }
+        // vcube chunk 09: Shallow Grave: the topmost card that is a creature card (CR 404.2), "that creature" the permanent it becomes (CR 400.7)
+        Vcube.RETURN_TOP_OF_YOUR_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val filter = if (m.groupValues[1].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[1]) ?: return null
+            val to = if (m.groupValues[2] == "your hand") Destination(Zone.Hand) else Destination(Zone.Battlefield, tapped = m.groupValues[3].isNotEmpty())
+            context.it = Objects.Bound("returned"); context.that = context.it
+            return listOf(Step.Do(Effect.Move(Objects.TopOfGraveyard(Players.You, filter), to, postBind = "returned")))
+        }
         // vcube chunk 01: Palace Jailer, "exile target creature an opponent controls until an opponent becomes the monarch." (CR 610.3: whoever becomes
         // it after this, also once this creature has left)
         Vcube.EXILE_TARGET_UNTIL_EVENT.matchEntire(sentence)?.let { m ->

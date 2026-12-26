@@ -311,6 +311,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** Puts all of [options] in an order (first: top of a library). */
     fun order(player: PlayerId, source: ObjectId?, options: List<ObjectId>, text: String): List<ObjectId> {
         if (options.size < 2) return options
+        check(text.startsWith(Decision.ChooseObjects.ORDER)) { "Not the words of an order: $text" }
         val chosen = (ask { Decision.ChooseObjects(it, player, source, options, options.size, options.size, text) } as Answer.Objects).chosen
         require(chosen.toSet() == options.toSet() && chosen.size == options.size) { "Order every one once: $chosen" }
         return chosen

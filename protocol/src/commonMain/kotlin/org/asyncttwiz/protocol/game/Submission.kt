@@ -182,6 +182,7 @@ object Authority {
                 change.player
             }
             is TableChange.LineMoved -> throw Refusal("The line moves only with the event's own random answers")
+            is TableChange.AdminRewind -> throw Refusal("Only the server's admin takes a game back this way")
             is TableChange.AttackDraft, is TableChange.BlockDraft -> null
         }
         if (own != null && own != author) throw Refusal("Only $own makes this change")

@@ -412,7 +412,16 @@ private fun askedLine(flows: FlowQuestions, flow: SharedShown, play: TableBoard,
     // An ability being put on the Stack (its targets and modes, CR 603.3d): its token carries its text
     source?.ability?.text?.takeIf { it.isNotBlank() }?.let { return if (own) null else it }
     val text = sourceCard?.let { rulesTextOf(play, flows.atwCard(it)) }
-    return if (item != null) spellText(text) else askedAbilities(text, decision)
+    return if (item != null || castMeanwhile(flow, decision)) spellText(text) else askedAbilities(text, decision)
+}
+
+/** STK-181 (problem report N6J6XR): whether [decision] is asked by an instant or sorcery being cast while something resolves (CR 608.2g): it isn't
+ * on the Stack in the state yet, its card still where it was. */
+private fun castMeanwhile(flow: SharedShown, decision: Decision): Boolean {
+    val source = decision.source as? ObjectId.Card ?: return false
+    if (flow.state.pending?.continuation !is Continuation.Resolving || flow.state.obj(source) != null) return false
+    val types = flow.state.objects.values.firstOrNull { it.card == source.card }?.definition?.faces?.firstOrNull()?.types.orEmpty()
+    return arcanum.api.CardType.Instant in types || arcanum.api.CardType.Sorcery in types
 }
 
 /**
@@ -453,6 +462,10 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
         else AskedPart.clauses(it, askedWords) }
     val title = remember(decision.id, keyword, payment?.id) { payment?.let(::choiceWhat) ?: choiceTitle(decision, names, keyword) }
     LaunchedEffect(decision.id) {
+        // LOB-090 (problem report N6J6XR): a yes or no of a card that shows neither its card's name nor its text says too little to answer
+        if (decision is Decision.May && decision.source != null && shownText == null && words == null && source?.shown != true)
+            org.asyncttwiz.protocol.Faults.report("SharedFlowPanel", "yes or no with neither its card nor its text",
+                mapOf("decision" to decision.id.value, "source" to decision.source.toString(), "asked" to decision.text))
         // STK-181 (owner 2026-11-25): what text the panel showed, so a report of it explains itself
         AppLog.info("decision", "Choice panel of ${decision.id.value} (${decision.kind}), titled \"$title\"${if (decision is Decision.May) " (keyword ${keyword ?: "none"}, asked \"${decision.text.take(160)}\")" else ""}: from ${words?.name ?: "no source named"}" +
             (if (copy) " (for a copy)" else "") + ", ability text ${abilityText?.let { "\"${it.take(160)}\"" } ?: if (words?.text == null) "none" else "as its question"}" +

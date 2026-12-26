@@ -117,6 +117,8 @@ object EngineEventText {
     /** What [event]'s acting input did, from [viewer]'s side (HIS-091). */
     private fun acted(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?): String {
         fun who(player: PlayerId) = if (player.value == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, player.value, "The other player", "EngineEventText")
+        // HIS-298: the server's admin is no player, so no name is looked for
+        adminRewind(event)?.let { return adminRewindText(it) }
         fun author() = if (event.author == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, event.author, "A player", "EngineEventText")
         fun card(id: ObjectId?): String = name(id, state, viewer, sight) ?: "a card"
         val step = event.engine?.steps?.firstOrNull { it.input != null }
@@ -731,6 +733,13 @@ object EngineEventText {
         AppLog.debug("game", message())
     }
 
+    /** HIS-298: the admin's rewind [event] records, or null. */
+    fun adminRewind(event: GameEvent): GameTableChange.AdminRewind? = event.table.firstNotNullOfOrNull { it as? GameTableChange.AdminRewind }
+
+    /** HIS-298: "The game was rewound to T7 · Combat by the admin", the turn and step as the timeline's separators name them. */
+    private fun adminRewindText(rewind: GameTableChange.AdminRewind): String =
+        "The game was rewound to ${if (rewind.turn <= 0) "the opening" else separatorLabel(rewind.turn, rewind.step)} by the admin"
+
     /** What the table part of a table-only event says. */
     private fun tableText(event: GameEvent, author: String): String {
         val attack = event.table.firstNotNullOfOrNull { it as? GameTableChange.AttackDraft }
@@ -828,8 +837,10 @@ object EngineEventText {
     }
 
     /** HIS-005: a separator's label: "T3 · Combat" ("Opening" before the first turn). */
-    fun separatorLabel(turn: arcanum.engine.state.TurnState): String = if (turn.number <= 0) "Opening"
-        else "T${turn.number} · ${separatorStep(org.asyncttwiz.automatum.EngineProjection.position(turn.step))}"
+    fun separatorLabel(turn: arcanum.engine.state.TurnState): String = separatorLabel(turn.number, turn.step)
+
+    private fun separatorLabel(turn: Int, step: arcanum.api.TurnStep): String = if (turn <= 0) "Opening"
+        else "T$turn · ${separatorStep(org.asyncttwiz.automatum.EngineProjection.position(step))}"
 
     private fun separatorStep(position: org.asyncttwiz.protocol.TurnPosition): String = when (position) {
         org.asyncttwiz.protocol.TurnPosition.BEGIN_COMBAT -> "Combat"
@@ -846,6 +857,8 @@ object EngineEventText {
      * ([GameEvent.press]) "went to combat"; with no event, just who undid.
      */
     fun undid(event: GameEvent?, state: GameState?, viewer: String, by: String, names: Map<String, String>, entry: EntryStep? = null): String {
+        // HIS-299: the server's admin took it back
+        if (by == GameTableChange.AdminRewind.AUTHOR) return "The admin rewound the game"
         val subject = if (by == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, by, "The other player", "EngineEventText")
         val head = if (by == viewer) "Undid" else "$subject undid"
         val e = event ?: return head

@@ -712,6 +712,9 @@ number	item	screenshot	catalog	decisions	sequence
 1125	A look at the top of your library that asks nothing about the card shows it in a panel, to you alone	engine/library-look.png	ZON-144 ZON-127
 1126	A choice whose cards lie in several zones: a heading per zone, the cards you can't choose dimmed after the others in the same row	engine/choice-two-zones.png	STK-286 STK-190 STK-224
 1127	Question: a type of mana a land could produce, colorless after the colours	questions/color-colorless.png	STK-287 STK-030	ChooseColor
-1130	Question: your cards going to your graveyard together, a row each in the order they would lie in: 1 is on top	questions/order-graveyard.png	STK-289	ChooseObjects	Order of your graveyard
-1131	The same question after dragging the first card down: the Ember Cub is now on top	questions/order-graveyard-dragged.png	STK-289	ChooseObjects	Order of your graveyard
-1132	The same question when no one card put them there (creatures dying together): no source at the right	questions/order-graveyard-no-source.png	STK-289	ChooseObjects	Order of your graveyard
+1129	New targets for a copy after Yes: the target bar asks as it did for the ability copied, its text under it with the phrase picked now shining	choice-source/copy-new-targets-pick.png	STK-288 STK-047 STK-178
+1130	Back at a game the admin rewound: the centre text says so	history/admin-rewound.png	HIS-299 HIS-158		The admin's rewind
+1131	The game log's line for the admin's rewind	history/admin-rewound-log.png	HIS-298		The admin's rewind
+1132	Question: your cards going to your graveyard together, a row each in the order they would lie in: 1 is on top	questions/order-graveyard.png	STK-289	ChooseObjects	Order of your graveyard
+1133	The same question after dragging the first card down: the Ember Cub is now on top	questions/order-graveyard-dragged.png	STK-289	ChooseObjects	Order of your graveyard
+1134	The same question when no one card put them there (creatures dying together): no source at the right	questions/order-graveyard-no-source.png	STK-289	ChooseObjects	Order of your graveyard

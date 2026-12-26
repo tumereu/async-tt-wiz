@@ -83,6 +83,12 @@ private const val MAX_LINE_SENT = 2_000_000L
 /** How many of a play's duplicate submissions [EngineGames] keeps (the latest ones: a device's next submissions follow). */
 private const val MAX_ALIASES = 16
 
+/** SYS-215: who the admin's events are by, as the event table stores it ([TableChange.AdminRewind.AUTHOR]). */
+private val ADMIN: UUID = UUID.fromString(TableChange.AdminRewind.AUTHOR)
+
+/** SYS-215: the most characters of one event's inputs and table changes the admin's report and the log carry. */
+private const val MAX_DESCRIBED = 300
+
 /**
  * How a game starts ([EngineGames.start]): [starter] first (I-D56), mulligans in any order, the first one free (TRN-062, TRN-027), and
  * the format's minimum deck size, which a companion's condition may count from (CR 702.139a, TRN-170): [limited], a pod game (draft,
@@ -578,6 +584,96 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         if (approved || row.request != null) clearRequest(sql, play)
         opens?.let { openRequest(sql, play, it) }
         return refresh(sql, play, history, LiveState(newHead, model), events, live, target = target, rewoundBy = account.toString())
+    }
+
+    /** What an admin's rewind did, or would do ([adminRewind]): its [outcome], and in words what the admin reads ([report]). */
+    class AdminRewound(val outcome: Outcome, val report: List<String>)
+
+    /**
+     * SYS-215 (owner, 2026-12-25): the server's admin takes [play] back to just after its event [target], a game an app bug left stuck say, because of
+     * [reason]. Unlike a player's [rewind] nobody is asked, nothing is judged free or not, and the events taken back stay stored as a branch nobody
+     * plays on. One event, the game's record of it ([TableChange.AdminRewind]), follows [target] and starts the new line, reshuffling the libraries
+     * with [reshuffle] as an undo's does (HIS-042). An open undo request closes. Every player who had seen events taken back is shown it as another
+     * player's undo (HIS-108), and whoever the game then waits for is waited for anew. A result on the table is taken back only with [forceFinished].
+     * Refused ([Refusal], its reason in words for the admin) when [target] is no such event of the line. Logged in full.
+     */
+    fun adminRewind(sql: DSLContext, play: UUID, target: String, reason: String, live: (UUID) -> Boolean, reshuffle: Boolean,
+        forceFinished: Boolean): AdminRewound {
+        val store = open(sql, play) ?: throw Refusal("the play has no engine history")
+        val history = GameHistory(store, store.codec)
+        val head = head(sql, play, store.rootId)
+        if (target == store.rootId) throw Refusal("$target is the play's root, before the game's first event: the game's start is never taken back")
+        if (target == head) throw Refusal("$target is already the last event of the current line: nothing to take back")
+        val after = MainLine.after(history, head, target) ?: throw Refusal(if (store.node(target) == null) "the play has no event $target"
+            else "event $target is on an old line, not on the current one (its last event is $head)")
+        if (after.size == 1 && after.single().table.any { it is TableChange.AdminRewind })
+            throw Refusal("the admin already rewound the play to $target, and nothing has happened since")
+        val row = playRow(sql, play)
+        val seats = seats(sql, play)
+        val current = warmAt(play, history, head).model
+        if (Engine.result(current.engine) != null && !forceFinished) {
+            keepWarm(play, history, LiveState(head, current), head)
+            throw Refusal("the game's result is on the table, waiting for the players' OKs: add --force-finished to take it back")
+        }
+        val report = mutableListOf<String>()
+        val model = history.move(current, head, target)
+        val line = row.lines + 1
+        val at = model.engine.turn
+        report += "Rewinds play $play from event $head to event $target: turn ${at.number}, ${at.step}"
+        report += "Taken back, ${after.size} event(s), kept stored as an old line:"
+        after.forEach { report += "  " + described(it) }
+        report += "Line $line starts there, ${if (reshuffle) "the libraries' unknown cards reshuffled" else "the libraries kept: the game's switch for undo is off"}"
+        row.request?.let { report += "Closes the undo request by ${it.by} to ${it.target}" }
+        sql.update(ENGINE_PLAY).set(ENGINE_PLAY.LINES, line).set(ENGINE_PLAY.LINE_BRANCH, false).where(ENGINE_PLAY.PLAY_ID.eq(play)).execute()
+        val builder = EventBuilder(model, UUID.randomUUID().toString(), target, TableChange.AdminRewind.AUTHOR)
+        builder.startLine(line, reshuffle)
+        builder.table(TableChange.AdminRewind(head, at.number, at.step, reason))
+        val event = builder.build()
+        store.append(history, event, ADMIN, model)
+        for (seat in seats) {
+            val index = after.indexOfFirst { it.id == seat.head }
+            // A seat further back than the point keeps its place: nothing it had seen went
+            if (index < 0 && seat.head != target) {
+                report += "Player ${seat.account}: stays at ${seat.head}, before the point"
+                continue
+            }
+            val seen = after.take(index + 1)
+            val shows = seen.isNotEmpty() && seen.size <= MAX_TAKEN_BACK
+            if (shows) undone(sql, play, seat.account, target, ADMIN, seen.map(store.codec::encodeEvent)) else setHead(sql, play, seat.account, event.id)
+            report += "Player ${seat.account}: from ${seat.head} to ${if (shows) target else event.id}" + when {
+                shows -> ", shown ${seen.size} event(s) going back"
+                seen.isEmpty() -> ", nothing they had seen goes"
+                else -> ", the ${seen.size} events they had seen too many to show going back"
+            }
+        }
+        if (row.request != null) clearRequest(sql, play)
+        val outcome = refresh(sql, play, history, LiveState(event.id, model), listOf(event), live, target = target, rewoundBy = TableChange.AdminRewind.AUTHOR)
+        val pending = model.engine.pending?.decision
+        report += "Then: " + (pending?.let { "${it.player.value} is asked ${it.kind}" } ?: "priority is with ${model.engine.priority.holder?.value ?: "nobody"}")
+        report += "The game waits for: ${outcome.waits.filterValues { it }.keys.joinToString().ifEmpty { "nobody" }}"
+        report += "Told that it is their move: ${outcome.newWaits.joinToString().ifEmpty { "nobody" }}"
+        return AdminRewound(outcome, report)
+    }
+
+    /** SYS-215: the last [limit] events of [play]'s current line, oldest first, as the admin reads them to choose where to rewind to. */
+    fun lastEvents(sql: DSLContext, play: UUID, limit: Int): List<String> {
+        val store = open(sql, play) ?: throw Refusal("the play has no engine history")
+        val head = head(sql, play, store.rootId)
+        val depth = if (head == store.rootId) 0 else store.node(head)!!.depth
+        val history = GameHistory(store, store.codec)
+        val events = store.ancestors(head, (depth - limit).coerceAtLeast(0)).asReversed().map { it.event }
+        val model = history.stateAt(events.firstOrNull()?.parentId ?: head)
+        return events.map { event ->
+            model.apply(event)
+            "${described(event)} → turn ${model.engine.turn.number}, ${model.engine.turn.step}"
+        }
+    }
+
+    /** [event] in a line for the admin and the log: its id, who made it and what it did. */
+    private fun described(event: GameEvent): String {
+        val inputs = event.engine?.steps.orEmpty().mapNotNull { s -> s.input?.let { "$it${if (s.assumedBy != null) " (assumed)" else ""}" } }
+        val table = event.table.filter { it !is TableChange.LineMoved }.map { it.toString() }
+        return "${event.id} by ${event.author}: ${(inputs + table).joinToString("; ").ifEmpty { "a new line" }.take(MAX_DESCRIBED)}"
     }
 
     /**

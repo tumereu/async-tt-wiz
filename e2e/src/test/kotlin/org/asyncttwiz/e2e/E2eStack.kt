@@ -25,6 +25,7 @@ object E2eStack {
     private const val CONTAINER = "atw.e2e.container"
     private const val BASE = "atw.e2e.base"
     private const val SERVER_LOG = "atw.e2e.serverLog"
+    private const val ADMIN = "atw.e2e.adminSocket"
 
     /** The server's public origin, e.g. `http://127.0.0.1:41234`. */
     val origin: String get() = System.getProperty(ORIGIN) ?: start()
@@ -72,7 +73,10 @@ object E2eStack {
                 java.util.Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(bytes) + "\n-----END $name-----\n"
             writeText(pem("PRIVATE KEY", keys.private.encoded) + pem("PUBLIC KEY", keys.public.encoded))
         }
-        val environment = mapOf("DB_URL" to "jdbc:postgresql://$host:5432/atw_e2e", "DB_USER" to "atw_e2e",
+        // SYS-215: in a directory of its own with a short name (a socket's path is at most about 100 characters)
+        val adminSocket = Files.createTempDirectory(java.nio.file.Path.of("/tmp"), "atw-e2e").resolve("admin.sock")
+        Runtime.getRuntime().addShutdownHook(Thread { adminSocket.parent.toFile().deleteRecursively() })
+        val environment = mapOf("ADMIN_SOCKET" to adminSocket.toString(), "DB_URL" to "jdbc:postgresql://$host:5432/atw_e2e", "DB_USER" to "atw_e2e",
             "DB_PASSWORD_FILE" to passwordFile.path, "PUBLIC_BASE_URL" to "http://127.0.0.1:8080",
             "SERVER_ADDRESS" to "127.0.0.1", "SERVER_PORT" to "0", "HEALTH_ADDRESS" to "127.0.0.1", "HEALTH_PORT" to "0",
             "SMTP_HOST" to "127.0.0.1", "SMTP_PORT" to "9", "SMTP_TLS" to "local-plaintext", "SMTP_FROM" to "e2e@atw.invalid",
@@ -107,8 +111,18 @@ object E2eStack {
         println("E2E stack: server log ${log.path}")
         System.setProperty(SERVER_LOG, log.path)
         System.setProperty(SECRET, secret.path)
+        System.setProperty(ADMIN, adminSocket.toString())
         System.setProperty(CONTAINER, name)
         return "http://127.0.0.1:${ports["public"]}".also { System.setProperty(ORIGIN, it) }
+    }
+
+    /** SYS-215: the admin's `rewind` command run beside the server, as `docker exec` runs it on the host: its exit code and what it printed. */
+    fun rewind(vararg args: String): Pair<Int, String> {
+        val process = ProcessBuilder(listOf(requireNotNull(System.getProperty("atw.e2e.server")), "rewind") + args).redirectErrorStream(true)
+            .also { it.environment()["ADMIN_SOCKET"] = requireNotNull(System.getProperty(ADMIN)) { "the stack isn't running" } }.start()
+        val printed = process.inputStream.bufferedReader().readText()
+        check(process.waitFor(60, TimeUnit.SECONDS)) { "the rewind command didn't end: $printed" }
+        return process.exitValue() to printed
     }
 
     /** How long the server's log is now (0 before the stack runs): where a test's part of it starts, [serverLogSince]. */

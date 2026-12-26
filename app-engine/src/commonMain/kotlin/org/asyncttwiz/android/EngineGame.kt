@@ -465,6 +465,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     private val heldRevisions = ArrayList<() -> Unit>()
     private var heldWork: Held? = null
 
+    /** HIS-299: what waits first behind the centre text is the admin's rewind itself (nothing the player had seen taken back): said as one, not as
+     * the other player's moves. */
+    private fun adminRewindNext(): Held? = Held(TableChange.AdminRewind.AUTHOR, undo = true)
+        .takeIf { device.status == GameDevice.Status.CatchUp && device.session.buffered.firstOrNull()?.let(EngineEventText::adminRewind) != null }
+
     /** Holds [what] (and everything after it) until the player's tap: the table stays as they left it (engine thread). */
     private fun hold(kind: Held, work: () -> Unit) {
         if (heldWork == null) heldWork = kind
@@ -589,7 +594,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val shown = Shown(++published, play, status, device.locked, device.settings, device.opponent, session.behind, tip,
             session.localHead, session.drafting, device.request, device.indicator(), device.undoTarget(), line, held, lastTransition,
             device.needsReload, device.pausing, takingBack,
-            device.reveal, device.olderEvents, device.olderComplete, device.show, device.showDone, heldWork, branchStop, lastTurnChange, device.combatHold,
+            device.reveal, device.olderEvents, device.olderComplete, device.show, device.showDone, heldWork ?: adminRewindNext(), branchStop, lastTurnChange, device.combatHold,
             opponentAt = if (status is GameDevice.Status.Waiting) device.opponentAt() else null, moments = device.openMoments,
             ownStepHeld = ownStepHeld,
             ownStepComes = status == GameDevice.Status.YourMove && device.ownStepNext, engine = engine,

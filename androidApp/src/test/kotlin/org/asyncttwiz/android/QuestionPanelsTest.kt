@@ -186,6 +186,8 @@ class QuestionPanelsTest {
         val q = show(Decision.ChooseColor(id("color"), kit.me, spark(), arcanum.api.Color.all), line)
         compose.onRoot().captureShot("$SCREENSHOTS/questions/color.png",
             "Choosing a colour: the panel is titled \"Choose a colour\" with the sentence under it, \"Tap one.\", and a button with a swatch for each of the five colours.")
+        // STK-287, CR 105.4: colourless is no colour
+        compose.onNodeWithText("Colorless").assertDoesNotExist()
         compose.onNodeWithText("Green").performClick()
         assertEquals(listOf<Answer>(Answer.ColorChoice(arcanum.api.Color.Green)), q.answers)
     }

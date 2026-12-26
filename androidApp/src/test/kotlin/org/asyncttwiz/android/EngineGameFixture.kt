@@ -554,12 +554,15 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     private val dealt = decks.mapValues { (p, deck) -> singleStreamDeal(secret, p, listOf(startingPlayer, other).indexOf(p), deck) }
 
     /** As the server starts it: every player's Skip when I have no choice off in the shared state (I-D56 §13). */
-    val model: GameModel = GameModel(Engine.newGame(listOf(a, b).map { p ->
+    val model: GameModel = GameModel(engineAsStarted(listOf(a, b).map { p ->
         Seat(PlayerId(p), dealt.getValue(p).map { (id, card) -> DeckCard(CardId(id), card.definition) },
             if (p != a) emptyList() else outside.mapIndexed { i, d ->
                 DeckCard(CardId(f.id("$p/outside/$i")), checkNotNull(org.asyncttwiz.protocol.game.GameCards.parse(d.definition).definition) { "Unreadable outside card ${d.digest}" }) })
     }),
         TableState(secret = secret))
+    /** STK-289: the players arrange their graveyards where a deck reads their order, as the server decides it. */
+    private fun engineAsStarted(seats: List<Seat>) =
+        Engine.newGame(seats, arrangeGraveyards = org.asyncttwiz.protocol.game.GraveyardOrder.judge(seats).arranged)
     val codec = EngineJson(GameDefinitions.of(model.engine))
     /** The state before the game's start (the root's checkpoint, as the server stores it). */
     val rootState: String = codec.encodeModel(model)

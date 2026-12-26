@@ -307,6 +307,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val n = value(objects.count).coerceIn(0, library.size)
             if (objects.fromTop) library.take(n) else library.takeLast(n)
         }
+        // vcube, CR 404.2: the last card put into a graveyard is its top one
+        is Objects.TopOfGraveyard -> players(objects.of).mapNotNull { p -> state.cardsIn(Zone.Graveyard, p).lastOrNull { matches(objects.filter, it) } }
         is Objects.Union -> objects.parts.flatMap { objects(it) }.distinct()
         Objects.Affected -> listOfNotNull(ctx.affected)
         // CR 702.95b

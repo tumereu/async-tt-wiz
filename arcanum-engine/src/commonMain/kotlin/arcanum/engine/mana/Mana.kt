@@ -100,6 +100,8 @@ internal object Mana {
         /** Its cost needs its source where it is when it is paid: to tap or untap it, or for its counters. One that doesn't can be activated and its source then go for the mana
          * of its own cost: on the Stack it exists apart from its source (CR 113.7a, 601.2g-h, 602.2a, b). */
         val needsItself: Boolean = false,
+        /** cr 19: the label of an ability used up that may be activated only as though it hadn't been (CR 702.177b): one in a payment. */
+        val again: arcanum.api.AbilityLabel? = null,
     ) {
         val colors: Set<Color?> get() = yields.flatMap { it.colors }.toSet()
         val amount: Int get() = yields.sumOf { it.amount } + bonus.sumOf { it.amount }
@@ -111,7 +113,7 @@ internal object Mana {
         /** Interchangeable with [other] in a search: only one of two such needs trying first. */
         fun alike(other: Source) = exclusive && other.exclusive && ownCost == other.ownCost && life == other.life && damage == other.damage &&
             taps.isEmpty() && other.taps.isEmpty() && answers.isEmpty() && other.answers.isEmpty() && (leaves - id).isEmpty() && (other.leaves - other.id).isEmpty() &&
-            leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && limit == other.limit && energy == other.energy && gainsLife == other.gainsLife &&
+            leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && limit == other.limit && again == other.again && energy == other.energy && gainsLife == other.gainsLife &&
             yields.map { it.colors to it.amount } == other.yields.map { it.colors to it.amount } && bonus.map { Triple(it.colors, it.amount, it.ifMade) } == other.bonus.map { Triple(it.colors, it.amount, it.ifMade) } &&
             yields.map { it.snow } == other.yields.map { it.snow } && yields.map { it.production } == other.yields.map { it.production }
     }
@@ -651,6 +653,7 @@ internal object Mana {
         var life = 0
         var energy = 0
         var limit = Legality.manaUsesLeft(snap, id, inst)
+        val again = ability.label?.takeIf { Legality.manaUsedAgain(snap, id, inst) }
         var exclusive = false
         var tier = 0
         val leaves = mutableSetOf<ObjectId>()
@@ -784,7 +787,7 @@ internal object Mana {
             Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = own, life = life, damage = damage, tier = tier, taps = taps, leaves = away,
                 answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, order = order, limit = if (exclusive) 1 else limit,
                 bonus = if (tapsSelf) triggeredMana(snap, id, ys, triggers) else emptyList(), unknown = cantRead || ys.isEmpty(), partial = partial,
-                readsObjects = readsObjects, energy = energy, gainsLife = gainsLife, needsItself = parts.any { arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self })
+                readsObjects = readsObjects, energy = energy, gainsLife = gainsLife, needsItself = parts.any { arcanum.engine.casting.Costs.objectsOf(it) == CostObjects.Self }, again = again)
             }
         }
     }
@@ -1740,6 +1743,7 @@ internal object Mana {
             val used = chosen.count { it.source.id == s.id && it.source.origin == s.origin }
             if (used >= s.limit || s.ownCost != null && used >= uses.getValue(s.id to s.origin)) return false
             if (s.energy > 0 && chosen.sumOf { it.source.energy } + s.energy > p.energy) return false
+            if (s.again != null && chosen.any { it.source.again == s.again }) return false
             if (s.leaves.isNotEmpty() && chosen.any { c -> c.source.leaves.any { it in s.leaves } }) return false
             // Two that would take each other away: whichever went first, the other would be gone
             if (s.leaves.isNotEmpty() && chosen.any { c -> c.source.id != s.id && c.source.id in s.leaves && s.id in c.source.leaves }) return false

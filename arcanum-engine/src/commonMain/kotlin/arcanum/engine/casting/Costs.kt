@@ -382,7 +382,8 @@ internal object Costs {
     fun mayBeNone(objects: arcanum.api.Objects): Boolean = when (objects) {
         is arcanum.api.Objects.Each, is arcanum.api.Objects.LibraryCards, is arcanum.api.Objects.AttachmentsOf, is arcanum.api.Objects.AttackedBy,
         is arcanum.api.Objects.Remembered, is arcanum.api.Objects.LinkedTo, is arcanum.api.Objects.PaidWith, is arcanum.api.Objects.Random,
-        is arcanum.api.Objects.Where, is arcanum.api.Objects.Except, is arcanum.api.Objects.TopOfGraveyard -> true
+        is arcanum.api.Objects.Where, is arcanum.api.Objects.Except, is arcanum.api.Objects.TopOfGraveyard,
+        is arcanum.api.Objects.MostVotes -> true
         is arcanum.api.Objects.Union -> objects.parts.all { mayBeNone(it) }
         arcanum.api.Objects.Self, is arcanum.api.Objects.Target, is arcanum.api.Objects.Bound, is arcanum.api.Objects.EventObject,
         is arcanum.api.Objects.AttachedTo, arcanum.api.Objects.SelfAfter, arcanum.api.Objects.Tested, is arcanum.api.Objects.PairedWith,
@@ -514,7 +515,7 @@ internal object Costs {
                 when (from) {
                     Zone.Battlefield -> s.phasedIn.filter { snap.board.controller(it) == player } // cr 11: CR 702.26b
                     // rtr chunk 11: spells the payer controls ("Exile an instant or sorcery spell you control")
-                    Zone.Stack -> s.stack.filter { s.stackItems[it]?.controller == player }
+                    Zone.Stack -> s.stack.filter { snap.board.controller(it) == player }
                     Zone.Exile, Zone.Command -> emptyList()
                     else -> s.cardsIn(from, player)
                 }

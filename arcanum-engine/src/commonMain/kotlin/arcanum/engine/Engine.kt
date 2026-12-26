@@ -158,6 +158,9 @@ data class Pending(
      * ask about after [about], so a host can show those to come. A repetition may end up asking nothing (its object gone, its
      * question not needed). Empty when [about] is. */
     val group: List<List<arcanum.engine.state.ObjectId>> = emptyList(),
+    /** The vote [decision] is one player's part of (CR 701.38): who votes and the votes given so far, which every player sees. They
+     * aren't recorded in the game yet, as [answered] isn't. Null when it isn't a vote. */
+    val voting: arcanum.engine.decision.Voting? = null,
 ) {
     /** The objects [reveals] revealed, in order. */
     val revealedIds: List<arcanum.engine.state.ObjectId>

@@ -30,7 +30,8 @@ internal class ViewBoard(override val state: GameState, val view: View) : Board 
         val o = state.obj(id)
         // blb backfill: an object that left is read as it last existed (CR 608.2h): "if you've sacrificed a Food this
         // turn" asks who controlled the Food
-        if (o == null) return state.stackItems[id]?.controller ?: view[id]?.controller ?: snapshot(id)?.let { it.controller ?: it.owner }
+        // cr 42: a copy of a spell another player gained control of is that player's (CR 112.2, 613.1b)
+        if (o == null) return view[id]?.controller ?: state.stackItems[id]?.controller ?: snapshot(id)?.let { it.controller ?: it.owner }
         return if (o.zone == Zone.Battlefield || o.zone == Zone.Stack) view[id]?.controller ?: o.controller ?: o.owner else o.owner
     }
     override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = view[id]?.has(mechanic) == true

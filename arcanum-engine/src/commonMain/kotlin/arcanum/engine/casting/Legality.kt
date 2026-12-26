@@ -46,9 +46,7 @@ internal object Legality {
     fun cantPlayLand(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int = 0): String? {
         val o = snap.state.obj(card) ?: return "no such card"
         if (face != 0 && (o.definition.layout != Layout.ModalDoubleFaced || face !in o.definition.faces.indices)) return "no face $face to play"
-        // woe: a card exiled face down has no characteristics, but it's turned face up as it's played (CR 406.3a): its card's types
-        val types = if (face == 0 && !(o.faceDown && o.zone == Zone.Exile)) snap.view[card]?.characteristics?.types.orEmpty() else o.definition.faces[face].types
-        if (CardType.Land !in types) return "not a land"
+        if (!isLandAsPlayed(snap, o, face)) return "not a land"
         if (o.zone != Zone.Hand || o.owner != player) {
             if (permissions(snap, player, card, PlayKind.Play).isEmpty()) return "no permission to play it from ${o.zone}"
         }
@@ -59,6 +57,22 @@ internal object Legality {
             return "lands are played in your main phase with an empty Stack (CR 305.1)"
         if (snap.state.turn.landsPlayed[player] ?: 0 >= landPlays(snap, player)) return "no land plays left this turn (CR 305.2)"
         return null
+    }
+
+    /** Whether [o] played as its [face] is a land. woe: a card exiled face down has no characteristics, but it's turned face up as it's played (CR 406.3a):
+     * its card's types. */
+    private fun isLandAsPlayed(snap: Snapshot, o: GameObject, face: Int): Boolean = CardType.Land in
+        if (face == 0 && !(o.faceDown && o.zone == Zone.Exile)) snap.view[o.id]?.characteristics?.types.orEmpty() else o.definition.faces[face].types
+
+    // cr 42
+    /** The faces [card] can be played as as a land while a spell or ability resolves (CR 608.2g): either face of a modal double-faced card (CR 712.9), any other
+     * card as it is (an Adventure's land, CR 716.3), each a land. None on another player's turn or with no land play left (CR 305.2b, 305.3), or when an
+     * effect says [player] can't play that land (CR 101.2). */
+    fun landFacesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): List<Int> {
+        val o = snap.state.obj(card) ?: return emptyList()
+        val turn = snap.state.turn
+        if (turn.active != player || (turn.landsPlayed[player] ?: 0) >= landPlays(snap, player) || cantPlayLandBy(snap, player, card)) return emptyList()
+        return (if (o.definition.layout == Layout.ModalDoubleFaced) o.definition.faces.indices.toList() else listOf(0)).filter { isLandAsPlayed(snap, o, it) }
     }
 
     /** Whether the land [card], played with its [face] up, has flash there (CR 702.8a, 712.8c). */
@@ -893,14 +907,29 @@ internal object Legality {
         (snap.view[id]?.characteristics?.abilities.orEmpty() + SpecialActions.of(snap, id))
             .filter { it.ability is Ability.Activated || it.ability is Ability.SpecialAction }
 
-    /** How many more times mana ability [instance] of [source] may be activated (CR 602.5b): its limit each turn or once only,
-     * else no limit of its own. */
-    fun manaUsesLeft(snap: Snapshot, source: ObjectId, instance: AbilityInstance): Int {
+    /** How many more times mana ability [instance] of [source] may be activated (CR 602.5b): its limit each turn or once only (cr 19: as often
+     * as [usedUp] allows it with priority), else no limit of its own. [begun]: the label of the ability whose activation it would pay for. */
+    fun manaUsesLeft(snap: Snapshot, source: ObjectId, instance: AbilityInstance, begun: arcanum.api.AbilityLabel? = null): Int {
         val ability = instance.ability as? Ability.Activated ?: return 0
         var left = Int.MAX_VALUE
         perTurn(snap, source, ability)?.let { left = minOf(left, it - activationsThisTurn(snap, source, instance.origin.key)) }
-        if (ability.rules.once && activationsEver(snap, source, instance.origin.key) >= 1) left = 0
+        if (ability.rules.once) {
+            val unused = 1 + additionalUses(snap, source, ability) - activationsEver(snap, source, instance.origin.key)
+            left = minOf(left, if (unused > 0) unused else if (manaUsedAgain(snap, source, instance, begun)) 1 else 0)
+        }
         return left
+    }
+
+    /** cr 19, CR 702.177b: whether once-only mana ability [instance] of [source], used up, may be activated only because an effect lets it be as
+     * though it hadn't been: not while its controller is activating another ability with its label ([begun], or the provisional item of
+     * [snap]), since they have begun to activate one this turn. */
+    fun manaUsedAgain(snap: Snapshot, source: ObjectId, instance: AbilityInstance, begun: arcanum.api.AbilityLabel? = null): Boolean {
+        val ability = instance.ability as? Ability.Activated ?: return false
+        val label = ability.label ?: return false
+        if (!ability.rules.once || activationsEver(snap, source, instance.origin.key) < 1 + additionalUses(snap, source, ability)) return false
+        if (begun == label || !asThoughNotActivated(snap, source, ability)) return false
+        val controller = snap.board.controller(source)
+        return snap.state.stackItems.values.none { it.controller == controller && (it.ability as? Ability.Activated)?.label == label }
     }
 
     /** dft: a rule lets its [ability] be activated as though it hadn't been (CR 702.177b). */

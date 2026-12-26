@@ -5,7 +5,6 @@ import arcanum.api.ActivationRules
 import arcanum.api.CounterKind
 import arcanum.api.Timing
 import arcanum.api.CardType
-import arcanum.api.Choice
 import arcanum.api.Comparison
 import arcanum.api.CopyException
 import arcanum.api.CostObjects
@@ -160,7 +159,7 @@ class FdnChunk09aDamageDestroyTest {
         ),
     )
 
-    // CR 118.9, 305.1: every library's top card, then any number of the spells (not lands) cast without paying
+    // CR 118.9, 601.3e: every library's top card, then any number cast without paying, each judged as the spell it would be
     @Test
     fun stormcallerElder() = card(
         name = "Stormcaller Elder",
@@ -172,9 +171,7 @@ class FdnChunk09aDamageDestroyTest {
         triggered(
             attacksSelf,
             move(Objects.LibraryCards(Players.Each(PlayerFilter.Any), n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
-            Step.Choose(Choice.Objects(not(land), n(0), Value.Count(Objects.Bound("exiled")), from = Objects.Bound("exiled")), bind = "chosen", chooser = Players.You),
-            Step.ForEach(Each.Objects(Objects.Bound("chosen")), bind = "card", steps = listOf(
-                doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))),
+            doing(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, caster = Players.You, anyNumber = true, resultingSpell = not(land))),
         ),
     )
 

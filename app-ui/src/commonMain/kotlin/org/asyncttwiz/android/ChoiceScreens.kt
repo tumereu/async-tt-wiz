@@ -155,6 +155,8 @@ data class ObjectsShape(
         private fun pickTitle(text: String) = when {
             text.startsWith("Choose to ") -> text.removePrefix("Choose to ").replaceFirstChar { it.uppercase() }
             text.endsWith("?") -> text.removeSuffix("?")
+            // STK-291: a vote, its sentence being in the text shown
+            text.startsWith("Vote for ") -> "Vote"
             else -> text
         }.let { if (it.length > 40) "Choose cards" else it }
 

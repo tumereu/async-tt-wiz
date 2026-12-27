@@ -174,7 +174,7 @@ class SoiChunk06MillAndDamageTest {
             Instructions(steps = listOf(doing(Effect.Scry(Players.You, x))), announced = listOf("X")), anyTime),
     )
 
-    // CR 201.2a: the triggering spell's name; CR 115.1: the card in the graveyard is a target; its costs are paid (no "without paying")
+    // CR 400.3: a spell cast from your hand is a card you own; CR 201.2a: the triggering spell's name; CR 115.1: the card in the graveyard is a target; its costs are paid (no "without paying")
     @Test
     fun bridleTheTempest() = card(
         name = "Bridle the Tempest",
@@ -182,7 +182,7 @@ class SoiChunk06MillAndDamageTest {
         type = "Enchantment",
         text = "Whenever you cast an instant or sorcery spell from your hand, you may cast target card with the same name as that spell from your graveyard. (You still pay its costs.)",
     ) parsesTo abilities(
-        triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter), PlayerFilter.You, from = Zone.Hand)),
+        triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), PlayerFilter.You, from = Zone.Hand)),
             Step.May(listOf(doing(Effect.Cast(target("card"), PlayKind.Cast, bind = "spell", caster = Players.You))), player = Players.You),
             targets = listOf(slot("card", and(cardFilter, ObjectFilter.SameNameAs(Objects.EventObject(EventRole.Object)), inZone(Zone.Graveyard),
                 ObjectFilter.OwnedBy(PlayerFilter.You))))),

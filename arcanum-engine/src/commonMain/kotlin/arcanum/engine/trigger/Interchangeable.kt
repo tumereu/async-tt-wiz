@@ -108,6 +108,8 @@ internal object Interchangeable {
         }
 
         private fun seen(id: ObjectId): ObjectSnapshot? = (act.snapshot(id) ?: Lki.find(act.state, id))?.takeIf { it.token }
+            // soi fixes: whether it blocked or was blocked tells two tokens apart only for a text that reads it
+            ?.let { if (combat) it else it.withoutBlocks() }
 
         private fun timeless(seen: ObjectSnapshot): JsonElement {
             val own = json.encodeToJsonElement(ObjectId.serializer(), seen.id)

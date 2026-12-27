@@ -160,7 +160,27 @@ data class ObjectSnapshot(
     /** The mana cost its mana value came from when that wasn't its [characteristics]' own: its front face's while its back face was up,
      * both front faces' of a melded permanent (CR 202.3b-c, 608.2h; [arcanum.engine.query.FrontFaces.cost]). */
     val frontFaceCost: arcanum.api.ManaCost? = null,
-)
+    // soi fixes
+    /** It was a blocking creature ("if it was blocking", CR 509.1g, 608.2h). */
+    val blocking: Boolean = false,
+    /** It was a blocked creature, also with every creature blocking it gone (CR 509.1h, 608.2h). */
+    val blocked: Boolean = false,
+    /** It was an unblocked creature: attacking, once blockers were declared (CR 509.1h, 508.4d, 608.2h). */
+    val unblocked: Boolean = false,
+) {
+    /** This with its part in the combat of [state], the one it was seen in (CR 506.4): whether it was attacking, blocking, blocked or unblocked. */
+    internal fun inCombatOf(state: GameState): ObjectSnapshot {
+        val combat = state.combat ?: return this
+        val attack = combat.attackers.firstOrNull { it.id == id }
+        val blocking = combat.isBlocking(id)
+        return if (attack == null && !blocking) this
+        else copy(attacking = attack != null, blocking = blocking, blocked = combat.isBlocked(id), unblocked = combat.isUnblocked(id))
+    }
+
+    /** This without what blocks did to it, for comparing what doesn't read that. */
+    internal fun withoutBlocks(): ObjectSnapshot =
+        if (blocking || blocked || unblocked) copy(blocking = false, blocked = false, unblocked = false) else this
+}
 
 /** The statuses of [o] an [ObjectSnapshot] keeps: all but those of copying and merging, which its characteristics show, and when it last
  * transformed, which nothing asks once it has left (CR 701.27g). */

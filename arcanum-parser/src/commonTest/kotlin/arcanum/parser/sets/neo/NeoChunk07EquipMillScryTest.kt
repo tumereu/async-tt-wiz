@@ -78,7 +78,8 @@ class NeoChunk07EquipMillScryTest {
         static(pt(2, 0), affects = equipped),
         static(Mechanic.GainAbilitiesOf(Objects.Where(Objects.Remembered("exiled"), inZone(Zone.Exile)), onlyKeywords = listOf(
             Keyword.Flying, Keyword.FirstStrike, Keyword.DoubleStrike, Keyword.Deathtouch, Keyword.Haste, Keyword.Hexproof, Keyword.Indestructible,
-            Keyword.Lifelink, Keyword.Menace, Keyword.Protection.Kind, Keyword.Reach, Keyword.Trample, Keyword.Vigilance)), affects = equipped),
+            // CR 702.19c: trample over planeswalkers is a trample ability
+            Keyword.Lifelink, Keyword.Menace, Keyword.Protection.Kind, Keyword.Reach, Keyword.Trample, Keyword.TrampleOverPlaneswalkers, Keyword.Vigilance)), affects = equipped),
         equip("{1}"),
     )
 

@@ -76,10 +76,11 @@ internal object Resolution {
         Events.resume(recorder, continuation, answer)
 
     /** The steps of [item]: those before its modes (a gift, CR 702.174j), the chosen modes' steps in printed order (CR 700.2d, 608.2c),
-     * then the common ones (CR 700.2). */
+     * then the common ones (CR 700.2), then those of each card spliced onto it (CR 702.47b). */
     fun stepsOf(item: StackItem): List<Step> {
         val instructions = Replacements.instructionsOf(item.ability) ?: return emptyList()
-        return instructions.stepsBeforeModes + item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } + instructions.steps
+        return instructions.stepsBeforeModes + item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } +
+            instructions.steps + instructions.spliced.flatMap { it.steps }
     }
 
     fun causeOf(act: Act, item: StackItem) = Cause(controllerOf(act, item), selfOf(item), item, item.id.toString())
@@ -97,23 +98,56 @@ internal object Resolution {
      * The names the step at [step] of [item] starts with: as a chosen mode's steps begin, each of its slots kept as
      * "name@position" (casting's targetKey: a name an earlier chosen mode used, CR 700.2d) is bound under its name, so
      * the mode's steps read its own targets (a fused split spell's right half, CR 702.102d).
+     * cr 34: as the common steps after the modes begin, the spell's own slots are bound under their names again; as a spliced card's steps begin, only its
+     * own slots are, and what the text before it named (the cards it exiled, "if you do") is no longer known by its names (CR 702.47b-d).
      */
-    private fun modeNames(item: StackItem, step: Int, names: Bindings): Bindings {
+    private fun partNames(item: StackItem, step: Int, names: Bindings): Bindings {
         val instructions = Replacements.instructionsOf(item.ability) ?: return names
-        val options = instructions.modes?.options ?: return names
+        if (instructions.modes == null && instructions.spliced.isEmpty()) return names
+        val slots = arcanum.engine.casting.Targets.slots(instructions, item.modes)
+        /** [n] with the targets of the part at [position] under their slots' names; none for a slot nothing was chosen for. */
+        fun bound(n: Bindings, position: Int): Bindings = slots.filter { it.modePosition == position && it.key != it.slot.name }
+            .fold(n) { all, of -> all.with(of.slot.name, names[of.key] ?: NamedValue.Targets(emptyList())) }
         var start = instructions.stepsBeforeModes.size
         item.modes.forEachIndexed { position, index ->
-            val mode = options.getOrNull(index) ?: return names
-            if (step == start && mode.instructions.steps.isNotEmpty()) {
-                return mode.instructions.targets.fold(names) { n, slot ->
-                    val key = arcanum.engine.casting.targetKey(instructions, item.modes, position, slot.name)
-                    val value = names[key]
-                    if (key != slot.name && value != null) n.with(slot.name, value) else n
-                }
+            val steps = instructions.modes?.options?.getOrNull(index)?.instructions?.steps ?: return names
+            if (step == start && steps.isNotEmpty()) {
+                // The spell's own targets of a name the mode uses too are kept for the steps after the modes
+                val kept = instructions.targets.filter { OWN_TARGETS + it.name !in names.values }
+                    .fold(names) { n, own -> names[own.name]?.let { n.with(OWN_TARGETS + own.name, it) } ?: n }
+                return bound(kept, position)
             }
-            start += mode.instructions.steps.size
+            start += steps.size
+        }
+        if (step == start && instructions.steps.isNotEmpty())
+            return instructions.targets.fold(names) { n, own -> names[OWN_TARGETS + own.name]?.let { n.with(own.name, it) } ?: n }
+        start += instructions.steps.size
+        instructions.spliced.forEachIndexed { i, part ->
+            if (step == start && part.steps.isNotEmpty()) {
+                val asBegun = item.names.values.keys + item.announced.keys + slots.map { it.key }
+                return bound(item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") })) { n, (k, v) -> n.with(k, v) },
+                    arcanum.engine.casting.Targets.splicedPosition(i))
+            }
+            start += part.steps.size
         }
         return names
+    }
+
+    /** Under this and a slot's name, in the names of a resolving modal spell: its own targets of that slot ([partNames]). */
+    private const val OWN_TARGETS = "\$own-targets:"
+
+    /** cr 34, CR 601.2d: [item] for its step [step]: with only the divided shares of the part that step belongs to when another part divides something too, so
+     * that an object two parts target gets each one's own share. */
+    private fun partOf(item: StackItem, step: Int): StackItem {
+        if (item.divided.map { it.slot }.distinct().size < 2) return item
+        val instructions = Replacements.instructionsOf(item.ability) ?: return item
+        val slots = arcanum.engine.casting.Targets.slots(instructions, item.modes)
+        var start = instructions.stepsBeforeModes.size
+        val sizes = item.modes.mapIndexed { p, index -> p to (instructions.modes?.options?.getOrNull(index)?.instructions?.steps?.size ?: 0) } +
+            (null to instructions.steps.size) + instructions.spliced.mapIndexed { i, s -> arcanum.engine.casting.Targets.splicedPosition(i) to s.steps.size }
+        val part = if (step < start) null else sizes.firstOrNull { (_, size) -> start += size; step < start }?.first
+        val own = slots.filter { it.modePosition == part }.map { it.key }
+        return item.copy(divided = item.divided.filter { it.slot in own })
     }
 
     /** What "this" is while [item] resolves: a copy of a spell is its own object (CR 707.10), not the card it copies;
@@ -136,7 +170,7 @@ internal object Resolution {
                     continue
                 }
                 if (c.step < steps.size) {
-                    val scope = Scope(act, causeOf(act, item), modeNames(item, c.step, c.names), item.event)
+                    val scope = Scope(act, causeOf(act, partOf(item, c.step)), partNames(item, c.step, c.names), item.event)
                     Steps.run(scope, steps[c.step])
                     if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(recorder, mark))) {
                         actionTakenBy(act, item)
@@ -213,19 +247,23 @@ internal object Resolution {
         val chosenNames = item.targets.entries.fold(item.names) { n, (k, v) -> n.with(k, NamedValue.Targets(v)) }
         // gtc: a mode's slot kept as "name@position" is checked against that mode's slot (a fused spell's halves, CR 702.102d); mh3 fixes: an Aura
         // spell's enchant target is checked for legality too, not only that it still exists (CR 608.3b, 303.4a)
-        val slots = Targeting.slotsOf(act, item).associate { it.key to it.slot }
+        val slots = Targeting.slotsOf(act, item).associateBy { it.key }
         item.targets.forEach { (slotName, chosen) ->
             if (chosen.isEmpty()) return@forEach
             anyTargets = true
             // Repeated modes keep their slots as "name@position" (casting's targetKey): bound under the name too
             val baseName = slotName.substringBefore('@')
-            val slot = slots[slotName]
+            val slotOf = slots[slotName]
+            val slot = slotOf?.slot
+            // cr 34, CR 700.2d, 702.47d: a slot of a mode or a spliced card reads those of its own part by their names
+            val read = if (slotOf?.modePosition == null) chosenNames
+                else arcanum.engine.casting.Targets.others(slotOf, slots.values.toList(), item.targets).entries.fold(chosenNames) { n, (k, v) -> n.with(k, NamedValue.Targets(v)) }
             val chosenFor = item.targetPlayers[slotName]
             val legal = chosen.filterIndexed { i, ref ->
                 if (slot == null) when (ref) {
                     is TargetRef.Object -> act.state.obj(ref.id) != null || ref.id in act.state.stackItems
                     is TargetRef.Player -> !act.state.player(ref.id).lost
-                } else Targeting.legal(act, slot, ref, controller, source, chosenNames, item, chosenFor?.getOrNull(i))
+                } else Targeting.legal(act, slot, ref, controller, source, read, item, chosenFor?.getOrNull(i))
             }
             if (legal.isNotEmpty()) anyLegal = true
             names = names.with(slotName, NamedValue.Targets(legal))
@@ -387,7 +425,6 @@ internal object Resolution {
             val sneaked = card.castOrNone.alternative?.keyword == arcanum.api.Keyword.Sneak.Kind
             val attacking = if (!sneaked) null else (item.names[arcanum.api.KeywordExpansions.SNEAK_RETURNED] as? NamedValue.Objects)?.ids
                 ?.let { returned -> arcanum.engine.combat.Combat.lastTarget(act.state, returned) }
-                ?: act.state.opponents(cause.controller).firstOrNull()?.let { TargetRef.Player(it) }.takeIf { sneaked }
             // CR 708.4: a face-down spell enters face down
             // ecl: cards a cost of the spell kept for the permanent ("the exiled card", CR 607.2a)
             val memory = Bindings(item.names.values.filterKeys { it.startsWith(arcanum.engine.casting.Payment.REMEMBERED) }

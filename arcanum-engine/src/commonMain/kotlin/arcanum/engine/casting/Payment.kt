@@ -705,7 +705,11 @@ internal object Payment {
                 }
             }
             // msh: "Get five poison counters" (ward, CR 122.1)
-            is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(player), part.kind, eval.value(part.amount), listOf(Meaning.Paid))
+            is CostPart.GetCounters -> {
+                // hou sweep: a player who can't get the counters can't pay with them ("Players can't get counters", CR 118.3)
+                if (eval.value(part.amount) > 0 && !Actions.canPutCounters(act, cause, TargetRef.Player(player), part.kind)) refuse("You can't get counters")
+                Actions.putCounters(act, cause, TargetRef.Player(player), part.kind, eval.value(part.amount), listOf(Meaning.Paid))
+            }
             is CostPart.PutCounters -> {
                 val n = eval.value(part.amount)
                 // hou chunk 06: a cost that puts counters where they can't be put can't be paid ("Counters can't be put on artifacts, creatures,
@@ -721,6 +725,8 @@ internal object Payment {
                     .sumOf { (it.mechanic as? arcanum.api.Mechanic.AdditionalLoyaltyCost)?.amount ?: 0 }
                 val o = s.obj(plan.sourceId) ?: refuse("It's gone")
                 if (n < 0 && o.counters(CounterKind.Loyalty) < -n) refuse("Not enough loyalty")
+                // hou sweep: a planeswalker loyalty counters can't be put on (it is a creature too) can't pay a cost that puts them (CR 118.3, 606.4)
+                if (n > 0 && !Actions.canPutCounters(act, cause, TargetRef.Object(plan.sourceId), CounterKind.Loyalty)) refuse("Counters can't be put on it")
                 if (n > 0) Actions.putCounters(act, cause, TargetRef.Object(plan.sourceId), CounterKind.Loyalty, n, listOf(Meaning.Paid))
                 else if (n < 0) recorder.record(Changes.counters(s, TargetRef.Object(plan.sourceId), CounterKind.Loyalty, n, listOf(Meaning.Paid)))
             }
@@ -747,6 +753,8 @@ internal object Payment {
                 val ids = objects(CostObjects.Choose(ObjectFilter.Any, count = arcanum.api.Value.Fixed(1)))
                 check(ids, Zone.Battlefield)
                 val n = eval.value((part.action as arcanum.api.KeywordAction.Blight).count)
+                // hou fixes 5: nothing is blighted where the counters can't be put (CR 118.3, 701.68b), as the cost is paid: mana paid before may have changed that
+                ids.forEach { id -> if (n > 0 && !Actions.canPutCounters(act, cause, TargetRef.Object(id), CounterKind.PowerToughness(-1, -1))) refuse("Counters can't be put on $id") }
                 ids.forEach { id -> Actions.putCounters(act, cause, TargetRef.Object(id), CounterKind.PowerToughness(-1, -1), n, listOf(Meaning.Paid)) }
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
                 recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Blight, player, ids)))
@@ -829,7 +837,8 @@ internal object Payment {
                 else -> emptyList()
             }
         }
-        return of(instructions.steps) + instructions.modes?.options.orEmpty().flatMap { asCastConditions(it.instructions) }
+        return of(instructions.steps) + instructions.modes?.options.orEmpty().flatMap { asCastConditions(it.instructions) } +
+            instructions.spliced.flatMap { asCastConditions(it) }
     }
 
     private fun spentByKind(spent: List<ManaUnit>): List<ManaSpent> = (Color.all + listOf<Color?>(null)).mapNotNull { c ->
@@ -889,9 +898,11 @@ internal object Payment {
         )
         arcanum.engine.change.Changes.cast(s, id, facts)?.let(recorder::record)
         // dmu chunk 05: the provisional item's cast facts were only for paying (the card holds them now)
-        val item = plan.item.copy(names = plan.item.names.with(names), snapshots = plan.item.snapshots + snapshots,
+        val shown = plan.spliced.map { it.card }.ifEmpty { null }?.let { cards ->
+            Bindings.EMPTY.with(REVEALED_FOR_COST, NamedValue.Objects((names[REVEALED_FOR_COST] as? NamedValue.Objects)?.ids.orEmpty() + cards)) }
+        val item = plan.item.copy(names = plan.item.names.with(names).let { if (shown == null) it else it.with(shown) }, snapshots = plan.item.snapshots + snapshots,
             divided = plan.item.divided + plan.wholeShares(), timestamp = s.nextTimestamp(), cast = null)
-        // CR 702.47a: the spliced cards are revealed
+        // CR 702.47a: the spliced cards are revealed (and stay so until the spell leaves the Stack, CR 701.20a: [REVEALED_FOR_COST])
         if (plan.spliced.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(plan.player, plan.spliced.map { it.card })))
         // CR 601.2i: the spell becomes cast
         recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)))

@@ -135,7 +135,8 @@ class OneChunk09EffectsTest {
         text = "Destroy up to X target artifacts. If X is 5 or more, for each artifact destroyed this way, create a token that's a copy of it. Those tokens gain haste. Exile them at the beginning of the next end step.",
     ) parsesTo abilities(
         spell(
-            doing(Effect.Destroy(target("artifacts"), postBind = "destroyed")),
+            // CR 608.2h, 707.2: an artifact as it last existed on the battlefield, and copied as that
+            doing(Effect.Destroy(target("artifacts"), preBind = "destroyed")),
             Step.If(Condition.Compare(x, Comparison.AtLeast, n(5)), then = listOf(
                 Step.ForEach(Each.Objects(Objects.Where(Objects.Bound("destroyed"), artifact)), bind = "card", steps = listOf(
                     doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("card")), n(1), Players.You, bind = "tokens")))),

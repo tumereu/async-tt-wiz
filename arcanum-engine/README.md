@@ -406,8 +406,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   replacement decision while paying waits (`Choices.paying`, D29);
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather
   than pay"), bestow (an Aura spell and permanent while bestowed, a creature once it stops being, CR 702.103b, e, f),
-  splice (CR 702.47: cards in hand offered as the spell is cast, by an effect too, their text added after its own, their costs added, a
-  card whose target names clash with the spell's not offered; onto an overloaded spell its "target" becomes "each" too, CR 613.8a), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
+  splice (CR 702.47: cards in hand offered as the spell is cast, by an effect or overloaded too, their text followed after its own as parts
+  of their own, `Instructions.spliced`, in an order the player chooses, their costs added; a card whose text has modes isn't offered; onto
+  an overloaded spell its "target" becomes "each" too, `Keyword.Splice.overloaded`, CR 613.8a), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
   CR 611.2f; all coloured mana reduced comes off together, from as many of the cost's symbols as can be, CR 601.2f, 118.13a), Phyrexian, hybrid, snow,
   restricted mana; an ability activated for an alternative cost when its own can't be paid (CR 118.9, 602.2b);
   mana abilities without the Stack (their other effects at once, what they ask stopping the activation, which is redone with

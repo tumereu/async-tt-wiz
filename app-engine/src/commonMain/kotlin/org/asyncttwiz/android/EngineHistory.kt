@@ -308,7 +308,8 @@ object EngineEventText {
      * cards lie in a graveyard in (STK-289).
      */
     private fun hiddenOrder(decision: Decision): Boolean = decision is Decision.ChooseObjects && decision.text.startsWith("Order") &&
-        !decision.text.startsWith("Order to cast") && !decision.text.startsWith("Order the copies") && !graveyardOrder(decision)
+        !decision.text.startsWith("Order to cast") && !decision.text.startsWith("Order the copies") &&
+        decision.text != Decision.ChooseObjects.ORDER_SPLICED && !graveyardOrder(decision)
 
     /** STK-289, CR 404.3: whether [decision] orders the cards going to its player's graveyard at the same time. */
     private fun graveyardOrder(decision: Decision): Boolean =

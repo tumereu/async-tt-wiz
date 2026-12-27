@@ -1040,7 +1040,8 @@ internal object Actions {
         }
         // Put onto the battlefield attacking (CR 508.4): not declared as an attacker. Recorded just before the zone change,
         // so it is attacking as it enters ("if it's attacking", CR 603.4).
-        moves.filter { it.attacking != null && it.to == Zone.Battlefield }.forEach { m ->
+        // CR 508.4a: never attacking a player who left the game, or a planeswalker or battle no longer there to be attacked
+        moves.filter { it.attacking != null && it.to == Zone.Battlefield && arcanum.engine.combat.Combat.canEnterAttacking(act, it.attacking!!) }.forEach { m ->
             val combat = act.state.combat ?: return@forEach
             val after = all.first { it.before.id == m.id }.after.id
             act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
@@ -1877,6 +1878,8 @@ internal object Actions {
     // cr 08
     /** Whether counters of [kind] can be put on [holder] (CR 122.5): no effect says they can't ("can't have counters put on it"). */
     fun canPutCounters(act: Act, cause: Cause?, holder: TargetRef, kind: CounterKind): Boolean {
+        // hou sweep: a player who can't get them, as [putCounters]
+        if (holder is TargetRef.Player && act.view().players[holder.id]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGetCounters(kind) }) return false
         val one = Changes.counters(act.state, holder, kind, 1, emptyList()).let { c ->
             if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) }
         return Replacements.candidates(act, cause).none { r -> !r.mechanic.optional && Modification.Skip in r.mechanic.modify && Replacements.matches(act, r, one).isNotEmpty() }

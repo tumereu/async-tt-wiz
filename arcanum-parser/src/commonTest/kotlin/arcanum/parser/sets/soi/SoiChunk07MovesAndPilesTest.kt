@@ -231,7 +231,7 @@ class SoiChunk07MovesAndPilesTest {
             move(bound("found"), Zone.Battlefield, postBind = "put found"),
             shuffle,
             doing(Effect.ApplyMechanics(listOf(has(Keyword.Haste)), Affected.Objects(bound("put found")), Duration.Indefinitely)),
-            delayed(nextEndStep, move(bound("put found"), Zone.Hand))),
+            delayed(nextEndStep, move(arcanum.api.Objects.Where(bound("put found"), arcanum.api.ObjectFilter.InZone(Zone.Battlefield)), Zone.Hand)) /* CR 603.7c: the permanent, there */),
     )
 
     // CR 115.10, 603.2c: each such Wolf or Werewolf the spell targets, this one too, whoever casts it

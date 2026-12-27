@@ -1821,8 +1821,8 @@ internal object Events {
     // blb chunk 01
     // mom chunk 13: Mirror-Shield Hoplite "a creature you control becomes the target of a backup ability"
     private val BECOMES_TARGET_OF_KEYWORD_ABILITY = Regex("""(.+) becomes the target of an? ([a-z]+) ability""")
-    // vow chunk 03: also "an Aura spell" (a spell of that kind)
-    private val BECOMES_TARGET = Regex("""(.+) becomes the target of an? (spell or ability|(?:(\S+) )?spell)(?: (you control|an opponent controls))?""")
+    // vow chunk 03: also "an Aura spell" (a spell of that kind); soi chunk 07: "an instant or sorcery spell"
+    private val BECOMES_TARGET = Regex("""(.+) becomes the target of an? (spell or ability|(?:(\S+|\S+ or \S+) )?spell)(?: (you control|an opponent controls))?""")
     // blb chunk 05
     private val BEGINNING_OF_EACH_OPPONENTS = Regex("""the beginning of each opponent's (upkeep|end step)""")
     private val BEGINNING_OF_ENCHANTED_PLAYERS = Regex("""the beginning of (?:each of )?enchanted player's (upkeep|draw step|end step|postcombat main phases)""")

@@ -1,0 +1,1 @@
+3: Rules fixes: doubling the power and toughness of all your creatures, proliferating twice, exchanging life totals and manifesting several cards from hands now count and trigger as they should.

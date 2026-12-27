@@ -443,7 +443,9 @@ sealed interface Effect {
          * ([CreateDelayedTrigger.inPhase]); null: unnamed. */
         val mark: String? = null,
     ) : Effect
-    @Serializable @SerialName("exchange-life") data class ExchangeLife(val first: Players, val second: Players) : Effect
+    /** [first] and [second] exchange life totals (CR 701.12c). [lostBind] names the life [first] lost by it, after replacement effects ("If
+     * you lost life this way, draw that many cards"); 0 when they lost none. */
+    @Serializable @SerialName("exchange-life") data class ExchangeLife(val first: Players, val second: Players, val lostBind: String? = null) : Effect
     // inr
     /** "Exchange target opponent's life total with this creature's toughness" (CR 701.12g): [player]'s life total becomes
      * [creature]'s [property] ([NumericProperty.Power] or [NumericProperty.Toughness]), gained or lost, and a continuous

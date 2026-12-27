@@ -167,7 +167,7 @@ class SpmChunk12MulticoloredTest {
         triggered(
             on(EventPattern.ZoneChange(objects = ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)),
             Step.Pay(
-                steps = listOf(doing(Effect.ExchangeLife(first = Players.You, second = Players.Target("opponent")))),
+                steps = listOf(doing(Effect.ExchangeLife(first = Players.You, second = Players.Target("opponent"), lostBind = "lost"))),
                 payer = Players.You,
                 bind = "paid",
             ),
@@ -176,7 +176,7 @@ class SpmChunk12MulticoloredTest {
                     listOf(
                         Condition.Did("paid"),
                         Condition.Compare(
-                            left = Value.Difference(from = Value.LifeOf(Players.Target("opponent")), minus = Value.LifeOf(Players.You)),
+                            left = Value.Bound("lost"),
                             comparison = Comparison.Greater,
                             right = n(0),
                         ),
@@ -185,7 +185,7 @@ class SpmChunk12MulticoloredTest {
                 then = listOf(
                     doing(Effect.Draw(
                             players = Players.You,
-                            count = Value.Difference(from = Value.LifeOf(Players.Target("opponent")), minus = Value.LifeOf(Players.You)),
+                            count = Value.Bound("lost"),
                         )),
                 ),
             ),

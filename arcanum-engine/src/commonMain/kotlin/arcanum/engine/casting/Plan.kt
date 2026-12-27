@@ -225,20 +225,23 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /**
      * The cards that can be spliced onto this spell, in hand order (CR 702.47a): each only once (702.47b), also onto one an
      * effect casts (CR 608.2g). One whose target slots share a name with the spell's or an earlier card's isn't offered
-     * (its targets couldn't be kept apart).
+     * (its targets couldn't be kept apart). Overloading changes "target" to "each" in the spliced text too: its text change depends on
+     * splice's (CR 613.8a, 702.47c, 702.96a), so the spell has no targets (702.96b); a card whose text can't be read so isn't offered.
      */
     val spliceable: List<Spliceable> by lazy {
         // cr 03: a fused split spell too (CR 702.102b, 709.4d: an instant or sorcery spell when its halves are)
-        if (!isSpell || overloaded) return@lazy emptyList()
+        if (!isSpell) return@lazy emptyList()
         val e = plain.evaluator(player, self = itemId)
-        val main = spellAbilities().flatMap { (it.ability as Ability.Spell).instructions.targets.map { t -> t.name } }.toMutableSet()
+        val main = if (overloaded) mutableSetOf() else spellAbilities().flatMap { (it.ability as Ability.Spell).instructions.targets.map { t -> t.name } }.toMutableSet()
         plain.state.player(player).hand.filter { it != itemId }.mapNotNull { id ->
             val c = plain.view[id]?.characteristics ?: return@mapNotNull null
             val m = c.abilities.flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }.filterIsInstance<Mechanic.SpliceOnto>().firstOrNull()
                 ?: return@mapNotNull null
             if (!e.matches(m.onto, itemId)) return@mapNotNull null
-            val text = c.abilities.mapNotNull { (it.ability as? Ability.Spell)?.instructions }
-            if (text.isEmpty()) return@mapNotNull null
+            val own = c.abilities.mapNotNull { (it.ability as? Ability.Spell)?.instructions }
+            if (own.isEmpty()) return@mapNotNull null
+            val text = if (!overloaded || own.all { it.targets.isEmpty() }) own
+                else listOf(c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded } ?: return@mapNotNull null)
             val added = Instructions(targets = text.flatMap { it.targets }, steps = text.flatMap { it.steps },
                 announced = text.flatMap { it.announced }.distinct(), replacements = text.flatMap { it.replacements })
             if (text.any { it.modes != null } || added.targets.any { it.name in main }) return@mapNotNull null
@@ -379,9 +382,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     private fun spellInstructions(): Instructions {
-        if (overloaded) {
-            snap0Abilities().firstNotNullOfOrNull { (it.ability as? Keyword.Overload)?.instructions }?.let { return it }
-        }
+        val overload = if (overloaded) snap0Abilities().firstNotNullOfOrNull { (it.ability as? Keyword.Overload)?.instructions } else null
         // gtc: CR 702.102d: a fused split spell follows its left half's instructions, then its right half's; each half's
         // targets are its own (as two modes, so a slot name both use is kept apart, CR 700.2d)
         if (fused) {
@@ -395,7 +396,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         // CR 702.47b, c: the spliced cards' text follows the spell's own
         // cr 19, CR 702.174j: a gift happens before any other spell ability of the card, its chosen modes too
         val (gifts, others) = spellAbilities().partition(::isGift)
-        val all = (gifts + others).map { (it.ability as Ability.Spell).instructions } + spliced.map { it.instructions }
+        val all = (overload?.let(::listOf) ?: (gifts + others).map { (it.ability as Ability.Spell).instructions }) + spliced.map { it.instructions }
         // reaudit cr 27, CR 608.2c: the instructions are followed in the order written: what is before the modal ability (ascend, CR 702.131a)
         // before its chosen modes, what is after it after them
         val modal = all.indexOfFirst { it.modes != null }

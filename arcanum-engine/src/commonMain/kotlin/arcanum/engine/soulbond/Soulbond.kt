@@ -5,24 +5,24 @@ import arcanum.api.CardType
 import arcanum.api.Zone
 import arcanum.engine.action.Act
 import arcanum.engine.change.Change
+import arcanum.engine.change.Recorder
 import arcanum.engine.state.GameState
-import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
-import arcanum.engine.view.View
+import arcanum.engine.view.Layers
 
 /**
  * Pairing (soulbond, CR 702.95): two creatures are paired while both stay creatures on the battlefield under the control of the
- * player who paired them. Each keeps its partner and that player as its [arcanum.engine.state.ObjectStatus.PairedWith]; [check]
- * unpairs them, with the state-based actions, as soon as that stops being true (702.95e).
+ * player who paired them, and neither is phased out (702.26b, f). Each keeps its partner and that player as its
+ * [arcanum.engine.state.ObjectStatus.PairedWith]; [unpairWhatEnded] unpairs them right after the event that ends it (702.95e).
  */
 internal object Soulbond {
     /** The creature [id] is paired with, while the pairing lasts. */
     fun partner(state: GameState, id: ObjectId): ObjectId? {
         val o = state.obj(id) ?: return null
-        if (o.zone != Zone.Battlefield) return null
+        if (o.zone != Zone.Battlefield || o.phasedOut) return null
         val other = o.statuses.status<arcanum.engine.state.ObjectStatus.PairedWith>()?.other ?: return null
-        val p = state.obj(other)?.takeIf { it.zone == Zone.Battlefield } ?: return null
+        val p = state.obj(other)?.takeIf { it.zone == Zone.Battlefield && !it.phasedOut } ?: return null
         return other.takeIf { p.statuses.status<arcanum.engine.state.ObjectStatus.PairedWith>()?.other == id }
     }
 
@@ -42,22 +42,22 @@ internal object Soulbond {
         }
     }
 
-    /** CR 702.95e: a pair whose creatures aren't both creatures on the battlefield under the pairing player's control is unpaired. */
-    fun check(act: Act, view: View) {
-        act.state.battlefield.forEach { id ->
-            val o = act.state.obj(id) ?: return@forEach
-            val by = (o.statuses.status<arcanum.engine.state.ObjectStatus.PairedWith>() ?: return@forEach).by
-            val other = partner(act.state, id)
-            val holds = other != null && listOf(id, other).all { view[it]?.controller == by && view[it]?.characteristics?.isType(CardType.Creature) == true }
-            if (!holds) {
-                clear(act, id)
-                other?.let { clear(act, it) }
-            }
-        }
+    /** CR 702.95e, 702.26f: a pair whose creatures aren't both phased-in creatures on the battlefield under the pairing player's control is
+     * unpaired. Run after every event ([Recorder.record]), so nothing later in the same resolution sees the old pair, and with the
+     * state-based actions, after changes made by hand (D42). */
+    fun unpairWhatEnded(recorder: Recorder) {
+        val state = recorder.state
+        val paired = state.battlefield.filter { pairing(state, it) != null }
+        if (paired.isEmpty()) return
+        val view = Layers.view(state)
+        fun belongs(id: ObjectId, by: PlayerId?) =
+            view[id]?.controller == by && view[id]?.characteristics?.isType(CardType.Creature) == true
+        // judged together before any is unpaired: the pairing may itself be what makes one a creature
+        paired.filterNot { id ->
+            val by = pairing(state, id)?.by
+            partner(state, id)?.let { belongs(id, by) && belongs(it, by) } == true
+        }.forEach { id -> recorder.record(Change.ObjectStatusChanged(id, pairing(state, id), null)) }
     }
 
-    private fun clear(act: Act, id: ObjectId) {
-        val o = act.state.obj(id) ?: return
-        o.statuses.status<arcanum.engine.state.ObjectStatus.PairedWith>()?.let { act.record(Change.ObjectStatusChanged(id, it, null)) }
-    }
+    private fun pairing(state: GameState, id: ObjectId) = state.obj(id)?.statuses?.status<arcanum.engine.state.ObjectStatus.PairedWith>()
 }

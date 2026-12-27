@@ -88,8 +88,8 @@ internal object StateBasedActions {
         arcanum.engine.turn.DayNight.check(act, pre)
         // CR 701.54a: a Ring-bearer another player gained control of stops being one (checked here, as the designation ends at once)
         arcanum.engine.ring.TheRing.check(act, pre)
-        // CR 702.95e: paired creatures that stop being creatures under the pairing player's control become unpaired at once
-        arcanum.engine.soulbond.Soulbond.check(act, pre)
+        // CR 702.95e: also after changes made by hand (D42), which don't pass through the engine's events
+        arcanum.engine.soulbond.Soulbond.unpairWhatEnded(act.recorder)
         // CR 309.6: a dungeon whose venture marker is on its bottommost room, its room ability gone, is completed
         arcanum.engine.dungeon.Dungeons.check(act)
         // mid chunk 02: the view again after the checks above changed anything (day or night transforming permanents, CR 702.145c, f): the

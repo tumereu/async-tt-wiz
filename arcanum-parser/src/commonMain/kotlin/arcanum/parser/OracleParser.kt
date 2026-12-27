@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 362
+    const val VERSION: Int = 363
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -64,8 +64,10 @@ object OracleParser {
             // cost, not defined by the text: announced as it is cast, CR 107.3a)
             (isSpell && ADDITIONAL_COST_X.containsMatchIn(card.text))
         if (hasX) abilities = abilities.map { if (it is Ability.Spell) it.copy(instructions = it.instructions.copy(announced = listOf("X"))) else it }
-        // Overload (CR 702.96b): the spell's text with "target" replaced by "each".
-        if (abilities.any { it is Keyword.Overload }) {
+        // Overload (CR 702.96b): the spell's text with "target" replaced by "each". Splice: the same for a text with targets, as it is spliced
+        // onto an overloaded spell (CR 702.47c, 613.8a).
+        val splicesTargets = abilities.any { it is Keyword.Splice } && abilities.any { it is Ability.Spell && it.instructions.targets.isNotEmpty() }
+        if (splicesTargets || abilities.any { it is Keyword.Overload }) {
             // rtr chunk 03: the spell ability's own text, not its static lines ("This spell can't be countered.")
             val spellText = abilities.filterIsInstance<Ability.Spell>().singleOrNull()?.text?.replace("\n", " ")
                 ?: card.text.split('\n').map { REMINDER.replace(it, "").trim() }
@@ -74,7 +76,11 @@ object OracleParser {
             val overloaded = Sentences(self, isSpell).instructions(spellText.replace("target ", "each ").replace("Target ", "Each "))
                 // rtr chunk 03: X announced for the overloaded spell as for the spell (CR 107.3a)
                 ?.let { if (hasX) it.copy(announced = listOf("X")) else it }
-            abilities = abilities.map { if (it is Keyword.Overload && overloaded != null) it.copy(instructions = overloaded) else it }
+            abilities = abilities.map {
+                if (it is Keyword.Overload && overloaded != null) it.copy(instructions = overloaded)
+                else if (it is Keyword.Splice && splicesTargets && overloaded?.targets?.isEmpty() == true) it.copy(overloaded = overloaded)
+                else it
+            }
         }
         // CR 702.55c: "the creature it haunts" triggers in exile, a modal one too
         abilities = abilities.map { MechanicWordings.haunting(it) ?: it }

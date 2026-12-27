@@ -96,7 +96,9 @@ data class ObjectsShape(
     enum class Shape { Places, Order, Pick }
 
     companion object {
-        fun of(d: Decision.ChooseObjects, desktop: Boolean = PointerWords.desktop): ObjectsShape {
+        /** [arranges]: the game asks its players for the order of cards going to their graveyard together (STK-289), so an area that goes there is
+         * put in order too ([arcanum.engine.state.GameState.arrangesGraveyards]). */
+        fun of(d: Decision.ChooseObjects, desktop: Boolean = PointerWords.desktop, arranges: Boolean = false): ObjectsShape {
             val tap = PointerWords.tap(desktop)
             val text = plainText(d.text)
             val n = d.options.size
@@ -106,8 +108,9 @@ data class ObjectsShape(
                     "$tap a card to move it between Top and Bottom; drag to order them (1 is nearest the top).",
                     "Top", "Bottom", orderFirst = true, orderSecond = true)
                 text == "Put into your graveyard" -> ObjectsShape(Shape.Places, "Surveil $n",
-                    "$tap a card to move it between Top and Graveyard; drag to order the top (1 on top).",
-                    "Top", "Graveyard", orderFirst = true)
+                    if (arranges) "$tap a card to move it between Top and Graveyard; drag to order them (1 on top)."
+                    else "$tap a card to move it between Top and Graveyard; drag to order the top (1 on top).",
+                    "Top", "Graveyard", orderFirst = true, orderSecond = arranges)
                 text == "First pile" || text == "Face-up pile" -> {
                     val faceUp = text == "Face-up pile"
                     ObjectsShape(Shape.Places, "Separate into piles", "$tap a card to move it to the other pile.",
@@ -115,7 +118,8 @@ data class ObjectsShape(
                 }
                 text.startsWith("Discard") -> ObjectsShape(Shape.Places,
                     if (text.startsWith("Discard down")) text else if (d.min == d.max) "Discard ${d.min}" else "Discard",
-                    "$tap the cards to discard ($count).", "Hand", "Discard")
+                    "$tap the cards to discard ($count)" + if (arranges && d.max != 1) "; drag to order them (1 on top of your graveyard)." else ".",
+                    "Hand", "Discard", orderSecond = arranges)
                 text.startsWith("Put ") && text.endsWith("on the bottom of your library") -> ObjectsShape(Shape.Places, "Mulligan",
                     "$tap the cards to put on the bottom ($count).", "Keep", "Bottom")
                 text.startsWith("Order") -> {
@@ -126,13 +130,14 @@ data class ObjectsShape(
                         "on the bottom" in text -> Triple("Order", "Bottom", "is nearest the top")
                         "cast first" in text -> Triple("Order to cast", "Order", "is cast first, so it resolves last")
                         "on the Stack first" in text -> Triple("Order the copies", "Order", "goes on the Stack first, so it resolves last")
-                        text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD -> Triple("Order graveyard", "Order", "is on top of your graveyard")
+                        text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD -> Triple("Order graveyard", "Graveyard", "goes on top")
                         // STK-292 (owner, 2026-12-25): the cards a search found, a list from the top of the library down
                         text == Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY -> Triple("Order library", "Order", "is on top of your library")
                         else -> Triple("Order", "Top", "goes on top")
                     }
-                    // Owner, 2026-12-25 (gallery 1112, 1113): casts and copies are rows, as triggers to order are; the graveyard's cards too (STK-289)
-                    val rows = title != "Order"
+                    // Owner, 2026-12-25 (gallery 1112, 1113): casts and copies are rows, as triggers to order are; owner, 2026-12-27: the
+                    // graveyard's cards are ordered as cards put into a library are (STK-289)
+                    val rows = title != "Order" && area != "Graveyard"
                     ObjectsShape(Shape.Order, title, if (rows) "Drag them by their handles into order, then OK: 1 $one."
                         else "Drag the cards into order, or ${tap.lowercase()} them in order: 1 $one.", area, rows = rows)
                 }
@@ -255,12 +260,12 @@ private fun colorsCount(d: Decision.ChooseColors): String {
     }
 }
 
-/** A short instruction for an open decision (I-D47); null when its own sentence says it all. */
-fun choiceHint(decision: Decision, desktop: Boolean = PointerWords.desktop): String? = when (decision) {
+/** A short instruction for an open decision (I-D47); null when its own sentence says it all. [arranges]: as [ObjectsShape.of] takes it. */
+fun choiceHint(decision: Decision, desktop: Boolean = PointerWords.desktop, arranges: Boolean = false): String? = when (decision) {
     is Decision.Modes -> if (decision.max == 1) "${PointerWords.tap(desktop)} a mode." else "${PointerWords.tap(desktop)} the modes, then OK."
     is Decision.Announce -> "Set the value, then OK."
     is Decision.ManaPayment -> "${PointerWords.tap(desktop)} the sources to pay with, then Pay."
-    is Decision.ChooseObjects -> ObjectsShape.of(decision, desktop).instruction
+    is Decision.ChooseObjects -> ObjectsShape.of(decision, desktop, arranges).instruction
     // STK-229: each pile has its own Choose button
     is Decision.ChooseOption -> decision.text ?: if (decision.piles != null) null else "${PointerWords.tap(desktop)} one."
     is Decision.ChooseColor, is Decision.ChoosePlayer, is Decision.ChooseCardType -> "${PointerWords.tap(desktop)} one."
@@ -372,7 +377,8 @@ fun mergedFaces(state: arcanum.engine.state.GameState?, options: List<ObjectId>)
 @Composable
 fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects) {
     val desktop = desktopLayout()
-    val shape = remember(decision, desktop) { ObjectsShape.of(decision, desktop) }
+    val arranges = flow.engine?.arrangesGraveyards == true
+    val shape = remember(decision, desktop, arranges) { ObjectsShape.of(decision, desktop, arranges) }
     if (shape.rows) { OrderCardsSection(cast, flow, play, decision, shape); return }
     val viewer = LocalChoiceFrame.current.viewer
     val faces = remember(decision.id) { mergedFaces(flow.engine, decision.options) }
@@ -403,6 +409,8 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                     val then = listOfNotNull(state.first.takeIf { places && shape.orderFirst && it.size > 1 },
                         state.second.takeIf { places && shape.orderSecond && it.size > 1 })
                         .map { area -> Answer.Objects(area.let { objectsOf(ids, it) }) }
+                    AppLog.info("decision", "${shape.title} ${decision.id.value}: orders sent with it ${then.map { it.chosen }}" +
+                        if (arranges) " (graveyards are ordered in this game)" else "")
                     cast.answerWith(Answer.Objects(chosen), then)
                 }
             }

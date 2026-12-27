@@ -13,6 +13,7 @@ import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * TBL-254 (owner, 2026-12-25; Painter's Servant's wording): an effect that colours every card. Its permanent has a chip with the chosen
@@ -24,6 +25,12 @@ class EveryCardColoredTest {
         const val SAGE = "Tinted Sage"
         const val GOLEM = "Tinted Golem"
         const val WARD = "Tinted Accord"
+        /** Makes its controller's creatures black (their other colours gone). */
+        val MOSS = arcanum.api.CardDefinition(arcanum.api.Layout.Normal, listOf(arcanum.api.FaceDefinition("Tinted Moss",
+            arcanum.api.ManaCost.parse("{B}"), types = listOf(arcanum.api.CardType.Enchantment), abilities = listOf(arcanum.api.Ability.Static(
+                listOf(arcanum.api.Mechanic.SetColors(listOf(arcanum.api.ColorRef.Literal(Color.Black)))),
+                arcanum.api.Affected.Objects(arcanum.api.Objects.Each(arcanum.api.ObjectFilter.And(listOf(
+                    arcanum.api.ObjectFilter.Type(arcanum.api.CardType.Creature), arcanum.api.ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.You))))))))))
         init {
             Cards.invent(TINTER, "{2}", "Artifact Creature — Scarecrow", "As this creature enters, choose a color.\n" +
                 "All cards that aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors.", "1/3")
@@ -61,10 +68,22 @@ class EveryCardColoredTest {
         assertEquals(listOf("White, also blue: $TINTER", "White and blue, also red: $TINTER"), both.lines(sage))
     }
 
-    // TBL-113: every other permanent whose colours changed has them on its chip
+    // TBL-254, TBL-113, TBL-136 (owner, 2026-12-27): no other permanent has a chip or a sparkle for it; one whose colours something else changed keeps both
     @Test
-    fun everyOtherPermanentShowsItsChangedColors() =
-        assertEquals(listOf("white and blue"), computed().cards.getValue(sage).marks)
+    fun noOtherPermanentIsMarkedForIt() {
+        val golem = table.put(table.bob, Zone.Battlefield, GOLEM).single()
+        val board = computed()
+        for (card in listOf(sage, golem)) assertEquals(emptyList(), board.cards.getValue(card).marks)
+        assertEquals(setOf(tinter), board.withEffects)
+        assertEquals(setOf(tinter), board.wire().withEffects)
+        // Bob's Moss makes his creatures black (their other colours gone), then the Tinter's blue is added
+        table.putDefinition(table.bob, Zone.Battlefield, MOSS)
+        table.update(tinter) { it.copy(timestamp = 1_000) }
+        val both = computed()
+        assertEquals(listOf("black"), both.cards.getValue(sage).marks)
+        assertEquals(setOf(sage, golem, tinter), both.withEffects)
+        assertTrue("Black, also blue: $TINTER" in both.lines(sage), "${both.lines(sage)}")
+    }
 
     // TBL-254, TBL-104: the colours it had, the one added and what adds it; a card that is that colour already has no line
     @Test

@@ -302,6 +302,9 @@ class ComputedBoard private constructor(
                 if (source is EffectSource.Counters) return@mapNotNull null
                 if (source is EffectSource.StaticAbility && source.characteristicDefining && source.obj == id) return@mapNotNull null
                 if (unseenOnly && shownOnBoard(state, id, effect.madeBy, effect.duration, effect.steps.map { it.layer })) return@mapNotNull null
+                // TBL-254 (owner, 2026-12-27): the sparkle of an effect that colors every card is on its own permanent only
+                if (unseenOnly && effect.madeBy != id && view[id]?.coloredWithAll?.by?.contains(effect.madeBy) == true &&
+                    effect.steps.all { it.layer == Layer.Color }) return@mapNotNull null
                 colored[card]?.let { if (effect in it) return@mapNotNull it.getValue(effect) }
                 val parts = effect.steps.flatMap { step -> stepParts(state, view, step, viewer, names, shown) }.distinct()
                 if (parts.isEmpty()) return@mapNotNull null
@@ -574,8 +577,8 @@ class ComputedBoard private constructor(
                     basePower = base.power, baseToughness = base.toughness, untilEndOfTurn = eot,
                     gained = gained, lost = lost,
                     typeLine = typeLine(chars).takeIf { it != typeLine(base) },
-                    // TBL-254: the permanent that colors every card names its color as chosen, not a second time as its own
-                    colors = colors(chars).takeIf { (if (chosenForAll != null) ownColors(o, chars) else chars.colors) != base.colors },
+                    // TBL-254 (owner, 2026-12-27): what an effect that colors every card adds is on no permanent's chip but its own, as the color chosen
+                    colors = ownColors(o, chars).takeIf { it != base.colors }?.let { colors(chars.copy(colors = it)) },
                     counters = shownCounters(card.typedCounters),
                     primary = primaryCounter(chars, shownCounters(card.typedCounters)),
                     keywords = chars.keywords.map(Keyword::text),

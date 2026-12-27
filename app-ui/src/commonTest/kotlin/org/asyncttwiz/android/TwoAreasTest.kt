@@ -96,16 +96,34 @@ class TwoAreasTest {
         shape("Order, first on top").let { assertEquals("Order" to false, it.title to it.rows, "cards put back") }
     }
 
-    // STK-289, CR 404.3 (owner, 2026-12-25): the cards going to your graveyard at the same time are the same list, its top row the top of the graveyard;
+    // STK-289, STK-054, CR 404.3 (owner, 2026-12-27): the cards going to your graveyard at the same time are ordered as cards put into a library are: one area;
     // asked by no one card (creatures dying together) it is named "Graveyard", never a fault
-    @Test fun anOrderOfAGraveyardIsAListFromTheTop() {
+    @Test fun anOrderOfAGraveyardIsAsALibrarys() {
         val cards = (1..3).map { ObjectId.Card(CardId("c$it"), 0) }
         val asked = Decision.ChooseObjects(DecisionId("o"), PlayerId("a"), null, cards, 3, 3, Decision.ChooseObjects.ORDER_INTO_GRAVEYARD)
         val shape = ObjectsShape.of(asked, desktop = false)
         assertEquals("Order graveyard", shape.title)
-        assertEquals("Drag them by their handles into order, then OK: 1 is on top of your graveyard.", shape.instruction)
-        assertTrue(shape.rows)
+        assertEquals("Graveyard" to "Drag the cards into order, or tap them in order: 1 goes on top.", shape.first to shape.instruction)
+        assertEquals(ObjectsShape.Shape.Order to false, shape.shape to shape.rows)
         assertEquals("Graveyard", sourcelessName(asked))
+    }
+
+    // STK-289, STK-290, STK-054 (owner, 2026-12-27): where the game asks for the order of graveyards, surveil's Graveyard and a discard's Discard are ordered
+    // in the panel, and its hint says so; in any other game, or with one card to discard, nothing changes
+    @Test fun theAreaThatGoesToTheGraveyardIsOrderedInItsPanel() {
+        fun shape(text: String, min: Int, max: Int, arranges: Boolean) = (1..3).map { ObjectId.Card(CardId("c$it"), 0) }.let {
+            ObjectsShape.of(Decision.ChooseObjects(DecisionId("o"), PlayerId("a"), null, it, min, max, text), desktop = false, arranges = arranges) }
+        val surveil = shape("Put into your graveyard", 0, 3, true)
+        assertTrue(surveil.orderFirst && surveil.orderSecond)
+        assertEquals("Tap a card to move it between Top and Graveyard; drag to order them (1 on top).", surveil.instruction)
+        val discard = shape("Discard", 2, 2, true)
+        assertEquals(false to true, discard.orderFirst to discard.orderSecond)
+        assertEquals("Tap the cards to discard (exactly 2); drag to order them (1 on top of your graveyard).", discard.instruction)
+        assertEquals("Tap the cards to discard (exactly 1).", shape("Discard", 1, 1, true).instruction)
+        for ((text, count) in listOf("Put into your graveyard" to 0, "Discard" to 2)) shape(text, count, 3, false).let {
+            assertEquals(false, it.orderSecond, text)
+            assertTrue("your graveyard" !in it.instruction && "order them" !in it.instruction, it.instruction)
+        }
     }
 
     // STK-292, CR 401.4 (owner, 2026-12-25): the cards a search of a library and a graveyard found go on top of the library in the order of the same

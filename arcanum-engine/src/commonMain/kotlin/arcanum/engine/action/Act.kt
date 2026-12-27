@@ -137,6 +137,21 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         try { return block() } finally { keptOnTop = outer }
     }
 
+    /** Cards their owners arranged ahead of the event that puts them into their graveyards together (CR 404.3), topmost first ([arrangeAhead]). */
+    private val arrangedAhead = mutableMapOf<PlayerId, List<ObjectId>>()
+
+    /**
+     * CR 404.3, 101.4: [player] arranges [cards], theirs, which they just chose to go to their graveyard, right after that choice instead of as they
+     * go there: where other players still make theirs before anything moves, so that choice and order can be answered together.
+     */
+    fun arrangeAhead(player: PlayerId, source: ObjectId?, cards: List<ObjectId>) {
+        if (state.arrangesGraveyards && cards.size > 1) arrangedAhead[player] = order(player, source, cards, Decision.ChooseObjects.ORDER_INTO_GRAVEYARD)
+    }
+
+    /** The order [player] put [cards] in ahead ([arrangeAhead]); null when they weren't asked about every one of them. */
+    fun arrangedAhead(player: PlayerId, cards: List<ObjectId>): List<ObjectId>? =
+        arrangedAhead[player]?.takeIf { it.containsAll(cards) }?.filter { it in cards }
+
     private var viewSize = -1
     private var viewLast: Change? = null
     private var cached: View? = null

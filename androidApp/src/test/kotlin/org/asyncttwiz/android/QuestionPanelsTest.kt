@@ -22,6 +22,7 @@ import arcanum.engine.decision.Share
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.TargetRef
+import arcanum.engine.state.setup
 import org.asyncttwiz.protocol.AccountIdentity
 import org.junit.After
 import org.junit.Rule
@@ -63,6 +64,9 @@ class QuestionPanelsTest {
         override val mana = mutableStateListOf<ManaUse>().apply { payment?.let { addAll(it.suggestion) } }
         override fun atwCard(id: ObjectId): String? = (id as? ObjectId.Card)?.card?.value
         override fun answer(answer: Answer): Boolean { answers += answer; return true }
+        /** The orders sent with the last answer (I-D48). */
+        var orders: List<Answer.Objects> = emptyList()
+        override fun answerWith(answer: Answer, then: List<Answer.Objects>): Boolean { orders = then; return answer(answer) }
         override fun listedAnswers(): List<Answer> = listed
         override val paid: Boolean get() = mana.isNotEmpty()
         override fun toggleMana(group: List<ManaUse>) { if (mana.any { it in group }) mana.removeAll(group) else mana += group.first() }
@@ -79,8 +83,8 @@ class QuestionPanelsTest {
      * button's, which then holds its OK (TRN-114); [perObject]: the rows of a question asked once per object (STK-254). */
     private fun show(decision: Decision, line: String?, listed: List<Answer> = emptyList(), withSource: Boolean = true,
         payment: Decision.ManaPayment? = null, catalog: CardNameSuggestions? = null, slot: MainSlot? = null,
-        perObject: PerObjectChooser? = null): Questions {
-        val questions = Questions(kit.state(), listed, payment)
+        perObject: PerObjectChooser? = null, state: GameState = kit.state()): Questions {
+        val questions = Questions(state, listed, payment)
         val play = kit.alice.play()
         val source = if (withSource) choiceCardOf(questions, play, kit.f.a, spark()) else null
         compose.setContent {
@@ -563,20 +567,34 @@ class QuestionPanelsTest {
             "Several copies to put on the Stack: the panel is titled \"Order the copies\", its hint says \"1 goes on the Stack first, so it resolves last.\", and there is a row for each copy with its card and text, 1 at the top, each with a handle to drag it by.")
     }
 
-    // STK-289, STK-183, CR 404.3 (owner, 2026-12-25): the cards going to your graveyard together: the list triggers are ordered in, the top row the
+    /** The card described [name] (the [nth] of them) in the panel's area [area]. */
+    private fun inArea(area: String, name: String, nth: Int = 0) =
+        compose.onAllNodes(hasContentDescription(name, substring = true) and hasAnyAncestor(hasContentDescription("$area area")))[nth]
+
+    // STK-289, STK-054, CR 404.3 (owner, 2026-12-27): the cards going to your graveyard together: the one-area screen of cards put into a library, 1 the
     // top of the graveyard; OK answers them from the top down
     @Test fun anOrderOfAGraveyard() {
         val (q, cards) = showOrder(Decision.ChooseObjects.ORDER_INTO_GRAVEYARD, "Destroy all creatures.")
         compose.onNode(hasText("Order graveyard") and isHeading()).assertExists()
-        compose.onNodeWithText("Drag them by their handles into order, then OK: 1 is on top of your graveyard.").assertExists()
+        compose.onNodeWithText("Drag the cards into order, or tap them in order: 1 goes on top.").assertExists()
+        compose.onNodeWithText("Graveyard · 3").assertExists()
+        compose.onAllNodesWithContentDescription("Drag to reorder").assertCountEquals(0)
         compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard.png",
-            "Three of your cards go to your graveyard together: the panel is titled \"Order graveyard\", its hint says \"1 is on top of your graveyard.\", and there is a row for each card with its picture and text, in the order they would lie in by themselves, each with a handle.")
-        compose.onAllNodesWithContentDescription("Drag to reorder").onFirst().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 8f)) }; up() }
+            "Three of your cards go to your graveyard together: the panel is titled \"Order graveyard\", its hint says \"1 goes on top.\", and its one area \"Graveyard\" holds the cards, numbered in the order they would lie in by themselves.")
+        // Dragged past the last card: the Ember Cubs move up
+        val from = inArea("Graveyard", "Storm Spark").fetchSemanticsNode().boundsInRoot
+        val to = inArea("Graveyard", "Ember Cub", 1).fetchSemanticsNode().boundsInRoot
+        inArea("Graveyard", "Storm Spark").performTouchInput {
+            down(center)
+            val way = androidx.compose.ui.geometry.Offset(to.right - from.center.x, to.center.y - from.center.y)
+            repeat(20) { moveBy(way / 20f) }
+            up()
+        }
         compose.waitForIdle()
         compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard-dragged.png",
-            "The same panel after its first row was dragged down one place by its handle: the Ember Cub is now 1, on top of the graveyard, and the Storm Spark 2.")
+            "The same panel after the first card, the Storm Spark, was dragged behind the others: an Ember Cub is now 1, on top of the graveyard, and the Storm Spark 3.")
         compose.onNodeWithText("OK").performClick()
-        assertEquals(listOf<Answer>(Answer.Objects(listOf(cards[1], cards[0], cards[2]))), q.answers)
+        assertEquals(listOf<Answer>(Answer.Objects(listOf(cards[1], cards[2], cards[0]))), q.answers)
     }
 
     // STK-289, STK-178, CR 704.3: creatures that die together with no one card destroying them: the same panel without a source
@@ -587,7 +605,30 @@ class QuestionPanelsTest {
         show(Decision.ChooseObjects(id("order"), kit.me, null, cards, 2, 2, Decision.ChooseObjects.ORDER_INTO_GRAVEYARD), null, withSource = false)
         compose.onNode(hasText("Order graveyard") and isHeading()).assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/questions/order-graveyard-no-source.png",
-            "Two cards go to your graveyard together and no one card put them there (creatures dying of damage at the same time): the same \"Order graveyard\" list, with no source card at its right.")
+            "Two cards go to your graveyard together and no one card put them there (creatures dying of damage at the same time): the same \"Order graveyard\" screen, with no source card at its right.")
+    }
+
+    // STK-289, STK-054, STK-043, CR 701.25a (owner, 2026-12-27): surveil in a game that asks for the order of graveyards: its Graveyard area is numbered too,
+    // and OK sends the choice with the order of both areas
+    @OptIn(arcanum.engine.state.ArcanumTestSetup::class)
+    @Test fun aSurveilOrdersItsGraveyard() {
+        kit.opening()
+        val library = kit.state().player(kit.me).library
+        val cards = kit.scenario.cards(kit.state(), kit.me, library, "Storm Spark").take(2) + kit.scenario.cards(kit.state(), kit.me, library, "Ember Cub").take(2)
+        assertEquals(4, cards.size)
+        val arranging = kit.state().deepCopy().also { it.setup.arrangesGraveyards = true }
+        val q = show(Decision.ChooseObjects(id("surveil"), kit.me, spark(), cards, 0, 4, "Put into your graveyard"), "Surveil 4.", state = arranging)
+        compose.onNodeWithText("Tap a card to move it between Top and Graveyard; drag to order them (1 on top).").assertExists()
+        inArea("Top", "Ember Cub").performClick()
+        compose.waitForIdle()
+        inArea("Top", "Storm Spark").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Graveyard · 2").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/surveil-graveyard-order.png",
+            "Surveil 4 in a game where the order of a graveyard matters: an Ember Cub, then a Storm Spark were tapped into the Graveyard area, which is numbered like Top: the Ember Cub 1, on top of the graveyard.")
+        compose.onNodeWithText("OK").performClick()
+        assertEquals(listOf<Answer>(Answer.Objects(listOf(cards[2], cards[0]))), q.answers)
+        assertEquals(listOf(listOf(cards[1], cards[3]), listOf(cards[2], cards[0])), q.orders.map { it.chosen })
     }
 
     // STK-182, CR 118.12 (owner, 2026-12-24): the ways to pay a cost say on their buttons what each takes, on as many lines as that needs (a button's

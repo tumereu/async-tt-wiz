@@ -33,6 +33,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -119,7 +120,7 @@ class EveryCardColoredTest {
         board.cards.first { card -> card.id in inZone && play().definitions.first { it.digest == card.definition }.definition.faces.first().name == name }
     }
 
-    // TBL-254, TBL-113, TBL-245
+    // TBL-254, TBL-113, TBL-136, TBL-245
     @Test fun theChosenColourIsNamedOnEveryCard() {
         val c = EngineGameFixture.Choices
         val spells = listOf(c.BEAR_GIFT, c.TINTER, c.PLOTTER)
@@ -139,8 +140,13 @@ class EveryCardColoredTest {
         refresh()
         compose.onNode(hasContentDescription("${c.TINTER}, owner Alice", substring = true) and hasContentDescription(", Blue", substring = true))
             .assertExists()
-        captureShot("$SCREENSHOTS/every-card-colored/board.png", "She chose blue: the Tinter's chip says \"Blue\", every other permanent whose " +
-            "colours changed says its colours on its own chip (Bob's Bear \"blue and green\"), and no card's frame changes its tint.")
+        // Owner, 2026-12-27: nothing on the other permanents
+        val board = assertNotNull(alice.play().values).computed
+        val bearId = alice.card("Bear Token", PlayZone.BATTLEFIELD).id
+        assertEquals(emptyList(), board.cards.getValue(bearId).marks)
+        assertEquals(setOf(alice.card(c.TINTER, PlayZone.BATTLEFIELD).id), board.withEffects)
+        captureShot("$SCREENSHOTS/every-card-colored/board.png", "She chose blue: only the Tinter says so, with its chip \"Blue\" and the violet " +
+            "sparkle; Bob's Bear, blue too now, has neither, and no card's frame changes its tint.")
         val inHand = inspect(g, alice, g.a, alice.card(c.PLOTTER, PlayZone.HAND))
         assertEquals(listOf("Red, also blue: ${c.TINTER}"), inHand.single().changes.map { it.text })
         captureShot("$SCREENSHOTS/every-card-colored/inspect-hand.png", "Alice holds a red card in her hand: Inspect lists the colour it had, the one " +

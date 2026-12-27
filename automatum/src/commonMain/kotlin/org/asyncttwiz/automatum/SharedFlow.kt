@@ -141,8 +141,9 @@ class SharedFlow private constructor(
     /**
      * Answers the open decision and then the orders that follow from the same choice ([then], I-D48). While the engine next asks the same player to put all the offered cards of the same source in order (a
      * [Decision.ChooseObjects] of all its options, as scry's "Order on top" and "Order on the bottom" after "Put on the
-     * bottom", CR 701.22), the order in [then] of exactly those cards answers it in the same call. An order the engine
-     * doesn't ask (one card) is left out; whatever is still asked stays open.
+     * bottom", CR 701.22, or cards going to a graveyard together, STK-289), the order in [then] of those cards answers it in the same call;
+     * so does one that also orders cards the engine doesn't ask about (a discarded card a replacement exiles instead, CR 614.6). An order the
+     * engine doesn't ask (one card) is left out; whatever is still asked stays open.
      * @throws IllegalArgumentException when the engine refuses [answer] (nothing changes).
      */
     fun answer(answer: Answer, then: List<Answer.Objects>): EngineRun {
@@ -153,9 +154,9 @@ class SharedFlow private constructor(
             while (left.isNotEmpty()) {
                 val next = pending?.decision as? Decision.ChooseObjects ?: break
                 if (next.player != open.player || next.source != open.source || next.min != next.options.size) break
-                val order = left.firstOrNull { it.chosen.size == next.options.size && it.chosen.toSet() == next.options.toSet() } ?: break
+                val order = left.firstOrNull { it.chosen.containsAll(next.options) } ?: break
                 left.remove(order)
-                perform(Input.Answer(next.id, order))
+                perform(Input.Answer(next.id, Answer.Objects(order.chosen.filter { it in next.options })))
             }
         }
     }

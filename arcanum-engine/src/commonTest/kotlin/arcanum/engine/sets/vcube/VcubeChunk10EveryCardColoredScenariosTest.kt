@@ -159,6 +159,7 @@ class VcubeChunk10EveryCardColoredScenariosTest {
         if (pending is Decision.May) answer(Answer.YesNo(false))
         val copy = state.stack.single { state.obj(it) == null }
         assertEquals(listOf(Color.Red, Color.Green), colors(copy))
+        assertEquals(listOf(Color.Red) to listOf(card(tinter)), view()[copy]!!.coloredWithAll!!.let { it.otherwise to it.by })
     }
 
     // CR 613.7: by timestamp among the color effects: "becomes red" after the Tinter replaces its color, a Tinter after it adds to red

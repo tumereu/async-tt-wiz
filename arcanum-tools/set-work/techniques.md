@@ -302,6 +302,14 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   when declined (CR 608.2c).
 - A set's `<set>Effect`/`<set>Modify` hook sees "You may pay X. If you do, ..." as one merged sentence: keep a rule's groups
   free of "." and of a leading If/When, or it swallows the payment (CR 118.12).
+- "Each player [chooses], then all at once" (CR 101.4) = `Step.ForEach(Each.Players(...), "player", together = true, steps =
+  [Choose(chooser = Bound("player")), Do(...)])`: every choice first, then one event. A vote = `Step.Vote` + `Objects.MostVotes`.
+- "Until <event>" on an exile = `Effect.Move.untilEvent` (CR 610.3). "Just beneath the top N cards" = `Destination.beneathTop`.
+- An enchant ability may name a zone other than the battlefield (`StateBasedActions.enchantedZones`).
+- A wording that reads the order of a graveyard ("the top creature card of your graveyard") uses `Objects.TopOfGraveyard`;
+  a new selector of that kind must also be known to protocol's `GraveyardOrder`, or games never ask for the order (CR 404.3).
+- "Those permanents" of a "whenever you cast a spell that targets ..." trigger = `EventObject(Targeted)`, never `TargetedBy`:
+  the spell may be countered first. A copy of something that died is `EventObject(Before)` (`Sentences.copiedAsItDied`).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;

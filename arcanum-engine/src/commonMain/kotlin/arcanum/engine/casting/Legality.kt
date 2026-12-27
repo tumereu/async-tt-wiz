@@ -144,8 +144,8 @@ internal object Legality {
         }
     }
 
-    /** hou fixes, CR 400.7j: whether [applied] lets [card] be played from where the effect that grants it found it, not from exile. */
-    fun foundElsewhere(applied: AppliedMechanic, card: ObjectId): Boolean =
+    /** hou fixes, CR 400.7j: whether [applied], a permission to play cards from exile, lets [card] be played from where the effect that grants it found it. */
+    fun foundElsewhere(applied: AppliedMechanic, card: ObjectId): Boolean = (applied.mechanic as? Mechanic.MayPlay)?.from == Zone.Exile &&
         (applied.names[arcanum.engine.resolution.Effects.PLAYED_FROM_ELSEWHERE] as? arcanum.engine.state.NamedValue.Objects)?.ids?.contains(card) == true
 
     private fun usedThisTurn(snap: Snapshot, applied: AppliedMechanic): Int {

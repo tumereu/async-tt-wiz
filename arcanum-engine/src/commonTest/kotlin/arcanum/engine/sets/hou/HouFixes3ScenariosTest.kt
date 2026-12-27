@@ -42,6 +42,7 @@ class HouFixes3ScenariosTest {
     private val commandInstead = diversion("Houfix Recall", creature, Zone.Exile, Zone.Command)
     private val landsToGrave = diversion("Houfix Bog", land, Zone.Exile, Zone.Graveyard)
     private val handInstead = diversion("Houfix Clutch", creature, Zone.Exile, Zone.Hand)
+    private val shelfInstead = diversion("Houfix Cubby", creature, Zone.Exile, Zone.Library)
     private val creaturesShutOut = diversion("Houfix Barred Gate", creature, Zone.Battlefield, Zone.Exile, from = Zone.Library)
     private val landsShutOut = diversion("Houfix Sunken Gate", land, Zone.Battlefield, Zone.Exile, from = Zone.Library)
     private val landsNotHeld = diversion("Houfix Spilt Palm", land, Zone.Hand, Zone.Exile)
@@ -242,6 +243,32 @@ class HouFixes3ScenariosTest {
             alice.casts(spell)
             playOut()
             assertEquals(if (found) setOf(elf) else emptySet(), castable(alice), "$spell with $enchantment")
+        }
+    }
+
+    private val heist = Cards.invent("Houfix Heist", "{0}", "Sorcery", "Target opponent exiles the top card of their library. You may play that card this turn.")
+
+    // CR 400.7j: put into a hand or a library instead, hidden zones, that card isn't found: another player's isn't cast at all, one's own only as any card in
+    // the hand (with no permission)
+    @Test
+    fun thatCardIsntFoundInAHiddenZone() {
+        for ((enchantment, found) in listOf(handInstead to false, shelfInstead to false, graveInstead to true, pebble to true)) scenario(players = 3) {
+            alice.hand(heist)
+            bob.battlefield(enchantment)
+            bob.library(elf, "Forest")
+            alice.casts(heist, target = "bob")
+            playOut()
+            assertEquals(if (found) setOf(elf) else emptySet(), castable(alice), "with $enchantment")
+        }
+        for ((enchantment, zone) in listOf(handInstead to Zone.Hand, shelfInstead to Zone.Library)) scenario {
+            alice.battlefield(enchantment)
+            alice.hand(spark)
+            alice.library(elf, "Forest")
+            alice.casts(spark)
+            playOut()
+            expect { elf.zone shouldBe zone }
+            val casts = Engine.options(state, alice.id).filterIsInstance<Input.Cast>()
+            assertEquals(if (zone == Zone.Hand) listOf(null) else emptyList(), casts.map { it.way.permission }, "with $enchantment")
         }
     }
 

@@ -139,8 +139,8 @@ class BlbChunk04ValiantAndExpendTest {
         ),
     )
 
-    // CR 118.12: "You may put it onto the battlefield if it's your turn. If you don't put it onto the battlefield, put it
-    // into your hand." is a choice to put it there, only on your turn; otherwise it goes to the hand
+    // CR 400.7j, 608.2c, 614.6: "You may put it onto the battlefield if it's your turn. If you don't put it onto the battlefield, put it
+    // into your hand." is a choice to put it there, only on your turn; the card goes to the hand unless it arrived on the battlefield
     @Test
     fun whiskerdalePathfinder() = card(
         name = "Whiskerdale Pathfinder",

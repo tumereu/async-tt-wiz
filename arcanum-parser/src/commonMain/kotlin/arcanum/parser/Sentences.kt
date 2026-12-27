@@ -5219,7 +5219,8 @@ internal class Sentences(
 
     /** hou fixes: what steps say of [objects] (named [name], if a name): [rename] says it of those named [to] instead. Not what looks only at those [inZone],
      * nor (with [exceptActions]) what moves or casts them or lets a player play them, nor a binding of them. [now]: the name of the new objects they became,
-     * for what is done to them: a name from before the move finds nothing there any more (CR 400.7, 400.7j; [acted]: something is done to them). */
+     * for what is done to them: a name from before the move finds nothing there any more (CR 400.7, 400.7j; [acted]: something is done to them, or to each
+     * of them in turn). */
     private inner class ArrivedNames(val objects: JsonElement, val name: String?, val to: String, val inZone: String, val exceptActions: Boolean, val now: String? = null) {
         var used = false
         var acted = false
@@ -5229,7 +5230,7 @@ internal class Sentences(
         private fun actedOn(e: JsonObject, now: String): JsonElement {
             val key = if (e["type"] == TYPE_DO) "effect" else "choice"
             val inner = e[key] as? JsonObject ?: return e
-            val moves = inner["type"] == TYPE_MOVE || inner["type"] == TYPE_CAST
+            val moves = exceptActions && (inner["type"] == TYPE_MOVE || inner["type"] == TYPE_CAST)
             fun found(value: JsonElement): JsonElement = when {
                 value == objects -> { acted = true; used = true; boundJson(now) }
                 // "to that creature", the objects a continuous effect affects
@@ -5240,9 +5241,22 @@ internal class Sentences(
                 if (k != key) rename(v)
                 else JsonObject(inner.mapValues { (part, value) ->
                     if (moves && (part == "objects" || part == "to")) value
-                    else if (part in ACTED_ON) found(value) else rename(value)
+                    // a damage source is the new permanent; one that isn't on the battlefield is what it last was there (CR 608.2h)
+                    else if (part in ACTED_ON || part == "source" && now == to) found(value) else rename(value)
                 })
             })
+        }
+
+        /** [e] is a "for each" over (some of) [objects]: over the new ones, [now], when something is done to each ("put a +1/+1 counter on it"; moving or
+         * casting it too: it is done only for those that arrived), else over those [to]. */
+        private fun forEach(e: JsonObject, now: String): JsonElement {
+            val bind = e["bind"].string() ?: return e
+            val each = ArrivedNames(boundJson(bind), bind, bind, inZone, exceptActions = false, now = bind)
+            each.rename(e.getValue("steps"))
+            if (each.acted) acted = true
+            val over = ArrivedNames(objects, name, if (each.acted) now else to, inZone, exceptActions).rename(e.getValue("each"))
+            used = true
+            return JsonObject(e + ("each" to over) + ("steps" to rename(e.getValue("steps"))))
         }
 
         fun rename(e: JsonElement): JsonElement = when (e) {
@@ -5253,6 +5267,7 @@ internal class Sentences(
                 e["type"] == TYPE_AND && inZone in e.toString() -> e
                 e["type"] == TYPE_BIND && e["bind"].string() == to -> e
                 exceptActions && permitsPlay(e) -> e
+                now != null && e["type"] == TYPE_FOR_EACH && ArrivedNames(objects, name, to, inZone, exceptActions).uses(e.getValue("each")) -> forEach(e, now)
                 now != null && (e["type"] == TYPE_DO || e["type"] == TYPE_CHOOSE) -> actedOn(e, now)
                 else -> {
                     val lookedAtThere = e["filter"]?.toString()?.contains(inZone) == true
@@ -9365,7 +9380,7 @@ internal class Sentences(
     }
 
     /** hou: sentences changing the steps before them; regexes in [Hou]. */
-    private fun houModify(sentence: String, steps: List<Step>): List<Step>? {
+    private fun houModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         val last = (steps.lastOrNull() as? Step.Do)?.effect
         // hou chunk 05: Nicol Bolas, God-Pharaoh, "Until end of turn, you may cast that card without paying its mana cost." after an exile until a
         // card is found: a permission on that card for the rest of the turn while it stays exiled (CR 611.2a, 400.7), not a cast as the ability
@@ -9385,6 +9400,17 @@ internal class Sentences(
             return steps + Step.If(arcanum.api.Condition.ObjectMatches(target, filter), then = listOf(
                 Step.Do(Effect.Reveal(Objects.Each(handOf(player)))),
                 Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.SameNameAs(target), handOf(player))), Destination(Zone.Exile)))))
+        }
+        // hou fixes: "For each creature put onto the battlefield this way, [do something to it].": once for each permanent the move before put there, about
+        // the new object it is there (CR 400.7j; [ArrivedNames]: not one a replacement effect sent elsewhere, CR 614.6)
+        Hou.FOR_EACH_PUT_ONTO_BATTLEFIELD.matchEntire(sentence)?.let { m ->
+            val move = steps.lastOrNull { ((it as? Step.Do)?.effect as? Effect.Move)?.to?.zone == Zone.Battlefield }.let { (it as? Step.Do)?.effect as? Effect.Move } ?: return null
+            val put = move.postBind?.let { Objects.Bound(it) } ?: move.objects.takeIf { it is Objects.Bound || it is Objects.Target } ?: return null
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val (it, that) = context.it to context.that
+            context.it = Objects.Bound("permanent"); context.that = context.it
+            val each = try { effect(m.groupValues[2].replaceFirstChar { c -> c.uppercase() }, context) } finally { context.it = it; context.that = that }
+            return steps + Step.ForEach(arcanum.api.Each.Objects(Objects.Where(put, filter)), bind = "permanent", steps = each ?: return null)
         }
         return null
     }
@@ -11951,7 +11977,7 @@ internal class Sentences(
         domModify(sentence, steps, context)?.let { return it } // dom
         rixModify(sentence, steps, context)?.let { return it } // rix
         akhModify(sentence, steps, context)?.let { return it } // akh
-        houModify(sentence, steps)?.let { return it } // hou
+        houModify(sentence, steps, context)?.let { return it } // hou
         kldModify(sentence, steps, context)?.let { return it } // kld
         soiModify(sentence, steps, context)?.let { return it } // soi
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
@@ -23501,7 +23527,7 @@ internal class Sentences(
         val ACTS_ON_MOVED = Regex("""\bthen return (?:that card|those cards|it|them) to the battlefield\b|\bcast [^.]*from among them\b""")
         /** "You may play them this turn", "you may cast that card" ([ACTS_ON_MOVED], when it is those the move named: [playsMoved]). */
         val PLAYS_MOVED = Regex("""\b(?:play|cast) (?:them|that card|those cards|(?:one|up to \w+) of (?:them|those cards))\b""")
-        val ACTED_ON = setOf("objects", "affects", "to", "first", "second", "with", "what", "from")
+        val ACTED_ON = setOf("objects", "affects", "to", "first", "second", "with", "what", "from", "attachedTo", "redirectTo", "excessTo", "creature", "card", "recipients", "onto")
         val THIS_WAY_SENTENCE_END = Regex("""(?<=[.!])\s+""")
         val PLAY = Regex("""\b(?:play|cast)\b""")
         val WHILE_EXILED = Regex("""\bremains? exiled\b|\bfrom exile\b|\bexiled cards?\b""")
@@ -23509,6 +23535,7 @@ internal class Sentences(
         val EXILE = kotlinx.serialization.json.Json.encodeToJsonElement(Zone.serializer(), Zone.Exile)
         val TYPE_APPLY = JsonPrimitive("apply")
         val TYPE_MAY_PLAY = JsonPrimitive("may-play")
+        val TYPE_FOR_EACH = JsonPrimitive("for-each")
         val TYPE_CHOOSE = JsonPrimitive("choose")
         val TYPE_PAY = JsonPrimitive("pay")
         val TYPE_AND = JsonPrimitive("and")

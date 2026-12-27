@@ -144,4 +144,19 @@ class HouFixesTest {
                     Affected.Objects(Objects.Each(ObjectFilter.And(listOf(creature, theirs)))), Duration.UntilYourNextTurn)))))),
     )
     private val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))
+
+    // CR 400.7j, 614.6: each of the permanents those cards became, not one exiled instead; its counter is put on that permanent
+    @Test
+    fun forEachCreaturePutOntoTheBattlefieldThisWay() = card(
+        name = "Feast of the Hour", cost = "{3}{G}", type = "Sorcery",
+        text = "Look at the top five cards of your library. You may put any number of creature cards from among them onto the battlefield. Put the rest on the bottom of your library in a random order. For each creature put onto the battlefield this way, put a +1/+1 counter on it.",
+    ) parsesTo abilities(
+        spell(
+            doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(5), fromTop = true), Players.You, bind = "seen")),
+            Step.Choose(Choice.Objects(creature, n(0), null, from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
+            doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield), postBind = "put onto the battlefield this way", arrivedOnly = true)),
+            doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
+            Step.ForEach(Each.Objects(Objects.Where(Objects.Bound("put onto the battlefield this way"), creature)), "permanent", listOf(counters(Objects.Bound("permanent")))),
+        ),
+    )
 }

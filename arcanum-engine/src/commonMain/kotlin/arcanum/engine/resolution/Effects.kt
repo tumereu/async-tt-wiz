@@ -1856,7 +1856,9 @@ internal object Effects {
         // replacement effect put it into instead (one that moves later is a new object, CR 400.7)
         // hou fixes: not among "cards exiled with this permanent", the ones it keeps: those are only the cards really exiled (CR 607.2a, 614.6)
         if (affects is Affected.Objects && affects.objects !is Objects.Remembered && mechanics.any { it is Mechanic.MayPlay && it.from == Zone.Exile }) {
-            val elsewhere = e.objects(affects.objects).filter { id -> act.state.obj(id)?.zone.let { it == Zone.Graveyard || it == Zone.Command } }
+            // hou fixes: a card in a zone the effect names itself has its permission there ("Mill a card. You may play that card this turn.", CR 701.17c)
+            val named = mechanics.mapNotNull { (it as? Mechanic.MayPlay)?.from }
+            val elsewhere = e.objects(affects.objects).filter { id -> act.state.obj(id)?.zone.let { (it == Zone.Graveyard || it == Zone.Command) && it !in named } }
             if (elsewhere.isNotEmpty()) names = names.with(PLAYED_FROM_ELSEWHERE, NamedValue.Objects(elsewhere))
         }
         val layered = fixed.any { it.layer != null }

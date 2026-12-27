@@ -436,7 +436,7 @@ class DskChunk07DeliriumTest {
         ),
     )
 
-    /** "If you don't put the card onto the battlefield": whether the "you may" was taken (CR 118.12, D40). */
+    /** "If you don't put the card onto the battlefield": whether it arrived there, not whether the "you may" was taken (CR 400.7j, 608.2c, 614.6). */
     @Test
     fun wickerworkReaper() = card(
         name = "Wickerwork Reaper",

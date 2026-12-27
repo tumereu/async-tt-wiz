@@ -19,4 +19,9 @@ internal object Bfz {
     val RETURN_THAT_CARD_TO_BATTLEFIELD = Regex("""Return that (?:(.+) )?card to the battlefield( tapped)?\.""")
     // bfz chunk 02: "If that land is a Plains, you may return that nonland permanent card to the battlefield instead."
     val IF_YOU_MAY_INSTEAD = Regex("""If ([^.]+?), you may ([^.]+) instead\.""")
+    // bfz chunk 04: Munda, Ambush Leader, "you may look at the top four cards of your library. If you do, …"
+    val LOOK_AT_THE_TOP = Regex("""Look at the top (?:card|\w+ cards) of your library""")
+    // bfz chunk 04: "Reveal any number of Ally cards from among them, then put those cards on top of your library in any order and the rest on the
+    // bottom in any order."
+    val REVEAL_ANY_NUMBER_ON_TOP_REST_BOTTOM = Regex("""Reveal any number of (.+?) cards from among them, then put those cards on top of your library in any order and the rest on the bottom(?: of your library)? in (any|a random) order\.""")
 }

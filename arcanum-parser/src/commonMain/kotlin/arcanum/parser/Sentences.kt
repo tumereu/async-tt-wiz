@@ -6033,6 +6033,19 @@ internal class Sentences(
             if (m.groupValues[1].isNotEmpty() && slot.name != Filters.slotName("${m.groupValues[1]} card")) return null
             return listOf(Step.Do(Effect.Move(Objects.Target(slot.name), Destination(Zone.Battlefield, tapped = m.groupValues[2].isNotEmpty()))))
         }
+        // Munda, Ambush Leader: any number of the cards just looked at, revealed and kept on top in an order of the player's choice, the rest under the
+        // library in an order of their choice too (CR 401.4)
+        Bfz.REVEAL_ANY_NUMBER_ON_TOP_REST_BOTTOM.matchEntire(sentence)?.let { m ->
+            val seen = Objects.Bound(context.seen ?: return null)
+            val revealed = Objects.Bound("revealed")
+            val filter = Filters.noun("${m.groupValues[1]} card") ?: return null
+            context.picked = "revealed"
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null, from = seen), bind = "revealed", chooser = Players.You),
+                Step.Do(Effect.Reveal(revealed)),
+                Step.Do(Effect.Move(Objects.Except(seen, revealed), Destination(Zone.Library, libraryPosition = -1, randomOrder = m.groupValues[2] == "a random"),
+                    keptOnTop = revealed)),
+                Step.Do(Effect.Reorder(revealed, chooser = Players.You)))
+        }
         // Unnatural Aggression: the target those words named, a replacement for the rest of the turn (CR 608.2c, 614.1a)
         Bfz.IF_THE_TARGET_WOULD_DIE_THIS_TURN.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
@@ -15544,6 +15557,12 @@ internal class Sentences(
                 return khmModify(Khm.IF_YOU_DO_IT_ENTERS_TAPPED, permission, context) ?: return@let
             }
             val action = m.groupValues[1].replaceFirstChar { it.uppercase() }
+            // bfz chunk 04: Munda, "you may look at the top four cards of your library. If you do, …": looking can always be done, so everything after
+            // it is part of the one choice (CR 608.2c-d)
+            if (Bfz.LOOK_AT_THE_TOP.matches(action)) {
+                val look = effect("$action.", context) ?: return@let
+                return listOf(Step.May(look + (ifYouDo(m.groupValues[2], context) ?: return@let), player = Players.You))
+            }
             // trk chunk 09: "you may put a land card from your hand onto the battlefield. If you do, …": a choice of zero or one card, done
             // when a card was put onto the battlefield
             if (YOU_MAY_PUT_FROM_HAND.matches("You may ${m.groupValues[1]}.")) {

@@ -35,6 +35,8 @@ internal class Batched(
     val attackChosen: Boolean = false,
     /** khm fixes: the rest of the move's effect, once its objects have moved (what each became). */
     val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
+    /** cr 32: a destruction's name for the permanents destroyed "this way", as they were: only those that moved (CR 608.2c, 702.12b). */
+    val destroyed: String? = null,
 )
 
 /**
@@ -287,6 +289,7 @@ internal object Steps {
         if (moving.isEmpty()) return
         val moved = Actions.move(act, cause, moving.flatMap { it.moves }, noRegeneration = moving.any { it.noRegeneration })
         moving.forEach { b ->
+            b.destroyed?.let { name -> b.scope.bind(name, NamedValue.Objects(b.moves.map { it.id }.filter { it in moved })) }
             b.scope.bind(b.postBind, NamedValue.Objects(b.moves.flatMap { moved.all(it.id) }))
         }
         moving.forEach { b -> b.then?.invoke(moved) }
@@ -345,7 +348,11 @@ internal object Steps {
             val creating = step.steps.takeWhile(::createsToken)
             if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
             val rest = step.steps.drop(creating.size)
-            if (rest.isNotEmpty()) scopes.forEach { if (!gone(it, step)) askingFor(it, step.bind, scopes) { run(it, rest) } }
+            // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it
+            val first = rest.firstOrNull()?.let { s -> scopes.map { Effects.asResolvesNow(it, s) } }.orEmpty()
+            if (rest.isNotEmpty()) scopes.forEachIndexed { i, sc ->
+                if (!gone(sc, step)) askingFor(sc, step.bind, scopes) { run(sc, listOf(first[i]) + rest.drop(1)) }
+            }
         }
         // Names bound inside the loop become the group of all of them (CR 608.2c)
         var merged = outer
@@ -382,7 +389,8 @@ internal object Steps {
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
-        together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, bind, scopes) { run(it, s, sacrificing) }; it.batch = null } }
+        val each = scopes.map { Effects.asResolvesNow(it, s) }
+        together(scope) { scopes.forEachIndexed { i, sc -> sc.batch = scope.batch; askingFor(sc, bind, scopes) { run(sc, each[i], sacrificing) }; sc.batch = null } }
     }
 
     /** ogw chunk 02: [steps] one after another, each for all of [scopes] at once, its zone changes and tokens one event (CR 608.2f): what a replacement

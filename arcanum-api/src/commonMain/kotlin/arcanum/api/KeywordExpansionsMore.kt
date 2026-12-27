@@ -90,7 +90,8 @@ internal object KeywordExpansionsMore {
             listOf(Ability.Triggered(yourUpkeep, Instructions(steps = listOf(
                 Step.Do(Effect.PutCounters(Objects.Self, AGE, Value.Fixed(1))),
                 Step.Pay(times(keyword.cost, ages), payer = Players.You, bind = "upkeep"),
-                Step.If(Condition.Not(Condition.Did("upkeep")), listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You))))))))
+                Step.If(Condition.Not(Condition.Did("upkeep")), listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You)))))),
+                interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Battlefield))))
         }
         // CR 702.128a: "[Cost], Exile this card from your graveyard: Create a token that's a copy of this card, except it's white, it has
         // no mana cost, and it's a Zombie in addition to its other types. Activate only as a sorcery."; akh chunk 04: the token is
@@ -439,12 +440,12 @@ internal object KeywordExpansionsMore {
         ActivationRules(timing = Timing.Sorcery, activatedBy = PlayerFilter.You), functionsIn = listOf(Zone.Graveyard))
 
     /** [cost] paid [times] times (cumulative upkeep's "for each age counter", CR 702.24a): its mana parts [times] times, the
-     * counted parts ("Discard a card", "Pay 2 life", "Sacrifice a creature") [times] as many; a part that can't be scaled
-     * becomes [CostPart.Manual]. */
+     * counted parts ("Discard a card", "Pay 2 life", "Sacrifice a creature") [times] as many. cr 33: each choice is made separately for
+     * each, so counters come from among the objects chosen, and any other part is paid that many times ([CostPart.Repeated]). */
     private fun times(cost: Cost, times: Value) = Cost(cost.parts.map { part ->
         fun scaled(amount: Value): Value? = (amount as? Value.Fixed)?.value?.let { if (it == 1) times else Value.Times(times, it) }
         fun scaledObjects(what: CostObjects): CostObjects? = when (what) {
-            is CostObjects.Choose -> what.count?.takeIf { what.total == null }?.let { scaled(it) }?.let { what.copy(count = it) }
+            is CostObjects.Choose -> what.count?.takeIf { what.total == null && what.shared == null && what.distinct == null }?.let { scaled(it) }?.let { what.copy(count = it) }
             else -> null
         }
         when (part) {
@@ -453,14 +454,19 @@ internal object KeywordExpansionsMore {
             is CostPart.PayEnergy -> scaled(part.amount)?.let { part.copy(amount = it) }
             is CostPart.Mill -> scaled(part.count)?.let { part.copy(count = it) }
             is CostPart.GetCounters -> scaled(part.amount)?.let { part.copy(amount = it) }
-            is CostPart.PutCounters -> scaled(part.amount)?.let { part.copy(amount = it) }
-            is CostPart.RemoveCounters -> scaled(part.amount)?.let { part.copy(amount = it) }
+            is CostPart.PutCounters -> if (part.on is CostObjects.Choose) null else scaled(part.amount)?.let { part.copy(amount = it) }
+            is CostPart.RemoveCounters -> when (val from = part.from) {
+                is CostObjects.Choose -> if (part.distributed) scaled(part.amount)?.let { part.copy(amount = it) }
+                    else if (from.count == Value.Fixed(1) && part.amount == Value.Fixed(1) && !from.upTo) part.copy(amount = times, from = from.copy(count = null), distributed = true)
+                    else null
+                else -> scaled(part.amount)?.let { part.copy(amount = it) }
+            }
             is CostPart.Discard -> scaledObjects(part.what)?.let { part.copy(what = it) }
             is CostPart.Sacrifice -> scaledObjects(part.what)?.let { part.copy(what = it) }
             is CostPart.Exile -> scaledObjects(part.what)?.let { part.copy(what = it) }
             is CostPart.ReturnToHand -> scaledObjects(part.what)?.let { part.copy(what = it) }
             is CostPart.TapObjects -> scaledObjects(part.what)?.let { part.copy(what = it) }
             else -> null
-        } ?: CostPart.Manual("$part for each age counter")
+        } ?: CostPart.Repeated(Cost(listOf(part)), times)
     })
 }

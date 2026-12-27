@@ -737,7 +737,7 @@ internal object Payment {
                 move(ids, Zone.Graveyard, listOf(Meaning.Milled), null, null)
             }
             // Reminder text the definition can't express: left to the players (P4)
-            is CostPart.Manual -> Unit
+            is CostPart.Manual, is CostPart.Repeated -> Unit
             // mkm fix: the secret choice the source keeps is revealed: no longer marked secret
             is CostPart.RevealChoice -> {
                 val o = recorder.state.obj(plan.sourceId) ?: refuse("It's gone")

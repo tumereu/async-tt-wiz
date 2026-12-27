@@ -44,6 +44,24 @@ internal object Costs {
     /** blb: the forage question's sentence (CR 701.61a). */
     const val FORAGE_TEXT = "To forage, exile three cards from your graveyard or sacrifice a Food."
 
+    // cr 33
+    /** [cost] with each [CostPart.Repeated] as the parts it is paid as now: its cost that many times, amounts of one thing (life, energy, milled cards)
+     * added up, since they must be there together (CR 702.24a, 118.3, 119.4). */
+    fun spelledOut(scope: Scope, cost: Cost): Cost {
+        if (cost.parts.none { it is CostPart.Repeated }) return cost
+        fun total(amount: arcanum.api.Value, n: Int) = arcanum.api.Value.Fixed(scope.value(amount).coerceAtLeast(0) * n)
+        return Cost(cost.parts.flatMap { part ->
+            if (part !is CostPart.Repeated) return@flatMap listOf(part)
+            val n = scope.value(part.times).coerceAtLeast(0)
+            spelledOut(scope, part.cost).parts.flatMap { p -> when (p) {
+                is CostPart.PayLife -> listOf(p.copy(amount = total(p.amount, n)))
+                is CostPart.PayEnergy -> listOf(p.copy(amount = total(p.amount, n)))
+                is CostPart.Mill -> listOf(p.copy(count = total(p.count, n)))
+                else -> List(n) { p }
+            } }
+        })
+    }
+
     /** Whether [payer] can pay all of [cost] (CR 118.3): each part, and (aer sweep) all of them together, each object paying one part. */
     fun canPay(scope: Scope, payer: PlayerId, cost: Cost): Boolean =
         cost.parts.all { canPay(scope, payer, it) || afterMana(scope, payer, it, cost.parts) } && (cost.parts.size < 2 || ways(cost.parts).any { together(scope, payer, it) })
@@ -95,7 +113,8 @@ internal object Costs {
             // An X nothing defines may be chosen as 0 (CR 107.3f)
             // mid chunk 10: "pay {2}{R} any number of times": paying it 0 times is always possible (CR 603.12a)
             is CostPart.Mana, CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.ManaCostOf, is CostPart.Waterbend -> manaPayable(scope, payer, part)
-            is CostPart.Manual -> false
+            // (a repeated cost is spelled out before it is asked, [spelledOut])
+            is CostPart.Manual, is CostPart.Repeated -> false
             CostPart.TapSelf, CostPart.UntapSelf, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.Sacrifice, is CostPart.Discard,
             is CostPart.Exile, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary, is CostPart.Reveal, is CostPart.RemoveCounters,
             is CostPart.PutCounters -> suffices(scope, use(scope, payer, part)!!)
@@ -246,7 +265,9 @@ internal object Costs {
     /** [parts] as each choice between ways to pay makes them (CR 118.12, 701.61a); a keyword action as the cost it stands for. */
     private fun ways(parts: List<CostPart>): List<List<CostPart>> = parts.fold(listOf(emptyList<CostPart>())) { found, written ->
         val part = if (written is CostPart.Action) arcanum.engine.casting.Costs.asCostPart(written) else written
-        if (part is CostPart.OneOf) found.flatMap { before -> part.options.flatMap { ways(it.parts) }.map { before + it } } else found.map { it + part }
+        if (part is CostPart.OneOf) found.flatMap { before -> part.options.flatMap { ways(it.parts) }.map { before + it } }
+            // cr 33: the same choice many times over: which of them chose what makes no difference
+            .let { all -> if (all.size <= MAX_TRIED) all else all.distinctBy { way -> way.groupingBy { it }.eachCount() } } else found.map { it + part }
     }
 
     /** Whether the object parts among [uses], in the order they are paid, can each have objects of their own. */
@@ -390,7 +411,7 @@ internal object Costs {
         if (cost.parts.none { it !is CostPart.Mana && arcanum.engine.casting.Costs.growsWithAnnounced(it) && ANNOUNCED_X in it.toString() }) return cost
         val same = cost.copy(parts = cost.parts.map { if (it is CostPart.Mana && it.x == null && hasX(it.cost)) it.copy(x = arcanum.api.Value.Announced("X")) else it })
         fun payable(x: Int): Boolean {
-            val tried = Scope(scope.act, scope.cause, scope.names.with("X", NamedValue.Number(x)), scope.event, scope.actor, scope.batch, scope.entering)
+            val tried = Scope(scope.act, scope.cause, scope.names.with("X", NamedValue.Number(x)), scope.event, scope.actor, scope.batch, scope.entering, scope.seen)
             return canPay(tried, payer, Cost(same.parts + later))
         }
         var most = 0
@@ -504,7 +525,7 @@ internal object Costs {
             is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { payMana(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less), later) }
             is CostPart.ManaCostOf -> manaCostOf(scope, part)?.let { payMana(scope, payer, it, later) }
             // Can't be paid (canPay), so never chosen
-            is CostPart.Manual -> Unit
+            is CostPart.Manual, is CostPart.Repeated -> Unit
             CostPart.TapSelf -> scope.self?.let { Actions.tap(act, listOf(it), true, listOf(Meaning.Paid), cause) }
             CostPart.UntapSelf -> scope.self?.let { Actions.tap(act, listOf(it), false, listOf(Meaning.Paid)) }
             is CostPart.TapObjects -> {

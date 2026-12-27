@@ -203,6 +203,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 is CostPart.ReturnToHand -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.Exile -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PutOnBottomOfLibrary -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
+                is CostPart.PutIntoGraveyard -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.Discard -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PayLife -> life += arcanum.engine.mana.LifeAmount.of(snap.state, player, eval, part.amount)
                 is CostPart.Loyalty -> needed += sourceId
@@ -924,6 +925,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                     val bindNames = when (part) {
                         is CostPart.Exile -> listOf(part.preBind, part.postBind)
                         is CostPart.PutOnBottomOfLibrary -> listOf(part.preBind, part.postBind)
+                        is CostPart.PutIntoGraveyard -> listOf(part.preBind, part.postBind)
                         is CostPart.Sacrifice -> listOf(part.preBind, part.postBind)
                         is CostPart.Discard -> listOf(part.preBind, part.postBind)
                         is CostPart.ReturnToHand -> listOf(part.preBind, part.postBind)
@@ -1447,6 +1449,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             is CostPart.Discard -> part.preBind
             is CostPart.Exile -> part.preBind
             is CostPart.PutOnBottomOfLibrary -> part.preBind
+            is CostPart.PutIntoGraveyard -> part.preBind
             is CostPart.ReturnToHand -> part.preBind
             else -> null
         }
@@ -1542,6 +1545,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             is CostPart.Discard, is CostPart.Reveal, is CostPart.Action -> true
             is CostPart.Exile -> part.from == arcanum.api.Zone.Hand || arcanum.api.Zone.Hand in part.alsoFrom
             is CostPart.PutOnBottomOfLibrary -> part.from == arcanum.api.Zone.Hand
+            is CostPart.PutIntoGraveyard -> part.from == arcanum.api.Zone.Hand
             else -> false
         }
 

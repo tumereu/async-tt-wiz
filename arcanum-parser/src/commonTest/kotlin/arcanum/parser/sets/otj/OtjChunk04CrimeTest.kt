@@ -174,7 +174,7 @@ class OtjChunk04CrimeTest {
             counters(Objects.Self),
             Step.Choose(Choice.Objects(and(cardFilter, inZone(Zone.Graveyard)), n(0), n(1)), bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled").thisWay(),
-            ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), creature),
+            ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("exiled"), creature)), Comparison.AtLeast, n(1)),
                 Step.May(listOf(doing(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(Objects.Bound("exiled"))), Affected.Objects(Objects.Self), Duration.EndOfTurn))),
                     Players.You)),
             perTurn = 1,

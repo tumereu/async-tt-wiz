@@ -447,7 +447,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         for (i in state.log.indices.reversed()) {
             val change = state.log[i].change as? arcanum.engine.change.Change.Combat ?: continue
             val before = change.before ?: return emptyList()
-            before.blockers.filter { id in it.attackers }.takeIf { it.isNotEmpty() }?.let { blockers -> return blockers.map { it.id } }
+            if (before.attackers.any { it.id == id }) return before.blockers.filter { id in it.attackers }.map { it.id }
         }
         return emptyList()
     }
@@ -643,7 +643,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // mkm: declared as an attacker this combat, still attacking or not (CR 506.4)
             ObjectFilter.AttackedThisCombat -> declaredAttackers().any { it.id == id }
             // reaudit cr 01: CR 506.5: attacking, and no other creature is, whatever was declared
-            ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().map { it.id } == listOf(id)
+            // soi close: one that has left the battlefield as it last was there (CR 608.2h)
+            ObjectFilter.AttackingAlone -> state.combat?.isAttackingAlone(id) == true || (o == null && lki(id)?.attackingAlone == true)
             // msh: a target of one of these spells or abilities (CR 115.1)
             is ObjectFilter.TargetedBy -> objects(filter.objects).any { item ->
                 state.stackItems[item]?.targets?.values?.any { refs -> refs.any { it == TargetRef.Object(id) } }
@@ -702,11 +703,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // iko fixes: a creature that left the battlefield is removed from combat (CR 506.4), but its blockers stay blocking creatures
             // (CR 509.1h); "each creature blocking it" of that creature is read from how it was blocked before it left (CR 608.2h)
             is ObjectFilter.Blocking -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().any { b -> b.id == id &&
-                (b.attackers.any { it in them } || them.any { a -> state.combat?.attackers.orEmpty().none { it.id == a } && id in blockedBefore(a) }) } }
+                (b.attackers.any { it in them } || them.any { a -> state.combat?.attackers.orEmpty().none { it.id == a } && id in blockedBefore(a) }) } ||
+                // soi fixes: a blocker that has left the battlefield itself was blocking what it blocked as it left (CR 608.2h)
+                (them.isNotEmpty() && o == null && lki(id)?.blocking == true && attackersBlockedBefore(id).any { it in them }) }
             // thb sweep: a blocker that left the battlefield is removed from combat (CR 506.4), but the creatures it blocked stay blocked (CR
             // 509.1h); "each creature blocked by it" of that blocker is read from what it blocked before it left (CR 608.2h)
             is ObjectFilter.BlockedBy -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().let { blockers -> blockers.any { b ->
-                b.id in them && id in b.attackers } || them.any { b -> blockers.none { it.id == b } && id in attackersBlockedBefore(b) } } }
+                b.id in them && id in b.attackers } || them.any { b -> blockers.none { it.id == b } && id in attackersBlockedBefore(b) } } ||
+                // soi fixes: so was a blocked attacker blocked by those that blocked it as it left
+                (them.isNotEmpty() && o == null && lki(id)?.blocked == true && blockedBefore(id).any { it in them }) }
             ObjectFilter.SummoningSick -> o != null && summoningSick(o, controllerOf(id))
             ObjectFilter.Paired -> arcanum.engine.soulbond.Soulbond.partner(state, id) != null
             is ObjectFilter.HasCounter -> counterList(id)?.let { counters ->
@@ -735,7 +740,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.CouldBeTargetedBy -> objects(filter.spell).any { spell -> arcanum.engine.casting.Targets.couldTarget(board, spell, id) }
             is ObjectFilter.Attached -> {
                 val toOk = filter.to?.let { to ->
-                    val a = o?.attachedTo
+                    // soi sweep: one that left: what it was attached to as it last existed (CR 608.2h), as for its own attachments
+                    val a = if (o == null) lki(id)?.attachedTo else o.attachedTo
                     a is TargetRef.Object && a.id in objects(to)
                 } ?: true
                 val attachmentsOk = filter.attachments?.let { f ->
@@ -748,7 +754,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 } ?: true
                 // isd chunk 07: attached to one of these players (CR 303.4e)
                 val toPlayersOk = filter.toPlayers?.let { p ->
-                    val a = o?.attachedTo
+                    val a = if (o == null) lki(id)?.attachedTo else o.attachedTo
                     a is TargetRef.Player && a.id in players(p)
                 } ?: true
                 toOk && attachmentsOk && toPlayersOk
@@ -782,10 +788,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // woe: an Adventure in its copiable values, used or not (CR 716.2a, b)
             ObjectFilter.HasAdventure -> arcanum.engine.view.Copiable(state).values(id)?.faceUp?.let { it.layout == arcanum.api.Layout.Adventure && it.faces.size > 1 } == true
             // spm: modified (CR 700.9): a counter on it, an Equipment attached, or an Aura its controller controls attached
-            ObjectFilter.Modified -> (counterList(id)?.any { it.count > 0 } == true) || state.phasedIn.any { other ->
-                val a = state.obj(other)?.attachedTo
-                a is TargetRef.Object && a.id == id && characteristics(other)?.let { oc ->
-                    oc.hasSubtype(Subtype("Equipment")) || (oc.hasSubtype(Subtype("Aura")) && controllerOf(other) == controllerOf(id))
+            // soi sweep: one that left: what was attached to it as it last existed ("Destroy target creature. If it was modified, …", CR 608.2h)
+            ObjectFilter.Modified -> (counterList(id)?.any { it.count > 0 } == true) || (if (o == null) lki(id)?.attachments.orEmpty()
+                else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id }).any { other ->
+                characteristics(other)?.let { oc ->
+                    oc.hasSubtype(Subtype("Equipment")) || (oc.hasSubtype(Subtype("Aura")) && lastController(other) == lastController(id))
                 } == true
             }
             is ObjectFilter.SingleTarget -> {
@@ -852,10 +859,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         Status.PhasedOut -> o?.phasedOut == true
         // fra: one that left is read as it last existed (CR 608.2h)
         Status.Attacking -> state.combat?.attackers.orEmpty().any { it.id == id } || (o == null && lki(id)?.attacking == true)
-        Status.Blocking -> state.combat?.blockers.orEmpty().any { it.id == id }
-        Status.Blocked -> state.combat?.attackers.orEmpty().any { it.id == id && it.blocked }
+        // soi fixes: so are these (CR 608.2h, 113.7a, 506.4); one still on the battlefield but removed from combat is none of them
+        Status.Blocking -> state.combat?.isBlocking(id) == true || (o == null && lki(id)?.blocking == true)
+        Status.Blocked -> state.combat?.isBlocked(id) == true || (o == null && lki(id)?.blocked == true)
         // CR 509.1h, 508.4d: unblocked once blockers are declared
-        Status.Unblocked -> state.combat?.let { c -> c.blocksDecided && c.attackers.any { it.id == id && !it.blocked } } == true
+        Status.Unblocked -> state.combat?.isUnblocked(id) == true || (o == null && lki(id)?.unblocked == true)
         Status.Goaded -> o?.goadedBy?.isNotEmpty() == true
         // reaudit cr 17, CR 702.30a: during that player's upkeep, the last one is the one before it
         Status.CameUnderControlSinceLastUpkeep -> o?.controlSince?.let { since ->
@@ -909,6 +917,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         board.readingLog()
         return board.snapshot(id)
     }
+
+    private fun lastController(id: ObjectId): PlayerId? = controllerOf(id) ?: lki(id)?.controller
 
     /** What happened to [id] as an object: a card's facts, a copy of a spell's own (CR 707.10), or as it last existed. */
     private fun facts(id: ObjectId) = state.obj(id)?.cast ?: board.castFacts(id) ?: copyFacts(id) ?: lki(id)?.cast

@@ -282,6 +282,8 @@ The definition model (overview in `Definitions.kt`):
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a); `PlayKind.Land` ("You may
   play lands from your graveyard": a permission that lets nothing be cast, neither a land's Adventure nor a land face down, CR 305.1, 716.3a).
   `Effect.Cast.onePerOwner` ("a spell from each opponent's graveyard": one for each owner at most, in the caster's order, CR 608.2g).
+  `Effect.Move.arrivedBind` names what the move really put there as it was before it ("if a Pirate was exiled this way": the permanent, not the
+  card in exile, CR 109.2, 608.2i).
 
 `ExampleCardsTest` shows about twenty invented cards written in the model and their
 JSON. Decisions from the API reviews (D19–D49) are built here where they concern card

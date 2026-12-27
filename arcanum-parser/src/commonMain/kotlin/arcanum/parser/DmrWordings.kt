@@ -45,7 +45,7 @@ internal object Dmr {
     val SACRIFICE_IT_IF_YOU_DO = Regex("""(Sacrifice (?:it|that creature))\. If you do, (.+)""")
     val AND_GAIN_CONTROL_OF_IT = Regex("""(.+?) and gain control of it\.""")
     // dmr chunk 06: Decimate
-    val DESTROY_TARGET_LIST = Regex("""Destroy (target [^,.]+(?:, target [^,.]+)*,? and target [^,.]+)\.""")
+    val DESTROY_TARGET_LIST = Regex("""(Destroy|Exile) (target [^,.]+(?:, target [^,.]+)*,? and target [^,.]+)\.""")
     // dmr chunk 06: Glory (after "Choose a color.")
     val GAIN_PROTECTION_FROM_CHOSEN_COLOR_EOT = Regex("""(.+?) gains? protection from the chosen color until end of turn\.""")
     // dmr chunk 06: Gerrard's Verdict

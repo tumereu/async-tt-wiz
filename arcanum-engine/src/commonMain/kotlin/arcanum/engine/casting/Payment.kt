@@ -372,7 +372,7 @@ internal object Payment {
         val ability = Legality.instance(snap, use.source, use.ability)?.ability as? Ability.Activated ?: return PLAIN
         val parts = ability.cost.parts
         return when {
-            parts.any { it is CostPart.Sacrifice || it is CostPart.Exile || it is CostPart.PutOnBottomOfLibrary || it is CostPart.ReturnToHand || it is CostPart.Discard } -> TAKES_AWAY
+            parts.any { it is CostPart.Sacrifice || it is CostPart.Exile || it is CostPart.PutOnBottomOfLibrary || it is CostPart.PutIntoGraveyard || it is CostPart.ReturnToHand || it is CostPart.Discard } -> TAKES_AWAY
             parts.any { it is CostPart.Mana } -> COSTS_MANA
             !Mana.isSimple(ability) && ability.instructions.steps.any { (it as? Step.Do)?.effect.let { e -> e is Effect.DealDamage || e is Effect.LoseLife } } -> HURTS
             parts.any { it is CostPart.PayLife } -> 0
@@ -654,6 +654,14 @@ internal object Payment {
                 // CR 401.4: cards put on the bottom at once are arranged by their owner (first: topmost of them)
                 val ordered = if (ids.size > 1) act.order(player, plan.sourceId, ids, "Order on the bottom, first on top") else ids
                 move(ordered, Zone.Library, emptyList(), part.preBind, part.postBind, Changes.Position.Bottom)
+            }
+            is CostPart.PutIntoGraveyard -> {
+                val chosen = objects(part.what)
+                check(chosen, part.from)
+                // CR 406.4: a card face down in exile is picked at random from its pile, and shown only as the cost is paid
+                val ids = (part.what as? CostObjects.Choose)?.takeIf { part.from == Zone.Exile }
+                    ?.let { choose -> act.fromPiles(player, plan.sourceId, chosen, s.cardsIn(Zone.Exile, null).filter { eval.matches(choose.filter, it) }) } ?: chosen
+                move(ids, Zone.Graveyard, emptyList(), part.preBind, part.postBind)
             }
             is CostPart.ReturnToHand -> {
                 val ids = objects(part.what)

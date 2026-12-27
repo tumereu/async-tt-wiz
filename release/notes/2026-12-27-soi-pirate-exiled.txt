@@ -1,0 +1,1 @@
+3: Siren's Ruse now draws a card when the creature you exiled was a Pirate on the battlefield: a face-down Pirate doesn't count, a creature that had become a Pirate does.

@@ -41,7 +41,8 @@ internal object CardStates {
                 is ObjectStatus.MarksGained, ObjectStatus.TurnedFaceUp, is ObjectStatus.FaceDownAs, is ObjectStatus.PairedWith, is ObjectStatus.LastTransformed,
                 ObjectStatus.RevealedCompanion,
                 // ZON-079: shown by the card's place in its player's hand row
-                is ObjectStatus.Playable, is ObjectStatus.ComponentOf, is ObjectStatus.CreatedBy, is ObjectStatus.ExiledBy, is ObjectStatus.FaceParts -> Unit
+                is ObjectStatus.Playable, is ObjectStatus.ComponentOf, is ObjectStatus.CreatedBy, is ObjectStatus.ExiledBy, is ObjectStatus.FaceDownPile,
+                is ObjectStatus.FaceParts -> Unit
             }
         }
     }

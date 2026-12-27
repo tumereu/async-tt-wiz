@@ -644,10 +644,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   "tap a land for {C}" seen as its mana is added; the target an effect moved found as the new object (CR 400.7j); attachments of a
   host that left as it last existed; damage kept in cleanup; a batch trigger's "that many" counting its events; and a land
   adventurer played from exile after its Adventure (CR 716.3d).
-- Done, the other supported sets, added by set work (`arcanum-tools/set-work/`; scenarios in `commonTest/…/sets/<code>/`; every card
-  passes `:arcanum-tools:setSupport`): The Brothers' War, Dominaria Remastered, Dominaria United, Foundations, Innistrad Remastered,
-  Innistrad, The Lost Caverns of Ixalan, Modern Horizons 3, Murders at Karlov Manor, March of the Machine, Phyrexia: All Will Be One,
-  Outlaws of Thunder Junction, Ravnica Remastered, Star Trek and Wilds of Eldraine.
+- Done, the other supported sets (`arcanum-tools/src/main/resources/arcanum/tools/supported-sets.txt`), added by set work
+  (`arcanum-tools/set-work/`; scenarios in `commonTest/…/sets/<code>/`; every card passes `:arcanum-tools:setSupport`).
 - Done, keywords that used to be by hand (2026-11-03, scenarios in `view/AutomatedKeywords*Test`, `casting/ForetellTest`,
   `casting/AlternativeWaysTest`, `turn/ControlPlayerTest`, `turn/DayNightAndSpeedTest`): the expansions of `KeywordExpansionsMore`
   (arcanum-api README) and engine code for foretell (`foretell/Foretell`: the special action; what can change its cost and timing is in its

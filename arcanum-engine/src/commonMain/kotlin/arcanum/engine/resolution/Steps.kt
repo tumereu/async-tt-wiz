@@ -177,16 +177,17 @@ internal object Steps {
             is Step.ForEach -> forEach(scope, step)
             is Step.Repeat -> {
                 // Objects named in each repetition gather ("manifest dread X times, then … each of those creatures",
-                // CR 701.40e: one at a time)
-                val gathered = linkedMapOf<String, List<ObjectId>>()
+                // CR 701.40e: one at a time); soi fixes: players dealt damage too ([Effect.DealDamage.postBind])
+                val gathered = linkedMapOf<String, NamedValue>()
                 repeat(scope.value(step.times).coerceAtLeast(0)) {
                     val before = scope.names.values
                     run(scope, step.steps)
                     scope.names.values.forEach { (name, value) ->
-                        if (value is NamedValue.Objects && before[name] != value) gathered[name] = (gathered[name].orEmpty() + value.ids).distinct()
+                        if ((value is NamedValue.Objects || value is NamedValue.Targets) && before[name] != value)
+                            gathered[name] = distinct(group(listOfNotNull(gathered[name], value)) ?: value)
                     }
                 }
-                gathered.forEach { (name, ids) -> scope.bind(name, NamedValue.Objects(ids)) }
+                gathered.forEach { (name, value) -> scope.bind(name, value) }
             }
             // dsk gaps: "… and repeat this process" (CR 608.2c); a process that would never end stops at a bound
             is Step.RepeatWhile -> {
@@ -201,6 +202,13 @@ internal object Steps {
             // Text a definition couldn't express: not carried out. CardSupport.manualParts names it, so the card isn't supported
             is Step.Manual -> Unit
         }
+    }
+
+    /** [group] with each object and player once. */
+    private fun distinct(group: NamedValue): NamedValue = when (group) {
+        is NamedValue.Objects -> NamedValue.Objects(group.ids.distinct())
+        is NamedValue.Targets -> NamedValue.Targets(group.refs.distinct())
+        else -> group
     }
 
     // vcube
@@ -326,11 +334,12 @@ internal object Steps {
         val scopes = values.map { v ->
             Scope(scope.act, scope.cause, outer.with(step.bind, v), scope.event, actorOf(scope, v), scope.batch, scope.entering, scope.seen)
         }
-        val damage = ((step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage)?.takeIf { it.bind == null }
+        val damage = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage
+        var damageNames = emptyMap<String, NamedValue>()
         if (damage != null) {
             // rvr fixes, CR 608.2f: "each of them deals damage …" (or damage to each player, an amount each) is one action on several
             // objects or players, processed simultaneously: one damage event
-            Effects.dealDamageTogether(scopes, damage)
+            damageNames = Effects.dealDamageTogether(scopes, damage)
         } else if (step.together) {
             step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes.filterNot { gone(it, step) }, s, step.bind, sacrificedNext(step.steps, i)) }
         } else if (step.each is Each.Objects && scopes.size > 1 && step.steps.any(::casts)) {
@@ -363,6 +372,7 @@ internal object Steps {
         inner.forEach { name ->
             group(scopes.mapNotNull { sc -> sc.names[name]?.takeIf { it != outer[name] } })?.let { merged = merged.with(name, it) }
         }
+        damageNames.forEach { (name, value) -> merged = merged.with(name, value) }
         scope.names = merged
     }
 
@@ -392,8 +402,29 @@ internal object Steps {
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
+        if (damageTogether(scopes, s)) return
         val each = scopes.map { Effects.asResolvesNow(it, s) }
         together(scope) { scopes.forEachIndexed { i, sc -> sc.batch = scope.batch; askingFor(sc, bind, scopes) { run(sc, each[i], sacrificing) }; sc.batch = null } }
+    }
+
+    /** soi sweep, CR 608.2f: the damage one step of a "together" loop deals for each of [scopes] ("Each opponent may sacrifice a creature. This spell deals 3
+     * damage to each opponent who didn't.": those its condition holds for) is one event, as that of a loop of damage alone is. False when [s] is
+     * another step, or its damage is named for each of them ([Effect.DealDamage.bind]): nothing is done then. */
+    private fun damageTogether(scopes: List<Scope>, s: Step): Boolean {
+        if (scopes.size < 2) return false
+        fun damageOf(steps: List<Step>): Effect.DealDamage? = ((steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage)
+            ?.takeIf { it.bind == null && it.postBind == null && it.amountBind == null }
+        val dealing: Pair<List<Scope>, Effect.DealDamage> = when (s) {
+            is Step.Do -> scopes to (damageOf(listOf(s)) ?: return false)
+            is Step.If -> when {
+                s.otherwise.isEmpty() -> damageOf(s.then)?.let { d -> scopes.filter { it.holds(s.condition) } to d }
+                s.then.isEmpty() -> damageOf(s.otherwise)?.let { d -> scopes.filterNot { it.holds(s.condition) } to d }
+                else -> null
+            } ?: return false
+            else -> return false
+        }
+        Effects.dealDamageTogether(dealing.first, dealing.second)
+        return true
     }
 
     /** ogw chunk 02: [steps] one after another, each for all of [scopes] at once, its zone changes and tokens one event (CR 608.2f): what a replacement

@@ -22,6 +22,7 @@ import arcanum.engine.state.ObjectSnapshot
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.StackItem
 import arcanum.engine.state.TargetRef
+import arcanum.engine.state.status
 import arcanum.engine.view.View
 
 /** Thrown when a step needs a decision it has no answer for yet: the step is taken back and redone from its start
@@ -190,12 +191,12 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             id = id, owner = o.owner, controller = v?.controller ?: o.controller, zone = o.zone,
             characteristics = v?.characteristics, counters = o.counters, damage = o.damage, tapped = o.tapped,
             token = o.token, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
-            attacking = state.combat?.attackers.orEmpty().any { it.id == id }, marks = o.marks,
+            marks = o.marks,
             copiable = v?.copiable?.takeIf { it != arcanum.engine.view.Copiable.plain(o) },
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
                 else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
-        )
+        ).inCombatOf(state)
     }
 
     /** A copy of a spell on the Stack as everyone sees it (CR 707.10: a spell without a card). */
@@ -331,7 +332,24 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         }
         val chosen = (ask { Decision.ChooseObjects(it, player, source, options, min.coerceAtMost(top), top, text, others = others, among = among, they = they) } as Answer.Objects).chosen
         require(chosen.all { it in options } && chosen.size in min.coerceAtMost(top)..top) { "Not a valid choice: $chosen" }
-        return chosen
+        return fromPiles(player, source, chosen, options)
+    }
+
+    // bfz
+    /**
+     * CR 406.4: a player who chooses a card exiled face down that they may not look at chooses its pile, and the card is picked at random from it:
+     * [chosen] with each such card replaced by one of its pile among [options]. Nothing is picked where all of the pile's are chosen.
+     */
+    fun fromPiles(player: PlayerId, source: ObjectId?, chosen: List<ObjectId>, options: List<ObjectId>): List<ObjectId> {
+        fun pile(id: ObjectId): Long? = state.obj(id)?.takeIf { it.zone == arcanum.api.Zone.Exile && it.faceDown }
+            ?.let { o -> o.statuses.status<arcanum.engine.state.ObjectStatus.FaceDownPile>()?.number }
+        if (chosen.none { pile(it) != null }) return chosen
+        val seen = Knowledge.visible(state, view(), player)
+        val picked = chosen.filter { it !in seen && pile(it) != null }.groupBy { pile(it) }.values.associate { mine ->
+            val among = options.filter { it !in seen && pile(it) == pile(mine.first()) }
+            mine to if (among.size <= mine.size) mine else randomObjects(player, source, among, mine.size)
+        }.flatMap { (mine, random) -> mine.zip(random) }.toMap()
+        return chosen.map { picked[it] ?: it }
     }
 
     /**

@@ -365,7 +365,7 @@ class RvrChunk05EffectsTest {
         triggered(attacksSelf,
             Step.Choose(arcanum.api.Choice.Objects(and(creature, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "chosen", chooser = Players.You),
             doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = true, attacking = arcanum.api.AttackTarget.Chosen), postBind = "put")),
-            delayed(nextEndStep, move(Objects.Bound("put"), Zone.Hand))),
+            delayed(nextEndStep, move(Objects.Where(Objects.Bound("put"), ObjectFilter.InZone(Zone.Battlefield)), Zone.Hand) /* CR 603.7c: the permanent, there */)),
         triggered(arcanum.api.Trigger.On(listOf(
             EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Graveyard),
             EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Exile))),

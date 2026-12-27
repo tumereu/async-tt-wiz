@@ -306,7 +306,8 @@ class OneChunk07MillScryConditionsTest {
         text = "At the beginning of your end step, you may sacrifice another creature. If you do, reveal cards from the top of your library until you reveal a nonlegendary creature card with lesser mana value, put it onto the battlefield, then put the rest on the bottom of your library in a random order.",
     ) parsesTo abilities(
         triggered(stepBegins(TurnStep.End, PlayerFilter.You),
-            Step.Pay(Cost(listOf(CostPart.Sacrifice(CostObjects.Choose(and(another, creature), count = n(1)), postBind = "sacrificed"))), payer = Players.You, bind = "paid"),
+            // CR 608.2h: its mana value as it last existed on the battlefield
+            Step.Pay(Cost(listOf(CostPart.Sacrifice(CostObjects.Choose(and(another, creature), count = n(1)), preBind = "sacrificed"))), payer = Players.You, bind = "paid"),
             Step.If(Condition.Did("paid"), then = listOf(
                 doing(Effect.RevealUntil(and(not(legendary), creature, ObjectFilter.ManaValue(Comparison.Less,
                     Value.Of(NumericProperty.ManaValue, Objects.Bound("sacrificed"), Combine.Single))), Players.You, n(1), reveal = true, foundBind = "found", restBind = "rest")),

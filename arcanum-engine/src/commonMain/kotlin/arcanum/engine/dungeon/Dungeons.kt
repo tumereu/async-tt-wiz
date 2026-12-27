@@ -72,6 +72,11 @@ internal object Dungeons {
     fun staysPut(o: GameObject, to: Zone): Boolean = isDungeon(o) &&
         (o.zone == Zone.Outside && to != Zone.Command || o.zone == Zone.Command && to != Zone.Command && to != Zone.Outside)
 
+    /** Owner, 2026-12-27: whether [o] is a card outside the game that a "card you own from outside the game" is never chosen as: a conspiracy or dungeon card
+     * no such effect brings into the game (CR 309.2c, 315.3), so picking it would do nothing. */
+    fun neverBroughtIn(o: GameObject?): Boolean = o != null && o.zone == Zone.Outside &&
+        (staysPut(o, Zone.Hand) || arcanum.engine.conspiracy.Conspiracies.staysPut(o, Zone.Hand))
+
     private fun isDungeon(o: GameObject): Boolean = o.definition.faces.firstOrNull()?.types?.contains(CardType.Dungeon) == true
 
     private fun rooms(o: GameObject): List<DungeonRoom> = o.definition.faces.firstOrNull()?.rooms.orEmpty()

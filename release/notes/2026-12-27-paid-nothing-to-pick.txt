@@ -1,0 +1,1 @@
+3: Once a cost is fully paid, the violet glow and "Pan to show choices" no longer point to other sources

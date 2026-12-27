@@ -19,10 +19,11 @@ object TopmostMana {
         if (stacks.isEmpty() || uses.none { it is ManaUse.Ability }) return uses
         val stackOf = HashMap<String, List<String>>()
         for (stack in stacks) for (member in stack) stackOf[member] = stack
-        val offered = options.filterIsInstance<ManaUse.Ability>().toSet()
+        // Each by itself: the one offered, as it says all the mana it adds (STK-160), which a copy of another's doesn't
+        val offered = options.filterIsInstance<ManaUse.Ability>().associateBy { it }
         // The engine objects of the table cards the options name
         val objects = HashMap<String, ObjectId>()
-        for (use in offered) card(use.source)?.let { objects.getOrPut(it) { use.source } }
+        for (use in offered.keys) card(use.source)?.let { objects.getOrPut(it) { use.source } }
         val taken = HashSet<String>()
         // Cards another way of paying uses (convoke, improvise) stay with it
         for (use in uses) if (use is ManaUse.Special) use.objects.mapNotNullTo(taken, card)
@@ -32,7 +33,7 @@ object TopmostMana {
             val stack = own?.let(stackOf::get)
             val swapped = stack?.asReversed()?.firstNotNullOfOrNull { member ->
                 if (member in taken) null
-                else objects[member]?.let { use.copy(source = it) }?.takeIf { it in offered }
+                else objects[member]?.let { offered[use.copy(source = it)] }
             }
             (swapped ?: use).also { chosen -> card((chosen as ManaUse.Ability).source)?.let(taken::add) }
         }

@@ -131,10 +131,10 @@ class PayOnTableTest {
         compose.onNode(hasContentDescription("Pays Pay 2 life: Add {G}{G}: ", substring = true)).performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Pay with Pay 2 life: Add {G}{G}, paying").assertExists()
-        compose.onNodeWithContentDescription("Pay with {G}").assertExists()
+        compose.onNodeWithContentDescription("Pay with {G}{G}").assertExists()
         captureShot("$SCREENSHOTS/cast-panel/source-ways-life.png",
-            "Alice casts Orchid Vow ({2}{G}{G}) with Autotap off, panned the table up and tapped her Ember Shard, her Ember Lantern and her Ember Orchid (\"{R/P}, {T}: Add {G}{G}\"): with no mana left for the Orchid's own cost, life pays it, as its amber chip says, \"Pay 2 life: Add {G}{G}\"; a tap on the chip opened its two ways, {G} with mana and the one with life (marked).")
-        compose.onNodeWithContentDescription("Pay with {G}").performClick()
+            "Alice casts Orchid Vow ({2}{G}{G}) with Autotap off, panned the table up and tapped her Ember Shard, her Ember Lantern and her Ember Orchid (\"{R/P}, {T}: Add {G}{G}\"): with no mana left for the Orchid's own cost, life pays it, as its amber chip says, \"Pay 2 life: Add {G}{G}\"; a tap on the chip opened its two ways, {G}{G} with mana and the one with life (marked).")
+        compose.onNodeWithContentDescription("Pay with {G}{G}").performClick()
         compose.waitForIdle()
         assertEquals(null, (toolkit.cast.paidWith(orchid) as arcanum.engine.decision.ManaUse.Ability).lifeFor)
     }

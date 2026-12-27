@@ -946,6 +946,54 @@ class DesktopTableScreenshotTest {
         compose.onNodeWithContentDescription("Ways to pay").assertExists()
     }
 
+    // WEB-144, TBL-250, WEB-080 (owner, 2026-12-27), CR 702.51a: Autotap off, Alice casts Ember Swell ({X}, convoke) with X at 1: her Goat, which could only be
+    // tapped for convoke, is bright beside the overlay and a click on it pays; her Shard lies behind the panel, whose edges glow violet over the dimming with
+    // "+1" until the payment is complete
+    @Test fun aCreatureForConvokeIsBrightAndACoveredSourceGlows() {
+        val kinds = listOf(Choices.SWELL, Choices.GOAT, Choices.SHARD)
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = kinds, aliceHand = kinds)))
+        kit.opening()
+        val (goat, shard) = listOf(Choices.GOAT, Choices.SHARD).map { name ->
+            val card = kit.atw(kit.hand(name).first())
+            assertTrue(kit.toolkit.cast.start(card), "$name is cast: ${kit.toolkit.error}")
+            kit.playOn("$name on the battlefield") { card in kit.field(name).map(kit::atw) && kit.aliceMain() }
+            card
+        }
+        kit.toolkit.cast.autotap = false
+        render(kit)
+        fun at(card: String, layout: TableLayoutState = kit.toolkit.layoutState.value.copy(paying = kit.toolkit.paySources())) =
+            scene(kit, layout = layout).items.single { it.cardId == card && it.battlefieldCard }.bounds
+        assertTrue(kit.toolkit.cast.start(kit.atw(kit.hand(Choices.SWELL).first())), "the cast begins: ${kit.toolkit.error}")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("One more").performClick()
+        compose.waitForIdle()
+        val panel = compose.onNodeWithContentDescription("Cast panel").fetchSemanticsNode().boundsInRoot
+            .translate(0f, -DesktopTable.topRow(1440f)).let { TableBounds(it.left, it.top, it.width, it.height) }
+        // She zoomed and panned her table before so that the Shard lies behind the panel and the Goat beside or under it
+        val world = assertNotNull(scene(kit).world)
+        val camera = assertNotNull((-60..60).asSequence().flatMap { x -> (-40..40).asSequence().map { y -> x to y } }
+            .flatMap { (x, y) -> sequenceOf(.6f, 1f, 1.4f).map { z -> world.clamp(TableCamera(x * 20f, y * 20f, z)) } }.distinct().firstOrNull { c ->
+                val layout = kit.toolkit.layoutState.value.copy(camera = c)
+                val s = at(shard, layout); val g = at(goat, layout)
+                s.intersection(panel) == s && g.intersection(panel) == null && g.x > 20f && g.right < 1440f - DesktopTable.DOCK - 160f && g.y > 120f && g.bottom < world.viewport.bottom - 10f
+            }, "a view with the Shard behind the panel $panel and the Goat beside it")
+        compose.runOnIdle { kit.toolkit.layoutState.value = kit.toolkit.layoutState.value.copy(camera = camera) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals(setOf(goat, shard), kit.toolkit.payableSources())
+        val glow = compose.onNodeWithTag(hiddenChoicesTag(WindowSide.Bottom), useUnmergedTree = true)
+        glow.assertTextEquals("+1")
+        captureShot("$SCREENSHOTS/desktop/covered-source-glow.png",
+            "Alice zoomed her desktop table in and casts Ember Swell (convoke) with X at 1 and Autotap off: under the centred panel her table is dimmed but for her Lone Goat, which can be tapped for convoke; her Ember Shard lies behind the panel, so the panel's edges glow violet over the dimming, with \"+1\" at its top.")
+        click(at(goat).center)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals(setOf(goat), kit.toolkit.paySources())
+        assertTrue(kit.toolkit.cast.paid)
+        glow.assertDoesNotExist()
+    }
+
     // STK-224, STK-225, WEB-080: Alice's Ember Unveiling on the desktop table reveals her top four cards: one choice overlay shows them
     // all, the Ash Pup to choose and the rest dimmed under "Other cards"; no reveal panel of hers before it
     @Test fun aChoiceAmongRevealedCardsShowsThemAll() {

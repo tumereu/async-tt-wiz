@@ -203,7 +203,9 @@ class QuestionPanelsTest {
         val line = "{T}: Add one mana of any type that a land you control could produce."
         val q = show(Decision.ChooseColor(id("color-colorless"), kit.me, spark(), listOf(arcanum.api.Color.Blue, arcanum.api.Color.Green), colorless = true), line)
         compose.onRoot().captureShot("$SCREENSHOTS/questions/color-colorless.png",
-            "Choosing the type of mana a land could produce: the swatch buttons Blue and Green, then a {C} button, Colorless, after them.")
+            "Choosing the type of mana a land could produce: the panel is titled \"Choose a type of mana\", with the swatch buttons Blue and Green, then a {C} button, Colorless, after them.")
+        // owner, 2026-12-27: colourless is no colour
+        compose.onNode(hasText("Choose a type of mana") and isHeading()).assertExists()
         compose.onNodeWithText("Colorless").performClick()
         assertEquals(listOf<Answer>(Answer.Colorless), q.answers)
     }

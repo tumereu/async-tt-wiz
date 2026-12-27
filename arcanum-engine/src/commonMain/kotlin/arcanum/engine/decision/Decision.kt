@@ -185,6 +185,9 @@ sealed interface Decision {
 
             /** The [text] of arranging the cards a search found as they go on top of their owner's library (CR 401.4): the first chosen lies on top. */
             const val ORDER_FOUND_ONTO_LIBRARY = "Order on top of your library, first on top"
+
+            /** The [text] of choosing the order in which the effects of several cards spliced onto a spell happen (CR 702.47b). */
+            const val ORDER_SPLICED = "Order the spliced cards: the effect of the first one chosen happens first"
         }
     }
 
@@ -429,7 +432,7 @@ sealed interface ManaUse {
     ) : ManaUse {
         // ogw fix 9
         /** All the mana the ability itself adds, in its order (null: colorless), without what triggered mana abilities add: "{G}{G}" is two green. For a host to show, so no part of which
-         * use this is (equality leaves it out). Said only for one paid partly with life ([lifeFor]) and read from the board; empty otherwise, and where an amount it announces decides it. */
+         * use this is (equality leaves it out). Said for one paid partly with life ([lifeFor]) and wherever [color] alone doesn't tell it (two mana, mana of two colours); empty otherwise, and where an amount it announces decides it. */
         var adds: List<Color?> = emptyList()
             internal set
 

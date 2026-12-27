@@ -68,6 +68,28 @@ class ChoiceWindowTest {
         assertEquals(emptyList(), sides(ChoiceWindow(room, strip), card("below the table", 100f, 760f)))
     }
 
+    // TBL-250, WEB-080 (owner, 2026-12-27): under a centred overlay, which stands clear of every border, cards it covers glow from each of its sides; those
+    // past the table's own bottom border from that border, also right below the panel; a card between the panel and the border is in view
+    @Test fun aCentredPanelLeavesTheTablesOwnBottomBorder() {
+        val room = TableBounds(0f, 0f, 1100f, 700f)
+        val window = ChoiceWindow(room, TableBounds(300f, 200f, 500f, 300f))
+        val covered = card("covered", 500f, 300f); val below = card("below", 500f, 720f)
+        val sides = listOf(WindowSide.Right, WindowSide.Left, WindowSide.Top)
+        assertEquals(emptyMap(), window.counts(card("under it", 500f, 600f)))
+        window.glows(listOf(covered)).single().let { glow ->
+            assertEquals(listOf(TableBounds(300f, 200f, 500f, 0f)), glow.lines)
+            assertEquals(sides, glow.around.map { it.side })
+        }
+        window.glows(listOf(below)).single().let { glow ->
+            assertEquals(WindowSide.Bottom to listOf(TableBounds(300f, 700f, 500f, 0f)), glow.side to glow.lines)
+            assertEquals(emptyList(), glow.around)
+        }
+        window.glows(listOf(covered, below)).single().let { glow ->
+            assertEquals(2 to 2, glow.count to glow.lines.size)
+            assertEquals(sides, glow.around.map { it.side })
+        }
+    }
+
     // TBL-250, TBL-251: a tall panel in landscape, with less than a card's room above it, stands beside the window
     @Test fun aTallNarrowPanelsRightEdgeIsTheLeftBorder() {
         val window = ChoiceWindow(TableBounds(0f, 50f, 900f, 300f), TableBounds(0f, 60f, 420f, 290f), cardHeight = 40f)

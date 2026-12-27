@@ -130,6 +130,8 @@ data class ObjectsShape(
                         "on the bottom" in text -> Triple("Order", "Bottom", "is nearest the top")
                         "cast first" in text -> Triple("Order to cast", "Order", "is cast first, so it resolves last")
                         "on the Stack first" in text -> Triple("Order the copies", "Order", "goes on the Stack first, so it resolves last")
+                        // CR 702.47b: cards spliced onto a spell
+                        text == Decision.ChooseObjects.ORDER_SPLICED -> Triple("Order the spliced cards", "Order", "happens first")
                         text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD -> Triple("Order graveyard", "Graveyard", "goes on top")
                         // STK-292 (owner, 2026-12-25): the cards a search found, a list from the top of the library down
                         text == Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY -> Triple("Order library", "Order", "is on top of your library")
@@ -234,7 +236,8 @@ fun choiceWhat(decision: Decision): String = when (decision) {
         // STK-229
         else if (decision.piles != null) "Choose a pile"
         else "Choose one"
-    is Decision.ChooseColor -> "Choose a colour"
+    // STK-287 (owner, 2026-12-27), CR 106.1b: colourless is no colour but a type of mana
+    is Decision.ChooseColor -> if (decision.colorless) "Choose a type of mana" else "Choose a colour"
     // STK-263: "Choose two colours", "Choose one or more colours"
     is Decision.ChooseColors -> "Choose ${colorsCount(decision)} colours"
     is Decision.ChooseSubtype -> if (decision.among == null) "Choose a creature type" else "Choose a type"

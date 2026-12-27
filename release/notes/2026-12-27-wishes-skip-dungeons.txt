@@ -1,0 +1,1 @@
+3: Cards from outside the game: conspiracies and dungeons, which can't be brought in, are no longer offered

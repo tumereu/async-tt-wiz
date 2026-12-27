@@ -1,0 +1,1 @@
+3: A card that says to return a creature it put onto the battlefield to your hand later no longer takes the card back from exile when the creature was exiled instead of entering.

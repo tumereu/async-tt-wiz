@@ -121,6 +121,23 @@ class CastExtraTapTest {
         assertNull(cast.notice)
     }
 
+    // STK-140, STK-024 (owner, 2026-12-27): taps on the payment while Automatum works out a step wait their turn too and are taken when it is done
+    @Test fun aTapOnThePaymentMeanwhileWaitsItsTurn() {
+        val cast = panel(Choices.HATCHLING)
+        assertTrue(cast.handExtra(0))
+        letThrough()
+        val mountain = cast.payableSources().single()
+        val paying = cast.paySources()
+        assertTrue(cast.tapSource(mountain))
+        assertTrue(cast.busy, "Automatum works the tap out")
+        assertTrue(cast.tapSource(mountain), "a second tap is taken")
+        assertTrue(cast.tapSource(mountain), "and a third")
+        letThrough()
+        assertFalse(cast.busy)
+        assertEquals(setOf(mountain) - paying, cast.paySources(), "all three applied, one after the other")
+        assertEquals(listOf(1), cast.hand!!.times)
+    }
+
     // ZON-082, STK-140: a tap Automatum refuses goes back with Automatum's reason in the panel, the extras' taps made after it with it
     @Test fun aTapAutomatumRefusesGoesBackWithTheReason() {
         val cast = panel(Choices.KIT)

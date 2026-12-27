@@ -9,7 +9,8 @@ import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
 
-/** One target slot of a spell or ability as cast: [key] is where its targets are kept in the Stack item. */
+/** One target slot of a spell or ability as cast: [key] is where its targets are kept in the Stack item. [modePosition]: the part of it whose slot it is,
+ * the chosen mode at that position, or the text of a card spliced onto it ([Targets.splicedPosition]); null for its own. */
 internal data class SlotOf(val key: String, val slot: TargetSlot, val modePosition: Int?)
 
 /**
@@ -18,7 +19,8 @@ internal data class SlotOf(val key: String, val slot: TargetSlot, val modePositi
  * must differ from, and not protected from it (hexproof, shroud, protection; CR 702.11, 702.18, 702.16).
  */
 internal object Targets {
-    /** The slots of [instructions] with [modes] chosen: its own first, then each chosen mode's, in printed order (CR 700.2d, 608.2c). */
+    /** The slots of [instructions] with [modes] chosen: its own first, then each chosen mode's, in printed order (CR 700.2d, 608.2c), then those of the
+     * cards spliced onto it (CR 702.47d). */
     fun slots(instructions: Instructions, modes: List<Int>): List<SlotOf> {
         val own = instructions.targets.map { SlotOf(it.name, it, null) }
         val options = instructions.modes?.options.orEmpty()
@@ -27,8 +29,16 @@ internal object Targets {
                 SlotOf(targetKey(instructions, modes, position, slot.name), slot, position)
             }
         }
-        return own + fromModes
+        // cr 34, CR 702.47d: each spliced card's under a key of its own, so its targets are chosen and kept apart from any other of the same name
+        val fromSpliced = instructions.spliced.flatMapIndexed { i, part -> part.targets.map { SlotOf(splicedKey(i, it.name), it, splicedPosition(i)) } }
+        return own + fromModes + fromSpliced
     }
+
+    /** [SlotOf.modePosition] of the slots of the [index]th card spliced onto a spell: below those of modes. */
+    fun splicedPosition(index: Int): Int = -1 - index
+
+    /** Where the targets of the [index]th spliced card's slot [slotName] are kept ([SlotOf.key]). */
+    fun splicedKey(index: Int, slotName: String): String = "$slotName@splice$index"
 
     // cr 42
     /** The [targets] the slot [of], one of [slots], reads as those of the others: each by its key, and those of its own mode by their names too, as each time

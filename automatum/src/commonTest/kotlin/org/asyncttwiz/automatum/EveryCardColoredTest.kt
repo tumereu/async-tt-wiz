@@ -4,8 +4,13 @@ import arcanum.api.Color
 import arcanum.api.Zone
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
+import arcanum.engine.change.Change
 import arcanum.engine.state.GameState
 import arcanum.engine.state.NamedValue
+import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
+import arcanum.engine.state.StackItem
+import arcanum.engine.state.StackItemKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -18,11 +23,13 @@ class EveryCardColoredTest {
         const val TINTER = "Straw Tinter"
         const val SAGE = "Tinted Sage"
         const val GOLEM = "Tinted Golem"
+        const val WARD = "Tinted Accord"
         init {
             Cards.invent(TINTER, "{2}", "Artifact Creature — Scarecrow", "As this creature enters, choose a color.\n" +
                 "All cards that aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors.", "1/3")
             Cards.invent(SAGE, "{W}", "Creature — Human", "", "1/1")
             Cards.invent(GOLEM, "{1}", "Artifact Creature — Golem", "", "2/2")
+            Cards.invent(WARD, "{G}", "Enchantment", "Creature spells you control can't be countered.")
         }
     }
 
@@ -75,6 +82,30 @@ class EveryCardColoredTest {
         table.update(tinter) { it.copy(linked = arcanum.engine.state.Bindings.EMPTY) }
         val without = computed()
         assertEquals(emptyList(), without.lines(sage) + without.added(inHand) + without.cards.getValue(tinter).marks + without.cards.getValue(sage).marks)
+    }
+
+    // TBL-254, TBL-134, CR 707.10, 613.1e: a spell on the Stack and a copy of it, which is a spell without a card, each of the added colour
+    @Test
+    fun inspectNamesTheAddedColorOnASpellAndItsCopy() {
+        val spell = table.put(table.bob, Zone.Stack, SAGE).single()
+        table.put(table.bob, Zone.Battlefield, WARD)
+        val state = table.state()
+        val copy = ObjectId.StackItem("copy:1")
+        fun item(id: ObjectId, kind: StackItemKind, copyOf: ObjectId? = null) =
+            StackItem(id, kind, PlayerId(table.bob), table.obj(spell), null, timestamp = 100, copyOf = copyOf)
+        state.apply(Change.StackItemAdded(item(table.obj(spell), StackItemKind.Spell), 0))
+        state.apply(Change.StackItemAdded(item(copy, StackItemKind.SpellCopy(table.obj(spell)), table.obj(spell)), 1))
+        val seen = Engine.view(state)[copy]!!
+        assertEquals(listOf(Color.White, Color.Blue), seen.characteristics!!.colors)
+        assertEquals(listOf(Color.White) to listOf<ObjectId>(table.obj(tinter)), seen.coloredWithAll!!.let { it.otherwise to it.by })
+        val shown = table.board(state).stackEffects.single { it.isCopy }.frozen!!.id
+        val board = computed(state)
+        assertEquals(listOf("White, also blue: $TINTER"), board.added(spell))
+        assertEquals(listOf("White, also blue: $TINTER"), board.added(shown))
+        // What effects tell it is listed for the copy as for the spell
+        val told = board.restrictions(listOf(spell, shown), table.alice)
+        assertEquals(listOf(EffectChange("Can't be countered", WARD)), told[spell])
+        assertEquals(told[spell], told[shown])
     }
 
     // TBL-254, TBL-245: the frames keep the tint of the colours the cards have without it, on the battlefield and off it

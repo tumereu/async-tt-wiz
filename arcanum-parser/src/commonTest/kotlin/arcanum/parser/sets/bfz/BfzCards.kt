@@ -256,3 +256,11 @@ fun process(count: Int = 1): CostPart =
 /** "you may [process]. If you do, …" (CR 118.12) */
 fun mayProcess(vararg then: Step, count: Int = 1): Array<Step> =
     arrayOf(Step.Pay(cost(process(count)), payer = Players.You, bind = "paid"), ifThen(Condition.Did("paid"), *then))
+
+// ---- Landfall
+
+/** The land whose entering triggered the ability ("that land"), being a [subtype] (CR 608.2h). */
+fun thatLandIs(subtype: String): Condition = Condition.ObjectMatches(Objects.EventObject(arcanum.api.EventRole.After), sub(subtype))
+/** "[objects] doesn't untap during its controller's next untap step" (CR 502.3) */
+fun doesntUntapNext(objects: Objects): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(objects),
+    Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(objects))))

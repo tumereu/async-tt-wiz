@@ -847,14 +847,19 @@ internal object Effects {
         effect.postBind?.let { scope.bind(it, NamedValue.Objects(emptyList())) }
         if (parts.isEmpty() && scope.objects(effect.source).isEmpty()) return
         val result = Actions.damage(act, scope.cause, parts, effect.cantBePrevented)
+        damageNames(effect, result).forEach { (name, value) -> scope.bind(name, value) }
+    }
+
+    /** What [effect] names of the damage it dealt, [result]. */
+    private fun damageNames(effect: Effect.DealDamage, result: Actions.DamageResult): Map<String, NamedValue> = buildMap {
         // vow fixes: the objects actually dealt damage, after prevention and replacement (CR 120.1, 615.1a); soi chunk 06: and the players
         effect.postBind?.let { bind ->
             val dealt = result.dealt.map { it.recipient }.distinct()
-            scope.bind(bind, if (dealt.any { it is TargetRef.Player }) NamedValue.Targets(dealt) else NamedValue.Objects(dealt.mapNotNull { (it as? TargetRef.Object)?.id }))
+            put(bind, if (dealt.any { it is TargetRef.Player }) NamedValue.Targets(dealt) else NamedValue.Objects(dealt.mapNotNull { (it as? TargetRef.Object)?.id }))
         }
         effect.bind?.let { bind ->
-            scope.bind(bind, NamedValue.Number(result.total))
-            scope.bind(Evaluator.EXCESS_PREFIX + bind, NamedValue.Number(result.excess))
+            put(bind, NamedValue.Number(result.total))
+            put(Evaluator.EXCESS_PREFIX + bind, NamedValue.Number(result.excess))
         }
     }
 
@@ -908,12 +913,17 @@ internal object Effects {
     }
 
     /** rvr fixes, CR 608.2f: one action on several objects, "each deals damage …", is processed simultaneously: the damage of every
-     * one of [scopes] (a loop over the objects) is dealt as one event, so a "whenever … is dealt damage" ability triggers once. */
-    fun dealDamageTogether(scopes: List<Scope>, effect: Effect.DealDamage) {
-        val first = scopes.firstOrNull() ?: return
+     * one of [scopes] (a loop over the objects) is dealt as one event, so a "whenever … is dealt damage" ability triggers once. soi fixes: gives what [effect] names, of the
+     * whole event ("each creature dealt damage this way", CR 608.2c): a recipient several of the sources dealt damage to is one. */
+    fun dealDamageTogether(scopes: List<Scope>, effect: Effect.DealDamage): Map<String, NamedValue> {
         val dealtBefore = mutableMapOf<ObjectId, Int>()
-        val parts = scopes.flatMap { s -> damageParts(s, effect).let { parts -> effect.excessTo?.let { redirectExcess(s, parts, it, dealtBefore) } ?: parts } }
-        if (parts.isNotEmpty()) Actions.damage(first.act, first.cause, parts, effect.cantBePrevented)
+        val told = scopes.map { s -> s to damageParts(s, effect) }
+        val parts = told.flatMap { (s, parts) -> effect.excessTo?.let { redirectExcess(s, parts, it, dealtBefore) } ?: parts }
+        val first = scopes.firstOrNull()
+        val result = if (first == null || parts.isEmpty()) Actions.DamageResult(emptyList(), 0) else Actions.damage(first.act, first.cause, parts, effect.cantBePrevented)
+        // As told, before prevention and replacement (CR 608.2h)
+        val amount = effect.amountBind?.let { mapOf(it to NamedValue.Number(told.sumOf { (_, parts) -> parts.sumOf { p -> p.amount } })) }.orEmpty()
+        return amount + damageNames(effect, result)
     }
 
     // dsk gaps
@@ -1080,9 +1090,12 @@ internal object Effects {
      * replacement effect sent elsewhere wasn't "exiled this way" (CR 608.2c, 614.6). [copies]: copies of spells, gone once they left the Stack (CR 707.10a). */
     private fun arrived(scope: Scope, effect: Effect.Move, ids: List<ObjectId>, copies: List<ObjectId>, moved: arcanum.engine.action.Moved) {
         findElsewhere(scope, effect, ids, moved)
-        if (!effect.arrivedOnly) return
+        if (!effect.arrivedOnly && effect.arrivedBind == null) return
         val there = ids.associateWith { id -> moved.all(id).filter { scope.act.state.obj(it)?.zone == effect.to.zone } }.filterValues { it.isNotEmpty() }
-        scope.bind(effect.preBind, NamedValue.Objects(there.keys.toList() + copies.filter { scope.act.state.stackItems[it] == null }))
+        val before = NamedValue.Objects(there.keys.toList() + copies.filter { scope.act.state.stackItems[it] == null })
+        scope.bind(effect.arrivedBind, before)
+        if (!effect.arrivedOnly) return
+        scope.bind(effect.preBind, before)
         scope.bind(effect.postBind, NamedValue.Objects(there.values.flatten()))
     }
 

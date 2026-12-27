@@ -177,16 +177,17 @@ internal object Steps {
             is Step.ForEach -> forEach(scope, step)
             is Step.Repeat -> {
                 // Objects named in each repetition gather ("manifest dread X times, then … each of those creatures",
-                // CR 701.40e: one at a time)
-                val gathered = linkedMapOf<String, List<ObjectId>>()
+                // CR 701.40e: one at a time); soi fixes: players dealt damage too ([Effect.DealDamage.postBind])
+                val gathered = linkedMapOf<String, NamedValue>()
                 repeat(scope.value(step.times).coerceAtLeast(0)) {
                     val before = scope.names.values
                     run(scope, step.steps)
                     scope.names.values.forEach { (name, value) ->
-                        if (value is NamedValue.Objects && before[name] != value) gathered[name] = (gathered[name].orEmpty() + value.ids).distinct()
+                        if ((value is NamedValue.Objects || value is NamedValue.Targets) && before[name] != value)
+                            gathered[name] = distinct(group(listOfNotNull(gathered[name], value)) ?: value)
                     }
                 }
-                gathered.forEach { (name, ids) -> scope.bind(name, NamedValue.Objects(ids)) }
+                gathered.forEach { (name, value) -> scope.bind(name, value) }
             }
             // dsk gaps: "… and repeat this process" (CR 608.2c); a process that would never end stops at a bound
             is Step.RepeatWhile -> {
@@ -201,6 +202,13 @@ internal object Steps {
             // Text a definition couldn't express: not carried out. CardSupport.manualParts names it, so the card isn't supported
             is Step.Manual -> Unit
         }
+    }
+
+    /** [group] with each object and player once. */
+    private fun distinct(group: NamedValue): NamedValue = when (group) {
+        is NamedValue.Objects -> NamedValue.Objects(group.ids.distinct())
+        is NamedValue.Targets -> NamedValue.Targets(group.refs.distinct())
+        else -> group
     }
 
     // vcube
@@ -326,11 +334,12 @@ internal object Steps {
         val scopes = values.map { v ->
             Scope(scope.act, scope.cause, outer.with(step.bind, v), scope.event, actorOf(scope, v), scope.batch, scope.entering, scope.seen)
         }
-        val damage = ((step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage)?.takeIf { it.bind == null }
+        val damage = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage
+        var damageNames = emptyMap<String, NamedValue>()
         if (damage != null) {
             // rvr fixes, CR 608.2f: "each of them deals damage …" (or damage to each player, an amount each) is one action on several
             // objects or players, processed simultaneously: one damage event
-            Effects.dealDamageTogether(scopes, damage)
+            damageNames = Effects.dealDamageTogether(scopes, damage)
         } else if (step.together) {
             step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes.filterNot { gone(it, step) }, s, step.bind, sacrificedNext(step.steps, i)) }
         } else if (step.each is Each.Objects && scopes.size > 1 && step.steps.any(::casts)) {
@@ -363,6 +372,7 @@ internal object Steps {
         inner.forEach { name ->
             group(scopes.mapNotNull { sc -> sc.names[name]?.takeIf { it != outer[name] } })?.let { merged = merged.with(name, it) }
         }
+        damageNames.forEach { (name, value) -> merged = merged.with(name, value) }
         scope.names = merged
     }
 

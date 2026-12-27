@@ -6176,7 +6176,7 @@ internal class Sentences(
         // soi chunk 01: a search of a player's graveyard, hand and library for the cards with the name of the object named before, exiled (CR 701.23a,
         // 201.2a); that object and its controller as they last existed (a countered spell, CR 608.2h)
         Soi.SEARCH_ZONES_FOR_SAME_NAME_EXILE.matchEntire(sentence)?.let { m ->
-            val (whose, ofWhom, name, shuffles) = m.destructured
+            val (whose, ofWhom, howMany, name, shuffles) = m.destructured
             val named = soiNamedBefore(name, context) ?: return@let
             val player = when {
                 whose == "that player" -> playersIn(whose, context) ?: return@let
@@ -6187,7 +6187,7 @@ internal class Sentences(
                 else -> Players.ControllerOf(named.takeIf { it !is Objects.Bound } ?: return@let)
             }
             context.lastPlayer = player
-            return exileSameNamed(player, named) + (if (shuffles.isEmpty()) emptyList() else listOf(Step.Do(Effect.Shuffle(player))))
+            return exileSameNamed(player, named, all = howMany == "all") + (if (shuffles.isEmpty()) emptyList() else listOf(Step.Do(Effect.Shuffle(player))))
         }
         // soi chunk 04: Welcome to the Fold, "instead gain control of that creature if its toughness is X or less": the target named before, for good (no
         // duration, CR 611.2a)
@@ -6235,6 +6235,19 @@ internal class Sentences(
         return null
     }
 
+    /** soi fixes: "If a Pirate was exiled this way, …" after the exile of a target permanent, whatever came of it since: words without "card" or "spell" mean
+     * the permanent (CR 109.2), as it last was on the battlefield (CR 608.2i), and only when it really got to exile (CR 614.6). */
+    private fun soiIfPermanentExiled(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        val (another, noun, rest) = (Soi.IF_PERMANENT_EXILED_THIS_WAY.matchEntire(sentence) ?: return null).destructured
+        val at = steps.indexOfLast { s -> ((s as? Step.Do)?.effect as? Effect.Move)?.let { it.to.zone == Zone.Exile && it.objects is Objects.Target } == true }
+        val move = (steps.getOrNull(at) as? Step.Do)?.effect as? Effect.Move ?: return null
+        val kind = Filters.noun(if (another.isEmpty()) noun else "another $noun") ?: return null
+        val then = effect(rest.replaceFirstChar { it.uppercase() }, context) ?: return null
+        val bind = move.arrivedBind ?: "permanents exiled this way"
+        val was = arcanum.api.Condition.Compare(Value.Count(Objects.Where(Objects.Bound(bind), kind)), arcanum.api.Comparison.AtLeast, Value.Fixed(1))
+        return steps.toMutableList().also { it[at] = Step.Do(move.copy(arrivedBind = bind)) } + Step.If(was, then = then)
+    }
+
     /** soi chunk 01: what [text] names: "the exiled card" these instructions exiled; "that spell" a target spell; "that card", "that land" the last
      * object target, else what "it" is. Null when an object target and a card chosen since could both be meant. */
     private fun soiNamedBefore(text: String, context: Context): Objects? {
@@ -6244,12 +6257,14 @@ internal class Sentences(
     }
 
     /** soi chunk 01: you search [player]'s graveyard, hand and library for any number of cards with the same name as [named] and exile them (CR
-     * 701.23a, 201.2a): found nothing when [named] is no object (CR 701.23c). */
-    private fun exileSameNamed(player: Players, named: Objects): List<Step> {
+     * 701.23a, 201.2a): found nothing when [named] is no object (CR 701.23c). [all]: "for all cards": those in the graveyard, a public zone, must be found
+     * (CR 701.23b). */
+    private fun exileSameNamed(player: Players, named: Objects, all: Boolean = false): List<Step> {
         val zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library)
-        val all = Value.Count(Objects.Each(Filters.all(ObjectFilter.OwnedBy(PlayerFilter.Is(player)), ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))))
+        val every = Value.Count(Objects.Each(Filters.all(ObjectFilter.OwnedBy(PlayerFilter.Is(player)), ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))))
         return listOf(
-            Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(named), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
+            Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(named), max = every, zones = zones, bind = "found", searcher = Players.You,
+                min = if (all) null else Value.Fixed(0))),
             Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))))
     }
 
@@ -12086,6 +12101,7 @@ internal class Sentences(
         tmtModify(sentence, steps, context)?.let { return it } // tmt
         mshModify(sentence, steps, context)?.let { return it } // msh
         hobModify(sentence, steps, context)?.let { return it } // hob
+        soiIfPermanentExiled(sentence, steps, context)?.let { return it } // soi: before afr's and otj's "card … exiled this way"
         afrModify(sentence, steps, context)?.let { return it } // afr
         fraModify(sentence, steps, context)?.let { return it } // fra
         dmuModify(sentence, steps, context)?.let { return it } // dmu

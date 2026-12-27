@@ -212,6 +212,30 @@ class EngineHandCastsTest {
         assertEquals(HandCasts.Announceable(5, unpayable = setOf(0, 1, 3, 4)), stepper(volley))
     }
 
+    // STK-023, CR 601.2b, 601.2h: the other additional costs with X. Two creatures to sacrifice: 2 is the most, whichever creatures are targeted
+    @Test fun anXOfCreaturesToSacrificeEndsAtTheCreaturesThereAre() {
+        table.put(alice, Zone.Battlefield, "Swamp", bear(), bear())
+        table.put(table.bob, Zone.Battlefield, bear(), bear(), bear())
+        assertEquals(HandCasts.Announceable(2), stepper(arcanum.engine.cards.Cards.invent("Hand Grim Culling", "{B}", "Sorcery",
+            "As an additional cost to cast this spell, sacrifice X creatures.\nDestroy X target creatures.")))
+    }
+
+    // STK-023, CR 119.4, 601.2h: X life can be paid up to all of it
+    @Test fun anXOfLifeToPayEndsAtTheLifeThereIs() {
+        table.put(alice, Zone.Battlefield, "Swamp")
+        assertEquals(HandCasts.Announceable(20), stepper(arcanum.engine.cards.Cards.invent("Hand Bitter Flood", "{B}", "Sorcery",
+            "As an additional cost to cast this spell, pay X life.\nAll creatures get -X/-X until end of turn.")))
+    }
+
+    // STK-023, CR 601.2h, 701.67a: waterbend {X}: two Islands beyond the mana cost and a creature to tap make 3
+    @Test fun anXToWaterbendEndsAtTheManaAndPermanentsThereAre() {
+        table.put(alice, Zone.Battlefield, "Island", "Island", "Island", bear())
+        assertEquals(HandCasts.Announceable(3), stepper(arcanum.engine.cards.Cards.invent("Hand Rolling Wave", "{U}", "Sorcery",
+            "As an additional cost to cast this spell, waterbend {X}.\nTap up to X target creatures.")))
+    }
+
+    private fun bear() = arcanum.engine.cards.Cards.invent("Hand Dun Bear", "{1}{G}", "Creature — Bear", "", "2/2")
+
     // STK-023, STK-138, CR 606.6: "[−X]: Return target creature card with mana value X": of cards of 2 and 5, X can only be 2 with three loyalty counters, which end the look
     @Test fun anXOfLoyaltyEndsAtTheCountersThereAre() {
         val cards = arcanum.engine.cards.Cards

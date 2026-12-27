@@ -439,3 +439,107 @@ Zulaport Cutthroat
 Cogwork Librarian
 Biomantic Mastery
 Cybernetica Datasmith
+# MTGO Vintage Cube (owner, 2026-12-24; its list of 2026-12-24): its cards that are in no supported set.
+Alpha Deathclaw
+Ancient Tomb
+Animate Dead
+Auriok Salvagers
+Balance
+Barrowgoyf
+Basalt Monolith
+Batroc the Leaper
+Blightsteel Colossus
+Bloodbraid Challenger
+Broadside Bombardiers
+Candelabra of Tawnos
+Carnage Interpreter
+Celestial Colonnade
+Chain of Smog
+City of Traitors
+Coalition Relic
+Corpse Dance
+Council's Judgment
+Coveted Jewel
+Creeping Tar Pit
+Dack Fayden
+Damnation
+Dead // Gone
+Death-Greeter's Champion
+Delayed Blast Fireball
+Displacer Kitten
+Doomsday
+Emrakul, the Aeons Torn
+Everflowing Chalice
+Exhume
+Figure of Destiny
+Fire Covenant
+Flame Slash
+Flash
+Flickerwisp
+Forth Eorlingas!
+Fractured Identity
+Generous Plunderer
+Ginger, Queen of Sweets
+Glimmer Lens
+Grim Monolith
+Grindstone
+Guardian Scalelord
+Gut, True Soul Zealot
+Harvester of Misery
+Headliner Scarlett
+Horizon Canopy
+Hullbreacher
+Hymn to Tourach
+Imperial Seal
+Ivora, Insatiable Heir
+Jace, the Mind Sculptor
+Jacked Rabbit
+Karakas
+Legion Extruder
+Library of Alexandria
+Lightning Greaves
+Mana Confluence
+Memory Jar
+Metamorphosis Fanatic
+Mind Twist
+Minsc & Boo, Timeless Heroes
+Miscalculation
+Mother of Runes
+Mutagenic Growth
+Myr Battlesphere
+Mystic Confluence
+Natural Order
+Necromancy
+Oath of Druids
+Okoye, Mighty and Adored
+Orcish Lumberjack
+Otharri, Suns' Glory
+Painter's Servant
+Palace Jailer
+Parallax Wave
+Pentad Prism
+Phantasmal Image
+Phyrexian Metamorph
+Pyrogoyf
+Pyrokinesis
+Reanimate
+Recurring Nightmare
+Relic of Sauron
+Scythecat Cub
+Shallow Grave
+Shelldock Isle
+Shorikai, Genesis Engine
+Show and Tell
+Talisman of Dominance
+Talisman of Progress
+Talon Gates of Madara
+Tarfire
+The Fantasticar
+Torsten, Founder of Benalia
+Umezawa's Jitte
+Unexpectedly Absent
+Urborg, Tomb of Yawgmoth
+Ursine Monstrosity
+Vaultborn Tyrant
+Wan Shi Tong, All-Knowing
+Woodfall Primus

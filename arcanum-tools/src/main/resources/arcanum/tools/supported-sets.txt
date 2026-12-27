@@ -21,10 +21,12 @@ FRA Reality Fracture
 GRN Guilds of Ravnica
 GTC Gatecrash
 HOB The Hobbit
+HOU Hour of Devastation
 IKO Ikoria: Lair of Behemoths
 INR Innistrad Remastered
 ISD Innistrad
 KHM Kaldheim
+KLD Kaladesh
 LCI The Lost Caverns of Ixalan
 LTR The Lord of the Rings: Tales of Middle-earth
 M19 Core Set 2019

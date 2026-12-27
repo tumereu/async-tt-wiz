@@ -185,6 +185,9 @@ sealed interface Decision {
 
             /** The [text] of arranging the cards a search found as they go on top of their owner's library (CR 401.4): the first chosen lies on top. */
             const val ORDER_FOUND_ONTO_LIBRARY = "Order on top of your library, first on top"
+
+            /** The [text] of choosing the order in which the effects of several cards spliced onto a spell happen (CR 702.47b). */
+            const val ORDER_SPLICED = "Order the spliced cards: the effect of the first one chosen happens first"
         }
     }
 

@@ -35,6 +35,8 @@ internal class Batched(
     val attackChosen: Boolean = false,
     /** khm fixes: the rest of the move's effect, once its objects have moved (what each became). */
     val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
+    /** cr 32: a destruction's name for the permanents destroyed "this way", as they were: only those that moved (CR 608.2c, 702.12b). */
+    val destroyed: String? = null,
 )
 
 /**
@@ -51,6 +53,9 @@ internal class Scope(
     var actor: PlayerId = cause.controller,
     var batch: MutableList<Batched>? = null,
     var entering: PlannedMove? = null,
+    // cr 33
+    /** The board with [entering] as it will exist on the battlefield (CR 614.12), which its "as enters" steps read; null: as it is now. */
+    val seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null,
 ) {
     /** emn fixes: the controller of the spell or ability causing a sacrifice or discard now, for "spells and abilities your opponents control can't cause you to
      * sacrifice permanents (discard cards)" ([arcanum.engine.action.Actions.cantBeSacrificed], [arcanum.engine.action.Actions.cantBeMadeToDiscard]). The costs
@@ -61,7 +66,7 @@ internal class Scope(
     val you: PlayerId get() = cause.controller
     val self: ObjectId? get() = cause.source
 
-    fun eval(dividedShare: Int? = null): Evaluator = act.evaluator(Context(
+    fun eval(dividedShare: Int? = null): Evaluator = Evaluator(entering?.let { m -> seen?.invoke(m) } ?: act.board(), Context(
         you = cause.controller, self = entering?.id ?: cause.source, names = names, event = event, stackItem = cause.item,
         dividedShare = dividedShare,
     ))
@@ -287,6 +292,7 @@ internal object Steps {
         if (moving.isEmpty()) return
         val moved = Actions.move(act, cause, moving.flatMap { it.moves }, noRegeneration = moving.any { it.noRegeneration })
         moving.forEach { b ->
+            b.destroyed?.let { name -> b.scope.bind(name, NamedValue.Objects(b.moves.map { it.id }.filter { it in moved })) }
             b.scope.bind(b.postBind, NamedValue.Objects(b.moves.flatMap { moved.all(it.id) }))
         }
         moving.forEach { b -> b.then?.invoke(moved) }
@@ -318,7 +324,7 @@ internal object Steps {
         }
         val outer = scope.names
         val scopes = values.map { v ->
-            Scope(scope.act, scope.cause, outer.with(step.bind, v), scope.event, actorOf(scope, v), scope.batch, scope.entering)
+            Scope(scope.act, scope.cause, outer.with(step.bind, v), scope.event, actorOf(scope, v), scope.batch, scope.entering, scope.seen)
         }
         val damage = ((step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage)?.takeIf { it.bind == null }
         if (damage != null) {
@@ -345,7 +351,11 @@ internal object Steps {
             val creating = step.steps.takeWhile(::createsToken)
             if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
             val rest = step.steps.drop(creating.size)
-            if (rest.isNotEmpty()) scopes.forEach { if (!gone(it, step)) askingFor(it, step.bind, scopes) { run(it, rest) } }
+            // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it
+            val first = rest.firstOrNull()?.let { s -> scopes.map { Effects.asResolvesNow(it, s) } }.orEmpty()
+            if (rest.isNotEmpty()) scopes.forEachIndexed { i, sc ->
+                if (!gone(sc, step)) askingFor(sc, step.bind, scopes) { run(sc, listOf(first[i]) + rest.drop(1)) }
+            }
         }
         // Names bound inside the loop become the group of all of them (CR 608.2c)
         var merged = outer
@@ -382,7 +392,8 @@ internal object Steps {
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
-        together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, bind, scopes) { run(it, s, sacrificing) }; it.batch = null } }
+        val each = scopes.map { Effects.asResolvesNow(it, s) }
+        together(scope) { scopes.forEachIndexed { i, sc -> sc.batch = scope.batch; askingFor(sc, bind, scopes) { run(sc, each[i], sacrificing) }; sc.batch = null } }
     }
 
     /** ogw chunk 02: [steps] one after another, each for all of [scopes] at once, its zone changes and tokens one event (CR 608.2f): what a replacement
@@ -512,7 +523,8 @@ internal object Steps {
                 val from = choice.from?.let { e.objects(it) }
                 if (from != null) act.show(chooser, from)
                 // I-D18: whether cards only the chooser sees decide what is offered (filled in first when unknown)
-                val pool = (from ?: e.inZonesOf(choice.filter)).filter { act.state.obj(it) != null }
+                // cr 33, CR 614.13a, 702.38a: as a permanent enters, not another object entering (or leaving a zone) with it
+                val pool = (from ?: e.inZonesOf(choice.filter).filter { scope.entering == null || it !in act.changingZones }).filter { act.state.obj(it) != null }
                 // cr 08: "a source of your choice": also what something waiting refers to, gone or not (CR 609.7a)
                 val referred = if (choice.orReferredTo) Referred.objects(act.state).filter { it !in pool } else emptyList()
                 // owner, 2026-12-27: a wish doesn't offer a conspiracy or dungeon card, which it can't bring into the game; that it is one only the chooser may see
@@ -617,7 +629,7 @@ internal object Steps {
 
     private fun payOne(scope: Scope, step: Step.Pay, payer: PlayerId): PayOutcome {
         val act = scope.act
-        val cost = step.cost
+        val cost = step.cost?.let { Costs.spelledOut(scope, it) }
         step.payerBind?.let { scope.bind(it, NamedValue.Players(listOf(payer))) }
         return if (cost != null) {
             val text = arcanum.engine.decision.Texts.pay(scope.cause.item?.ability, "Pay ${Costs.describe(cost)}?")
@@ -709,9 +721,9 @@ internal object Steps {
     }
 
     /** Runs "as enters" [steps] of replacement [r] for [move] (CR 614.12); null when it no longer enters. */
-    fun asEnters(act: Act, r: Replacement, move: PlannedMove, steps: List<Step>): PlannedMove? {
+    fun asEnters(act: Act, r: Replacement, move: PlannedMove, steps: List<Step>, seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
         val cause = Cause(r.controller, move.id, key = "enters:${move.id}")
-        val scope = Scope(act, cause, r.names, null, entering = move)
+        val scope = Scope(act, cause, r.names, null, entering = move, seen = seen)
         run(scope, steps)
         return scope.entering
     }

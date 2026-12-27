@@ -291,9 +291,15 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
      */
     fun <T> countersTogether(block: () -> T): T {
         if (together != null) return block()
-        val parts = mutableListOf<Change.Counters>()
-        together = parts
-        val result = try { block() } finally { together = null }
+        together = mutableListOf()
+        return try { block().also { nextCountersEvent() } } finally { together = null }
+    }
+
+    /** Within [countersTogether]: the counters so far are an event of their own, and what follows is another ("proliferate twice
+     * instead", several creatures exploring one after another, CR 603.2c). Elsewhere nothing. */
+    fun nextCountersEvent() {
+        val parts = together ?: return
+        together = null
         // only the parts still made (a rollback inside the block took the others back)
         val kept = parts.filter { p -> changes.any { it === p } }
         when (kept.size) {
@@ -301,7 +307,7 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
             1 -> arcanum.engine.trigger.Triggers.detect(this, kept.single(), null)
             else -> arcanum.engine.trigger.Triggers.detect(this, Change.Simultaneous(kept), null)
         }
-        return result
+        together = mutableListOf()
     }
 
     /** Applies and keeps [change] as it is, finding no triggers: for bookkeeping that follows a change

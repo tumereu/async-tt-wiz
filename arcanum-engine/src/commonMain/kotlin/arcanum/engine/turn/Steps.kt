@@ -333,6 +333,9 @@ internal object Steps {
             Changes.status(recorder.state, id, under.key, under.copy(turnPassed = true))?.let(recorder::record)
         }
         passedOver.forEach { left -> endEffects(recorder, onlyController = left) { d, _ -> keyedToYourNextTurn(d) } }
+        // cr 32: and those through a step of a player their own names say (exert's, CR 701.43a), whoever controls the effect
+        passedOver.forEach { left -> endEffectsNamed(recorder) { d, _, names, _ -> d is Duration.ThroughNextStep &&
+            ((d.whose as? Players.Bound)?.let { names.values[it.name] } as? arcanum.engine.state.NamedValue.Players)?.ids == listOf(left) } }
         // "Until your next turn" ends as that player's next turn begins (CR 611.2b); so does their goading (CR 701.15a)
         endEffects(recorder, onlyController = next) { d, _ -> d == Duration.UntilYourNextTurn }
         (passedOver + next).forEach { goader ->
@@ -341,6 +344,14 @@ internal object Steps {
             }
         }
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == first && untilStepMatches(recorder.state, d, you) }
+    }
+
+    /** cr 32, CR 701.43a: whether [applied], a "doesn't untap" of one of the active player's permanents, is about this untap step: one lasting through a
+     * player's next untap step (exert's "during your next untap step") holds only in that player's, not in that of one who controls it since. */
+    private fun holdsInUntapStep(s: GameState, applied: arcanum.engine.view.AppliedMechanic): Boolean {
+        val e = applied.effect?.let { s.effects[it] } ?: return true
+        val d = e.duration as? Duration.ThroughNextStep ?: return true
+        return d.step != TurnStep.Untap || whose(s, d.whose, e.controller, e.names, e.source)
     }
 
     /** The players who left the game seated after [from] and before [to] in turn order: the ones a turn going from
@@ -451,7 +462,8 @@ internal object Steps {
             val own = after.board.controller(id) == active
             if (!own && after.view[id]?.has { it == Mechanic.UntapsDuringOtherUntapSteps } != true) return@filter false
             // reaudit cr 01: "doesn't untap during its controller's untap step" doesn't hold another player's permanent in this one
-            after.view[id]?.has { it == Mechanic.CantBecomeUntapped || (own && it == Mechanic.DoesntUntap) } != true
+            after.view[id]?.mechanics.orEmpty().none { it.mechanic == Mechanic.CantBecomeUntapped ||
+                own && it.mechanic == Mechanic.DoesntUntap && holdsInUntapStep(recorder.state, it) }
         }
         // reaudit cr 01: CR 502.3: the active player determines which of the permanents they control untap; the choices and limits of
         // their untap step are about those

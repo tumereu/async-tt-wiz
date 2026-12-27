@@ -217,7 +217,7 @@ object EngineProjection {
                 // A spell copy shows the face of the spell it copies that is up
                 val faces = frozen.definition.faces
                 val up = ((item.kind as? StackItemKind.SpellCopy)?.copied as? ObjectId.Card)?.let { state.obj(it)?.face } ?: 0
-                val card = PlayCard("ability:$id", frozen.digest, controller, stackContainer.id,
+                val card = PlayCard(ownCardId(id), frozen.digest, controller, stackContainer.id,
                     (faces.getOrNull(up) ?: faces.first()).faceId, covered = false, token = true)
                 shownAbilities += card
                 effects += StackEffect(entryId, card.id, frozen = card, controller = controller, isCopy = shown.copy, item = mtg)
@@ -275,6 +275,9 @@ object EngineProjection {
             engineRecords = records, move = move)
         return Board(board, definitions.values.sortedBy { it.digest })
     }
+
+    /** The board's card id of the Stack entry [id] shown as a card of its own: a copy of a spell, an ability whose source isn't on the table. */
+    internal fun ownCardId(id: ObjectId): String = "ability:$id"
 
     /** The combat lanes: the engine's combat (a pair per attacker, blockers in the pair of the first attacker they block,
      * also blocking the others' pairs, CMB-031), else the attack staged before it is declared. */

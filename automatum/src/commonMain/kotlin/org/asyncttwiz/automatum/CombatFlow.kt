@@ -111,6 +111,9 @@ data class DamageDivision(
     val trampleTo: MtgRef?,
     /** It is asked in the first-strike combat damage step (CR 510.4), else in the regular one. */
     val firstStrike: Boolean = false,
+    /** With trample over planeswalkers the attacked planeswalker, one of [among] with its loyalty in [lethal]: it can get damage only once each
+     * blocker has lethal damage (CR 702.19c). */
+    val walker: MtgRef? = null,
 )
 
 /** One damage dealt in a [DamagePreview]: [source] (an ATW card) deals [amount] to [target]; [firstStrike] in the
@@ -896,7 +899,8 @@ object CombatFlow {
         val lethal = d.lethal.associate { ids.ref(it.target) to it.amount }
         val trample = d.among.firstOrNull { t -> d.lethal.none { it.target == t } }
         return DamageDivision(d.player.value, ids.atw(source.card), d.amount, d.among.map(ids::ref), lethal,
-            d.suggested.associate { ids.ref(it.target) to it.amount }, trample?.let(ids::ref), s.combat?.firstStrikeStep == true)
+            d.suggested.associate { ids.ref(it.target) to it.amount }, trample?.let(ids::ref), s.combat?.firstStrikeStep == true,
+            walker = s.combat?.attackers?.firstOrNull { it.id == source }?.target?.let(ids::ref)?.takeIf { it in lethal })
     }
 
 }
@@ -917,7 +921,8 @@ object Divisions {
     fun inOrder(d: DamageDivision, order: List<MtgRef>): Map<MtgRef, Int> {
         var left = d.amount
         val shares = LinkedHashMap<MtgRef, Int>()
-        for (r in order) { val n = minOf(left, d.lethal[r] ?: 0); shares[r] = n; left -= n }
+        // CR 702.19c: the planeswalker trampled over after every blocker, wherever it is in the order
+        for (r in order.filter { it != d.walker } + order.filter { it == d.walker }) { val n = minOf(left, d.lethal[r] ?: 0); shares[r] = n; left -= n }
         val trample = d.trampleTo
         if (trample != null) shares[trample] = left
         else if (order.isNotEmpty()) shares[order.last()] = shares.getValue(order.last()) + left
@@ -933,6 +938,9 @@ object Divisions {
         val total = shares.values.sum()
         if (shares.values.any { it < 0 }) return "Damage can't be negative."
         if (total != d.amount) return "Divide all ${d.amount} damage ($total divided now)."
+        val walker = d.walker
+        if (walker != null && (shares[walker] ?: 0) > 0 && creatures(d).any { it != walker && (shares[it] ?: 0) < (d.lethal[it] ?: 0) })
+            return "Every blocker needs lethal damage before the planeswalker gets any."
         val trample = d.trampleTo
         if (trample != null && (shares[trample] ?: 0) > 0 && creatures(d).any { (shares[it] ?: 0) < (d.lethal[it] ?: 0) })
             return "With trample every blocker needs lethal damage before any goes past it."

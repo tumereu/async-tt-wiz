@@ -44,6 +44,24 @@ internal object Costs {
     /** blb: the forage question's sentence (CR 701.61a). */
     const val FORAGE_TEXT = "To forage, exile three cards from your graveyard or sacrifice a Food."
 
+    // cr 33
+    /** [cost] with each [CostPart.Repeated] as the parts it is paid as now: its cost that many times, amounts of one thing (life, energy, milled cards)
+     * added up, since they must be there together (CR 702.24a, 118.3, 119.4). */
+    fun spelledOut(scope: Scope, cost: Cost): Cost {
+        if (cost.parts.none { it is CostPart.Repeated }) return cost
+        fun total(amount: arcanum.api.Value, n: Int) = arcanum.api.Value.Fixed(scope.value(amount).coerceAtLeast(0) * n)
+        return Cost(cost.parts.flatMap { part ->
+            if (part !is CostPart.Repeated) return@flatMap listOf(part)
+            val n = scope.value(part.times).coerceAtLeast(0)
+            spelledOut(scope, part.cost).parts.flatMap { p -> when (p) {
+                is CostPart.PayLife -> listOf(p.copy(amount = total(p.amount, n)))
+                is CostPart.PayEnergy -> listOf(p.copy(amount = total(p.amount, n)))
+                is CostPart.Mill -> listOf(p.copy(count = total(p.count, n)))
+                else -> List(n) { p }
+            } }
+        })
+    }
+
     /** Whether [payer] can pay all of [cost] (CR 118.3): each part, and (aer sweep) all of them together, each object paying one part. */
     fun canPay(scope: Scope, payer: PlayerId, cost: Cost): Boolean =
         cost.parts.all { canPay(scope, payer, it) || afterMana(scope, payer, it, cost.parts) } && (cost.parts.size < 2 || ways(cost.parts).any { together(scope, payer, it) })
@@ -95,7 +113,8 @@ internal object Costs {
             // An X nothing defines may be chosen as 0 (CR 107.3f)
             // mid chunk 10: "pay {2}{R} any number of times": paying it 0 times is always possible (CR 603.12a)
             is CostPart.Mana, CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.ManaCostOf, is CostPart.Waterbend -> manaPayable(scope, payer, part)
-            is CostPart.Manual -> false
+            // (a repeated cost is spelled out before it is asked, [spelledOut])
+            is CostPart.Manual, is CostPart.Repeated -> false
             CostPart.TapSelf, CostPart.UntapSelf, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.Sacrifice, is CostPart.Discard,
             is CostPart.Exile, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary, is CostPart.Reveal, is CostPart.RemoveCounters,
             is CostPart.PutCounters -> suffices(scope, use(scope, payer, part)!!)
@@ -103,8 +122,11 @@ internal object Costs {
             // cr 05: 0 life can always be paid, at any life total (CR 118.3b, 119.4b)
             is CostPart.PayLife -> scope.value(part.amount).let { n -> n <= 0 || state.player(payer).life >= n && !Actions.cantLoseLife(scope.act, payer) } // mh3: CR 119.8
             is CostPart.PayEnergy -> state.player(payer).counters(CounterKind.Energy) >= scope.value(part.amount)
-            is CostPart.GetCounters -> true
-            is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
+            // hou sweep: not by a player who can't get them (CR 118.3)
+            is CostPart.GetCounters -> scope.value(part.amount) <= 0 ||
+                Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), arcanum.engine.state.TargetRef.Player(payer), part.kind)
+            is CostPart.Loyalty -> scope.value(part.amount) == 0 || scope.value(part.amount) > 0 &&
+                scope.self?.let { Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), arcanum.engine.state.TargetRef.Object(it), CounterKind.Loyalty) } != false ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)
             is CostPart.Mill -> state.cardsIn(Zone.Library, payer).size >= scope.value(part.count)
             // mkm fix: only a choice the source keeps can be revealed (CR 118.3)
@@ -118,7 +140,7 @@ internal object Costs {
                 // khm chunk 04: CR 701.3d: only an attached object can be unattached
                 is arcanum.api.KeywordAction.Unattach -> scope.affected(action.objects).any { state.obj(it)?.zone == Zone.Battlefield && state.obj(it)?.attachedTo != null }
                 // ecl: CR 701.68b: blighting needs a creature to put the counters on
-                is arcanum.api.KeywordAction.Blight -> Effects.blightable(scope, payer).isNotEmpty()
+                is arcanum.api.KeywordAction.Blight -> Effects.blightable(scope, payer, scope.value(action.count)).isNotEmpty()
                 // CR 701.59b: collecting evidence needs that total mana value in the graveyard
                 is arcanum.api.KeywordAction.CollectEvidence -> state.cardsIn(Zone.Graveyard, payer)
                     .sumOf { scope.eval().property(arcanum.api.NumericProperty.ManaValue, it) } >= scope.value(action.amount)
@@ -182,7 +204,7 @@ internal object Costs {
             // khm fixes: counters on the source itself go wherever it is ("you may put a voyage counter on it" of a card in exile, CR 122.1), and can't
             // be put once it is gone (CR 400.7); aer fixes, cr 25: nor with nothing to put them on, or where they can't be put (CR 118.3, 614.17b)
             is CostPart.PutCounters -> Use(part, counterHolders(scope, payer, part), count(scope, part.on), part.on !is CostObjects.Choose)
-            is CostPart.Action -> (part.action as? arcanum.api.KeywordAction.Blight)?.let { Use(part, Effects.blightable(scope, payer), 1, false) }
+            is CostPart.Action -> (part.action as? arcanum.api.KeywordAction.Blight)?.let { Use(part, Effects.blightable(scope, payer, scope.value(it.count)), 1, false) }
             else -> null
         }
     }
@@ -243,7 +265,9 @@ internal object Costs {
     /** [parts] as each choice between ways to pay makes them (CR 118.12, 701.61a); a keyword action as the cost it stands for. */
     private fun ways(parts: List<CostPart>): List<List<CostPart>> = parts.fold(listOf(emptyList<CostPart>())) { found, written ->
         val part = if (written is CostPart.Action) arcanum.engine.casting.Costs.asCostPart(written) else written
-        if (part is CostPart.OneOf) found.flatMap { before -> part.options.flatMap { ways(it.parts) }.map { before + it } } else found.map { it + part }
+        if (part is CostPart.OneOf) found.flatMap { before -> part.options.flatMap { ways(it.parts) }.map { before + it } }
+            // cr 33: the same choice many times over: which of them chose what makes no difference
+            .let { all -> if (all.size <= MAX_TRIED) all else all.distinctBy { way -> way.groupingBy { it }.eachCount() } } else found.map { it + part }
     }
 
     /** Whether the object parts among [uses], in the order they are paid, can each have objects of their own. */
@@ -387,7 +411,7 @@ internal object Costs {
         if (cost.parts.none { it !is CostPart.Mana && arcanum.engine.casting.Costs.growsWithAnnounced(it) && ANNOUNCED_X in it.toString() }) return cost
         val same = cost.copy(parts = cost.parts.map { if (it is CostPart.Mana && it.x == null && hasX(it.cost)) it.copy(x = arcanum.api.Value.Announced("X")) else it })
         fun payable(x: Int): Boolean {
-            val tried = Scope(scope.act, scope.cause, scope.names.with("X", NamedValue.Number(x)), scope.event, scope.actor, scope.batch, scope.entering)
+            val tried = Scope(scope.act, scope.cause, scope.names.with("X", NamedValue.Number(x)), scope.event, scope.actor, scope.batch, scope.entering, scope.seen)
             return canPay(tried, payer, Cost(same.parts + later))
         }
         var most = 0
@@ -501,7 +525,7 @@ internal object Costs {
             is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { payMana(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less), later) }
             is CostPart.ManaCostOf -> manaCostOf(scope, part)?.let { payMana(scope, payer, it, later) }
             // Can't be paid (canPay), so never chosen
-            is CostPart.Manual -> Unit
+            is CostPart.Manual, is CostPart.Repeated -> Unit
             CostPart.TapSelf -> scope.self?.let { Actions.tap(act, listOf(it), true, listOf(Meaning.Paid), cause) }
             CostPart.UntapSelf -> scope.self?.let { Actions.tap(act, listOf(it), false, listOf(Meaning.Paid)) }
             is CostPart.TapObjects -> {

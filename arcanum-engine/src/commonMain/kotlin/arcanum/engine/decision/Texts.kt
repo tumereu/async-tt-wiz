@@ -198,7 +198,7 @@ internal object Texts {
 
     /** The optional steps ("you may", a cost paid by choice) of [instructions], in printed order: modes first. */
     private fun optionalSteps(instructions: Instructions): List<Step> {
-        val all = instructions.modes?.options.orEmpty().flatMap { it.instructions.steps } + instructions.steps
+        val all = instructions.modes?.options.orEmpty().flatMap { it.instructions.steps } + instructions.steps + instructions.spliced.flatMap { it.steps }
         val found = mutableListOf<Step>()
         fun walk(s: Step) {
             if (optional(s)) found += s
@@ -252,6 +252,7 @@ internal object Texts {
         is CostPart.Discard -> "Discard"
         is CostPart.Exile -> "Exile"
         is CostPart.OneOf -> "OneOf"
+        is CostPart.Repeated -> "Repeated"
         is CostPart.Action -> "Action"
         is CostPart.ReturnToHand -> "ReturnToHand"
         is CostPart.PutOnBottomOfLibrary -> "PutOnBottomOfLibrary"

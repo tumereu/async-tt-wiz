@@ -114,6 +114,10 @@ sealed interface CostPart {
     @Serializable @SerialName("put-on-bottom-of-library") data class PutOnBottomOfLibrary(
         val what: CostObjects, val from: Zone, val preBind: String? = null, val postBind: String? = null,
     ) : CostPart
+    // cr 33
+    /** Pay [cost] [times] times, each choice in it made separately for each, all of it or nothing ("pay [cost] for each age counter on it", cumulative
+     * upkeep, CR 702.24a). A cost paid as a spell or ability resolves only. */
+    @Serializable @SerialName("repeated") data class Repeated(val cost: Cost, val times: Value) : CostPart
     /** Pay one of [options] ("discard a card or pay {5}"). */
     @Serializable @SerialName("one-of") data class OneOf(val options: List<Cost>) : CostPart
     /** A keyword action as a cost: behold, collect evidence, forage, exert; [bind] names what it used ("the beheld card"). [remember]: the

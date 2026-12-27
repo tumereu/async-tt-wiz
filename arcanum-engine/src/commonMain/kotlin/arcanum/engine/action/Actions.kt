@@ -108,8 +108,9 @@ internal data class PlannedMove(
      * number and that player. */
     val countersBy: List<Triple<CounterKind, Int, PlayerId>> = emptyList(),
     // cr 04
-    /** A meld card melding (CR 701.42a, 713.6): its back face up, as part of the melded permanent; not transformed (CR 713.1c). */
-    val melding: Boolean = false,
+    /** cr 32: a meld card melding with this other card, in exile (CR 701.42a, 713.6): it enters with its back face up, not transformed (CR 713.1c),
+     * as one permanent with the other card, merged under it. */
+    val meldingWith: ObjectId? = null,
     // cr 20
     /** How the components that are cards of a merged permanent that is a token move, when a replacement of a "card" being put into a zone applies
      * to them only (CR 731.3e), and that replacement's other instructions about them ([CardsApart]). Null: as the permanent does. */
@@ -244,7 +245,7 @@ internal object Actions {
                 proposed = proposed,
                 modify = { m, r, instance ->
                     goingOn[r.key]?.moves?.add(m.id to instance)
-                    modifyMove(act, m, r, linked)
+                    modifyMove(act, m, r, linked, asEntering)
                 },
                 instead = { r, instance -> insteads += r to instance },
                 linked = linked,
@@ -260,7 +261,7 @@ internal object Actions {
                     r.source == m.id && r.effect == null && !r.own && !r.key.startsWith(REJUDGED) && !r.key.startsWith(GRANTED) && underAnother(m) &&
                         selfEntering(r.mechanic.event) && conditional.any { it.origin.key == r.origin } },
                 extra = backOwn + shieldCounterReplacement(act, pm),
-                more = { m -> copiedOwn(act, o, m) + granted(m) + rejudged(m) },
+                more = { m -> copiedOwn(act, o, m) + granted(m) + rejudged(m) + regained(act, o, m) { existing(m) } },
                 eventUses = eventUses,
                 // cr 03, CR 614.12, 110.2: its own replacements of its entering are applied by the player it enters under (tribute's "choose an
                 // opponent", a Clone's "you may"), not by its owner where it is now
@@ -325,7 +326,7 @@ internal object Actions {
     /** CR 702.145b: [m] with [o], a daybound double-faced card entering the battlefield at night, entering transformed; not one that won't have daybound
      * there ("Creatures lose all abilities", CR 614.12). */
     private fun atNight(act: Act, o: GameObject, m: PlannedMove): PlannedMove = when {
-        m.to != Zone.Battlefield || m.faceDown || m.transformed || m.melding || !arcanum.engine.turn.DayNight.entersTransformed(act.state, o) -> m
+        m.to != Zone.Battlefield || m.faceDown || m.transformed || m.meldingWith != null || !arcanum.engine.turn.DayNight.entersTransformed(act.state, o) -> m
         stripsEntering(act, o.definition, m.entersAs) && entered(act, o, m)?.let { (scratch, id) ->
             arcanum.engine.Engine.view(scratch)[id]?.characteristics?.abilities.orEmpty().none { it.ability == Keyword.Daybound } } == true -> m
         else -> m.copy(transformed = true)
@@ -511,7 +512,7 @@ internal object Actions {
     /** cr 04, CR 712.11a: whether [o] enters the battlefield by [m] with its back face up: put there transformed or converted, a double-faced card
      * (a modal one too); or melding (CR 713.6). */
     private fun backUp(o: GameObject, m: PlannedMove): Boolean =
-        !m.faceDown && (m.melding || m.transformed && (o.definition.layout == Layout.Transform || o.definition.layout == Layout.ModalDoubleFaced))
+        !m.faceDown && (m.meldingWith != null || m.transformed && (o.definition.layout == Layout.Transform || o.definition.layout == Layout.ModalDoubleFaced))
 
     /**
      * cr 04: [m] as far as the face [o] would enter the battlefield with allows it: a card that isn't double-faced isn't put there transformed
@@ -607,6 +608,20 @@ internal object Actions {
         }
     }
 
+    // cr 33
+    /** CR 614.12: the replacements of [o]'s entering by its own abilities that it hasn't got where it is now ("Cards in graveyards lose all abilities")
+     * but will have on the battlefield it enters as [m] says ([there]). */
+    private fun regained(act: Act, o: GameObject, m: PlannedMove, there: () -> Pair<arcanum.engine.view.View, ObjectId>?): List<Replacement> {
+        if (m.to != Zone.Battlefield || m.faceDown || m.copyOf != null || backUp(o, m)) return emptyList()
+        val face = o.definition.faces.getOrNull(o.face) ?: return emptyList()
+        val has = act.view()[o.id]?.characteristics?.abilities ?: return emptyList()
+        val lost = face.abilities.filter { a -> changesEntering(a) && has.none { it.ability == a } }.ifEmpty { return emptyList() }
+        val rules = ownRules(face.copy(abilities = lost)).map { it.first }
+        val (view, id) = there() ?: return emptyList()
+        return rules.mapIndexed { i, r -> Replacement(r, m.controller ?: o.owner, m.id, Bindings.EMPTY, null, own = false, key = "regained:${m.id}:$i/${r.hashCode()}",
+            text = arcanum.engine.decision.Texts.of(lost.first())) }.filter { hasThere(view, id, it) }
+    }
+
     /** Keys of [grantedEntering]'s replacements. */
     private const val GRANTED = "granted:"
 
@@ -683,6 +698,10 @@ internal object Actions {
         else !given(a.origin) && (a.ability as? arcanum.api.Ability.Static)?.let { r.mechanic in ruled(it) } == true
     }
 
+    /** cr 32: [o], a meld card's permanent, with [other], the other card of its pair, merged under it (CR 713.6). */
+    private fun melded(o: GameObject, other: GameObject): GameObject = arcanum.engine.state.ObjectStatus.Merged(o.mergedAbove, o.mergedBelow +
+        arcanum.engine.state.MergedPart(other.id as ObjectId.Card, other.owner, other.definition, 0, other.token, other.copyOfCard)).let { o.withStatus(it.key, it) }
+
     /** A copy of the game with [o] moved onto the battlefield as [m] says by now: under the player, face down, transformed, as the copy it
      * enters as or as what the instruction says it is, tapped, with its counters and what was chosen for it; with the id it has there. */
     private fun entered(act: Act, o: GameObject, m: PlannedMove): Pair<arcanum.engine.state.GameState, ObjectId>? {
@@ -707,6 +726,7 @@ internal object Actions {
             if (m.memory.values.isNotEmpty()) after = after.copy(linked = m.memory)
             if (m.faceDown) m.faceDownAs?.let { face -> after = arcanum.engine.state.ObjectStatus.FaceDownAs(face).let { after.withStatus(it.key, it) } }
             if (backUp(o, m)) after = after.copy(face = 1)
+            m.meldingWith?.let { act.state.obj(it) }?.let { after = melded(after, it) }
             mv.copy(after = after)
         }
         scratch.apply(Change.ZoneChange(listOf(moved)))
@@ -739,7 +759,7 @@ internal object Actions {
         } }
 
     /** cr 41: what of [m] decides what the object will be on the battlefield ([entered]), what has modified how it enters so far included (CR 614.12). */
-    private fun shape(m: PlannedMove): List<Any?> = listOf(m.controller, m.tapped, m.counters, m.countersBy, m.faceDown, m.faceDownAs, m.transformed, m.melding,
+    private fun shape(m: PlannedMove): List<Any?> = listOf(m.controller, m.tapped, m.counters, m.countersBy, m.faceDown, m.faceDownAs, m.transformed, m.meldingWith,
         m.copyOf, m.form, m.abilities, m.entersAs, m.memory)
 
     /** aer: [o] put onto the battlefield by [m], already there under the id it will have, and a board with it as it will exist (CR 614.12). */
@@ -786,7 +806,8 @@ internal object Actions {
 
     private fun isRegeneration(r: Replacement): Boolean = r.names[REGENERATED] != null
 
-    private fun modifyMove(act: Act, m: PlannedMove, r: Replacement, linked: MutableList<WaitingTrigger>): PlannedMove? {
+    private fun modifyMove(act: Act, m: PlannedMove, r: Replacement, linked: MutableList<WaitingTrigger>,
+                           seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
         var move = m
         // spm: the entering permanent's own replacements read the names its spell's keyword costs made ("the returned creature")
         val names = if (m.memory.values.isEmpty() || r.source != m.id) r.names else Bindings(m.memory.values + r.names.values)
@@ -837,7 +858,7 @@ internal object Actions {
                         asCopy(act, move, of, mod, e, r.controller)
                     } ?: move
                 }
-                is Modification.AsEnters -> Steps.asEnters(act, r, move, mod.steps) ?: return null
+                is Modification.AsEnters -> Steps.asEnters(act, r, move, mod.steps, seen) ?: return null
                 // fra: "enters prepared" (CR 723.3a)
                 // otj: a resolving spell exiled instead "becomes plotted" there (CR 702.170c): wherever the mark can live
                 is Modification.EntersMarked -> if (move.to in arcanum.api.MarkRules.of(mod.mark).zones) move.copy(marks = move.marks + mod.mark) else move
@@ -967,6 +988,13 @@ internal object Actions {
             }
         }
         val snapshots = moves.associate { it.id to act.snapshot(it.id) }
+        // cr 32, CR 701.42a, 713.6: the other card of a meld pair becomes part of the permanent as it enters: it is out of exile by then
+        val partners = moves.filter { it.to == Zone.Battlefield }.mapNotNull { m -> m.meldingWith?.let { act.state.obj(it) } }.associateBy { it.id }
+        partners.values.forEach { o ->
+            val gone = Change.Removed(listOf(Placed(o, act.state.positionOf(o.id))), listOf(Meaning.Merged))
+            act.record(gone)
+            scratch.apply(gone)
+        }
         moves.forEach { m ->
             val before = scratch.objOrThrow(m.id)
             val toBattlefield = m.to == Zone.Battlefield
@@ -985,6 +1013,7 @@ internal object Actions {
                 }
                 if (toBattlefield && m.attachTo != null) after = after.copy(attachedTo = m.attachTo)
                 if (toBattlefield && backUp(before, m)) after = after.copy(face = 1)
+                if (toBattlefield) partners[m.meldingWith]?.let { after = melded(after, it) }
                 // CR 709.5d: a Room enters with the half cast as a spell unlocked
                 if (toBattlefield && before.zone == Zone.Stack && arcanum.engine.room.Rooms.isRoom(before.definition))
                     after = after.copy(marks = after.marks + arcanum.api.ObjectMark.Unlocked(arcanum.engine.room.Rooms.door(before.face)))
@@ -1011,7 +1040,8 @@ internal object Actions {
         }
         // Put onto the battlefield attacking (CR 508.4): not declared as an attacker. Recorded just before the zone change,
         // so it is attacking as it enters ("if it's attacking", CR 603.4).
-        moves.filter { it.attacking != null && it.to == Zone.Battlefield }.forEach { m ->
+        // CR 508.4a: never attacking a player who left the game, or a planeswalker or battle no longer there to be attacked
+        moves.filter { it.attacking != null && it.to == Zone.Battlefield && arcanum.engine.combat.Combat.canEnterAttacking(act, it.attacking!!) }.forEach { m ->
             val combat = act.state.combat ?: return@forEach
             val after = all.first { it.before.id == m.id }.after.id
             act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
@@ -1033,9 +1063,11 @@ internal object Actions {
             val controller = m.controller ?: act.state.obj(m.id)?.owner
             val board = act.board()
             if (controller == null || (attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, { board.controller(it) }, attacker.target)) != controller) return@forEach
+            // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
+            val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(moved.id, listOf(attacker.id), controller))
             act.record(Change.Combat(combat, combat.copy(
-                attackers = combat.attackers.map { if (it.id == attacker.id) it.copy(blocked = true) else it },
-                blockers = combat.blockers + arcanum.engine.state.Blocker(moved.id, listOf(attacker.id), controller))))
+                attackers = combat.attackers.map { if (it.id in blocker.attackers) it.copy(blocked = true) else it },
+                blockers = combat.blockers + blocker)))
         }
         arcanum.engine.room.Rooms.enteredUnlocked(act, all.filter { it.before.zone == Zone.Stack && it.after.zone == Zone.Battlefield }.map { it.after.id })
         // fra: marks it enters with; becoming prepared makes its prepare spell's copy (CR 723.3a, c)
@@ -1557,7 +1589,9 @@ internal object Actions {
 
     /** The objects and players of [recipients]. */
     fun recipientsOf(e: Evaluator, recipients: arcanum.api.Recipients): List<TargetRef> =
-        recipients.target?.let { slot ->
+        // kld sweep: each recipient once, also one that is both the target and of the group ("target player or planeswalker and each creature
+        // that planeswalker's controller controls", the planeswalker a creature too, CR 120.1)
+        (recipients.target?.let { slot ->
             when (val v = e.ctx.names[slot]) {
                 is NamedValue.Targets -> v.refs
                 is NamedValue.Objects -> v.ids.map { TargetRef.Object(it) }
@@ -1565,7 +1599,7 @@ internal object Actions {
                 else -> emptyList()
             }
         }.orEmpty() + recipients.objects?.let { e.objects(it).map { id -> TargetRef.Object(id) } }.orEmpty() +
-            recipients.players?.let { e.players(it).map { p -> TargetRef.Player(p) } }.orEmpty()
+            recipients.players?.let { e.players(it).map { p -> TargetRef.Player(p) } }.orEmpty()).distinct()
 
     /** CR 615.12: damage an effect says can't be prevented. */
     private fun unpreventable(act: Act, d: DamageDealt): Boolean {
@@ -1844,6 +1878,8 @@ internal object Actions {
     // cr 08
     /** Whether counters of [kind] can be put on [holder] (CR 122.5): no effect says they can't ("can't have counters put on it"). */
     fun canPutCounters(act: Act, cause: Cause?, holder: TargetRef, kind: CounterKind): Boolean {
+        // hou sweep: a player who can't get them, as [putCounters]
+        if (holder is TargetRef.Player && act.view().players[holder.id]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGetCounters(kind) }) return false
         val one = Changes.counters(act.state, holder, kind, 1, emptyList()).let { c ->
             if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) }
         return Replacements.candidates(act, cause).none { r -> !r.mechanic.optional && Modification.Skip in r.mechanic.modify && Replacements.matches(act, r, one).isNotEmpty() }
@@ -2070,7 +2106,10 @@ internal object Actions {
                 // card entering: what they give it (tapped, counters, marks, what was chosen, abilities and effects as it enters) is its
                 is Modification.AsEnters -> {
                     val moved = arcanum.engine.resolution.Steps.asEnters(act, r, PlannedMove(o.id, Zone.Battlefield, controller = o.controller ?: o.owner,
-                        tapped = o.tapped, memory = o.linked), mod.steps) ?: return null
+                        tapped = o.tapped, memory = o.linked), mod.steps, seen = {
+                            // cr 33: the token isn't there yet: on the board as it is by then, with the token as it will exist
+                            EnteringBoard(ProposedBoard(act.board(), mapOf(o.id to now.there())), o.id, o.controller ?: o.owner, characteristics = { board.characteristics(o.id) })
+                        }) ?: return null
                     now.copy(
                         o = o.copy(tapped = moved.tapped, marks = (o.marks + moved.marks).distinct(), linked = moved.memory,
                             counters = o.counters + moved.counters.filter { it.second > 0 }.map { (kind, n) -> CounterEntry(kind, n, o.timestamp) }),

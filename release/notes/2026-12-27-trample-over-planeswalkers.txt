@@ -1,0 +1,1 @@
+3: A creature with trample over planeswalkers must give its blockers lethal damage before the planeswalker it attacks gets any, and damage other attackers deal to that planeswalker counts.

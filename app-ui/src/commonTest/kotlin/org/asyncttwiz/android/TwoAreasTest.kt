@@ -93,6 +93,11 @@ class TwoAreasTest {
         assertEquals("Order the copies", copies.title)
         assertEquals("Drag them by their handles into order, then OK: 1 goes on the Stack first, so it resolves last.", copies.instruction)
         assertTrue(copies.rows)
+        // CR 702.47b: the effects of the cards spliced onto a spell
+        val spliced = shape(Decision.ChooseObjects.ORDER_SPLICED)
+        assertEquals("Order the spliced cards", spliced.title)
+        assertEquals("Drag them by their handles into order, then OK: 1 happens first.", spliced.instruction)
+        assertTrue(spliced.rows)
         shape("Order, first on top").let { assertEquals("Order" to false, it.title to it.rows, "cards put back") }
     }
 

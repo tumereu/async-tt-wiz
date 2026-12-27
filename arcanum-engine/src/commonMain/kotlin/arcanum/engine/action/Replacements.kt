@@ -92,10 +92,16 @@ internal object Replacements {
             item.announced.forEach { (n, v) -> names = names.with(n, arcanum.engine.state.NamedValue.Number(v)) }
             // reaudit cr 13, CR 112.2: the resolving spell's, as its controller now
             val controller = arcanum.engine.resolution.Resolution.controllerOf(act, item)
-            instructionsOf(item.ability)?.replacements.orEmpty().mapIndexed { i, r ->
-                Replacement(r, controller, item.source, names, null, own = true, key = "own:${item.id}:$i",
-                    text = arcanum.engine.decision.Texts.of(item.ability))
-            }
+            val instructions = instructionsOf(item.ability)
+            fun own(r: Mechanic.Replacement, named: arcanum.engine.state.Bindings, key: String) =
+                Replacement(r, controller, item.source, named, null, own = true, key = "own:${item.id}:$key", text = arcanum.engine.decision.Texts.of(item.ability))
+            instructions?.replacements.orEmpty().mapIndexed { i, r -> own(r, names, "$i") } +
+                // cr 34, CR 702.47d: a spliced card's reads its own targets
+                instructions?.spliced.orEmpty().flatMapIndexed { at, part ->
+                    val named = part.targets.fold(names) { n, slot ->
+                        n.with(slot.name, arcanum.engine.state.NamedValue.Targets(item.targets[arcanum.engine.casting.Targets.splicedKey(at, slot.name)].orEmpty())) }
+                    part.replacements.mapIndexed { i, r -> own(r, named, "splice$at:$i") }
+                }
         }.orEmpty()
         val keys = Keys()
         val rules = act.view().game.rules.mapNotNull { applied ->
@@ -501,13 +507,16 @@ internal class EnteringBoard(
     private val base: Board, private val id: ObjectId, private val player: PlayerId,
     /** cr 14: its types there before type-changing effects ([Board.enteringTypes]), worked out when read; null: as printed. */
     private val types: () -> List<arcanum.api.CardType>? = { null },
-    there: () -> arcanum.engine.view.ObjectView?,
+    // cr 33
+    /** Its characteristics there, when they are known without its view. */
+    private val characteristics: () -> Characteristics? = { null },
+    there: () -> arcanum.engine.view.ObjectView? = { null },
 ) : Board by base {
     private val there by lazy(LazyThreadSafetyMode.NONE, there)
 
     override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? = (if (id == this.id) types() else null) ?: base.enteringTypes(id)
 
-    override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) there?.characteristics else null) ?: base.characteristics(id)
+    override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) characteristics() ?: there?.characteristics else null) ?: base.characteristics(id)
 
     override fun controller(id: ObjectId): PlayerId? = if (id == this.id) there?.controller ?: player else base.controller(id)
 }

@@ -40,8 +40,6 @@ class DevourOrderTest : E2e() {
         alice.text("OK").performClick()
         waitUntil("Alice choosing what to devour: ${alice.screen()}", along = listOf(bob)) { alice.state.pending?.decision is Decision.ChooseObjects && alice.settled(this) }
         alice.battlefieldCard("Ember Dozer").performClick()
-        waitUntil("OK usable: ${alice.screen()}") { alice.showsText("OK") }
-        alice.text("OK").performClick()
         waitUntil("the Glutton on the battlefield: ${alice.screen()}", along = listOf(bob)) { alice.field("Ember Glutton").size == 1 && alice.inOwnMain() }
         assertEquals(0, alice.tappedCount("Ember Glutton"), "untapped: the Dozer had gone")
         assertEquals(emptyList(), alice.field("Ember Dozer"))

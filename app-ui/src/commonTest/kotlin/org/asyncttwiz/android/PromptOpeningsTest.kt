@@ -43,6 +43,22 @@ class PromptOpeningsTest {
         assertEquals(setOf(idol.card.value), cast.payableSources())
     }
 
+    // STK-160, TBL-130: Autotap's source swapped for the topmost of its stack still says all the mana it adds
+    @Test fun theTopmostOfAStackSaysAllItsMana() {
+        val scene = EngineScene()
+        val rock = Card("Ember Twin Rock", type = "Artifact", text = "{T}: Add {C}{C}.")
+        val (under, top) = scene.put(ALICE, Zone.Battlefield, rock, rock)
+        val (spell) = scene.put(ALICE, Zone.Hand, Card("Ember Errand", "{X}{2}", "Sorcery", "You gain X life."))
+        val play = scene.board(ALICE)
+        val cast = CastController(ALICE, { play }, { }, engineSend = { null })
+        assertTrue(cast.start(spell.card.value))
+        val payment = cast.payment!!
+        val swapped = TopmostMana.of(payment.suggestion, payment.options, listOf(listOf(under.card.value, top.card.value))) {
+            (it as arcanum.engine.state.ObjectId.Card).card.value }
+        assertEquals(listOf(top), swapped.map { (it as arcanum.engine.decision.ManaUse.Ability).source })
+        assertEquals(listOf("{C}{C}"), swapped.map(org.asyncttwiz.automatum.ManaWays::label))
+    }
+
     private fun card(id: String, bounds: TableBounds, visible: List<TableBounds> = listOf(bounds), viewport: String = "battlefield/$ALICE", leaving: Boolean = false) =
         TableItem("$viewport/$id", bounds, id, "", owner = ALICE, zone = PlayZone.BATTLEFIELD, kind = TableItemKind.CARD, viewport = viewport, cardId = id,
             visible = visible, leaving = leaving)

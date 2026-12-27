@@ -402,8 +402,29 @@ internal object Steps {
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
+        if (damageTogether(scopes, s)) return
         val each = scopes.map { Effects.asResolvesNow(it, s) }
         together(scope) { scopes.forEachIndexed { i, sc -> sc.batch = scope.batch; askingFor(sc, bind, scopes) { run(sc, each[i], sacrificing) }; sc.batch = null } }
+    }
+
+    /** soi sweep, CR 608.2f: the damage one step of a "together" loop deals for each of [scopes] ("Each opponent may sacrifice a creature. This spell deals 3
+     * damage to each opponent who didn't.": those its condition holds for) is one event, as that of a loop of damage alone is. False when [s] is
+     * another step, or its damage is named for each of them ([Effect.DealDamage.bind]): nothing is done then. */
+    private fun damageTogether(scopes: List<Scope>, s: Step): Boolean {
+        if (scopes.size < 2) return false
+        fun damageOf(steps: List<Step>): Effect.DealDamage? = ((steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage)
+            ?.takeIf { it.bind == null && it.postBind == null && it.amountBind == null }
+        val dealing: Pair<List<Scope>, Effect.DealDamage> = when (s) {
+            is Step.Do -> scopes to (damageOf(listOf(s)) ?: return false)
+            is Step.If -> when {
+                s.otherwise.isEmpty() -> damageOf(s.then)?.let { d -> scopes.filter { it.holds(s.condition) } to d }
+                s.then.isEmpty() -> damageOf(s.otherwise)?.let { d -> scopes.filterNot { it.holds(s.condition) } to d }
+                else -> null
+            } ?: return false
+            else -> return false
+        }
+        Effects.dealDamageTogether(dealing.first, dealing.second)
+        return true
     }
 
     /** ogw chunk 02: [steps] one after another, each for all of [scopes] at once, its zone changes and tokens one event (CR 608.2f): what a replacement

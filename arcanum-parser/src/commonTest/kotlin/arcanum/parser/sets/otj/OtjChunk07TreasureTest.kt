@@ -25,7 +25,7 @@ class OtjChunk07TreasureTest {
         Keyword.Menace,
         activated(cost(mana("{1}{B}"), sacrificeA(and(another, creature), preBind = "sacrificed")),
             counters(Objects.Self),
-            ifThen(Condition.ObjectMatches(Objects.Bound("sacrificed"), outlaw), createTreasure())),
+            ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("sacrificed"), outlaw)), Comparison.AtLeast, n(1)), createTreasure())),
     )
 
     // CR 611.2c: the bonus is counted once, as the spell resolves; CR 115.1 (up to one target)

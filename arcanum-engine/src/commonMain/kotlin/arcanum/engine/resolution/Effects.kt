@@ -2408,7 +2408,14 @@ internal object Effects {
         // soi chunk 03: investigating twice is investigating, then investigating again (CR 701.16a): each Clue is created by itself, so "whenever one or more
         // tokens you control enter" triggers for each of them and what replaces creating tokens applies to each; how often is worked out first
         if (action is KeywordAction.Investigate && action.count != Value.Fixed(1)) {
-            repeat(scope.value(action.count)) { keywordAction(scope, KeywordAction.Investigate(Value.Fixed(1)), bind) }
+            val clues = mutableListOf<ObjectId>()
+            repeat(scope.value(action.count)) {
+                scope.bind(bind, NamedValue.Objects(emptyList()))
+                keywordAction(scope, KeywordAction.Investigate(Value.Fixed(1)), bind)
+                (bind?.let { scope.names.values[it] } as? NamedValue.Objects)?.let { clues += it.ids }
+            }
+            // soi sweep: "those tokens" are the Clues of every time (CR 608.2c), none for no time
+            scope.bind(bind, NamedValue.Objects(clues))
             return
         }
         // afr: a player who can't do it ("can't venture into the dungeon more than once each turn") doesn't, and it isn't done (CR 101.2)
@@ -2483,7 +2490,10 @@ internal object Effects {
         // mkm chunk 02, lci: what a keyword action is made of is done by the player doing it, its "you" (CR 701.16a: "Each player who controls
         // the most creatures investigates": each of them creates their own Clue, CR 111.2; "Then that player discovers X" discovers from that
         // player's library and that player casts the card, CR 701.57a)
-        KeywordExpansions.expand(action)?.let { steps ->
+        KeywordExpansions.expand(action)?.let { made ->
+            // soi sweep: the bind of investigating names the Clue its expansion creates
+            val steps = if (action !is KeywordAction.Investigate || bind == null) made
+                else made.map { st -> ((st as? Step.Do)?.effect as? Effect.CreateToken)?.let { Step.Do(it.copy(bind = bind)) } ?: st }
             if (scope.actor == scope.you && !(action is KeywordAction.Discover && bind != null)) return Steps.run(scope, steps)
             val performed = if (scope.actor == scope.you) scope
                 else Scope(scope.act, scope.cause.copy(controller = scope.actor), scope.names, scope.event, scope.actor, scope.batch, scope.entering)

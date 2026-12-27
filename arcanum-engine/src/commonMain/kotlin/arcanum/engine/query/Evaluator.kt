@@ -735,7 +735,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.CouldBeTargetedBy -> objects(filter.spell).any { spell -> arcanum.engine.casting.Targets.couldTarget(board, spell, id) }
             is ObjectFilter.Attached -> {
                 val toOk = filter.to?.let { to ->
-                    val a = o?.attachedTo
+                    // soi sweep: one that left: what it was attached to as it last existed (CR 608.2h), as for its own attachments
+                    val a = if (o == null) lki(id)?.attachedTo else o.attachedTo
                     a is TargetRef.Object && a.id in objects(to)
                 } ?: true
                 val attachmentsOk = filter.attachments?.let { f ->
@@ -748,7 +749,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 } ?: true
                 // isd chunk 07: attached to one of these players (CR 303.4e)
                 val toPlayersOk = filter.toPlayers?.let { p ->
-                    val a = o?.attachedTo
+                    val a = if (o == null) lki(id)?.attachedTo else o.attachedTo
                     a is TargetRef.Player && a.id in players(p)
                 } ?: true
                 toOk && attachmentsOk && toPlayersOk
@@ -782,10 +783,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // woe: an Adventure in its copiable values, used or not (CR 716.2a, b)
             ObjectFilter.HasAdventure -> arcanum.engine.view.Copiable(state).values(id)?.faceUp?.let { it.layout == arcanum.api.Layout.Adventure && it.faces.size > 1 } == true
             // spm: modified (CR 700.9): a counter on it, an Equipment attached, or an Aura its controller controls attached
-            ObjectFilter.Modified -> (counterList(id)?.any { it.count > 0 } == true) || state.phasedIn.any { other ->
-                val a = state.obj(other)?.attachedTo
-                a is TargetRef.Object && a.id == id && characteristics(other)?.let { oc ->
-                    oc.hasSubtype(Subtype("Equipment")) || (oc.hasSubtype(Subtype("Aura")) && controllerOf(other) == controllerOf(id))
+            // soi sweep: one that left: what was attached to it as it last existed ("Destroy target creature. If it was modified, …", CR 608.2h)
+            ObjectFilter.Modified -> (counterList(id)?.any { it.count > 0 } == true) || (if (o == null) lki(id)?.attachments.orEmpty()
+                else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id }).any { other ->
+                characteristics(other)?.let { oc ->
+                    oc.hasSubtype(Subtype("Equipment")) || (oc.hasSubtype(Subtype("Aura")) && lastController(other) == lastController(id))
                 } == true
             }
             is ObjectFilter.SingleTarget -> {
@@ -909,6 +911,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         board.readingLog()
         return board.snapshot(id)
     }
+
+    private fun lastController(id: ObjectId): PlayerId? = controllerOf(id) ?: lki(id)?.controller
 
     /** What happened to [id] as an object: a card's facts, a copy of a spell's own (CR 707.10), or as it last existed. */
     private fun facts(id: ObjectId) = state.obj(id)?.cast ?: board.castFacts(id) ?: copyFacts(id) ?: lki(id)?.cast

@@ -1046,8 +1046,9 @@ sealed interface Keyword : Ability {
         override val kind: KeywordKind get() = Cycling.Kind
         override val text: String get() = printed; override val rule: String get() = "702.29e"
     }
-    /** Splice onto Arcane {1}{R}. (CR 702.47) */
-    @Serializable @SerialName("splice") data class Splice(val onto: ObjectFilter, override val cost: Cost) : Keyword, HasCost {
+    /** Splice onto Arcane {1}{R}. (CR 702.47) [overloaded]: for a card whose text has targets, its instructions with "target" replaced by
+     * "each", used when it is spliced onto an overloaded spell (CR 702.96a, 613.8a); written by the parser, null when it can't be read so. */
+    @Serializable @SerialName("splice") data class Splice(val onto: ObjectFilter, override val cost: Cost, val overloaded: Instructions? = null) : Keyword, HasCost {
         override val kind: KeywordKind get() = Kind
         companion object Kind : KeywordKind { override val id: String get() = "splice"; override val text: String get() = "Splice"; override val rule: String get() = "702.47" }
     }

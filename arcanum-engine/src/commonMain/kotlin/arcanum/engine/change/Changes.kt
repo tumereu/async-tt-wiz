@@ -214,7 +214,8 @@ object Meanings {
 /** Applies changes to a working state as they are made and keeps them, in order: one engine call's result (D58).
  * After each event change, the triggered abilities it triggers are found ([arcanum.engine.trigger.Triggers.detect],
  * CR 603.2), looking back in time where CR 603.10 says, and recorded as waiting; then what the event took out of combat
- * is removed from it ([arcanum.engine.combat.Combat.removeWhatLeft], CR 506.4). */
+ * is removed from it ([arcanum.engine.combat.Combat.removeWhatLeft], CR 506.4), and a soulbond pair it ended is unpaired
+ * ([arcanum.engine.soulbond.Soulbond.unpairWhatEnded], CR 702.95e). */
 internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = null, val prefs: arcanum.engine.Preferences = arcanum.engine.Preferences()) {
     val changes = mutableListOf<Change>()
 
@@ -278,6 +279,8 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         else if (change.isEvent) arcanum.engine.trigger.Triggers.detect(this, change, before, viewBefore)
         // CR 506.4: what an event takes out of combat leaves it at once (combat changes set combat as they mean it)
         if (change.isEvent && change !is Change.Combat) arcanum.engine.combat.Combat.removeWhatLeft(this)
+        // CR 702.95e: and what ends a soulbond pair unpairs it at once
+        if (change.isEvent) arcanum.engine.soulbond.Soulbond.unpairWhatEnded(this)
     }
 
     /** The counter changes of the instruction being run, while [countersTogether] runs it. */

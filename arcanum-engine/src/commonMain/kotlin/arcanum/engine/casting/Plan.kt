@@ -242,7 +242,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /**
      * The cards that can be spliced onto this spell, in hand order (CR 702.47a): each only once (702.47b), also onto one an
      * effect casts (CR 608.2g). Its text is a part of the spell of its own ([Instructions.spliced]), whatever its targets are called. One whose
-     * text has modes isn't offered: a spell's modes are those of one text.
+     * text has modes isn't offered: a spell's modes are those of one text. Overloading changes "target" to "each" in the spliced text too: its
+     * text change depends on splice's (CR 613.8a, 702.47c, 702.96a), so the spell has no targets (702.96b); a card whose text can't be read so isn't offered.
      */
     val spliceable: List<Spliceable> by lazy {
         // cr 03: a fused split spell too (CR 702.102b, 709.4d: an instant or sorcery spell when its halves are)
@@ -253,14 +254,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             val m = c.abilities.flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }.filterIsInstance<Mechanic.SpliceOnto>().firstOrNull()
                 ?: return@mapNotNull null
             if (!e.matches(m.onto, itemId)) return@mapNotNull null
-            val text = c.abilities.mapNotNull { (it.ability as? Ability.Spell)?.instructions }
-            if (text.isEmpty()) return@mapNotNull null
+            val own = c.abilities.mapNotNull { (it.ability as? Ability.Spell)?.instructions }
+            if (own.isEmpty()) return@mapNotNull null
+            val text = if (!overloaded || own.all { it.targets.isEmpty() }) own
+                else listOf(c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded } ?: return@mapNotNull null)
             val added = Instructions(targets = text.flatMap { it.targets }, steps = text.flatMap { it.steps },
                 announced = text.flatMap { it.announced }.distinct(), replacements = text.flatMap { it.replacements },
                 announcedChoices = text.flatMap { it.announcedChoices })
             if (text.any { it.modes != null }) return@mapNotNull null
-            // cr 34, CR 702.96a, b, 613.8a: overload replaces "target" with "each" in the spliced text too, whose "each" reading isn't known here
-            if (overloaded && added.targets.isNotEmpty()) return@mapNotNull null
             Spliceable(id, c.name ?: "", m, added)
         }
     }

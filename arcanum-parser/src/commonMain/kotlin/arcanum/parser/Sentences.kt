@@ -6032,6 +6032,7 @@ internal class Sentences(
         attempt(context) { ogwEffect(sentence, context) }?.let { return it } // ogw
         attempt(context) { soi06Effect(sentence, context) }?.let { return it } // soi chunk 06
         attempt(context) { soi07Effect(sentence, context) }?.let { return it } // soi chunk 07
+        attempt(context) { dtkEffect(sentence, context) }?.let { return it } // dtk
         attempt(context) { bfzEffect(sentence, context) }?.let { return it } // bfz
         return null
     }
@@ -6491,6 +6492,18 @@ internal class Sentences(
 
     /** vcube: reading the sentences after "choose an opponent at random". */
     private var vcubeRandomOpponent = false
+
+    /** dtk: single-sentence effects; regexes in [Dtk]. */
+    private fun dtkEffect(sentence: String, context: Context): List<Step>? {
+        // dtk chunk 01: Deathmist Raptor: face up or face down is chosen as it resolves (CR 608.2d); face down it enters as a 2/2 (CR 708.2a, 708.3)
+        Dtk.RETURN_SELF_FACE_UP_OR_DOWN.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            fun put(faceDown: Boolean) = listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, faceDown = faceDown), postBind = "returned")))
+            context.it = Objects.Bound("returned")
+            return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("face up", "face down")), bind = "face", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("face", "face up"), then = put(false), otherwise = put(true)))
+        }
+        return null
+    }
 
     /** soi: single-sentence effects; regexes in [Soi]. */
     private fun soiEffect(sentence: String, context: Context): List<Step>? {
@@ -32913,11 +32926,11 @@ internal class Sentences(
         // CR 400.7; the opponent chosen as it returns; it enters under that player's control, CR 110.2a)
         Dmu.EXILE_THEN_RETURN_UNDER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val exiled = Objects.Bound("exiled")
-            val choose = if (m.groupValues[2] == "an opponent's") listOf(Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You)) else emptyList()
-            val controller = when (m.groupValues[2]) { "your" -> Players.You; "its owner's" -> Players.OwnerOf(exiled); else -> Players.Bound("opponent") }
+            val choose = if (m.groupValues[3] == "an opponent's") listOf(Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You)) else emptyList()
+            val controller = when (m.groupValues[3]) { "your" -> Players.You; "its owner's" -> Players.OwnerOf(exiled); else -> Players.Bound("opponent") }
             context.it = exiled
             return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile), postBind = "exiled"))) + choose +
-                Step.Do(Effect.Move(exiled, Destination(Zone.Battlefield, controller = controller)))
+                Step.Do(Effect.Move(exiled, Destination(Zone.Battlefield, faceDown = m.groupValues[2].isNotEmpty(), controller = controller)))
         }
         // dmu chunk 06: "the creature you control gets +1/+1 until end of turn" (a target named before by its noun)
         SELF_GETS_UNTIL_EOT.matchEntire(sentence)?.takeIf { it.groupValues[1].startsWith("The ") }?.let { m ->
@@ -42888,9 +42901,10 @@ internal class Sentences(
                 affects = Affected.Objects(Objects.Self), condition = arcanum.api.Condition.YourTurn)
         }
         // tdm chunk 08: "Creatures with power less than this creature's power can't block it." (CR 509.1b)
-        Tdm.POWER_LESS_THAN_CANT_BLOCK.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+        Tdm.POWER_LESS_THAN_CANT_BLOCK.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val comparison = if (m.groupValues[1] == "less") arcanum.api.Comparison.Less else arcanum.api.Comparison.Greater
             return Ability.Static(listOf(Mechanic.CantBeBlockedBy(Filters.all(ObjectFilter.Type(CardType.Creature),
-                ObjectFilter.Power(arcanum.api.Comparison.Less, tdmPower(Objects.Self))))), affects = Affected.Objects(Objects.Self))
+                ObjectFilter.Power(comparison, tdmPower(Objects.Self))))), affects = Affected.Objects(Objects.Self))
         }
         // tdm chunk 10: "This creature has hexproof as long as it hasn't dealt damage yet." (since it became this object, CR 400.7)
         Tdm.HAS_KEYWORD_AS_LONG_AS_NO_DAMAGE_YET.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->

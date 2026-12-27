@@ -60,7 +60,8 @@ internal object Dmu {
     val PAY_ANY_AMOUNT_LOOK_THAT_MANY = Regex("""Pay any amount of mana\. Look at that many cards from the top of your library, then put one of those cards into your hand and the rest on the bottom of your library in a random order\.""")
     val EXILE_UP_TO_ONE_EACH_REVEAL_SHARING = Regex("""Exile ((?:up to one target \w+, )+(?:and/or )?up to one target \w+)\. For each permanent exiled this way, its controller reveals cards from the top of their library until they reveal a card that shares a card type with it, puts that card onto the battlefield, then shuffles\.""")
     val EXILE_UNTIL_LESSER_MAY_CAST_REST_BOTTOM = Regex("""Exile cards from the top of your library until you exile an? (.+?) with lesser mana value\. You may cast that card without paying its mana cost\. Put the rest on the bottom of your library in a random order\.""")
-    val EXILE_THEN_RETURN_UNDER = Regex("""Exile (.+?), then return it to the battlefield under (your|its owner's|an opponent's) control\.""")
+    // dtk chunk 01: also "face down" (Shorecrasher Elemental)
+    val EXILE_THEN_RETURN_UNDER = Regex("""Exile (.+?), then return it to the battlefield( face down)? under (your|its owner's|an opponent's) control\.""")
     // trk chunk 12: also "That player may draw a card."
     val THAT_PLAYER_MAY_DRAW_ADDITIONAL = Regex("""That player may draw (?:an additional|a) card\.""")
     val MAY_PAY_IF_YOU_DO_WHEN_NEXT = Regex("""You may pay ((?:\{[^}]+\})+)\. If you do, (when you next cast .+)""")

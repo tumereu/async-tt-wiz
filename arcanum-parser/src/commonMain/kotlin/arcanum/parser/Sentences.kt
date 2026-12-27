@@ -16226,7 +16226,10 @@ internal class Sentences(
             return listOf(Step.Do(Effect.RemoveCounters(Objects.Self, kind, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
         }
         // chunk 46: "Bolster 1." (CR 701.39a)
-        BOLSTER.matchEntire(sentence)?.let { m -> return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Bolster(Value.Fixed(m.groupValues[1].toInt()))))) }
+        // dtk chunk 02: "Bolster X" (X defined by "where X is", or the X announced, CR 107.3a, 107.3c)
+        BOLSTER.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Bolster(thbCount(m.groupValues[1], context) ?: return null))))
+        }
         // chunk 47: "This creature connives." (CR 701.50a)
         CONNIVES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Connive(objects = Objects.Self, count = Value.Fixed(1)))))
@@ -24579,7 +24582,7 @@ internal class Sentences(
         // dsk chunk 03: "Enchantment spells you cast cost {1} less to cast."
         val SPELLS_COST = Regex("""(?:(.+) spells|Spells)( of the chosen type)?( you cast)? cost ((?:\{[^}]+\})+) (more|less) to cast\.""") // dmr chunk 05: "Spells", "of the chosen type"
         val PREVENT_ALL_COMBAT_DAMAGE_TO = Regex("""Prevent all combat damage that would be dealt to (.+)\.""")
-        val BOLSTER = Regex("""Bolster (\d+)\.""")
+        val BOLSTER = Regex("""Bolster (\d+|X)\.""")
         val UNTIL_YOUR_NEXT_TURN_CANT_CAST = Regex("""Until your next turn, target player(?: who was dealt combat damage by (.+?) this turn)? can't cast (.+?) spells\.""")
         // chunk 47
         val NTH_SPELL_EACH_TURN = Regex("""(a player|an opponent) casts their (first|second|third) (?:(.+) )?spell each turn""")

@@ -1,0 +1,1 @@
+3: A payment's chips show all the mana a source adds, like {C}{C} or {R}{G}

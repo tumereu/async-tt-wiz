@@ -1,0 +1,1 @@
+2: Autotap leaves a land untapped when you pay for its own ability that turns it into a creature, if other sources can pay

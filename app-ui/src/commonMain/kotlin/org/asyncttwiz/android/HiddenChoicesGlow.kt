@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,23 +48,25 @@ private val GLOW_SIDES = listOf(WindowSide.Left, WindowSide.Top, WindowSide.Righ
  * TBL-250 (owner, 2026-12-24): while some of the cards the viewer can pick now ([picks], by id) lie out of the battlefields' window
  * ([ChoiceWindow]: past the table's edges, under an open panel or the Stack), a violet glow at the window's border on each side toward
  * them, with how many ("+3"); some behind a panel, from each of its edges the table shows beside. Drawn over the table and under its panels; it takes no touches. The camera is read only to work the
- * glows out, so a pan composes this again only as a count or a side changes.
+ * glows out, so a pan composes this again only as a count or a side changes. [scene]: the table as drawn now; [panels]: where those covering it stand;
+ * none while not [shows].
  */
 @Composable
-fun HiddenChoicesGlow(picks: Set<String>, sceneNow: State<LaidScene>, panels: DockedPanels) {
+fun HiddenChoicesGlow(picks: Set<String>, scene: () -> TableScene?, panels: () -> List<TableBounds>, shows: () -> Boolean) {
     val cards = rememberUpdatedState(picks)
-    val now = rememberUpdatedState(sceneNow)
-    val glows by remember(panels) { derivedStateOf {
-        // WEB-080, WEB-144: under a centred overlay only the cards that can pay take clicks; those out of view get no glow
-        if (cards.value.isEmpty() || panels.blocking) emptyList() else now.value.value.scene.let { scene ->
-            ChoiceWindow.of(scene, panels.covering)?.glows(scene.choicePlaces(cards.value)).orEmpty() }
+    val now by rememberUpdatedState(scene)
+    val over by rememberUpdatedState(panels)
+    val on by rememberUpdatedState(shows)
+    val glows by remember { derivedStateOf {
+        if (cards.value.isEmpty() || !on()) emptyList() else now()?.let { table ->
+            ChoiceWindow.of(table, over())?.glows(table.choicePlaces(cards.value)) }.orEmpty()
     } }
     // For a report of a wrong count, once it has stood a moment (a pan passes many)
     val said = glows.joinToString { "${it.count} ${it.side.where}${if (it.around.isEmpty()) "" else " (around the panel: ${it.around.size + it.lines.size} edges)"}" }
     LaunchedEffect(said) {
         delay(500)
         if (said.isNotEmpty()) AppLog.info("table", "Cards to pick out of view: $said (of ${cards.value.size} to pick, " +
-            "${panels.covering.size} panels over the battlefields)")
+            "${over().size} panels over the battlefields)")
     }
     for (side in GLOW_SIDES) key(side) { SideGlow(side, glows.firstOrNull { it.side == side }) }
 }

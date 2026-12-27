@@ -31,6 +31,8 @@ private const val BRIGHT_CORNER = 8f
 @Stable
 class PromptOpenings(private val table: () -> TableScene?) {
     private val chips = mutableStateMapOf<String, TableBounds>()
+    /** The table as it is drawn now; null before it is. */
+    val scene: TableScene? get() = table()
     /** Whether an overlay dims the table now: no quick look shows under it (WEB-026). */
     var dimming by mutableStateOf(false)
 

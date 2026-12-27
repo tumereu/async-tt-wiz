@@ -1353,7 +1353,7 @@ internal object Effects {
             if (Zone.Library in zones && before == null) act.record(Change.Happened(GameEvent.Searched(searcher, owner)))
             zones.forEach { z -> scope.bind(Evaluator.SEARCHED_PREFIX + (effect.bind ?: "") + ":" + z, NamedValue.Number(1)) }
             val e = scope.eval()
-            var options = cards.filter { it !in before?.found.orEmpty() && e.matches(effect.filter, it) }
+            var options = cards.filter { it !in before?.found.orEmpty() && e.matches(effect.filter, it) && !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) }
             val max = scope.value(effect.max).coerceAtLeast(0) // cr 30, CR 107.1b
             val least = effect.min?.let { scope.value(it) } ?: max
             val quantityOnly = effect.filter == ObjectFilter.Any || effect.filter == ObjectFilter.Category(arcanum.api.ObjectCategory.Card)

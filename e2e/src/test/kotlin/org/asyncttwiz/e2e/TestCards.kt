@@ -221,6 +221,16 @@ object TestCards {
     /** A free source with a second ability it can't use early on (TBL-124, TBL-153): its chips open even with only the mana usable. */
     /** A spell with convoke and something to do (STK-024: its panel always opens). */
     val rally = card("Ember Rally", "Sorcery", "{2}{R}", "Convoke\nDraw a card.")
+    /** STK-160: a free source of two mana at once. */
+    val voidGeode = card("Void Geode", "Artifact", "{0}", "{T}: Add {C}{C}.")
+    /** STK-154: a land that becomes a creature by its own ability, and pays for it last. */
+    val stirringCrag = card("Stirring Crag", "Land", "", "{T}: Add {R}.\n{2}: This land becomes a 3/3 red Elemental creature until end of turn. It's still a land.")
+    /** STK-293: a free creature with devour, and a free one whose own ability would have it enter tapped. */
+    val devourer = card("Ember Glutton", "Creature — Dragon", "{0}", "Devour 1 (As this creature enters, you may sacrifice any number of creatures. " +
+        "It enters with that many +1/+1 counters on it.)", "3", "3")
+    val dozer = card("Ember Dozer", "Creature — Bear", "{0}", "Creatures you control enter tapped.", "2", "2")
+    /** WEB-144: convoke with an X, whose panel is an overlay on the desktop table. */
+    val swell = card("Ember Swell", "Sorcery", "{X}", "Convoke\nYou gain X life.")
     val cairn = card("Ember Cairn", "Artifact", "{0}", "{T}: Add {R}.\n{5}: You gain 1 life.")
     val study = card("Ember Reading", "Sorcery", "{0}", "Draw a card.")
     /** A triggered mana ability of a colour chosen as it resolves (CR 605.1b, 605.4a). */

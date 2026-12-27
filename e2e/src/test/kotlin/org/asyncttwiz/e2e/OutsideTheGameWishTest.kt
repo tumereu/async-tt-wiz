@@ -40,4 +40,28 @@ class OutsideTheGameWishTest : E2e() {
         assertEquals(listOf("Cinder Hound"), alice.state.player(alice.me).outside.map { cardName(alice.state, it) })
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
+
+    // STK-294, LOB-117 (owner, 2026-12-27), CR 309.2c: a deck that ventures has its dungeons outside the game too, brought by the server: the Wish offers only the
+    // Hound in its Side
+    @Test fun aWishOffersNoDungeon() {
+        startGame(TestDeck("Wishes and maps", listOf(TestCards.torchMap to 20, TestCards.wish to 20), side = listOf(TestCards.hound to 1)),
+            deal = { a, _ -> "Ember Wish" in hand(a) })
+        bothOpen()
+        val outside = alice.state.player(alice.me).outside.map { cardName(alice.state, it) }
+        assertTrue("Dungeon Test Crypt" in outside && "Cinder Hound" in outside, "Alice's cards outside the game: $outside")
+        bothKeep(bobAway = false)
+        alice.playFromHand("Ember Wish", this)
+        waitUntil("Alice's choice among her cards outside the game", along = listOf(bob)) {
+            if (alice.stepArrow() == "Resolve" || alice.stepArrow() == "Pass") alice.once { alice.tap(alice.stepArrow()!!) }
+            alice.shows(hasContentDescription("Cinder Hound") and inPanel)
+        }
+        assertFalse(alice.shows(hasContentDescription("Dungeon Test", substring = true) and inPanel), "no dungeon offered: ${alice.screen()}")
+        alice.nodes(hasContentDescription("Cinder Hound") and inPanel)[0].performClick()
+        waitUntil("the Hound picked") { alice.shows(hasContentDescription("Cinder Hound, chosen") and inPanel) }
+        alice.text("OK").performClick()
+        waitUntil("the Hound in Alice's hand, on the server", along = listOf(bob)) {
+            alice.hand("Cinder Hound").size == 1 && alice.engine { device.session.pending.isEmpty() }
+        }
+        assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
+    }
 }

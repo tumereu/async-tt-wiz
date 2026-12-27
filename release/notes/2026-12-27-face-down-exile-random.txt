@@ -1,0 +1,1 @@
+3: When a cost or effect takes an exiled card that lies face down and you can't look at it, you now get a random card from those exiled together instead of picking an exact one.

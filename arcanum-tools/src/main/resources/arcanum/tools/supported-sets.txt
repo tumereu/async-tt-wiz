@@ -21,6 +21,7 @@ FRA Reality Fracture
 GRN Guilds of Ravnica
 GTC Gatecrash
 HOB The Hobbit
+HOU Hour of Devastation
 IKO Ikoria: Lair of Behemoths
 INR Innistrad Remastered
 ISD Innistrad

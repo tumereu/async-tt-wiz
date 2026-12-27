@@ -117,7 +117,8 @@ class M19Chunk02LegendsAndWordingsTest {
     ) parsesTo abilities(
         Keyword.Flying,
         triggered(attacksSelf,
-            doing(Effect.Sacrifice(target("permanent"), postBind = "sacrificed")),
+            // CR 608.2h, 701.21a: who last controlled the permanent, not the card's owner
+            doing(Effect.Sacrifice(target("permanent"), preBind = "sacrificed")),
             Step.ForEach(Each.Players(Players.ControllerOf(Objects.Bound("sacrificed"))), "player", listOf(
                 doing(Effect.Reveal(Objects.LibraryCards(player, n(1), fromTop = true), bind = "revealed")),
                 ifThen(Condition.ObjectMatches(Objects.Bound("revealed"), permanentCard), move(Objects.Bound("revealed"), Zone.Battlefield))),

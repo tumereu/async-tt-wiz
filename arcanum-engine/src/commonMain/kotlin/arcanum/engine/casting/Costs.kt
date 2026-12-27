@@ -557,7 +557,8 @@ internal object Costs {
                 is CostPart.RemoveCounters -> eval.property(arcanum.api.NumericProperty.Counters(part.kind), id) >= if (part.distributed) 1 else removed
                 // cr 25: nor what the counters can't be put on (CR 701.68b, 614.17b)
                 is CostPart.PutCounters -> eval.value(part.amount) <= 0 || !barred(id, part.kind)
-                is CostPart.Action -> part.action !is arcanum.api.KeywordAction.Blight || !barred(id, arcanum.api.CounterKind.PowerToughness(-1, -1))
+                // hou fixes 5: blight 0 puts none (CR 118.5)
+                is CostPart.Action -> (part.action as? arcanum.api.KeywordAction.Blight)?.let { eval.value(it.count) <= 0 || !barred(id, arcanum.api.CounterKind.PowerToughness(-1, -1)) } != false
                 else -> true
             }
         }

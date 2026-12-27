@@ -118,9 +118,10 @@ internal object Effects {
                 // another player has gained control of it)
                 val by = effect.by?.let { scope.players(it).toSet() }
                 val ids = onBattlefield(scope, effect.objects).filter { by == null || act.controllerOf(it) in by }
-                scope.bind(effect.preBind, NamedValue.Objects(ids))
-                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.causedBy) }
-                    .map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
+                // hou sweep: one that can't be sacrificed wasn't (CR 101.2): it isn't among those "sacrificed this way"
+                val able = ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.causedBy) }
+                scope.bind(effect.preBind, NamedValue.Objects(able))
+                moveOrBatch(scope, able.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
             }
             is Effect.Move -> move(scope, effect)
             is Effect.Draw -> scope.players(effect.players).forEach { p ->
@@ -2364,8 +2365,8 @@ internal object Effects {
     private const val CONNIVER = "\$conniver"
 
     /** ecl: the creatures [player] could blight (CR 701.68a): creatures they control that -1/-1 counters can be put on (cr 25, CR 701.68b). */
-    fun blightable(scope: Scope, player: arcanum.engine.state.PlayerId): List<ObjectId> =
-        creaturesOf(scope, player).filter { Actions.canPutCounters(scope.act, scope.cause.copy(controller = player), TargetRef.Object(it), CounterKind.PowerToughness(-1, -1)) }
+    fun blightable(scope: Scope, player: arcanum.engine.state.PlayerId, amount: Int): List<ObjectId> =
+        creaturesOf(scope, player).filter { amount <= 0 || Actions.canPutCounters(scope.act, scope.cause.copy(controller = player), TargetRef.Object(it), CounterKind.PowerToughness(-1, -1)) }
 
     private fun creaturesOf(scope: Scope, player: arcanum.engine.state.PlayerId): List<ObjectId> {
         val e = scope.eval()
@@ -2661,7 +2662,7 @@ internal object Effects {
                 val n = scope.value(action.count)
                 val blighted = scope.players(action.players).flatMap { p ->
                     // cr 25: told to blight, a player whose creatures all can't get the counters still does, with nothing put (CR 701.68d)
-                    val options = blightable(scope, p).ifEmpty { creaturesOf(scope, p) }
+                    val options = blightable(scope, p, n).ifEmpty { creaturesOf(scope, p) }
                     if (options.isEmpty() || n <= 0) return@flatMap emptyList<ObjectId>()
                     val chosen = act.chooseObjects(p, scope.self, options, 1, 1, "Blight $n").firstOrNull() ?: return@flatMap emptyList<ObjectId>()
                     // cr 25: the player who blights puts the counters ("if you would put", CR 701.68a), not the one whose ability says so

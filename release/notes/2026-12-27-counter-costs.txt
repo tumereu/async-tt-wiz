@@ -1,0 +1,1 @@
+3: Costs that give a player or a planeswalker counters can no longer be paid when those counters cannot be put on them.

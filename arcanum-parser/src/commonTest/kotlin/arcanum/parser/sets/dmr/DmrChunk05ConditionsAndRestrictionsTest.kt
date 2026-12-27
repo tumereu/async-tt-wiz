@@ -201,7 +201,8 @@ class DmrChunk05ConditionsAndRestrictionsTest {
             doing(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(target("creature")), Duration.Indefinitely)),
             gains(target("creature"), Keyword.Haste),
             doing(Effect.CreateDelayedTrigger(endStep, Instructions(steps = listOf(
-                Step.Do(Effect.Sacrifice(target("creature"), postBind = "sacrificed", by = Players.You)),
+                // CR 608.2h: its toughness as it last existed on the battlefield
+                Step.Do(Effect.Sacrifice(target("creature"), preBind = "sacrificed", by = Players.You)),
                 Step.If(Condition.NonEmpty("sacrificed"), then = listOf(
                     Step.Do(Effect.GainLife(Players.You, toughness(Objects.Bound("sacrificed")))))))))),
             targets = listOf(slot("creature", and(creature, ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You)))))),

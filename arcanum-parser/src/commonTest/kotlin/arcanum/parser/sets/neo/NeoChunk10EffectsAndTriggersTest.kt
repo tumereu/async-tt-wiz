@@ -240,7 +240,7 @@ class NeoChunk10EffectsAndTriggersTest {
     ) parsesTo abilities(triggered(beginningOfCombatOnYourTurn,
         move(target("card"), Zone.Battlefield, postBind = "returned"),
         doing(Effect.ApplyMechanics(listOf(has(Keyword.Haste)), Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
-        delayed(yourEndStep, move(Objects.Bound("returned"), Zone.Hand)),
+        delayed(yourEndStep, move(Objects.Where(Objects.Bound("returned"), ObjectFilter.InZone(Zone.Battlefield)), Zone.Hand)) /* CR 603.7c: the permanent, there */,
         targets = listOf(slot("card", inYourGraveyard(vehicle))),
     ))
 

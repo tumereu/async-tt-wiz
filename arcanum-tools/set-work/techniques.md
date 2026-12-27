@@ -521,3 +521,13 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   with `arcanum-parser/build/classes/kotlin/jvm/main` in place of its parser jar (the jar is stale between explain runs).
 - Tests compile on Kotlin/Wasm too (the merge gate does it, `set-tests.sh --full` only main code): give a shared
   `listOf(CardType.A, CardType.B)` val its type, `List<CardType>`.
+- "... this way" names what really arrived (CR 614.6), in every zone. In parser tests: `.thisWay()` is the move's own name,
+  `.thisWayAsItWas(name)` a `preBind` (the old objects: only to count or check), `.thisWayNow(name)` a `postBind` (the new
+  objects: whenever something is done to them, CR 400.7j). Never act on a `preBind` name: nothing is found, nothing fails.
+- "That card"/"it" follows a card a replacement effect sent to another public zone (CR 400.7j); "remains exiled", "from
+  exile" and "the exiled card" don't. "If you didn't put it there" asks about arrival, "if you do"/"when you do" about the
+  action (CR 603.12); a delayed "return it" looks only where the object is expected (CR 603.7c).
+- What is asked about an object just sacrificed or destroyed is answered from last known information (CR 608.2h): `preBind`.
+- A player the words name as putting counters is `Effect.PutCounters.by` (CR 122.6), also inside keyword actions.
+- A change to how a shared phrase is modelled moves many sets' tests at once: have a fresh reader check the changed
+  expectations against the card texts before merging; bent expectations are where a real break hides.

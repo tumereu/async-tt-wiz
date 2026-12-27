@@ -557,6 +557,7 @@ internal object Effects {
             }
             // CR 701.10f… exchanging life totals: each gains or loses the difference (CR 119.5)
             is Effect.ExchangeLife -> {
+                scope.bind(effect.lostBind, NamedValue.Number(0))
                 val a = scope.players(effect.first).firstOrNull() ?: return
                 val b = scope.players(effect.second).firstOrNull() ?: return
                 val la = act.state.player(a).life
@@ -564,13 +565,18 @@ internal object Effects {
                 // mh3 sweep: a player who can't gain (or lose) life can't make an exchange that would raise (or lower) their life total: it
                 // doesn't happen for either player (CR 119.7, 119.8)
                 if (!canExchangeLife(act, a, lb - la) || !canExchangeLife(act, b, la - lb)) return
+                val before = act.recorder.changes.size
                 setLife(scope, a, lb)
+                // cr 31, CR 701.12c: what the first player really lost, after what replaced or modified their gain or loss
+                scope.bind(effect.lostBind, NamedValue.Number(act.recorder.changes.drop(before).filterIsInstance<Change.Life>()
+                    .filter { it.player == a && Meaning.LifeLost in it.meanings }.sumOf { (it.before - it.after).coerceAtLeast(0) }))
                 setLife(scope, b, la)
             }
             // inr chunk 08: "Exchange target opponent's life total with this creature's toughness." (CR 701.12g; nothing without both, 701.12a)
             is Effect.ExchangeLifeWithStat -> {
                 val p = scope.players(effect.player).firstOrNull() ?: return
-                val id = onBattlefield(scope, effect.creature).firstOrNull() ?: return
+                // cr 31, CR 208.3, 701.12a: a permanent that is no longer a creature has no power or toughness to exchange
+                val id = onBattlefield(scope, effect.creature).firstOrNull()?.takeIf { creatureOnBattlefield(scope, it) } ?: return
                 val life = act.state.player(p).life
                 val stat = scope.value(Value.Of(effect.property, effect.creature, arcanum.api.Combine.Single))
                 if (!canExchangeLife(act, p, stat - life)) return // mh3 sweep: CR 119.7, 119.8
@@ -2019,6 +2025,17 @@ internal object Effects {
         else -> filter
     }
 
+    /** cr 31: [step] with the numbers of its power and toughness changes worked out now, for a loop whose repetitions are one action on several
+     * objects (CR 608.2f): "Double the power and toughness of each creature you control" reads each before any is doubled (CR 701.10b). */
+    fun asResolvesNow(scope: Scope, step: arcanum.api.Step): arcanum.api.Step {
+        val effect = (step as? arcanum.api.Step.Do)?.effect as? Effect.ApplyMechanics ?: return step
+        if (effect.mechanics.none { it is Mechanic.ModifyPowerToughness || it is Mechanic.SetPowerToughness }) return step
+        val e = scope.eval()
+        return step.copy(effect = effect.copy(mechanics = effect.mechanics.map {
+            if (it is Mechanic.ModifyPowerToughness || it is Mechanic.SetPowerToughness) fix(e, it) else it
+        }))
+    }
+
     private fun fixValue(e: Evaluator, value: Value): Value =
         if (value is Value.Fixed || mentionsAffected(value)) value else Value.Fixed(e.value(value))
 
@@ -2272,6 +2289,8 @@ internal object Effects {
                 else act.chooseObjects(chooser, scope.self, theirs, 1, 1, "Which one connives next?").single()
             conniveOne(scope, counted, chooser, conniver)
             left = left - conniver
+            // cr 31, CR 701.50c, 603.2c: one after another: each puts its counters as an event of its own
+            if (left.isNotEmpty()) act.recorder.nextCountersEvent()
         }
     }
 
@@ -2388,7 +2407,9 @@ internal object Effects {
         }
         // lci: a discover's N is the event's amount ("discover again for the same value", CR 701.57a)
         val amount = (action as? KeywordAction.Discover)?.let { scope.value(it.count) }
-        repeat(times(scope, action, done)) {
+        repeat(times(scope, action, done)) { again ->
+            // cr 31, CR 701.34a, 603.2c: proliferating twice is two proliferations, each putting its counters as an event of its own
+            if (again > 0) scope.act.recorder.nextCountersEvent()
             performKeywordAction(scope, action, bind)
             done.forEach { (player, objects) -> scope.act.record(Change.Happened(GameEvent.KeywordActionDone(action.kind, player, objects, amount = amount))) }
         }
@@ -2503,6 +2524,8 @@ internal object Effects {
                     val applied = replacing(scope, explorer, chooser, "explore") { (it as? arcanum.api.EventPattern.Explore)?.objects }
                     if (applied == null) explore(scope, explorer, chooser) else replaceWith(scope, applied, explorer, "explore")
                     left = left - explorer
+                    // cr 31, CR 701.44d, 603.2c: one after another: each puts its counter as an event of its own
+                    if (left.isNotEmpty()) act.recorder.nextCountersEvent()
                 }
             }
             // CR 701.47a: put counters on an Army you control, or create a 0/0 Army token first
@@ -2575,8 +2598,10 @@ internal object Effects {
                     }
                 }
                 is arcanum.api.Doubled.Life -> scope.players(what.players).forEach { Actions.gainLife(act, cause, it, act.state.player(it).life) }
-                is arcanum.api.Doubled.Power -> onBattlefield(scope, what.objects).forEach { id ->
-                    val power = scope.eval().property(arcanum.api.NumericProperty.Power, id)
+                // cr 31, CR 701.10b, 608.2f: every power read before any is doubled
+                is arcanum.api.Doubled.Power -> onBattlefield(scope, what.objects).map { id ->
+                    id to scope.eval().property(arcanum.api.NumericProperty.Power, id)
+                }.forEach { (id, power) ->
                     applyMechanics(scope, listOf(Mechanic.ModifyPowerToughness(Value.Fixed(power), Value.Fixed(0))), null, Duration.EndOfTurn, null, locked = listOf(id))
                 }
                 // CR 701.10f (was cited as 701.10e): each of them adds an additional amount of mana equal to the amount of each type they have; snc fixes: the added
@@ -2605,10 +2630,10 @@ internal object Effects {
             }
             // CR 701.40a, c: the top card of the library onto the battlefield face down as a 2/2 creature, one card at a time;
             // CR 701.58a: cloaked, it also has ward {2}
-            is KeywordAction.Manifest -> scope.bind(bind, NamedValue.Objects(action.cards?.let { faceDownCards(scope, scope.objects(it), ObjectMark.Manifested) }
-                ?: manifest(scope, scope.value(action.count), ObjectMark.Manifested)))
-            is KeywordAction.Cloak -> scope.bind(bind, NamedValue.Objects(action.cards?.let { faceDownCards(scope, scope.objects(it), ObjectMark.Cloaked) }
-                ?: manifest(scope, scope.value(action.count), ObjectMark.Cloaked)))
+            is KeywordAction.Manifest -> action.cards?.let { faceDownCards(scope, scope.objects(it), ObjectMark.Manifested, bind) }
+                ?: scope.bind(bind, NamedValue.Objects(manifest(scope, scope.value(action.count), ObjectMark.Manifested)))
+            is KeywordAction.Cloak -> action.cards?.let { faceDownCards(scope, scope.objects(it), ObjectMark.Cloaked, bind) }
+                ?: scope.bind(bind, NamedValue.Objects(manifest(scope, scope.value(action.count), ObjectMark.Cloaked)))
             // CR 701.56a: for each suspended card you own and each permanent you control with a time counter on it, you may add or
             // remove a time counter
             KeywordAction.TimeTravel -> {
@@ -2712,19 +2737,28 @@ internal object Effects {
     }
 
     /** CR 701.40a, 701.58a, e, f: [cards] (from a hand, any player's library, exile: "each manifest two cards from their hands", "cloak the
-     * top card of that player's library") onto the battlefield face down, each [mark]ed, one at a time, under the control of the player
-     * doing it: the actor, or for cards from a hand their owner ("each manifest two cards from their hands"); a card that doesn't arrive
-     * isn't manifested or cloaked (701.40f, 701.58f). */
-    private fun faceDownCards(scope: Scope, cards: List<ObjectId>, mark: ObjectMark): List<ObjectId> {
+     * top card of that player's library") onto the battlefield face down, each [mark]ed, under the control of the player doing it: the
+     * actor, or for cards from a hand their owner ("each manifest two cards from their hands"); a card that doesn't arrive isn't manifested
+     * or cloaked (701.40f, 701.58f). Cards of a library go one at a time (701.40e, 701.58e), others all at once, with those of the other
+     * players of a "together" loop (608.2e, f). [bind] names the permanents made. */
+    private fun faceDownCards(scope: Scope, cards: List<ObjectId>, mark: ObjectMark, bind: String?) {
         val act = scope.act
-        return cards.distinct().mapNotNull { card ->
-            val o = act.state.obj(card) ?: return@mapNotNull null
-            if (o.zone == Zone.Battlefield || o.zone == Zone.Stack) return@mapNotNull null
-            val controller = if (o.zone == Zone.Hand) o.owner else scope.actor
-            val moved = Actions.move(act, scope.cause, listOf(PlannedMove(card, Zone.Battlefield, controller = controller, faceDown = true)))[card]
-                ?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield } ?: return@mapNotNull null
-            Actions.tapStatus(act, moved, StatusFlag.Marked(mark), true)
-            moved
+        val there = cards.distinct().filter { id -> act.state.obj(id)?.let { it.zone != Zone.Battlefield && it.zone != Zone.Stack } == true }
+        fun planned(id: ObjectId): PlannedMove {
+            val o = act.state.objOrThrow(id)
+            return PlannedMove(id, Zone.Battlefield, controller = if (o.zone == Zone.Hand) o.owner else scope.actor, faceDown = true)
+        }
+        fun arrived(card: ObjectId, moved: arcanum.engine.action.Moved): ObjectId? =
+            moved[card]?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }?.also { Actions.tapStatus(act, it, StatusFlag.Marked(mark), true) }
+        val (fromLibrary, others) = there.partition { act.state.objOrThrow(it).zone == Zone.Library }
+        val single = fromLibrary.mapNotNull { arrived(it, Actions.move(act, scope.cause, listOf(planned(it)))) }
+        fun finish(moved: arcanum.engine.action.Moved?) =
+            scope.bind(bind, NamedValue.Objects(single + others.mapNotNull { card -> moved?.let { arrived(card, it) } }))
+        val batch = scope.batch
+        when {
+            others.isEmpty() -> finish(null)
+            batch != null -> batch += Batched(scope, others.map(::planned), null, then = ::finish)
+            else -> finish(Actions.move(act, scope.cause, others.map(::planned)))
         }
     }
 

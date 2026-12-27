@@ -1627,7 +1627,12 @@ internal object Effects {
             val original = act.state.stackItems[id] ?: scope.names.values.values.filterIsInstance<NamedValue.Spell>()
                 .firstOrNull { it.item.id == id }?.item ?: arcanum.engine.query.Lki.stackItem(act.state, id) ?: return@forEach
             // sos: "This spell can't be copied." (CR 707.10): no copy is created
-            if (act.view()[id]?.has { it == Mechanic.CantBeCopied } == true) return@forEach
+            // ori chunk 01: one countered or otherwise gone from the Stack since, as it last was there (CR 608.2h)
+            val seen = act.view()[id]
+            val cantBeCopied = if (seen != null) seen.has { it == Mechanic.CantBeCopied }
+                else arcanum.engine.query.Lki.find(act.state, id)?.characteristics?.abilities.orEmpty().any { instance ->
+                    (instance.ability as? arcanum.api.Ability.Static)?.let { it.condition == null && Mechanic.CantBeCopied in it.mechanics } == true }
+            if (cantBeCopied) return@forEach
             // fin: "This ability can't be copied" (CR 707.10)
             if ((original.ability as? arcanum.api.Ability.Activated)?.rules?.cantBeCopied == true) return@forEach
             // inr chunk 09: a copy for each object the spell could target, each targeting only that object (CR 707.10d)

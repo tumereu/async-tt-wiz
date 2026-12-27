@@ -2219,7 +2219,9 @@ internal class Sentences(
             val x = X_AT_LEAST.matchEntire(m.groupValues[1])
             val condition = if (x != null) arcanum.api.Condition.Compare(Value.CastX(of = Objects.Self), arcanum.api.Comparison.AtLeast, Value.Fixed(x.groupValues[1].toInt()))
                 else Conditions.condition(m.groupValues[1], self) ?: return null
-            return Ability.Static(listOf(Mechanic.CantBeCountered, Mechanic.DamageCantBePrevented(EventPattern.Damage(source = ObjectFilter.Is(Objects.Self), to = RecipientFilter()))),
+            // ori chunk 01: Exquisite Firecraft, "this spell can't be countered" alone
+            val unpreventable = Mechanic.DamageCantBePrevented(EventPattern.Damage(source = ObjectFilter.Is(Objects.Self), to = RecipientFilter()))
+            return Ability.Static(listOfNotNull(Mechanic.CantBeCountered, unpreventable.takeIf { m.groupValues[2].isNotEmpty() }),
                 condition = condition, affects = Affected.Objects(Objects.Self))
         }
         // chunk 13
@@ -6494,7 +6496,7 @@ internal class Sentences(
             val done = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             return listOf(Step.Pay(steps = done, payer = Players.Each(PlayerFilter.Opponent), bind = Soi07.HAD_YOU, payerBind = Soi07.PAYER))
         }
-        return null
+        return oriEffect(sentence, context)
     }
 
     /** soi chunk 07: sentences that read the steps before them; regexes in [Soi07]. */
@@ -6517,6 +6519,90 @@ internal class Sentences(
                     Step.If(arcanum.api.Condition.ObjectMatches(discardedBy(PlayerFilter.Is(opponent)),
                         ObjectFilter.Shares(arcanum.api.SharedQuality.CardType, discardedBy(PlayerFilter.You))),
                         then = listOf(Step.Do(Effect.LoseLife(opponent, Value.Fixed(m.groupValues[1].toInt())))))))
+        }
+        return oriModify(sentence, steps, context)
+    }
+
+    /** ori: single-sentence effects; regexes in [Ori]. */
+    private fun oriEffect(sentence: String, context: Context): List<Step>? {
+        // Animist's Awakening: "Untap those lands." after an instruction that put several onto the battlefield (the permanents, CR 400.7j)
+        Ori.UNTAP_THOSE.matchEntire(sentence)?.let { m ->
+            if (Filters.noun(m.groupValues[1]) == null) return@let
+            return listOf(Step.Do(Effect.Untap(context.them as? Objects.Bound ?: return@let)))
+        }
+        // Ravaging Blaze: the controller of the creature targeted, as it last existed if it has left (CR 608.2h)
+        Ori.ALSO_DEALS_TO_THAT_CONTROLLER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val that = gtcSubject("that " + m.groupValues[3], context) ?: return@let
+            if (m.groupValues[2] == "X" && !isSpell && !announcedX && context.definedX == null) return@let
+            val amount = m.groupValues[2].toIntOrNull()?.let { Value.Fixed(it) } ?: Value.Announced(name = "X")
+            return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(that)), amount, Objects.Self)))
+        }
+        // Talent of the Telepath: one of the cards revealed or looked at cast as this resolves (CR 608.2g, 601.3e)
+        Ori.MAY_CAST_ONE_FROM_AMONG_FREE.matchEntire(sentence)?.let { m ->
+            val from = context.revealed ?: context.seen?.let { Objects.Bound(it) } ?: return@let
+            return listOf(castOneSpellFree(from, Filters.noun(m.groupValues[1] + " card") ?: return@let))
+        }
+        // Talent of the Telepath: the cards still in the library (the ones not cast, the one chosen but not cast too)
+        if (sentence == "Then that player puts the rest into their graveyard." || sentence == "That player puts the rest into their graveyard.") {
+            val from = context.revealed.takeIf { context.chosen.isEmpty() } ?: return null
+            return listOf(Step.Do(Effect.Move(Objects.Where(from, ObjectFilter.InZone(Zone.Library)), Destination(Zone.Graveyard))))
+        }
+        return null
+    }
+
+    /**
+     * ori: a sentence that changes the steps before it; regexes in [Ori]. Whether a condition ("If there are two or more instant and/or sorcery
+     * cards in your graveyard") holds is asked where the instruction it changes is followed (CR 608.2c).
+     */
+    private fun oriModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        /** [steps] with the last one [change] reads replaced by it when [condition] holds. */
+        fun changed(condition: arcanum.api.Condition, change: (Effect) -> Effect?): List<Step>? {
+            for (i in steps.indices.reversed()) {
+                val more = change((steps[i] as? Step.Do)?.effect ?: continue) ?: continue
+                return steps.take(i) + Step.If(condition, then = listOf(Step.Do(more)), otherwise = listOf(steps[i])) + steps.drop(i + 1)
+            }
+            return null
+        }
+        // Gather the Pack: "You may put a creature card from among them into your hand.": the same choice, of more
+        Ori.IF_PUT_UP_TO_N_INSTEAD_OF_ONE.matchEntire(sentence)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return null
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            val i = steps.indexOfLast { it is Step.Choose && it.choice is arcanum.api.Choice.Objects }.takeIf { it >= 0 } ?: return null
+            val choose = steps[i] as Step.Choose
+            val one = choose.choice as arcanum.api.Choice.Objects
+            if (one.min != Value.Fixed(0) || one.max != Value.Fixed(1) || one.from == null || Filters.noun(m.groupValues[3].removeSuffix("s")) != one.filter ||
+                ((steps.getOrNull(i + 1) as? Step.Do)?.effect as? Effect.Move)?.let { it.objects == Objects.Bound(choose.bind) && it.to.zone == Zone.Hand } != true) return null
+            return steps.take(i) + choose.copy(choice = one.copy(max = Value.If(condition, Value.Fixed(n), Value.Fixed(1)))) + steps.drop(i + 1)
+        }
+        // Nissa's Pilgrimage: the same search for more, what is done with the cards found as written (CR 701.23d)
+        Ori.IF_SEARCH_FOR_UP_TO_N_INSTEAD.matchEntire(sentence)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return null
+            val (n, usual) = listOf(m.groupValues[2], m.groupValues[4]).map { Numbers.count(it) ?: return null }
+            val filter = Filters.noun(m.groupValues[3].removeSuffix("s")) ?: return null
+            return changed(condition) { (it as? Effect.Search)?.takeIf { s -> s.max == Value.Fixed(usual) && s.filter == filter }?.copy(max = Value.Fixed(n)) }
+        }
+        // Talent of the Telepath: the same cast, of more
+        Ori.IF_MAY_CAST_UP_TO_N_INSTEAD_OF_ONE.matchEntire(sentence)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return null
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            val spell = Filters.noun(m.groupValues[3].replace(" and/or ", " or ") + " card") ?: return null
+            return changed(condition) { (it as? Effect.Cast)?.takeIf { c -> c.upTo == 1 && c.resultingSpell == spell }?.copy(upTo = n) }
+        }
+        // Necromantic Summons: the counters are part of how the creature put onto the battlefield before enters (CR 614.1c, 122.6)
+        Ori.IF_THAT_CREATURE_ENTERS_WITH_ADDITIONAL.matchEntire(sentence)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return null
+            val more = arcanum.api.CountersToPut(Counters.kind(m.groupValues[3]) ?: return null, Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null))
+            if (((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.to?.zone != Zone.Battlefield) return null
+            return changed(condition) { (it as? Effect.Move)?.let { move -> move.copy(to = move.to.copy(counters = move.to.counters + more)) } }
+        }
+        // Psychic Rebuttal: only a spell the instruction before really countered (one that can't be countered is still on the Stack, CR 101.2), as it
+        // last existed there (CR 608.2h, 707.10); "You may choose new targets for the copy." follows
+        Ori.IF_MAY_COPY_COUNTERED.matchEntire(sentence)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return null
+            val spell = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Counter)?.objects as? Objects.Target ?: return null
+            val countered = arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(spell, ObjectFilter.InZone(Zone.Stack)))
+            return steps + Step.If(arcanum.api.Condition.And(listOf(condition, countered)), then = listOf(
+                Step.May(listOf(Step.Do(Effect.CopySpell(spell, Players.You, newTargets = false))), player = Players.You)))
         }
         return null
     }
@@ -13397,7 +13483,12 @@ internal class Sentences(
         PUT_ALL_FROM_AMONG_THEM_REST_BOTTOM.matchEntire(sentence)?.let { m ->
             val them = Objects.Bound(context.seen ?: return null)
             val chosen = Objects.Where(them, Filters.noun(m.groupValues[1]) ?: return null)
-            return listOf(Step.Do(Effect.Move(chosen, Destination(Zone.Hand))),
+            // ori chunk 01: Animist's Awakening, "Put all land cards from among them onto the battlefield tapped and the rest …" (named for "those lands")
+            val put = if (m.groupValues[2] == "into your hand") Effect.Move(chosen, Destination(Zone.Hand)) else {
+                context.them = Objects.Bound("put")
+                Effect.Move(chosen, Destination(Zone.Battlefield, tapped = m.groupValues[3].isNotEmpty()), postBind = "put")
+            }
+            return listOf(Step.Do(put),
                 Step.Do(Effect.Move(Objects.Except(them, chosen), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
         }
         // dsk chunk 04: "Put a flying, lifelink, or +1/+1 counter on it.": the kind chosen as it resolves
@@ -17091,7 +17182,10 @@ internal class Sentences(
                 context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Fixed(0),
                     max = Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null))
                 Objects.Target(name)
-            } else gtcSubject(m.groupValues[1], context) ?: return null
+            } else gtcSubject(m.groupValues[1], context)
+                // ori chunk 01: Send to Sleep, "those creatures" of an earlier paragraph's "up to two target creatures"
+                ?: context.targets.lastOrNull()?.takeIf { m.groupValues[1] == "Those creatures" && it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+                ?: return null
             return listOf(apply(listOf(Mechanic.DoesntUntap), objects,
                 arcanum.api.Duration.ThroughNextStep(arcanum.api.TurnStep.Untap, Players.ControllerOf(objects))))
         }
@@ -23949,7 +24043,7 @@ internal class Sentences(
             // mh2 chunk 02: CR 702.57
             "forecast" to arcanum.api.AbilityLabel.Forecast)
         val ALTERNATIVE_COST = Regex("""(?:If (.+?), )?[Yy]ou may (.+?) rather than pay this spell's mana cost(?: if (.+?))?\.(?: Spend only mana produced by (.+?) to cast it this way\.)?""")
-        val IF_UNCOUNTERABLE_AND_UNPREVENTABLE = Regex("""If (.+), this spell can't be countered and the damage can't be prevented\.""")
+        val IF_UNCOUNTERABLE_AND_UNPREVENTABLE = Regex("""If (.+), this spell can't be countered( and the damage can't be prevented)?\.""")
         val X_AT_LEAST = Regex("""X is (\d+) or more""")
         val ADDITIONAL_COST = Regex("""As an additional cost to cast this spell, (.+)\.""")
         val SELF_DEALS_N = Regex("""(.+) deals (\d+) damage""")
@@ -24238,7 +24332,7 @@ internal class Sentences(
         val CAN_ATTACK_AS_THOUGH_NO_DEFENDER = Regex("""(.+) can attack this turn as though it didn't have defender\.""")
         val EFFECT_IF = Regex("""(.+) if (this is the \w+ time this ability has resolved this turn)\.""")
         val PUT_CARD_FROM_A_GRAVEYARD_ONTO_BATTLEFIELD = Regex("""[Pp]ut (an?|target|up to one target) (.+?) from (a|an opponent's) graveyard onto the battlefield under your control\.""") // dom: up to one; rna: an opponent's
-        val PUT_ALL_FROM_AMONG_THEM_REST_BOTTOM = Regex("""Put all (.+?) from among them into your hand and the rest on the bottom of your library in a random order\.""")
+        val PUT_ALL_FROM_AMONG_THEM_REST_BOTTOM = Regex("""Put all (.+?) from among them (into your hand|onto the battlefield( tapped)?) and the rest on the bottom of your library in a random order\.""")
         // dsk chunk 02
         // trk chunk 11: "You don't lose the game for having 0 or less life." alone
         val NO_MAXIMUM_HAND_SIZE = Regex("""You (?:have no maximum hand size( and )?)?(don't lose the game for having 0 or less life)?\.""")
@@ -25731,8 +25825,9 @@ internal class Sentences(
                 zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
                 Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = found), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = true))),
-                Step.Do(Effect.Move(Objects.Except(found, Objects.Bound("chosen")), Destination(Zone.Hand))),
-                Step.Do(Effect.Shuffle(Players.You)))
+                Step.Do(Effect.Move(Objects.Except(found, Objects.Bound("chosen")), Destination(Zone.Hand)))) +
+                // ori chunk 01: Nissa's Pilgrimage, "Then shuffle." as a sentence of its own
+                (if (m.groupValues[3].isEmpty()) emptyList() else listOf(Step.Do(Effect.Shuffle(Players.You))))
         }
         // hob chunk 09: "Exile all attacking creatures target player controls. That player may search their library for that many basic
         // land cards, put those cards onto the battlefield tapped, then shuffle." (CR 701.23, D50)

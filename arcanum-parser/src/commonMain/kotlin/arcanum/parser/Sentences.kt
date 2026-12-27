@@ -5096,6 +5096,9 @@ internal class Sentences(
         // neo chunk 07: also in a spell, where nothing was "it" before ("Search your library for an Equipment card, put that card onto the
         // battlefield, then shuffle. If it has mana value less than …")
         if (context.it != null && context.it !is Objects.EventObject && context.it != Objects.Self) return
+        // soi chunk 07: Nahiri, the Harbinger: in an activated ability, where nothing was "it" before, only the card a search found; a chosen card and a
+        // target there have rules of their own
+        val nothingInActivated = context.it == null && !isSpell
         // dmu sweep: likewise one card the sentence chose or found and put onto the battlefield ("You may put a creature card from among them
         // onto the battlefield. Sacrifice it at the beginning of the next end step.", "search your library for a creature card, put it onto the
         // battlefield, then shuffle"): "it" is that permanent, named as it enters (CR 400.7, 608.2c)
@@ -5104,15 +5107,14 @@ internal class Sentences(
         val put = at?.let { (steps[it] as Step.Do).effect as Effect.Move }
         val chosen = (put?.objects as? Objects.Bound)?.name
         if (at != null && put != null && chosen != null && steps.any { st ->
-                st is Step.Choose && st.bind == chosen && (st.choice as? arcanum.api.Choice.Objects)?.max == Value.Fixed(1) ||
+                !nothingInActivated && st is Step.Choose && st.bind == chosen && (st.choice as? arcanum.api.Choice.Objects)?.max == Value.Fixed(1) ||
                     st is Step.Do && (st.effect as? Effect.Search)?.let { it.bind == chosen && it.max == Value.Fixed(1) } == true }) {
             val name = put.postBind ?: "put $chosen"
             if (put.postBind == null) steps[at] = Step.Do(put.copy(postBind = name))
             context.it = Objects.Bound(name)
             return
         }
-        // soi chunk 07: Nahiri, the Harbinger: the card found above also in an activated ability, where nothing was "it" before; a target there has rules of its own
-        if (context.it == null && !isSpell) return
+        if (nothingInActivated) return
         val move = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return
         val slot = context.targets.drop(targetsFrom).singleOrNull() ?: return
         if (move.objects != Objects.Target(slot.name) || move.to.zone != Zone.Battlefield || move.postBind != null) return

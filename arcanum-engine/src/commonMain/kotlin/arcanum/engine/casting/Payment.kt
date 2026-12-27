@@ -829,7 +829,8 @@ internal object Payment {
                 else -> emptyList()
             }
         }
-        return of(instructions.steps) + instructions.modes?.options.orEmpty().flatMap { asCastConditions(it.instructions) }
+        return of(instructions.steps) + instructions.modes?.options.orEmpty().flatMap { asCastConditions(it.instructions) } +
+            instructions.spliced.flatMap { asCastConditions(it) }
     }
 
     private fun spentByKind(spent: List<ManaUnit>): List<ManaSpent> = (Color.all + listOf<Color?>(null)).mapNotNull { c ->
@@ -889,9 +890,11 @@ internal object Payment {
         )
         arcanum.engine.change.Changes.cast(s, id, facts)?.let(recorder::record)
         // dmu chunk 05: the provisional item's cast facts were only for paying (the card holds them now)
-        val item = plan.item.copy(names = plan.item.names.with(names), snapshots = plan.item.snapshots + snapshots,
+        val shown = plan.spliced.map { it.card }.ifEmpty { null }?.let { cards ->
+            Bindings.EMPTY.with(REVEALED_FOR_COST, NamedValue.Objects((names[REVEALED_FOR_COST] as? NamedValue.Objects)?.ids.orEmpty() + cards)) }
+        val item = plan.item.copy(names = plan.item.names.with(names).let { if (shown == null) it else it.with(shown) }, snapshots = plan.item.snapshots + snapshots,
             divided = plan.item.divided + plan.wholeShares(), timestamp = s.nextTimestamp(), cast = null)
-        // CR 702.47a: the spliced cards are revealed
+        // CR 702.47a: the spliced cards are revealed (and stay so until the spell leaves the Stack, CR 701.20a: [REVEALED_FOR_COST])
         if (plan.spliced.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(plan.player, plan.spliced.map { it.card })))
         // CR 601.2i: the spell becomes cast
         recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)))

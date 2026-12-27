@@ -1182,8 +1182,8 @@ internal object Effects {
     private fun attackTarget(scope: Scope, target: arcanum.api.AttackTarget, attacker: PlayerId = scope.actor): TargetRef? = when (target) {
         arcanum.api.AttackTarget.Chosen -> chosenAttackTarget(scope.act, attacker, scope.self)
         is arcanum.api.AttackTarget.SameAs -> {
+            // CR 702.49c, 508.4a: when that attacked nothing any more, this isn't attacking
             arcanum.engine.combat.Combat.lastTarget(scope.act.state, scope.objects(target.objects))
-                ?: scope.act.state.opponents(scope.actor).firstOrNull()?.let { TargetRef.Player(it) }
         }
         is arcanum.api.AttackTarget.These -> recipients(scope, target.recipients).firstOrNull()
         // bro sweep: myriad, "attacking that player or a planeswalker they control": its controller chooses among those it could attack
@@ -1546,7 +1546,7 @@ internal object Effects {
             val already = act.state.combat?.attackers.orEmpty().map { it.id }.toSet()
             val attackers = created.filter { it !in already }.mapNotNull { id ->
                 val to = attacking ?: chosenAttackTarget(act, act.controllerOf(id) ?: scope.actor, scope.self)
-                to?.let { arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, it) }
+                to?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }?.let { arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, it) }
             }
             val combat = act.state.combat
             if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
@@ -1694,7 +1694,12 @@ internal object Effects {
                     // CR 707.10g, 709.5b: its faces, for the token it becomes even if that spell has left the Stack by then
                     values = (arcanum.engine.view.Copiable(act.state).values(copied) ?: (original.kind as? StackItemKind.SpellCopy)?.values)?.takeIf { it.faces.size > 1 })
             } else original.kind
-            val snapshots = original.snapshots + listOfNotNull(act.snapshot(id) ?: arcanum.engine.query.Lki.find(act.state, id))
+            val snapshots = (original.snapshots + listOfNotNull(act.snapshot(id) ?: arcanum.engine.query.Lki.find(act.state, id))).let { all ->
+                // cr 34, CR 707.2: with the spell's own copiable values, for when it has left the Stack
+                val copied = (kind as? StackItemKind.SpellCopy)?.copied ?: return@let all
+                val copiable = arcanum.engine.view.Copiable(act.state)
+                all.map { s -> if (s.id != copied) s else arcanum.engine.view.Copiable.keepingValues(s, copiable.values(copied) ?: copiable.lastKnown(copied)) }
+            }
             // emn: a copy of a delayed triggered ability is created now (CR 701.27g)
             val copy = original.copy(id = copyId, kind = kind, controller = controller, targets = targets.targets, targetPlayers = targets.players, snapshots = snapshots,
                 timestamp = ts, delayedSince = null, divided = movedShares(original.divided, original.targets, targets.targets), // cr 05: CR 115.7f, 707.10c

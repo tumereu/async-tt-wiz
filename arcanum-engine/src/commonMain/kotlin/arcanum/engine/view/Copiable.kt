@@ -93,9 +93,12 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
 
     /** khm chunk 10: the values a copy effect fixes copying [id], an object that has left its zone ("Return target creature to its owner's
      * hand. You may have Shapeshifters you control become copies of that creature"): as it last existed there (CR 608.2h, 707.2b). */
-    private fun lastKnownForCopyEffect(id: ObjectId): CopiableValues? {
+    private fun lastKnownForCopyEffect(id: ObjectId): CopiableValues? = lastKnown(id)?.let { copiedByEffect(it, flipped = false) }
+
+    /** The copiable values of [id], an object that has left its zone, as it last existed there (CR 608.2h). Null: it left no zone known. */
+    fun lastKnown(id: ObjectId): CopiableValues? {
         val m = arcanum.engine.query.Lki.move(state, id) ?: return null
-        return copiedByEffect(m.seen?.copiable ?: plain(m.before), flipped = false)
+        return m.seen?.copiable ?: plain(m.before)
     }
 
     /**
@@ -151,13 +154,12 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
             // CR 707.10: a copy of a spell copies the original's copiable values
             if (kind is StackItemKind.SpellCopy) {
                 val original = worked(kind.copied, visiting)?.withoutBestow()
-                val copy = (original ?: state.stackItems[id]?.snapshots?.firstOrNull { it.id == kind.copied }?.characteristics?.let { c ->
-                        Worked(kind.values ?: CopiableValues.of(c.asFace()), listOf(IndexedFace(0, c.asFace())))
-                    })
+                val last = if (original != null) null else state.stackItems[id]?.snapshots?.firstOrNull { it.id == kind.copied }
+                val copy = (original ?: last?.let { ofSpellThatLeft(it, kind) })
                     // spm: its own exceptions (CR 707.9b)
                     ?.except(kind.except)
                 // cr 03, CR 702.103c, e: a copy of a bestowed Aura spell is a bestowed Aura spell until it ceases to be (its own cast facts)
-                val bestowed = original != null && state.stackItems[id]?.cast?.alternative?.keyword == arcanum.api.Keyword.Bestow.Kind
+                val bestowed = (original != null || last?.copiable != null) && state.stackItems[id]?.cast?.alternative?.keyword == arcanum.api.Keyword.Bestow.Kind
                 return if (bestowed) copy?.withBestow() else copy
             }
         }
@@ -361,13 +363,38 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
             }
         }
 
+        // cr 34
+        /** What a copy of a spell, [kind], has once that spell has left the Stack, [last] being the spell as it last was there (CR 707.10, 608.2h): its
+         * copiable values ([keepingValues]), not what other effects made it (CR 707.2). */
+        private fun ofSpellThatLeft(last: arcanum.engine.state.ObjectSnapshot, kind: StackItemKind.SpellCopy): Worked? {
+            val c = last.characteristics ?: return null
+            val values = last.copiable ?: kind.values ?: return Worked(CopiableValues.of(c.asFace()), listOf(IndexedFace(0, c.asFace())))
+            val up = values.faceUp
+            // CR 709.4d: a fused split spell has both halves' characteristics
+            val faces = if (up.layout == Layout.Split && c.name.orEmpty().contains(" // ")) up.faces.mapIndexed { i, f -> IndexedFace(i, f) }
+                else listOf(up.faces.getOrNull(up.up)?.let { IndexedFace(up.up, it) } ?: IndexedFace(0, c.asFace()))
+            return Worked(values, faces + gainedPart(values))
+        }
+
+        /** [last], a spell as it is or last was on the Stack, with its copiable [values] when its characteristics don't say them: another effect
+         * changed its colours, types, name, abilities or size, which a copy of it doesn't have (CR 707.2). */
+        fun keepingValues(last: arcanum.engine.state.ObjectSnapshot, values: CopiableValues?): arcanum.engine.state.ObjectSnapshot {
+            val c = last.characteristics ?: return last
+            if (last.copiable != null || values == null || values.faces.size != 1) return last
+            val face = values.faces.single()
+            val own = initial(null, listOf(IndexedFace(0, face)), null)
+            fun Characteristics.printed() = abilities.filter { it.origin is AbilityOrigin.Printed }.map { it.ability }
+            val same = c.name == own.name && c.manaCost == own.manaCost && c.colors.toSet() == own.colors.toSet() && c.supertypes == own.supertypes &&
+                c.types == own.types && c.subtypes == own.subtypes && c.power == own.power && c.toughness == own.toughness && c.printed() == own.printed()
+            return if (same) last else last.copy(copiable = values)
+        }
+
         // khm sweep
         /** The characteristics a copy of a spell, [item], had as it ceased to exist (CR 707.10, 707.10a): the copiable values of the
          * spell it copied as that was when copied, with the copy's exceptions; for its last known information (CR 608.2h). */
         fun ofCopyThatLeft(item: arcanum.engine.state.StackItem): Characteristics? {
             val kind = item.kind as? StackItemKind.SpellCopy ?: return null
-            val c = item.snapshots.firstOrNull { it.id == kind.copied }?.characteristics ?: return null
-            val worked = Worked(kind.values ?: CopiableValues.of(c.asFace()), listOf(IndexedFace(0, c.asFace()))).except(kind.except)
+            val worked = item.snapshots.firstOrNull { it.id == kind.copied }?.let { ofSpellThatLeft(it, kind) }?.except(kind.except) ?: return null
             return initial(null, worked.faces, item.timestamp)
         }
 

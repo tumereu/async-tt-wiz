@@ -105,7 +105,8 @@ internal object Effects {
                     val view = act.view()
                     // CR 122.1c: shield counters replace the destruction as the batch moves (Actions.move)
                     val ok = ids.filter { id -> view[id]?.has { it == Mechanic.Indestructible } != true }
-                    batch += Batched(scope, ok.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Destroyed)) }, effect.postBind, effect.noRegeneration)
+                    batch += Batched(scope, ok.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Destroyed)) }, effect.postBind, effect.noRegeneration,
+                        destroyed = effect.preBind)
                 } else {
                     val moved = Actions.destroy(act, cause, ids, effect.noRegeneration)
                     scope.bind(effect.preBind, NamedValue.Objects(moved.keys.toList()))
@@ -1591,8 +1592,8 @@ internal object Effects {
 
     /**
      * fin: "meld them into [name]" (CR 701.42a, 713.1): the two exiled cards of a meld pair, owned by one player, become one permanent
-     * under that player's control with the combined back face up: the card whose back face is [KeywordAction.Meld.into] enters
-     * transformed, the other one merged under it ([arcanum.engine.state.GameObject.mergedBelow]: both leave the battlefield together, as two
+     * under that player's control with the combined back face up: the card whose back face is [KeywordAction.Meld.into] enters with that
+     * face up and, in the same event (cr 32, CR 713.6), the other one merged under it ([arcanum.engine.state.GameObject.mergedBelow]: both leave the battlefield together, as two
      * cards, CR 713.8). Any other pair stays where it is (CR 701.42c).
      */
     private fun meld(scope: Scope, action: arcanum.api.KeywordAction.Meld) {
@@ -1605,13 +1606,8 @@ internal object Effects {
         if (other.definition.layout !is Layout.Meld || other.definition.faces.firstOrNull()?.name != partner) return
         // bro: "It enters tapped and attacking." (CR 508.4)
         val attacking = action.attacking?.let { if (it == arcanum.api.AttackTarget.Chosen) chosenAttackTarget(act, top.owner, scope.self) else attackTarget(scope, it) }
-        val entered = Actions.move(act, scope.cause, listOf(PlannedMove(top.id, Zone.Battlefield, controller = top.owner, melding = true,
-            tapped = action.tapped, attacking = attacking)))[top.id]
-        val now = entered?.let { act.state.obj(it) }?.takeIf { it.zone == Zone.Battlefield } ?: return
-        val lone = act.state.objOrThrow(other.id)
-        act.record(Change.Removed(listOf(Placed(lone, act.state.zone(Zone.Exile, lone.owner).indexOf(lone.id))), listOf(Meaning.Merged)))
-        val part = arcanum.engine.state.MergedPart(lone.id as ObjectId.Card, lone.owner, lone.definition, 0, lone.token, lone.copyOfCard)
-        act.record(Change.ObjectUpdated(now, arcanum.engine.state.ObjectStatus.Merged(now.mergedAbove, now.mergedBelow + part).let { now.withStatus(it.key, it) }))
+        Actions.move(act, scope.cause, listOf(PlannedMove(top.id, Zone.Battlefield, controller = top.owner, meldingWith = other.id,
+            tapped = action.tapped, attacking = attacking)))
     }
 
     private fun copySpell(scope: Scope, effect: Effect.CopySpell) {
@@ -2279,7 +2275,10 @@ internal object Effects {
      */
     private fun connive(scope: Scope, action: KeywordAction.Connive) {
         val act = scope.act
-        if (scope.value(action.count) <= 0) return
+        // cr 32, CR 701.50d, 608.2h: N is determined once, before any card is drawn
+        val n = scope.value(action.count)
+        if (n <= 0) return
+        val counted = action.copy(count = Value.Fixed(n))
         var left = scope.objects(action.objects).distinct()
         while (true) {
             val owned = left.mapNotNull(lastControlled(scope))
@@ -2288,7 +2287,7 @@ internal object Effects {
             // Ones that left get no counter, and their controller draws and discards the same whichever goes first, so nothing is asked about them alone
             val conniver = if (theirs.size == 1 || theirs.none { act.state.obj(it)?.zone == Zone.Battlefield }) theirs.first()
                 else act.chooseObjects(chooser, scope.self, theirs, 1, 1, "Which one connives next?").single()
-            conniveOne(scope, action, conniver)
+            conniveOne(scope, counted, chooser, conniver)
             left = left - conniver
             // cr 31, CR 701.50c, 603.2c: one after another: each puts its counters as an event of its own
             if (left.isNotEmpty()) act.recorder.nextCountersEvent()
@@ -2296,13 +2295,13 @@ internal object Effects {
     }
 
     /**
-     * One permanent connives, with its replacements (CR 614.1a, 701.50a; msh): the first "If a creature you control would connive, instead …"
-     * that applies to it does the replacement's instructions instead, with it as the event's object; a replacement doesn't apply again to the
+     * One permanent, [controller]'s, connives, with its replacements (CR 614.1a, 701.50a; msh): an "If a creature you control would connive, instead …"
+     * that applies to it (of several, the one [controller] chooses, CR 616.1) does the replacement's instructions instead, with it as the event's object; a replacement doesn't apply again to the
      * connive it brings (CR 614.5). Otherwise the plain expansion runs for it alone and it has connived (CR 701.50f).
      */
-    private fun conniveOne(scope: Scope, action: KeywordAction.Connive, id: ObjectId) {
+    private fun conniveOne(scope: Scope, action: KeywordAction.Connive, controller: PlayerId, id: ObjectId) {
         val act = scope.act
-        val applied = replacing(scope, id, "connive") { (it as? arcanum.api.EventPattern.Connive)?.objects }
+        val applied = replacing(scope, id, controller, "connive") { (it as? arcanum.api.EventPattern.Connive)?.objects }
         if (applied == null) {
             val one = scope.names.with(CONNIVER, NamedValue.Objects(listOf(id)))
             val single = action.copy(objects = Objects.Bound(CONNIVER))
@@ -2315,26 +2314,30 @@ internal object Effects {
         replaceWith(scope, applied, id, "connive")
     }
 
-    /** The first replacement of [verb] (a [arcanum.api.Mechanic.Replacement] with instructions whose event [objects] reads, CR 614.1a) that
-     * applies to [id], other than one already applied to this event (CR 614.5). */
-    private fun replacing(scope: Scope, id: ObjectId, verb: String, objects: (arcanum.api.EventPattern) -> arcanum.api.ObjectFilter?) =
-        scope.act.view().game.rules.firstOrNull { a ->
-            val m = a.mechanic as? arcanum.api.Mechanic.Replacement ?: return@firstOrNull false
-            val filter = objects(m.event) ?: return@firstOrNull false
-            m.instead != null && scope.names[replacedGuard(a, verb)] == null &&
-                Evaluator(scope.act.board(), arcanum.engine.query.Context(a.controller, a.source, a.names)).matches(filter, id)
-        }
-
-    /** Does [applied]'s instructions instead, with [id] as the event's object and the replacement marked as applied to it. */
-    private fun replaceWith(scope: Scope, applied: arcanum.engine.view.AppliedMechanic, id: ObjectId, verb: String) {
+    /** The replacement of [verb] (a [arcanum.api.Mechanic.Replacement] with instructions whose event [objects] reads, CR 614.1a) that applies next
+     * to [id], other than one already applied to this event (CR 614.5); cr 32: of several different ones, the one [controller], who controls or last
+     * controlled it, chooses (CR 616.1e, f). */
+    private fun replacing(scope: Scope, id: ObjectId, controller: PlayerId, verb: String,
+        objects: (arcanum.api.EventPattern) -> arcanum.api.ObjectFilter?): arcanum.engine.action.Replacement? {
         val act = scope.act
-        val m = applied.mechanic as arcanum.api.Mechanic.Replacement
-        val event = arcanum.engine.state.TriggerEvent(listOf(arcanum.engine.state.RoleObjects(arcanum.api.EventRole.Object, listOf(id))), listOfNotNull(act.controllerOf(id)))
-        val names = scope.names.with(applied.names).with(replacedGuard(applied, verb), NamedValue.Number(1))
-        Steps.run(Scope(act, Cause(applied.controller, applied.source, key = "$verb:$id"), names, event), m.instead!!.steps)
+        val event = arcanum.engine.state.TriggerEvent(listOf(arcanum.engine.state.RoleObjects(arcanum.api.EventRole.Object, listOf(id))), listOf(controller))
+        val applying = arcanum.engine.action.Replacements.candidates(act, null).filter { r ->
+            val filter = objects(r.mechanic.event) ?: return@filter false
+            r.mechanic.instead != null && scope.names[replacedGuard(r, verb)] == null &&
+                Evaluator(act.board(), arcanum.engine.query.Context(r.controller, r.source, r.names)).matches(filter, id)
+        }
+        return if (applying.isEmpty()) null else arcanum.engine.action.Replacements.choose(act, applying.map { it to event }, controller, id).first
     }
 
-    private fun replacedGuard(applied: arcanum.engine.view.AppliedMechanic, verb: String) = "\$$verb-replaced:${applied.source}:${applied.origin?.key}"
+    /** Does [applied]'s instructions instead, with [id] as the event's object and the replacement marked as applied to it. */
+    private fun replaceWith(scope: Scope, applied: arcanum.engine.action.Replacement, id: ObjectId, verb: String) {
+        val act = scope.act
+        val event = arcanum.engine.state.TriggerEvent(listOf(arcanum.engine.state.RoleObjects(arcanum.api.EventRole.Object, listOf(id))), listOfNotNull(act.controllerOf(id)))
+        val names = scope.names.with(applied.names).with(replacedGuard(applied, verb), NamedValue.Number(1))
+        Steps.run(Scope(act, Cause(applied.controller, applied.source, key = "$verb:$id"), names, event), applied.mechanic.instead!!.steps)
+    }
+
+    private fun replacedGuard(applied: arcanum.engine.action.Replacement, verb: String) = "\$$verb-replaced:${applied.source}:${applied.origin}"
     /**
      * cr 24, CR 701.63a, 101.4, 608.2e: [action]'s permanents endure at the same time: each one's controller (or last controller), in APNAP order,
      * chooses for each of theirs; then those chosen for get their counters, and the Spirits for the others (and for those that couldn't get any) are
@@ -2518,7 +2521,7 @@ internal object Effects {
                     val explorer = if (theirs.none { act.state.obj(it)?.zone == Zone.Battlefield }) theirs.first()
                         else act.chooseObjects(chooser, scope.self, theirs, 1, 1, "Which one explores next?").single()
                     // lci: "If a creature you control would explore, instead …" (CR 614.1a), once per replacement (CR 614.5)
-                    val applied = replacing(scope, explorer, "explore") { (it as? arcanum.api.EventPattern.Explore)?.objects }
+                    val applied = replacing(scope, explorer, chooser, "explore") { (it as? arcanum.api.EventPattern.Explore)?.objects }
                     if (applied == null) explore(scope, explorer, chooser) else replaceWith(scope, applied, explorer, "explore")
                     left = left - explorer
                     // cr 31, CR 701.44d, 603.2c: one after another: each puts its counter as an event of its own

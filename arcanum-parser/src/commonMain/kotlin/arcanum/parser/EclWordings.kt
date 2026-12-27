@@ -51,7 +51,9 @@ internal object Ecl {
     val EXILE_UP_TO_N_TARGET_CARDS_FROM_GRAVEYARDS = Regex("""[Ee]xile up to (one|two|three|X) target cards from graveyards\.""") // mh3 chunk 09: X
     val LOOK_TOP_X_PUT_ANY_NUMBER = Regex("""Look at the top X cards of your library\. You may put any number of (.+?) from among them onto the battlefield\. Then shuffle\.""")
     val MAY_PUT_FROM_HAND_TAPPED_ATTACKING = Regex("""[Yy]ou may put an? (.+?) from your hand onto the battlefield tapped and attacking( that (?:opponent|player))?\.""") // mh3 chunk 12: that opponent
-    val EXILE_ANY_NUMBER_RETURN_NEXT_END = Regex("""Exile any number of target (creatures)\. At the beginning of the next end step, return those cards to the battlefield tapped under their owners' control\.""")
+    // soi chunk 07: also "… target creatures you control. Return those cards to the battlefield under their owner's control at the beginning of the next end step."
+    val EXILE_ANY_NUMBER_RETURN_NEXT_END = Regex("""Exile any number of target (.+?)\. (?:At the beginning of the next end step, return (?:those cards|them) to the battlefield( tapped)? under their owners?'s? control|""" +
+        """Return (?:those cards|them) to the battlefield( tapped)? under their owners?'s? control at the beginning of the next end step)\.""")
     val UNTIL_YOUR_NEXT_TURN_PREVENT_TO_YOU = Regex("""Until your next turn, prevent all damage that would be dealt to you\.""")
     val EXILE_SELF = Regex("""Exile (.+?)\.""")
     val FOR_EACH_PLAYER_CHOOSE_SACRIFICE_NOT_SHARING = Regex("""For each player, you choose a creature that player controls\. Then each player sacrifices all other creatures they control that don't share a creature type with the chosen creature they control\.""")

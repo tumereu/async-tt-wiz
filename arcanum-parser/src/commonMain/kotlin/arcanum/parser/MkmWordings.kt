@@ -198,7 +198,9 @@ internal object Mkm {
     // mkm chunk 10: "Reveal the top five cards of your library and separate them into two piles. An opponent chooses one of those piles. Put that pile
     // into your hand and the other into your graveyard. Create a 0/0 colorless Thopter artifact creature token with flying, then put a +1/+1 counter on
     // it for each card put into your graveyard this way."
-    val REVEAL_TWO_PILES_OPPONENT_CHOOSES_CREATE_COUNTERS = Regex("""Reveal the top (\w+) cards of your library and separate them into two piles\. An opponent chooses one of those piles\. Put that pile into your hand and the other into your graveyard\. Create (an? .+? token(?: with [^,]+)?), then put an? (\S+) counter on it for each card put into your graveyard this way\.""")
+    // soi chunk 07: also "Reveal the top X plus one cards …", and with nothing after the piles (Epiphany at the Drownyard)
+    val REVEAL_TWO_PILES_OPPONENT_CHOOSES = Regex("""Reveal the top (X plus )?(\w+) cards of your library and separate them into two piles\. An opponent chooses one of those piles\. Put that pile into your hand and the other into your graveyard\.""" +
+        """(?: Create (an? .+? token(?: with [^,]+)?), then put an? (\S+) counter on it for each card put into your graveyard this way\.)?""")
     // mkm chunk 10: "you may search your graveyard, hand and/or library for a card named Magnifying Glass and/or a card named Thinking Cap and put them onto
     // the battlefield. If you search your library this way, shuffle."
     val MAY_SEARCH_ZONES_FOR_NAMED_PUT_ONTO_BATTLEFIELD = Regex("""[Yy]ou may search your ((?:\w+, )*\w+ and/or \w+) for (a card named .+?) and put (?:them|it) onto the battlefield\. If you search your library this way, shuffle\.""")

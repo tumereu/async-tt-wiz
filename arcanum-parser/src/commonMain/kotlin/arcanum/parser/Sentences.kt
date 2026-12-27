@@ -5095,7 +5095,7 @@ internal class Sentences(
     private fun nameTargetPutOntoBattlefield(steps: MutableList<Step>, context: Context, targetsFrom: Int, stepsFrom: Int) {
         // neo chunk 07: also in a spell, where nothing was "it" before ("Search your library for an Equipment card, put that card onto the
         // battlefield, then shuffle. If it has mana value less than …")
-        if (context.it == null && !isSpell || context.it != null && context.it !is Objects.EventObject && context.it != Objects.Self) return
+        if (context.it != null && context.it !is Objects.EventObject && context.it != Objects.Self) return
         // dmu sweep: likewise one card the sentence chose or found and put onto the battlefield ("You may put a creature card from among them
         // onto the battlefield. Sacrifice it at the beginning of the next end step.", "search your library for a creature card, put it onto the
         // battlefield, then shuffle"): "it" is that permanent, named as it enters (CR 400.7, 608.2c)
@@ -5111,6 +5111,8 @@ internal class Sentences(
             context.it = Objects.Bound(name)
             return
         }
+        // soi chunk 07: Nahiri, the Harbinger: the card found above also in an activated ability, where nothing was "it" before; a target there has rules of its own
+        if (context.it == null && !isSpell) return
         val move = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return
         val slot = context.targets.drop(targetsFrom).singleOrNull() ?: return
         if (move.objects != Objects.Target(slot.name) || move.to.zone != Zone.Battlefield || move.postBind != null) return
@@ -5747,6 +5749,7 @@ internal class Sentences(
         attempt(context) { vcubeEffect(sentence, context) }?.let { return it } // vcube
         attempt(context) { ogwEffect(sentence, context) }?.let { return it } // ogw
         attempt(context) { soi06Effect(sentence, context) }?.let { return it } // soi chunk 06
+        attempt(context) { soi07Effect(sentence, context) }?.let { return it } // soi chunk 07
         return null
     }
 
@@ -6246,6 +6249,50 @@ internal class Sentences(
         return listOf(
             Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(named), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
             Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))))
+    }
+
+    /** soi chunk 07: single-sentence effects; regexes in [Soi07]. */
+    private fun soi07Effect(sentence: String, context: Context): List<Step>? {
+        // Not Forgotten: you choose top or bottom as it resolves (CR 608.2d), of the library of the card's owner (CR 400.3)
+        Soi07.PUT_TARGET_ON_YOUR_CHOICE_OF_TOP_OR_BOTTOM.matchEntire(sentence)?.let { m ->
+            val noun = m.groupValues[1]
+            val target = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+            fun put(position: Int) = listOf(Step.Do(Effect.Move(target, Destination(Zone.Library, libraryPosition = position))))
+            return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("top", "bottom")), bind = "position", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("position", "top"), then = put(0), otherwise = put(-1)))
+        }
+        // Engulf the Shore: "Return all … to their owners' hands." in another order
+        Soi07.RETURN_TO_OWNERS_HANDS_ALL.matchEntire(sentence)?.let { m -> return effect("Return all ${m.groupValues[1]} to their owners' hands.", context) }
+        // Sin Prodder: each opponent in turn order until one does (CR 101.4); what is done is the instruction, by you ("If a player does, …" reads the outcome)
+        Soi07.ANY_OPPONENT_MAY_HAVE_YOU.matchEntire(sentence)?.let { m ->
+            val done = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            return listOf(Step.Pay(steps = done, payer = Players.Each(PlayerFilter.Opponent), bind = Soi07.HAD_YOU, payerBind = Soi07.PAYER))
+        }
+        return null
+    }
+
+    /** soi chunk 07: sentences that read the steps before them; regexes in [Soi07]. */
+    private fun soi07Modify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // Sin Prodder: "If a player does, this creature deals damage to that player equal to that card's mana value.": "that player" is the one who did
+        Soi07.IF_A_PLAYER_DOES.matchEntire(sentence)?.takeIf { (steps.lastOrNull() as? Step.Pay)?.bind == Soi07.HAD_YOU }?.let { m ->
+            val lastPlayer = context.lastPlayer
+            context.lastPlayer = Players.Bound(Soi07.PAYER)
+            val then = try { effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.lastPlayer = lastPlayer } ?: return null
+            return steps + Step.If(arcanum.api.Condition.Did(Soi07.HAD_YOU), then = then)
+        }
+        // Creeping Dread: each opponent's discarded card against yours, both as they are now (CR 608.2h); when you discarded none, nothing shares a type with it.
+        // The discarded cards are their owners' (CR 108.3); all lose the life at once (CR 608.2f)
+        Soi07.EACH_OPPONENT_SHARING_TYPE_WITH_YOUR_DISCARD_LOSES.matchEntire(sentence)?.let { m ->
+            val discard = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Discard)?.takeIf { it.players == Players.Each(PlayerFilter.Any) && it.postBind == null } ?: return null
+            val opponent = Players.Bound("opponent")
+            fun discardedBy(player: PlayerFilter) = Objects.Where(Objects.Bound("discarded"), ObjectFilter.OwnedBy(player))
+            return steps.dropLast(1) + Step.Do(discard.copy(postBind = "discarded")) +
+                Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "opponent", together = true, steps = listOf(
+                    Step.If(arcanum.api.Condition.ObjectMatches(discardedBy(PlayerFilter.Is(opponent)),
+                        ObjectFilter.Shares(arcanum.api.SharedQuality.CardType, discardedBy(PlayerFilter.You))),
+                        then = listOf(Step.Do(Effect.LoseLife(opponent, Value.Fixed(m.groupValues[1].toInt())))))))
+        }
+        return null
     }
 
     /** soi chunk 06: single-sentence effects; regexes in [Soi06]. */
@@ -12064,6 +12111,7 @@ internal class Sentences(
         kldModify(sentence, steps, context)?.let { return it } // kld
         soiModify(sentence, steps, context)?.let { return it } // soi
         attempt(context) { soi06Modify(sentence, steps, context) }?.let { return it } // soi chunk 06
+        attempt(context) { soi07Modify(sentence, steps, context) }?.let { return it } // soi chunk 07
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
         // gtc chunk 11: 'Create a 1/1 white and black Cleric creature token. It has "[ability]."' (CR 111.4: part of the token)
@@ -21298,17 +21346,20 @@ internal class Sentences(
         }
         // rtr chunk 06: "Search your library for up to three basic land cards, reveal them, put them into your hand, then shuffle."
         Rtr.SEARCH_UP_TO_REVEAL_INTO_HAND.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[2]) ?: return null
+            val filter = Filters.noun(m.groupValues[3]) ?: return null
+            // soi chunk 07: Behold the Beyond, "Search your library for three cards, …": that many (as many as there are, CR 609.3); one card is another wording's
+            val exactly = m.groupValues[1].isEmpty() && m.groupValues[2].isNotEmpty()
+            if (exactly && Numbers.count(m.groupValues[2]).let { it == null || it < 2 }) return@let
             // trk chunk 11: "any number of": as many as the library has (CR 701.23d)
-            val max = if (m.groupValues[1].isEmpty()) Value.Count(Objects.Each(Filters.all(filter, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))
+            val max = if (m.groupValues[2].isEmpty()) Value.Count(Objects.Each(Filters.all(filter, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))
                 // thb chunk 07b: Nylea's Intervention: "up to X land cards" (CR 107.3a)
-                else thbCount(m.groupValues[1], context) ?: return null
+                else thbCount(m.groupValues[2], context) ?: return null
             // stx chunk 05: Fervent Mastery: unrevealed ("Search your library for up to three cards, put them into your hand, shuffle, then discard
             // three cards at random."; a search for cards of no quality needn't reveal, CR 701.23b)
-            val then = if (m.groupValues[4].isEmpty()) emptyList() else effect(m.groupValues[4].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            val then = if (m.groupValues[5].isEmpty()) emptyList() else effect(m.groupValues[5].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             return listOf(
-                Step.Do(Effect.Search(Players.You, filter, max = max, reveal = m.groupValues[3].isNotEmpty(),
-                    zones = listOf(Zone.Library), bind = "found", searcher = Players.You, min = upToMin(filter))),
+                Step.Do(Effect.Search(Players.You, filter, max = max, reveal = m.groupValues[4].isNotEmpty(),
+                    zones = listOf(Zone.Library), bind = "found", searcher = Players.You, min = if (exactly) null else upToMin(filter))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Hand))),
                 Step.Do(Effect.Shuffle(Players.You))) + then
         }
@@ -23290,7 +23341,7 @@ internal class Sentences(
         val SELF_DEALS_TO_THAT_PLAYER = Regex("""(.+) deals (\d+) damage to that player\.""")
         val GAIN_LIFE_EQUAL_TO_THAT_CREATURES = Regex("""You gain life equal to that creature's (power|toughness)\.""")
         // trk chunk 11: also "any number of cards named …"
-        val SEARCH_UP_TO_REVEAL_INTO_HAND = Regex("""Search your library for (?:up to (\w+)|any number of) (.+?)(, reveal them)?, put them into your hand, (?:then shuffle|shuffle, then (.+))\.""")
+        val SEARCH_UP_TO_REVEAL_INTO_HAND = Regex("""Search your library for (?:any number of|(up to )?(\w+)) (.+?)(, reveal them)?, put them into your hand, (?:then shuffle|shuffle, then (.+))\.""") // soi chunk 07: an exact number
         // kld chunk 01: also this object's number ("target opponent loses life equal to this creature's power")
         val LOSES_LIFE_EQUAL_TO_SACRIFICED = Regex("""(Each opponent|Each player|Target player|Target opponent) loses life equal to (the sacrificed creature|.+?)'s (power|toughness)\.""")
         val RETURN_SELF_FROM_GRAVEYARD_TO_HAND = Regex("""Return (.+) from your graveyard to your hand\.""")
@@ -23367,8 +23418,9 @@ internal class Sentences(
         val PUT_COUNTERS_ON_TARGET = Regex("""Put (X|\w+) (first strike|double strike|\S+) counters? on target (.+)\.""")
         val EXILE_TOP_CARDS = Regex("""Exile the top (X|\w+) cards of your library\.""")
         val SELF_DEALS_DAMAGE_TO_TARGET_PLAYER_OR_PLANESWALKER = Regex("""(.+) deals (X|\d+) damage to target ((?:player|opponent) or (?:planeswalker|battle))\.""")
-        // isd chunk 06: also "They're black Zombies in addition to their other colors and types." (Grimoire of the Dead)
-        val THAT_CREATURE_IS_IN_ADDITION = Regex("""(?:That creature is an?|They're) (\w+) ([A-Z]\w*) in addition to (?:its|their) other colors and types\.""")
+        // isd chunk 06: also "They're black Zombies in addition to their other colors and types." (Grimoire of the Dead); soi chunk 07: also
+        // "Each of those creatures is a black Zombie …" (Ever After)
+        val THAT_CREATURE_IS_IN_ADDITION = Regex("""(?:That creature is an?|Each of those creatures is an?|They're) (\w+) ([A-Z]\w*) in addition to (?:its|their) other colors and types\.""")
         val ENTERS_WITH_X_COUNTERS = Regex("""(.+) enters with X (\S+) counters on it, where X is (.+)\.""")
         // rtr chunk 06
         val HAS_KEYWORDS_AS_LONG_AS_COUNTER = Regex("""(.+) has ([a-z ,]+) as long as it has an? (\S+) counter on it\.""")
@@ -30232,16 +30284,20 @@ internal class Sentences(
         // mkm chunk 10: "Reveal the top five cards of your library and separate them into two piles. An opponent chooses one of those piles. Put that
         // pile into your hand and the other into your graveyard. Create a 0/0 … token with flying, then put a +1/+1 counter on it for each card put into
         // your graveyard this way." (the opponent is chosen as it resolves; the cards that reached the graveyard, CR 608.2c)
-        Mkm.REVEAL_TWO_PILES_OPPONENT_CHOOSES_CREATE_COUNTERS.matchEntire(text)?.let { m ->
-            val n = Numbers.count(m.groupValues[1]) ?: return null
-            val (count, token) = Tokens.spec(m.groupValues[2]) ?: return null
-            if (count != 1) return null
-            val kind = Counters.kind(m.groupValues[3]) ?: return null
-            return listOf(Step.Do(Effect.Reveal(Objects.LibraryCards(Players.You, Value.Fixed(n), fromTop = true), bind = "revealed")),
+        // soi chunk 07: Epiphany at the Drownyard, "Reveal the top X plus one cards of your library and separate them into two piles. …", nothing after the piles
+        Mkm.REVEAL_TWO_PILES_OPPONENT_CHOOSES.matchEntire(text)?.let { m ->
+            val (plusX, number, tokenText, counter) = m.destructured
+            val n = Value.Fixed(Numbers.count(number) ?: return null).let { if (plusX.isEmpty()) it else Value.Sum(listOf(Value.Announced(name = "X"), it)) }
+            val piles = listOf(Step.Do(Effect.Reveal(Objects.LibraryCards(Players.You, n, fromTop = true), bind = "revealed")),
                 Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),
                 Step.Do(Effect.SeparatePiles(Objects.Bound("revealed"), separator = Players.You, chooser = Players.Bound("opponent"), chosenBind = "chosen pile",
                     otherBind = "other pile")),
-                Step.Do(Effect.Move(Objects.Bound("chosen pile"), Destination(Zone.Hand))),
+                Step.Do(Effect.Move(Objects.Bound("chosen pile"), Destination(Zone.Hand))))
+            if (tokenText.isEmpty()) return piles + Step.Do(Effect.Move(Objects.Bound("other pile"), Destination(Zone.Graveyard)))
+            val (count, token) = Tokens.spec(tokenText) ?: return null
+            if (count != 1) return null
+            val kind = Counters.kind(counter) ?: return null
+            return piles + listOf(
                 Step.Do(Effect.Move(Objects.Bound("other pile"), Destination(Zone.Graveyard), postBind = "put")),
                 Step.Do(Effect.CreateToken(token, Value.Fixed(1), Players.You, bind = "token")),
                 Step.Do(Effect.PutCounters(Objects.Bound("token"), kind, Value.Count(Objects.Where(Objects.Bound("put"), ObjectFilter.InZone(Zone.Graveyard))))))
@@ -32500,9 +32556,12 @@ internal class Sentences(
             val seen = context.seen ?: return null
             // vcube chunk 05: Torsten, "Put any number of creature and/or land cards from among them into your hand and the rest …"
             val anyNumber = m.groupValues[1] == "any number of"
+            // soi chunk 07: Pieces of the Puzzle, "Put up to two instant and/or sorcery cards from among them into your hand and the rest into your graveyard."
+            val upTo = m.groupValues[1].startsWith("up to ")
+            val max = if (anyNumber) null else if (upTo) Numbers.count(m.groupValues[1].removePrefix("up to ")) ?: return null else 1
             val filter = Filters.noun(m.groupValues[2]) ?: return null
             context.picked = "kept"
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(if (anyNumber) 0 else 1), max = if (anyNumber) null else Value.Fixed(1),
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(if (anyNumber || upTo) 0 else 1), max = max?.let { Value.Fixed(it) },
                 from = Objects.Bound(seen)), bind = "kept", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("kept"), if (m.groupValues[3] == "into your hand") Destination(Zone.Hand)
                     else Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty()))),
@@ -38712,11 +38771,15 @@ internal class Sentences(
         // ecl chunk 10: "Exile any number of target creatures. At the beginning of the next end step, return those cards to the battlefield
         // tapped under their owners' control." (CR 603.7)
         Ecl.EXILE_ANY_NUMBER_RETURN_NEXT_END.matchEntire(text)?.let { m ->
-            val name = eclNewSlotName(context, m.groupValues[1])
-            context.targets += eclSlot(name, Filters.noun("creature")!!, min = 0, max = null)
+            // soi chunk 07: Eerie Interlude, "Exile any number of target creatures you control. Return those cards to the battlefield under their owner's control at
+            // the beginning of the next end step."
+            val (noun, tappedFirst, tappedLast) = m.destructured
+            val filter = Filters.noun(noun) ?: return@let
+            val name = eclNewSlotName(context, Filters.slotName(noun))
+            context.targets += eclSlot(name, filter, min = 0, max = null)
             return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.Any)), Instructions(steps = listOf(
-                    Step.Do(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield, tapped = true, controller = Players.OwnerOf(Objects.Bound("exiled"))))))))))
+                    Step.Do(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield, tapped = (tappedFirst + tappedLast).isNotEmpty(), controller = Players.OwnerOf(Objects.Bound("exiled"))))))))))
         }
         // ecl chunk 10: "For each player, you choose a creature that player controls. Then each player sacrifices all other creatures they
         // control that don't share a creature type with the chosen creature they control." (CR 608.2e)

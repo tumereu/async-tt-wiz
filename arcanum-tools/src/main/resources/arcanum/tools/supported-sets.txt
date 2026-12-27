@@ -42,6 +42,7 @@ OGW Oath of the Gatewatch
 OM1 Through the Omenpaths
 ONE Phyrexia: All Will Be One
 OTJ Outlaws of Thunder Junction
+RIX Rivals of Ixalan
 RNA Ravnica Allegiance
 RTR Return to Ravnica
 RVR Ravnica Remastered

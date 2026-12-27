@@ -264,3 +264,10 @@ fun thatLandIs(subtype: String): Condition = Condition.ObjectMatches(Objects.Eve
 /** "[objects] doesn't untap during its controller's next untap step" (CR 502.3) */
 fun doesntUntapNext(objects: Objects): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(objects),
     Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(objects))))
+
+// ---- Awaken (CR 702.113)
+
+/** "Awaken [count]—[cost]" with its reminder text; [number] is [count] in words. */
+fun awakenText(count: Int, number: String, cost: String): String = "Awaken $count—$cost (If you cast this spell for $cost, also put $number +1/+1 counters " +
+    "on target land you control and it becomes a 0/0 Elemental creature with haste. It's still a land.)"
+fun awaken(count: Int, cost: String): Ability = Keyword.Awaken(count, manaCost(cost))

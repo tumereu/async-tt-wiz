@@ -17120,7 +17120,8 @@ internal class Sentences(
         // a source matching as the damage would be dealt, CR 615.1a)
         // emn chunk 03: Repel the Abominable: "… by non-Human sources." (any object that isn't a Human, one with no creature type too)
         Gtc.PREVENT_ALL_COMBAT_DAMAGE_BY.matchEntire(sentence)?.let { m ->
-            val sources = Filters.noun(m.groupValues[2].removeSuffix(" sources")) ?: return null
+            // bfz chunk 03: Encircling Fissure: "… by creatures target opponent controls." (whatever that player controls as the damage would be dealt)
+            val sources = Filters.noun(m.groupValues[2].removeSuffix(" sources")) ?: houTargetPlayerControls(m.groupValues[2], context) ?: return null
             val combat = if (m.groupValues[1].isEmpty()) null else true
             return listOf(apply(listOf(Mechanic.Prevention(EventPattern.Damage(sources, arcanum.api.RecipientFilter(), combat = combat))), null))
         }

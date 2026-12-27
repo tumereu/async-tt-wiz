@@ -21,6 +21,7 @@ import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PayOutcome
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TriggerEvent
 import arcanum.engine.view.Subtypes
 
@@ -365,10 +366,18 @@ internal object Steps {
 
     private fun group(parts: List<NamedValue>): NamedValue? {
         if (parts.isEmpty()) return null
-        return when (val first = parts.first()) {
+        return when (val first = parts.firstOrNull { it is NamedValue.Targets } ?: parts.first()) {
             is NamedValue.Objects -> NamedValue.Objects(parts.filterIsInstance<NamedValue.Objects>().flatMap { it.ids })
             is NamedValue.Players -> NamedValue.Players(parts.filterIsInstance<NamedValue.Players>().flatMap { it.ids }.distinct())
-            is NamedValue.Targets -> NamedValue.Targets(parts.filterIsInstance<NamedValue.Targets>().flatMap { it.refs })
+            // soi chunk 06: what damage was dealt to can be objects in one repetition, players too in another ([Effect.DealDamage.postBind])
+            is NamedValue.Targets -> NamedValue.Targets(parts.flatMap { p ->
+                when (p) {
+                    is NamedValue.Targets -> p.refs
+                    is NamedValue.Objects -> p.ids.map { TargetRef.Object(it) }
+                    is NamedValue.Players -> p.ids.map { TargetRef.Player(it) }
+                    else -> emptyList()
+                }
+            })
             is NamedValue.Number -> NamedValue.Number(parts.filterIsInstance<NamedValue.Number>().sumOf { it.value })
             // mh2: "a type chosen this way", each player having chosen one
             is NamedValue.SubtypeValue -> parts.flatMap { (it as? NamedValue.SubtypeValue)?.let { v -> listOf(v.subtype) } ?: (it as? NamedValue.Subtypes)?.subtypes.orEmpty() }

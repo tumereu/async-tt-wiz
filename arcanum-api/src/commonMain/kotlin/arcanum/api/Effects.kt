@@ -28,8 +28,9 @@ sealed interface Effect {
          * replacement and dealt in the same damage event. */
         val excessTo: Recipients? = null,
         // vow fixes
-        /** Names the objects this damage was actually dealt to, after prevention and replacement ("a creature dealt damage this way can't
-         * block this turn": not one whose damage was all prevented, CR 120.1, 615.1a). */
+        /** Names what this damage was actually dealt to, after prevention and replacement ("a creature dealt damage this way can't block this
+         * turn": not one whose damage was all prevented, CR 120.1, 615.1a). soi chunk 06: the objects ([Objects.Bound]) and the players
+         * ([Players.Bound], "if a player is dealt damage this way, they discard a card"), those damage was redirected to (CR 614.9) among them. */
         val postBind: String? = null,
         // rna chunk 09
         /** Names the amount [source] is told to deal, [amount] as this damage determines it, before prevention and replacement, for a later

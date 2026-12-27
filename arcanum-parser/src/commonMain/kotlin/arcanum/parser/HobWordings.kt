@@ -81,7 +81,6 @@ internal object Hob {
     val EQUIP_ABILITIES_TARGETING_SELF_COST_LESS = Regex("""Equip abilities you activate that target (.+?) cost ((?:\{[^}]+\})+) less to activate\.""")
     val TRIGGERED_ABILITY_OF_EQUIPPED = Regex("""If a triggered ability of equipped creature triggers, that ability triggers an additional time\.""")
     val HONE_PER_CREATURE_THEN_ATTACH = Regex("""Put a hone counter on (.+?) for each (.+?) target opponent controls\. Attach (.+?) to up to one target (.+)\.""")
-    val DEALS_1_IF_DRAGON_DESTROY = Regex("""(?:It|(.+?)) deals (\d+) damage to any target\. If an? (.+?) is dealt damage this way, destroy it\.""")
     val IF_DWARF_MAY_ATTACH = Regex("""If it's an? (.+?), you may attach an? (.+?) you control to it\.""")
     val CHOOSE_TYPE_TREASURE_PER = Regex("""Choose a creature type\. Create a (\w+) token for each creature you control of that type\.""")
     val INSTANT_SORCERY_COST_X_LESS_EQUIPPED = Regex("""(.+? spells you cast) cost \{X\} less to cast, where X is equipped creature's power\.""")

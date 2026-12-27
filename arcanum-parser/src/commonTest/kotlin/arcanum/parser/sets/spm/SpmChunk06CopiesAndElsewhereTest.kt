@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -350,7 +351,7 @@ class SpmChunk06CopiesAndElsewhereTest {
                     mechanics = listOf(
                         Mechanic.MayPlay(from = Zone.Exile, how = PlayKind.Play, manaAsAnyColor = true, holder = PlayerFilter.You),
                     ),
-                    affects = Affected.Objects(Objects.Bound("exiled")),
+                    affects = Affected.Objects(whileExiled()),
                     duration = Duration.Indefinitely,
                 )),
             targets = listOf(

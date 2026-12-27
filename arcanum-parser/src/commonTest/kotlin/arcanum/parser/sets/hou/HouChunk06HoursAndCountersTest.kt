@@ -36,6 +36,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -216,7 +217,7 @@ class HouChunk06HoursAndCountersTest {
         """,
     ) parsesTo abilities(
         spell(
-            move(target("cards"), Zone.Exile, postBind = "exiled"),
+            move(target("cards"), Zone.Exile, postBind = "exiled").thisWay(),
             Step.ForEach(Each.Objects(Objects.Where(Objects.Bound("exiled"), cardFilter)), bind = "card", steps = listOf(
                 doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("card"), except = listOf(
                     CopyException.PowerToughness(4, 4),

@@ -388,7 +388,7 @@ class Chunk09ModesAndCardFlowTest {
             )),
             Step.Do(Effect.ApplyMechanics(
                 mechanics = listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                affects = Affected.Objects(Objects.Bound("exiled")),
+                affects = Affected.Objects(whileExiled()),
                 duration = Duration.EndOfTurn,
             )),
         ))),

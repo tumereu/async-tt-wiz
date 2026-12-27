@@ -54,6 +54,7 @@ import arcanum.parser.sets.rtr.Rtr.triggered
 import arcanum.parser.sets.rtr.Rtr.you
 import arcanum.parser.sets.rtr.Rtr.youCast
 import arcanum.parser.sets.rtr.Rtr.yourUpkeep
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -161,7 +162,7 @@ class RtrChunk09RedTest {
     private fun revealPutRest(player: Players, bind: String) = listOf(
         Step.Do(Effect.Reveal(Objects.LibraryCards(player, n(3), fromTop = true), bind = "$bind revealed")),
         Step.Choose(Choice.Objects(all(creature, Rtr.card), n(0), n(1), from = Objects.Bound("$bind revealed")), bind = bind, chooser = player),
-        Step.Do(Effect.Move(Objects.Bound(bind), Destination(Zone.Battlefield, controller = player), postBind = "$bind put")),
+        Step.Do(Effect.Move(Objects.Bound(bind), Destination(Zone.Battlefield, controller = player), postBind = "$bind put")).thisWay(),
         Rtr.move(Objects.Except(Objects.Bound("$bind revealed"), Objects.Bound(bind)), Zone.Graveyard),
     )
 

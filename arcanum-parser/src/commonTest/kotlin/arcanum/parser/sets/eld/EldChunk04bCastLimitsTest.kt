@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** ELD chunk 04b: a commander's color identity, "blocks this creature if able", limits on casting spells (only during your turn, no more than
@@ -131,7 +132,7 @@ class EldChunk04bCastLimitsTest {
             ),
             move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, manaAsAnyColorOnly = true)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(targetOpponent),
         ),
     )

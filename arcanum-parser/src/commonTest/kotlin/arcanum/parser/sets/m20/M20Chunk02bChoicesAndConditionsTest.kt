@@ -36,7 +36,7 @@ class M20Chunk02bChoicesAndConditionsTest {
         """,
     ) parsesTo abilities(
         spell(
-            doing(Effect.Move(Objects.Each(and(nonland, permanentFilter)), Destination(Zone.Hand), preBind = "returned")),
+            doing(Effect.Move(Objects.Each(and(nonland, permanentFilter)), Destination(Zone.Hand), preBind = "returned", arrivedOnly = true)),
             ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("returned"), and(not(token), permanentFilter, you))), Comparison.AtLeast, n(4)),
                 Step.Choose(Choice.Objects(and(permanentCard, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)),
                     bind = "chosen", chooser = Players.You),

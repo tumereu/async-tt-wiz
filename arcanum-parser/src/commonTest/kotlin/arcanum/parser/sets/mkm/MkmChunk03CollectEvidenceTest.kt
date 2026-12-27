@@ -165,9 +165,9 @@ class MkmChunk03CollectEvidenceTest {
                         max = Value.Count(Objects.Each(and(ObjectFilter.OwnedBy(PlayerFilter.Is(owner)), or(*zones.map { inZone(it) }.toTypedArray())))),
                         zones = zones, bind = "found", searcher = Players.You, min = n(0))),
                     Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "fromHand"),
-                    move(Objects.Bound("found"), Zone.Exile),
+                    Step.Do(Effect.Move(Objects.Bound("found"), arcanum.api.Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
                     doing(Effect.Shuffle(owner)),
-                    doing(Effect.Draw(owner, Value.Count(Objects.Bound("fromHand"))))),
+                    doing(Effect.Draw(owner, Value.Count(Objects.Where(Objects.Bound("fromHand"), ObjectFilter.Is(Objects.Bound("exiled this way"))))))),
             ),
         )
     }

@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** Streets of New Capenna chunk 13: tokens, damage, destroy and discard. */
@@ -101,7 +102,7 @@ class SncChunk13TokensDamageDestroyDiscardTest {
                     colors = listOf('R', 'G', 'W').map { ColorRef.Literal(Color.of(it)!!) })), Players.You)))))),
                 Affected.Objects(target("land")), Duration.UntilCast(Objects.Bound("exiled")))),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(slot("land", land))),
     )
 

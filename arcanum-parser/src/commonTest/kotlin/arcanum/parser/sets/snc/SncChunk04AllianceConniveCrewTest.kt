@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** SNC chunk 04: Alliance (CR 207.2c), connive (CR 701.50) and Vehicles with crew (CR 702.122). */
@@ -278,7 +279,7 @@ class SncChunk04AllianceConniveCrewTest {
         """,
     ) parsesTo abilities(
         triggered(entersOrAttacksSelf,
-            Step.Do(Effect.Move(target("creature"), Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled")), remember(),
+            Step.Do(Effect.Move(target("creature"), Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled")).thisWay(), remember(),
             ifThen(Condition.NonEmpty("exiled"), Objects.Except(exiledWith, Objects.Bound("exiled")).let { others ->
                 move(others, Zone.Battlefield, controller = Players.OwnerOf(others)) }),
             targets = listOf(slot("creature", and(another, creature), min = 0))),

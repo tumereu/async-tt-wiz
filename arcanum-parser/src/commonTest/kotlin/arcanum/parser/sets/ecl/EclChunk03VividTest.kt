@@ -24,6 +24,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -249,6 +250,6 @@ class EclChunk03VividTest {
             move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
             shuffle,
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)),
-                arcanum.api.Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)))),
+                arcanum.api.Affected.Objects(whileExiled()), Duration.EndOfTurn)))),
     )
 }

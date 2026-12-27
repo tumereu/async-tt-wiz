@@ -210,7 +210,7 @@ class DomChunk03ConditionsAndManaTest {
                 listOf(
                     doing(Effect.RevealUntil(nonland, Players.You, n(1), reveal = false, into = Zone.Exile, foundBind = "found", restBind = "rest")),
                     move(Objects.Bound("found"), Zone.Hand, postBind = "put"),
-                    Step.Bind(Objects.Union(listOf(Objects.Bound("put into hand"), Objects.Bound("put"))), "put into hand"),
+                    Step.Bind(Objects.Union(listOf(Objects.Bound("put into hand"), Objects.Where(Objects.Bound("put"), ObjectFilter.InZone(Zone.Hand)))), "put into hand"),
                 ),
                 Condition.ObjectMatches(Objects.Bound("put"), manaValue(Comparison.AtLeast, 4)),
             ),

@@ -1,0 +1,1 @@
+2: A player who loses the game to a card's effect now leaves at once with everything they own, a game ends the moment someone wins, and the starting player's first turn goes straight from upkeep to Main 1.

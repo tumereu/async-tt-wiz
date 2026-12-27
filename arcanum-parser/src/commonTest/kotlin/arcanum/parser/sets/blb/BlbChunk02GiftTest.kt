@@ -43,6 +43,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisEnters
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -411,7 +412,7 @@ class BlbChunk02GiftTest {
             Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
             Step.If(promised, then = listOf(Step.Do(Effect.ApplyMechanics(
                 listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")),
+                Affected.Objects(whileExiled()),
                 Duration.Indefinitely,
             )))),
         ),

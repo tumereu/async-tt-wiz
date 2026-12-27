@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /*
@@ -165,7 +166,7 @@ class VowChunk14GainLifeLookPtMoveTest {
     ) parsesTo abilities(
         Keyword.Deathtouch,
         triggered(entersSelf,
-            doing(Effect.Move(target("card"), Destination(Zone.Exile), postBind = "exiled")),
+            doing(Effect.Move(target("card"), Destination(Zone.Exile), postBind = "exiled")).thisWay(),
             ifThen(Condition.ObjectMatches(kindOfZombie, creature),
                 loseLife(2, Players.Each(PlayerFilter.Opponent)), gainLife(2)),
             targets = listOf(slot("card", and(ObjectFilter.Category(ObjectCategory.Card), inZone(Zone.Graveyard)), min = 0))),

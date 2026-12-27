@@ -43,6 +43,7 @@ import arcanum.parser.sets.gtc.creature
 import arcanum.parser.sets.gtc.creatureYouControl
 import arcanum.parser.sets.gtc.land
 import arcanum.parser.sets.gtc.you
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -76,7 +77,7 @@ class FraChunk06WhiteTest {
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(activated(cost(tap),
                     Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{C}{C}")!!)), Players.You)))))),
                     Affected.Objects(target("land")), Duration.UntilCast(Objects.Bound("exiled")))),
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(whileExiled()),
                     Duration.Indefinitely)),
                 targets = listOf(slot("land", land))),
         )
@@ -96,7 +97,7 @@ class FraChunk06WhiteTest {
             Keyword.Lifelink,
             triggered(stepBegins(TurnStep.End, PlayerFilter.You),
                 Step.Do(Effect.Surveil(Players.You, n(1), bind = "surveilled")),
-                Step.If(Condition.ObjectMatches(Objects.Bound("surveilled"), ObjectFilter.ManaValue(Comparison.AtMost, lifeGainedThisTurn)),
+                Step.If(Condition.ObjectMatches(Objects.Bound("surveilled"), ObjectFilter.And(listOf(ObjectFilter.ManaValue(Comparison.AtMost, lifeGainedThisTurn), ObjectFilter.InZone(Zone.Graveyard)))),
                     then = listOf(move(Objects.Bound("surveilled"), Zone.Hand))),
                 interveningIf = thisTurn(EventPattern.GainLife(PlayerFilter.You))),
         )

@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Wilds of Eldraine chunk 09: counters, tokens, damage, Auras and other one-off effects. */
@@ -205,8 +206,8 @@ class WoeChunk09EffectsTest {
             Step.May(listOf(
                 Step.Choose(Choice.Objects(and(creature, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)),
                     min = n(1), max = null), bind = "chosen", chooser = Players.You),
-                move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled")), Players.You),
-            ifThen(Condition.NonEmpty("exiled"), reflexive(
+                move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled").thisWay()), Players.You),
+            ifThen(Condition.NonEmpty("chosen"), reflexive(
                 untilEndOfTurn(Objects.Each(and(another, creature)), Mechanic.ModifyPowerToughness(
                     Value.Times(Value.Count(Objects.Bound("exiled")), -1), Value.Times(Value.Count(Objects.Bound("exiled")), -1))))),
         ),

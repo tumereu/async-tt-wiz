@@ -123,7 +123,7 @@ class FraChunk05PlaneswalkersTest {
             [−6]: You get an emblem with "Whenever you cast a spell, draw a card."
         """,
     ) parsesTo abilities(
-            loyalty(1, Step.Do(Effect.Surveil(Players.You, n(1), bind = "surveilled")), Step.If(Condition.ObjectMatches(Objects.Bound("surveilled"), and(not(creature), nonland)),
+            loyalty(1, Step.Do(Effect.Surveil(Players.You, n(1), bind = "surveilled")), Step.If(Condition.ObjectMatches(Objects.Bound("surveilled"), and(not(creature), nonland, ObjectFilter.InZone(Zone.Graveyard))),
                 then = listOf(move(Objects.Bound("surveilled"), Zone.Hand)))),
             loyalty(1, Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{U}")!!), restriction = and(spellFilter, not(creature))), Players.You))),
             Ability.Activated(cost(CostPart.Loyalty(Value.Times(Value.Announced("X"), -1))), Instructions(

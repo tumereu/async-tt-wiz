@@ -33,6 +33,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -127,7 +128,7 @@ class FinChunk15ArtifactsLandsAndMeldTest {
     ) parsesTo abilities(
         entersTapped,
         activated(cost(mana("{5}"), tap, CostPart.Exile(arcanum.api.CostObjects.Self, Zone.Battlefield)),
-            move(Objects.Each(inYourGraveyard(nonland)), Zone.Library, postBind = "shuffled"), shuffle,
+            move(Objects.Each(inYourGraveyard(nonland)), Zone.Library, postBind = "shuffled").thisWay(), shuffle,
             doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("shuffled"))))),
     )
 

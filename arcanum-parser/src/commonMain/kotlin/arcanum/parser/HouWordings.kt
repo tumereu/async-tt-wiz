@@ -27,6 +27,8 @@ internal object Hou {
     val REPEAT_THE_FOLLOWING_PROCESS = Regex("""Repeat the following process (X|\w+) times\. ([^.]+\.)""")
     // hou chunk 06: Hour of Eternity, "For each card exiled this way, create a token that's a copy of that card, …" (each card in turn)
     val THAT_CARD = Regex("""\bthat card\b""")
+    // hou fixes: "For each creature put onto the battlefield this way, create a Monster Role token attached to it."
+    val FOR_EACH_PUT_ONTO_BATTLEFIELD = Regex("""For each ([\w -]+?) put onto the battlefield this way, (.+)""")
     // hou chunk 06: Gideon's Defeat, "white creature that's attacking or blocking": not part of the target's name
     val THATS_STATUS_SUFFIX = Regex(""" that's (?:attacking or blocking|attacking|blocking|tapped|untapped)$""")
     // hou chunk 01: Hollow One, "the number of cards you've cycled or discarded this turn" (also without "cycled or")

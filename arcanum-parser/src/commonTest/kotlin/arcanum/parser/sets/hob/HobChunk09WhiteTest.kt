@@ -169,7 +169,7 @@ class HobChunk09WhiteTest {
     ) parsesTo abilities(
         Keyword.Kicker(listOf(manaCost("{2}{W}{W}"))),
         spell(
-            Step.Do(Effect.Move(Objects.Union(listOf(target("creature"), target("creatures"))), Destination(Zone.Hand), postBind = "returned")),
+            Step.Do(Effect.Move(Objects.Union(listOf(target("creature"), target("creatures"))), Destination(Zone.Hand), postBind = "returned", arrivedOnly = true)),
             Step.Do(Effect.CreateDelayedTrigger(stepBegins(TurnStep.Upkeep, PlayerFilter.Any), Instructions(steps = listOf(
                 create(creatureToken("Bird Soldier", listOf(Color.White), 4, 4, abilities = listOf(Keyword.Flying)), Value.Count(Objects.Bound("returned"))))))),
             targets = listOf(
@@ -192,7 +192,7 @@ class HobChunk09WhiteTest {
     ) parsesTo abilities(
         Keyword.Kicker(listOf(manaCost("{2}{W}{W}"))),
         spell(
-            Step.Do(Effect.Move(Objects.Union(listOf(target("creature"), target("creatures"))), Destination(Zone.Hand), postBind = "returned")),
+            Step.Do(Effect.Move(Objects.Union(listOf(target("creature"), target("creatures"))), Destination(Zone.Hand), postBind = "returned", arrivedOnly = true)),
             Step.Do(Effect.CreateDelayedTrigger(stepBegins(TurnStep.Upkeep, PlayerFilter.Any), Instructions(steps = listOf(
                 create(creatureToken("Bird", listOf(Color.White), 1, 1, abilities = listOf(Keyword.Flying)), Value.Times(Value.Count(Objects.Bound("returned")), 2)))))),
             targets = listOf(

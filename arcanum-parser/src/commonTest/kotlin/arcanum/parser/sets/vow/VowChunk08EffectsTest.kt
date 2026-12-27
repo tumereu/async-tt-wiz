@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /*
@@ -276,7 +277,7 @@ class VowChunk08EffectsTest {
             targets = listOf(slot("token", and(creature, token, you), min = 0))),
         activated(cost(CostPart.Loyalty(n(-2))), doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.CreateToken(you),
             modify = listOf(Modification.MultiplyAmount(2)))), null, Duration.EndOfTurn))),
-        activated(cost(CostPart.Loyalty(n(-6))), exileAllGraveyards,
+        activated(cost(CostPart.Loyalty(n(-6))), exileAllGraveyards.thisWay(),
             create(creatureToken("Spirit", listOf(Color.White), 1, 1, listOf(Keyword.Flying)), Value.Count(exiled))),
     )
 

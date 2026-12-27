@@ -127,10 +127,12 @@ class FraChunk11MulticoloredATest {
         type = "Instant",
         text = "Choose target nonland permanent. Its owner may put it on top of their library. If they do, Collision of Forces deals 2 damage to them. If they didn't put the card on top of their library, they put it on the bottom.",
     ) parsesTo abilities(spell(
-            Step.Pay(steps = listOf(move(target("permanent"), Zone.Library, position = 0)), payer = Players.OwnerOf(target("permanent")), bind = "top"),
+            Step.Pay(steps = listOf(Step.Do(Effect.Move(target("permanent"), Destination(Zone.Library, libraryPosition = 0), postBind = "put"))), payer = Players.OwnerOf(target("permanent")), bind = "top"),
             Step.If(Condition.Did("top"),
-                then = listOf(damage(2, Recipients(players = Players.OwnerOf(target("permanent"))))),
-                otherwise = listOf(move(target("permanent"), Zone.Library, position = -1))),
+                then = listOf(damage(2, Recipients(players = Players.OwnerOf(target("permanent")))))),
+            // CR 400.7j, 614.6: not on top if a replacement effect sent it elsewhere, where it is then found
+            Step.If(Condition.Not(Condition.ObjectMatches(Objects.Bound("put"), ObjectFilter.InZone(Zone.Library))),
+                then = listOf(move(Objects.Union(listOf(target("permanent"), Objects.Bound("put"))), Zone.Library, position = -1))),
             targets = listOf(slot("permanent", and(nonland, permanentFilter))),
         ))
 

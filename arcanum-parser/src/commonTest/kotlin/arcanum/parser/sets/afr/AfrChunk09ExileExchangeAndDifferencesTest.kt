@@ -43,6 +43,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -119,7 +120,7 @@ class AfrChunk09ExileExchangeAndDifferencesTest {
         Keyword.Trample,
         Keyword.Haste,
         triggered(combatDamageToAPlayer,
-            move(target("cards"), Zone.Exile, postBind = "exiled"),
+            move(target("cards"), Zone.Exile, postBind = "exiled").thisWay(),
             counters(Objects.Self, Value.Count(Objects.Where(exiled, creature))),
             Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Where(exiled, not(creature))))),
             targets = listOf(TargetSlot("cards", TargetKind.Objects(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(eventPlayer))),
@@ -179,7 +180,7 @@ class AfrChunk09ExileExchangeAndDifferencesTest {
     ) parsesTo abilities(
         spell(Step.ForEach(Each.Players(Players.Each(PlayerFilter.Opponent)), "opponent", together = true, steps = listOf(
             Step.RepeatWhile(listOf(
-                doing(Effect.Move(Objects.LibraryCards(Players.Bound("opponent"), n(1), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
+                doing(Effect.Move(Objects.LibraryCards(Players.Bound("opponent"), n(1), fromTop = true), Destination(Zone.Exile), postBind = "exiled")).thisWay(),
                 doing(Effect.Remember("harvested", exiled))),
                 Condition.And(listOf(
                     Condition.Compare(Value.Of(NumericProperty.ManaValue, Objects.Where(Objects.Remembered("harvested"),

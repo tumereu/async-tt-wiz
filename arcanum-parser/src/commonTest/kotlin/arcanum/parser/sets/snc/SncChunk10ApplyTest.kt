@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 class SncChunk10ApplyTest {
@@ -184,7 +185,7 @@ class SncChunk10ApplyTest {
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(activated(cost(tap),
                 Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(n(1), listOf(Color.Black, Color.Red, Color.Green).map { ColorRef.Literal(it) })), Players.You)))))),
                 Affected.Objects(target("land")), Duration.UntilCast(Objects.Bound("exiled")))),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(whileExiled()),
                 Duration.Indefinitely)),
             targets = listOf(slot("land", land))),
     )
@@ -225,7 +226,7 @@ class SncChunk10ApplyTest {
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(activated(cost(tap),
                 Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(n(1), listOf(Color.Green, Color.White, Color.Blue).map { ColorRef.Literal(it) })), Players.You)))))),
                 Affected.Objects(target("land")), Duration.UntilCast(Objects.Bound("exiled")))),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(whileExiled()),
                 Duration.Indefinitely)),
             targets = listOf(slot("land", land))),
     )

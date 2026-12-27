@@ -43,6 +43,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.whenThisEnters
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -138,8 +139,8 @@ class BlbChunk04ValiantAndExpendTest {
         ),
     )
 
-    // CR 118.12: "You may put it onto the battlefield if it's your turn. If you don't put it onto the battlefield, put it
-    // into your hand." is a choice to put it there, only on your turn; otherwise it goes to the hand
+    // CR 400.7j, 608.2c, 614.6: "You may put it onto the battlefield if it's your turn. If you don't put it onto the battlefield, put it
+    // into your hand." is a choice to put it there, only on your turn; the card goes to the hand unless it arrived on the battlefield
     @Test
     fun whiskerdalePathfinder() = card(
         name = "Whiskerdale Pathfinder",
@@ -160,11 +161,11 @@ class BlbChunk04ValiantAndExpendTest {
             ),
             Step.Do(Effect.Reveal(Objects.Bound("chosen"))),
             Step.If(Condition.YourTurn, then = listOf(Step.Pay(
-                steps = listOf(Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield)))),
+                steps = listOf(Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield))).thisWayAsItWas("put onto the battlefield this way")),
                 payer = Players.You,
                 bind = "put",
             ))),
-            Step.If(Condition.Not(Condition.Did("put")), then = listOf(Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))),
+            Step.If(Condition.Not(Condition.NonEmpty("put onto the battlefield this way")), then = listOf(Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))),
             Step.Do(Effect.Move(
                 Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")),
                 Destination(Zone.Library, libraryPosition = -1, randomOrder = true),

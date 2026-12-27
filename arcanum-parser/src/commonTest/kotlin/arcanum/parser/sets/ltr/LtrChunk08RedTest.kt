@@ -323,9 +323,9 @@ class LtrChunk08RedTest {
         activated(cost(mana("{2}{R}")),
             move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
-            // reaudit: you casting or playing that card from exile this turn, once (CR 603.7b, glossary "Play")
-            doing(Effect.CreateDelayedTrigger(Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You, from = Zone.Exile),
-                EventPattern.PlayLand(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You, from = Zone.Exile))),
+            // reaudit: you casting or playing that card this turn, once (CR 603.7b, glossary "Play")
+            doing(Effect.CreateDelayedTrigger(Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You),
+                EventPattern.PlayLand(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You))),
                 Instructions(steps = listOf(damage(2, arcanum.api.Recipients(players = Players.Each(PlayerFilter.Any))))), duration = Duration.EndOfTurn))),
     )
 

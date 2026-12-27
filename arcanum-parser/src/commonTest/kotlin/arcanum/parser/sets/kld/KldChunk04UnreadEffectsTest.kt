@@ -33,6 +33,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** Kaladesh chunk 04: wordings newly read: counters moved onto a creature, damage to a player or planeswalker and their creatures, an extra draw
@@ -158,7 +159,7 @@ class KldChunk04UnreadEffectsTest {
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")),
                 Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(targetOpponent)),
     )
 
@@ -280,7 +281,8 @@ class KldChunk04UnreadEffectsTest {
     )
 
     // CR 201.4 (a chosen card name), 701.23a (search); CR 107.1c: "any number of" lets the searcher find none, in the graveyard too (min 0);
-    // CR 115.1: target player, you too; CR 400.7: the cards that were in the hand, named before they're exiled, are what that player draws for
+    // CR 115.1: target player, you too; CR 400.7: the cards that were in the hand, named before they're exiled, are what that player draws for;
+    // CR 608.2c, 614.6: only those really exiled, not one a replacement effect sent elsewhere
     @Test
     fun lostLegacy() {
         val player = Players.Target("player")
@@ -297,9 +299,9 @@ class KldChunk04UnreadEffectsTest {
                         or(inZone(Zone.Graveyard), inZone(Zone.Hand), inZone(Zone.Library))))),
                     zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "exiled from hand"),
-                move(Objects.Bound("found"), Zone.Exile),
+                doing(Effect.Move(Objects.Bound("found"), arcanum.api.Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
                 doing(Effect.Shuffle(player)),
-                doing(Effect.Draw(player, Value.Count(Objects.Bound("exiled from hand")))),
+                doing(Effect.Draw(player, Value.Count(Objects.Where(Objects.Bound("exiled from hand"), ObjectFilter.Is(Objects.Bound("exiled this way")))))),
                 targets = listOf(targetPlayer),
             ),
         )

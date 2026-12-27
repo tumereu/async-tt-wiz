@@ -1,0 +1,1 @@
+2: Cards that count or check what was "exiled this way" or "put into your hand this way" no longer include a card that something else sent to a different place.

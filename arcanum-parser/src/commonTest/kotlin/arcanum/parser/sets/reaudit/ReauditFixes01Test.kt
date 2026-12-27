@@ -167,8 +167,8 @@ class ReauditFixes01Test {
             move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
                 Duration.EndOfTurn)),
-            doing(Effect.CreateDelayedTrigger(Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You, from = Zone.Exile),
-                EventPattern.PlayLand(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You, from = Zone.Exile))),
+            doing(Effect.CreateDelayedTrigger(Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You),
+                EventPattern.PlayLand(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You))),
                 Instructions(steps = listOf(damage(2, Recipients(players = Players.Each(PlayerFilter.Any))))), duration = Duration.EndOfTurn))),
     )
 }

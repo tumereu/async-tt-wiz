@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /** BRO chunk 15: granted abilities, life gain and loss, looking at cards and power/toughness changes. */
@@ -136,9 +137,9 @@ class BroChunk15GainAbilitiesLifeLookModifyTest {
         triggered(enters(and(artifact, you)),
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "top")),
             Step.If(Condition.ObjectMatches(Objects.Bound("top"), land), then = listOf(
-                Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("top"))), doing(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand)))),
+                Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("top"))), doing(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand))).thisWayAsItWas("put into hand this way")),
                     payer = Players.You, bind = "kept"))),
-            Step.If(Condition.Not(Condition.Did("kept")), then = listOf(
+            Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(
                 Step.May(steps = listOf(doing(Effect.Move(Objects.Bound("top"), Destination(Zone.Graveyard)))), player = Players.You)))),
     )
 

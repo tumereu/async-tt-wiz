@@ -31,6 +31,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -242,8 +243,8 @@ class EclChunk06CreatureTypesTest {
             EventPattern.StepBegins(TurnStep.Upkeep, PlayerFilter.You))),
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "seen")),
             Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound("seen"), ofChosenType), then = listOf(
-                Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("seen"))), move(Objects.Bound("seen"), Zone.Hand)), payer = Players.You, bind = "put"))),
-            Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("put")), then = listOf(
+                Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("seen"))), move(Objects.Bound("seen"), Zone.Hand).thisWayAsItWas("put into hand this way")), payer = Players.You, bind = "put"))),
+            Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty("put into hand this way")), then = listOf(
                 Step.May(listOf(move(Objects.Bound("seen"), Zone.Graveyard)), player = Players.You)))),
     )
 

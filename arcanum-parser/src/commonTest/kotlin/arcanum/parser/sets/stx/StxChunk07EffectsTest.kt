@@ -5,6 +5,8 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 class StxChunk07EffectsTest {
@@ -233,9 +235,9 @@ class StxChunk07EffectsTest {
             spell(
                 doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(5), fromTop = true), players = Players.You, bind = "seen")),
                 Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), null, from = Objects.Bound("seen")), bind = "kept", chooser = Players.You),
-                move(Objects.Bound("kept"), Zone.Hand),
+                move(Objects.Bound("kept"), Zone.Hand).thisWayAsItWas("put into hand this way"),
                 move(Objects.Except(Objects.Bound("seen"), Objects.Bound("kept")), Zone.Graveyard),
-                doing(Effect.LoseLife(Players.You, Value.Times(Value.Count(Objects.Bound("kept")), 3))),
+                doing(Effect.LoseLife(Players.You, Value.Times(Value.Count(Objects.Bound("put into hand this way")), 3))),
             ),
         ),
     )
@@ -365,7 +367,7 @@ class StxChunk07EffectsTest {
             triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You),
                 move(Objects.LibraryCards(Players.Each(PlayerFilter.Opponent), n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, manaAsAnyColorOnly = true)),
-                    Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn))),
+                    Affected.Objects(whileExiled()), Duration.EndOfTurn))),
             triggered(on(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Exile)), counters(Objects.Self)),
         ),
     )

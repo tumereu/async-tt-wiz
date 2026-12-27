@@ -44,6 +44,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.whenThisEnters
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** KHM fixes: a supertype or colour beside a creature type in an "or" list describes the same creatures; a number chosen at random. */
@@ -120,7 +121,7 @@ class KhmFixesTest {
                 triggered(Trigger.On(listOf(EventPattern.Damage(and(sub("Vehicle"), you), RecipientFilter(players = PlayerFilter.Any), combat = true))),
                     doing(Effect.Move(Objects.LibraryCards(Players.EventPlayer, Value.EventAmount, fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
                     doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Land, holder = PlayerFilter.You)),
-                        Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely))),
+                        Affected.Objects(whileExiled()), Duration.Indefinitely))),
                 Keyword.Crew(1),
             ),
         )

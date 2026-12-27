@@ -30,6 +30,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** MOM chunk 05: convoke (CR 702.51). */
@@ -136,7 +137,7 @@ class MomChunk05ConvokeTest {
             doing(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
             shuffle,
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(whileExiled()),
                 Duration.Indefinitely)),
         ),
         static(has(Keyword.Convoke), affects = Objects.Each(and(spellFilter, you, ObjectFilter.WasCast(from = Zone.Exile)))),

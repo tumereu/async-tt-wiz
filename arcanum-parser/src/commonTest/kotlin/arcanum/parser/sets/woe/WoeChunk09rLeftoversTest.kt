@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** Wilds of Eldraine chunk 09r: a condition fixed as the spell is cast, an owner's play permission, a delayed trigger with its own
@@ -43,7 +44,7 @@ class WoeChunk09rLeftoversTest {
             move(target("creatures"), Zone.Exile, postBind = "exiled"),
             Step.ForEach(Each.Objects(Objects.Bound("exiled")), "card", listOf(doing(Effect.ApplyMechanics(
                 listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.Is(Players.OwnerOf(Objects.Bound("card"))))),
-                Affected.Objects(Objects.Bound("card")), Duration.Indefinitely)))),
+                Affected.Objects(whileExiled("card")), Duration.Indefinitely)))),
             targets = listOf(TargetSlot("creatures", TargetKind.Objects(and(creature)), min = n(0), max = Value.CastX(Objects.Self))),
         ),
         triggered(
@@ -74,7 +75,7 @@ class WoeChunk09rLeftoversTest {
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")),
                 Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
+                Affected.Objects(whileExiled()), Duration.EndOfTurn)),
             doing(Effect.CreateDelayedTrigger(stepBegins(TurnStep.BeginningOfCombat, PlayerFilter.Any),
                 Instructions(
                     targets = listOf(slot("creature", creatureYouControl),

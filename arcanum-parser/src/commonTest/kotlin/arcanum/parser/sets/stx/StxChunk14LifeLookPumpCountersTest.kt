@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 class StxChunk14LifeLookPumpCountersTest {
@@ -86,7 +87,7 @@ class StxChunk14LifeLookPumpCountersTest {
             Step.ForEach(Each.Objects(Objects.Bound("exiled")), bind = "card", steps = listOf(
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(from = Zone.Exile, how = PlayKind.Play,
                     holder = PlayerFilter.Is(Players.OwnerOf(Objects.Bound("card"))), costChange = CostChange.More(ManaCost.parse("{2}")!!, times = n(1)))),
-                    Affected.Objects(Objects.Bound("card")), Duration.Indefinitely)))),
+                    Affected.Objects(whileExiled("card")), Duration.Indefinitely)))),
             targets = listOf(targetOpponent)),
     )
 

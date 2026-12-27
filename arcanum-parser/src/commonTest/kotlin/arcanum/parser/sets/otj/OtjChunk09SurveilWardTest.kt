@@ -38,8 +38,8 @@ class OtjChunk09SurveilWardTest {
         entersTapped,
         triggered(entersSelf,
             Step.Choose(Choice.Objects(and(land, you), n(1), n(1)), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Hand),
-            ifThen(Condition.ObjectMatches(Objects.Bound("chosen"), and(another, desert)), surveil(1))),
+            Step.Do(Effect.Move(Objects.Bound("chosen"), arcanum.api.Destination(Zone.Hand), preBind = "returned", arrivedOnly = true)),
+            ifThen(Condition.ObjectMatches(Objects.Bound("returned"), and(another, desert)), surveil(1))),
         addColorless("{C}{C}"),
     )
 

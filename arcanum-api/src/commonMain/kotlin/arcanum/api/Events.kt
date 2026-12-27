@@ -61,7 +61,8 @@ sealed interface EventPattern {
         val label: AbilityLabel? = null,
         // otj
         /** Only abilities that, on the Stack, match this ("an ability that targets a creature or player": the ability itself,
-         * with the targets chosen as it was activated, CR 602.2b, 115.1b); a mana ability, never on the Stack, never matches. */
+         * with the targets chosen as it was activated, CR 602.2b, 115.1b); a mana ability, never on the Stack, never matches. Role
+         * targeted = the objects it targeted as it was activated. */
         val ability: ObjectFilter? = null,
     ) : EventPattern
     /** Damage from [source] to [to]; [combat] true = combat damage only, false = noncombat only, null = any; [excess]:

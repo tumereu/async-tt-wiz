@@ -263,6 +263,24 @@ class CastFlow private constructor(
             return way
         }
 
+        /**
+         * STK-289, CR 404.3, 601.2h: cards discarded together for the cost go to their owner's graveyard in the order the player put them in as they
+         * chose them (the choice's Discard area, numbered from the top), so nothing more is asked. Cards of the hand no one choice of [steps]
+         * holds (all of a hand discarded without a choice) stay asked.
+         */
+        private fun arrangeDiscarded(call: EngineRun, steps: List<Pair<Decision, Answer>>) {
+            val open = call.pending?.takeIf { private(it.continuation) }?.decision as? Decision.ChooseObjects ?: return
+            if (open.text != Decision.ChooseObjects.ORDER_INTO_GRAVEYARD || open.options.any { call.working.obj(it)?.zone != arcanum.api.Zone.Hand }) return
+            val chosen = steps.flatMap { (_, answer) -> when (answer) {
+                is Answer.Objects -> listOf(answer.chosen)
+                // STK-211: chosen for the cost of a mana ability that pays
+                is Answer.ManaPayment -> answer.uses.filterIsInstance<arcanum.engine.decision.ManaUse.Ability>()
+                    .flatMap { it.answers }.filterIsInstance<Answer.Objects>().map { it.chosen }
+                else -> emptyList()
+            } }.firstOrNull { it.containsAll(open.options) } ?: return
+            call.perform(Input.Answer(open.id, Answer.Objects(chosen.filter { it in open.options })))
+        }
+
         internal fun replay(c: Context, begin: Input, answers: List<Answer>, strict: Boolean): CastFlow {
             val call = c.source.run(c.seeds.reader())
             val stackBefore = call.working.stack.size
@@ -280,6 +298,7 @@ class CastFlow private constructor(
                 if (c.extras != null) HandCasts.answerExtras(call, c.extras, c.extraKeys)
                 // A cost's ways are asked after the extras (CR 601.2b): nothing of theirs follows
                 while (c.quick) taken += takeOnlyWay(call) ?: break
+                arrangeDiscarded(call, steps)
             }
             chosen()
             for (answer in answers) {

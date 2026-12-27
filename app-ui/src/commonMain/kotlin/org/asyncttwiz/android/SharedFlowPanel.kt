@@ -497,7 +497,7 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
         val aboutShown = about.filter { it !in rowObjects }
         if (aboutShown.isNotEmpty()) AboutRow("About", aboutShown.map { AboutItem.Card(choiceCardOf(questions, play, viewer, it)) }, inspector)
         (if (payment != null) payOrDecline(desktopLayout()) else if (perObject != null) perObjectHint(desktopLayout(), onBattlefield(perObject, play.engine?.state))
-            else choiceHint(decision, desktopLayout()))?.let { ChoiceHintText(it) }
+            else choiceHint(decision, desktopLayout(), questions.engine?.arrangesGraveyards == true))?.let { ChoiceHintText(it) }
         CompositionLocalProvider(LocalChoiceFrame provides LocalChoiceFrame.current.copy(headed = true, shownText = shownText)) {
             when {
                 decision is Decision.ManaPayment -> {

@@ -405,6 +405,10 @@ object TestCards {
     /** STK-289 (VCUBE chunk 09): a free instant that reads a graveyard's order. */
     val exhumation = card("Ember Exhumation", "Instant", "{0}", "Return the top creature card of your graveyard to the battlefield. That " +
         "creature gains haste until end of turn. Exile it at the beginning of the next end step.")
+    /** STK-289 (owner, 2026-12-27): a free surveil, its Graveyard area ordered where a deck reads a graveyard's order; and a free spell whose cost
+     * discards two cards. */
+    val survey = card("Ember Survey", "Sorcery", "{0}", "Surveil 3.")
+    val tithe = card("Ember Tithe", "Sorcery", "{0}", "As an additional cost to cast this spell, discard two cards.\nYou gain 3 life.")
     /** STK-292 (VCUBE chunk 10): a free search of one's library and graveyard for five cards, the rest exiled. */
     val winnowing = card("Ember Winnowing", "Sorcery", "{0}", "Search your library and graveyard for five cards and exile the rest. Put the " +
         "chosen cards on top of your library in any order. You lose half your life, rounded up.")

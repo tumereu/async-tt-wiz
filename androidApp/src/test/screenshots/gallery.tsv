@@ -716,8 +716,8 @@ number	item	screenshot	catalog	decisions	sequence
 1129	New targets for a copy after Yes: the target bar asks as it did for the ability copied, its text under it with the phrase picked now shining	choice-source/copy-new-targets-pick.png	STK-288 STK-047 STK-178
 1130	Back at a game the admin rewound: the centre text says so	history/admin-rewound.png	HIS-299 HIS-158		The admin's rewind
 1131	The game log's line for the admin's rewind	history/admin-rewound-log.png	HIS-298		The admin's rewind
-1132	Question: your cards going to your graveyard together, a row each in the order they would lie in: 1 is on top	questions/order-graveyard.png	STK-289	ChooseObjects	Order of your graveyard
-1133	The same question after dragging the first card down: the Ember Cub is now on top	questions/order-graveyard-dragged.png	STK-289	ChooseObjects	Order of your graveyard
+1132	Question: your cards going to your graveyard together, ordered as cards put into a library are: 1 is on top	questions/order-graveyard.png	STK-289 STK-054	ChooseObjects	Order of your graveyard
+1133	The same question after dragging the first card behind the others: an Ember Cub is now on top	questions/order-graveyard-dragged.png	STK-289 STK-054	ChooseObjects	Order of your graveyard
 1134	The same question when no one card put them there (creatures dying together): no source at the right	questions/order-graveyard-no-source.png	STK-289	ChooseObjects	Order of your graveyard
 1135	The first voter picks a permanent, no votes yet	votes/first-voter.png	STK-291 TBL-253	ChooseObjects	A vote
 1136	Waiting for the other player's vote: the vote given in the panel, the permanent marked Voted	votes/waiting.png	STK-291 TBL-253		A vote
@@ -731,7 +731,8 @@ number	item	screenshot	catalog	decisions	sequence
 1144	The order after dragging the first card down	search-both/order-dragged.png	STK-292 STK-183	ChooseObjects	A library and graveyard searched together
 1145	The same search with an empty graveyard	search-both/empty-graveyard.png	STK-292	ChooseObjects	A library and graveyard searched together
 1146	A colour for every card, chosen as the permanent enters	every-card-colored/picker.png	TBL-254	ChooseColor	Every card coloured
-1147	The board after it: "Blue" on its permanent, changed colours on the others	every-card-colored/board.png	TBL-254 TBL-113 TBL-245		Every card coloured
+1147	The board after it: "Blue" and the sparkle on its permanent only	every-card-colored/board.png	TBL-254 TBL-113 TBL-136 TBL-245		Every card coloured
 1148	Inspect of a card in hand: its colour, the one added and what adds it	every-card-colored/inspect-hand.png	TBL-254		Every card coloured
 1149	Inspect of a permanent with the added colour	every-card-colored/inspect-permanent.png	TBL-254 TBL-104		Every card coloured
+1150	Surveil where the order of a graveyard matters: the Graveyard area is numbered too	questions/surveil-graveyard-order.png	STK-289 STK-054 STK-043	ChooseObjects
 1151	A source behind the cast panel's overlay on the desktop table: the panel's edges glow over the dimming; a creature that can be tapped for convoke stays bright	desktop/covered-source-glow.png	WEB-144 TBL-250 WEB-080

@@ -1215,7 +1215,7 @@ internal object Effects {
         val shielded = { p: PlayerId -> Actions.cantBeMadeToDiscard(act, p, scope.causedBy) }
         if (effect.objects != null) {
             discarded += scope.objects(effect.objects!!).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Hand && !shielded(o.owner) } == true }
-        } else scope.players(effect.players).filterNot(shielded).forEach { p ->
+        } else scope.players(effect.players).filterNot(shielded).let { players -> players.forEach { p ->
             val hand = act.state.cardsIn(Zone.Hand, p)
             val n = scope.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
             discarded += if (effect.random) {
@@ -1226,9 +1226,12 @@ internal object Effects {
                 // I-D18: "discard a creature card" decided by cards only the player sees
                 val hidden = act.hiddenDecides(p, hand) { e.identityDecides(effect.filter, it) }
                 val options = hand.filter { e.matches(effect.filter, it) }
-                act.chooseObjects(p, scope.self, options, n, n, "Discard", hidden)
+                act.chooseObjects(p, scope.self, options, n, n, "Discard", hidden).also { chosen ->
+                    // CR 404.3: with others to choose before the cards move, those chosen are arranged with the choice
+                    if ((players.size > 1 || scope.batch != null) && (options.size > n || act.asksEvery(p))) act.arrangeAhead(p, scope.self, chosen)
+                }
             }
-        }
+        } }
         scope.bind(effect.preBind, NamedValue.Objects(discarded))
         moveOrBatch(scope, discarded.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Discarded)) }, effect.postBind)
     }

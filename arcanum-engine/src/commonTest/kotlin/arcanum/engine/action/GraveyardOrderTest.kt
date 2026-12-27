@@ -110,7 +110,8 @@ class GraveyardOrderTest {
         assertEquals(listOf(dog), state.player(bob.id).library.map { nameOf(state.objOrThrow(it)) })
     }
 
-    // CR 404.3, 701.9: every player's discards are chosen first (CR 101.4), then each arranges their own
+    // CR 404.3, 701.9, 101.4: who chooses what they discard arranges it with that choice, whoever still has to choose; who has no choice (Alice's
+    // whole hand) arranges it as the cards go there
     @Test
     fun discardedCards() = scenario(players = 3) {
         arranging()
@@ -121,14 +122,36 @@ class GraveyardOrderTest {
         alice.casts(empty)
         repeat(3) { passPriority() }
         bob.chooses(cat, eel)
+        assertEquals(bob.id, order().player)
+        assertEquals(listOf(cat, eel), offered(), "as he chose them")
+        assertTrue(arcanum.engine.Host.visible(state, alice.id).none { it in order().options }, "still hidden from the others")
+        bob.chooses(eel, cat)
         assertEquals(alice.id, order().player)
         alice.chooses(bat, ant)
-        assertEquals(bob.id, order().player)
-        bob.chooses(cat, eel)
         assertNull(pending)
         assertEquals(listOf(empty, bat, ant), pile(alice))
-        assertEquals(listOf(cat, eel), pile(bob))
+        assertEquals(listOf(eel, cat), pile(bob))
         assertEquals(listOf(yak), pile(carol))
+    }
+
+    // CR 404.3, 101.4: each of several choosing players arranges their own once
+    @Test
+    fun severalPlayersChooseAndArrangeTheirDiscards() = scenario(players = 3) {
+        arranging()
+        lands("Swamp")
+        alice.hand(empty, ant, bat, yak)
+        bob.hand(cat, dog, eel)
+        alice.casts(empty)
+        repeat(3) { passPriority() }
+        alice.chooses(ant, yak)
+        assertEquals(alice.id, order().player)
+        alice.chooses(yak, ant)
+        bob.chooses(dog, cat)
+        assertEquals(bob.id, order().player)
+        bob.chooses(cat, dog)
+        assertNull(pending, "nothing asked a second time")
+        assertEquals(listOf(empty, yak, ant), pile(alice))
+        assertEquals(listOf(cat, dog), pile(bob))
     }
 
     // CR 404.3, 701.21a: sacrificed together, also a creature its owner lost control of

@@ -449,7 +449,7 @@ internal object Actions {
         }.groupBy({ it.first }, { it.second })
         // Offered as they would lie without being asked: the last one put there on top
         return act.state.apnap().mapNotNull { owner -> arriving[owner]?.takeIf { it.size > 1 }?.let { cards ->
-            owner to act.order(owner, cause?.source, cards.reversed(), Decision.ChooseObjects.ORDER_INTO_GRAVEYARD) } }.toMap()
+            owner to (act.arrangedAhead(owner, cards) ?: act.order(owner, cause?.source, cards.reversed(), Decision.ChooseObjects.ORDER_INTO_GRAVEYARD)) } }.toMap()
     }
 
     /** [moves], applied one after another, with the cards of [arranged] ([arrangeInGraveyards]) put where they lie in that order: the moves and

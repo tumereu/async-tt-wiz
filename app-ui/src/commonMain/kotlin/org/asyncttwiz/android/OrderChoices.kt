@@ -295,8 +295,8 @@ fun ReplacementOrderSection(cast: FlowQuestions, flow: FlowQuestions, play: Tabl
 /**
  * STK-054, CR 608.2g, 707.10d (owner, 2026-12-25): several spells to cast one after another, or copies to put on the Stack, in order: the
  * list triggers are ordered in, a row for each with its card and the card's text, 1 at the top. OK answers them from the top down: the
- * first is cast, or goes on the Stack, first. STK-289, CR 404.3 (owner, 2026-12-25): the cards going to the chooser's graveyard at the same
- * time too, the top row the top of the graveyard; the cards of a merged creature each as itself ([mergedFaces]).
+ * first is cast, or goes on the Stack, first. STK-292: cards found in the library and graveyard too, the top row the top of the library; the
+ * cards of a merged creature each as itself ([mergedFaces]).
  */
 @Composable
 fun OrderCardsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects, shape: ObjectsShape) {

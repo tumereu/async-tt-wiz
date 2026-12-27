@@ -83,6 +83,11 @@ sealed interface Effect {
          * the object that moved them is by then; if it has already happened since this ability triggered (or since this spell or ability was put on
          * the Stack), nothing is moved (CR 610.3, 610.3a, b). */
         val untilEvent: EventPattern? = null,
+        // hou fixes
+        /** [preBind] and [postBind] name only the objects this effect actually put into [to]'s zone: "for each creature exiled this way", "if a permanent
+         * was returned this way" aren't about one that a replacement effect sent elsewhere (CR 608.2c, 614.6). False: every object it moved, wherever
+         * each went ("its controller", "return that card", CR 400.7j). */
+        val arrivedOnly: Boolean = false,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,
@@ -501,7 +506,8 @@ sealed interface Effect {
     @Serializable @SerialName("reflexive-trigger") data class ReflexiveTrigger(val instructions: Instructions) : Effect
     /** "Reveal cards from the top of [library]'s library until you reveal [count] cards matching [filter]" (cascade,
      * discover too): [foundBind] names the matching cards, [restBind] the other cards turned over. [into]: each card is
-     * put there as it is turned over ("exile cards from the top until you exile a nonland card"); null: revealed in
+     * put there as it is turned over ("exile cards from the top until you exile a nonland card"), and one a replacement effect sent
+     * elsewhere is neither found nor one of the others, so it goes on (CR 614.6); null: revealed in
      * place ([reveal] false: looked at only by the player). */
     @Serializable @SerialName("reveal-until") data class RevealUntil(
         val filter: ObjectFilter, val library: Players, val count: Value,

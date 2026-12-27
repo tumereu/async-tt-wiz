@@ -187,7 +187,7 @@ class WoeChunk10EffectsAndTriggersTest {
         text = "Return all creatures to their owners' hands. For each opponent who controlled a creature returned this way, you create two 1/1 blue Faerie creature tokens with flying and \"This token can block only creatures with flying.\"",
     ) parsesTo abilities(
         spell(
-            doing(Effect.Move(Objects.Each(creature), Destination(Zone.Hand), preBind = "returned")),
+            doing(Effect.Move(Objects.Each(creature), Destination(Zone.Hand), preBind = "returned", arrivedOnly = true)),
             create(faerie, Value.Times(Value.CountPlayers(Players.Each(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(Condition.Compare(
                 Value.Count(Objects.Where(Objects.Bound("returned"), and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Tested))))),
                 Comparison.AtLeast, n(1))))))), 2), bind = "token"),

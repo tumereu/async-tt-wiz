@@ -48,6 +48,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -262,7 +263,7 @@ class DmuChunk05WardAndConditionsTest {
         triggered(attacksSelf,
             doing(Effect.LookAt(topCard, Players.You, bind = "seen")),
             Step.If(Condition.ObjectMatches(Objects.Bound("seen"), land), then = listOf(
-                Step.May(listOf(move(Objects.Bound("seen"), Zone.Battlefield, tapped = true, postBind = "put")), Players.You))),
+                Step.May(listOf(move(Objects.Bound("seen"), Zone.Battlefield, tapped = true, postBind = "put").thisWay()), Players.You))),
             Step.If(Condition.Not(Condition.NonEmpty("put")), then = listOf(create(creatureToken("Goblin", listOf(Color.Red), 1, 1)))),
         ),
     )

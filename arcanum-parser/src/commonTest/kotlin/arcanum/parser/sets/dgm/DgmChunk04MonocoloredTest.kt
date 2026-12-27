@@ -56,6 +56,7 @@ import arcanum.parser.sets.gtc.steps
 import arcanum.parser.sets.gtc.targetOpponent
 import arcanum.parser.sets.gtc.targetPlayer
 import arcanum.parser.sets.gtc.untilEndOfTurn
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -261,7 +262,7 @@ class DgmChunk04MonocoloredTest {
             targets = listOf(targetPlayer),
             steps = listOf(
                 Step.Do(Effect.Move(Objects.Each(ObjectFilter.And(listOf(creature, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("player")))))),
-                    Destination(Zone.Exile), postBind = "exiled")),
+                    Destination(Zone.Exile), postBind = "exiled")).thisWay(),
                 Step.Do(Effect.GainLife(Players.You, Value.Times(Value.Count(Objects.Bound("exiled")), 3))),
             ),
         )),

@@ -45,6 +45,7 @@ import arcanum.api.TokenSpec
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** MOM chunk 11: conditions ("until", "would"), "becomes", casting, choosing modes and counters. */
@@ -260,7 +261,7 @@ class MomChunk11ConditionsAndEffectsTest {
         loyalty(2, doing(Effect.AddMana(ManaProduction(ManaKind.Choose(n(2), combination = true)), Players.You))),
         loyalty(1, move(Objects.LibraryCards(Players.You, n(5), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, resultingSpell = or(instant, sorcery), holder = PlayerFilter.You,
-                total = 1)), Affected.Objects(Objects.Bound("exiled")), Duration.UntilEndOfYourNextTurn))),
+                total = 1)), Affected.Objects(whileExiled()), Duration.UntilEndOfYourNextTurn))),
         Ability.Activated(cost(CostPart.Loyalty(Value.Times(Value.Announced("X"), -1))), Instructions(
             targets = listOf(anyTarget.copy(min = n(0), max = n(2))),
             steps = listOf(damage(Value.Announced("X"), toAny)),

@@ -36,6 +36,8 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -60,7 +62,7 @@ class FinChunk11BlackTest {
         """,
     ) parsesTo abilities(
         static(has(Keyword.Menace, Keyword.Lifelink, Keyword.Haste), affects = Objects.Each(and(sub("Demon"), you))),
-        triggered(beginningOfCombatOnYourTurn, move(target("card"), Zone.Exile, postBind = "exiled"),
+        triggered(beginningOfCombatOnYourTurn, move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             ifThen(Condition.NonEmpty("exiled"), doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("exiled"), except = listOf(
                 CopyException.PowerToughness(5, 5), CopyException.Colors(listOf(ColorRef.Literal(Color.Black))),
                 CopyException.Types(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Demon"))), replaceSubtypes = true))), n(1), Players.You))),
@@ -209,7 +211,7 @@ class FinChunk11BlackTest {
             move(Objects.LibraryCards(Players.EventPlayer, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             Step.Pay(cost(sacrificeA(and(another, or(creature, artifact)))), payer = Players.You, bind = "paid"),
             ifThen(Condition.Did("paid"), doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)))),
+                Affected.Objects(whileExiled()), Duration.EndOfTurn)))),
     )
 
     /** "each player sacrifices half the non-God creatures they control of their choice, rounded down" (CR 107.1a). */

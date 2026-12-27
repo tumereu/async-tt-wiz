@@ -54,7 +54,7 @@ class LciChunk08TreasureWardTest {
     private fun exileTop(count: Int) =
         Step.Do(Effect.Move(Objects.LibraryCards(Players.You, n(count), fromTop = true), Destination(Zone.Exile), postBind = "exiled"))
     private fun exiledAtLeastOne(filter: ObjectFilter) =
-        Condition.Compare(Value.Count(Objects.Where(Objects.Bound("exiled"), filter)), Comparison.AtLeast, n(1))
+        Condition.Compare(Value.Count(Objects.Where(Objects.Bound("exiled this way"), filter)), Comparison.AtLeast, n(1))
     private val dinosaur = creatureToken("Dinosaur", listOf(Color.Red), 3, 1)
     private fun ward(mana: String) = Keyword.Ward(manaCost(mana))
     private val descended = Condition.HappenedThisTurn(EventPattern.ZoneChange(and(permanentCard, cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)),
@@ -76,6 +76,8 @@ class LciChunk08TreasureWardTest {
         Keyword.FirstStrike,
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You),
             exileTop(2),
+            // CR 400.7j, 614.6: "them" are found where they went; only those really exiled were "exiled this way"
+            Step.Bind(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), "exiled this way"),
             mayPlay(Objects.Bound("exiled")),
             ifThen(exiledAtLeastOne(land), create(dinosaur)),
             ifThen(exiledAtLeastOne(nonland), createTreasure())),

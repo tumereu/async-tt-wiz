@@ -38,6 +38,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** MID chunk 02: Daybound and Nightbound (CR 702.145) on transforming double-faced cards. Invented names, the real cards' oracle text. */
@@ -205,7 +206,7 @@ class MidChunk02DayboundTest {
                 pt = "3/3",
             ) to abilities(
                 Keyword.Ward(cost(discardACard)),
-                triggered(entersOrAttacksSelf, move(target("card"), Zone.Exile, postBind = "exiled"),
+                triggered(entersOrAttacksSelf, move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
                     ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), creature), *drain.toTypedArray()),
                     targets = listOf(slot("card", inGraveyard, min = 0))),
                 Keyword.Daybound,
@@ -223,7 +224,7 @@ class MidChunk02DayboundTest {
                 colorIndicator = "B",
             ) to abilities(
                 Keyword.Ward(cost(discardACard)),
-                triggered(entersOrAttacksSelf, move(target("cards"), Zone.Exile, postBind = "exiled"),
+                triggered(entersOrAttacksSelf, move(target("cards"), Zone.Exile, postBind = "exiled").thisWay(),
                     Step.Repeat(Value.Count(exiledCreatures), drain),
                     targets = listOf(slot("cards", inGraveyard, min = 0, max = 2))),
                 Keyword.Nightbound,

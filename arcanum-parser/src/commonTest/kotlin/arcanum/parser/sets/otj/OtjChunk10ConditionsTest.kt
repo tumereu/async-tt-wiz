@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /*
@@ -65,9 +66,9 @@ class OtjChunk10ConditionsTest {
         activated(cost(mana("{3}"), tap),
             Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "top")),
             Step.If(Condition.ObjectMatches(Objects.Bound("top"), sub("Mount")), then = listOf(
-                Step.Pay(steps = listOf(Step.Do(Effect.Reveal(Objects.Bound("top"))), Step.Do(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand)))),
+                Step.Pay(steps = listOf(Step.Do(Effect.Reveal(Objects.Bound("top"))), Step.Do(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand))).thisWayAsItWas("put into hand this way")),
                     payer = Players.You, bind = "kept"))),
-            Step.If(Condition.Not(Condition.Did("kept")), then = listOf(
+            Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(
                 Step.May(listOf(Step.Do(Effect.Move(Objects.Bound("top"), Destination(Zone.Library, libraryPosition = -1)))), Players.You)))),
     )
 
@@ -163,7 +164,7 @@ class OtjChunk10ConditionsTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(entersSelf, move(target("permanent"), Zone.Hand, postBind = "returned"),
+        triggered(entersSelf, Step.Do(Effect.Move(target("permanent"), arcanum.api.Destination(Zone.Hand), postBind = "returned", arrivedOnly = true)),
             Step.If(Condition.NonEmpty("returned"), then = listOf(counters(Objects.Self))),
             targets = listOf(slot("permanent", and(not(sub("Faerie")), nonland, permanentFilter, you), min = 0))),
     )

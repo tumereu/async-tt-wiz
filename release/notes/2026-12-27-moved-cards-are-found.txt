@@ -1,0 +1,1 @@
+2: A card that something else sends to a different place is still found there: you can still play "that card" this turn, and it still goes to your hand when it didn't enter.

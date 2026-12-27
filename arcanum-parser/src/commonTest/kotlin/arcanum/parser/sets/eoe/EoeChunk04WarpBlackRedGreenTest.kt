@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -418,7 +419,7 @@ class EoeChunk04WarpBlackRedGreenTest {
                             condition = Condition.Exists(filter = and(sub("Kavu"), you), atLeast = 1),
                         ),
                     ),
-                    affects = Affected.Objects(objects = bound("exiled")),
+                    affects = Affected.Objects(whileExiled()),
                     duration = Duration.Indefinitely,
                 ),
             ),

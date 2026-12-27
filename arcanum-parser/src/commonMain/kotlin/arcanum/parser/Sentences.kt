@@ -33,6 +33,10 @@ import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
 import arcanum.api.Value
 import arcanum.api.Zone
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Rules-text lines that aren't keyword lines: activated abilities ("[cost]: [effect]") and the static wordings learned
@@ -678,7 +682,8 @@ internal class Sentences(
             val exile = CostPart.Exile(CostObjects.Choose(filter, count = Value.CastX(Objects.Self), upTo = true), from = Zone.Graveyard, postBind = "exiled", remember = EXILED_WITH)
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(
                 Modification.AsEnters(listOf(Step.Pay(Cost(listOf(exile)), payer = Players.You, mandatory = true, bind = "paid"),
-                    Step.Modify(Modification.EntersWithCounters(kind, Value.Times(Value.Count(Objects.Bound("exiled")), n)))))))), affects = Affected.Objects(Objects.Self))
+                    // hou fixes: only those really exiled count (CR 614.6)
+                    Step.Modify(Modification.EntersWithCounters(kind, Value.Times(Value.Count(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile))), n)))))))), affects = Affected.Objects(Objects.Self))
         }
         // dft chunk 07: "Other creatures you control get +X/+0, where X is your speed." (layer 7c, the speed as it is now)
         Dft.GET_X_WHERE.matchEntire(line)?.let { m ->
@@ -5057,8 +5062,8 @@ internal class Sentences(
                 }
             }
         } finally { announcedX = outerX }
-        val base = Instructions(targets = context.targets, steps = delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
-            context.targets), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
+        val base = Instructions(targets = context.targets, steps = playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
+            context.targets), text), text), text), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
         val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withX(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
@@ -5135,6 +5140,273 @@ internal class Sentences(
         fun exiles(step: Step): Boolean = ((step as? Step.Do)?.effect as? Effect.Move)?.let { m -> m.postBind == "exiled" && m.to.zone == Zone.Exile } == true ||
             step is Step.Pay && step.steps.any { exiles(it) }
         return if (steps.any { exiles(it) }) boundExileReturns(steps) else steps
+    }
+
+    /**
+     * hou fixes: "for each creature exiled this way", "if a permanent was returned this way", "if you didn't put a card into your hand this way": the
+     * objects meant are those the move put into that zone, not one a replacement effect sent elsewhere or that couldn't move ([Effect.Move.arrivedOnly],
+     * CR 608.2c, 614.6), whichever zone it is. In a [text] with such words, for each move to their zone:
+     * - the names it gives the objects it moved are of those that arrived;
+     * - what is said of an unnamed move's objects after it ("If you didn't put a card into your hand this way", about the card chosen) gets such a name;
+     * - in a text that also acts on the moved objects as such ("then return that card to the battlefield", "cast spells from among them", "you may play
+     *   those cards"), those keep their name, which finds them wherever they went (CR 400.7j), and the ones moved "this way" get a name of their own.
+     * What already looks only at objects in that zone is left as it is.
+     */
+    private fun arrivedThisWay(steps: List<Step>, text: String): List<Step> {
+        val zones = THIS_WAY_ZONES.filter { (_, words) -> words.containsMatchIn(text) }.map { it.first }
+        // a process repeated looks at the card wherever it went: its rule names those put there itself
+        if (zones.isEmpty() || "repeat this process" in text) return steps
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        val before = json.encodeToJsonElement(serializer, steps)
+        var all: JsonElement = before
+        for (zone in zones) {
+            val actsOnMoved = ACTS_ON_MOVED.containsMatchIn(text) || zone == Zone.Exile && PLAYS_MOVED.containsMatchIn(text) && playsMoved(all)
+            val inZone = json.encodeToString(ObjectFilter.serializer(), ObjectFilter.InZone(zone))
+            val zoneJson = json.encodeToJsonElement(Zone.serializer(), zone)
+            fun movesThere(e: JsonObject) = e["type"] == TYPE_MOVE && (e["to"] as? JsonObject)?.get("zone") == zoneJson && e["arrivedOnly"] == null
+            // the moves whose objects are named
+            fun named(e: JsonElement): JsonElement = when (e) {
+                is JsonArray -> JsonArray(e.flatMap { step ->
+                    val move = ((step as? JsonObject)?.get("effect") as? JsonObject)?.takeIf { step["type"] == TYPE_DO && movesThere(it) }
+                    val bind = move?.get("postBind").string()?.takeIf { actsOnMoved }
+                    if (bind != null && ArrivedNames(boundJson(bind), bind, "$bind this way", inZone, exceptActions = true).uses(all)) listOf(step,
+                        json.encodeToJsonElement(Step.serializer(), Step.Bind(Objects.Where(Objects.Bound(bind), ObjectFilter.InZone(zone)), "$bind this way")))
+                    else listOf(named(step))
+                })
+                is JsonObject -> {
+                    val inner = JsonObject(e.mapValues { named(it.value) })
+                    val marked = movesThere(e) && !actsOnMoved && listOfNotNull(e["preBind"].string(), e["postBind"].string())
+                        .any { ArrivedNames(boundJson(it), it, it, inZone, exceptActions = false).uses(all) }
+                    if (marked) JsonObject(inner + ("arrivedOnly" to JsonPrimitive(true))) else inner
+                }
+                else -> e
+            }
+            val split = named(all)
+            all = if (!actsOnMoved) split else splitNames(all, split, inZone)
+            // the moves of objects named before them, or of a target
+            var index = 0
+            while (!actsOnMoved) {
+                val names = MovedThisWay(::movesThere, index, thisWayName(zone), inZone, onBattlefield = zone == Zone.Battlefield)
+                val renamed = names.rename(all)
+                if (!names.found) break
+                if (names.used) all = renamed else index++
+            }
+        }
+        return if (all == before) steps else json.decodeFromJsonElement(serializer, all)
+    }
+
+    /** [split] ([before] with "… this way" names bound after its moves), with what [before] says of the moved objects, other than to act on them, said of those. */
+    private fun splitNames(before: JsonElement, split: JsonElement, inZone: String): JsonElement {
+        if (before == split) return split
+        var result = split
+        fun binds(e: JsonElement): List<String> = when (e) {
+            is JsonArray -> e.flatMap { binds(it) }
+            is JsonObject -> listOfNotNull(e["bind"].string()?.takeIf { e["type"] == TYPE_BIND && it.endsWith(" this way") }) + e.values.flatMap { binds(it) }
+            else -> emptyList()
+        }
+        for (name in binds(split) - binds(before).toSet()) {
+            val moved = name.removeSuffix(" this way")
+            result = ArrivedNames(boundJson(moved), moved, name, inZone, exceptActions = true).rename(result)
+        }
+        return result
+    }
+
+    private fun JsonElement?.string(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+    private fun boundJson(name: String): JsonElement = kotlinx.serialization.json.Json.encodeToJsonElement(Objects.serializer(), Objects.Bound(name))
+    private fun thisWayName(zone: Zone): String = when (zone) {
+        Zone.Exile -> "exiled this way"
+        Zone.Hand -> "put into hand this way"
+        Zone.Battlefield -> "put onto the battlefield this way"
+        Zone.Library -> "put into library this way"
+        else -> "put into graveyard this way"
+    }
+
+    /** hou fixes: what steps say of [objects] (named [name], if a name): [rename] says it of those named [to] instead. Not what looks only at those [inZone],
+     * nor (with [exceptActions]) what moves or casts them or lets a player play them, nor a binding of them. [now]: the name of the new objects they became,
+     * for what is done to them: a name from before the move finds nothing there any more (CR 400.7, 400.7j; [acted]: something is done to them, or to each
+     * of them in turn). */
+    private inner class ArrivedNames(val objects: JsonElement, val name: String?, val to: String, val inZone: String, val exceptActions: Boolean, val now: String? = null) {
+        var used = false
+        var acted = false
+        fun uses(e: JsonElement): Boolean { used = false; rename(e); return used }
+
+        /** [e] is an instruction or a choice: what it does something to or chooses from is [now]; the numbers and conditions in it are about [to]. */
+        private fun actedOn(e: JsonObject, now: String): JsonElement {
+            val key = if (e["type"] == TYPE_DO) "effect" else "choice"
+            val inner = e[key] as? JsonObject ?: return e
+            val moves = exceptActions && (inner["type"] == TYPE_MOVE || inner["type"] == TYPE_CAST)
+            fun found(value: JsonElement): JsonElement = when {
+                value == objects -> { acted = true; used = true; boundJson(now) }
+                // "to that creature", the objects a continuous effect affects
+                (value as? JsonObject)?.get("objects") == objects -> found(value.getValue("objects")).let { JsonObject(value + ("objects" to it)) }
+                else -> rename(value)
+            }
+            return JsonObject(e.mapValues { (k, v) ->
+                if (k != key) rename(v)
+                else JsonObject(inner.mapValues { (part, value) ->
+                    if (moves && (part == "objects" || part == "to")) value
+                    // a damage source is the new permanent; one that isn't on the battlefield is what it last was there (CR 608.2h)
+                    else if (part in ACTED_ON || part == "source" && now == to) found(value) else rename(value)
+                })
+            })
+        }
+
+        /** [e] is a "for each" over (some of) [objects]: over the new ones, [now], when something is done to each ("put a +1/+1 counter on it"; moving or
+         * casting it too: it is done only for those that arrived), else over those [to]. */
+        private fun forEach(e: JsonObject, now: String): JsonElement {
+            val bind = e["bind"].string() ?: return e
+            val each = ArrivedNames(boundJson(bind), bind, bind, inZone, exceptActions = false, now = bind)
+            each.rename(e.getValue("steps"))
+            if (each.acted) acted = true
+            val over = ArrivedNames(objects, name, if (each.acted) now else to, inZone, exceptActions).rename(e.getValue("each"))
+            used = true
+            return JsonObject(e + ("each" to over) + ("steps" to rename(e.getValue("steps"))))
+        }
+
+        fun rename(e: JsonElement): JsonElement = when (e) {
+            is JsonArray -> JsonArray(e.map { rename(it) })
+            is JsonObject -> when {
+                e == objects -> { used = true; boundJson(to) }
+                e["type"] == TYPE_NON_EMPTY && name != null && e["name"].string() == name -> { used = true; JsonObject(e + ("name" to JsonPrimitive(to))) }
+                e["type"] == TYPE_AND && inZone in e.toString() -> e
+                e["type"] == TYPE_BIND && e["bind"].string() == to -> e
+                exceptActions && permitsPlay(e) -> e
+                now != null && e["type"] == TYPE_FOR_EACH && ArrivedNames(objects, name, to, inZone, exceptActions).uses(e.getValue("each")) -> forEach(e, now)
+                now != null && (e["type"] == TYPE_DO || e["type"] == TYPE_CHOOSE) -> actedOn(e, now)
+                else -> {
+                    val lookedAtThere = e["filter"]?.toString()?.contains(inZone) == true
+                    JsonObject(e.mapValues { (key, value) ->
+                        if (lookedAtThere && (key == "objects" || key == "from")) value
+                        else if (exceptActions && (e["type"] == TYPE_MOVE || e["type"] == TYPE_CAST) && (key == "objects" || key == "to")) value
+                        else rename(value)
+                    })
+                }
+            }
+            else -> e
+        }
+    }
+
+    /** hou fixes: the [index]th move [there] that names nothing it moves gets the name [to] for those that arrived, and what comes after it says it of those
+     * ([used]: something does); [found]: there is such a move. */
+    private inner class MovedThisWay(val there: (JsonObject) -> Boolean, val index: Int, val to: String, val inZone: String, val onBattlefield: Boolean) {
+        var found = false
+        val used get() = after?.used == true
+        private var after: ArrivedNames? = null
+        private var seen = 0
+        /** The move with its new names: on the battlefield, or when nothing is done to them, one name is enough: the new objects there have their own
+         * characteristics (CR 608.2h), and elsewhere what is said of them is about the objects as they were. */
+        fun rename(e: JsonElement): JsonElement {
+            val renamed = walk(e)
+            val names = after?.takeIf { it.acted } ?: return renamed
+            fun named(e: JsonElement): JsonElement = when (e) {
+                is JsonArray -> JsonArray(e.map { named(it) })
+                is JsonObject -> if (e["type"] == TYPE_MOVE && e["preBind"].string() == to) JsonObject((if (names.now == to) e - "preBind" else e) + ("postBind" to JsonPrimitive(names.now)))
+                    else JsonObject(e.mapValues { named(it.value) })
+                else -> e
+            }
+            return named(renamed)
+        }
+        private fun walk(e: JsonElement): JsonElement {
+            // what comes after the move
+            after?.let { return it.rename(e) }
+            return when (e) {
+                is JsonArray -> JsonArray(e.map { walk(it) })
+                is JsonObject -> {
+                    val objects = e["objects"] as? JsonObject
+                    if (there(e) && e["preBind"].string() == null && e["postBind"].string() == null && (objects?.get("type") == TYPE_BOUND || objects?.get("type") == TYPE_TARGET) && seen++ == index) {
+                        found = true
+                        after = ArrivedNames(objects!!, objects["name"].string().takeIf { objects["type"] == TYPE_BOUND }, to, inZone, exceptActions = true, now = if (onBattlefield) to else "$to, now")
+                        JsonObject(e + ("preBind" to JsonPrimitive(to)) + ("arrivedOnly" to JsonPrimitive(true)))
+                    } else JsonObject(e.mapValues { walk(it.value) })
+                }
+                else -> e
+            }
+        }
+    }
+
+
+    /** Whether [e] is an effect that lets a player play cards it names from exile. */
+    private fun permitsPlay(e: JsonObject): Boolean = e["type"] == TYPE_APPLY && (e["mechanics"] as? JsonArray).orEmpty().any {
+        (it as? JsonObject)?.let { m -> m["type"] == TYPE_MAY_PLAY && m["from"] == EXILE } == true }
+
+    /** Whether [e] exiles cards and lets a player play just those, by the name the move gave them. */
+    private fun playsMoved(e: JsonElement): Boolean {
+        val moved = mutableSetOf<JsonElement>()
+        fun walk(e: JsonElement): Boolean = when (e) {
+            is JsonArray -> e.any { walk(it) }
+            is JsonObject -> {
+                if (e["type"] == TYPE_MOVE && (e["to"] as? JsonObject)?.get("zone") == EXILE) e["postBind"].string()?.let { moved += boundJson(it) }
+                permitsPlay(e) && (e["affects"] as? JsonObject)?.get("objects") in moved || e.values.any { walk(it) }
+            }
+            else -> false
+        }
+        return walk(e)
+    }
+
+    /**
+     * hou fixes: "You may play that card this turn" finds the card in the public zone a replacement effect put it into instead of exile (CR 400.7j), but not
+     * "for as long as it remains exiled", "from exile" or "the exiled card" ("cards exiled this way" have a name for just those, [arrivedThisWay]): those
+     * permissions are for the named cards while they are in exile.
+     */
+    private fun playableWhileExiled(steps: List<Step>, text: String): List<Step> {
+        if (text.split(THIS_WAY_SENTENCE_END).none { PLAY.containsMatchIn(it) && WHILE_EXILED.containsMatchIn(it) }) return steps
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        val inExile = json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.InZone(Zone.Exile))
+        fun walk(e: JsonElement): JsonElement = when (e) {
+            is JsonArray -> JsonArray(e.map { walk(it) })
+            is JsonObject -> {
+                val affects = e["affects"] as? JsonObject
+                val objects = affects?.get("objects") as? JsonObject
+                if (permitsPlay(e) && objects?.get("type") == TYPE_BOUND) JsonObject(e + ("affects" to JsonObject(affects + ("objects" to
+                    json.encodeToJsonElement(Objects.serializer(), Objects.Where(json.decodeFromJsonElement(Objects.serializer(), objects), json.decodeFromJsonElement(ObjectFilter.serializer(), inExile)))))))
+                else JsonObject(e.mapValues { walk(it.value) })
+            }
+            else -> e
+        }
+        val before = json.encodeToJsonElement(serializer, steps)
+        val after = walk(before)
+        return if (after == before) steps else json.decodeFromJsonElement(serializer, after)
+    }
+
+    /**
+     * hou fixes: "You may put it onto the battlefield. If you don't put the card onto the battlefield, put it into your hand.": asked is whether it was put
+     * there, not whether the player chose to: one a replacement effect sent elsewhere wasn't (CR 608.2c, 614.6).
+     */
+    private fun notPutThere(steps: List<Step>, text: String): List<Step> {
+        val zones = NOT_PUT_THERE.findAll(text).map { if (it.groupValues[1] == "onto the battlefield") Zone.Battlefield else Zone.Hand }.toSet()
+        if (zones.isEmpty()) return steps
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        fun condition(c: arcanum.api.Condition) = json.encodeToJsonElement(arcanum.api.Condition.serializer(), c)
+        val before = json.encodeToJsonElement(serializer, steps)
+        var all: JsonElement = before
+        for (zone in zones) {
+            val zoneJson = json.encodeToJsonElement(Zone.serializer(), zone)
+            val name = thisWayName(zone)
+            var paid: String? = null
+            fun walk(e: JsonElement): JsonElement = when (e) {
+                is JsonArray -> JsonArray(e.map { walk(it) })
+                is JsonObject -> {
+                    val last = ((e["steps"] as? JsonArray)?.lastOrNull() as? JsonObject)?.takeIf { e["type"] == TYPE_PAY }
+                    val move = (last?.get("effect") as? JsonObject)?.takeIf { it["type"] == TYPE_MOVE && (it["to"] as? JsonObject)?.get("zone") == zoneJson &&
+                        it["preBind"].string() == null && it["postBind"].string() == null }
+                    val bind = e["bind"].string()
+                    if (move != null && bind != null) {
+                        paid = bind
+                        JsonObject(e + ("steps" to JsonArray((e["steps"] as JsonArray).dropLast(1) + JsonObject(last + ("effect" to
+                            JsonObject(move + ("preBind" to JsonPrimitive(name)) + ("arrivedOnly" to JsonPrimitive(true))))))))
+                    } else if (paid != null && e == condition(arcanum.api.Condition.Not(arcanum.api.Condition.Did(paid!!))))
+                        condition(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(name)))
+                    else JsonObject(e.mapValues { walk(it.value) })
+                }
+                else -> e
+            }
+            val walked = walk(all)
+            if (condition(arcanum.api.Condition.NonEmpty(name)).toString() in walked.toString()) all = walked
+        }
+        return if (all == before) steps else json.decodeFromJsonElement(serializer, all)
     }
 
     private fun boundExileReturns(steps: List<Step>): List<Step> {
@@ -8875,7 +9147,8 @@ internal class Sentences(
             val all = "put into hand"
             val again = arcanum.api.Condition.ObjectMatches(Objects.Bound(put), ObjectFilter.ManaValue(arcanum.api.Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt())))
             return listOf(Step.RepeatWhile(process.toMutableList().also { it[at] = Step.Do(move.copy(postBind = put)) } +
-                    Step.Bind(Objects.Union(listOf(Objects.Bound(all), Objects.Bound(put))), all), again),
+                    // hou fixes: "that card" is found wherever it went (CR 400.7j), but only one really put into your hand is (CR 614.6)
+                    Step.Bind(Objects.Union(listOf(Objects.Bound(all), Objects.Where(Objects.Bound(put), ObjectFilter.InZone(Zone.Hand)))), all), again),
                 Step.Do(Effect.DealDamage(Recipients(players = Players.You), times(Value.Count(Objects.Bound(all)), m.groupValues[4].toInt()), Objects.Self)))
         }
         return null
@@ -9122,7 +9395,7 @@ internal class Sentences(
     }
 
     /** hou: sentences changing the steps before them; regexes in [Hou]. */
-    private fun houModify(sentence: String, steps: List<Step>): List<Step>? {
+    private fun houModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         val last = (steps.lastOrNull() as? Step.Do)?.effect
         // hou chunk 05: Nicol Bolas, God-Pharaoh, "Until end of turn, you may cast that card without paying its mana cost." after an exile until a
         // card is found: a permission on that card for the rest of the turn while it stays exiled (CR 611.2a, 400.7), not a cast as the ability
@@ -9142,6 +9415,17 @@ internal class Sentences(
             return steps + Step.If(arcanum.api.Condition.ObjectMatches(target, filter), then = listOf(
                 Step.Do(Effect.Reveal(Objects.Each(handOf(player)))),
                 Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.SameNameAs(target), handOf(player))), Destination(Zone.Exile)))))
+        }
+        // hou fixes: "For each creature put onto the battlefield this way, [do something to it].": once for each permanent the move before put there, about
+        // the new object it is there (CR 400.7j; [ArrivedNames]: not one a replacement effect sent elsewhere, CR 614.6)
+        Hou.FOR_EACH_PUT_ONTO_BATTLEFIELD.matchEntire(sentence)?.let { m ->
+            val move = steps.lastOrNull { ((it as? Step.Do)?.effect as? Effect.Move)?.to?.zone == Zone.Battlefield }.let { (it as? Step.Do)?.effect as? Effect.Move } ?: return null
+            val put = move.postBind?.let { Objects.Bound(it) } ?: move.objects.takeIf { it is Objects.Bound || it is Objects.Target } ?: return null
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val (it, that) = context.it to context.that
+            context.it = Objects.Bound("permanent"); context.that = context.it
+            val each = try { effect(m.groupValues[2].replaceFirstChar { c -> c.uppercase() }, context) } finally { context.it = it; context.that = that }
+            return steps + Step.ForEach(arcanum.api.Each.Objects(Objects.Where(put, filter)), bind = "permanent", steps = each ?: return null)
         }
         return null
     }
@@ -9881,7 +10165,8 @@ internal class Sentences(
             arcanum.api.Condition.Exists(Filters.all(ObjectFilter.InZone(Zone.Library), theirs), atLeast = 1)))
         val exile = listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), "opponent", together = true, steps = listOf(
                 Step.RepeatWhile(listOf(
-                    Step.Do(Effect.Move(Objects.LibraryCards(Players.Bound("opponent"), Value.Fixed(1), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
+                    // hou fixes: one a replacement effect sent elsewhere wasn't exiled (CR 614.6)
+                    Step.Do(Effect.Move(Objects.LibraryCards(Players.Bound("opponent"), Value.Fixed(1), fromTop = true), Destination(Zone.Exile), postBind = "exiled", arrivedOnly = true)),
                     Step.Do(Effect.Remember(ECL_HARVESTED, Objects.Bound("exiled")))), more))))
         // afr chunk 09: without the second sentence the cards just stay exiled
         if (m.groupValues[2].isEmpty()) return exile
@@ -11707,7 +11992,7 @@ internal class Sentences(
         domModify(sentence, steps, context)?.let { return it } // dom
         rixModify(sentence, steps, context)?.let { return it } // rix
         akhModify(sentence, steps, context)?.let { return it } // akh
-        houModify(sentence, steps)?.let { return it } // hou
+        houModify(sentence, steps, context)?.let { return it } // hou
         kldModify(sentence, steps, context)?.let { return it } // kld
         soiModify(sentence, steps, context)?.let { return it } // soi
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
@@ -13458,6 +13743,20 @@ internal class Sentences(
             val action = if (m.groupValues[2] == "scry") Effect.Scry(who, n) else Effect.Surveil(who, n)
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)),
                 bind = "player", together = true, steps = listOf(Step.May(listOf(Step.Do(action)), player = who))))
+        }
+        // hou fixes: "Each player may put two +1/+1 counters on a creature they control." Each decides and chooses in turn order (CR 101.4) and puts
+        // the counters, whoever controls this effect (CR 122.6)
+        EACH_MAY_PUT_COUNTERS.matchEntire(sentence)?.let { m ->
+            val who = Players.Bound(m.groupValues[1])
+            val kind = Counters.kind(m.groupValues[3]) ?: return null
+            val n = Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)
+            val theirs = Filters.all(Filters.noun(m.groupValues[5]) ?: return null, ObjectFilter.InZone(Zone.Battlefield), ObjectFilter.ControlledBy(PlayerFilter.Is(who)))
+            // "may … on a creature" is choosing one or none
+            val put = if (m.groupValues[4] == "each") listOf(Step.May(listOf(Step.Do(Effect.PutCounters(Objects.Each(theirs), kind, n, by = who, postBind = "countered"))), player = who))
+                else listOf(Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(0), Value.Fixed(1)), bind = "chosen", chooser = who),
+                    Step.Do(Effect.PutCounters(Objects.Bound("chosen"), kind, n, by = who, postBind = "countered")))
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)),
+                bind = m.groupValues[1], together = true, steps = put))
         }
         EACH_OPPONENT_MAY.matchEntire(sentence)?.let { m ->
             val options = m.groupValues[1].split(" or ").map { option ->
@@ -21388,6 +21687,18 @@ internal class Sentences(
                 listOf(Step.Do(search.copy(filter = Filters.all(noun, ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, Value.Fixed(v))))), Step.Do(move))
             }
         }
+        // hou fixes: "If a player does, creatures that player controls can't attack you or planeswalkers you control until your next turn." after "each
+        // player may put …": for each player who did, every creature they control by then (CR 508.1c, 611.2c)
+        IF_A_PLAYER_DOES_THEIR_CREATURES_CANT_ATTACK_YOU.matchEntire(sentence)?.let { m ->
+            val each = steps.lastOrNull() as? Step.ForEach ?: return@let
+            val last = each.steps.lastOrNull()
+            val put = ((if (last is Step.May) last.steps.lastOrNull() else last) as? Step.Do)?.effect as? Effect.PutCounters ?: return@let
+            val walkers = if (m.groupValues[1].isEmpty()) null else Objects.Each(Filters.all(ObjectFilter.Type(CardType.Planeswalker), ObjectFilter.ControlledBy(PlayerFilter.You)))
+            val theirs = Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound(each.bind))))
+            return steps.dropLast(1) + each.copy(steps = each.steps + Step.If(arcanum.api.Condition.NonEmpty(put.postBind ?: return@let), then = listOf(
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantAttack(arcanum.api.Recipients(objects = walkers, players = Players.You))),
+                    Affected.Objects(Objects.Each(theirs)), arcanum.api.Duration.UntilYourNextTurn)))))
+        }
         // rtr chunk 05: "If a player does, tap this creature and put a +1/+1 counter on it." after "any opponent may sacrifice …"
         // vow chunk 01: "If no one does, transform this creature." (no player paid)
         Rtr.IF_A_PLAYER_DOES.matchEntire(sentence)?.let { m ->
@@ -21687,8 +21998,9 @@ internal class Sentences(
             val inExile = arcanum.api.Duration.UntilCast(exiled)
             return Ability.Activated(named, Instructions(targets = listOf(target), steps = listOf(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(granted))), Affected.Objects(Objects.Target(target.name)), inExile)),
-                // for as long as it remains exiled: the card in exile, a new object once it leaves (CR 400.7)
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, arcanum.api.PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(exiled),
+                // for as long as it remains exiled: only the card in exile, not one put elsewhere instead (CR 614.6); a new object once it leaves (CR 400.7)
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, arcanum.api.PlayKind.Cast, holder = PlayerFilter.You)),
+                    Affected.Objects(Objects.Where(exiled, ObjectFilter.InZone(Zone.Exile))),
                     arcanum.api.Duration.Indefinitely)))),
                 arcanum.api.ActivationRules(timing = arcanum.api.Timing.Any, activatedBy = PlayerFilter.You))
         }
@@ -21735,10 +22047,12 @@ internal class Sentences(
             val it = Objects.Target("permanent")
             val owner = Players.OwnerOf(it)
             return Ability.Spell(Instructions(targets = listOf(target), steps = listOf(
-                Step.Pay(steps = listOf(Step.Do(Effect.Move(it, Destination(Zone.Library, libraryPosition = 0)))), payer = owner, bind = "top"),
+                Step.Pay(steps = listOf(Step.Do(Effect.Move(it, Destination(Zone.Library, libraryPosition = 0), postBind = "put"))), payer = owner, bind = "top"),
                 Step.If(arcanum.api.Condition.Did("top"),
-                    then = listOf(Step.Do(Effect.DealDamage(Recipients(players = owner), Value.Fixed(m.groupValues[3].toInt()), source = Objects.Self))),
-                    otherwise = listOf(Step.Do(Effect.Move(it, Destination(Zone.Library, libraryPosition = -1))))))))
+                    then = listOf(Step.Do(Effect.DealDamage(Recipients(players = owner), Value.Fixed(m.groupValues[3].toInt()), source = Objects.Self)))),
+                // hou fixes: one a replacement effect sent elsewhere wasn't put on top of the library (CR 614.6): it is found there (CR 400.7j)
+                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(Objects.Bound("put"), ObjectFilter.InZone(Zone.Library))),
+                    then = listOf(Step.Do(Effect.Move(Objects.Union(listOf(it, Objects.Bound("put"))), Destination(Zone.Library, libraryPosition = -1))))))))
         }
         return null
     }
@@ -21769,7 +22083,8 @@ internal class Sentences(
             val surveil = ((last as? Step.Do)?.effect as? Effect.Surveil) ?: return@let
             val filter = Fra.mvAtMostLifeGained(m.groupValues[1]) ?: Filters.noun(m.groupValues[1].removeArticle()) ?: return null
             val surveilled = Objects.Bound("surveilled")
-            return steps.dropLast(1) + Step.Do(surveil.copy(bind = "surveilled")) + Step.If(arcanum.api.Condition.ObjectMatches(surveilled, filter),
+            return steps.dropLast(1) + Step.Do(surveil.copy(bind = "surveilled")) + // hou fixes: only if it is there: exiled instead, it wasn't put into the graveyard this way (CR 614.6)
+                Step.If(arcanum.api.Condition.ObjectMatches(surveilled, Filters.all(filter, ObjectFilter.InZone(Zone.Graveyard))),
                 then = listOf(Step.Do(Effect.Move(surveilled, Destination(Zone.Hand)))))
         }
         // fra chunk 06: "If [condition], put a +1/+1 counter on that creature instead." (the step before, otherwise)
@@ -23217,6 +23532,37 @@ internal class Sentences(
     }
 
     private companion object {
+        // hou fixes: what moved "this way" ([arrivedThisWay])
+        /** hou fixes: the words for objects put into a zone "this way", by zone. */
+        val THIS_WAY_ZONES: List<Pair<Zone, Regex>> = listOf(
+            Zone.Exile to Regex("""\b(?:exiled?(?: (?:an? |another )?(?:[\w-]+ ){0,3}(?:cards?|permanents?|creatures?))?|into exile) this way\b"""),
+            Zone.Hand to Regex("""\b(?:returned(?: (?:an? |another )?(?:[\w-]+ ){0,3}(?:cards?|permanents?|creatures?))?|return \w+ or more [\w -]+|(?:in)?to (?:your|their|its owner's|their owners?'s?) hands?) this way\b"""),
+            Zone.Battlefield to Regex("""\b(?:returned|(?:on)?to the battlefield(?: tapped)?(?: under [\w' ]+ control)?) this way\b"""),
+            Zone.Library to Regex("""\binto (?:your|their|its owner's|their owners?'s?) (?:library|libraries) this way\b"""),
+            Zone.Graveyard to Regex("""\bgraveyards? this way\b"""),
+        )
+        val ACTS_ON_MOVED = Regex("""\bthen return (?:that card|those cards|it|them) to the battlefield\b|\bcast [^.]*from among them\b""")
+        /** "You may play them this turn", "you may cast that card" ([ACTS_ON_MOVED], when it is those the move named: [playsMoved]). */
+        val PLAYS_MOVED = Regex("""\b(?:play|cast) (?:them|that card|those cards|(?:one|up to \w+) of (?:them|those cards))\b""")
+        val ACTED_ON = setOf("objects", "affects", "to", "first", "second", "with", "what", "from", "attachedTo", "redirectTo", "excessTo", "creature", "card", "recipients", "onto")
+        val THIS_WAY_SENTENCE_END = Regex("""(?<=[.!])\s+""")
+        val PLAY = Regex("""\b(?:play|cast)\b""")
+        val WHILE_EXILED = Regex("""\bremains? exiled\b|\bfrom exile\b|\bexiled cards?\b""")
+        val NOT_PUT_THERE = Regex("""\bIf you (?:don't|didn't) put [^.,]*?(onto the battlefield|into your hand)\b""")
+        val EXILE = kotlinx.serialization.json.Json.encodeToJsonElement(Zone.serializer(), Zone.Exile)
+        val TYPE_APPLY = JsonPrimitive("apply")
+        val TYPE_MAY_PLAY = JsonPrimitive("may-play")
+        val TYPE_FOR_EACH = JsonPrimitive("for-each")
+        val TYPE_CHOOSE = JsonPrimitive("choose")
+        val TYPE_PAY = JsonPrimitive("pay")
+        val TYPE_AND = JsonPrimitive("and")
+        val TYPE_DO = JsonPrimitive("do")
+        val TYPE_BIND = JsonPrimitive("bind")
+        val TYPE_MOVE = JsonPrimitive("move")
+        val TYPE_CAST = JsonPrimitive("cast")
+        val TYPE_BOUND = JsonPrimitive("bound")
+        val TYPE_TARGET = JsonPrimitive("target")
+        val TYPE_NON_EMPTY = JsonPrimitive("non-empty")
         /** "other", "another": other than this object. */
         val NOT_THIS: ObjectFilter = ObjectFilter.Not(ObjectFilter.Is(Objects.Self))
 
@@ -23488,6 +23834,8 @@ internal class Sentences(
         val DISTRIBUTE_COUNTERS_AMONG = Regex("""[Dd]istribute (\w+) (\S+) counters among (?:(\w+) or (\w+)|up to (\w+)|(any number of)) target (.+)\.""")
         val DOUBLE_COUNTERS_ON_THOSE = Regex("""[Dd]ouble the number of (\S+) counters on (.+)\.""")
         val EACH_OPPONENT_MAY = Regex("""Each opponent may (.+)\.""")
+        val IF_A_PLAYER_DOES_THEIR_CREATURES_CANT_ATTACK_YOU = Regex("""If a player does, creatures that player controls can't attack you( or planeswalkers you control)? until your next turn\.""")
+        val EACH_MAY_PUT_COUNTERS = Regex("""Each (opponent|player) may put (\w+) (\S+) counters? on (an?|each) (.+) they control\.""")
         val EACH_MAY_SCRY = Regex("""Each (opponent|player) may (scry|surveil) (\w+)\.""")
         val DAMAGE_TO_EACH_WHO_DIDNT = Regex("""(.+?) deals (damage equal to its power|\d+ damage) to each opponent who didn't(?: sacrifice a permanent or discard a card this way)?\.""")
         val CHOOSE_TWO_TARGETS = Regex("""Choose target (.+?) and target (.+)\.""")
@@ -24416,7 +24764,7 @@ internal class Sentences(
                     hobSlot("creature", Filters.all(one, ObjectFilter.OwnedBy(PlayerFilter.You))).copy(onlyIf = arcanum.api.Condition.Not(kicked)),
                     hobSlot("creatures", Filters.all(many, ObjectFilter.OwnedBy(PlayerFilter.You)), min = 0, max = null).copy(onlyIf = kicked)),
                 steps = listOf(
-                    Step.Do(Effect.Move(Objects.Union(listOf(Objects.Target("creature"), Objects.Target("creatures"))), Destination(Zone.Hand), postBind = "returned")),
+                    Step.Do(Effect.Move(Objects.Union(listOf(Objects.Target("creature"), Objects.Target("creatures"))), Destination(Zone.Hand), postBind = "returned", arrivedOnly = true)),
                     Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.Upkeep, whose = PlayerFilter.Any)),
                         Instructions(steps = listOf(Step.Do(Effect.CreateToken(token, count, Players.You)))))))))
         }
@@ -29023,10 +29371,12 @@ internal class Sentences(
             if (move.to.zone != Zone.Exile) return null
             val search = steps.firstNotNullOfOrNull { (it as? Step.Do)?.effect as? Effect.Search } ?: return null
             if (Zone.Hand !in search.zones) return null
-            val count = Value.Count(Objects.Bound("exiled from hand"))
+            // hou fixes: only those really exiled count (CR 614.6)
+            val exiled = move.preBind ?: "exiled this way"
+            val count = Value.Count(Objects.Where(Objects.Bound("exiled from hand"), ObjectFilter.Is(Objects.Bound(exiled))))
             val then = if (m.groupValues[1].isEmpty()) Effect.Draw(search.library, count)
                 else Effect.CreateToken(Tokens.spec(m.groupValues[1])?.takeIf { it.first == 1 }?.second ?: return null, count, search.library)
-            return steps.dropLast(1) + Step.Bind(Objects.Where(move.objects, ObjectFilter.InZone(Zone.Hand)), "exiled from hand") + steps.last() +
+            return steps.dropLast(1) + Step.Bind(Objects.Where(move.objects, ObjectFilter.InZone(Zone.Hand)), "exiled from hand") + Step.Do(move.copy(preBind = exiled, arrivedOnly = true)) +
                 Step.Do(Effect.Shuffle(search.library)) + Step.Do(then)
         }
         // bro chunk 16: "You gain 1 life for each card exiled this way." after "Exile target player's graveyard.": the cards actually exiled
@@ -29989,9 +30339,10 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.Search(owner, ObjectFilter.SameNameAs(Objects.Bound("exiled")), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), ObjectFilter.InZone(Zone.Hand)), "fromHand"),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
+                // hou fixes: only those really exiled count (CR 614.6)
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
                 Step.Do(Effect.Shuffle(owner)),
-                Step.Do(Effect.Draw(owner, Value.Count(Objects.Bound("fromHand"))))))
+                Step.Do(Effect.Draw(owner, Value.Count(Objects.Where(Objects.Bound("fromHand"), ObjectFilter.Is(Objects.Bound("exiled this way"))))))))
         }
         // mkm chunk 03: "Search your library for a basic land card. If evidence was collected, instead search your library for a creature or land
         // card. Reveal that card, put it into your hand, then shuffle." (one search or the other, CR 701.23, 701.59c)
@@ -31117,10 +31468,12 @@ internal class Sentences(
                 val bind = move.postBind ?: "returned"
                 return steps.dropLast(1) + Step.Do(move.copy(postBind = bind)) + Step.If(arcanum.api.Condition.NonEmpty(bind), then = then)
             }
-            val moved = move.objects.takeIf { it is Objects.Bound && move.to.zone == Zone.Hand } ?: return null
+            if (move.objects !is Objects.Bound || move.to.zone != Zone.Hand) return null
             val kind = Filters.noun(if (m.groupValues[1] == "another") "another " + m.groupValues[2] else m.groupValues[2]) ?: return null
             val then = effect(m.groupValues[4].replaceFirstChar { it.uppercase() }, context) ?: return null
-            return steps + Step.If(arcanum.api.Condition.ObjectMatches(moved, kind), then = then)
+            // hou fixes: named as it moves, only if it was really returned (a replacement may exile it instead, CR 614.6)
+            val bind = move.preBind ?: "returned"
+            return steps.dropLast(1) + Step.Do(move.copy(preBind = bind)) + Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound(bind), kind), then = then)
         }
         // otj chunk 08: "If you can't, create a Treasure token." after a mandatory choice: nothing was chosen (CR 609.3)
         Otj.IF_YOU_CANT.matchEntire(sentence)?.let { m ->
@@ -33753,7 +34106,7 @@ internal class Sentences(
             return listOf(Step.May(listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely))), Players.You))
         }
         // woe chunk 09: "You may exile one or more creature cards from your graveyard. When you do, each other creature gets -X/-X until end of turn,
-        // where X is the number of cards exiled this way." (chosen as it resolves; the reflexive trigger only when some were exiled, CR 603.12;
+        // where X is the number of cards exiled this way." (chosen as it resolves; the reflexive trigger only when some were chosen to be, CR 603.12;
         // the affected set fixed as it resolves, CR 611.2c)
         Woe.MAY_EXILE_FROM_GRAVEYARD_WHEN_YOU_DO_GET_MINUS_X.matchEntire(text)?.let { m ->
             val cards = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
@@ -33763,7 +34116,8 @@ internal class Sentences(
             return listOf(
                 Step.May(listOf(Step.Choose(arcanum.api.Choice.Objects(cards, min = Value.Fixed(1), max = null), bind = "chosen", chooser = Players.You),
                     Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled"))), Players.You),
-                Step.If(arcanum.api.Condition.NonEmpty("exiled"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(steps = listOf(
+                // hou fixes: "when you do" is about doing it (CR 603.12), wherever a replacement effect sent the cards; X counts those exiled (CR 614.6)
+                Step.If(arcanum.api.Condition.NonEmpty("chosen"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(steps = listOf(
                     Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(minusX, minusX)), Affected.Objects(Objects.Each(affected)),
                         arcanum.api.Duration.EndOfTurn)))))))))
         }
@@ -33784,9 +34138,10 @@ internal class Sentences(
             return first + listOf(
                 Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(Objects.Bound(bind)), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), ObjectFilter.InZone(Zone.Hand)), "from hand"),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
+                // hou fixes: only those really exiled count (CR 614.6)
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), preBind = "exiled", arrivedOnly = true)),
                 Step.Do(Effect.Shuffle(player)),
-                Step.Do(Effect.Draw(player, Value.Count(Objects.Bound("from hand")))))
+                Step.Do(Effect.Draw(player, Value.Count(Objects.Where(Objects.Bound("from hand"), ObjectFilter.Is(Objects.Bound("exiled")))))))
         }
         // woe chunk 08: "Choose a number between 0 and 10. Destroy all creatures with power greater than or equal to the chosen number." (chosen as
         // it resolves, CR 608.2d)
@@ -34449,7 +34804,8 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), postBind = "found exiled")),
                 Step.Do(Effect.Shuffle(player)),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You, total = 1, manaAsAnyColorOnly = true)),
-                    Affected.Objects(Objects.Union(listOf(Objects.Bound("exiled"), Objects.Bound("found exiled")))),
+                    // "the exiled cards": none put elsewhere instead (CR 614.6)
+                    Affected.Objects(Objects.Where(Objects.Union(listOf(Objects.Bound("exiled"), Objects.Bound("found exiled"))), ObjectFilter.InZone(Zone.Exile))),
                     arcanum.api.Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.ControlledBy(PlayerFilter.You))))))
         }
         // neo chunk 10: "Look at the top five cards of your library. Exile one of them face down and put the rest on the bottom of your library in a random
@@ -35192,7 +35548,9 @@ internal class Sentences(
             val kind = Filters.noun(m.groupValues[1]) ?: return@let
             return listOf(Step.If(arcanum.api.Condition.ObjectMatches(card, kind), then = listOf(
                     Step.May(listOf(Step.Do(Effect.Move(card, Destination(Zone.Battlefield), postBind = "put"))), player = Players.You))),
-                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty("put")), then = listOf(Step.Do(Effect.Move(card, Destination(Zone.Hand))))))
+                // hou fixes: one a replacement effect sent elsewhere wasn't put onto the battlefield (CR 614.6) and is found there (CR 400.7j)
+                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(Objects.Bound("put"), ObjectFilter.InZone(Zone.Battlefield))),
+                    then = listOf(Step.Do(Effect.Move(Objects.Union(listOf(card, Objects.Bound("put"))), Destination(Zone.Hand))))))
         }
         // mh3 chunk 12: "Sacrifice any number of creatures. Search your library and/or graveyard for a creature card with mana value less than or equal
         // to the number of creatures sacrificed this way and put it onto the battlefield. If you search your library this way, shuffle." (library,
@@ -39632,13 +39990,17 @@ internal class Sentences(
                 arcanum.api.Duration.EndOfTurn))
         }
         // fin chunk 05: "If you put a card into your hand this way, [effect]." after "you may reveal it and put it into your hand": the optional
-        // action becomes a payment named "put" (CR 118.12)
+        // action (CR 608.2c)
         Fin.IF_YOU_PUT_A_CARD_INTO_HAND.matchEntire(sentence)?.let { m ->
             val last = steps.lastOrNull() as? Step.If ?: return null
             val may = last.then.singleOrNull() as? Step.May ?: return null
             val then = instructions(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".")?.takeIf { it.targets.isEmpty() } ?: return null
-            return steps.dropLast(1) + last.copy(then = listOf(Step.Pay(steps = may.steps, payer = may.player, bind = "put"))) +
-                Step.If(arcanum.api.Condition.Did("put"), then = then.steps)
+            // hou fixes: not if a replacement effect put it elsewhere (CR 614.6)
+            val put = thisWayName(Zone.Hand)
+            val move = (may.steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return null
+            if (move.to.zone != Zone.Hand) return null
+            return steps.dropLast(1) + last.copy(then = listOf(may.copy(steps = may.steps.dropLast(1) + Step.Do(move.copy(preBind = put, arrivedOnly = true))))) +
+                Step.If(arcanum.api.Condition.NonEmpty(put), then = then.steps)
         }
         // fin chunk 07: "If this spell was cast from a graveyard, put that card onto the battlefield instead." after putting a found card into the
         // hand (CR 608.2c)
@@ -40733,7 +41095,7 @@ internal class Sentences(
         Fin.SHUFFLE_GRAVEYARD_GAIN_PER_CARD.matchEntire(line)?.let { m ->
             val cost = cost(m.groupValues[1]) ?: return null
             val cards = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
-            return Ability.Activated(cost, Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Each(cards), Destination(Zone.Library), postBind = "shuffled")),
+            return Ability.Activated(cost, Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Each(cards), Destination(Zone.Library), postBind = "shuffled", arrivedOnly = true)),
                 Step.Do(Effect.Shuffle(Players.You)), Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Bound("shuffled")))))), rules())
         }
         // "As long as equipped creature is attacking, it has first strike and must be blocked if able." (CR 509.1c); emn chunk 02: any such words
@@ -44535,16 +44897,16 @@ internal class Sentences(
                 Step.Do(Effect.Destroy(Objects.AttachmentsOf(objects, ObjectFilter.Sub(Subtype("Equipment"))))))
         }
         // ltr chunk 08: "Exile the top card of your library. You may play that card this turn. When you play a card this way, [effect]" (CR 603.12);
-        // reaudit: "play" is casting the card or playing it as a land (CR glossary "Play"), from exile, this turn: its leaving exile any other way,
-        // or later, triggers nothing (CR 603.7b, 603.7c)
+        // reaudit: "play" is casting the card or playing it as a land (CR glossary "Play"), this turn: its moving any other way, or later, triggers
+        // nothing (CR 603.7b, 603.7c); hou fixes: from exile, or from where a replacement effect put it instead (CR 400.7j)
         Ltr.EXILE_TOP_PLAY_WHEN_YOU_PLAY.matchEntire(body)?.let { m ->
             val then = instructions(m.groupValues[1].replaceFirstChar { it.uppercase() }) ?: return@let
             val card = ObjectFilter.Is(Objects.Bound("exiled"))
             return listOf(Step.Do(Effect.Move(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
                     arcanum.api.Duration.EndOfTurn)),
-                Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(listOf(EventPattern.Cast(card, PlayerFilter.You, from = Zone.Exile),
-                    EventPattern.PlayLand(card, PlayerFilter.You, from = Zone.Exile))), then, duration = arcanum.api.Duration.EndOfTurn)))
+                Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(listOf(EventPattern.Cast(card, PlayerFilter.You),
+                    EventPattern.PlayLand(card, PlayerFilter.You))), then, duration = arcanum.api.Duration.EndOfTurn)))
         }
         // ltr chunk 08: Fell the Old Forest (CR 701.21, 701.20, 401.4)
         Ltr.FELL_THE_FOREST.matchEntire(body)?.let { m ->

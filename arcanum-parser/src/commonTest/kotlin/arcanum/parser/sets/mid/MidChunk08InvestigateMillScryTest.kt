@@ -6,6 +6,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** MID chunk 08: investigate, mill, scry and doubling (CR 701.16, 701.17, 701.22). Invented names, the real cards' oracle text. */
@@ -187,7 +188,7 @@ class MidChunk08InvestigateMillScryTest {
         ) to abilities(
             triggered(yourUpkeep,
                 Step.Choose(Choice.Objects(and(cardFilter, inZone(Zone.Graveyard)), n(0), n(1)), bind = "chosen", chooser = Players.You),
-                move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
+                move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled").thisWay(),
                 ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), creature), counters(Objects.Self))),
         ),
     )

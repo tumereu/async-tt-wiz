@@ -2,6 +2,7 @@ package arcanum.parser.sets.thb
 
 import arcanum.api.*
 import arcanum.parser.cube.*
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** The THB Mill cards (chunk 05). The invented names carry the oracle text of the real cards. */
@@ -134,7 +135,7 @@ class ThbChunk05MillTest {
         """,
     ) parsesTo abilities(
         chapter(1, mill(3, eachPlayer)),
-        chapter(2, move(target("cards"), Zone.Exile, postBind = "exiled"),
+        chapter(2, move(target("cards"), Zone.Exile, postBind = "exiled").thisWay(),
             Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Where(Objects.Bound("exiled"), creature)))),
             targets = listOf(slot("cards", and(cardFilter, inZone(Zone.Graveyard)), min = 0, max = 2))),
         chapter(3, move(target("card"), Zone.Hand), targets = listOf(slot("card", inYourGraveyard(or(creature, land))))),

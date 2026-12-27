@@ -33,6 +33,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -283,7 +284,7 @@ class HobChunk05AdventuresTest {
                 Step.Do(Effect.Move(Objects.Bound("looked"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You,
-                    condition = Condition.Exists(and(sub("Wizard"), you), atLeast = 1))), Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely))),
+                    condition = Condition.Exists(and(sub("Wizard"), you), atLeast = 1))), Affected.Objects(whileExiled()), Duration.Indefinitely))),
         ),
     )
 

@@ -43,6 +43,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -226,9 +227,9 @@ class Mh3Chunk07ConniveCrewEmergeAurasTest {
         abilities(
             Keyword.Emerge(manaCost("{5}{B}{B}"), from = artifact),
             triggered(entersSelf,
-                move(Objects.LibraryCards(opponent, n(1), fromTop = true), Zone.Exile, postBind = "exiled 0"),
-                move(Objects.Random(theirs(Zone.Graveyard), n(1)), Zone.Exile, postBind = "exiled 1"),
-                move(Objects.Random(theirs(Zone.Hand), n(1)), Zone.Exile, postBind = "exiled 2"),
+                move(Objects.LibraryCards(opponent, n(1), fromTop = true), Zone.Exile, postBind = "exiled 0").thisWay(),
+                move(Objects.Random(theirs(Zone.Graveyard), n(1)), Zone.Exile, postBind = "exiled 1").thisWay(),
+                move(Objects.Random(theirs(Zone.Hand), n(1)), Zone.Exile, postBind = "exiled 2").thisWay(),
                 doing(Effect.Cast(Objects.Union(listOf(Objects.Bound("exiled 0"), Objects.Bound("exiled 1"), Objects.Bound("exiled 2"))), PlayKind.Cast,
                     withoutPaying = true, bind = "cast", caster = Players.You, upTo = 1, resultingSpell = nonland)),
                 targets = listOf(targetOpponent)),

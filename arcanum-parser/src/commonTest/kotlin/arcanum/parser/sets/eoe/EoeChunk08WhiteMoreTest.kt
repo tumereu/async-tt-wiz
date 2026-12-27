@@ -4,6 +4,8 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -60,7 +62,7 @@ class EoeChunk08WhiteMoreTest {
                                     landsEnterTapped = true,
                                 ),
                             ),
-                            affects = Affected.Objects(objects = bound("card")),
+                            affects = Affected.Objects(whileExiled("card")),
                             duration = Duration.Indefinitely,
                         ),
                     ),
@@ -151,7 +153,7 @@ class EoeChunk08WhiteMoreTest {
                 chooser = Players.You,
             ),
             doing(Effect.Reveal(objects = bound("chosen"))),
-            doing(Effect.Move(objects = bound("chosen"), to = Destination(zone = Zone.Hand))),
+            doing(Effect.Move(objects = bound("chosen"), to = Destination(zone = Zone.Hand))).thisWayAsItWas("put into hand this way"),
             doing(
                 Effect.Move(
                     objects = Objects.Except(base = bound("seen"), minus = bound("chosen")),
@@ -159,7 +161,7 @@ class EoeChunk08WhiteMoreTest {
                 ),
             ),
             Step.If(
-                condition = Condition.Not(condition = Condition.NonEmpty(name = "chosen")),
+                condition = Condition.Not(condition = Condition.NonEmpty(name = "put into hand this way")),
                 then = listOf(doing(Effect.PutCounters(objects = Objects.Self, kind = p1p1, amount = n(1)))),
             ),
         ),

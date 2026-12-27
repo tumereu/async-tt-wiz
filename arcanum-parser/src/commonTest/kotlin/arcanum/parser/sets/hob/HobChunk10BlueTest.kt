@@ -31,6 +31,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -210,7 +211,7 @@ class HobChunk10BlueTest {
         spell(
             Step.Do(Effect.Counter(target("spell"))),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(slot("spell", spellFilter)),
             replacements = listOf(Mechanic.Replacement(EventPattern.ZoneChange(and(ObjectFilter.Is(target("spell")), permanentCard), from = Zone.Stack, to = Zone.Graveyard),
                 instead = Instructions(steps = listOf(Step.Do(Effect.Move(Objects.EventObject(EventRole.Before), Destination(Zone.Exile), postBind = "exiled"))))))),

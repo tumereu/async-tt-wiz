@@ -127,7 +127,8 @@ internal object Legality {
         val o = snap.state.obj(card) ?: return emptyList()
         return snap.view[card]?.mechanics.orEmpty().mapNotNull { applied ->
             val m = applied.mechanic as? Mechanic.MayPlay ?: return@mapNotNull null
-            if (m.from != o.zone) return@mapNotNull null
+            // hou fixes: or in the zone the granting effect found it in (CR 400.7j)
+            if (m.from != o.zone && !foundElsewhere(applied, card)) return@mapNotNull null
             // A card in a hand is cast by its owner (CR 601.2, "from their hand")
             if (o.zone == Zone.Hand && o.owner != player) return@mapNotNull null
             if (m.how == (if (kind == PlayKind.Cast) PlayKind.Land else PlayKind.Cast)) return@mapNotNull null
@@ -142,6 +143,10 @@ internal object Legality {
             Permission(source = applied.source, ability = applied.origin, effect = applied.effect) to applied
         }
     }
+
+    /** hou fixes, CR 400.7j: whether [applied], a permission to play cards from exile, lets [card] be played from where the effect that grants it found it. */
+    fun foundElsewhere(applied: AppliedMechanic, card: ObjectId): Boolean = (applied.mechanic as? Mechanic.MayPlay)?.from == Zone.Exile &&
+        (applied.names[arcanum.engine.resolution.Effects.PLAYED_FROM_ELSEWHERE] as? arcanum.engine.state.NamedValue.Objects)?.ids?.contains(card) == true
 
     private fun usedThisTurn(snap: Snapshot, applied: AppliedMechanic): Int {
         val source = applied.source ?: return 0

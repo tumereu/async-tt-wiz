@@ -36,6 +36,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /*
@@ -480,7 +481,7 @@ class Mh3Chunk02EnergyTest {
             getEnergy(3),
             *payAnyAmountOfEnergy.toTypedArray(),
             Step.ForEach(Each.Players(Players.Each(PlayerFilter.Any)), "player", listOf(Step.May(listOf(
-                move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("player"))))), Zone.Exile, postBind = "exiled"),
+                move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("player"))))), Zone.Exile, postBind = "exiled").thisWay(),
                 doing(Effect.Draw(Players.Bound("player"), energyPaid))), player = Players.Bound("player"))), together = true),
             ifThen(Condition.Compare(energyPaid, Comparison.AtLeast, n(7)),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),

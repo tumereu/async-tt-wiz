@@ -24,6 +24,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /*
@@ -192,9 +193,9 @@ class Mh3Chunk13DevoidTest {
         triggered(enters(and(land, you)),
             Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "top")),
             ifThen(Condition.ObjectMatches(Objects.Bound("top"), creature),
-                Step.Pay(null, steps = listOf(Step.Do(Effect.Reveal(Objects.Bound("top"))), move(Objects.Bound("top"), Zone.Hand)),
+                Step.Pay(null, steps = listOf(Step.Do(Effect.Reveal(Objects.Bound("top"))), move(Objects.Bound("top"), Zone.Hand).thisWayAsItWas("put into hand this way")),
                     payer = Players.You, mandatory = false, bind = "kept")),
-            ifThen(Condition.Not(Condition.Did("kept")), Step.May(listOf(move(Objects.Bound("top"), Zone.Graveyard)), Players.You)),
+            ifThen(Condition.Not(Condition.NonEmpty("put into hand this way")), Step.May(listOf(move(Objects.Bound("top"), Zone.Graveyard)), Players.You)),
             abilityWord = "Landfall"),
     )
 

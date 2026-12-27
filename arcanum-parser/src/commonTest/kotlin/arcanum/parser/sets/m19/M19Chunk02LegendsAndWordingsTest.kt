@@ -44,6 +44,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -370,7 +371,7 @@ class M19Chunk02LegendsAndWordingsTest {
         spell(
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(7), fromTop = true), Players.You, bind = "looked")),
             Step.Choose(Choice.Objects(creature, n(0), n(1), from = Objects.Bound("looked")), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "put"),
+            move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "put").thisWay(),
             doing(Effect.Move(Objects.Except(Objects.Bound("looked"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             ifThen(Condition.And(listOf(Condition.NonEmpty("put"), Condition.ObjectMatches(Objects.Bound("put"), creature))),
                 reflexive(damage(power(Objects.Bound("put")), toObjects(target("creature")), source = Objects.Bound("put")),

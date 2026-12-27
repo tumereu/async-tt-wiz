@@ -37,6 +37,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -114,7 +115,7 @@ class EclChunk13RedTest {
         spell(damage(Value.Announced(name = "X"), toObjects(target("creature"))),
             doing(Effect.CreateDelayedTrigger(on(EventPattern.ZoneChange(ObjectFilter.Is(target("creature")), from = Zone.Battlefield, to = Zone.Graveyard)),
                 Instructions(steps = listOf(
-                    move(Objects.LibraryCards(Players.You, power(Objects.EventObject(EventRole.Before)), fromTop = true), Zone.Exile, postBind = "exiled"),
+                    move(Objects.LibraryCards(Players.You, power(Objects.EventObject(EventRole.Before)), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
                     Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("exiled")), bind = "chosen", chooser = Players.You),
                     doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
                         arcanum.api.Affected.Objects(Objects.Bound("chosen")), Duration.UntilEndOfYourNextTurn)))),

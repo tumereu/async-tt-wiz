@@ -7,6 +7,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.whenThisEnters
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 class ZnrChunk02LandfallTest {
@@ -189,7 +190,7 @@ class ZnrChunk02LandfallTest {
         triggered(landfall,
             Step.Do(Effect.Move(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), to = Destination(Zone.Exile), postBind = "exiled")),
             Step.Do(Effect.Remember("exiled", Objects.Bound("exiled"))),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(whileExiled()), Duration.Indefinitely)),
             abilityWord = landfallWord),
         Ability.Triggered(
             trigger = stepBegins(TurnStep.End, PlayerFilter.You),

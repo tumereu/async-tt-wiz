@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Strixhaven chunk 04: doubling (CR 701.10), equip (CR 702.6), fight (CR 701.14), mill (CR 701.17) and Treasure (CR 111.10a). */
@@ -301,7 +302,7 @@ class StxChunk04DoubleEquipFightMillTreasureTest {
         text = "Exile the top X cards of your library. For each land card exiled this way, create a Treasure token. For each blue card exiled this way, draw a card. For each red card exiled this way, Capstone of Learning deals 1 damage to each opponent.",
     ) parsesTo abilities(
         spell(
-            move(Objects.LibraryCards(Players.You, Value.Announced("X"), fromTop = true), Zone.Exile, postBind = "exiled"),
+            move(Objects.LibraryCards(Players.You, Value.Announced("X"), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
             createTreasure(exiled(land)),
             doing(Effect.Draw(Players.You, exiled(ObjectFilter.OfColor(ColorRef.Literal(Color.Blue))))),
             damage(exiled(ObjectFilter.OfColor(ColorRef.Literal(Color.Red))), eachOpponent),

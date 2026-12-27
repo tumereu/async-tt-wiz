@@ -45,6 +45,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Murders at Karlov Manor chunk 10: putting cards onto the battlefield and returning them (CR 400.7, 303.4f, 708), revealing and piles
@@ -241,7 +242,7 @@ class MkmChunk10EffectsAndTriggersTest {
             doing(Effect.Reveal(Objects.Bound("chosen"))),
             ifThen(
                 Condition.ObjectMatches(Objects.Bound("chosen"), manaValue(Comparison.AtMost, 2)),
-                Step.May(listOf(move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "put"), untilEndOfTurn(Objects.Bound("put"), haste)), player = Players.You),
+                Step.May(listOf(move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "put").thisWay(), untilEndOfTurn(Objects.Bound("put"), haste)), player = Players.You),
             ),
             ifThen(Condition.Not(Condition.NonEmpty("put")), move(Objects.Bound("chosen"), Zone.Hand)),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),

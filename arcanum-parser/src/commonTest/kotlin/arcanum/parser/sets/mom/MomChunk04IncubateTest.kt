@@ -19,6 +19,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** MOM chunk 04: incubate, part 2 (CR 701.53, 111.10i). */
@@ -177,7 +178,7 @@ class MomChunk04IncubateTest {
         text = "Exile all creatures. Incubate X, where X is the number of creatures exiled this way. ${incubateReminder("X")}",
     ) parsesTo abilities(
         spell(
-            move(Objects.Each(creature), Zone.Exile, postBind = "exiled"),
+            move(Objects.Each(creature), Zone.Exile, postBind = "exiled").thisWay(),
             doing(Effect.Action(arcanum.api.KeywordAction.Incubate(Value.Count(Objects.Bound("exiled"))))),
         ),
     )

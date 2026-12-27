@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** ELD chunk 11: moves (returns to hand, exile until leaves), play-from-exile permissions, two Adventure cards, a returning graveyard card. */
@@ -51,7 +52,7 @@ class EldChunk11MoveTest {
             You may play an additional land this turn.
         """,
     ) parsesTo abilities(spell(
-        move(Objects.LibraryCards(Players.You, n(5), fromTop = true), Zone.Exile, postBind = "exiled"),
+        move(Objects.LibraryCards(Players.You, n(5), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
         doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
             Affected.Objects(Objects.Bound("exiled")), Duration.UntilEndOfYourNextTurn)),
         doing(Effect.ApplyMechanics(listOf(Mechanic.ExtraLandPlays(1)), Affected.Players(Players.You), Duration.EndOfTurn)),

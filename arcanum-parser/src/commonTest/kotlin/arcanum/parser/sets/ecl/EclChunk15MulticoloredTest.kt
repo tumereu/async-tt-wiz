@@ -33,6 +33,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -151,7 +152,7 @@ class EclChunk15MulticoloredTest {
             val theirs = ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("opponent")))
             spell(
                 Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), "opponent", together = true, steps = listOf(Step.RepeatWhile(listOf(
-                    move(Objects.LibraryCards(Players.Bound("opponent"), n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
+                    move(Objects.LibraryCards(Players.Bound("opponent"), n(1), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
                     doing(Effect.Remember("harvested", Objects.Bound("exiled")))),
                     Condition.And(listOf(
                         Condition.Compare(Value.Of(NumericProperty.ManaValue, Objects.Where(Objects.Remembered("harvested"), theirs), arcanum.api.Combine.Total),

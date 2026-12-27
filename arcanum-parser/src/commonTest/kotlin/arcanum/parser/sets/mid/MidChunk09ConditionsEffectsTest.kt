@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** MID chunk 09: conditions and effects the parser hadn't read (prevention from spells, noted life totals, cards with disturb, granted mana of
@@ -289,7 +290,7 @@ class MidChunk09ConditionsEffectsTest {
             Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("looked")), bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
             Step.Do(Effect.Move(Objects.Except(Objects.Bound("looked"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
-            untilEndOfTurn(Objects.Bound("exiled"), Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You))),
+            untilEndOfTurn(whileExiled(), Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You))),
     )
 
     // CR 604.3 (characteristic-defining power); CR 508.4: tokens put onto the battlefield attacking each opponent or a planeswalker they control

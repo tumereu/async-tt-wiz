@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /*
@@ -172,7 +173,7 @@ class OtjChunk04CrimeTest {
         crime(
             counters(Objects.Self),
             Step.Choose(Choice.Objects(and(cardFilter, inZone(Zone.Graveyard)), n(0), n(1)), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
+            move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled").thisWay(),
             ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), creature),
                 Step.May(listOf(doing(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(Objects.Bound("exiled"))), Affected.Objects(Objects.Self), Duration.EndOfTurn))),
                     Players.You)),

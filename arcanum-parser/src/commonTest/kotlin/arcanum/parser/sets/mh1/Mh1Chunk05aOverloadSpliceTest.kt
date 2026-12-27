@@ -21,7 +21,7 @@ class Mh1Chunk05aOverloadSpliceTest {
         val who = PlayerFilter.Where(Condition.Compare(Value.Count(theirs(Players.Tested)), Comparison.AtLeast, n(1)))
         val player = Players.Bound("player")
         return listOf(
-            Step.Do(Effect.Move(exiled, Destination(Zone.Exile), preBind = "exiled")),
+            Step.Do(Effect.Move(exiled, Destination(Zone.Exile), preBind = "exiled", arrivedOnly = true)),
             Step.ForEach(Each.Players(Players.Each(who)), "player", listOf(
                 Step.Do(Effect.Search(player, basicLand(), max = Value.Count(theirs(player)), zones = listOf(Zone.Library), bind = "found", searcher = player)),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = true, controller = player))),

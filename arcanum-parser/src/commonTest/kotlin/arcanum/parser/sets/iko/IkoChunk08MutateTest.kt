@@ -17,6 +17,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /** IKO chunk 08: mutate, part 2. Invented names, the real cards' oracle text. */
@@ -149,8 +150,8 @@ class IkoChunk08MutateTest {
         activated(cost(mana("{1}"), tap),
             Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "seen")),
             ifThen(Condition.ObjectMatches(Objects.Bound("seen"), land),
-                Step.Pay(steps = listOf(move(Objects.Bound("seen"), Zone.Battlefield)), payer = Players.You, bind = "put")),
-            ifThen(Condition.Not(Condition.Did("put")), move(Objects.Bound("seen"), Zone.Hand))),
+                Step.Pay(steps = listOf(move(Objects.Bound("seen"), Zone.Battlefield).thisWayAsItWas("put onto the battlefield this way")), payer = Players.You, bind = "put")),
+            ifThen(Condition.Not(Condition.NonEmpty("put onto the battlefield this way")), move(Objects.Bound("seen"), Zone.Hand))),
     )
 
     // CR 702.140d, 702.36a (flash)

@@ -584,7 +584,7 @@ class Chunk21CountersTriggersAndLinkedArtifactsTest {
                     max = Value.Fixed(1),
                 )),
                 steps = listOf(
-                    Step.Do(Effect.Move(Objects.Target("card"), to = Destination(Zone.Exile), postBind = "exiled")),
+                    Step.Do(Effect.Move(Objects.Target("card"), to = Destination(Zone.Exile), postBind = "exiled")).thisWay(),
                     Step.Do(Effect.Remember("exiled", Objects.Bound("exiled"))),
                     Step.If(
                         condition = Condition.ObjectMatches(Objects.Bound("exiled"), creature),

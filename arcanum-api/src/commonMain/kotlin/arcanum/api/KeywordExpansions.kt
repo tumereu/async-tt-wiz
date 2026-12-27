@@ -689,8 +689,9 @@ object KeywordExpansions {
         is KeywordAction.Connive -> listOf(Step.ForEach(Each.Objects(action.objects), "conniver", listOf(
             Step.Do(Effect.Draw(Players.ControllerOf(Objects.Bound("conniver")), action.count)),
             Step.Do(Effect.Discard(Players.ControllerOf(Objects.Bound("conniver")), action.count, preBind = "connived", filter = ObjectFilter.Any)),
+            // hou fixes: "that player puts" them: the conniving permanent's controller, whoever controls the effect
             Step.Do(Effect.PutCounters(Objects.Bound("conniver"), CounterKind.PowerToughness(1, 1), Value.Count(Objects.Where(
-                Objects.Bound("connived"), ObjectFilter.Not(ObjectFilter.Type(CardType.Land)))))))))
+                Objects.Bound("connived"), ObjectFilter.Not(ObjectFilter.Type(CardType.Land)))), by = Players.ControllerOf(Objects.Bound("conniver")))))))
         // CR 701.39a: put N +1/+1 counters on a creature with the least toughness among creatures you control
         is KeywordAction.Bolster -> {
             val mine = ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You)))
@@ -743,7 +744,8 @@ object KeywordExpansions {
             Step.If(Condition.And(listOf(Condition.Chose("endure", ENDURE_COUNTERS), Condition.ObjectMatches(action.objects,
                 ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Battlefield), ObjectFilter.Not(ObjectFilter.HasStatus(Status.PhasedOut))))))),
                 then = listOf(
-                    Step.Do(Effect.PutCounters(action.objects, CounterKind.PowerToughness(1, 1), action.count, postBind = "endured")),
+                    Step.Do(Effect.PutCounters(action.objects, CounterKind.PowerToughness(1, 1), action.count, postBind = "endured",
+                        by = Players.ControllerOf(action.objects))), // hou fixes: its controller puts them
                     Step.If(Condition.Not(Condition.NonEmpty("endured")), then = listOf(spiritFor(action)))),
                 otherwise = listOf(spiritFor(action))))))
         // CR 701.48a: you may reveal a Lesson card you own from outside the game and put it into your hand, or discard a card to draw a

@@ -29,6 +29,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -105,7 +106,7 @@ class DftChunk12BlackTest {
                     doing(Effect.LookAt(Objects.LibraryCards(Players.EventPlayer, n(1), fromTop = true), controller, bind = "looked")),
                     doing(Effect.Move(Objects.Bound("looked"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
                     doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.Is(controller), manaAsAnyColor = true)),
-                        Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)))))
+                        Affected.Objects(whileExiled()), Duration.Indefinitely)))))
         },
     )
 

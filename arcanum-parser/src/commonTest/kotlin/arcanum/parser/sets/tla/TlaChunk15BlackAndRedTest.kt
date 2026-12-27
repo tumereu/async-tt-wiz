@@ -33,6 +33,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -113,7 +114,7 @@ class TlaChunk15BlackAndRedTest {
         pt = "2/3",
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(entersOrAttacksSelf, move(target("card"), Zone.Exile, postBind = "exiled"),
+        triggered(entersOrAttacksSelf, move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             Step.If(Condition.ObjectMatches(Objects.Bound("exiled"), creature), then = listOf(createClue)),
             targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard)), min = 0))),
         triggered(drawSecondCard, loseLife(1, Players.Each(PlayerFilter.Opponent)), gainLife(1)),

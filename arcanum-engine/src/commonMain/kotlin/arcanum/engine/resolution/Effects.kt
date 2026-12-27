@@ -105,7 +105,9 @@ internal object Effects {
                     val view = act.view()
                     // CR 122.1c: shield counters replace the destruction as the batch moves (Actions.move)
                     val ok = ids.filter { id -> view[id]?.has { it == Mechanic.Indestructible } != true }
-                    batch += Batched(scope, ok.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Destroyed)) }, effect.postBind, effect.noRegeneration)
+                    batch += Batched(scope, ok.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Destroyed)) }, effect.postBind, effect.noRegeneration,
+                        // hou sweep: only those really destroyed (CR 701.8a, 702.12b), as when they are destroyed alone
+                        then = { moved -> effect.preBind?.let { scope.bind(it, NamedValue.Objects(ok.filter { id -> id in moved })) } })
                 } else {
                     val moved = Actions.destroy(act, cause, ids, effect.noRegeneration)
                     scope.bind(effect.preBind, NamedValue.Objects(moved.keys.toList()))
@@ -117,9 +119,10 @@ internal object Effects {
                 // another player has gained control of it)
                 val by = effect.by?.let { scope.players(it).toSet() }
                 val ids = onBattlefield(scope, effect.objects).filter { by == null || act.controllerOf(it) in by }
-                scope.bind(effect.preBind, NamedValue.Objects(ids))
-                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.causedBy) }
-                    .map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
+                // hou sweep: one that can't be sacrificed wasn't (CR 101.2): it isn't among those "sacrificed this way"
+                val able = ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.causedBy) }
+                scope.bind(effect.preBind, NamedValue.Objects(able))
+                moveOrBatch(scope, able.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
             }
             is Effect.Move -> move(scope, effect)
             is Effect.Draw -> scope.players(effect.players).forEach { p ->

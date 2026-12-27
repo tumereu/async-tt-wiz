@@ -705,7 +705,11 @@ internal object Payment {
                 }
             }
             // msh: "Get five poison counters" (ward, CR 122.1)
-            is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(player), part.kind, eval.value(part.amount), listOf(Meaning.Paid))
+            is CostPart.GetCounters -> {
+                // hou sweep: a player who can't get the counters can't pay with them ("Players can't get counters", CR 118.3)
+                if (eval.value(part.amount) > 0 && !Actions.canPutCounters(act, cause, TargetRef.Player(player), part.kind)) refuse("You can't get counters")
+                Actions.putCounters(act, cause, TargetRef.Player(player), part.kind, eval.value(part.amount), listOf(Meaning.Paid))
+            }
             is CostPart.PutCounters -> {
                 val n = eval.value(part.amount)
                 // hou chunk 06: a cost that puts counters where they can't be put can't be paid ("Counters can't be put on artifacts, creatures,
@@ -721,6 +725,8 @@ internal object Payment {
                     .sumOf { (it.mechanic as? arcanum.api.Mechanic.AdditionalLoyaltyCost)?.amount ?: 0 }
                 val o = s.obj(plan.sourceId) ?: refuse("It's gone")
                 if (n < 0 && o.counters(CounterKind.Loyalty) < -n) refuse("Not enough loyalty")
+                // hou sweep: a planeswalker loyalty counters can't be put on (it is a creature too) can't pay a cost that puts them (CR 118.3, 606.4)
+                if (n > 0 && !Actions.canPutCounters(act, cause, TargetRef.Object(plan.sourceId), CounterKind.Loyalty)) refuse("Counters can't be put on it")
                 if (n > 0) Actions.putCounters(act, cause, TargetRef.Object(plan.sourceId), CounterKind.Loyalty, n, listOf(Meaning.Paid))
                 else if (n < 0) recorder.record(Changes.counters(s, TargetRef.Object(plan.sourceId), CounterKind.Loyalty, n, listOf(Meaning.Paid)))
             }

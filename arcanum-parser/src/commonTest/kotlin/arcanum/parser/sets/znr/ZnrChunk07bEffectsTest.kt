@@ -67,7 +67,8 @@ class ZnrChunk07bEffectsTest {
     ) parsesTo abilities(
         spell(
             choose(and(land, you), Value.Announced("X"), Value.Announced("X"), "sacrificed"),
-            doing(Effect.Sacrifice(bound("sacrificed"), postBind = "sacrificed")),
+            // CR 608.2h: a land as it last existed on the battlefield
+            doing(Effect.Sacrifice(bound("sacrificed"), preBind = "sacrificed")),
             doing(Effect.Draw(Players.You, Value.Count(Objects.Where(bound("sacrificed"), land)))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.ExtraLandPlays(0, amount = Value.Announced("X"))), Affected.Players(Players.You), Duration.EndOfTurn)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(and(land, you), to = Zone.Battlefield),

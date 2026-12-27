@@ -103,8 +103,11 @@ internal object Costs {
             // cr 05: 0 life can always be paid, at any life total (CR 118.3b, 119.4b)
             is CostPart.PayLife -> scope.value(part.amount).let { n -> n <= 0 || state.player(payer).life >= n && !Actions.cantLoseLife(scope.act, payer) } // mh3: CR 119.8
             is CostPart.PayEnergy -> state.player(payer).counters(CounterKind.Energy) >= scope.value(part.amount)
-            is CostPart.GetCounters -> true
-            is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
+            // hou sweep: not by a player who can't get them (CR 118.3)
+            is CostPart.GetCounters -> scope.value(part.amount) <= 0 ||
+                Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), arcanum.engine.state.TargetRef.Player(payer), part.kind)
+            is CostPart.Loyalty -> scope.value(part.amount) == 0 || scope.value(part.amount) > 0 &&
+                scope.self?.let { Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), arcanum.engine.state.TargetRef.Object(it), CounterKind.Loyalty) } != false ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)
             is CostPart.Mill -> state.cardsIn(Zone.Library, payer).size >= scope.value(part.count)
             // mkm fix: only a choice the source keeps can be revealed (CR 118.3)

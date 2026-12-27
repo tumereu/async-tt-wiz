@@ -54,6 +54,14 @@ internal object EventMatcher {
         if (change is Change.Simultaneous) change.parts.flatMap { instances(e, pattern, it, proposed, door, history) }
         else partInstances(e, pattern, change, proposed, door, history)
 
+    /** cr 28: [e] reading the source of [d], damage of the [history], as it was when it dealt it, its controller then too (CR 702.173a, 702.76a,
+     * 608.2h): not as it has become since. */
+    private fun sourceThen(e: Evaluator, d: arcanum.engine.change.DamageDealt, history: Boolean): Evaluator {
+        val seen = d.sourceSeen?.takeIf { history } ?: return e
+        val then = seen.characteristics?.let { CharacteristicsThenBoard(e.board, d.source, it) } ?: e.board
+        return Evaluator(seen.controller?.let { ControllerThenBoard(then, d.source, it) } ?: then, e.ctx)
+    }
+
     private fun partInstances(e: Evaluator, pattern: EventPattern, change: Change, proposed: Boolean, door: Int?, history: Boolean): List<TriggerEvent> = when (pattern) {
         is EventPattern.ZoneChange -> {
             // tmt backfill: an object that left its zone is tested as it last existed, its controller too (CR 603.10a,
@@ -132,7 +140,7 @@ internal object EventMatcher {
         is EventPattern.Damage -> (change as? Change.Damage)?.dealt.orEmpty().filter { d ->
             // ltr chunk 07: "is dealt excess damage" (CR 120.4a): only the part over lethal, its amount the excess
             (!pattern.excess || d.excess > 0) && (pattern.combat == null || pattern.combat == d.combat) &&
-                e.matches(pattern.source, d.source) && recipient(e, pattern.to, d.recipient)
+                sourceThen(e, d, history).matches(pattern.source, d.source) && recipient(e, pattern.to, d.recipient)
         }.let { parts ->
             // rvr fixes: one occurrence per source and recipient, per recipient ("is dealt damage") or per source ("deals damage"),
             // as the wording says (CR 603.2c); a group's amount is its total

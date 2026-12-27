@@ -314,20 +314,21 @@ internal object Resolution {
     }
 
     /** dmr sweep: the delayed triggered abilities the resolving permanent spell's static abilities create as the permanent it becomes
-     * enters ([Mechanic.DelayedTriggerAsEnters], CR 608.3g: dash, blitz), read from the spell, controlled by its controller as it resolves
+     * enters ([Mechanic.DelayedTriggerAsEnters], CR 608.3g: dash, blitz, warp), read from the spell, controlled by its controller as it resolves
      * (CR 603.7d); "this" in them is the spell, [arcanum.api.Objects.SelfAfter] the permanent. Each is made with its timestamp once the
-     * permanent has entered. */
-    private fun delayedAsEnters(act: Act, item: StackItem): List<(Long) -> Change> {
+     * permanent has entered. cr 28, CR 608.3f, 707.10: for a copy of a spell too, whose token isn't its next object, so that is named to them. */
+    private fun delayedAsEnters(act: Act, item: StackItem): List<(Long, ObjectId) -> Change> {
         val wanted = act.view()[item.id]?.characteristics?.abilities.orEmpty().mapNotNull { it.ability as? Ability.Static }
             .flatMap { it.mechanics.filterIsInstance<Mechanic.DelayedTriggerAsEnters>() }
         if (wanted.isEmpty()) return emptyList()
         val controller = controllerOf(act, item)
         val e = act.evaluator(Context(controller, item.id))
         val snapshot = act.snapshot(item.id)
-        return wanted.filter { m -> m.condition?.let { e.holds(it) } ?: true }.map { m -> { ts: Long ->
+        return wanted.filter { m -> m.condition?.let { e.holds(it) } ?: true }.map { m -> { ts: Long, entered: ObjectId ->
             Change.DelayedTriggerAdded(arcanum.engine.state.DelayedTrigger(
                 id = arcanum.engine.state.EffectId("D$ts"), trigger = m.trigger, instructions = m.instructions, source = item.id,
-                controller = controller, timestamp = ts, createdTurn = act.state.turn.number, snapshots = listOfNotNull(snapshot)))
+                controller = controller, timestamp = ts, createdTurn = act.state.turn.number, snapshots = listOfNotNull(snapshot),
+                names = if (item.kind is StackItemKind.SpellCopy) Bindings.EMPTY.with(arcanum.engine.query.Evaluator.SELF_AFTER, NamedValue.Objects(listOf(entered))) else Bindings.EMPTY))
         } }
     }
 
@@ -358,12 +359,14 @@ internal object Resolution {
                 // cr 14, CR 702.140c, 707.10: a copy of a mutating creature spell with a legal target merges with it instead
                 if (arcanum.engine.mutate.Mutate.mutatingCopy(item) && arcanum.engine.mutate.Mutate.resolveCopy(act, item, values, cause.controller)) return
                 val attachTo = if (c.subtypes.any { it.name == "Aura" }) item.targets.values.flatten().firstOrNull() else null
+                val delayed = delayedAsEnters(act, item)
                 arcanum.engine.casting.KeptGrants.asItResolves(act.recorder, item.id, becomes = item.id, item.controller)
                 act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(meaning)))
                 // CR 110.2b, 111.13: under the player who put the copy on the Stack by default; an effect that gave another player control of
                 // it, or changed it, goes on applying to the token ([Actions.createTokensTogether])
                 Actions.createTokens(act, cause, values, 1, cause.controller, attachTo = attachTo,
-                    fromSpellCopy = item.cast, defaultController = item.controller)
+                    fromSpellCopy = item.cast, defaultController = item.controller).forEach { token ->
+                    if (act.state.obj(token)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), token)) } }
                 return
             }
         }
@@ -396,7 +399,7 @@ internal object Resolution {
             // player control of the spell (or changed it) goes on applying to the permanent (CR 400.7a; Effects.applyMechanics follows it)
             val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = cause.controller, defaultController = item.controller,
                 meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memory)))[item.id]
-            if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp())) }
+            if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), entered)) }
             return
         }
         // CR 716.3d: a resolving Adventure is exiled instead, and its controller may play the card from exile later (fin: a land card, a Town,

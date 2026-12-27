@@ -1,0 +1,1 @@
+2: A creature with negative power now counts as 0 where a card gives +X/+X, extra damage, scrying, cards to draw or anything else equal to its power, and such a scry or surveil no longer stops the game.

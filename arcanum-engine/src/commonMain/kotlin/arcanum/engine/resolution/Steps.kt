@@ -34,6 +34,8 @@ internal class Batched(
     val attackChosen: Boolean = false,
     /** khm fixes: the rest of the move's effect, once its objects have moved (what each became). */
     val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
+    /** cr 32: a destruction's name for the permanents destroyed "this way", as they were: only those that moved (CR 608.2c, 702.12b). */
+    val destroyed: String? = null,
 )
 
 /**
@@ -286,6 +288,7 @@ internal object Steps {
         if (moving.isEmpty()) return
         val moved = Actions.move(act, cause, moving.flatMap { it.moves }, noRegeneration = moving.any { it.noRegeneration })
         moving.forEach { b ->
+            b.destroyed?.let { name -> b.scope.bind(name, NamedValue.Objects(b.moves.map { it.id }.filter { it in moved })) }
             b.scope.bind(b.postBind, NamedValue.Objects(b.moves.flatMap { moved.all(it.id) }))
         }
         moving.forEach { b -> b.then?.invoke(moved) }

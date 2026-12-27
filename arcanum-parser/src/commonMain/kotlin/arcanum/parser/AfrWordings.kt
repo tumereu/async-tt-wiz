@@ -85,7 +85,8 @@ internal object Afr {
     // afr chunk 03: "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token."
     val CREATE_THOSE_PLUS_ADDITIONAL = Regex("""If you would create one or more ([A-Z]\w+) tokens, instead create those tokens plus an additional (\1) token\.""")
     // afr chunk 03: "Search your library for a card." on its own (the sentences after it move the card)
-    val SEARCH_FOR_A = Regex("""Search your library for (an? [^,]+?)\.""")
+    // bfz chunk 05: also a list of types ("a creature, instant, or sorcery card with …")
+    val SEARCH_FOR_A = Regex("""Search your library for (an? (?:(?:\w+, )+or )?[^,]+?)\.""")
     // afr chunk 04: "you may have this Equipment become a 2/1 Construct artifact creature with flying and ward {1}. If you do, it isn't an
     // Equipment." (read as "… becomes …")
     val YOU_MAY_HAVE_BECOME = Regex("""[Yy]ou may have (.+?) become (an? [^.]+?)\.(?: If you do, (?:it|this \w+) isn't an? ([A-Z]\w+)\.)?""")

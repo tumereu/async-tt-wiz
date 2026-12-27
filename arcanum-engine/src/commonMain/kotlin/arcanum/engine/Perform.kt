@@ -169,6 +169,8 @@ internal object Perform {
      * loop" ([Loops.capped]). */
     fun checks(recorder: Recorder): Progress {
         while (true) {
+            // cr 29, CR 104.1: the game ended as an effect made a player win or lose: no state-based action changes that
+            if (GameEnd.over(recorder.state)) return Progress.Done
             Loops.capped(recorder)?.let { return it }
             recorder.rounds++
             val before = recorder.changes.size

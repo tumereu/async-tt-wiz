@@ -650,10 +650,10 @@ internal object Legality {
         face.manaCost?.symbols.orEmpty().any { it is arcanum.api.ManaSymbol.Variable } &&
             (1..X_CONSIDERED).any { x -> !cantCastBy(snap, player, card, x) }
 
-    /** Whether the caster chooses X casting the spell under [permission] with [alternative] (as [Plan.xOnlyZero] judges it): not when it is
-     * cast without paying its mana cost, or for an alternative cost that doesn't include X; then X is 0 (CR 107.3b). */
-    private fun xChosen(permission: Mechanic.MayPlay?, alternative: Mechanic.AlternativeCost?): Boolean = permission?.withoutPaying != true &&
-        (permission?.cost ?: alternative?.cost)?.let { Costs.mentionsX(listOf(Costs.Contribution("alternative", it))) } != false
+    /** Whether the caster chooses the X of a mana cost with {X} casting the spell under [permission] with [alternative] ([Plan.xOnlyZero]): not
+     * when it is cast without paying its mana cost, or for an alternative cost that doesn't include X; then X is 0 (CR 107.3b). */
+    internal fun xChosen(permission: Mechanic.MayPlay?, alternative: Mechanic.AlternativeCost?): Boolean = permission?.withoutPaying != true &&
+        (permission?.cost ?: alternative?.cost)?.let { Costs.includesX(it) } != false
 
     /** The greatest X [someXEscapes] tries. */
     private const val X_CONSIDERED = 100

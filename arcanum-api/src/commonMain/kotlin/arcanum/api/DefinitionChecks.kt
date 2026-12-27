@@ -366,7 +366,9 @@ object DefinitionChecks {
         val alternativeX = abilities.any { a ->
             val ability = runCatching { json.decodeFromJsonElement(Ability.serializer(), a) }.getOrNull()
             // khm chunk 01: a foretell cost with {X} ("Foretell {X}{X}{W}") is paid as an alternative cost (CR 702.143a, 601.2b)
-            (ability is Keyword.Foretell && ability.cost.parts.any { p -> p is CostPart.Mana && p.cost.symbols.any { it is ManaSymbol.Variable } }) ||
+            // soi chunk 04: so is a madness or miracle cost with {X} ("Madness {X}{R}"), by the effect of its own triggered ability (CR 702.35a-b, 702.94a, 107.3a)
+            ((ability is Keyword.Foretell || ability is Keyword.Madness || ability is Keyword.Miracle) &&
+                (ability as HasCost).cost.parts.any { p -> p is CostPart.Mana && p.cost.symbols.any { it is ManaSymbol.Variable } }) ||
             ((ability as? Keyword)?.let { KeywordExpansions.expand(it) } ?: listOfNotNull(ability)).any { e ->
                 e is Ability.Static && e.mechanics.any { m -> m is Mechanic.AlternativeCost &&
                     m.cost.parts.any { p -> p is CostPart.Mana && p.cost.symbols.any { it is ManaSymbol.Variable } } }

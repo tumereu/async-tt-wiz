@@ -4,6 +4,7 @@ import arcanum.engine.state.castOrNone
 import arcanum.api.KeywordKind
 import arcanum.api.PlayKind
 import arcanum.api.Zone
+import arcanum.engine.Options
 import arcanum.engine.Pending
 import arcanum.engine.Progress
 import arcanum.engine.change.Change
@@ -208,8 +209,8 @@ internal object Casting {
 
     /**
      * [player] casts [card] while a spell or ability resolves (CR 608.2g): the steps of CR 601.2a–i on the same [Plan] as
-     * [cast], on the effect's terms: without paying its mana cost ([withoutPaying], an alternative cost, CR 118.9; X is
-     * then 0, CR 107.3b), for [cost] instead of its mana cost ([keyword]'s: madness, CR 702.35a), or else for its own mana cost or an
+     * [cast], on the effect's terms: without paying its mana cost ([withoutPaying], an alternative cost, CR 118.9; the X
+     * of its mana cost is then 0, CR 107.3b), for [cost] instead of its mana cost ([keyword]'s: madness, CR 702.35a), or else for its own mana cost or an
      * alternative cost the player announces ([chooseWay], CR 601.2b). Its face is chosen when it has several to
      * cast (CR 709.3, 716.3, 712.8), by an effect for some spells only one that makes such a spell ([onlyFaces], [fusedAllowed], [prototypedAllowed],
      * [bestowedAllowed]); modes, optional and additional costs, X, targets, objects for costs and mana are
@@ -285,7 +286,15 @@ internal object Casting {
                 Payment.finish(act.recorder, c, uses, mark)
                 return onStack
             }
-            val answer = Answers.automatic(plan, q) ?: forcedByEffect(plan, q) ?: act.ask { plan.decision(q, it) }.also { asked = true }
+            val answer = Answers.automatic(plan, q) ?: forcedByEffect(q) ?: if (q is Question.Announce) {
+                // soi chunk 04, CR 107.3a, 601.2h, 734.1: a value that can't be paid, or that the card doesn't allow, would only be taken back: the least and
+                // the most that can be are the question's, and when none can be, the spell can't be cast (CR 118.3)
+                val values = announceable(act.state, plan.c, plan.xMaximum(), q)
+                if (values.none()) return cannot()
+                act.ask { id ->
+                    (plan.decision(q, id) as Decision.Announce).copy(min = values.first(), max = values.last().takeIf { it < X_BOUND })
+                }.also { asked = true }
+            } else act.ask { plan.decision(q, it) }.also { asked = true }
             c = c.copy(choices = Answers.apply(plan, q, answer))
         }
         Payment.finish(act.recorder, c, emptyList(), mark)
@@ -360,13 +369,25 @@ internal object Casting {
     /** The name a fused split spell is offered by: both halves' names, "Reel // Rend (fused)" (CR 702.102a). */
     private fun fusedName(o: arcanum.engine.state.GameObject): String = o.definition.faces.joinToString(" // ") { it.name } + " (fused)"
 
-    /** Answers a spell cast by an effect takes without asking: X is 0 when no cost paid includes it (CR 107.3b); a target
-     * slot with no more legal targets than it needs takes them all (P5, as a trigger's does). */
-    private fun forcedByEffect(plan: Plan, q: Question): Answer? = when {
-        q is Question.Announce && q.name == "X" && !Costs.mentionsX(plan.contributions) -> Answer.Number(0)
-        q is Question.Target && q.options.isNotEmpty() && q.options.size <= q.min -> Answer.Targets(q.options)
-        else -> null
-    }
+    /**
+     * soi chunk 04: the values that can be announced for [q] in the cast [c], least first, up to [X_BOUND]: an X within the card's own limit [xMaximum] ("X
+     * can't be greater than …", CR 107.3a), with mana that may pay for it ([Options.manaMayPay]: once there is none, none pays for a larger value), and with
+     * enough of what else the cost asks ("pay X life", "sacrifice a creature with mana value X": [Plan.blocker], CR 118.3).
+     */
+    private fun announceable(state: arcanum.engine.state.GameState, c: Continuation.Announcing, xMaximum: Int?, q: Question.Announce): Sequence<Int> =
+        (q.min..minOf(xMaximum.takeIf { q.name == "X" } ?: X_BOUND, X_BOUND)).asSequence()
+            .map { it to Plan(state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (q.name to it)))) }
+            .takeWhile { (_, announced) -> Options.manaMayPay(announced) }
+            .filter { (_, announced) -> announced.blocker(null) == null }
+            .map { (value, _) -> value }
+
+    /** The largest value tried for one announced in a cast by an effect, as for a cost paid on resolution. */
+    private const val X_BOUND = 99
+
+    /** Answers a spell cast by an effect takes without asking: a target slot with no more legal targets than it needs takes them all (P5, as a
+     * trigger's does). */
+    private fun forcedByEffect(q: Question): Answer? =
+        if (q is Question.Target && q.options.isNotEmpty() && q.options.size <= q.min) Answer.Targets(q.options) else null
 
     /** CR 117.3c: a player who casts, activates or takes a special action receives priority afterwards. */
     internal fun keepPriority(recorder: Recorder, player: arcanum.engine.state.PlayerId) {

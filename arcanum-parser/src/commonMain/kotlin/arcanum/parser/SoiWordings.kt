@@ -24,6 +24,10 @@ internal object Soi {
     val INVESTIGATE = Regex("""[Ii]nvestigate(?: (once|twice|that many times|an additional time|\w+ (?:additional )?times))?\.""")
     // soi chunk 03: "That player investigates for each nontoken creature exiled this way." (Declaration in Stone)
     val INVESTIGATES_FOR_EACH_THIS_WAY = Regex("""(?:(.+) investigates|(?:You )?[Ii]nvestigate) (?:once )?for each (.+) (exiled|destroyed) this way\.""")
+    // soi chunk 04: "instead create X of those tokens and you gain X life" (From Under the Floorboards)
+    val CREATE_OF_THOSE_TOKENS = Regex("""create (\w+) of those tokens(?: and (.+))?""")
+    // soi chunk 04: "gain control of that creature" (Welcome to the Fold)
+    val GAIN_CONTROL_OF_THAT = Regex("""Gain control of (that (?:creature|permanent))\.""")
 }
 
 /** soi: phrases read by [Events] and [Conditions]. */

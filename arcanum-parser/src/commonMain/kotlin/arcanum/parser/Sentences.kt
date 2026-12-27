@@ -6451,6 +6451,14 @@ internal class Sentences(
             return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("face up", "face down")), bind = "face", chooser = Players.You),
                 Step.If(arcanum.api.Condition.Chose("face", "face up"), then = put(false), otherwise = put(true)))
         }
+        // dtk chunk 03: Shaman of Forgotten Ways: each player's own count, all at once (CR 119.5, 608.2f)
+        Dtk.EACH_PLAYERS_LIFE_BECOMES_NUMBER.matchEntire(sentence)?.let { m ->
+            val who = m.groupValues[1]
+            val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound(who)))
+            val number = Value.Count(Objects.Each(Filters.all(Filters.noun(m.groupValues[2]) ?: return null, theirs)))
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (who == "player") PlayerFilter.Any else PlayerFilter.Opponent)), who,
+                listOf(Step.Do(Effect.SetLife(Players.Bound(who), number))), together = true))
+        }
         return null
     }
 
@@ -10761,8 +10769,9 @@ internal class Sentences(
             return listOf(eoeUntilEndOfTurn(target, *mechanics.toTypedArray()))
         }
         // stx chunk 01: "target creature you control has base power 2 until end of turn." (layer 7b, CR 613.4b)
-        Stx.TARGET_HAS_BASE_POWER_OR_TOUGHNESS_UNTIL_EOT.matchEntire(sentence)?.let { m ->
-            val target = eoeTarget(m.groupValues[1], context) ?: return null
+        // dtk chunk 03: also this creature
+        Stx.HAS_BASE_POWER_OR_TOUGHNESS_UNTIL_EOT.matchEntire(sentence)?.let { m ->
+            val target = if (isSelf(m.groupValues[1])) Objects.Self else eoeTarget(m.groupValues[1], context) ?: return null
             val value = Value.Fixed(m.groupValues[3].toInt())
             val mechanic = if (m.groupValues[2] == "power") Mechanic.SetPowerToughness(value, null) else Mechanic.SetPowerToughness(null, value)
             return listOf(eoeUntilEndOfTurn(target, mechanic))

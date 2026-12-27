@@ -43,7 +43,10 @@ if [ $mode = full ]; then
   # a card list's cards aren't in supported-sets.txt, so the default setSupport doesn't check them
   [ -f "$HOME/projects/atw-cache/set-plans/$CODE/names.txt" ] && extras+=(--extra ":arcanum-tools:setSupport -Psets=$CODE")
 else
-  extras=(--light --extra "-Parcanum.skipLongTests=true :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest :automatum:jvmTest :arcanum-parser:compileKotlinWasmJs :arcanum-engine:compileKotlinWasmJs :arcanum-parser:compileTestKotlinWasmJs :arcanum-engine:compileTestKotlinWasmJs --continue"
+  # The Wasm compiles are a stage of their own: together with the JVM test compiles they outgrew the gate's Kotlin daemon
+  # (7 GB), which then only collected garbage for over an hour, twice in a row (2026-12-28).
+  extras=(--light --extra "-Parcanum.skipLongTests=true :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest :automatum:jvmTest --continue"
+          --extra ":arcanum-parser:compileKotlinWasmJs :arcanum-engine:compileKotlinWasmJs :arcanum-parser:compileTestKotlinWasmJs :arcanum-engine:compileTestKotlinWasmJs --continue"
           --extra ":androidApp:testDebugUnitTest --tests org.asyncttwiz.android.EngineWorkCountTest")
 fi
 root=$(git rev-parse --show-toplevel)

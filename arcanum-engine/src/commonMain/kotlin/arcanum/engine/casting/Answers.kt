@@ -145,6 +145,7 @@ internal object Answers {
             }
             is Question.AssistPay -> {
                 val uses = (answer as? Answer.ManaPayment)?.uses ?: refuse("Expected a mana payment")
+                plan.checkAssist(q.player, uses)
                 c.copy(assist = c.assist?.copy(uses = uses))
             }
             // ecl: a creature type chosen with the costs, kept under its name for the parts and the spell that read it
@@ -230,6 +231,11 @@ internal object Answers {
             is arcanum.api.Choice.CreatureTypeAmong -> Tries(choice.among.asSequence().map { Answer.SubtypeChoice(it) })
             else -> Tries(emptySequence(), Tries.Rest.Open)
         }
+        // CR 702.132a: nobody, or each other player for each amount of what they can pay
+        is Question.Assist -> Tries((listOf(Plan.NOBODY) + q.among.map { it.value }).asSequence().map { Answer.Option(it) })
+        is Question.AssistAmount -> Tries((0..q.max).asSequence().map { Answer.Number(it) })
+        is Question.AssistPay -> (plan.decision(q, arcanum.engine.decision.DecisionId("check")) as arcanum.engine.decision.Decision.ManaPayment)
+            .let { d -> Tries(sequenceOf(Answer.ManaPayment(d.suggestion))) }
         else -> Tries(emptySequence(), Tries.Rest.Open)
     }
 

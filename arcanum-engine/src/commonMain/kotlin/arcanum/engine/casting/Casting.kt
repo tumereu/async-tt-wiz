@@ -354,6 +354,7 @@ internal object Casting {
             (plan.blocker(q) ?: plan.unpayable ?: plan.slotWithoutTargets(q) ?: prohibited(plan))?.let { return Ways.None(it) }
             if (q == null) return Ways.Known
             if (q is Question.Pay) return if (mayPay(plan, q)) Ways.Known else Ways.None(NO_MANA, mana = true)
+            if (q is Question.AssistPay && !plan.mayAssist(q)) return Ways.None(NO_MANA, mana = true)
             // No target or object is tried where the mana isn't there whatever is still chosen (CR 601.2h), as for a cast with priority
             if (!arcanum.engine.Options.payableYet(plan)) return Ways.None(NO_MANA, mana = true)
             val tries = (Answers.automatic(plan, q, prefs) ?: forcedByEffect(plan, q))?.let { Answers.Tries(sequenceOf(it)) } ?: Answers.tries(plan, q)

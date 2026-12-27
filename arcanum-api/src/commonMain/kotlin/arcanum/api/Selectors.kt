@@ -513,6 +513,10 @@ sealed interface Players {
      * protector isn't one, CR 506.3, 508.1b); for a creature that left the battlefield or phased out, the one it was attacking as it last
      * existed there (CR 608.2h). None for one that isn't or wasn't attacking then. */
     @Serializable @SerialName("attacked-by") data class AttackedBy(val attackers: Objects) : Players
+    /** reaudit cr 27: the players [by] attacked with a creature this combat: those creatures were declared as attackers attacking (CR 508.6),
+     * whatever has become of the creatures since. Not one attacked only through a planeswalker or battle (CR 508.1b), nor by a creature put onto
+     * the battlefield attacking (CR 508.4). None outside a combat with declared attackers. */
+    @Serializable @SerialName("attacked-this-combat") data class AttackedThisCombat(val by: Players) : Players
 }
 
 /** A test a player passes or not, relative to the ability's controller ("you", "an opponent"). */
@@ -536,4 +540,19 @@ sealed interface PlayerFilter {
      * reference moves on as their next turn begins, CR 800.4i); a player who hasn't had a turn yet passes none ("unless that
      * player cast a spell or put a nontoken permanent onto the battlefield during their last turn"). */
     @Serializable @SerialName("last-turn") data class LastTurn(val event: EventPattern) : PlayerFilter
+}
+
+// vcube chunk 10
+/** Every object of the game that has characteristics, as "all cards that aren't on the battlefield, spells, and permanents" says it: cards in
+ * every zone, hidden ones too (CR 109.2a), spells and copies of spells on the Stack (CR 112.1), tokens on the battlefield. Not a card outside
+ * the game (CR 400.11c). */
+object EveryObject {
+    val objects: Objects = Objects.Union(listOf(
+        Objects.Each(ObjectFilter.And(listOf(
+            ObjectFilter.Category(ObjectCategory.Card),
+            ObjectFilter.Or(listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Stack, Zone.Command).map { ObjectFilter.InZone(it) }),
+        ))),
+        Objects.Each(ObjectFilter.Category(ObjectCategory.Spell)),
+        Objects.Each(ObjectFilter.Category(ObjectCategory.Permanent)),
+    ))
 }

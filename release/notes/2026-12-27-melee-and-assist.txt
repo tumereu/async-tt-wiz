@@ -1,0 +1,1 @@
+2: Melee now counts only opponents you attacked directly, and with assist the mana another player pays counts as spent on the spell; assist can also help with a spell you cast while another card resolves.

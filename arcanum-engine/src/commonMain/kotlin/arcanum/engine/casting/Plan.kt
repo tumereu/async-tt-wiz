@@ -393,15 +393,17 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         // CR 702.47b, c: the spliced cards' text follows the spell's own
         // cr 19, CR 702.174j: a gift happens before any other spell ability of the card, its chosen modes too
         val (gifts, others) = spellAbilities().partition(::isGift)
-        val given = gifts.map { (it.ability as Ability.Spell).instructions }
-        val all = given + others.map { (it.ability as Ability.Spell).instructions } + spliced.map { it.instructions }
-        val modes = all.firstNotNullOfOrNull { it.modes }
+        val all = (gifts + others).map { (it.ability as Ability.Spell).instructions } + spliced.map { it.instructions }
+        // reaudit cr 27, CR 608.2c: the instructions are followed in the order written: what is before the modal ability (ascend, CR 702.131a)
+        // before its chosen modes, what is after it after them
+        val modal = all.indexOfFirst { it.modes != null }
         return when (all.size) {
             0 -> Instructions()
             1 -> all.single()
             else -> Instructions(
-                targets = all.flatMap { it.targets }, modes = modes, stepsBeforeModes = if (modes == null) emptyList() else given.flatMap { it.steps },
-                steps = (if (modes == null) all else all.drop(given.size)).flatMap { it.steps }, announced = all.flatMap { it.announced }.distinct(),
+                targets = all.flatMap { it.targets }, modes = all.getOrNull(modal)?.modes,
+                stepsBeforeModes = if (modal < 0) emptyList() else all.take(modal).flatMap { it.steps } + all[modal].stepsBeforeModes,
+                steps = all.drop(maxOf(modal, 0)).flatMap { it.steps }, announced = all.flatMap { it.announced }.distinct(),
                 replacements = all.flatMap { it.replacements },
             )
         }
@@ -608,7 +610,6 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val increases = mutableListOf<ManaCost>()
         val reductions = mutableListOf<Pair<ManaCost, Int>>()
         val coloredOnlyReductions = mutableListOf<ManaCost>()
-        val chosen = chosenCostObjects()
         // afr chunk 10: "This effect reduces only the amount of colored mana you pay" (no generic mana for a missing colour, unlike CR 118.7b, c)
         fun change(m: Mechanic.CostChange, mana: ManaCost) {
             if (m.change is CostChange.More) increases += mana else if (m.coloredOnly) coloredOnlyReductions += mana else reductions += mana to m.minimum
@@ -620,14 +621,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         ownOnChoices.forEach { inst ->
             val static = inst.ability as Ability.Static
             if (!holdsAsCast(static.condition!!)) return@forEach
-            val e = snap.evaluator(player, self = itemId, names = chosen)
+            val e = snap.evaluator(player, self = itemId, names = chosenCostObjects(inst.origin))
             static.mechanics.filterIsInstance<Mechanic.CostChange>().filter { e.matches(it.what, itemId) }.forEach { change(it, Costs.expand(it.change, e)) }
         }
         snap.view.game.rules.forEach { applied: AppliedMechanic ->
             val m = applied.mechanic as? Mechanic.CostChange ?: return@forEach
             if (applied.source == itemId && ownOnChoices.any { it.origin == applied.origin }) return@forEach
             // The spell's own reduction may count what its additional cost will use ("for each card exiled this way")
-            val names = if (applied.source == itemId) applied.names.with(chosen) else applied.names
+            val names = if (applied.source == itemId) applied.names.with(chosenCostObjects(applied.origin)) else applied.names
             val e = snap.evaluator(applied.controller, self = applied.source, names = names)
             if (!e.matches(m.what, itemId)) return@forEach
             // "The next spell …" (CR 611.2f): only a spell it is still waiting for
@@ -873,10 +874,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     /** The objects chosen so far for cost parts that bind them, under their bound names (CR 601.2b, 601.2f: the
-     * total cost is worked out after the costs' choices are announced, before they are paid). */
-    private fun chosenCostObjects(): Bindings {
+     * total cost is worked out after the costs' choices are announced, before they are paid). [reader]: the ability reading them: one of a
+     * keyword's abilities reads only what that same instance of the keyword chose, not another instance's (emerge twice, reaudit cr 27, CR 607.1,
+     * 607.5, 113.2c). */
+    private fun chosenCostObjects(reader: AbilityOrigin? = null): Bindings {
         var b = Bindings.EMPTY
+        val keyword = (reader as? AbilityOrigin.Expansion)?.keyword
         contributions.forEach { c ->
+            val paidFor = (c.printed?.ability as? AbilityOrigin.Expansion)?.keyword
+            if (keyword != null && paidFor != null && paidFor != keyword) return@forEach
             repeat(c.times) { t ->
                 c.cost.parts.forEachIndexed { j, part ->
                     val ids = choices.names[OBJECTS + "${c.key}.$t.$j"] ?: return@forEachIndexed
@@ -1095,11 +1101,18 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         }
     }
 
-    /** Assist (CR 702.132a): the generic mana of the total cost another player may pay; 0 without assist. */
+    /** Assist (CR 702.132a): the generic mana of the total cost another player may pay, also of a spell cast while something resolves
+     * (CR 608.2g); 0 without assist. */
     val assistable: Int by lazy {
-        if (!isSpell || byEffect || withGrantedAsSpell().none { it.ability == Keyword.Assist }) 0
+        if (!isSpell || withGrantedAsSpell().none { it.ability == Keyword.Assist }) 0
         else total.mana.symbols.filterIsInstance<ManaSymbol.Generic>().sumOf { it.amount }
     }
+
+    /** [Payment.checkAssist]. */
+    fun checkAssist(player: PlayerId, uses: List<arcanum.engine.decision.ManaUse>) = Payment.checkAssist(base, this, player, uses)
+
+    /** Whether the mana [q] asks of the assisting player could be paid now (CR 118.3). */
+    fun mayAssist(q: Question.AssistPay): Boolean = Mana.mayPay(snap, q.player, q.cost, itemId, xCost = total.hasX, manaFrom = manaFrom, colorlessCost = total.hasColorless)
 
     /** CR 800.4f: the player chosen to assist left the game: "that cost is not paid", so their part is 0 and the caster pays the
      * whole cost; nobody else is asked. */

@@ -129,11 +129,10 @@ internal object KeywordExpansionsMore {
             Step.If(Condition.NonEmpty("myriad"), listOf(Step.Do(Effect.CreateDelayedTrigger(
                 Trigger.On(EventPattern.StepBegins(TurnStep.EndOfCombat, PlayerFilter.Any)), steps(Effect.Move(Objects.Bound("myriad"), Destination(Zone.Exile)))))))))))
         // CR 702.121a: "Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked with a creature
-        // this combat."
+        // this combat." (declared as attackers attacking that player, CR 508.6, 508.4)
         Keyword.Melee -> {
             val attacked = Value.CountPlayers(Players.Each(PlayerFilter.And(listOf(PlayerFilter.Opponent,
-                PlayerFilter.Is(Players.DefendingPlayerOf(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.HasStatus(Status.Attacking),
-                    ObjectFilter.ControlledBy(PlayerFilter.You))))))))))
+                PlayerFilter.Is(Players.AttackedThisCombat(Players.You))))))
             listOf(Ability.Triggered(attacks, steps(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(attacked, attacked)),
                 Affected.Objects(Objects.Self), Duration.EndOfTurn))))
         }

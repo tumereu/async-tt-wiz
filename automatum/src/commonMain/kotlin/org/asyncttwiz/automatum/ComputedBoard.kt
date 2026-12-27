@@ -284,6 +284,8 @@ class ComputedBoard private constructor(
         if (objects.isEmpty()) return emptyMap()
         val explanations = Inspect.explain(state, objects.map { it.second })
         val durations = DurationText(state, view, viewer, names, shown)
+        // TBL-254: an effect that colors every card reads in words of its own
+        val colored = if (shown) objects.associate { (card, id) -> card to explanations[id]?.let { colorsWithAll(state, view, id, it) }.orEmpty() } else emptyMap()
         return objects.mapNotNull { (card, id) ->
             val explanation = explanations[id] ?: return@mapNotNull null
             val copies = explanation.copies.filter { !unseenOnly || !shownOnBoard(state, id, it.madeBy, it.duration, null) }.map { copy ->
@@ -300,6 +302,7 @@ class ComputedBoard private constructor(
                 if (source is EffectSource.Counters) return@mapNotNull null
                 if (source is EffectSource.StaticAbility && source.characteristicDefining && source.obj == id) return@mapNotNull null
                 if (unseenOnly && shownOnBoard(state, id, effect.madeBy, effect.duration, effect.steps.map { it.layer })) return@mapNotNull null
+                colored[card]?.let { if (effect in it) return@mapNotNull it.getValue(effect) }
                 val parts = effect.steps.flatMap { step -> stepParts(state, view, step, viewer, names, shown) }.distinct()
                 if (parts.isEmpty()) return@mapNotNull null
                 val made = (source as? EffectSource.EffectObject)?.let { state.effects[it.effect] }
@@ -313,6 +316,48 @@ class ComputedBoard private constructor(
                 EffectChange(text, from)
             }
             changes.takeIf { it.isNotEmpty() }?.let { card to it }
+        }.toMap()
+    }
+
+    /**
+     * TBL-254 (owner, 2026-12-25): the lines of an effect that colors every card ([arcanum.engine.view.ColoredWithAll]: "All cards that
+     * aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors") on the object [id]
+     * explained by [explanation]: the colors it had and the one added, with what adds it ("White, also blue: Straw Tinter"); null for one that
+     * adds nothing (the object is that color already).
+     */
+    private fun colorsWithAll(state: GameState, view: View, id: ObjectId, explanation: arcanum.engine.view.Explanation): Map<arcanum.engine.view.AppliedEffect, EffectChange?> {
+        val by = view[id]?.coloredWithAll?.by ?: return emptyMap()
+        return explanation.effects.filter { it.madeBy in by && it.steps.all { step -> step.layer == Layer.Color } }.associateWith { effect ->
+            val before = effect.steps.first().before
+            val after = effect.steps.last().after
+            val more = after.colors - before.colors.toSet()
+            if (more.isEmpty()) return@associateWith null
+            val added = colors(after.copy(colors = more))
+            val text = (if (before.colors.isEmpty()) "Also " else "${colors(before)}, also ") + added
+            val source = visibleName(state, view, effect.madeBy)
+            EffectChange(text.replaceFirstChar { it.uppercase() } + source?.let { ": $it" }.orEmpty(), source)
+        }
+    }
+
+    /**
+     * TBL-254: what an effect that colors every card adds to each of [cardIds] that isn't on the Battlefield (a hand, a graveyard, exile, a
+     * library, a spell on the Stack), one line each as [effects] lists it for a permanent; empty, with nothing worked out, when no such
+     * effect applies. The caller passes only cards [viewer] may see.
+     */
+    fun addedColors(cardIds: List<String>): Map<String, List<EffectChange>> {
+        val state = state ?: return emptyMap()
+        if (cardIds.isEmpty()) return emptyMap()
+        val view = view ?: return emptyMap()
+        val ids = ids ?: return emptyMap()
+        val objects = cardIds.mapNotNull { card ->
+            val engine = ids.engine(card)
+            state.objects.values.firstOrNull { (it.id as? ObjectId.Card)?.card == engine && it.zone != Zone.Battlefield }?.id
+                ?.takeIf { view[it]?.coloredWithAll != null }?.let { card to it }
+        }
+        if (objects.isEmpty()) return emptyMap()
+        val explanations = Inspect.explain(state, objects.map { it.second })
+        return objects.mapNotNull { (card, id) ->
+            explanations[id]?.let { colorsWithAll(state, view, id, it).values.filterNotNull() }?.takeIf { it.isNotEmpty() }?.let { card to it }
         }.toMap()
     }
 
@@ -515,6 +560,7 @@ class ComputedBoard private constructor(
                 val chars = o.characteristics ?: continue
                 val base = o.base ?: chars
                 val (gained, lost) = keywordChange(base, chars)
+                val chosenForAll = chosenForAll(o)
                 val eot = state.effects.values.any { e ->
                     e.duration == Duration.EndOfTurn && e.locked?.contains(id) == true && e.mechanics.any { it.layer in PT_LAYERS }
                 }
@@ -523,11 +569,12 @@ class ComputedBoard private constructor(
                     basePower = base.power, baseToughness = base.toughness, untilEndOfTurn = eot,
                     gained = gained, lost = lost,
                     typeLine = typeLine(chars).takeIf { it != typeLine(base) },
-                    colors = colors(chars).takeIf { chars.colors != base.colors },
+                    // TBL-254: the permanent that colors every card names its color as chosen, not a second time as its own
+                    colors = colors(chars).takeIf { (if (chosenForAll != null) ownColors(o, chars) else chars.colors) != base.colors },
                     counters = shownCounters(card.typedCounters),
                     primary = primaryCounter(chars, shownCounters(card.typedCounters)),
                     keywords = chars.keywords.map(Keyword::text),
-                    states = o.obj?.let { CardStates.words(it, o.statuses, CardStates.voted(state, it.id)) }.orEmpty(),
+                    states = o.obj?.let { CardStates.words(it, o.statuses, CardStates.voted(state, it.id)) }.orEmpty() + listOfNotNull(chosenForAll),
                     crew = if (chars.power != null) null else chars.keywords.filterIsInstance<Keyword.Crew>().firstOrNull()?.amount,
                     cardTypes = chars.types.map(CardType::toString),
                     // its own subtypes in type-line order, then those it has as every creature type (a changeling), by name
@@ -535,7 +582,7 @@ class ComputedBoard private constructor(
                         else (chars.subtypes.filter { it in relevant } + relevant.filter { it !in chars.subtypes && chars.hasSubtype(it) }
                             .sortedBy { it.name }).map { it.name },
                     // TBL-245: an effect that changes its colours changes its frame's tint
-                    frame = CardFrames.tint(chars),
+                    frame = CardFrames.tint(chars.copy(colors = ownColors(o, chars))),
                     manaCost = CardFrames.manaCost(chars),
                     // CMB-103 (owner, 2026-12-14): a ward's badge carries its cost when that is mana ("Ward {2}")
                     wards = chars.keywords.filterIsInstance<Keyword.Ward>().map { AtwTokens.text(it) ?: it.text }.distinct(),
@@ -553,6 +600,17 @@ class ComputedBoard private constructor(
                 othersPlayable = board.players.filter { it.accountId != viewer }
                     .associate { it.accountId to OffZoneCards.playableBy(state, view, it.accountId, viewer) }.filterValues { it.isNotEmpty() },
                 offBattlefield = offBattlefield(board, state, view, viewer, ids, handRow))
+        }
+
+        /** TBL-254: [chars]' colours without what an effect that colors every card adds ([arcanum.engine.view.ColoredWithAll]). */
+        private fun ownColors(o: arcanum.engine.view.ObjectView, chars: Characteristics): List<arcanum.api.Color> = o.coloredWithAll?.otherwise ?: chars.colors
+
+        /** TBL-254 (owner, 2026-12-25): the chip of a permanent whose chosen color every card is now: the color alone ("Blue"), as "Chosen:"
+         * would leave no room for it on a small card (Inspect lists the choice, TBL-192); null for any other permanent, and once its effect is gone. */
+        private fun chosenForAll(o: arcanum.engine.view.ObjectView): String? {
+            if (o.coloredWithAll?.by?.contains(o.id) != true) return null
+            val colors = o.obj?.linked?.values?.values?.filterIsInstance<arcanum.engine.state.NamedValue.Colors>()?.firstOrNull() ?: return null
+            return CardStates.chosenValue("chosen", colors, { null })?.replaceFirstChar { it.uppercase() }
         }
 
         /**
@@ -587,7 +645,7 @@ class ComputedBoard private constructor(
                         else -> null
                     },
                     cardTypes = chars.types.map(CardType::toString),
-                    frame = CardFrames.tint(chars), manaCost = CardFrames.manaCost(chars))
+                    frame = CardFrames.tint(chars.copy(colors = ownColors(o, chars))), manaCost = CardFrames.manaCost(chars))
             }
             return shown
         }

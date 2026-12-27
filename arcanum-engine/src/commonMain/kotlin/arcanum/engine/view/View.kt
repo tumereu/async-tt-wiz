@@ -82,6 +82,9 @@ data class ObjectView(
      * leaves the battlefield and what holds it so (CR 610.3), the creature it haunts and the cards haunting it (CR 702.55b), the
      * creature it is paired with (CR 702.95b). Only objects that exist now; none on a copy of a spell. */
     val links: List<ObjectLink> = emptyList(),
+    // vcube chunk 10
+    /** What an effect that colors every object of the game ([arcanum.api.EveryObject]) did to it; null when there is none. */
+    val coloredWithAll: ColoredWithAll? = null,
 ) {
     val name: String? get() = characteristics?.name
     val power: Int? get() = characteristics?.power
@@ -92,6 +95,12 @@ data class ObjectView(
 
     fun has(mechanic: (Mechanic) -> Boolean): Boolean = mechanics.any { mechanic(it.mechanic) }
 }
+
+/** An object under effects that color every object of the game (CR 105.3: "all cards that aren't on the battlefield, spells, and permanents
+ * are the chosen color in addition to their other colors"), so that they can be told from what is particular to it: [otherwise], the colors it
+ * would have without them, and [by], the objects whose effects they are, in the order applied (CR 613.7). */
+@Serializable
+data class ColoredWithAll(val otherwise: List<Color>, val by: List<ObjectId>)
 
 /** A player as the view sees it: their [life] total, the rules applied to them (CR 613.10) and their statuses
  * ([arcanum.engine.state.PlayerStatus]: speed, the Ring, dungeons completed, designations). */

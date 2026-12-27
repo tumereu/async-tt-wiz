@@ -1,0 +1,1 @@
+Alice holds a red card in her hand: Inspect lists the colour it had, the one added and what adds it.

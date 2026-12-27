@@ -186,8 +186,9 @@ internal object Steps {
     /** The step after [from] in the turn of [player] (null: the next turn), skipping the declare blockers and combat damage steps
      * when no creature was declared as an attacker or put onto the battlefield attacking (CR 508.8; reaudit cr 01: also when they have
      * since left combat, they happen), adding a second combat damage step after a first-strike one (CR 510.4), and skipping steps
-     * [player] skips. */
-    private fun nextStep(s: GameState, from: TurnStep = s.turn.step, player: PlayerId = s.turn.active, passed: MutableList<TurnStep>? = null): TurnStep? {
+     * [player] skips; cr 29: also the draw step of the starting player's first turn in a two-player game (CR 103.8a: that turn, number [turn],
+     * has none, CR 500.11; an effect skipping their next one waits for another, so it isn't among the [passed]), but not an additional one. */
+    private fun nextStep(s: GameState, from: TurnStep = s.turn.step, player: PlayerId = s.turn.active, passed: MutableList<TurnStep>? = null, turn: Int = s.turn.number): TurnStep? {
         var step: TurnStep? = from
         val skipped = skippedSteps(s, player)
         while (true) {
@@ -198,6 +199,7 @@ internal object Steps {
                 TurnStep.CombatDamage -> if (s.combat?.firstStrikeStep == true && step == from) TurnStep.CombatDamage else TurnStep.EndOfCombat
                 else -> ORDER[ORDER.indexOf(step) + 1]
             }
+            if (step == TurnStep.Draw && s.hasNoDrawStep(turn)) continue
             if (step !in skipped || step == TurnStep.Cleanup) return step
             if (passed != null && step != null) passed += step
         }
@@ -299,7 +301,7 @@ internal object Steps {
         // rna chunk 07b: the steps passed over are skipped, using up skips of only that player's next such step once the turn has begun (CR 614.10a)
         val passed = mutableListOf<TurnStep>()
         val first = if (TurnStep.Untap !in skippedSteps(s, next)) TurnStep.Untap
-            else nextStep(s, from = TurnStep.Untap, player = next, passed = passed.also { it += TurnStep.Untap }) ?: TurnStep.Untap
+            else nextStep(s, from = TurnStep.Untap, player = next, passed = passed.also { it += TurnStep.Untap }, turn = number) ?: TurnStep.Untap
         val turn = TurnState(
             number = number, active = next, step = first,
             turnStarted = s.turn.turnStarted + (next to number),
@@ -363,10 +365,8 @@ internal object Steps {
                 Progress.Done -> Next.GoOn
             }
             TurnStep.Draw -> {
-                // CR 103.8a: the starting player skips the draw of their first turn in a two-player game
-                if (s.turn.number == 1 && s.skipFirstDraw) Next.Priority
                 // Through the event pipeline, so replacements of draws apply (CR 121.6, 614)
-                else when (val p = arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Draw(s.turn.active, 1, also = drawsDuring(s)))) {
+                when (val p = arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Draw(s.turn.active, 1, also = drawsDuring(s)))) {
                     is Progress.Waiting -> Next.Wait(p)
                     Progress.Done -> Next.Priority
                 }

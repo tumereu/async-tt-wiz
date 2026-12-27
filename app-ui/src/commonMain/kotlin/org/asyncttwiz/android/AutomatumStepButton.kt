@@ -91,7 +91,8 @@ fun AutomatumStep.words(play: TableBoard): String = when (this) {
  * where the board doesn't say. */
 fun stepDestination(play: TableBoard): String? = when (TurnPosition.of(play.board.turn)) {
     TurnPosition.UNTAP -> "To upkeep"
-    TurnPosition.UPKEEP -> "To draw step"
+    // CR 103.8a: the starting player's first turn has no draw step
+    TurnPosition.UPKEEP -> if (play.engine?.state?.hasNoDrawStep() == true) "To Main 1" else "To draw step"
     TurnPosition.DRAW -> "To Main 1"
     TurnPosition.PRECOMBAT_MAIN -> "To combat"
     TurnPosition.BEGIN_COMBAT -> "To attackers"

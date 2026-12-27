@@ -46,12 +46,22 @@ internal object KeptGrants {
         return true
     }
 
+    /** cr 29, CR 400.7g: [spell] was put onto the Stack by the ability of [root], which an effect gave its card where it was cast from ("target
+     * instant or sorcery card in your graveyard gains harmonize until end of turn"): that ability goes on applying to the spell, so what it does
+     * there does too (harmonize's reduction, CR 702.180a). [before]: the game as the cast began, the card being [card]. */
+    fun asProposed(recorder: Recorder, before: Snapshot, card: ObjectId, spell: ObjectId, root: AbilityOrigin, controller: PlayerId) {
+        if (root !is AbilityOrigin.FromEffect && !fromAnother(root, card)) return
+        val given = before.view[card]?.characteristics?.abilities?.firstOrNull { it.origin == root } ?: return
+        if (recorder.snapshot().view[spell]?.characteristics?.abilities.orEmpty().any { it.origin == root }) return
+        keep(recorder, listOf(spell), given, controller)
+    }
+
     private fun keep(recorder: Recorder, on: List<ObjectId>, given: AbilityInstance, controller: PlayerId) {
-        val origin = given.origin as AbilityOrigin.FromAbility
+        val origin = given.origin
         val id = EffectId("kept:${on.last()}:${origin.key}")
         val state = recorder.state
         if (id in state.effects) return
-        recorder.record(Change.EffectAdded(EffectObject(id, listOf(Mechanic.GainAbilities(listOf(given.ability))), affects = null, locked = on, source = origin.source,
+        recorder.record(Change.EffectAdded(EffectObject(id, listOf(Mechanic.GainAbilities(listOf(given.ability))), affects = null, locked = on, source = (origin as? AbilityOrigin.FromAbility)?.source,
             controller = controller, timestamp = given.timestamp ?: state.nextTimestamp(), createdTurn = state.turn.number, duration = Duration.Indefinitely,
             grantedAs = origin)))
     }

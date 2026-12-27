@@ -127,6 +127,7 @@ internal object Casting {
                 // khm chunk 01: "if this spell was foretold" (CR 702.143c)
                 marksAsCast = o.marks))?.let(recorder::record)
         }
+        permitted?.first?.ability?.root?.let { KeptGrants.asProposed(recorder, snap, input.card, onStack, it, input.player) }
         var names = Bindings.EMPTY
         if (faceDown) names = names.with(FACE_DOWN, NamedValue.Option(alternative!!.second.keyword?.id ?: "morph"))
         // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen

@@ -2401,6 +2401,8 @@ internal object Actions {
     fun draw(act: Act, cause: Cause?, player: PlayerId, count: Int): Map<ObjectId, ObjectId> {
         val drawn = LinkedHashMap<ObjectId, ObjectId>()
         repeat(drawCount(act, cause, player, count)) {
+            // cr 29, CR 104.1, 104.5, 800.4a: a player who has lost draws nothing, nor does anyone once the game has ended
+            if (act.state.player(player).lost || arcanum.engine.setup.GameEnd.over(act.state)) return drawn
             val max = act.view().players[player]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.MaxDrawsPerTurn)?.count }.minOrNull()
             if (max != null && drawsThisTurn(act, player) >= max) return drawn
             act.drawsBegun++

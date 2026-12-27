@@ -210,6 +210,9 @@ class GameDeviceTest {
     fun fullControlStopsAtEveryAssumedPass() {
         val sim = spells("Storm Spark")
         sim.bobToMain()
+        // His first turn has no draw step (CR 103.8a): he goes on to combat, her pass in his main phase assumed too
+        assertIs<GameDevice.Acted.Sent>(sim.device(sim.bob).act(Input.PassPriority(sim.bob)))
+        sim.settle()
         val device = sim.load(sim.alice)
         assertEquals(ResponseMode.AutoSkip, device.settings.mode)
         device.settings(device.settings.copy(mode = ResponseMode.FullControl))
@@ -224,7 +227,7 @@ class GameDeviceTest {
             device.act(stop.assumed)
             stops++
         }
-        assertTrue(stops >= 2, "upkeep and draw step: $stops")
+        assertTrue(stops >= 2, "upkeep and main phase: $stops")
         assertTrue(sim.take(sim.alice).any { it is org.asyncttwiz.protocol.GameAction.EngineSettings })
     }
 

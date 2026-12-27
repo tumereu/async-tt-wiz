@@ -120,6 +120,10 @@ data class GameState internal constructor(
      * skips it (CR 103.8c). A setting of the game, not changed by play. */
     val skipFirstDraw: Boolean get() = _skipFirstDraw
 
+    /** cr 29, CR 103.8a, 500.11: whether turn number [of] has no draw step of its own: the starting player's first turn in a two-player game
+     * ([skipFirstDraw]). An additional draw step (CR 500.8) is one all the same. */
+    fun hasNoDrawStep(of: Int = turn.number): Boolean = of == 1 && skipFirstDraw && turn.resumeAt == null
+
     /** Whether the owner of two or more cards put into their graveyard at the same time is asked to arrange them (CR 404.3). A setting of the
      * game ([arcanum.engine.Engine.newGame]), not changed by play: a host turns it on where some card reads a graveyard's order; off, the
      * cards lie in the order the engine moved them and nobody is asked. */

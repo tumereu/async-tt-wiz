@@ -2848,10 +2848,6 @@ internal class Sentences(
             }.flatten()
             return Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, cost = Cost(parts), how = PlayKind.Cast, holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Self))
         }
-        // chunk 56: "This creature can block only creatures with flying." (CR 509.1b)
-        CAN_BLOCK_ONLY.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            return Ability.Static(listOf(Mechanic.CanBlockOnly(Filters.noun(m.groupValues[2]) ?: return null)), affects = Affected.Objects(Objects.Self))
-        }
         // chunk 56: "Creatures you control can boast twice during each of your turns rather than once." (CR 702.142a)
         LABEL_TWICE_DURING_YOUR_TURNS.matchEntire(line)?.let { m ->
             val filter = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
@@ -17012,6 +17008,8 @@ internal class Sentences(
             listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[1]) ?: return null, ptChange(m.groupValues[2]) ?: return null))
         } ?: Gtc.CANT_BE_BLOCKED_BY.matchEntire(part)?.let { m -> listOf(Mechanic.CantBeBlockedBy(Filters.noun(m.groupValues[1]) ?: return null)) }
         ?: Gtc.CANT_BE_BLOCKED_EXCEPT_BY.matchEntire(part)?.let { m -> listOf(Mechanic.CanBeBlockedOnlyBy(Filters.noun(m.groupValues[1]) ?: return null)) }
+        // chunk 56, ori chunk 02: "can block only creatures with flying", of this creature or any other subject (CR 509.1b)
+        ?: Gtc.CAN_BLOCK_ONLY.matchEntire(part)?.let { m -> listOf(Mechanic.CanBlockOnly(Filters.noun(m.groupValues[1]) ?: return null)) }
         // rna chunk 01: "can block an additional creature each combat" (CR 509.1a)
         ?: Rna.CAN_BLOCK_ADDITIONAL.matchEntire(part)?.let { m ->
             listOf(Mechanic.CanBlockAdditional(if (m.groupValues[1].isEmpty()) 1 else Numbers.count(m.groupValues[1]) ?: return null))
@@ -24700,7 +24698,6 @@ internal class Sentences(
         // chunk 56
         val CHAPTERS = Regex("""([IVX]+(?:, [IVX]+)*) — (.+)""")
         val ROMAN = mapOf("I" to 1, "II" to 2, "III" to 3, "IV" to 4, "V" to 5, "VI" to 6, "VII" to 7)
-        val CAN_BLOCK_ONLY = Regex("""(.+) can block only (.+)\.""")
         val LABEL_TWICE_DURING_YOUR_TURNS = Regex("""(.+) can (\w+) twice during each of your turns rather than once\.""")
         val YOU_CREATE_A = Regex("""you create an? (.+) token""")
         // woe chunk 07: also "of target opponent's library", "face down"

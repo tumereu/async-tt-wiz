@@ -45,7 +45,8 @@ internal object Rix {
     val PUT_FROM_OUTSIDE_INTO_HAND = Regex("""Put an? (.+?) you own from outside the game into your hand\.""")
     // rix chunk 03: Angrath, Minotaur Pirate, "Angrath deals 1 damage to target opponent or planeswalker and each creature that player or that
     // planeswalker's controller controls."
-    val DEALS_TO_OPPONENT_OR_PW_AND_EACH = Regex("""(.+?) deals (\d+) damage to target ((?:opponent|player) or planeswalker) and each (.+?) that player or that planeswalker's controller controls\.""")
+    // ori chunk 03: also a different amount to each: Chandra's Fury, "4 damage to target player or planeswalker and 1 damage to each creature …"
+    val DEALS_TO_OPPONENT_OR_PW_AND_EACH = Regex("""(.+?) deals (\d+) damage to target ((?:opponent|player) or planeswalker) and (?:(\d+) damage to )?each (.+?) that player or that planeswalker's controller controls\.""")
     // rix chunk 03: Angrath, Minotaur Pirate, "Destroy all creatures target opponent controls."
     val DESTROY_ALL_TARGET_CONTROLS = Regex("""Destroy all (.+?) target (opponent|player) controls\.""")
     // rix chunk 03: Angrath, Minotaur Pirate, "Angrath deals damage to that player equal to their total power." after destroying them

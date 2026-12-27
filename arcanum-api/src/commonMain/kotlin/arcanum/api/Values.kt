@@ -349,6 +349,13 @@ sealed interface Condition {
     @Serializable @SerialName("last-turn") data class HappenedLastTurn(
         val event: EventPattern, val atLeast: Int, val measure: Measure,
     ) : Condition
+    // ori
+    /** [event] happened during the current combat phase, since its beginning of combat step began (CR 506.1), at least [atLeast] times by
+     * [measure] ("if at least two other creatures attacked this combat" counts the creatures declared as attackers, [Measure.Objects] of
+     * [EventPattern.Attack], those since gone too, CR 508.1k). Never outside a combat phase. */
+    @Serializable @SerialName("this-combat") data class HappenedThisCombat(
+        val event: EventPattern, val atLeast: Int, val measure: Measure,
+    ) : Condition
     // mom
     /** [event] happened since your most recent turn before this one ended (every turn after it, this one included, CR 500.1), at least
      * [atLeast] times by [measure] ("if you haven't been dealt combat damage since your last turn" is its [Condition.Not]); since the game

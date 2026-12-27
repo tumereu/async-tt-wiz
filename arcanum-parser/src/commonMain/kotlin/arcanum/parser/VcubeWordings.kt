@@ -101,7 +101,8 @@ internal object Vcube {
     // vcube chunk 05: Emrakul, "its owner shuffles their graveyard into their library."
     val ITS_OWNER_SHUFFLES_GRAVEYARD_IN = Regex("""[Ii]ts owner shuffles their graveyard into their library\.""")
     // vcube chunk 07: Coalition Relic, "Add one mana of any color for each charge counter removed this way."
-    val ADD_ANY_COLOR_FOR_EACH_REMOVED = Regex("""[Aa]dd one mana of any color for each (\S+) counter removed this way\.""")
+    // ori chunk 03: Mage-Ring Network, "Add {C} for each storage counter removed this way."
+    val ADD_FOR_EACH_REMOVED = Regex("""[Aa]dd (one mana of any color|(?:\{[WUBRGC]\})+) for each (\S+) counter removed this way\.""")
     // vcube chunk 08: Memory Jar, "Each player exiles all cards from their hand face down and draws seven cards."
     val EACH_PLAYER_EXILES_HAND_DRAWS = Regex("""[Ee]ach player exiles all cards from their hand( face down)? and draws (\w+) cards\.""")
     // vcube chunk 08: Memory Jar, "each player discards their hand and returns to their hand each card they exiled this way."

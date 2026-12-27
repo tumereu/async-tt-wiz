@@ -114,6 +114,13 @@ sealed interface CostPart {
     @Serializable @SerialName("put-on-bottom-of-library") data class PutOnBottomOfLibrary(
         val what: CostObjects, val from: Zone, val preBind: String? = null, val postBind: String? = null,
     ) : CostPart
+    // bfz
+    /** Put [what] from [from] into its owner's graveyard as a cost ("Put a card an opponent owns from exile into that player's graveyard", CR 404.1):
+     * cards of any player there, whose they must be being said by the filter ([ObjectFilter.OwnedBy]). A card a replacement effect puts
+     * somewhere else instead still pays it (CR 118.11, 614.6). */
+    @Serializable @SerialName("put-into-graveyard") data class PutIntoGraveyard(
+        val what: CostObjects, val from: Zone, val preBind: String? = null, val postBind: String? = null,
+    ) : CostPart
     // cr 33
     /** Pay [cost] [times] times, each choice in it made separately for each, all of it or nothing ("pay [cost] for each age counter on it", cumulative
      * upkeep, CR 702.24a). A cost paid as a spell or ability resolves only. */

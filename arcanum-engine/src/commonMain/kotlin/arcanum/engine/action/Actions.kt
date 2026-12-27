@@ -959,6 +959,8 @@ internal object Actions {
         val first = act.state.nextTimestamp()
         val stamps = moves.sortedBy { m -> order.indexOf(m.controller?.takeIf { m.to == Zone.Battlefield || m.to == Zone.Stack } ?: act.state.objOrThrow(m.id).owner)
             .let { if (it < 0) order.size else it } }.mapIndexed { i, m -> m.id to first + i }.toMap()
+        // bfz, CR 406.4: cards exiled face down together are one pile
+        val pile = arcanum.engine.state.ObjectStatus.FaceDownPile(first).takeIf { moves.count { m -> m.to == Zone.Exile && m.faceDown } > 1 }
         var effectStamp = first + moves.size
         fun effect(made: (Long) -> EffectObject) = act.record(Change.EffectAdded(made(effectStamp++)))
         val scratch = act.state.deepCopy()
@@ -1021,6 +1023,7 @@ internal object Actions {
                 // snc fixes: who controlled the spell or ability that exiled it ("if it was exiled by an ability you controlled", CR 113.8)
                 val exiledBy = if (m.to == Zone.Exile && cause != null) exiledBy(scratch, cause) else null
                 exiledBy?.let { after = after.withStatus(it.key, it) }
+                if (m.to == Zone.Exile && m.faceDown) pile?.let { after = after.withStatus(it.key, it) }
                 // Marks it gets as it goes elsewhere than the battlefield (foretold: exiled face down, CR 702.143a)
                 if (!toBattlefield && m.marks.isNotEmpty()) {
                     after = after.copy(marks = (after.marks + m.marks).distinct())

@@ -12,6 +12,7 @@ import arcanum.api.Zone
 import arcanum.engine.query.Evaluator
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.perPlayer
 
 /** One part of a total cost with a stable [key]: where its choices are kept while casting. */
 internal data class KeyedPart(val key: String, val part: CostPart, val doneAs: arcanum.api.KeywordActionKind? = null,
@@ -425,6 +426,7 @@ internal object Costs {
         is CostPart.Exile -> part.what
         is CostPart.ReturnToHand -> part.what
         is CostPart.PutOnBottomOfLibrary -> part.what
+        is CostPart.PutIntoGraveyard -> part.what
         is CostPart.Reveal -> part.what
         is CostPart.RemoveCounters -> part.from
         is CostPart.PutCounters -> part.on
@@ -440,7 +442,8 @@ internal object Costs {
      * Merfolk is one of them). The parts whose objects must differ from [part]'s, or null; one tapped can still be sacrificed.
      */
     fun usesOf(part: CostPart): Uses? = when (part) {
-        is CostPart.Sacrifice, is CostPart.Exile, is CostPart.Discard, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary -> Uses.Moves
+        is CostPart.Sacrifice, is CostPart.Exile, is CostPart.Discard, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary,
+        is CostPart.PutIntoGraveyard -> Uses.Moves
         CostPart.TapSelf, is CostPart.TapObjects -> Uses.Taps
         CostPart.UntapSelf, is CostPart.UntapObjects -> Uses.Untaps
         else -> null
@@ -527,6 +530,8 @@ internal object Costs {
             is CostPart.Action -> (if (part.action is arcanum.api.KeywordAction.Blight) emptyList() else s.cardsIn(Zone.Hand, player)) +
                 s.phasedIn.filter { snap.board.controller(it) == player }
             is CostPart.PutOnBottomOfLibrary -> s.cardsIn(part.from, player)
+            // bfz: any player's, as its filter says whose (CR 404.1)
+            is CostPart.PutIntoGraveyard -> if (part.from.perPlayer) s.players.flatMap { s.cardsIn(part.from, it.id) } else s.cardsIn(part.from, null)
             // lci: craft exiles from among permanents you control and/or cards in your graveyard (CR 702.167a)
             is CostPart.Exile -> (listOf(part.from) + part.alsoFrom).flatMap { from ->
                 when (from) {
@@ -600,6 +605,7 @@ internal object Costs {
         is CostPart.Exile -> "Exile from ${part.from}"
         is CostPart.ReturnToHand -> "Return to hand"
         is CostPart.PutOnBottomOfLibrary -> "Put on the bottom of your library from ${part.from}"
+        is CostPart.PutIntoGraveyard -> "Put from ${part.from} into its owner's graveyard"
         is CostPart.Reveal -> "Reveal"
         is CostPart.Action -> when (part.action) {
             is arcanum.api.KeywordAction.Behold -> "Behold (reveal from your hand or choose one you control)"

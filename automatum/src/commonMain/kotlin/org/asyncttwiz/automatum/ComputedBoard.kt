@@ -341,8 +341,8 @@ class ComputedBoard private constructor(
 
     /**
      * TBL-254: what an effect that colors every card adds to each of [cardIds] that isn't on the Battlefield (a hand, a graveyard, exile, a
-     * library, a spell on the Stack), one line each as [effects] lists it for a permanent; empty, with nothing worked out, when no such
-     * effect applies. The caller passes only cards [viewer] may see.
+     * library, a spell or a copy of one on the Stack), one line each as [effects] lists it for a permanent; empty, with nothing
+     * worked out, when no such effect applies. The caller passes only cards [viewer] may see.
      */
     fun addedColors(cardIds: List<String>): Map<String, List<EffectChange>> {
         val state = state ?: return emptyMap()
@@ -351,7 +351,7 @@ class ComputedBoard private constructor(
         val ids = ids ?: return emptyMap()
         val objects = cardIds.mapNotNull { card ->
             val engine = ids.engine(card)
-            state.objects.values.firstOrNull { (it.id as? ObjectId.Card)?.card == engine && it.zone != Zone.Battlefield }?.id
+            (state.objects.values.firstOrNull { (it.id as? ObjectId.Card)?.card == engine && it.zone != Zone.Battlefield }?.id ?: spellCopyOf(card))
                 ?.takeIf { view[it]?.coloredWithAll != null }?.let { card to it }
         }
         if (objects.isEmpty()) return emptyMap()
@@ -434,8 +434,8 @@ class ComputedBoard private constructor(
     }
 
     /**
-     * TBL-134: what continuous effects tell each of [cardIds] (on the Battlefield, or a spell on the Stack) it can't or must do,
-     * from the board's own view ([Inspect.restrictions]): "Can't block until end of turn", with its source as [viewer] may see
+     * TBL-134: what continuous effects tell each of [cardIds] (on the Battlefield, or a spell or a copy of one on the Stack) it can't
+     * or must do, from the board's own view ([Inspect.restrictions]): "Can't block until end of turn", with its source as [viewer] may see
      * it. A Ring-bearer's rule from the Ring is its own line ([states]). [shown] as for [effects].
      */
     fun restrictions(cardIds: List<String>, viewer: String, names: Map<String, String> = emptyMap(), shown: Boolean = true,
@@ -445,7 +445,8 @@ class ComputedBoard private constructor(
         val durations = DurationText(state, view, viewer, names, shown)
         return cardIds.mapNotNull { card ->
             val id = ids?.engine(card)?.let { engine -> state.objects.keys.firstOrNull {
-                (it as? ObjectId.Card)?.card == engine && state.objects[it]?.zone.let { z -> z == Zone.Battlefield || z == Zone.Stack } } } ?: return@mapNotNull null
+                (it as? ObjectId.Card)?.card == engine && state.objects[it]?.zone.let { z -> z == Zone.Battlefield || z == Zone.Stack } } }
+                ?: spellCopyOf(card) ?: return@mapNotNull null
             val changes = Inspect.restrictions(state, view, id).mapNotNull { restriction ->
                 val from = restriction.madeBy?.let { state.obj(it) }
                 if (from?.zone == Zone.Command && from.definition?.faces?.firstOrNull()?.name == CardStates.RING) return@mapNotNull null
@@ -514,6 +515,10 @@ class ComputedBoard private constructor(
         val engine = ids?.engine(cardId) ?: return null
         return state.objects.keys.firstOrNull { (it as? ObjectId.Card)?.card == engine && state.objects[it]?.zone == Zone.Battlefield }
     }
+
+    /** The copy of a spell on the Stack (CR 707.10: a spell without a card) the board shows as the card [cardId]; null for any other card. */
+    private fun spellCopyOf(cardId: String): ObjectId? = state?.stackItems?.values
+        ?.firstOrNull { it.kind is arcanum.engine.state.StackItemKind.SpellCopy && EngineProjection.ownCardId(it.id) == cardId }?.id
 
     companion object {
         private val PUBLIC = setOf(Zone.Battlefield, Zone.Graveyard, Zone.Exile, Zone.Stack, Zone.Command)

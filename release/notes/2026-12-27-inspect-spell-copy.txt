@@ -1,0 +1,1 @@
+3: Inspecting a copy of a spell on the Stack now lists what effects do to it, such as an added colour or "Can't be countered"

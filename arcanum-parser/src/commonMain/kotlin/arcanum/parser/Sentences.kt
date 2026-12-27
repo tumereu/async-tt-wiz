@@ -5063,8 +5063,8 @@ internal class Sentences(
             }
         } finally { announcedX = outerX }
         if (!namePicked(steps)) return null
-        val base = Instructions(targets = context.targets, steps = asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
-            context.targets), text), text), text)), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
+        val base = Instructions(targets = context.targets, steps = takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
+            context.targets), text), text), text))), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
         val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withX(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
@@ -5310,6 +5310,45 @@ internal class Sentences(
             all = renamed(all)
         }
         return if (all == before) steps else json.decodeFromJsonElement(serializer, all)
+    }
+
+    /**
+     * hou fixes 5: "You may put a creature card from your hand onto the battlefield. … Return that creature to your hand at the beginning of the next end
+     * step.": a delayed trigger that takes back what the [steps] put onto the battlefield is about the permanent, expected there (CR 603.7c): not about
+     * the card a replacement effect sent elsewhere instead ("If a creature would enter and it wasn't cast, exile it instead").
+     */
+    private fun takenBackFromBattlefield(steps: List<Step>): List<Step> {
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        fun JsonObject.movesTo(vararg zones: Zone) = this["type"] == TYPE_MOVE && (this["to"] as? JsonObject)?.get("zone") in zones.map { json.encodeToJsonElement(Zone.serializer(), it) }
+        val before = json.encodeToJsonElement(serializer, steps)
+        val put = mutableSetOf<JsonElement>()
+        var delayed = false
+        fun find(e: JsonElement) { when (e) {
+            is JsonArray -> e.forEach(::find)
+            is JsonObject -> {
+                if (e["type"] == TYPE_DELAYED_TRIGGER) delayed = true
+                if (e.movesTo(Zone.Battlefield)) e["postBind"].string()?.let { put += boundJson(it) }
+                e.values.forEach(::find)
+            }
+            else -> {}
+        } }
+        find(before)
+        if (put.isEmpty() || !delayed) return steps
+        fun narrowed(e: JsonElement, inDelayed: Boolean): JsonElement = when (e) {
+            is JsonArray -> JsonArray(e.map { narrowed(it, inDelayed) })
+            is JsonObject -> {
+                val takesBack = inDelayed && e.movesTo(Zone.Hand, Zone.Library, Zone.Graveyard) && e["objects"] in put
+                val inner = JsonObject(e.mapValues { narrowed(it.value, inDelayed || e["type"] == TYPE_DELAYED_TRIGGER) })
+                if (!takesBack) inner else {
+                    val there = Objects.Where(json.decodeFromJsonElement(Objects.serializer(), e.getValue("objects")), ObjectFilter.InZone(Zone.Battlefield))
+                    JsonObject(inner + ("objects" to json.encodeToJsonElement(Objects.serializer(), there)))
+                }
+            }
+            else -> e
+        }
+        val after = narrowed(before, false)
+        return if (after == before) steps else json.decodeFromJsonElement(serializer, after)
     }
 
     /**
@@ -23820,6 +23859,7 @@ internal class Sentences(
         val TYPE_COPY = JsonPrimitive("copy")
         val TYPE_WHERE = JsonPrimitive("where")
         val TYPE_COUNT = JsonPrimitive("count")
+        val TYPE_DELAYED_TRIGGER = JsonPrimitive("delayed-trigger")
         /** A number, a quality, a condition, the controller and a copy of objects. */
         val LOOKED_AT = listOf("of", "count-distinct", "object-is", "controller-of", "copy").map { JsonPrimitive(it) }
         /** The picked object of [saysPicked], until [namePicked] names it. */

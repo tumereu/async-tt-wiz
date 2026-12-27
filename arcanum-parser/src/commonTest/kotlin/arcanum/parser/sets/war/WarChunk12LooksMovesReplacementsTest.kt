@@ -219,7 +219,7 @@ class WarChunk12LooksMovesReplacementsTest {
             doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = true, attacking = arcanum.api.AttackTarget.Chosen),
                 postBind = "put")),
             doing(Effect.CreateDelayedTrigger(stepBegins(TurnStep.End, PlayerFilter.Any), Instructions(steps = listOf(
-                move(Objects.Bound("put"), Zone.Hand)))))),
+                move(Objects.Where(Objects.Bound("put"), ObjectFilter.InZone(Zone.Battlefield)), Zone.Hand) /* CR 603.7c: the permanent, there */))))),
         triggered(Trigger.On(listOf(
             EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Graveyard),
             EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Exile))),

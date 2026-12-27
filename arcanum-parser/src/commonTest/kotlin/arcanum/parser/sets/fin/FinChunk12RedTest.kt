@@ -175,7 +175,7 @@ class FinChunk12RedTest {
         spell(shuffle, mill(4, postBind = "milled"),
             move(Objects.Where(Objects.Bound("milled"), creature), Zone.Battlefield, postBind = "returned"),
             doing(Effect.ApplyMechanics(listOf(has(Keyword.Haste)), Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
-            delayed(stepBegins(TurnStep.End, PlayerFilter.Any), move(Objects.Bound("returned"), Zone.Hand))),
+            delayed(stepBegins(TurnStep.End, PlayerFilter.Any), move(Objects.Where(Objects.Bound("returned"), ObjectFilter.InZone(Zone.Battlefield)), Zone.Hand)) /* CR 603.7c: the permanents, there */),
         Keyword.Flashback(manaCost("{6}{R}{R}")),
     )
 

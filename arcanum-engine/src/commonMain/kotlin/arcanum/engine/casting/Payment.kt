@@ -753,6 +753,8 @@ internal object Payment {
                 val ids = objects(CostObjects.Choose(ObjectFilter.Any, count = arcanum.api.Value.Fixed(1)))
                 check(ids, Zone.Battlefield)
                 val n = eval.value((part.action as arcanum.api.KeywordAction.Blight).count)
+                // hou fixes 5: nothing is blighted where the counters can't be put (CR 118.3, 701.68b), as the cost is paid: mana paid before may have changed that
+                ids.forEach { id -> if (n > 0 && !Actions.canPutCounters(act, cause, TargetRef.Object(id), CounterKind.PowerToughness(-1, -1))) refuse("Counters can't be put on $id") }
                 ids.forEach { id -> Actions.putCounters(act, cause, TargetRef.Object(id), CounterKind.PowerToughness(-1, -1), n, listOf(Meaning.Paid)) }
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
                 recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Blight, player, ids)))

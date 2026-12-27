@@ -6037,6 +6037,14 @@ internal class Sentences(
         return null
     }
 
+    /** bfz chunk 02: the land whose entering triggered the ability being read ("Whenever a land you control enters"), or null in any other ability. */
+    private fun enteringLand(context: Context): Objects? {
+        val enters = (context.event as? EventPattern.ZoneChange)?.takeIf { it.to == Zone.Battlefield } ?: return null
+        val land = ObjectFilter.Type(CardType.Land)
+        val isLand = enters.objects == land || (enters.objects as? ObjectFilter.And)?.all?.contains(land) == true
+        return if (isLand) Objects.EventObject(EventRole.After) else null
+    }
+
     /** bfz chunk 01: single-sentence effects; regexes in [Bfz]. */
     private fun bfzEffect(sentence: String, context: Context): List<Step>? {
         // Serpentine Spike: three different targets (CR 115.3), all the damage dealt at once (CR 608.2f)
@@ -6065,6 +6073,27 @@ internal class Sentences(
         Bfz.YOU_CHOOSE_FROM_IT_AND_EXILE.matchEntire(sentence)?.let { m ->
             val choose = effect("${m.groupValues[1]}.", context) ?: return null
             return choose + (effect("Exile that card.", context) ?: return null)
+        }
+        // Emeria Shepherd: the target card, still in the graveyard, by the noun that named it (CR 608.2c)
+        Bfz.RETURN_THAT_CARD_TO_BATTLEFIELD.matchEntire(sentence)?.let { m ->
+            val slot = context.targets.lastOrNull() ?: return null
+            val filter = (slot.what as? TargetKind.Objects)?.filter as? ObjectFilter.And ?: return null
+            if (ObjectFilter.InZone(Zone.Graveyard) !in filter.all) return null
+            if (m.groupValues[1].isNotEmpty() && slot.name != Filters.slotName("${m.groupValues[1]} card")) return null
+            return listOf(Step.Do(Effect.Move(Objects.Target(slot.name), Destination(Zone.Battlefield, tapped = m.groupValues[2].isNotEmpty()))))
+        }
+        // Munda, Ambush Leader: any number of the cards just looked at, revealed and kept on top in an order of the player's choice, the rest under the
+        // library in an order of their choice too (CR 401.4)
+        Bfz.REVEAL_ANY_NUMBER_ON_TOP_REST_BOTTOM.matchEntire(sentence)?.let { m ->
+            val seen = Objects.Bound(context.seen ?: return null)
+            val revealed = Objects.Bound("revealed")
+            val filter = Filters.noun("${m.groupValues[1]} card") ?: return null
+            context.picked = "revealed"
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null, from = seen), bind = "revealed", chooser = Players.You),
+                Step.Do(Effect.Reveal(revealed)),
+                Step.Do(Effect.Move(Objects.Except(seen, revealed), Destination(Zone.Library, libraryPosition = -1, randomOrder = m.groupValues[2] == "a random"),
+                    keptOnTop = revealed)),
+                Step.Do(Effect.Reorder(revealed, chooser = Players.You)))
         }
         // Unnatural Aggression: the target those words named, a replacement for the rest of the turn (CR 608.2c, 614.1a)
         Bfz.IF_THE_TARGET_WOULD_DIE_THIS_TURN.matchEntire(sentence)?.let { m ->
@@ -12989,6 +13018,13 @@ internal class Sentences(
         }
         // rix chunk 01: trk's "If …, instead …" also after an instruction that isn't one step (Vona's Hunger: "Each opponent sacrifices a creature of
         // their choice. If you have the city's blessing, instead each opponent sacrifices half …", after the loop over the opponents)
+        // bfz chunk 02: Emeria Shepherd, "you may [A]. If [condition], you may [B] instead.": declining B, A is still offered (CR 608.2c-d)
+        (steps.lastOrNull() as? Step.May)?.let { usual ->
+            val m = Bfz.IF_YOU_MAY_INSTEAD.matchEntire(sentence) ?: return@let
+            val condition = Conditions.condition(m.groupValues[1], self) ?: itCondition(m.groupValues[1], context) ?: return@let
+            val chosen = attempt(context) { effect("${m.groupValues[2].replaceFirstChar { it.uppercase() }}.", context) } ?: return@let
+            return steps.dropLast(1) + mayInstead(condition, chosen, listOf(usual))
+        }
         val last = steps.lastOrNull() as? Step.Do ?: return trkModify(sentence, steps, context)
         val effect = last.effect
         // chunk 56: "You may cast target … card from your graveyard this turn. If that spell would be put into your
@@ -13043,7 +13079,7 @@ internal class Sentences(
             // neo chunk 09: "If this spell's additional cost was paid, Voltage Surge deals 4 damage instead.", "If you controlled a modified creature as
             // you cast this spell, it deals X plus 2 damage instead.": the same damage to the same recipients, another amount (CR 608.2c)
             Neo.IF_DEALS_AMOUNT_INSTEAD.matchEntire(sentence)?.takeIf { it.groupValues[2] == "it" || isSelf(it.groupValues[2]) }?.let { m ->
-                val condition = conditionWithAnd(m.groupValues[1]) ?: return null
+                val condition = conditionWithAnd(m.groupValues[1]) ?: itCondition(m.groupValues[1], context) ?: return null
                 val amount = (if (m.groupValues[4].isNotEmpty()) context.value(m.groupValues[4]) else neoAmount(m.groupValues[3], context)) ?: return null
                 return steps.dropLast(1) + Step.If(condition, then = listOf(Step.Do(effect.copy(amount = amount))), otherwise = listOf(last))
             }
@@ -15710,6 +15746,12 @@ internal class Sentences(
                 return khmModify(Khm.IF_YOU_DO_IT_ENTERS_TAPPED, permission, context) ?: return@let
             }
             val action = m.groupValues[1].replaceFirstChar { it.uppercase() }
+            // bfz chunk 04: Munda, "you may look at the top four cards of your library. If you do, …": looking can always be done, so everything after
+            // it is part of the one choice (CR 608.2c-d)
+            if (Bfz.LOOK_AT_THE_TOP.matches(action)) {
+                val look = effect("$action.", context) ?: return@let
+                return listOf(Step.May(look + (ifYouDo(m.groupValues[2], context) ?: return@let), player = Players.You))
+            }
             // trk chunk 09: "you may put a land card from your hand onto the battlefield. If you do, …": a choice of zero or one card, done
             // when a card was put onto the battlefield
             if (YOU_MAY_PUT_FROM_HAND.matches("You may ${m.groupValues[1]}.")) {
@@ -17289,7 +17331,8 @@ internal class Sentences(
         // a source matching as the damage would be dealt, CR 615.1a)
         // emn chunk 03: Repel the Abominable: "… by non-Human sources." (any object that isn't a Human, one with no creature type too)
         Gtc.PREVENT_ALL_COMBAT_DAMAGE_BY.matchEntire(sentence)?.let { m ->
-            val sources = Filters.noun(m.groupValues[2].removeSuffix(" sources")) ?: return null
+            // bfz chunk 03: Encircling Fissure: "… by creatures target opponent controls." (whatever that player controls as the damage would be dealt)
+            val sources = Filters.noun(m.groupValues[2].removeSuffix(" sources")) ?: houTargetPlayerControls(m.groupValues[2], context) ?: return null
             val combat = if (m.groupValues[1].isEmpty()) null else true
             return listOf(apply(listOf(Mechanic.Prevention(EventPattern.Damage(sources, arcanum.api.RecipientFilter(), combat = combat))), null))
         }
@@ -19058,6 +19101,12 @@ internal class Sentences(
 
     /** chunk 56: a condition about "it", the object an earlier sentence acted on ("it has no ice counters on it"). */
     private fun itCondition(text: String, context: Context): arcanum.api.Condition? {
+        // bfz chunk 02: "that land is a Mountain": a target land named before, else the land that entered (as it last existed if it has left, CR 608.2h)
+        Bfz.THAT_LAND_IS.matchEntire(text)?.let { m ->
+            val filter = Filters.noun(m.groupValues[2]) ?: return@let
+            val land = context.targets.lastOrNull { aerLandSlot(it) }?.let { Objects.Target(it.name) } ?: enteringLand(context) ?: return@let
+            return arcanum.api.Condition.ObjectMatches(land, if (m.groupValues[1] == "is") filter else ObjectFilter.Not(filter))
+        }
         // mh1 chunk 05: "It gains haste until end of turn if it exploited that creature." in "Whenever another creature you control dies": this
         // creature's exploit ability sacrificed the creature that died (CR 702.110b), the creature as it last existed (CR 603.10a)
         Mh2.IT_EXPLOITED_THAT_CREATURE.matchEntire(text)?.let {
@@ -27898,7 +27947,7 @@ internal class Sentences(
         Tmt.KICKED_INSTEAD.matchEntire(sentence)?.let { m ->
             val last = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
             val condition = if (m.groupValues[1] == "this spell was kicked") arcanum.api.Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = 1, of = Objects.Self)
-                else Conditions.condition(m.groupValues[1], self) ?: return@let
+                else Conditions.condition(m.groupValues[1], self) ?: itCondition(m.groupValues[1], context) ?: return@let
             val pt = Mechanic.ModifyPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt()))
             return steps.dropLast(1) + Step.If(condition, then = listOf(Step.Do(last.copy(mechanics = listOf(pt)))), otherwise = listOf(steps.last()))
         }

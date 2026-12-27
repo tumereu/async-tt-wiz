@@ -465,6 +465,7 @@ internal object KeywordExpansionsMore {
             is CostPart.Sacrifice -> scaledObjects(part.what)?.let { part.copy(what = it) }
             is CostPart.Exile -> scaledObjects(part.what)?.let { part.copy(what = it) }
             is CostPart.ReturnToHand -> scaledObjects(part.what)?.let { part.copy(what = it) }
+            is CostPart.PutIntoGraveyard -> scaledObjects(part.what)?.let { part.copy(what = it) }
             is CostPart.TapObjects -> scaledObjects(part.what)?.let { part.copy(what = it) }
             else -> null
         } ?: CostPart.Repeated(Cost(listOf(part)), times)

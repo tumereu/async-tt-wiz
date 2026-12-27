@@ -668,6 +668,7 @@ internal object Mana {
             is CostPart.Sacrifice -> part.what
             is CostPart.Exile -> part.what
             is CostPart.PutOnBottomOfLibrary -> part.what
+            is CostPart.PutIntoGraveyard -> part.what
             is CostPart.Discard -> if (part.random) return false else part.what
             is CostPart.ReturnToHand -> part.what
             is CostPart.TapObjects -> part.what
@@ -780,12 +781,14 @@ internal object Mana {
                     if (n > 0) limit = minOf(limit, has / n)
                     tier = 2
                 } else unknown = true
-                is CostPart.Sacrifice, is CostPart.Exile, is CostPart.PutOnBottomOfLibrary, is CostPart.Discard, is CostPart.ReturnToHand, is CostPart.TapObjects -> {
+                is CostPart.Sacrifice, is CostPart.Exile, is CostPart.PutOnBottomOfLibrary, is CostPart.PutIntoGraveyard, is CostPart.Discard, is CostPart.ReturnToHand,
+                is CostPart.TapObjects -> {
                     if (part !is CostPart.TapObjects) tier = 2
                     val what = when (part) {
                         is CostPart.Sacrifice -> part.what
                         is CostPart.Exile -> part.what
                         is CostPart.PutOnBottomOfLibrary -> part.what
+                        is CostPart.PutIntoGraveyard -> part.what
                         is CostPart.Discard -> part.what
                         is CostPart.ReturnToHand -> part.what
                         is CostPart.TapObjects -> part.what
@@ -969,6 +972,7 @@ internal object Mana {
         is CostPart.Sacrifice -> listOfNotNull(part.preBind, part.postBind)
         is CostPart.Exile -> listOfNotNull(part.preBind, part.postBind)
         is CostPart.PutOnBottomOfLibrary -> listOfNotNull(part.preBind, part.postBind)
+        is CostPart.PutIntoGraveyard -> listOfNotNull(part.preBind, part.postBind)
         is CostPart.Discard -> listOfNotNull(part.preBind, part.postBind)
         is CostPart.ReturnToHand -> listOfNotNull(part.preBind, part.postBind)
         is CostPart.TapObjects -> listOfNotNull(part.bind)
@@ -995,6 +999,7 @@ internal object Mana {
     private fun choiceZones(part: CostPart): List<Zone> = when (part) {
         is CostPart.Exile -> listOf(part.from) + part.alsoFrom
         is CostPart.PutOnBottomOfLibrary -> listOf(part.from)
+        is CostPart.PutIntoGraveyard -> listOf(part.from)
         is CostPart.Discard -> listOf(Zone.Hand)
         else -> listOf(Zone.Battlefield)
     }
@@ -1016,6 +1021,7 @@ internal object Mana {
                 is CostPart.ReturnToHand -> zones += Zone.Hand
                 is CostPart.Exile -> zones += Zone.Exile
                 is CostPart.PutOnBottomOfLibrary -> zones += Zone.Library
+                is CostPart.PutIntoGraveyard -> zones += Zone.Graveyard
                 is CostPart.OneOf -> part.options.forEach { o -> o.parts.forEach { costFills(source, it) } }
                 // CR 701.59a, 701.61a: collecting evidence and foraging are the exiles and sacrifices they are; other keyword actions can't be told
                 is CostPart.Action -> arcanum.engine.casting.Costs.asCostPart(part).let { if (it is CostPart.Action) zones += ALL_ZONES else costFills(source, it) }

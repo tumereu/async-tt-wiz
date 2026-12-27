@@ -256,6 +256,7 @@ internal object Texts {
         is CostPart.Action -> "Action"
         is CostPart.ReturnToHand -> "ReturnToHand"
         is CostPart.PutOnBottomOfLibrary -> "PutOnBottomOfLibrary"
+        is CostPart.PutIntoGraveyard -> "PutIntoGraveyard"
         is CostPart.Reveal -> "Reveal"
         is CostPart.PayLife -> "PayLife"
         is CostPart.PayEnergy -> "PayEnergy"

@@ -4529,6 +4529,14 @@ internal class Sentences(
             val count = Regex("""(\w+) cards?""").matchEntire(phrase) ?: return null
             return listOf(CostPart.PutOnBottomOfLibrary(costChoice(count.groupValues[1] + " cards") ?: return null, from = Zone.Graveyard))
         }
+        // bfz chunk 01: "Put a card an opponent owns from exile into that player's graveyard", "Put two cards your opponents own from exile into their
+        // owners' graveyards" (cards face down there too, CR 406.4; a card has no controller there, whose it is is its owner, CR 108.4)
+        Bfz.PUT_OPPONENTS_FROM_EXILE_COST.matchEntire(text)?.let { m ->
+            val (count, noun) = counted(m.groupValues[1].ifEmpty { m.groupValues[2] }) ?: return null
+            val opponents = ObjectFilter.OwnedBy(PlayerFilter.Opponent)
+            val kind = if (noun == "card" || noun == "cards") null else Filters.noun(noun) ?: return null
+            return listOf(CostPart.PutIntoGraveyard(CostObjects.Choose(if (kind == null) opponents else Filters.all(kind, opponents), count = Value.Fixed(count)), from = Zone.Exile))
+        }
         // chunk 31: "exile it" in a trigger on this object moving
         if (text == "Exile it") triggerIt?.let { (it, zone) -> return listOf(CostPart.Exile(CostObjects.These(it), from = zone ?: return null)) }
         SACRIFICE.matchEntire(text)?.let { m ->
@@ -6024,6 +6032,47 @@ internal class Sentences(
         attempt(context) { ogwEffect(sentence, context) }?.let { return it } // ogw
         attempt(context) { soi06Effect(sentence, context) }?.let { return it } // soi chunk 06
         attempt(context) { soi07Effect(sentence, context) }?.let { return it } // soi chunk 07
+        attempt(context) { bfzEffect(sentence, context) }?.let { return it } // bfz
+        return null
+    }
+
+    /** bfz chunk 01: single-sentence effects; regexes in [Bfz]. */
+    private fun bfzEffect(sentence: String, context: Context): List<Step>? {
+        // Serpentine Spike: three different targets (CR 115.3), all the damage dealt at once (CR 608.2f)
+        Bfz.DEALS_TO_THREE_TARGETS.matchEntire(sentence)?.let { m ->
+            val source = gtcSource(m.groupValues[1], context) ?: return null
+            val before = context.targets.size
+            val first = gtcRecipients(m.groupValues[3], context) ?: return null
+            if (context.targets.size != before + 1) return null
+            val names = mutableListOf(context.targets.last().name)
+            fun other(noun: String): Recipients? {
+                val filter = noun.takeIf { it.isNotEmpty() }?.let { Filters.noun(it) ?: return null }
+                val kind = if (filter == null) TargetKind.Either(ObjectFilter.Or(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.Type(CardType.Planeswalker),
+                    ObjectFilter.Type(CardType.Battle))), PlayerFilter.Any) else TargetKind.Objects(filter)
+                val base = if (filter == null) "any" else Filters.slotName(noun)
+                val name = if (context.targets.none { it.name == base }) base else nextTargetName(base, context.targets.map { it.name })
+                context.targets += TargetSlot(name, kind, min = Value.Fixed(1), max = Value.Fixed(1), distinctFrom = names.toList())
+                names += name
+                return if (filter == null) Recipients(target = name) else Recipients(objects = Objects.Target(name))
+            }
+            val second = other(m.groupValues[5].trim()) ?: return null
+            val third = other(m.groupValues[7].trim()) ?: return null
+            return damageAtOnce(source, first to Value.Fixed(m.groupValues[2].toInt()), second to Value.Fixed(m.groupValues[4].toInt()),
+                third to Value.Fixed(m.groupValues[6].toInt()))
+        }
+        // Transgress the Mind: the card chosen, then exiled, as in the two sentences it could be
+        Bfz.YOU_CHOOSE_FROM_IT_AND_EXILE.matchEntire(sentence)?.let { m ->
+            val choose = effect("${m.groupValues[1]}.", context) ?: return null
+            return choose + (effect("Exile that card.", context) ?: return null)
+        }
+        // Unnatural Aggression: the target those words named, a replacement for the rest of the turn (CR 608.2c, 614.1a)
+        Bfz.IF_THE_TARGET_WOULD_DIE_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val slot = context.targets.singleOrNull { (it.what as? TargetKind.Objects)?.filter == filter } ?: return null
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
+                EventPattern.ZoneChange(ObjectFilter.Is(Objects.Target(slot.name)), from = Zone.Battlefield, to = Zone.Graveyard),
+                modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), affects = null, duration = arcanum.api.Duration.EndOfTurn)))
+        }
         return null
     }
 
@@ -10134,7 +10183,9 @@ internal class Sentences(
         Thb.EACH_EXILES_TOP_OF_LIBRARY.matchEntire(sentence)?.let { m ->
             val players = if (m.groupValues[1].isEmpty()) playersIn("that player", context) ?: return@let
                 else Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)
-            val n = thbCount(m.groupValues[2], context) ?: return@let
+            // bfz chunk 01: Fathom Feeder, "Each opponent exiles the top card of their library." ("that player exiles the top card" is read below)
+            if (m.groupValues[1].isEmpty() && m.groupValues[2].isEmpty()) return@let
+            val n = if (m.groupValues[2].isEmpty()) Value.Fixed(1) else thbCount(m.groupValues[2], context) ?: return@let
             context.them = Objects.Bound("exiled")
             return listOf(Step.Do(Effect.Move(Objects.LibraryCards(players, n, fromTop = true), Destination(Zone.Exile), postBind = "exiled")))
         }
@@ -31496,10 +31547,12 @@ internal class Sentences(
         // dmr chunk 06: "Destroy target artifact, target creature, target enchantment, and target land." (a target for each, CR 115.1; all
         // destroyed at once, CR 701.8a)
         Dmr.DESTROY_TARGET_LIST.matchEntire(sentence)?.let { m ->
-            val nouns = m.groupValues[1].split(LazyRegexes.AND_LIST).map { it.removePrefix("target ").takeIf { n -> n != it } ?: return null }
+            val nouns = m.groupValues[2].split(LazyRegexes.AND_LIST).map { it.removePrefix("target ").takeIf { n -> n != it } ?: return null }
             val names = nouns.map { Filters.slotName(it) }
             if (names.toSet().size != names.size) return null
             val targets = nouns.zip(names).map { (noun, name) -> context.target(name, Filters.noun(noun) ?: return null) }
+            // bfz chunk 01: Grip of Desolation, "Exile target creature and target land." (at once, CR 701.13a)
+            if (m.groupValues[1] == "Exile") return listOf(Step.Do(Effect.Move(Objects.Union(targets), Destination(Zone.Exile))))
             return listOf(Step.Do(Effect.Destroy(Objects.Union(targets))))
         }
         return null

@@ -252,7 +252,7 @@ class FinChunk13GreenTest {
         """,
     ) parsesTo abilities(
         Keyword.Trample,
-        triggered(landfall, untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0))), abilityWord = "Landfall"),
+        triggered(landfall, untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0), multiplied = true)), abilityWord = "Landfall"),
     )
 
     @Test

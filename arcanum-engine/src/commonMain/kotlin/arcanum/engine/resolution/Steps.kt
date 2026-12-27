@@ -22,6 +22,7 @@ import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PayOutcome
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TriggerEvent
 import arcanum.engine.view.Subtypes
 
@@ -119,6 +120,8 @@ internal object Steps {
     }
 
     private fun run(scope: Scope, step: Step, sacrificing: Boolean) {
+        // cr 29, CR 104.1: the game ends at once when a player wins or all but one have lost: no instruction after that is followed
+        if (arcanum.engine.setup.GameEnd.over(scope.act.state)) return
         // What the step's changes are made by, for history (D33): this scope's source and Stack item
         val recorder = scope.act.recorder
         val outer = recorder.by
@@ -323,7 +326,7 @@ internal object Steps {
             // objects or players, processed simultaneously: one damage event
             Effects.dealDamageTogether(scopes, damage)
         } else if (step.together) {
-            step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes, s, step.bind, sacrificedNext(step.steps, i)) }
+            step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes.filterNot { gone(it, step) }, s, step.bind, sacrificedNext(step.steps, i)) }
         } else if (step.each is Each.Objects && scopes.size > 1 && step.steps.any(::casts)) {
             // rvr fixes, CR 608.2f: casting each of several objects ("for each card exiled this way, copy it, and you may cast the copy")
             // can't be done simultaneously: the resolving spell's controller chooses the order, one object at a time
@@ -342,7 +345,7 @@ internal object Steps {
             val creating = step.steps.takeWhile(::createsToken)
             if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
             val rest = step.steps.drop(creating.size)
-            if (rest.isNotEmpty()) scopes.forEach { askingFor(it, step.bind, scopes) { run(it, rest) } }
+            if (rest.isNotEmpty()) scopes.forEach { if (!gone(it, step)) askingFor(it, step.bind, scopes) { run(it, rest) } }
         }
         // Names bound inside the loop become the group of all of them (CR 608.2c)
         var merged = outer
@@ -352,6 +355,10 @@ internal object Steps {
         }
         scope.names = merged
     }
+
+    /** cr 29, CR 104.5, 800.4a: whether the player this [scope] of the loop [step] over players is for has lost, and so left, since it began. */
+    private fun gone(scope: Scope, step: Step.ForEach): Boolean = step.each is Each.Players &&
+        (scope.names[step.bind] as? NamedValue.Players)?.ids?.singleOrNull()?.let { scope.act.state.player(it).lost } == true
 
     /** Whether [step] only creates tokens, or only may. */
     private fun createsToken(step: Step): Boolean = when (step) {
@@ -416,10 +423,18 @@ internal object Steps {
     /** One name's values in several loops or scopes as one: the group of all of them. */
     fun group(parts: List<NamedValue>): NamedValue? {
         if (parts.isEmpty()) return null
-        return when (val first = parts.first()) {
+        return when (val first = parts.firstOrNull { it is NamedValue.Targets } ?: parts.first()) {
             is NamedValue.Objects -> NamedValue.Objects(parts.filterIsInstance<NamedValue.Objects>().flatMap { it.ids })
             is NamedValue.Players -> NamedValue.Players(parts.filterIsInstance<NamedValue.Players>().flatMap { it.ids }.distinct())
-            is NamedValue.Targets -> NamedValue.Targets(parts.filterIsInstance<NamedValue.Targets>().flatMap { it.refs })
+            // soi chunk 06: what damage was dealt to can be objects in one repetition, players too in another ([Effect.DealDamage.postBind])
+            is NamedValue.Targets -> NamedValue.Targets(parts.flatMap { p ->
+                when (p) {
+                    is NamedValue.Targets -> p.refs
+                    is NamedValue.Objects -> p.ids.map { TargetRef.Object(it) }
+                    is NamedValue.Players -> p.ids.map { TargetRef.Player(it) }
+                    else -> emptyList()
+                }
+            })
             is NamedValue.Number -> NamedValue.Number(parts.filterIsInstance<NamedValue.Number>().sumOf { it.value })
             // mh2: "a type chosen this way", each player having chosen one
             is NamedValue.SubtypeValue -> parts.flatMap { (it as? NamedValue.SubtypeValue)?.let { v -> listOf(v.subtype) } ?: (it as? NamedValue.Subtypes)?.subtypes.orEmpty() }

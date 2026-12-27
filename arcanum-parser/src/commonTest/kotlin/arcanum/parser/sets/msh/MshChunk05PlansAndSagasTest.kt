@@ -202,7 +202,7 @@ class MshChunk05PlansAndSagasTest {
             Affected.NextSpells(and(or(ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(Color.Red)), ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(Color.Green))),
                 creature, spellFilter, you), 1), Duration.EndOfTurn))),
         chapter(2, counters(target("creature"), 3), targets = listOf(slot("creature", creatureYouControl))),
-        chapter(3, untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), toughness(target("creature"))), has(Keyword.Trample)),
+        chapter(3, untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), toughness(target("creature")), multiplied = true), has(Keyword.Trample)),
             targets = listOf(slot("creature", creatureYouControl))),
     )
 

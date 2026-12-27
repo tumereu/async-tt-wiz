@@ -35,6 +35,9 @@ class RixChunk06CostsBlockingTokensScenariosTest {
     fun nezahalDrawsForEachOpponentsNoncreatureSpell() = scenario(players = 3) {
         alice.battlefield(nezahal)
         alice.library("Island", "Island", "Island", "Island")
+        // cards for their own draws: they would lose drawing from an empty library, and the game would be over (CR 104.1, 704.5b)
+        bob.library("Island")
+        carol.library("Island")
         alice.hand(insight)
         bob.hand(insight, cub)
         carol.hand(insight)

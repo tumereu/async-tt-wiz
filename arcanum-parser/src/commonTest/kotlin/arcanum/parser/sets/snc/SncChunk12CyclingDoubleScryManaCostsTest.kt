@@ -49,7 +49,7 @@ class SncChunk12CyclingDoubleScryManaCostsTest {
         text = "Whenever you attack, double target creature's power until end of turn.",
     ) parsesTo abilities(
         triggered(youAttack,
-            untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0))),
+            untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0), multiplied = true)),
             targets = listOf(slot("creature", creature))),
     )
 

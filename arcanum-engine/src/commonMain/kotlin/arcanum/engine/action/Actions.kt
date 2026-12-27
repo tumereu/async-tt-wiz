@@ -517,10 +517,11 @@ internal object Actions {
      * cr 04: [m] as far as the face [o] would enter the battlefield with allows it: a card that isn't double-faced isn't put there transformed
      * (CR 712.11a; a meld card isn't one, CR 713.1), and none enters face up as an instant or sorcery (CR 304.4, 307.4, 712.11b). It stays where
      * it is (null); one on the Stack is put into its owner's graveyard instead. reaudit cr 13: nor does a conspiracy card leave the command zone
-     * or come into the game (CR 315.3, [arcanum.engine.conspiracy.Conspiracies.staysPut]).
+     * or come into the game (CR 315.3, [arcanum.engine.conspiracy.Conspiracies.staysPut]), nor a dungeon card but by venturing (CR 309.2c, d,
+     * [arcanum.engine.dungeon.Dungeons.staysPut]).
      */
     private fun faceEntering(m: PlannedMove, o: GameObject): PlannedMove? {
-        if (arcanum.engine.conspiracy.Conspiracies.staysPut(o, m.to)) return null
+        if (arcanum.engine.conspiracy.Conspiracies.staysPut(o, m.to) || arcanum.engine.dungeon.Dungeons.staysPut(o, m.to)) return null
         if (m.to != Zone.Battlefield || m.faceDown) return m
         val back = backUp(o, m)
         val face = o.definition.faces.getOrNull(if (back) 1 else o.face)
@@ -545,11 +546,13 @@ internal object Actions {
         board: arcanum.engine.query.Board = act.board(),
     ): Entering {
         val aura = CardType.Enchantment in face.types && face.subtypes.any { it.name == "Aura" }
-        // cr 21, CR 303.4d, 301.5c, 301.6: one that's also a creature can't be attached, but for an Equipment with reconfigure
+        // cr 21, CR 303.4d, 301.5c, 301.6: one that's also a creature can't be attached, but for an Equipment with reconfigure; cr 30, CR 310.10:
+        // nor any battle
         val creature = CardType.Creature in face.types
+        val battle = CardType.Battle in face.types
         if (!aura) {
-            val equipment = face.subtypes.any { it.name == "Equipment" } && (!creature || face.abilities.any { it is Keyword.Reconfigure })
-            val fortification = face.subtypes.any { it.name == "Fortification" } && !creature
+            val equipment = face.subtypes.any { it.name == "Equipment" } && !battle && (!creature || face.abilities.any { it is Keyword.Reconfigure })
+            val fortification = face.subtypes.any { it.name == "Fortification" } && !battle && !creature
             if (named == null || !(equipment || fortification)) return Entering(true, null)
             val host = (named as? TargetRef.Object)?.id
             val hostChars = host?.let { act.view()[it]?.characteristics }
@@ -564,7 +567,7 @@ internal object Actions {
             return Entering(true, if (legal) named else null)
         }
         val enchant = face.abilities.filterIsInstance<Keyword.Enchant>().map { it.what }
-        fun legal(host: TargetRef) = !creature && arcanum.engine.sba.StateBasedActions.canEnchant(act, id, controller, enchant, host, board)
+        fun legal(host: TargetRef) = !creature && !battle && arcanum.engine.sba.StateBasedActions.canEnchant(act, id, controller, enchant, host, board)
         if (named != null) return if (legal(named)) Entering(true, named) else Entering(false, null)
         // vcube chunk 02: also cards of a zone its enchant ability names ("enchant creature card in a graveyard")
         val elsewhere = (arcanum.engine.sba.StateBasedActions.enchantedZones(enchant) - Zone.Battlefield)
@@ -1531,7 +1534,7 @@ internal object Actions {
                 is Modification.MultiplyAmount -> damage.copy(amount = damage.amount * mod.factor)
                 // khm chunk 08: "half that damage, rounded down/up" (CR 107.1a)
                 is Modification.DivideAmount -> damage.copy(amount = divide(damage.amount, mod))
-                is Modification.AddAmount -> damage.copy(amount = damage.amount + e.value(mod.amount))
+                is Modification.AddAmount -> damage.copy(amount = damage.amount + e.modifier(mod.amount))
                 // lci: "an amount … less than Ojer's power … deals damage equal to Ojer's power instead" (CR 614.1a)
                 is Modification.RaiseAmountTo -> damage.copy(amount = maxOf(damage.amount, e.value(mod.amount)))
                 is Modification.ChangeRecipient -> recipientsOf(e, mod.to).firstOrNull()
@@ -1803,7 +1806,7 @@ internal object Actions {
                 is Modification.MultiplyAmount -> amount * mod.factor
                 // khm chunk 08: "half that many …, rounded down" (CR 107.1a)
                 is Modification.DivideAmount -> divide(amount, mod)
-                is Modification.AddAmount -> amount + e.value(mod.amount)
+                is Modification.AddAmount -> amount + e.modifier(mod.amount)
                 else -> amount
             }
         }
@@ -2142,7 +2145,7 @@ internal object Actions {
                         // lci: "three times that many of those tokens" multiplies only the tokens the event names ("creature tokens",
                         // CR 614.1a)
                         is Modification.MultiplyAmount -> result?.map { (f, k) -> if (matches(f)) f to k * mod.factor else f to k }
-                        is Modification.AddAmount -> result?.map { (f, k) -> f to k + e.value(mod.amount) }
+                        is Modification.AddAmount -> result?.map { (f, k) -> f to k + e.modifier(mod.amount) }
                         // a copy of nothing adds no token (CR 609.3)
                         is Modification.AlsoCreate -> tokenValues(act, e, mod.token)?.let { v -> result?.plus(v to e.value(mod.count)) } ?: result
                         // fra: the matching tokens are created as another token instead, as many (CR 614.1a); as a copy of nothing, none (CR 609.3)
@@ -2395,6 +2398,8 @@ internal object Actions {
     fun draw(act: Act, cause: Cause?, player: PlayerId, count: Int): Map<ObjectId, ObjectId> {
         val drawn = LinkedHashMap<ObjectId, ObjectId>()
         repeat(drawCount(act, cause, player, count)) {
+            // cr 29, CR 104.1, 104.5, 800.4a: a player who has lost draws nothing, nor does anyone once the game has ended
+            if (act.state.player(player).lost || arcanum.engine.setup.GameEnd.over(act.state)) return drawn
             val max = act.view().players[player]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.MaxDrawsPerTurn)?.count }.minOrNull()
             if (max != null && drawsThisTurn(act, player) >= max) return drawn
             act.drawsBegun++

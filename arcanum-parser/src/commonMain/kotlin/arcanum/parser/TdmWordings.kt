@@ -148,8 +148,6 @@ internal object Tdm {
     val PUT_UP_TO_ONE_FROM_GRAVEYARD_ON_TOP = Regex("""[Pp]ut up to one (other )?target (.+?) from your graveyard on top of your library\.""")
     // tdm chunk 10: "you may discard your hand. If you do, draw cards equal to the number of spells you've cast this turn."
     val MAY_DISCARD_HAND_DRAW_EQUAL = Regex("""[Yy]ou may discard your hand\. If you do, draw cards equal to (.+)\.""")
-    // tdm chunk 10: "If a creature you control that entered this turn would deal damage, it deals twice that much damage instead."
-    val WOULD_DEAL_DAMAGE_TWICE = Regex("""If an? (.+?) would deal damage, it deals twice that much damage instead\.""")
     // tdm chunk 10: "Return target permanent card from your graveyard to the battlefield with a hexproof counter and an indestructible counter on it."
     val RETURN_WITH_TWO_COUNTERS = Regex("""Return target (.+?) from your graveyard to the battlefield with an? (\S+) counter and an? (\S+) counter on it\.""")
     // tdm chunk 10: "remove all counters from up to one target creature"
@@ -159,8 +157,6 @@ internal object Tdm {
     val EXILE_COPY_CAST_FREE = Regex("""[Ee]xile target (.+?) from your graveyard\. Copy (?:it, then you may|that card\. You may) cast the copy without paying its mana cost\.""")
     // tdm chunk 11: "target instant or sorcery card in your graveyard gains harmonize until end of turn. Its harmonize cost is equal to its mana cost."
     val GAINS_HARMONIZE_EQUAL_MANA_COST = Regex("""[Tt]arget (.+?) gains harmonize until end of turn\. Its harmonize cost is equal to its mana cost\.""")
-    // tdm chunk 11: "it deals 2 damage to any target and you gain 2 life. If a player is dealt damage this way, they discard a card."
-    val DAMAGE_ANY_GAIN_IF_PLAYER_DISCARDS = Regex("""(.+?) deals (\d+) damage to any target and you gain (\d+) life\. If a player is dealt damage this way, they discard a card\.""")
     // tdm chunk 11: "Whenever one or more counters are put on a creature you control, if it's the first time counters have been put on that creature
     // this turn, put a +1/+1 counter on that creature."
     val FIRST_TIME_COUNTERS_THIS_TURN = Regex("""it's the first time (?:(\S+) )?counters have been put on that (?:creature|permanent) this turn""")

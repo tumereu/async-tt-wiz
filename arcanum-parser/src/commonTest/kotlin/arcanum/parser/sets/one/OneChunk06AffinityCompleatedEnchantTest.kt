@@ -288,7 +288,7 @@ class OneChunk06AffinityCompleatedEnchantTest {
         triggered(stepBegins(TurnStep.BeginningOfCombat, PlayerFilter.Any), Step.ForEach(
             each = arcanum.api.Each.Objects(Objects.Each(creatureYouControl)),
             bind = "creature",
-            steps = listOf(untilEndOfTurn(Objects.Bound("creature"), Mechanic.ModifyPowerToughness(power(Objects.Bound("creature")), toughness(Objects.Bound("creature"))))),
+            steps = listOf(untilEndOfTurn(Objects.Bound("creature"), Mechanic.ModifyPowerToughness(power(Objects.Bound("creature")), toughness(Objects.Bound("creature")), multiplied = true))),
         )),
         activated(cost(mana("{G/P}{G/P}"), CostPart.Sacrifice(CostObjects.Choose(and(another, creature), count = n(2)))),
             counters(Objects.Self, 1, CounterKind.Keyword(Keyword.Indestructible.kind))),

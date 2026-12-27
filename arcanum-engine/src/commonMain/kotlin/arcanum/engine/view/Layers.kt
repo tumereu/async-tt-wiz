@@ -725,7 +725,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana)
             is Mechanic.CantHaveAbility -> Op.CantHave(mechanic.keyword)
             is Mechanic.SetPowerToughness -> Op.SetPT(mechanic.power?.let { ev.value(it) }, mechanic.toughness?.let { ev.value(it) })
-            is Mechanic.ModifyPowerToughness -> Op.ModifyPT(ev.value(mechanic.power), ev.value(mechanic.toughness))
+            is Mechanic.ModifyPowerToughness -> Op.ModifyPT(ev.modifier(mechanic.power, mechanic.multiplied), ev.modifier(mechanic.toughness, mechanic.multiplied))
             Mechanic.SwitchPowerToughness -> Op.Switch
             // tla: layer 3, a name set by an effect (CR 612.8)
             is Mechanic.SetName -> Op.Name(mechanic.name)

@@ -27,7 +27,7 @@ import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
 class AfrChunk06PackTacticsAndAurasTest {
-    private fun doubled(objects: Objects) = untilEndOfTurn(objects, Mechanic.ModifyPowerToughness(power(objects), toughness(objects)))
+    private fun doubled(objects: Objects) = untilEndOfTurn(objects, Mechanic.ModifyPowerToughness(power(objects), toughness(objects), multiplied = true))
 
     // CR 700.2 (modes; mode names are flavor words), 701.10b (doubling is +X/+X, X as it resolves)
     @Test

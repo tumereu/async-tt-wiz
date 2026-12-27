@@ -46,8 +46,6 @@ internal object Isd {
     val DEALS_TO_THAT_PLAYER_OR_THEIR_PLANESWALKER = Regex("""(.+?) deals (\d+) damage to that player or a planeswalker that player controls\.""")
     // dmu chunk 05: also "If you discarded an instant or sorcery card this way, …"
     val IF_A_CARD_IS_DISCARDED_THIS_WAY = Regex("""If (?:an? (.+?) card is discarded|you discarded an? (.+?) card) this way, (.+)\.""")
-    // isd chunk 04: Inquisitor's Flail
-    val ATTACHED_WOULD_DEAL_DOUBLE = Regex("""If (equipped creature|enchanted creature|another creature) would deal (combat |noncombat |)damage(?: to (equipped creature|enchanted creature))?, it deals double that damage(?: to (equipped creature|enchanted creature))? instead\.""")
     // isd chunk 04: Runechanter's Pike
     // vow chunk 03: "Enchanted creature has flying, lifelink, and protection from Vampires, and it gets +X/+X, where X is …"
     val HAS_KEYWORDS_AND_GETS_X_WHERE = Regex("""(.+?) has ([A-Za-z ,]+?),? and (?:it )?(gets [+-]X/[+-](?:X|0), where X is .+\.)""")

@@ -67,6 +67,11 @@ internal object Dungeons {
         return if (differentlyNamed) names.distinct().size else names.size
     }
 
+    /** cr 30, CR 309.2c, d: whether [o], about to be moved to [to], stays where it is: a dungeon card is brought into the game only by venturing,
+     * into the command zone, and leaves that only to leave the game. */
+    fun staysPut(o: GameObject, to: Zone): Boolean = isDungeon(o) &&
+        (o.zone == Zone.Outside && to != Zone.Command || o.zone == Zone.Command && to != Zone.Command && to != Zone.Outside)
+
     private fun isDungeon(o: GameObject): Boolean = o.definition.faces.firstOrNull()?.types?.contains(CardType.Dungeon) == true
 
     private fun rooms(o: GameObject): List<DungeonRoom> = o.definition.faces.firstOrNull()?.rooms.orEmpty()

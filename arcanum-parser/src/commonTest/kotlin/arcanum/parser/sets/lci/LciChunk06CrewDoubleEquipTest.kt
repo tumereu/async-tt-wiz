@@ -201,7 +201,7 @@ class LciChunk06CrewDoubleEquipTest {
         ),
         activated(
             cost(mana("{2}"), tap),
-            untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0))),
+            untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0), multiplied = true)),
             targets = listOf(slot("creature", creature)),
         ),
     )

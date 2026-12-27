@@ -519,7 +519,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         Players.Holder -> listOfNotNull(ctx.holder)
         Players.Tested -> listOfNotNull(ctx.testedPlayer)
         Players.SlotPlayer -> listOfNotNull(ctx.slotPlayer)
-        is Players.AttachedTo -> objects(players.of).mapNotNull { (state.obj(it)?.attachedTo as? TargetRef.Player)?.id }
+        // soi chunk 05: as for objects, a Curse that has left the battlefield still names the player it enchanted (CR 113.7a, 608.2h)
+        is Players.AttachedTo -> objects(players.of).mapNotNull { ((state.obj(it)?.attachedTo ?: lki(it)?.attachedTo) as? TargetRef.Player)?.id }
         Players.Affected -> listOfNotNull(ctx.affectedPlayer)
         is Players.Each -> state.apnap().filter { matches(players.filter, it) }
     }
@@ -1222,6 +1223,18 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // gtc chunk 05: the greatest of a value for each player ("the greatest number of cards a player discarded this way")
         is Value.GreatestFor -> players(value.players).maxOfOrNull { p -> with(ctx.copy(testedPlayer = p)).value(value.value) } ?: 0
         is Value.LeastFor -> players(value.players).minOfOrNull { p -> with(ctx.copy(testedPlayer = p)).value(value.value) } ?: 0
+    }
+
+    /**
+     * cr 30, CR 107.1b: what "gets +X/+X" or "gets -X/-X" adds to a power or toughness, and "that much plus X" to an amount: an X worked out to be negative (the power of a
+     * -2/4 creature) is 0; a number the card says ("-3/-0") is as it is. [multiplied]: doubling or tripling it, which does use the negative
+     * number (CR 701.10c).
+     */
+    fun modifier(value: Value, multiplied: Boolean = false): Int = when {
+        multiplied || value is Value.Fixed -> value(value)
+        value is Value.Times -> value(value.value).coerceAtLeast(0) * value.factor
+        value is Value.If -> modifier(if (holds(value.condition)) value.then else value.otherwise)
+        else -> value(value).coerceAtLeast(0)
     }
 
     private fun boundNumber(value: NamedValue?): Int = when (value) {

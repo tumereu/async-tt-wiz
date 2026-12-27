@@ -1,0 +1,1 @@
+3: Soulbond pairs now end at once when one of the creatures changes control or phases out, and cards can be spliced onto a spell cast for its overload cost.

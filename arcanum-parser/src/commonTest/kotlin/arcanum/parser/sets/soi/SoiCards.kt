@@ -237,6 +237,10 @@ val nextEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.Any)
 fun enchant(filter: ObjectFilter): Keyword = Keyword.Enchant(TargetKind.Objects(filter))
 /** The permanent this Aura is attached to ("enchanted creature", "enchanted permanent"). */
 val enchanted: Objects = Objects.AttachedTo(Objects.Self)
+/** "Enchant player" (a Curse, CR 702.5d) */
+val enchantPlayer: Keyword = Keyword.Enchant(TargetKind.Players(PlayerFilter.Any))
+/** The player this Aura is attached to ("enchanted player", CR 303.4b). */
+val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
 
 // ---- Delirium (an ability word, CR 207.2c)
 

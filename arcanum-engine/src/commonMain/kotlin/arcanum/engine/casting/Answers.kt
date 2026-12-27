@@ -45,6 +45,11 @@ internal object Answers {
                 val yes = (answer as? Answer.YesNo)?.yes ?: refuse("Expected yes or no")
                 c.copy(costs = c.costs.with(q.key, NamedValue.Number(if (yes) 1 else 0)))
             }
+            is Question.SpliceOrder -> {
+                val order = (answer as? Answer.Objects)?.chosen ?: refuse("Expected the spliced cards in order")
+                if (order.size != q.cards.size || order.toSet() != q.cards.toSet()) refuse("Order every one once: $order")
+                c.copy(costs = c.costs.with(Plan.SPLICE_ORDER, NamedValue.Objects(order)))
+            }
             is Question.Announce -> {
                 val v = (answer as? Answer.Number)?.value ?: refuse("Expected a number")
                 if (v < q.min) refuse("${q.name} must be at least ${q.min}")
@@ -206,6 +211,8 @@ internal object Answers {
             else Tries(sequenceOf(Answer.YesNo(false), Answer.YesNo(true)))
         // Spliced text only asks for more (CR 702.47b)
         is Question.Splice -> Tries(sequenceOf(Answer.YesNo(false)), Tries.Rest.More)
+        // CR 702.47b: the order asks for nothing more
+        is Question.SpliceOrder -> Tries(sequenceOf(Answer.Objects(q.cards)))
         // A bigger X costs more and finds other targets ("with mana value X"), CR 107.3
         is Question.Announce -> (if (q.name == "X") plan.xMaximum() else null).let { max ->
             Tries(generateSequence(q.min) { it + 1 }.takeWhile { max == null || it <= max }.map { Answer.Number(it) }, Tries.Rest.Open, rising = true)

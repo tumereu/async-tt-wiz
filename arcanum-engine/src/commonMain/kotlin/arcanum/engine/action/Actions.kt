@@ -1040,7 +1040,8 @@ internal object Actions {
         }
         // Put onto the battlefield attacking (CR 508.4): not declared as an attacker. Recorded just before the zone change,
         // so it is attacking as it enters ("if it's attacking", CR 603.4).
-        moves.filter { it.attacking != null && it.to == Zone.Battlefield }.forEach { m ->
+        // CR 508.4a: never attacking a player who left the game, or a planeswalker or battle no longer there to be attacked
+        moves.filter { it.attacking != null && it.to == Zone.Battlefield && arcanum.engine.combat.Combat.canEnterAttacking(act, it.attacking!!) }.forEach { m ->
             val combat = act.state.combat ?: return@forEach
             val after = all.first { it.before.id == m.id }.after.id
             act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,

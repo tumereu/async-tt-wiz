@@ -126,6 +126,8 @@ data class ObjectsShape(
                         "on the bottom" in text -> Triple("Order", "Bottom", "is nearest the top")
                         "cast first" in text -> Triple("Order to cast", "Order", "is cast first, so it resolves last")
                         "on the Stack first" in text -> Triple("Order the copies", "Order", "goes on the Stack first, so it resolves last")
+                        // CR 702.47b: cards spliced onto a spell
+                        text == Decision.ChooseObjects.ORDER_SPLICED -> Triple("Order the spliced cards", "Order", "happens first")
                         text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD -> Triple("Order graveyard", "Order", "is on top of your graveyard")
                         // STK-292 (owner, 2026-12-25): the cards a search found, a list from the top of the library down
                         text == Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY -> Triple("Order library", "Order", "is on top of your library")

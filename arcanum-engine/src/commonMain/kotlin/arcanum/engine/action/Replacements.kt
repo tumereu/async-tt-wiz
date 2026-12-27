@@ -92,10 +92,16 @@ internal object Replacements {
             item.announced.forEach { (n, v) -> names = names.with(n, arcanum.engine.state.NamedValue.Number(v)) }
             // reaudit cr 13, CR 112.2: the resolving spell's, as its controller now
             val controller = arcanum.engine.resolution.Resolution.controllerOf(act, item)
-            instructionsOf(item.ability)?.replacements.orEmpty().mapIndexed { i, r ->
-                Replacement(r, controller, item.source, names, null, own = true, key = "own:${item.id}:$i",
-                    text = arcanum.engine.decision.Texts.of(item.ability))
-            }
+            val instructions = instructionsOf(item.ability)
+            fun own(r: Mechanic.Replacement, named: arcanum.engine.state.Bindings, key: String) =
+                Replacement(r, controller, item.source, named, null, own = true, key = "own:${item.id}:$key", text = arcanum.engine.decision.Texts.of(item.ability))
+            instructions?.replacements.orEmpty().mapIndexed { i, r -> own(r, names, "$i") } +
+                // cr 34, CR 702.47d: a spliced card's reads its own targets
+                instructions?.spliced.orEmpty().flatMapIndexed { at, part ->
+                    val named = part.targets.fold(names) { n, slot ->
+                        n.with(slot.name, arcanum.engine.state.NamedValue.Targets(item.targets[arcanum.engine.casting.Targets.splicedKey(at, slot.name)].orEmpty())) }
+                    part.replacements.mapIndexed { i, r -> own(r, named, "splice$at:$i") }
+                }
         }.orEmpty()
         val keys = Keys()
         val rules = act.view().game.rules.mapNotNull { applied ->

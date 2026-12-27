@@ -45,7 +45,9 @@ internal object Epic {
                 duration = Duration.Indefinitely)
         })
         val frozen = item.copy(cast = item.cast ?: act.state.obj(item.id)?.cast,
-            snapshots = item.snapshots + listOfNotNull(act.snapshot(item.id)))
+            snapshots = item.snapshots + listOfNotNull(act.snapshot(item.id)?.let { seen ->
+                // cr 34, CR 707.2, 707.10: the copies are copied from its copiable values, not from what other effects make it now
+                arcanum.engine.view.Copiable.keepingValues(seen, arcanum.engine.view.Copiable(act.state).values(item.id)) }))
         val copy = Effect.CopySpell(Objects.Bound(SPELL), Players.You, newTargets = true, except = listOf(CopyException.WithoutKeyword(Keyword.Epic)))
         act.record(Change.DelayedTriggerAdded(act.state.nextTimestamp().let { ts ->
             DelayedTrigger(EffectId("D$ts"), Trigger.On(EventPattern.StepBegins(TurnStep.Upkeep, PlayerFilter.You)),

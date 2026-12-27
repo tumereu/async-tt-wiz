@@ -292,7 +292,8 @@ class AnswerTextTest {
             assertEquals("You chose Storm Bolt in your graveyard and Ember Cub in your graveyard", answered(text, listOf(bolt, cub), "bob"), text)
         }
         // The orders everyone sees keep their cards
-        for (text in listOf("Order to cast, first cast first", "Order the copies: the first one chosen goes on the Stack first"))
+        for (text in listOf("Order to cast, first cast first", "Order the copies: the first one chosen goes on the Stack first",
+            Decision.ChooseObjects.ORDER_SPLICED))
             assertEquals("Bob chose Storm Bolt in Bob's graveyard and Ember Cub in Bob's graveyard", answered(text, listOf(bolt, cub), "alice"), text)
     }
 

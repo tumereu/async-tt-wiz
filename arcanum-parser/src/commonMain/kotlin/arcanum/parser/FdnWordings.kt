@@ -49,7 +49,7 @@ internal object Fdn {
     // mkm chunk 01: also "any number of target permanents you control"
     val OPPONENT_GAINS_CONTROL = Regex("""(Target opponent|That player) gains control of (any number of )?target (.+?)\.""")
     // rna chunk 06b: Kaya's Wrath, "You gain life equal to the number of creatures you controlled that were destroyed this way."
-    val DESTROY_ALL_GAIN_FOR_EACH = Regex("""Destroy all (.+?)\. You gain (?:(\d+) life for each (?:.+?)|life equal to the number of (.+?) you controlled that were) destroyed this way\.""")
+    val DESTROY_ALL_GAIN_FOR_EACH = Regex("""Destroy all (.+?)\. You gain (?:(\d+) life for each (.+?)|life equal to the number of (.+?) you controlled that were) destroyed this way\.""")
     // chunk 05
     val TWO_AS_LONG_AS = Regex("""(As long as [^.]+\.) ([^.]+ as long as [^.]+\.)""")
     val ANY_PLAYER_CONTROLS = Regex("""any player controls an? (.+)""")

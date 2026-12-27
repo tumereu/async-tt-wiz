@@ -193,7 +193,19 @@ data class CombatState(
     /** A creature was declared as an attacker or put onto the battlefield attacking in this combat, though it may since have left
      * it: the declare blockers and combat damage steps happen (CR 508.8). */
     val hadAttackers: Boolean = false,
-)
+) {
+    /** [id] is a blocking creature (CR 509.1g), also once each creature it blocked has left combat. */
+    internal fun isBlocking(id: ObjectId): Boolean = blockers.any { it.id == id }
+
+    /** [id] is a blocked creature (CR 509.1h). */
+    internal fun isBlocked(id: ObjectId): Boolean = attackers.any { it.id == id && it.blocked }
+
+    /** [id] is attacking and no other creature is (CR 506.5), whatever was declared. */
+    internal fun isAttackingAlone(id: ObjectId): Boolean = attackers.singleOrNull()?.id == id
+
+    /** [id] is an unblocked creature: only once blockers are declared (CR 509.1h, 508.4d). */
+    internal fun isUnblocked(id: ObjectId): Boolean = blocksDecided && attackers.any { it.id == id && !it.blocked }
+}
 
 /** [id] attacks [target] (a player, planeswalker or battle); [blocked] once blockers are declared (CR 509.1h). */
 @Serializable

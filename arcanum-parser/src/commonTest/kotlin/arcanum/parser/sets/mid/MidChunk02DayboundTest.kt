@@ -22,6 +22,7 @@ import arcanum.api.ManaProduction
 import arcanum.api.Mechanic
 import arcanum.api.Modification
 import arcanum.api.ObjectFilter
+import arcanum.api.Comparison
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
@@ -207,7 +208,7 @@ class MidChunk02DayboundTest {
             ) to abilities(
                 Keyword.Ward(cost(discardACard)),
                 triggered(entersOrAttacksSelf, move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
-                    ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), creature), *drain.toTypedArray()),
+                    ifThen(Condition.Compare(Value.Count(exiledCreatures), Comparison.AtLeast, n(1)), *drain.toTypedArray()),
                     targets = listOf(slot("card", inGraveyard, min = 0))),
                 Keyword.Daybound,
             ),

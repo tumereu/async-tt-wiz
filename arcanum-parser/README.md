@@ -109,11 +109,8 @@ Design: `docs/specs/arcanum-automatum.md` §6.
   nouns, values and conditions) and the `ltr*` functions of `Sentences.kt`, tried first; "the amassed Army" names the Army the amass
   step chose, "whenever you scry" makes "it" the source, a modal trigger's header may be "choose one and [this] gets +1/+1 until end of
   turn" (the pump in each mode), and `OracleParser` also reads nonbasic landwalk.
-  The other supported sets (`arcanum-tools/src/main/resources/arcanum/tools/supported-sets.txt`), added by set work: The Brothers' War
-  (`bro`), Dominaria Remastered (`dmr`), Dominaria United (`dmu`), Foundations (`fdn`), Innistrad Remastered (`inr`), Innistrad (`isd`),
-  The Lost Caverns of Ixalan (`lci`), Modern Horizons 3 (`mh3`), Murders at Karlov Manor (`mkm`), March of the Machine (`mom`), Phyrexia:
-  All Will Be One (`one`), Outlaws of Thunder Junction (`otj`), Ravnica Remastered (`rvr`), Star Trek (`trk`) and Wilds of Eldraine
-  (`woe`); each set's rules are in its `<Code>Wordings.kt` and the `<code>*` functions of `Sentences.kt`.
+  The other supported sets (`arcanum-tools/src/main/resources/arcanum/tools/supported-sets.txt`), added by set work:
+  each set's rules are in its `<Code>Wordings.kt` and the `<code>*` functions of `Sentences.kt`.
 - Mechanics that used to be by hand (`MechanicWordings.kt`, tried first; `MechanicWordingsTest`, one test per wording): the Ring tempting
   you (the effect, "whenever the Ring tempts you", "[this] is your Ring-bearer", "you don't control a Ring-bearer", "you chose a creature
   other than [this] as your Ring-bearer"), soulbond's "As long as [this] is paired with another creature, both creatures have …" /

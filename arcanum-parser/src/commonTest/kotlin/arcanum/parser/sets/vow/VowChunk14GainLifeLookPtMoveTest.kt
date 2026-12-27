@@ -167,7 +167,7 @@ class VowChunk14GainLifeLookPtMoveTest {
         Keyword.Deathtouch,
         triggered(entersSelf,
             doing(Effect.Move(target("card"), Destination(Zone.Exile), postBind = "exiled")).thisWay(),
-            ifThen(Condition.ObjectMatches(kindOfZombie, creature),
+            ifThen(Condition.Compare(Value.Count(Objects.Where(kindOfZombie, creature)), Comparison.AtLeast, n(1)),
                 loseLife(2, Players.Each(PlayerFilter.Opponent)), gainLife(2)),
             targets = listOf(slot("card", and(ObjectFilter.Category(ObjectCategory.Card), inZone(Zone.Graveyard)), min = 0))),
     )

@@ -26,8 +26,10 @@ import kotlin.test.assertTrue
 
 /** KLD sweep: wordings beside the rules the set widened, read as themselves or kept unread. */
 class KldSweepTest {
+    private fun parsed(text: String, type: String = "Creature — Human"): List<Ability> =
+        OracleParser.parse(OracleCard("Kld Sweep Reader", "{1}", type, text, "1/1".takeIf { "Creature" in type })).abilities
     private fun read(text: String, type: String = "Creature — Human"): Ability =
-        OracleParser.parse(OracleCard("Kld Sweep Reader", "{1}", type, text, "1/1".takeIf { "Creature" in type })).abilities.single()
+        parsed(text, type).single()
             .let { if (it is Ability.Static) it.copy(text = null) else it }
     private fun steps(text: String, type: String = "Creature — Human"): List<Step> = when (val a = read(text, type)) {
         is Ability.Triggered -> a.instructions.steps
@@ -36,7 +38,7 @@ class KldSweepTest {
         else -> error("$text read as $a")
     }
     private fun unread(text: String, type: String = "Creature — Human") {
-        val read = OracleParser.parse(OracleCard("Kld Sweep Reader", "{1}", type, text, "1/1".takeIf { "Creature" in type })).abilities
+        val read = parsed(text, type)
         assertTrue(read.any { it is Ability.Unparsed }, "$text read as $read")
     }
 
@@ -59,7 +61,7 @@ class KldSweepTest {
         val fromBattlefield = { a: Ability -> ((a as? Ability.Triggered)?.trigger as? arcanum.api.Trigger.On)?.events.orEmpty()
             .any { (it as? EventPattern.ZoneChange)?.from == Zone.Battlefield } }
         listOf("a spell you control", "an instant spell you control", "a creature spell an opponent controls").forEach { subject ->
-            val a = OracleParser.parse(OracleCard("Kld Sweep Reader", "{1}", "Artifact", "Whenever $subject is put into a graveyard, you gain 1 life.")).abilities.single()
+            val a = parsed("Whenever $subject is put into a graveyard, you gain 1 life.", "Artifact").single()
             assertTrue(!fromBattlefield(a), "$subject: $a")
         }
         assertTrue(fromBattlefield(read("Whenever a creature an opponent controls is put into a graveyard, you gain 1 life.")))
@@ -95,8 +97,7 @@ class KldSweepTest {
     fun youMayHaveAGroupGet() {
         assertEquals(listOf<Step>(Step.May(listOf(pump(Objects.Each(creatureOpponentControls), -1, -1)), Players.You)),
             steps("When this creature enters, you may have creatures your opponents control get -1/-1 until end of turn."))
-        val target = OracleParser.parse(OracleCard("Kld Sweep Reader", "{1}", "Creature — Human",
-            "When this creature enters, you may have target creature get +2/+2 until end of turn.", "1/1")).abilities.single()
+        val target = parsed("When this creature enters, you may have target creature get +2/+2 until end of turn.").single()
         assertTrue(target is Ability.Unparsed || (target as Ability.Triggered).instructions.targets.size == 1, "$target")
     }
 

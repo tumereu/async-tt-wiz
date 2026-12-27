@@ -14,6 +14,7 @@ internal object Gtc {
     val CANT_BE_BLOCKED_BY = Regex("""can't be blocked by (.+)""")
     // thb chunk 08b: Serpent of Yawning Depths, "can't be blocked except by Krakens, Leviathans, Octopuses, and Serpents"
     val CANT_BE_BLOCKED_EXCEPT_BY = Regex("""can't be blocked except by (.+)""")
+    val CAN_BLOCK_ONLY = Regex("""can block only (.+)""")
 
     // one-shot effects
     val REGENERATE = Regex("""Regenerate (.+)\.""")

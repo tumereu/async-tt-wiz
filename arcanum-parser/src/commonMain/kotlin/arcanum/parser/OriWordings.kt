@@ -1,5 +1,16 @@
 package arcanum.parser
 
+import arcanum.api.Combine
+import arcanum.api.Comparison
+import arcanum.api.Condition
+import arcanum.api.EventPattern
+import arcanum.api.Measure
+import arcanum.api.NumericProperty
+import arcanum.api.ObjectFilter
+import arcanum.api.Objects
+import arcanum.api.RecipientFilter
+import arcanum.api.Value
+
 /** Magic Origins (ori): regular expressions of the wordings read in [Sentences]. */
 internal object Ori {
     // ori chunk 01: spell mastery (an ability word, CR 207.2c), "If …, you may do more of what the paragraph before did"
@@ -16,7 +27,51 @@ internal object Ori {
     // Talent of the Telepath: "You may cast an instant or sorcery spell from among them without paying its mana cost." (one, CR 608.2g)
     val MAY_CAST_ONE_FROM_AMONG_FREE = Regex("""You may cast an? (.+?) spell from among them without paying its mana cost\.""")
     // Ravaging Blaze: "[this] also deals X damage to that creature's controller."
-    val ALSO_DEALS_TO_THAT_CONTROLLER = Regex("""(.+?) also deals (\d+|X) damage to that (creature|permanent)'s controller\.""")
+    val ALSO_DEALS_TO_THAT_CONTROLLER = Regex("""(.+?)(?: also)? deals (\d+|X) damage to that (\w+)'s controller\.""")
     // Animist's Awakening: "untap those lands."
     val UNTAP_THOSE = Regex("""Untap those (\w+)s\.""")
+
+    // ori chunk 03: conditions, mill and the planeswalkers of the transform cycle
+    // Tainted Remedy: "If an opponent would gain life, that player loses that much life instead."
+    val WOULD_GAIN_LIFE_LOSES_INSTEAD = Regex("""If (you|an opponent|a player) would gain life, (you lose|that player loses|they lose) that much life instead\.""")
+    // Starfield of Nyx: "each other non-Aura enchantment you control is a creature in addition to its other types and has base power and base toughness …"
+    val EACH_IS_CREATURE_WITH_MANA_VALUE_PT = Regex(
+        """[Ee]ach (other )?(.+?) is a creature in addition to its other types and has base power and base toughness each equal to its mana value\.""")
+    // Gideon, Battle-Forged: "Up to one target creature an opponent controls attacks Gideon during its controller's next turn if able."
+    val ATTACKS_SELF_DURING_NEXT_TURN = Regex("""(.+?) attacks (.+?) during its controller's next turn if able\.""")
+    // Liliana, Heretical Healer: "exile Liliana, Heretical Healer, then return her to the battlefield transformed …. If you do, create a 2/2 …."
+    val EXILE_THEN_RETURN_IF_YOU_DO = Regex("""([Ee]xile .+?, then return (?:it|him|her) to the battlefield[^.]*)\. If you do, (.+)""")
+    // Chandra, Roaring Flame: 'Each player dealt damage this way gets an emblem with "…"'
+    val EACH_PLAYER_DEALT_DAMAGE_GETS_EMBLEM = Regex("""Each player dealt damage this way gets an emblem with "(.+)"\.?""")
+}
+
+/** ori: phrases read by [Phrases]. */
+internal object OriPhrases {
+    // Chandra, Fire of Kaladesh: "Chandra has dealt 3 or more damage this turn"
+    private val HAS_DEALT_DAMAGE = Regex("""(.+?) has dealt (\w+) or more damage this turn""")
+    // Kytheon, Hero of Akros: "Kytheon and at least two other creatures attacked this combat"
+    private val SELF_AND_OTHERS_ATTACKED = Regex("""(.+?) and at least (\w+) other (.+?) attacked this combat""")
+    // Gilt-Leaf Winnower: "non-Elf creature whose power and toughness aren't equal"
+    private val POWER_AND_TOUGHNESS_EQUAL = Regex("""(.+?) whose power and toughness (are|aren't) equal""")
+
+    fun condition(text: String, self: Set<String>): Condition? {
+        // All the damage it dealt, to whatever it was dealt, added up (CR 120.1)
+        HAS_DEALT_DAMAGE.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { m ->
+            val n = m.groupValues[2].toIntOrNull() ?: Numbers.count(m.groupValues[2]) ?: return null
+            return Condition.HappenedThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter()), atLeast = n, measure = Measure.Amount)
+        }
+        // Declared as attackers in this combat, whatever has become of the others since (CR 508.1k, 506.4)
+        SELF_AND_OTHERS_ATTACKED.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { m ->
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            val others = Filters.noun(m.groupValues[3]) ?: Filters.noun(m.groupValues[3].removeSuffix("s")) ?: return null
+            return Condition.And(listOf(Condition.ObjectMatches(Objects.Self, ObjectFilter.AttackedThisCombat), Condition.HappenedThisCombat(
+                EventPattern.Attack(Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), others)), atLeast = n, measure = Measure.Objects)))
+        }
+        return null
+    }
+
+    fun noun(phrase: String): ObjectFilter? = POWER_AND_TOUGHNESS_EQUAL.matchEntire(phrase)?.let { m ->
+        val equal = ObjectFilter.Power(Comparison.Equal, Value.Of(NumericProperty.Toughness, Objects.Tested, Combine.Single))
+        Filters.all(Filters.noun(m.groupValues[1]) ?: return null, if (m.groupValues[2] == "are") equal else ObjectFilter.Not(equal))
+    }
 }

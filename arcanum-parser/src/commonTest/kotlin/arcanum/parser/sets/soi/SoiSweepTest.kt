@@ -85,8 +85,11 @@ class SoiSweepTest {
     // creature deals damage equal to its power" keeps its own
     @Test
     fun itIsTheObjectJustSacrificed() {
-        assertEquals(isOne("sacrificed", sub("Elf")), ifStep("When this creature enters, sacrifice another creature. If it was an Elf, draw a card.", elf).condition)
-        assertEquals(isOne("chosen", sub("Elf")),
+        // the name the HOU sweep's rule for "If it was" gives the creature as it is sacrificed or returned
+        assertEquals(isOne("picked", sub("Elf")), ifStep("When this creature enters, sacrifice another creature. If it was an Elf, draw a card.", elf).condition)
+        assertEquals("picked", ((steps("When this creature enters, sacrifice another creature. If it was an Elf, draw a card.", elf)
+            .first { (it as? Step.Do)?.effect is Effect.Sacrifice } as Step.Do).effect as Effect.Sacrifice).preBind)
+        assertEquals(isOne("picked", sub("Elf")),
             ifStep("When this creature enters, return another creature you control to its owner's hand. If it was an Elf, draw a card.", elf).condition)
         val its = doing(Effect.GainLife(arcanum.api.Players.You, power(Objects.Bound("sacrificed"))))
         assertEquals(its, steps("When this creature enters, sacrifice another creature. You gain life equal to its power.", elf).last())

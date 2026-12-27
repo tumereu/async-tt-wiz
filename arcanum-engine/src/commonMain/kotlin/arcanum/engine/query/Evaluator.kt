@@ -643,7 +643,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // mkm: declared as an attacker this combat, still attacking or not (CR 506.4)
             ObjectFilter.AttackedThisCombat -> declaredAttackers().any { it.id == id }
             // reaudit cr 01: CR 506.5: attacking, and no other creature is, whatever was declared
-            ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().map { it.id } == listOf(id)
+            // soi close: one that has left the battlefield as it last was there (CR 608.2h)
+            ObjectFilter.AttackingAlone -> state.combat?.isAttackingAlone(id) == true || (o == null && lki(id)?.attackingAlone == true)
             // msh: a target of one of these spells or abilities (CR 115.1)
             is ObjectFilter.TargetedBy -> objects(filter.objects).any { item ->
                 state.stackItems[item]?.targets?.values?.any { refs -> refs.any { it == TargetRef.Object(id) } }

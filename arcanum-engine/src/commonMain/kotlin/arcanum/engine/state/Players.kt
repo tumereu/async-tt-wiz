@@ -200,6 +200,9 @@ data class CombatState(
     /** [id] is a blocked creature (CR 509.1h). */
     internal fun isBlocked(id: ObjectId): Boolean = attackers.any { it.id == id && it.blocked }
 
+    /** [id] is attacking and no other creature is (CR 506.5), whatever was declared. */
+    internal fun isAttackingAlone(id: ObjectId): Boolean = attackers.singleOrNull()?.id == id
+
     /** [id] is an unblocked creature: only once blockers are declared (CR 509.1h, 508.4d). */
     internal fun isUnblocked(id: ObjectId): Boolean = blocksDecided && attackers.any { it.id == id && !it.blocked }
 }

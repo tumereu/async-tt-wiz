@@ -167,14 +167,17 @@ data class ObjectSnapshot(
     val blocked: Boolean = false,
     /** It was an unblocked creature: attacking, once blockers were declared (CR 509.1h, 508.4d, 608.2h). */
     val unblocked: Boolean = false,
+    /** It was the only attacking creature ("if it was attacking alone", CR 506.5, 608.2h). */
+    val attackingAlone: Boolean = false,
 ) {
-    /** This with its part in the combat of [state], the one it was seen in (CR 506.4): whether it was attacking, blocking, blocked or unblocked. */
+    /** This with its part in the combat of [state], the one it was seen in (CR 506.4): whether it was attacking (alone), blocking, blocked or unblocked. */
     internal fun inCombatOf(state: GameState): ObjectSnapshot {
         val combat = state.combat ?: return this
         val attack = combat.attackers.firstOrNull { it.id == id }
         val blocking = combat.isBlocking(id)
         return if (attack == null && !blocking) this
-        else copy(attacking = attack != null, blocking = blocking, blocked = combat.isBlocked(id), unblocked = combat.isUnblocked(id))
+        else copy(attacking = attack != null, blocking = blocking, blocked = combat.isBlocked(id), unblocked = combat.isUnblocked(id),
+            attackingAlone = combat.isAttackingAlone(id))
     }
 
     /** This without what blocks did to it, for comparing what doesn't read that. */

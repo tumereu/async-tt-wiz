@@ -33,6 +33,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** Kaladesh chunk 04: wordings newly read: counters moved onto a creature, damage to a player or planeswalker and their creatures, an extra draw
@@ -158,7 +159,7 @@ class KldChunk04UnreadEffectsTest {
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")),
                 Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(targetOpponent)),
     )
 

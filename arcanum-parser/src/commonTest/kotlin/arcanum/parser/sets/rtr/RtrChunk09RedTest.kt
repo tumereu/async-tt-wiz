@@ -27,7 +27,6 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
 import arcanum.parser.sets.rtr.Rtr.activated
 import arcanum.parser.sets.rtr.Rtr.all
 import arcanum.parser.sets.rtr.Rtr.anyTarget
@@ -55,6 +54,7 @@ import arcanum.parser.sets.rtr.Rtr.triggered
 import arcanum.parser.sets.rtr.Rtr.you
 import arcanum.parser.sets.rtr.Rtr.youCast
 import arcanum.parser.sets.rtr.Rtr.yourUpkeep
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**

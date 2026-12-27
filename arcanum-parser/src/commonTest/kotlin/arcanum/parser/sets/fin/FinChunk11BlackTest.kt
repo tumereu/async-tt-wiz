@@ -37,6 +37,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -210,7 +211,7 @@ class FinChunk11BlackTest {
             move(Objects.LibraryCards(Players.EventPlayer, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             Step.Pay(cost(sacrificeA(and(another, or(creature, artifact)))), payer = Players.You, bind = "paid"),
             ifThen(Condition.Did("paid"), doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)))),
+                Affected.Objects(whileExiled()), Duration.EndOfTurn)))),
     )
 
     /** "each player sacrifices half the non-God creatures they control of their choice, rounded down" (CR 107.1a). */

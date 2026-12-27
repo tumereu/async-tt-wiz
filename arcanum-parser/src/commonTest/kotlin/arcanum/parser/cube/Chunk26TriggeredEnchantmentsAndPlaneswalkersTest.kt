@@ -334,7 +334,7 @@ class Chunk26TriggeredEnchantmentsAndPlaneswalkersTest {
                     Step.Do(Effect.Remember("exiled", Objects.Bound("exiled"))),
                     Step.Do(Effect.ApplyMechanics(
                         mechanics = listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                        affects = Affected.Objects(Objects.Bound("exiled")),
+                        affects = Affected.Objects(whileExiled()),
                         duration = Duration.Indefinitely,
                     )),
                 ),

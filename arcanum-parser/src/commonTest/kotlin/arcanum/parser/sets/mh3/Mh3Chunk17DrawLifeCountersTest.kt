@@ -5,7 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /*
@@ -136,7 +136,7 @@ class Mh3Chunk17DrawLifeCountersTest {
                 chooser = Players.You,
             ),
             doing(Effect.Reveal(objects = Objects.Bound("chosen"))),
-            doing(Effect.Move(objects = Objects.Bound("chosen"), to = Destination(zone = Zone.Hand))).thisWay("put into hand this way"),
+            doing(Effect.Move(objects = Objects.Bound("chosen"), to = Destination(zone = Zone.Hand))).thisWayAsItWas("put into hand this way"),
             doing(Effect.Move(
                 objects = Objects.Except(base = Objects.Bound("seen"), minus = Objects.Bound("chosen")),
                 to = Destination(zone = Zone.Library, libraryPosition = -1, randomOrder = true),

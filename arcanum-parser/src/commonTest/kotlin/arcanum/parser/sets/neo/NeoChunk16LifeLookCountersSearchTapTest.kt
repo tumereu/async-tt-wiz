@@ -4,7 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /** Chunk 16: gain-life, look, modify-pt, phase-out, put-counters, reflexive-trigger, reveal, search, tap and untap wordings, and the additional-time
@@ -23,7 +23,7 @@ class NeoChunk16LifeLookCountersSearchTapTest {
         doing(Effect.LookAt(Objects.LibraryCards(of = Players.You, count = n(count), fromTop = true), players = Players.You, bind = "seen")),
         Step.Choose(Choice.Objects(filter, min = n(0), max = n(1), from = bound("seen")), bind = "chosen", chooser = Players.You),
         doing(Effect.Reveal(bound("chosen"))),
-        move(bound("chosen"), Zone.Hand).let { if (thisWay != null) it.thisWay(thisWay) else it },
+        move(bound("chosen"), Zone.Hand).let { if (thisWay != null) it.thisWayAsItWas(thisWay) else it },
         doing(Effect.Move(Objects.Except(bound("seen"), bound("chosen")), to = toLibraryBottomRandom)),
     )
 

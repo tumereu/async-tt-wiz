@@ -39,7 +39,6 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
 import arcanum.parser.sets.gtc.anyTime
 import arcanum.parser.sets.gtc.costOf
 import arcanum.parser.sets.gtc.creature
@@ -57,6 +56,7 @@ import arcanum.parser.sets.gtc.steps
 import arcanum.parser.sets.gtc.targetOpponent
 import arcanum.parser.sets.gtc.targetPlayer
 import arcanum.parser.sets.gtc.untilEndOfTurn
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**

@@ -42,6 +42,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** Murders at Karlov Manor chunk 09: collect evidence X (CR 701.59a), "counter up to one target spell unless …" (CR 118.12a), damage instead
@@ -181,7 +182,7 @@ class MkmChunk09EffectsTest {
             doing(Effect.Move(Objects.LibraryCards(Players.Target("opponent"), announcedX, fromTop = true), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You, manaAsAnyColor = true)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(targetOpponent),
             announced = listOf("X"),
         ),

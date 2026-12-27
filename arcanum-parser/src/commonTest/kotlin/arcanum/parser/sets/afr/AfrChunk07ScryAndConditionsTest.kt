@@ -34,6 +34,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -220,7 +221,7 @@ class AfrChunk07ScryAndConditionsTest {
             move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You,
                 condition = Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You), atLeast = 1, measure = Measure.Events))),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)))),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)))),
     )
 
     // CR 201.2: any creature but one with this name; CR 700.4: died = put into a graveyard from the battlefield

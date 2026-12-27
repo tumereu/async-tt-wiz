@@ -32,6 +32,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /*
@@ -59,7 +60,7 @@ class Mh3Chunk01DevoidTest {
         spell(
             move(target("permanent"), Zone.Exile, postBind = "exiled"),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, colorlessAsAnyColor = true)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(slot("permanent", and(nonland, permanentFilter))),
         ),
     )

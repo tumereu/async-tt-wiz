@@ -39,7 +39,6 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** LCI chunk 01: discover (CR 701.57) and the cards around it. */
@@ -158,8 +157,10 @@ class LciChunk01DiscoverTest {
         loyalty(1, create(creatureToken("Spirit", listOf(Color.Red, Color.White), 3, 2))),
         loyalty(-3, discover(4)),
         loyalty(-6,
-            move(target("cards"), Zone.Exile, postBind = "exiled").thisWay(),
-            doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}")!!, times = Value.Count(Objects.Bound("exiled")))), Players.You)),
+            move(target("cards"), Zone.Exile, postBind = "exiled"),
+            // CR 400.7j, 614.6: "those cards" are found where they went; only those really exiled were "exiled this way"
+            Step.Bind(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), "exiled this way"),
+            doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}")!!, times = Value.Count(Objects.Bound("exiled this way")))), Players.You)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
                 Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
             targets = listOf(slot("cards", inYourGraveyard(cardFilter), min = 0, max = null))),

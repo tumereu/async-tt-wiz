@@ -206,7 +206,7 @@ class BroChunk06ConditionsTest {
     fun soulPartition() {
         val card = Objects.Bound("exiled")
         fun mayPlay(costChange: CostChange?) = doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play,
-            holder = PlayerFilter.Is(Players.OwnerOf(card)), costChange = costChange)), Affected.Objects(card), Duration.Indefinitely))
+            holder = PlayerFilter.Is(Players.OwnerOf(card)), costChange = costChange)), Affected.Objects(Objects.Where(card, ObjectFilter.InZone(Zone.Exile))), Duration.Indefinitely))
         card(
             name = "Spirit Severance",
             cost = "{1}{W}",

@@ -22,7 +22,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** XLN chunk 12: power and toughness changes while a condition holds (CR 611.3a, 613.4c), moving objects (CR 400.7, 610.3), counters
@@ -204,7 +204,7 @@ class XlnChunk12PtMoveCountersSearchTapTest {
         triggered(entersSelf,
             doing(Effect.Move(target("permanent"), Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled")),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(slot("permanent", and(another, or(creature, artifact))))),
     )
 

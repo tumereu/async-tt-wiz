@@ -59,6 +59,7 @@ import arcanum.parser.sets.dsk.Dsk.creatureYouControl
 import arcanum.parser.sets.dsk.Dsk.delirium
 import arcanum.parser.sets.dsk.Dsk.token
 import arcanum.parser.sets.dsk.Dsk.youControl
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -449,9 +450,9 @@ class DskChunk07DeliriumTest {
             instructions = Instructions(steps = listOf(
                 Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), players = Players.You, bind = "seen")),
                 Step.If(Condition.ObjectMatches(Objects.Bound("seen"), ObjectFilter.Type(CardType.Land)), then = listOf(
-                    Step.Pay(steps = listOf(Step.Do(Effect.Move(Objects.Bound("seen"), Destination(Zone.Battlefield)))), payer = Players.You, bind = "put"),
+                    Step.Pay(steps = listOf(Step.Do(Effect.Move(Objects.Bound("seen"), Destination(Zone.Battlefield))).thisWayAsItWas("put onto the battlefield this way")), payer = Players.You, bind = "put"),
                 )),
-                Step.If(Condition.Not(Condition.Did("put")), then = listOf(Step.Do(Effect.Move(Objects.Bound("seen"), Destination(Zone.Hand))))),
+                Step.If(Condition.Not(Condition.NonEmpty("put onto the battlefield this way")), then = listOf(Step.Do(Effect.Move(Objects.Bound("seen"), Destination(Zone.Hand))))),
             )),
             interveningIf = delirium,
             abilityWord = "Delirium",

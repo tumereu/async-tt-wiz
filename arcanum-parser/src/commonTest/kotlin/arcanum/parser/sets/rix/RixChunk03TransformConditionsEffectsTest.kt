@@ -45,6 +45,7 @@ import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** The RIX transforming legends and the chunk's conditions and effects (chunk 03). The invented names carry the oracle text of the real cards. */
@@ -394,7 +395,7 @@ class RixChunk03TransformConditionsEffectsTest {
     ) parsesTo abilities(
         spell(move(target("permanent"), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true,
-                holder = PlayerFilter.Is(Players.OwnerOf(Objects.Bound("exiled"))))), Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                holder = PlayerFilter.Is(Players.OwnerOf(Objects.Bound("exiled"))))), Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(slot("permanent", and(nonland, permanentFilter)))),
     )
 

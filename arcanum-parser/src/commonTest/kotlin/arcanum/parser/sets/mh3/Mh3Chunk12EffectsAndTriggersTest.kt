@@ -295,7 +295,9 @@ class Mh3Chunk12EffectsAndTriggersTest {
         chapter(3,
             Step.If(Condition.ObjectMatches(Objects.Remembered("exiled"), creature), then = listOf(
                 Step.May(listOf(Step.Do(Effect.Move(Objects.Remembered("exiled"), Destination(Zone.Battlefield), postBind = "put"))), Players.You))),
-            Step.If(Condition.Not(Condition.NonEmpty("put")), then = listOf(move(Objects.Remembered("exiled"), Zone.Hand)))),
+            // CR 400.7j, 614.6: not if a replacement effect sent it elsewhere, where it is then found
+            Step.If(Condition.Not(Condition.ObjectMatches(Objects.Bound("put"), ObjectFilter.InZone(Zone.Battlefield))),
+                then = listOf(move(Objects.Union(listOf(Objects.Remembered("exiled"), Objects.Bound("put"))), Zone.Hand)))),
     )
 
     // CR 701.20a: one card, from the hand or the top of the library; a creature card revealed goes onto the battlefield

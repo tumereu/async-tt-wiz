@@ -34,7 +34,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -282,7 +282,7 @@ class FinChunk13GreenTest {
     ) parsesTo abilities(
         triggered(entersSelf, mill(4, postBind = "milled"),
             Step.Choose(Choice.Objects(land, n(0), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Hand).thisWay("put into hand this way"),
+            move(Objects.Bound("chosen"), Zone.Hand).thisWayAsItWas("put into hand this way"),
             ifThen(Condition.ObjectMatches(Objects.Bound("put into hand this way"), town), gainLife(2))),
     )
 

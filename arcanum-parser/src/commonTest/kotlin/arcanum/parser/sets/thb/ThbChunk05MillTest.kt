@@ -2,6 +2,7 @@ package arcanum.parser.sets.thb
 
 import arcanum.api.*
 import arcanum.parser.cube.*
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** The THB Mill cards (chunk 05). The invented names carry the oracle text of the real cards. */

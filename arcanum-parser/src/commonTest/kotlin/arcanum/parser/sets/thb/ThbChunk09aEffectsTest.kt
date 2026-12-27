@@ -2,6 +2,7 @@ package arcanum.parser.sets.thb
 
 import arcanum.api.*
 import arcanum.parser.cube.*
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Chunk 09a: a creature bringing back what it exiled when it dies, Auras returned onto creatures for a turn, a sacrifice forced by combat

@@ -41,7 +41,6 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
 import arcanum.parser.sets.gtc.anyTarget
 import arcanum.parser.sets.gtc.anyTime
 import arcanum.parser.sets.gtc.attacksSelf
@@ -60,6 +59,8 @@ import arcanum.parser.sets.gtc.targetOpponent
 import arcanum.parser.sets.gtc.targetPlayer
 import arcanum.parser.sets.gtc.untilEndOfTurn
 import arcanum.parser.sets.gtc.you
+import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -239,7 +240,7 @@ class DgmChunk06MulticoloredBTest {
         Ability.Spell(Instructions(
             targets = listOf(slot("card", ObjectFilter.And(listOf(creature, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))), anyTarget),
             steps = listOf(
-                Step.Do(Effect.Move(Objects.Target("card"), Destination(Zone.Hand))).thisWay("put into hand this way"),
+                Step.Do(Effect.Move(Objects.Target("card"), Destination(Zone.Hand))).thisWayAsItWas("put into hand this way"),
                 Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.Of(NumericProperty.Power, Objects.Bound("put into hand this way"), Combine.Single), source = Objects.Self)),
             ),
         )),

@@ -33,13 +33,13 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
 import arcanum.parser.sets.gtc.anyTarget
 import arcanum.parser.sets.gtc.creature
 import arcanum.parser.sets.gtc.creatureYouControl
 import arcanum.parser.sets.gtc.land
 import arcanum.parser.sets.gtc.targetOpponent
 import arcanum.parser.sets.gtc.you
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**

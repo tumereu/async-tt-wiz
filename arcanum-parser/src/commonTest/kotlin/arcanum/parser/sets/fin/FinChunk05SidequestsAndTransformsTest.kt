@@ -41,7 +41,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
-import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -70,7 +70,7 @@ class FinChunk05SidequestsAndTransformsTest {
             triggered(yourUpkeep,
                 doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "seen")),
                 ifThen(Condition.ObjectMatches(Objects.Bound("seen"), or(artifact, creature)),
-                    Step.May(listOf(doing(Effect.Reveal(Objects.Bound("seen"))), move(Objects.Bound("seen"), Zone.Hand).thisWay("put into hand this way")), player = Players.You)),
+                    Step.May(listOf(doing(Effect.Reveal(Objects.Bound("seen"))), move(Objects.Bound("seen"), Zone.Hand).thisWayAsItWas("put into hand this way")), player = Players.You)),
                 ifThen(Condition.NonEmpty("put into hand this way"), createFood, transformSelf)),
         ),
         card(

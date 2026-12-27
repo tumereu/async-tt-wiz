@@ -42,6 +42,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** MOM chunk 01: transforming double-faced cards and Sieges, part 1 (CR 701.27, 712, 310). */
@@ -346,7 +347,7 @@ class MomChunk01TransformTest {
                 Step.ForEach(Each.Objects(Objects.Bound("exiled")), bind = "card", steps = listOf(
                     doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(from = Zone.Exile, how = PlayKind.Play,
                         holder = PlayerFilter.Is(Players.OwnerOf(Objects.Bound("card"))), costChange = CostChange.More(ManaCost.parse("{2}")!!, times = n(1)))),
-                        Affected.Objects(Objects.Bound("card")), Duration.Indefinitely)))),
+                        Affected.Objects(whileExiled("card")), Duration.Indefinitely)))),
                 targets = listOf(targetOpponent)),
         ),
         card(

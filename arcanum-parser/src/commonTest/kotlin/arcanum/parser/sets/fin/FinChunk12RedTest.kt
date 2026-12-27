@@ -37,6 +37,7 @@ import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayNow
 import kotlin.test.Test
 
 /**
@@ -113,7 +114,7 @@ class FinChunk12RedTest {
         triggered(entersOrAttacksSelf,
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(6), fromTop = true), Players.You, bind = "seen")),
             Step.Choose(Choice.Objects(equipment, n(0), null, from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Battlefield).thisWay("put onto the battlefield this way"),
+            move(Objects.Bound("chosen"), Zone.Battlefield).thisWayNow("put onto the battlefield this way"),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             ifThen(Condition.NonEmpty("put onto the battlefield this way"), reflexive(
                 Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), n(1), from = Objects.Bound("put onto the battlefield this way")), bind = "equipment", chooser = Players.You),

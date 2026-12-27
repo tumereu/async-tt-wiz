@@ -26,7 +26,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
-import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -148,7 +148,7 @@ class TmtChunk07FoodAndEquipmentTest {
         pt = "1/2",
     ) parsesTo abilities(
         triggered(entersSelf,
-            Step.May(listOf(search(sub("Food"), reveal = true), move(Objects.Bound("found"), Zone.Hand).thisWay("put into hand this way"), shuffle), player = Players.You),
+            Step.May(listOf(search(sub("Food"), reveal = true), move(Objects.Bound("found"), Zone.Hand).thisWayAsItWas("put into hand this way"), shuffle), player = Players.You),
             Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(createFood()))),
     )
 

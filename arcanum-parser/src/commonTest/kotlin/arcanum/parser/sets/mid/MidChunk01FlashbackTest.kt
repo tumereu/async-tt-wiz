@@ -43,6 +43,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /*
@@ -175,7 +176,7 @@ class MidChunk01FlashbackTest {
                 doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1))),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(exiled)), Affected.Players(Players.You), Duration.Indefinitely)),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You, manaAsAnyColorOnly = true)),
-                    Affected.Objects(exiled), Duration.Indefinitely)),
+                    Affected.Objects(whileExiled()), Duration.Indefinitely)),
                 targets = listOf(targetOpponent),
             ),
             flashback("{1}{U}{B}"),

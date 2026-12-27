@@ -38,6 +38,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -202,7 +203,7 @@ class TlaChunk05WaterbendMoreTest {
             move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast,
                 cost = Cost(listOf(CostPart.Waterbend(ManaCost.parse("{X}")!!, x = Value.Of(NumericProperty.ManaValue, Objects.Affected, arcanum.api.Combine.Single)))),
-                holder = PlayerFilter.You, condition = Condition.YourTurn)), Affected.Objects(Objects.Bound("exiled")),
+                holder = PlayerFilter.You, condition = Condition.YourTurn)), Affected.Objects(whileExiled()),
                 Duration.AsLongAs(Condition.ObjectMatches(Objects.Self, you)))),
             targets = listOf(targetOpponent)),
     )

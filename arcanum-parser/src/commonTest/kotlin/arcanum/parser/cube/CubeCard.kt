@@ -411,9 +411,17 @@ fun allOf(vararg filters: ObjectFilter): ObjectFilter = ObjectFilter.And(filters
 /** Your graveyard, as a zone filter. */
 val inYourGraveyard: List<ObjectFilter> = listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
 
-/** This move with its names for only the objects it really put into its zone ("exiled this way", CR 608.2c, 614.6: [Effect.Move.arrivedOnly]); [preBind]:
- * a name of their own for those, as they were ("If you didn't put a card into your hand this way", about the card chosen). */
-fun Step.thisWay(preBind: String? = null): Step {
-    val move = (this as Step.Do).effect as Effect.Move
-    return Step.Do(move.copy(preBind = preBind ?: move.preBind, arrivedOnly = true))
-}
+/** This move with its own names for only the objects it really put into its zone ("exiled this way", CR 608.2c, 614.6: [Effect.Move.arrivedOnly]). */
+fun Step.thisWay(): Step = arrivedOnly { it }
+
+/** This move naming [name] those it really put into its zone, as they were before it ([Effect.Move.preBind]): for what is counted or asked about them. Something
+ * done to them needs [thisWayNow]: the objects as they were are gone (CR 400.7). */
+fun Step.thisWayAsItWas(name: String): Step = arrivedOnly { it.copy(preBind = name) }
+
+/** This move naming [name] the new objects of those it really put into its zone ([Effect.Move.postBind]), for what is done to them (CR 400.7j). */
+fun Step.thisWayNow(name: String): Step = arrivedOnly { it.copy(postBind = name) }
+
+private fun Step.arrivedOnly(named: (Effect.Move) -> Effect.Move): Step = Step.Do(named((this as Step.Do).effect as Effect.Move).copy(arrivedOnly = true))
+
+/** The cards named [name] while they are in exile ("for as long as it remains exiled", "from exile", "the exiled card"). */
+fun whileExiled(name: String = "exiled"): Objects = Objects.Where(Objects.Bound(name), ObjectFilter.InZone(Zone.Exile))

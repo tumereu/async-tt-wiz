@@ -2,6 +2,7 @@ package arcanum.parser.sets.m21
 
 import arcanum.api.*
 import arcanum.parser.cube.*
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 class M21Chunk02FightAndConditionsTest {

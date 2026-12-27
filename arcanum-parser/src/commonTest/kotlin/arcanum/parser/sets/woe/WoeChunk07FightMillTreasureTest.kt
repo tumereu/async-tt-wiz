@@ -7,6 +7,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.none
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -151,7 +152,7 @@ class WoeChunk07FightMillTreasureTest {
         ) to abilities(spell(
             doing(Effect.Move(Objects.LibraryCards(Players.Target("opponent"), n(2), fromTop = true), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(whileExiled()),
                 Duration.Indefinitely)),
             targets = listOf(targetOpponent),
         )),

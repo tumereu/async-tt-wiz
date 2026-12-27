@@ -43,6 +43,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.whenThisEnters
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -160,11 +161,11 @@ class BlbChunk04ValiantAndExpendTest {
             ),
             Step.Do(Effect.Reveal(Objects.Bound("chosen"))),
             Step.If(Condition.YourTurn, then = listOf(Step.Pay(
-                steps = listOf(Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield)))),
+                steps = listOf(Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield))).thisWayAsItWas("put onto the battlefield this way")),
                 payer = Players.You,
                 bind = "put",
             ))),
-            Step.If(Condition.Not(Condition.Did("put")), then = listOf(Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))),
+            Step.If(Condition.Not(Condition.NonEmpty("put onto the battlefield this way")), then = listOf(Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))),
             Step.Do(Effect.Move(
                 Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")),
                 Destination(Zone.Library, libraryPosition = -1, randomOrder = true),

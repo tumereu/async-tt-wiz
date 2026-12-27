@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** TRK chunk 04: "Strange new worlds" (the number of differently named lands you control, CR 201.2) and the cards around it. */
@@ -53,7 +54,7 @@ class TrkChunk04StrangeNewWorldsTest {
                 Step.Choose(Choice.Objects(and(land, ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("owner")))), n(1), n(1), from = Objects.Bound("exiled")),
                     bind = "chosen", chooser = Players.You))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("chosen")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled("chosen")), Duration.Indefinitely)),
             abilityWord = "Strange new worlds"),
     )
 

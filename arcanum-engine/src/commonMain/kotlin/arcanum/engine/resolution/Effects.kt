@@ -1061,10 +1061,27 @@ internal object Effects {
     /** hou fixes: [Effect.Move.arrivedOnly]: of the objects [ids] that [effect] moved, its names keep only those now in the zone it moves them to: one a
      * replacement effect sent elsewhere wasn't "exiled this way" (CR 608.2c, 614.6). [copies]: copies of spells, gone once they left the Stack (CR 707.10a). */
     private fun arrived(scope: Scope, effect: Effect.Move, ids: List<ObjectId>, copies: List<ObjectId>, moved: arcanum.engine.action.Moved) {
+        findElsewhere(scope, effect, ids, moved)
         if (!effect.arrivedOnly) return
         val there = ids.associateWith { id -> moved.all(id).filter { scope.act.state.obj(it)?.zone == effect.to.zone } }.filterValues { it.isNotEmpty() }
         scope.bind(effect.preBind, NamedValue.Objects(there.keys.toList() + copies.filter { scope.act.state.stackItems[it] == null }))
         scope.bind(effect.postBind, NamedValue.Objects(there.values.flatten()))
+    }
+
+    /** hou fixes, CR 400.7j: a card among [ids] that a replacement effect sent to another public zone than [effect] moves it to is found there by the rest
+     * of the effect: the names it had follow it ("If you didn't put the revealed card onto the battlefield this way, put it into your hand"). Not a
+     * permanent or a spell: what is said of it later ("its controller") is about it as it last existed (CR 608.2h). */
+    private fun findElsewhere(scope: Scope, effect: Effect.Move, ids: List<ObjectId>, moved: arcanum.engine.action.Moved) {
+        val state = scope.act.state
+        val elsewhere = ids.mapNotNull { id ->
+            val now = moved[id]?.let { state.obj(it) }?.takeIf { it.zone != effect.to.zone && it.zone != Zone.Hand && it.zone != Zone.Library } ?: return@mapNotNull null
+            val from = arcanum.engine.query.Lki.move(state, id)?.before?.zone
+            if (from == null || from == Zone.Battlefield || from == Zone.Stack) null else id to now.id
+        }.toMap()
+        if (elsewhere.isEmpty()) return
+        scope.names = arcanum.engine.state.Bindings(scope.names.values.mapValues { (_, v) ->
+            if (v is NamedValue.Objects && v.ids.any { it in elsewhere }) NamedValue.Objects(v.ids.map { elsewhere[it] ?: it }) else v
+        })
     }
 
     /** What [effect] does once its objects have moved and become [after] (CR 400.7), the first of them from [from]; [arranged]: the orders their
@@ -1835,6 +1852,13 @@ internal object Effects {
             names = names.with(NEW_CONTROLLER, NamedValue.Players(e.players(m.players)))
             m.copy(players = arcanum.api.Players.Bound(NEW_CONTROLLER))
         }
+        // hou fixes, CR 400.7j: "Exile the top card of your library. You may play that card this turn." finds the card in the public zone a
+        // replacement effect put it into instead (one that moves later is a new object, CR 400.7)
+        // hou fixes: not among "cards exiled with this permanent", the ones it keeps: those are only the cards really exiled (CR 607.2a, 614.6)
+        if (affects is Affected.Objects && affects.objects !is Objects.Remembered && mechanics.any { it is Mechanic.MayPlay && it.from == Zone.Exile }) {
+            val elsewhere = e.objects(affects.objects).filter { id -> act.state.obj(id)?.zone.let { it == Zone.Graveyard || it == Zone.Command } }
+            if (elsewhere.isNotEmpty()) names = names.with(PLAYED_FROM_ELSEWHERE, NamedValue.Objects(elsewhere))
+        }
         val layered = fixed.any { it.layer != null }
         // Objects named by the effect itself: its rules that aren't layer effects find them through a frozen name
         // rna chunk 06a: a number in the affected objects' filter is fixed now too ([Value.AsResolved]: "creatures … with power less than or equal
@@ -1872,6 +1896,8 @@ internal object Effects {
             arcanum.engine.casting.Snapshot(state).evaluator(e.controller, e.source, e.names).objects(it.objects) }.orEmpty())
     }
 
+    /** The cards a permission to play them from exile lets be played from the zone they were put into instead (CR 400.7j). */
+    const val PLAYED_FROM_ELSEWHERE = "\$played-from-elsewhere"
     private const val LOCKED = "\$affected"
     private const val EACH_OBJECT = "\$each-object"
     private const val COPY_OF = "\$copy-of"

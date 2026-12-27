@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /*
@@ -130,9 +131,9 @@ class InrChunk15DrawGainLifeLookPtTest {
             Step.If(Condition.ObjectMatches(Objects.Bound("top"), sub("Zombie")), then = listOf(
                 Step.Pay(steps = listOf(
                     doing(Effect.Reveal(Objects.Bound("top"))),
-                    doing(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand))),
+                    doing(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand))).thisWayAsItWas("put into hand this way"),
                 ), payer = Players.You, bind = "kept"))),
-            Step.If(Condition.Not(Condition.Did("kept")), then = listOf(
+            Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(
                 Step.May(listOf(doing(Effect.Move(Objects.Bound("top"), Destination(Zone.Graveyard)))), player = Players.You))),
         ),
     )

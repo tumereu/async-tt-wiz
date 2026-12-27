@@ -50,6 +50,7 @@ import arcanum.parser.cube.thisEnters
 import arcanum.parser.sets.dsk.Dsk.creature
 import arcanum.parser.sets.dsk.Dsk.creatureYouControl
 import arcanum.parser.sets.dsk.Dsk.enchantment
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -76,8 +77,8 @@ class DskChunk11RedTest {
             modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))),
         affects = null, duration = Duration.EndOfTurn,
     ))
-    private fun mayPlayExiled(duration: Duration) = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-        Affected.Objects(Objects.Bound("exiled")), duration))
+    private fun mayPlayExiled(duration: Duration, exiled: Objects = Objects.Bound("exiled")) = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
+        Affected.Objects(exiled), duration))
 
     /** An additional cost of two options, one with an "or" of its own (CR 601.2f). */
     @Test
@@ -243,7 +244,7 @@ class DskChunk11RedTest {
             trigger = Trigger.On(EventPattern.BecomesBlocked(creatureYouControl, ObjectFilter.Any)),
             instructions = Instructions(steps = listOf(
                 Step.May(listOf(Step.Do(Effect.Move(Objects.EventObject(EventRole.Object), Destination(Zone.Exile), postBind = "exiled"))), player = Players.You),
-                mayPlayExiled(Duration.EndOfTurn),
+                mayPlayExiled(Duration.EndOfTurn, whileExiled()),
             )),
         ),
     )

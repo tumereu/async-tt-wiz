@@ -40,7 +40,8 @@ sealed interface Value {
     /** How many distinct values of [quality] [objects] have ("the number of colours among permanents you control"). */
     @Serializable @SerialName("count-distinct") data class CountDistinct(val objects: Objects, val quality: SharedQuality) : Value
     /** A number read from [objects]: [property] of one object ("its power"), or of a group combined as [how] says
-     * ("the greatest power among creatures you control", "their total power"). An empty group gives 0. */
+     * ("the greatest power among creatures you control", "their total power"). An empty group gives 0;
+     * a [Condition.Compare] with a number of one object ([Combine.Single]) that doesn't exist is false. */
     @Serializable @SerialName("of") data class Of(val property: NumericProperty, val objects: Objects, val how: Combine) : Value
     @Serializable @SerialName("player-counters") data class PlayerCounters(val players: Players, val kind: CounterKind) : Value
     // m19

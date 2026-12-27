@@ -474,6 +474,7 @@ class TdmChunk15MulticoloredTwoTest {
                                                 objects = bound("creature"),
                                                 how = Combine.Single,
                                             ),
+                                            multiplied = true,
                                         ),
                                     ),
                                     affects = Affected.Objects(objects = bound("creature")),

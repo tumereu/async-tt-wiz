@@ -98,7 +98,7 @@ class FdnChunk04DoubleFightFoodTest {
         """,
     ) parsesTo abilities(
         spell(
-            untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0))),
+            untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0), multiplied = true)),
             targets = listOf(slot("creature", creature)),
         ),
         Keyword.Flashback(manaCost("{4}{R}{R}")),

@@ -179,6 +179,7 @@ class TdmChunk14MulticoloredOneTest {
                                 Mechanic.ModifyPowerToughness(
                                     power = Value.Of(property = NumericProperty.Power, objects = target("creature"), how = Combine.Single),
                                     toughness = Value.Of(property = NumericProperty.Toughness, objects = target("creature"), how = Combine.Single),
+                                    multiplied = true,
                                 ),
                             ),
                             affects = Affected.Objects(objects = target("creature")),

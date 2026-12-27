@@ -29,7 +29,7 @@ class StxChunk04DoubleEquipFightMillTreasureTest {
         text = "Until end of turn, double target creature's power X times.",
     ) parsesTo abilities(
         spell(
-            Step.Repeat(Value.Announced("X"), listOf(untilEndOfTurn(target("creature"), listOf(Mechanic.ModifyPowerToughness(power(target("creature")), n(0)))))),
+            Step.Repeat(Value.Announced("X"), listOf(untilEndOfTurn(target("creature"), listOf(Mechanic.ModifyPowerToughness(power(target("creature")), n(0), multiplied = true))))),
             targets = listOf(slot("creature", creature)),
             announced = listOf("X"),
         ),
@@ -80,7 +80,7 @@ class StxChunk04DoubleEquipFightMillTreasureTest {
         pt = "2/2",
         text = "{4}{G}: Double this creature's power and toughness until end of turn.",
     ) parsesTo abilities(
-        activated(manaCost("{4}{G}"), untilEndOfTurn(Objects.Self, listOf(Mechanic.ModifyPowerToughness(power(Objects.Self), toughness(Objects.Self))))),
+        activated(manaCost("{4}{G}"), untilEndOfTurn(Objects.Self, listOf(Mechanic.ModifyPowerToughness(power(Objects.Self), toughness(Objects.Self), multiplied = true)))),
     )
 
     // CR 702.6c: "Equip [quality] creature" targets only such a creature; 702.6d: either equip ability may be activated

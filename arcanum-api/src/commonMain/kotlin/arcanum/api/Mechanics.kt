@@ -132,7 +132,11 @@ sealed interface Mechanic {
         override val layer: Layer get() = Layer.PowerToughnessSet
         override val stacking: Stacking get() = Stacking.Independent
     }
-    @Serializable @SerialName("modify-pt") data class ModifyPowerToughness(val power: Value, val toughness: Value) : Mechanic {
+    /** "Gets +X/+Y" (layer 7c). A calculated X below 0 counts as 0 (CR 107.1b), unless [multiplied]: the effect doubles or triples the power
+     * or toughness, so a negative one gets that much lower (CR 701.10b, c). */
+    @Serializable @SerialName("modify-pt") data class ModifyPowerToughness(
+        val power: Value, val toughness: Value, val multiplied: Boolean = false,
+    ) : Mechanic {
         override val layer: Layer get() = Layer.PowerToughnessModify
         override val stacking: Stacking get() = Stacking.Independent
     }

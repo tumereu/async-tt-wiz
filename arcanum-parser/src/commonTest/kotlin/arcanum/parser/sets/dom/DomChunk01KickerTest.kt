@@ -74,7 +74,7 @@ class DomChunk01KickerTest {
         kicker("{3}"),
         kickedEntersWith(5),
         triggered(on(EventPattern.Attack(ObjectFilter.Is(Objects.Self), alone = true)),
-            untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), toughness(Objects.Self)))),
+            untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), toughness(Objects.Self), multiplied = true))),
     )
 
     // CR 702.33d: whether the permanent's spell was kicked; CR 603.4 (an intervening "if"), 701.21a; every player's end step

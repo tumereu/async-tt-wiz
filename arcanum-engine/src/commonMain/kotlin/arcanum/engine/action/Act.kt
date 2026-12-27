@@ -298,7 +298,8 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         player: PlayerId, source: ObjectId?, options: List<ObjectId>, min: Int, max: Int?, text: String,
         hiddenDecides: Boolean = false, others: List<ObjectId> = emptyList(), among: Boolean = false, they: List<PlayerId> = emptyList(),
     ): List<ObjectId> {
-        val top = max?.coerceAtMost(options.size) ?: options.size
+        // cr 30, CR 107.1b: up to a negative number is none
+        val top = max?.coerceIn(0, options.size) ?: options.size
         val forced = when {
             options.isEmpty() || top == 0 -> emptyList()
             options.size <= min -> options

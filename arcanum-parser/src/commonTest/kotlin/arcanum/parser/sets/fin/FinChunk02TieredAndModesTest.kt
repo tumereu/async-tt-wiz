@@ -131,10 +131,10 @@ class FinChunk02TieredAndModesTest {
         Keyword.Tiered,
         tiered(
             tier("{0}", pump(target("creature"), 2, 2), targets = creatureSlot()),
-            tier("{2}", untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), toughness(target("creature")))),
+            tier("{2}", untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), toughness(target("creature")), multiplied = true)),
                 targets = creatureSlot()),
             tier("{6}{G}", untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(arcanum.api.Value.Times(power(target("creature")), 2),
-                arcanum.api.Value.Times(toughness(target("creature")), 2))), targets = creatureSlot()),
+                arcanum.api.Value.Times(toughness(target("creature")), 2), multiplied = true)), targets = creatureSlot()),
         ),
     )
 

@@ -195,7 +195,7 @@ class Mh3Chunk07ConniveCrewEmergeAurasTest {
             type = "Instant",
             text = "Until end of turn, double target creature's power and it gains first strike.",
         ) to abilities(
-            spell(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0))),
+            spell(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0), multiplied = true)),
                 gains(target("creature"), Keyword.FirstStrike), targets = listOf(slot("creature", creature))),
         ),
         card(

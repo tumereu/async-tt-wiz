@@ -6531,6 +6531,14 @@ internal class Sentences(
             return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("face up", "face down")), bind = "face", chooser = Players.You),
                 Step.If(arcanum.api.Condition.Chose("face", "face up"), then = put(false), otherwise = put(true)))
         }
+        // dtk chunk 03: Shaman of Forgotten Ways: each player's own count, all at once (CR 119.5, 608.2f)
+        Dtk.EACH_PLAYERS_LIFE_BECOMES_NUMBER.matchEntire(sentence)?.let { m ->
+            val who = m.groupValues[1]
+            val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound(who)))
+            val number = Value.Count(Objects.Each(Filters.all(Filters.noun(m.groupValues[2]) ?: return null, theirs)))
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (who == "player") PlayerFilter.Any else PlayerFilter.Opponent)), who,
+                listOf(Step.Do(Effect.SetLife(Players.Bound(who), number))), together = true))
+        }
         return null
     }
 
@@ -10927,8 +10935,9 @@ internal class Sentences(
             return listOf(eoeUntilEndOfTurn(target, *mechanics.toTypedArray()))
         }
         // stx chunk 01: "target creature you control has base power 2 until end of turn." (layer 7b, CR 613.4b)
-        Stx.TARGET_HAS_BASE_POWER_OR_TOUGHNESS_UNTIL_EOT.matchEntire(sentence)?.let { m ->
-            val target = eoeTarget(m.groupValues[1], context) ?: return null
+        // dtk chunk 03: also this creature
+        Stx.HAS_BASE_POWER_OR_TOUGHNESS_UNTIL_EOT.matchEntire(sentence)?.let { m ->
+            val target = if (isSelf(m.groupValues[1])) Objects.Self else eoeTarget(m.groupValues[1], context) ?: return null
             val value = Value.Fixed(m.groupValues[3].toInt())
             val mechanic = if (m.groupValues[2] == "power") Mechanic.SetPowerToughness(value, null) else Mechanic.SetPowerToughness(null, value)
             return listOf(eoeUntilEndOfTurn(target, mechanic))
@@ -16486,7 +16495,10 @@ internal class Sentences(
             return listOf(Step.Do(Effect.RemoveCounters(Objects.Self, kind, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
         }
         // chunk 46: "Bolster 1." (CR 701.39a)
-        BOLSTER.matchEntire(sentence)?.let { m -> return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Bolster(Value.Fixed(m.groupValues[1].toInt()))))) }
+        // dtk chunk 02: "Bolster X" (X defined by "where X is", or the X announced, CR 107.3a, 107.3c)
+        BOLSTER.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Bolster(thbCount(m.groupValues[1], context) ?: return null))))
+        }
         // chunk 47: "This creature connives." (CR 701.50a)
         CONNIVES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Connive(objects = Objects.Self, count = Value.Fixed(1)))))
@@ -24849,7 +24861,7 @@ internal class Sentences(
         // dsk chunk 03: "Enchantment spells you cast cost {1} less to cast."
         val SPELLS_COST = Regex("""(?:(.+) spells|Spells)( of the chosen type)?( you cast)? cost ((?:\{[^}]+\})+) (more|less) to cast\.""") // dmr chunk 05: "Spells", "of the chosen type"
         val PREVENT_ALL_COMBAT_DAMAGE_TO = Regex("""Prevent all combat damage that would be dealt to (.+)\.""")
-        val BOLSTER = Regex("""Bolster (\d+)\.""")
+        val BOLSTER = Regex("""Bolster (\d+|X)\.""")
         val UNTIL_YOUR_NEXT_TURN_CANT_CAST = Regex("""Until your next turn, target player(?: who was dealt combat damage by (.+?) this turn)? can't cast (.+?) spells\.""")
         // chunk 47
         val NTH_SPELL_EACH_TURN = Regex("""(a player|an opponent) casts their (first|second|third) (?:(.+) )?spell each turn""")

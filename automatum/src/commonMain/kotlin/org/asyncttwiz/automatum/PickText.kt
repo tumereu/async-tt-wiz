@@ -143,6 +143,7 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
             is CostPart.TapObjects -> "Tapped"
             is CostPart.UntapObjects -> "Untapped"
             is CostPart.ReturnToHand -> "Returned"
+            is CostPart.PutIntoGraveyard -> "Put into graveyard"
             is CostPart.Exile -> "Exiled"
             is CostPart.Discard -> "Discarded"
             is CostPart.Reveal -> "Revealed"

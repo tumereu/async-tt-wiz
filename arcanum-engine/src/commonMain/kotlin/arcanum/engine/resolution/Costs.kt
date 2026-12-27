@@ -88,6 +88,7 @@ internal object Costs {
     private fun hiddenDecides(scope: Scope, payer: PlayerId, part: CostPart): Boolean = when (part) {
         is CostPart.Discard -> !part.random && !Actions.cantBeMadeToDiscard(scope.act, payer, scope.causedBy) && poolDecides(scope, payer, part.what, Zone.Hand)
         is CostPart.Exile -> poolDecides(scope, payer, part.what, part.from)
+        is CostPart.PutIntoGraveyard -> poolDecides(scope, payer, part.what, part.from)
         is CostPart.Reveal -> poolDecides(scope, payer, part.what, Zone.Hand)
         // Each option is looked at, so every unknown card is filled in
         is CostPart.OneOf -> part.options.map { hiddenDecides(scope, payer, it) }.any { it }
@@ -116,7 +117,7 @@ internal object Costs {
             // (a repeated cost is spelled out before it is asked, [spelledOut])
             is CostPart.Manual, is CostPart.Repeated -> false
             CostPart.TapSelf, CostPart.UntapSelf, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.Sacrifice, is CostPart.Discard,
-            is CostPart.Exile, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary, is CostPart.Reveal, is CostPart.RemoveCounters,
+            is CostPart.Exile, is CostPart.ReturnToHand, is CostPart.PutOnBottomOfLibrary, is CostPart.PutIntoGraveyard, is CostPart.Reveal, is CostPart.RemoveCounters,
             is CostPart.PutCounters -> suffices(scope, use(scope, payer, part)!!)
             // CR 119.4: a player can pay life only if their life total is at least that much
             // cr 05: 0 life can always be paid, at any life total (CR 118.3b, 119.4b)
@@ -197,6 +198,7 @@ internal object Costs {
             is CostPart.Exile -> of(part.what, part.from)
             is CostPart.ReturnToHand -> of(part.what, Zone.Battlefield)
             is CostPart.PutOnBottomOfLibrary -> of(part.what, part.from)
+            is CostPart.PutIntoGraveyard -> of(part.what, part.from)
             is CostPart.Reveal -> of(part.what, Zone.Hand)
             // aer fixes, CR 118.3: that many on each object they're removed from, or on them all together ("from among")
             is CostPart.RemoveCounters -> Use(part, counterSources(scope, payer, part),
@@ -250,6 +252,7 @@ internal object Costs {
                 is CostPart.Exile -> listOf(b.preBind, b.postBind)
                 is CostPart.ReturnToHand -> listOf(b.preBind, b.postBind)
                 is CostPart.PutOnBottomOfLibrary -> listOf(b.preBind, b.postBind)
+                is CostPart.PutIntoGraveyard -> listOf(b.preBind, b.postBind)
                 is CostPart.TapObjects -> listOf(b.bind)
                 is CostPart.Reveal -> listOf(b.bind)
                 is CostPart.Choose -> listOf(b.bind)
@@ -563,6 +566,12 @@ internal object Costs {
                 // CR 401.4: cards put on the bottom at once are arranged by their owner (first: topmost of them)
                 val ordered = if (chosen.size > 1) act.order(payer, scope.self, chosen, "Order on the bottom, first on top") else chosen
                 scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, ordered, Zone.Library, position = Changes.Position.Bottom).values.toList()))
+            }
+            is CostPart.PutIntoGraveyard -> {
+                val several = (part.what as? CostObjects.Choose)?.let { count(scope, it) != 1 } == true
+                val chosen = choose(scope, payer, part, part.what, part.from, if (several) "put into their owners' graveyards" else "put into its owner's graveyard", later)
+                scope.bind(part.preBind, NamedValue.Objects(chosen))
+                scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, chosen, Zone.Graveyard, listOf(Meaning.Paid)).values.toList()))
             }
             is CostPart.ReturnToHand -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "return", later)

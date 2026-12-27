@@ -75,6 +75,12 @@ sealed interface ObjectStatus {
         override val key: String get() = "exiled-by"
     }
 
+    /** bfz: exiled face down with others by one event, which keeps them in one pile ([number] is the same for each): a player who may not look at
+     * them can choose only the pile, the card being picked from it at random (CR 406.4). A card exiled face down alone has none. */
+    @Serializable @SerialName("face-down-pile") data class FaceDownPile(val number: Long) : ObjectStatus {
+        override val key: String get() = "face-down-pile"
+    }
+
     /** It has dealt combat damage since it became this object ("as long as they haven't dealt combat damage yet"). */
     @Serializable @SerialName("dealt-combat-damage") data object DealtCombatDamage : ObjectStatus { override val key: String get() = "dealt-combat-damage" }
 

@@ -298,7 +298,7 @@ internal object Legality {
         val asItIs = !faceDown && changed == null && !fused && !prototyped
         if (asItIs && !o.faceDown && face == o.face && castableFaces(o).size == 1)
             return snap.evaluator(applied.controller, self = applied.source, names = applied.names, holder = player).matches(filter, card)
-        if (asItIs) o.definition.faces.getOrNull(face)?.let { faceMatches(filter, it, snap.view[card]?.coloredWithAll != null) }?.let { return it }
+        if (asItIs) o.definition.faces.getOrNull(face)?.let { faceMatches(filter, it, alteredFromPrint(o, snap.view[card])) }?.let { return it }
         if (!precise) return true
         return asSpellMatches(snap.state, player, card, face, faceDown, changed, fused, prototyped) { board, spell -> arcanum.engine.query.Evaluator(board, context).matches(filter, spell) }
     }
@@ -507,27 +507,40 @@ internal object Legality {
             snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
     }
 
+    // vcube sweep
+    /** Whether an effect gives card [o], seen as [seen], other types, subtypes, supertypes or colors than any of its faces, or all of them
+     * together (a split card off the Stack, CR 709.4), has printed. */
+    private fun alteredFromPrint(o: arcanum.engine.state.GameObject, seen: arcanum.engine.view.ObjectView?): Boolean {
+        val c = seen?.characteristics ?: return false
+        fun <T> printed(now: Collection<T>, of: (FaceDefinition) -> Collection<T>): Boolean {
+            val faces = o.definition.faces.map { of(it).toSet() }
+            return now.toSet().let { it in faces || it == faces.flatten().toSet() }
+        }
+        return seen.coloredWithAll != null || !printed(c.types) { it.types } || !printed(c.subtypes) { it.subtypes } ||
+            !printed(c.supertypes) { it.supertypes } || !printed(c.colors) { arcanum.engine.view.Copiable.colorsOf(it) }
+    }
+
     /**
      * Whether the printed [face] makes a spell [filter] accepts, or null when the filter asks what the face alone can't answer (what
      * other objects are, a count on the board). reaudit fixes 22: its types, subtypes, supertypes, colours, mana value (X as 0, CR 202.3e),
-     * printed power and toughness and keywords, and these combined. vcube chunk 10: not whether it's colorless while an effect colors every
-     * object ([colored], CR 105.3).
+     * printed power and toughness and keywords, and these combined. vcube chunk 10, sweep: not its types and
+     * whether it's colorless while an effect changes those of the card ([altered], CR 105.3, 613.1d-e).
      */
-    private fun faceMatches(filter: ObjectFilter, face: arcanum.api.FaceDefinition, colored: Boolean): Boolean? = when (filter) {
+    private fun faceMatches(filter: ObjectFilter, face: arcanum.api.FaceDefinition, altered: Boolean): Boolean? = when (filter) {
         ObjectFilter.Any -> true
-        is ObjectFilter.Not -> faceMatches(filter.filter, face, colored)?.not()
-        is ObjectFilter.And -> filter.all.map { faceMatches(it, face, colored) }.let { all -> if (false in all) false else if (null in all) null else true }
-        is ObjectFilter.Or -> filter.any.map { faceMatches(it, face, colored) }.let { any -> if (true in any) true else if (null in any) null else false }
-        is ObjectFilter.Sub -> (filter.subtype as? arcanum.api.SubtypeRef.Literal)?.let { it.subtype in face.subtypes }
-        is ObjectFilter.Type -> (filter.cardType as? arcanum.api.CardTypeRef.Literal)?.let { it.cardType in face.types }
-        is ObjectFilter.Super -> filter.supertype in face.supertypes
+        is ObjectFilter.Not -> faceMatches(filter.filter, face, altered)?.not()
+        is ObjectFilter.And -> filter.all.map { faceMatches(it, face, altered) }.let { all -> if (false in all) false else if (null in all) null else true }
+        is ObjectFilter.Or -> filter.any.map { faceMatches(it, face, altered) }.let { any -> if (true in any) true else if (null in any) null else false }
+        is ObjectFilter.Sub -> if (altered) null else (filter.subtype as? arcanum.api.SubtypeRef.Literal)?.let { it.subtype in face.subtypes }
+        is ObjectFilter.Type -> if (altered) null else (filter.cardType as? arcanum.api.CardTypeRef.Literal)?.let { it.cardType in face.types }
+        is ObjectFilter.Super -> if (altered) null else filter.supertype in face.supertypes
         is ObjectFilter.ManaValue -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
             arcanum.engine.query.Evaluator.compare(arcanum.engine.view.Characteristics(null, manaCost = face.manaCost).manaValue(), filter.comparison, v.value) }
         is ObjectFilter.Power -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
             (face.power as? arcanum.api.PrintedNumber.Fixed)?.let { arcanum.engine.query.Evaluator.compare(it.value, filter.comparison, v.value) } }
         is ObjectFilter.Toughness -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
             (face.toughness as? arcanum.api.PrintedNumber.Fixed)?.let { arcanum.engine.query.Evaluator.compare(it.value, filter.comparison, v.value) } }
-        is ObjectFilter.Colorless -> if (colored) null else arcanum.engine.view.Copiable.colorsOf(face).isEmpty()
+        is ObjectFilter.Colorless -> if (altered) null else arcanum.engine.view.Copiable.colorsOf(face).isEmpty()
         is ObjectFilter.HasKeyword -> face.abilities.any { it is Keyword && it.kind == filter.keyword }
         else -> null
     }

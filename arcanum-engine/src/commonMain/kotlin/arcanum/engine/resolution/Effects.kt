@@ -2171,6 +2171,8 @@ internal object Effects {
     /** CR 726.1, 727.1: one monarch, one player with the initiative. */
     private fun designate(scope: Scope, player: PlayerId, designation: Designation) {
         val act = scope.act
+        // vcube sweep, CR 800.4a: a player who has left the game can't become the monarch or take the initiative; whoever has it keeps it
+        if (act.state.player(player).lost) return
         // CR 726.3, 727.3: only one player is the monarch or has the initiative; cr 20, CR 702.131c, 702.195b: any number have the city's blessing
         // or an enduring story, each for the rest of the game
         if (designation == Designation.Monarch || designation == Designation.Initiative)

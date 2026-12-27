@@ -49,6 +49,14 @@ internal object EventMatcher {
         else -> filter
     }
 
+    /** The objects [item], a spell or ability just put on the Stack, targets, of those [filter] says the event is about ("a spell that targets a
+     * creature you control": not its other targets); null for none. */
+    private fun targetedBy(e: Evaluator, filter: ObjectFilter?, item: arcanum.engine.state.StackItem?): RoleObjects? {
+        val about = ((filter as? ObjectFilter.And)?.all ?: listOf(filter)).mapNotNull { (it as? ObjectFilter.Targets)?.objects }.map { e.objects(it).toSet() }
+        return item?.targets?.values.orEmpty().flatten().mapNotNull { (it as? TargetRef.Object)?.id }.distinct().filter { id -> about.all { id in it } }
+            .takeIf { it.isNotEmpty() }?.let { RoleObjects(EventRole.Targeted, it) }
+    }
+
     fun instances(e: Evaluator, pattern: EventPattern, change: Change, proposed: Boolean = false, door: Int? = null, history: Boolean = false): List<TriggerEvent> =
         // snc: counters put on several objects at once (one event, CR 122.6): every part's occurrences (CR 603.2c)
         if (change is Change.Simultaneous) change.parts.flatMap { instances(e, pattern, it, proposed, door, history) }
@@ -81,8 +89,9 @@ internal object EventMatcher {
                 val tested = if (pattern.asPut || cardWise && m.before.merged) m.after.id else if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
                 val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after))
                     else if (left.isNotEmpty() && m.from == Zone.Battlefield) back.with(back.ctx.copy(lookedBack = left)) else back
-                // vcube chunk 04: a card moved within its library (scry, "put that card on the bottom") changes no zone (CR 400.7, 401.2)
-                (m.from != Zone.Library || m.to != Zone.Library) &&
+                // vcube chunk 04: a card moved within its library (scry, "put that card on the bottom") changes no zone (CR 400.7, 401.2); vcube
+                // sweep: nor does a card in exile that is exiled (CR 400.8)
+                (m.from != m.to || m.from != Zone.Library && m.from != Zone.Exile) &&
                     (pattern.from == null || m.from == pattern.from) && (pattern.to == null || m.to == pattern.to) &&
                     (pattern.notTo == null || m.to != pattern.notTo) &&
                     (pattern.notFrom == null || m.from != pattern.notFrom) &&
@@ -109,15 +118,13 @@ internal object EventMatcher {
             val spell = if (e.board.state.stackItems.containsKey(item.id)) pattern.spell else castAsSpell(pattern.spell)
             // dmu fixes: and the objects it targeted as it was cast, read later as last known if they have left (CR 601.2c, 608.2h)
             // ogw sweep: only those the event is about ("a spell that targets a creature you control": not the other targets it has)
-            val about = ((pattern.spell as? ObjectFilter.And)?.all ?: listOf(pattern.spell)).mapNotNull { (it as? ObjectFilter.Targets)?.objects }.map { e.objects(it).toSet() }
-            val targeted = item.targets.values.flatten().mapNotNull { (it as? TargetRef.Object)?.id }.distinct().filter { id -> about.all { id in it } }
             // vow chunk 01: a named object ("you play a card exiled with this creature") is the card that was cast, before it moved to the
             // Stack (CR 400.7)
             val before = (item.id as? ObjectId.Card)?.takeIf { pattern.spell is ObjectFilter.Is && it.zoneChanges > 0 }?.let { ObjectId.Card(it.card, it.zoneChanges - 1) }
             if ((e.matches(spell, item.id) || before != null && e.matches(pattern.spell, before)) && e.matches(pattern.by, item.controller) &&
                 (pattern.from == null || from == pattern.from))
                 listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(item.id))) +
-                    listOfNotNull(targeted.takeIf { it.isNotEmpty() }?.let { RoleObjects(EventRole.Targeted, it) }), listOf(item.controller))) else emptyList()
+                    listOfNotNull(targetedBy(e, pattern.spell, item)), listOf(item.controller))) else emptyList()
         } else emptyList()
         is EventPattern.Activate -> ((change as? Change.Happened)?.event as? GameEvent.Activated)?.let { a ->
             // fra: only loyalty abilities, and only those whose cost removed enough loyalty counters (CR 606.4)
@@ -134,7 +141,9 @@ internal object EventMatcher {
             if (kindMatches && labelMatches && abilityMatches && (pattern.manaAbilities || !a.manaAbility) && e.matches(pattern.source, a.source) && e.matches(pattern.by, a.player))
                 // gtc backfill: the activated ability is the event's object ("copy that ability", like the spell of a cast
                 // event); its source is the source (CR 113.7)
-                listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(a.item ?: a.source)), RoleObjects(EventRole.Source, listOf(a.source))),
+                // vcube sweep: and the objects it targeted as it was activated, those the event is about, as for a spell cast (CR 602.2b, 608.2h)
+                listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(a.item ?: a.source)), RoleObjects(EventRole.Source, listOf(a.source))) +
+                    listOfNotNull(targetedBy(e, pattern.ability, a.item?.let { e.board.state.stackItems[it] })),
                     listOf(a.player))) else null
         }.orEmpty()
         is EventPattern.Damage -> (change as? Change.Damage)?.dealt.orEmpty().filter { d ->

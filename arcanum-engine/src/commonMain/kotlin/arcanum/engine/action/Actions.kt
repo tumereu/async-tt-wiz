@@ -2343,14 +2343,6 @@ internal object Actions {
         val item = act.recorder.by?.item
         if (item == null || act.state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack }) return copiable.forToken(id)
         val log = act.state.log
-        // one sweep: the card a permanent became by the zone change that triggered this ability ("Whenever another creature you control dies,
-        // create a token that's a copy of it"): "it" is the permanent that left, as it last existed (CR 608.2h, 603.10a)
-        val event = act.state.stackItems[item]?.event?.objects.orEmpty()
-        if (event.any { it.role == arcanum.api.EventRole.After && id in it.ids }) {
-            val move = log.asReversed().firstNotNullOfOrNull { entry -> (entry.change as? Change.ZoneChange)?.moves?.firstOrNull { it.after.id == id } }
-            if (move != null && move.from == Zone.Battlefield && event.any { it.role == arcanum.api.EventRole.Before && move.before.id in it.ids })
-                return copiable.lastKnownForToken(move.before.id) ?: copiable.forToken(id)
-        }
         // the move that made it, looked for only since the instructions' Stack item was put on the Stack
         for (i in log.indices.reversed()) {
             when (val change = log[i].change) {

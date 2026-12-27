@@ -4920,7 +4920,12 @@ internal class Sentences(
      * "that spell" or "that card" (CR 601.2c, 608.2c), but the single target it has, the targets the trigger is about ("a spell that targets a creature you control"), or this
      * creature ("Heroic — Whenever you cast a spell that targets this creature, put a +1/+1 counter on it"). Null when it names none. */
     private fun namedTarget(event: EventPattern?, text: String): Objects? {
-        val spell = (event as? EventPattern.Cast)?.spell ?: return null
+        // vcube sweep: and one on activating an ability that targets something (CR 602.2b)
+        val spell = when (event) {
+            is EventPattern.Cast -> event.spell
+            is EventPattern.Activate -> event.ability ?: return null
+            else -> return null
+        }
         if (THAT_SPELL.containsMatchIn(text)) return null
         val parts = (spell as? ObjectFilter.And)?.all ?: listOf(spell)
         val targeted = Objects.EventObject(EventRole.Targeted)
@@ -4930,7 +4935,7 @@ internal class Sentences(
         return if (of == Objects.Self) of else targeted.takeIf { of is Objects.Each && (THAT_PERMANENT.containsMatchIn(text) || IT.containsMatchIn(text)) }
     }
     private val THAT_PERMANENT = Regex("""\b[Tt]hat (?:creature|permanent|artifact|enchantment|land|planeswalker)\b""")
-    private val THAT_SPELL = Regex("""\b[Tt]hat (?:spell|card)\b""")
+    private val THAT_SPELL = Regex("""\b[Tt]hat (?:spell|card|ability)\b""")
     private val IT = Regex("""\b[Ii]t\b""")
 
     /** [instructions] with [x] defined by the text's "where X is" (null: not defined here). */
@@ -5529,8 +5534,18 @@ internal class Sentences(
 
     /** vcube chunk 05: what a copy of [of] copies: the object of a trigger on leaving the battlefield is copied as it last existed there, not as
      * the card it became (CR 400.7, 603.10a, 608.2h, 707.2). */
-    private fun copiedAsItDied(of: Objects, context: Context): Objects =
-        if (of == Objects.EventObject(EventRole.After) && (context.event as? EventPattern.ZoneChange)?.from == Zone.Battlefield) Objects.EventObject(EventRole.Before) else of
+    private fun copiedAsItDied(of: Objects, context: Context, sentence: String = ""): Objects =
+        // vcube sweep: "that creature" after "Exile it" isn't the exiled card
+        if (THAT_PERMANENT.containsMatchIn(sentence)) lastKnown(of, context)
+        else if (of == Objects.EventObject(EventRole.After) && (context.event as? EventPattern.ZoneChange)?.from == Zone.Battlefield) Objects.EventObject(EventRole.Before) else of
+
+    // vcube sweep
+    /** After "Exile it" ([of], bound "exiled") in a trigger on leaving the battlefield: "that creature" is still what left, as it last existed there,
+     * not the exiled card (CR 608.2h). */
+    private fun exiledWhatLeft(of: Objects, context: Context) {
+        val left = copiedAsItDied(of, context)
+        if (left != of) context.lastKnown = Objects.Bound("exiled") to left
+    }
 
     /** vcube: single-sentence effects; regexes in [Vcube]. */
     private fun vcubeEffect(sentence: String, context: Context): List<Step>? {
@@ -13006,6 +13021,7 @@ internal class Sentences(
         if (sentence == "Exile it." && context.it != null) {
             val it = context.it!!
             context.it = Objects.Bound("exiled")
+            exiledWhatLeft(it, context)
             return listOf(Step.Do(Effect.Move(it, Destination(Zone.Exile), postBind = "exiled"))) +
                 (if (remembersExile) listOf(Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled")))) else emptyList())
         }
@@ -19950,6 +19966,7 @@ internal class Sentences(
         if (sentence == "Exile it." && context.it != null && context.it !is Objects.Bound) {
             val card = context.it!!
             context.it = Objects.Bound("exiled")
+            exiledWhatLeft(card, context)
             return listOf(Step.Do(Effect.Move(card, Destination(Zone.Exile), postBind = "exiled"))) +
                 (if (remembersExile) listOf(Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled")))) else emptyList())
         }
@@ -20232,7 +20249,7 @@ internal class Sentences(
         }
         // blb chunk 02: "Create a token that's a copy of that creature, except it's 1/1." (CR 707.9b)
         Blb.COPY_OF_THAT_EXCEPT_PT.matchEntire(sentence)?.let { m ->
-            val of = context.it?.let { copiedAsItDied(it, context) } ?: return null
+            val of = context.it?.let { copiedAsItDied(it, context, sentence) } ?: return null
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of, except = listOf(
                 arcanum.api.CopyException.PowerToughness(m.groupValues[1].toInt(), m.groupValues[2].toInt()))), count = Value.Fixed(1), controller = Players.You)))
         }
@@ -29274,7 +29291,7 @@ internal class Sentences(
         // (chosen as it resolves, not targeted; "it" is the chosen creature)
         // otj chunk 03: "create a tapped and attacking token that's a copy of it." (CR 707.2, 508.4: its controller chooses what it attacks)
         Otj.CREATE_TAPPED_ATTACKING_COPY_OF_IT.matchEntire(sentence)?.let {
-            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(context.it?.let { copiedAsItDied(it, context) } ?: return null), Value.Fixed(1), Players.You, tapped = true,
+            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(context.it?.let { copiedAsItDied(it, context, sentence) } ?: return null), Value.Fixed(1), Players.You, tapped = true,
                 attacking = arcanum.api.AttackTarget.Chosen)))
         }
         Otj.CHOOSE_A_AND.matchEntire(sentence)?.let { m ->
@@ -33380,7 +33397,7 @@ internal class Sentences(
         Inr.CREATE_COPY_OF_THAT.matchEntire(sentence)?.let { m ->
             val exiledKey = exiledThisWay
             // vcube chunk 05: Ratadrabik, Vaultborn Tyrant: also with nothing exiled (what died may have been a copy or a token); "that card" is the card
-            val that = context.it?.let { if (" copy of that card" in sentence) it else copiedAsItDied(it, context) }
+            val that = context.it?.let { if (" copy of that card" in sentence) it else copiedAsItDied(it, context, sentence) }
             val of = if (m.groupValues[2].isNotEmpty()) Objects.AttachedTo(Objects.Self)
                 // iko chunk 04: Mythos of Illuna, "If {R}{G} was spent to cast this spell, instead create a token that's a copy of that permanent":
                 // the target an earlier sentence named (CR 608.2c)

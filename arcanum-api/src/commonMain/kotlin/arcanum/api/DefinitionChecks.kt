@@ -76,6 +76,8 @@ object DefinitionChecks {
         "tap" to setOf("object", "source"),
         // dmu fixes: the spell cast and the objects it targeted (CR 601.2c)
         "cast" to setOf("object", "targeted"),
+        // vcube sweep: the ability activated, its source and the objects it targeted (CR 602.2b, 113.7)
+        "activate" to setOf("object", "source", "targeted"),
     )
     /** grn sweep: the roles the event [pattern] matches gives its objects, which [Objects.EventObject] in a trigger on it may name (CR 603.2; the
      * parser picks the role "it" names in a trigger on several events by them). */

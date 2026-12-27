@@ -734,4 +734,4 @@ number	item	screenshot	catalog	decisions	sequence
 1147	The board after it: "Blue" on its permanent, changed colours on the others	every-card-colored/board.png	TBL-254 TBL-113 TBL-245		Every card coloured
 1148	Inspect of a card in hand: its colour, the one added and what adds it	every-card-colored/inspect-hand.png	TBL-254		Every card coloured
 1149	Inspect of a permanent with the added colour	every-card-colored/inspect-permanent.png	TBL-254 TBL-104		Every card coloured
-1150	A source behind the cast panel's overlay on the desktop table: the panel's edges glow over the dimming; a creature that can be tapped for convoke stays bright	desktop/covered-source-glow.png	WEB-144 TBL-250 WEB-080
+1151	A source behind the cast panel's overlay on the desktop table: the panel's edges glow over the dimming; a creature that can be tapped for convoke stays bright	desktop/covered-source-glow.png	WEB-144 TBL-250 WEB-080

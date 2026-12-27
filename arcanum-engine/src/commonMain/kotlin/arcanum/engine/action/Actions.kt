@@ -1557,7 +1557,9 @@ internal object Actions {
 
     /** The objects and players of [recipients]. */
     fun recipientsOf(e: Evaluator, recipients: arcanum.api.Recipients): List<TargetRef> =
-        recipients.target?.let { slot ->
+        // kld sweep: each recipient once, also one that is both the target and of the group ("target player or planeswalker and each creature
+        // that planeswalker's controller controls", the planeswalker a creature too, CR 120.1)
+        (recipients.target?.let { slot ->
             when (val v = e.ctx.names[slot]) {
                 is NamedValue.Targets -> v.refs
                 is NamedValue.Objects -> v.ids.map { TargetRef.Object(it) }
@@ -1565,7 +1567,7 @@ internal object Actions {
                 else -> emptyList()
             }
         }.orEmpty() + recipients.objects?.let { e.objects(it).map { id -> TargetRef.Object(id) } }.orEmpty() +
-            recipients.players?.let { e.players(it).map { p -> TargetRef.Player(p) } }.orEmpty()
+            recipients.players?.let { e.players(it).map { p -> TargetRef.Player(p) } }.orEmpty()).distinct()
 
     /** CR 615.12: damage an effect says can't be prevented. */
     private fun unpreventable(act: Act, d: DamageDealt): Boolean {

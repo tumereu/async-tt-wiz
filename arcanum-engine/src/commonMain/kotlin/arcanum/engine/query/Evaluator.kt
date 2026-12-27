@@ -1428,11 +1428,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     // ---- Conditions
 
+    /** Whether [value] is a number of a single object ("its mana value") and there is no such object. */
+    private fun ofNoObject(value: Value): Boolean = value is Value.Of && value.how == Combine.Single && objects(value.objects).isEmpty()
+
     fun holds(condition: Condition): Boolean = when (condition) {
         is Condition.And -> condition.all.all { holds(it) }
         is Condition.Or -> condition.any.any { holds(it) }
         is Condition.Not -> !holds(condition.condition)
-        is Condition.Compare -> compare(value(condition.left), condition.comparison, value(condition.right))
+        // kld sweep: a number of one object that doesn't exist ("If its mana value is 3 or less" with no card revealed or found) isn't 0: it
+        // compares as nothing (CR 608.2c, 609.3)
+        is Condition.Compare -> !ofNoObject(condition.left) && !ofNoObject(condition.right) &&
+            compare(value(condition.left), condition.comparison, value(condition.right))
         is Condition.Exists -> each(condition.filter).size >= condition.atLeast
         is Condition.PlayerMatches -> players(condition.players).let { ps -> ps.isNotEmpty() && ps.all { matches(condition.filter, it) } }
         is Condition.PlayerExists -> state.apnap().count { matches(condition.filter, it) } >= condition.atLeast

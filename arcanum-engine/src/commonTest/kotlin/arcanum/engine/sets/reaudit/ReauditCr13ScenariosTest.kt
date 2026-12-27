@@ -281,15 +281,33 @@ class ReauditCr13ScenariosTest {
     private val wish = Cards.invent("Wishful Glance C13", "{1}{U}", "Sorcery",
         "You may reveal a noncreature card you own from outside the game and put it into your hand.")
 
-    // CR 315.3, 609.3: revealed, the conspiracy can't be brought into the game: it stays outside the game
+    private val vault = Cards.invent("Sunless Vault C13", null, "Dungeon", "Sealed Door — You gain 1 life.")
+
+    // CR 315.3, 309.2c, STK-294 (owner, 2026-12-27): neither a conspiracy nor a dungeon card can be brought into the game, so neither is offered
     @Test
     fun aConspiracyOutsideTheGameIsntBroughtIntoIt() = scenario(players = 3) {
         alice.hand(wish)
-        alice.outside(agenda, find)
+        alice.outside(agenda, vault, find)
+        alice.castsWithoutCosts(wish)
+        resolve()
+        if (pending is Decision.May) answer(Answer.YesNo(true))
+        val choice = decision<Decision.ChooseObjects>()
+        assertEquals(listOf(card(find)), choice.options)
+        assertTrue(card(agenda) !in choice.others && card(vault) !in choice.others, "nor shown beside them: ${choice.others}")
+        playOut(find)
+        assertEquals(Zone.Outside, state.objOrThrow(card(agenda)).zone)
+        expect { alice.hand has find; alice.hand lacks agenda }
+    }
+
+    // CR 315.3, STK-294: with nothing else outside the game nothing is asked and nothing comes
+    @Test
+    fun aWishWithOnlyAConspiracyFindsNothing() = scenario {
+        alice.hand(wish)
+        alice.outside(agenda)
         alice.castsWithoutCosts(wish)
         playOut(agenda)
         assertEquals(Zone.Outside, state.objOrThrow(card(agenda)).zone)
-        expect { alice.hand lacks agenda }
+        assertTrue(state.stack.isEmpty())
     }
 
     // ---- 12. A maximum hand size below zero (CR 402.2, 514.1)

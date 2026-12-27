@@ -1560,14 +1560,17 @@ internal object Mana {
      * Within the tiers (owner, 2026-11-22, [KeepOpen]): among the payments using no more of the later tiers than the plain
      * order's first, the one after which the sources left can still pay the most of [player]'s other spells and abilities;
      * ties keep the plain order. When the payments to compare are too many, the plain order's.
+     *
+     * [last] (owner, 2026-12-27): a permanent used only when nothing else pays, whatever tier the rest is of, but for a payment that would be
+     * lethal: one whose own ability is being paid for and makes it a creature, which would then be tapped. A player's own pick of it stays.
      */
     fun suggest(
         snap: Snapshot, player: PlayerId, cost: ManaCost, paysFor: ObjectId?,
         ways: List<ManaPaymentWay> = emptyList(), canSpendMana: Boolean = true, anyColor: AsAnyColor = AsAnyColor.None,
         reserved: Reserved = Reserved.NONE, pinned: List<ManaUse> = emptyList(), removed: List<ManaUse> = emptyList(),
         exact: List<ManaUse> = emptyList(), xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null,
-        colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols,
-    ): List<ManaUse> = suggestion(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, pinned, removed, exact, xCost, lifeBarred, manaFrom, colorlessCost).uses
+        colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols, last: ObjectId? = null,
+    ): List<ManaUse> = suggestion(snap, player, cost, paysFor, ways, canSpendMana, anyColor, reserved, pinned, removed, exact, xCost, lifeBarred, manaFrom, colorlessCost, last).uses
 
     /** A suggested payment ([suggest]) and what it keeps open, when that is worth a host's log ([KeptOpen]). */
     data class Suggestion(val uses: List<ManaUse>, val keptOpen: KeptOpen? = null)
@@ -1578,16 +1581,27 @@ internal object Mana {
         ways: List<ManaPaymentWay> = emptyList(), canSpendMana: Boolean = true, anyColor: AsAnyColor = AsAnyColor.None,
         reserved: Reserved = Reserved.NONE, pinned: List<ManaUse> = emptyList(), removed: List<ManaUse> = emptyList(),
         exact: List<ManaUse> = emptyList(), xCost: Boolean = false, lifeBarred: Boolean = false, manaFrom: ObjectFilter? = null,
-        colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols,
+        colorlessCost: Boolean = ManaSymbol.Colorless in cost.symbols, last: ObjectId? = null,
     ): Suggestion {
         if (cost.symbols.all { it is ManaSymbol.Generic && it.amount == 0 || it is ManaSymbol.Variable }) return Suggestion(emptyList())
-        val payment = PaymentSearch(snap, player, cost, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost), ways, canSpendMana, reserved, pinned + exact, removed,
-            exact.filterIsInstance<ManaUse.Ability>().toSet(), lifeBarred)
+        fun search(spared: ObjectId?) = PaymentSearch(snap, player, cost, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost), ways, canSpendMana, reserved,
+            pinned + exact, removed, exact.filterIsInstance<ManaUse.Ability>().toSet(), lifeBarred, spared = spared)
+        val picked = (pinned + exact).any { use -> when (use) {
+            is ManaUse.Ability -> use.source == last || use.answers.any { it is Answer.Objects && last in it.chosen }
+            is ManaUse.Special -> last in use.objects
+            else -> false
+        } }
+        if (last != null && !picked) suggested(search(last), ways, canSpendMana, lethal = false).takeIf { it.uses.isNotEmpty() }?.let { return it }
+        return suggested(search(null), ways, canSpendMana, lethal = true)
+    }
+
+    /** The payment [payment] finds, in Autotap's order ([suggest]); a lethal one only with [lethal]. */
+    private fun suggested(payment: PaymentSearch, ways: List<ManaPaymentWay>, canSpendMana: Boolean, lethal: Boolean): Suggestion {
         val played = payment.played
         if (played == null && payment.impossible()) return Suggestion(emptyList())
         // Without other ways, then with them; each from the fewest side effects up, never a lethal source; then lethal ones
         val wayRounds = if (!canSpendMana) listOf(true) else if (ways.isEmpty()) listOf(false) else listOf(false, true)
-        for (keepAlive in listOf(true, false)) for (withWays in wayRounds) for (tier in if (keepAlive) 0..2 else 2..2) {
+        for (keepAlive in listOfNotNull(true, false.takeIf { lethal })) for (withWays in wayRounds) for (tier in if (keepAlive) 0..2 else 2..2) {
             // ogw fix 14: the plain order's payment when it pays as it is played, else one found by playing
             if (played != null) played.suggested(tier, withWays, keepAlive)?.let { return Suggestion(payment.withPinned(it.first), it.second) }
             else payment.search(tier, withWays, keepAlive, keepOpen = keepAlive)?.let { (uses, kept) -> return Suggestion(payment.withPinned(uses), kept) }
@@ -1684,7 +1698,7 @@ internal object Mana {
         val different = s.yields.any { it.choice && it.combination && it.different }
         val colors = if (different && p.combination.isNotEmpty()) listOf(Answer.Colors(p.combination)) else p.combination.map { Answer.ColorChoice(it) }
         return ManaUse.Ability(s.id, s.origin, if (s.yields.any { it.choice }) p.color else s.colors.singleOrNull(), answers = s.answers + colors + s.order, triggered = p.triggered, lifeFor = s.lifeFor)
-            .also { if (s.lifeFor != null) it.adds = ownMana(p) }
+            .also { use -> ownMana(p).let { own -> if (s.lifeFor != null || own != listOf(use.color)) use.adds = own } }
     }
 
     /** The mana the activation [p] itself adds, each by its color (null: colorless): not what triggered mana abilities add to it. */
@@ -1713,7 +1727,10 @@ internal object Mana {
         val lifeBarred: Boolean = false,
         /** Known already, for a payment being made ([spendFor]). */
         known: Spendings? = null,
+        /** A permanent this payment leaves alone ([suggest]'s last). */
+        val spared: ObjectId? = null,
     ) {
+        private fun spares(s: Source): Boolean = spared == null || s.id != spared && spared !in s.taps && spared !in s.leaves
         val life = snap.state.player(player).life
         val energy = snap.state.player(player).counters(arcanum.api.CounterKind.Energy)
         private val removedPool = removed.filterIsInstance<ManaUse.Pool>().map { it.index }.toSet()
@@ -1724,7 +1741,7 @@ internal object Mana {
         private val all: List<Source> = if (!canSpendMana) emptyList() else sources(snap, player, reserved).let { listed ->
             listed + pinnedSources.filter { p -> p.answers.any { it is Answer.Objects } && listed.none { sameSource(p, it) } }
                 .flatMap { sourcesFor(snap, player, it, reserved, anyLife = true) }
-        }.filter { s -> removedSources.none { sameSource(it, s) } && producedBy(snap, player, s.id, spending.manaFrom) }
+        }.filter { s -> removedSources.none { sameSource(it, s) } && spares(s) && producedBy(snap, player, s.id, spending.manaFrom) }
         private val readable = all.filter { !it.unknown }
         /** The mana the cost and each mana ability's own cost take (CR 106.6, 605.3a). */
         val spendings = known ?: Spendings(snap, player, spending, limited = snap.state.player(player).manaPool.any { isLimited(it) } || readable.any { makesLimited(it) })
@@ -1755,7 +1772,7 @@ internal object Mana {
         private val mustLife = pinned.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
         private val noLife = removed.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
         /** Every other way it may be paid, each object in one way ([oncePerObject]); how many of the waterbend ones a payment takes is counted once those used for mana are left out ([Search]). */
-        private val specials: List<Payer> = oncePerObject(specialPayers(snap, player, ways, reserved.tapped).filter { p -> removed.none { it == p.use } }, pinned)
+        private val specials: List<Payer> = oncePerObject(specialPayers(snap, player, ways, reserved.tapped + setOfNotNull(spared)).filter { p -> removed.none { it == p.use } }, pinned)
         // ogw fix 10
         val totals by lazy { LifeTotals(snap, player) }
         /** All the life a payment could take. */
@@ -1816,7 +1833,7 @@ internal object Mana {
                 val wanted = pinnedSources.filter { p -> board.path.none { uses(p, it.use) } }
                 val there = sources(board.snap, player, reserved).let { listed ->
                     listed + wanted.filter { p -> p.answers.any { it is Answer.Objects } && listed.none { sameSource(p, it) } }.flatMap { sourcesFor(board.snap, player, it, reserved, anyLife = true) }
-                }.filter { s -> removedSources.none { sameSource(it, s) } && producedBy(board.snap, player, s.id, spending.manaFrom) }
+                }.filter { s -> removedSources.none { sameSource(it, s) } && spares(s) && producedBy(board.snap, player, s.id, spending.manaFrom) }
                 if (there.any { s -> s.unknown || s.partial || s.yields.any { manyColors(it) } || goesFirst(s, there) }) unsure = true
                 val picks = there.filter { !it.unknown && it.life <= life }.flatMap { s ->
                     val held = pinnedSources.any { sameSource(it, s) }

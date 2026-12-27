@@ -130,7 +130,9 @@ fun ChoicesInView(toolkit: TableToolkitController, play: TableBoard, sceneNow: S
     coordinator: TableGestureCoordinator, reviewing: Boolean, landscape: Boolean, moveSpeed: Float, flying: () -> Boolean) {
     val choice = if (reviewing) null else toolkit.openChoice(play)
     val picks = if (reviewing) emptySet() else toolkit.choicePicks(play)
-    HiddenChoicesGlow(picks, sceneNow, panels)
+    val laidNow = rememberUpdatedState(sceneNow)
+    // WEB-080, WEB-144: not under a centred overlay, whose dimming takes the clicks: that draws its own over it ([DesktopPrompt])
+    HiddenChoicesGlow(picks, { laidNow.value.value.scene }, { panels.covering }, shows = { !panels.blocking })
     val on = rememberPanToChoices().first.value
     val pan = toolkit.choicePan
     SideEffect { coordinator.onNavigate = pan::moved }

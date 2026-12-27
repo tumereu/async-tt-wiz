@@ -123,11 +123,11 @@ class ManaWaysTest {
         val (fen) = table.put(alice, Zone.Battlefield, Cards.invent("Wayfinder Fen", null, "Land", "{T}: Add {C}{G}."))
         val (flow, payment) = payment(Cards.invent("Wayfinder Dirge", "{C}{C}{G}", "Sorcery", "Draw a card."))
         val ways = waysOf(payment, fen)
-        assertEquals(setOf("{C}{G}", "{C}{C}"), ways.map(ManaWays::label).toSet())
+        assertEquals(setOf("{C}{G}{G}", "{C}{G}{C}"), ways.map(ManaWays::label).toSet())
         assertEquals(ways.size, ways.map(ManaWays::label).toSet().size, "each way has a name of its own")
-        assertEquals(listOf("{C}{C}"), payment.suggestion.map(ManaWays::label))
+        assertEquals(listOf("{C}{G}{C}"), payment.suggestion.map(ManaWays::label))
         val chosen = ManaWays.sensible(ways, flow.care(payment), emptySet()) { flow.fill(emptyList(), emptyList(), listOf(it)).isNotEmpty() }
-        assertEquals("{C}{C}", ManaWays.label(chosen!!))
+        assertEquals("{C}{G}{C}", ManaWays.label(chosen!!))
     }
 
     // STK-160, STK-166: the colour chosen for a trigger's "one mana of any color" too
@@ -137,13 +137,13 @@ class ManaWaysTest {
         assertEquals("{G}{W}", ManaWays.label(use))
     }
 
-    // STK-160: a way that takes no life is named by each colour it makes, once
-    @Test fun aWayWithoutLifeNamesEachColourOnce() {
+    // STK-160 (owner, 2026-12-27): a way that takes no life is named by all the mana it adds too
+    @Test fun aWayWithoutLifeNamesAllItsMana() {
         val sources = listOf("{T}: Add {G}{G}.", "{T}: Add {C}{C}.", "{T}: Add {R}{G}.").mapIndexed { i, text ->
             table.put(alice, Zone.Battlefield, Cards.invent("Husk Rock $i", "{1}", "Artifact", text)).first()
         }
         val (_, payment) = payment(Cards.invent("Husk Errand", "{4}", "Sorcery", "Draw a card."))
-        assertEquals(listOf(listOf("{G}"), listOf("{C}"), listOf("{C}")), sources.map { waysOf(payment, it).map(ManaWays::label) })
+        assertEquals(listOf(listOf("{G}{G}"), listOf("{C}{C}"), listOf("{R}{G}")), sources.map { waysOf(payment, it).map(ManaWays::label) })
         assertTrue(sources.flatMap { waysOf(payment, it) }.all { ManaWays.lifeOf(it) == 0 })
     }
 
@@ -155,10 +155,10 @@ class ManaWaysTest {
         repeat(2) { table.put(alice, Zone.Battlefield, "Swamp") }
         val (_, payment) = payment(Cards.invent("Husk Vow", "{G}{G}{G}", "Sorcery", "Draw a card."))
         val ways = waysOf(payment, orchid)
-        assertEquals(listOf("{G}", "Pay 2 life: Add {G}{G}{G}", "Pay 4 life: Add {G}{G}{G}"), ways.map(ManaWays::label))
+        assertEquals(listOf("{G}{G}{G}", "Pay 2 life: Add {G}{G}{G}", "Pay 4 life: Add {G}{G}{G}"), ways.map(ManaWays::label))
         assertEquals(listOf(0, 2, 4), ways.map(ManaWays::lifeOf))
         assertEquals(listOf("Husk Orchid", "Husk Orchid · Pay 2 life: Add {G}{G}{G}"), ways.take(2).map { ManaWays.named("Husk Orchid", it) })
-        assertEquals("{G}", ManaWays.label(payment.suggestion.single { it in ways }))
+        assertEquals("{G}{G}{G}", ManaWays.label(payment.suggestion.single { it in ways }))
     }
 
     // STK-154, STK-160, CR 107.4f: with too little mana Autotap takes the way with life, for a Phyrexian symbol of the ability's cost too; what

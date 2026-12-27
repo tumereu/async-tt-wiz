@@ -231,7 +231,8 @@ fun choiceWhat(decision: Decision): String = when (decision) {
         // STK-229
         else if (decision.piles != null) "Choose a pile"
         else "Choose one"
-    is Decision.ChooseColor -> "Choose a colour"
+    // STK-287 (owner, 2026-12-27), CR 106.1b: colourless is no colour but a type of mana
+    is Decision.ChooseColor -> if (decision.colorless) "Choose a type of mana" else "Choose a colour"
     // STK-263: "Choose two colours", "Choose one or more colours"
     is Decision.ChooseColors -> "Choose ${colorsCount(decision)} colours"
     is Decision.ChooseSubtype -> if (decision.among == null) "Choose a creature type" else "Choose a type"

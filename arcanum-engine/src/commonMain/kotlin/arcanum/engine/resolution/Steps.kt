@@ -527,9 +527,11 @@ internal object Steps {
                 val pool = (from ?: e.inZonesOf(choice.filter).filter { scope.entering == null || it !in act.changingZones }).filter { act.state.obj(it) != null }
                 // cr 08: "a source of your choice": also what something waiting refers to, gone or not (CR 609.7a)
                 val referred = if (choice.orReferredTo) Referred.objects(act.state).filter { it !in pool } else emptyList()
-                val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) }
+                // owner, 2026-12-27: a wish doesn't offer a conspiracy or dungeon card, which it can't bring into the game; that it is one only the chooser may see
+                val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) || arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) }
                 val e2 = scope.eval()
                 val options = pool.filter { act.state.obj(it) != null && e2.matches(choice.filter, it) &&
+                    !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.causedBy)) &&
                     (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) } + referred
                 // gtc, dgm: "an artifact and a land": one object for each, all different, as many as can be (CR 701.21a, 609.3)
@@ -538,7 +540,7 @@ internal object Steps {
                 val most = oneEach?.invoke(options)?.takeIf { it > 0 }
                 // "from among them": the group's cards it can't choose, shown to the chooser with the options (not permanents or
                 // spells, which the table shows where they are)
-                val others = from.orEmpty().filter { it is ObjectId.Card && it !in options &&
+                val others = from.orEmpty().filter { it is ObjectId.Card && it !in options && !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     act.state.obj(it)?.zone.let { z -> z != null && z != arcanum.api.Zone.Battlefield && z != arcanum.api.Zone.Stack } }.distinct()
                 val chosen = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
                     step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, step), hidden, others, among = from != null,

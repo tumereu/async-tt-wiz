@@ -74,6 +74,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val BURST = "Ember Burst"
         /** {X}, convoke: returns a permanent of mana value X (STK-138: the values of X that leave nothing to target; STK-024: its payment is never made by itself). */
         const val REWIND = "Ember Rewind"
+        /** {X}, convoke: gain X life (WEB-144: its X panel is an overlay on the desktop table, a creature can pay under it). */
+        const val SWELL = "Ember Swell"
         /** {X}: X damage divided among any number of targets (STK-241: with X = 0 no target can be chosen). */
         const val SCATTER = "Ember Scatter"
         /** A fetch-style land: its ability searches its controller's library for a basic land card. */
@@ -344,6 +346,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             OracleCard(Choices.BURST, "{X}", "Sorcery", "Ember Burst deals X damage to any target.")),
         Invented(DefinitionFace("rewind", Choices.REWIND, typeLine = "Sorcery", manaCost = "{X}", rulesText = REWIND_TEXT),
             OracleCard(Choices.REWIND, "{X}", "Sorcery", REWIND_TEXT)),
+        Invented(DefinitionFace("swell", Choices.SWELL, typeLine = "Sorcery", manaCost = "{X}", rulesText = "Convoke\nYou gain X life."),
+            OracleCard(Choices.SWELL, "{X}", "Sorcery", "Convoke\nYou gain X life.")),
         Invented(DefinitionFace("scatter", Choices.SCATTER, typeLine = "Sorcery", manaCost = "{X}", rulesText = SCATTER_TEXT),
             OracleCard(Choices.SCATTER, "{X}", "Sorcery", SCATTER_TEXT)),
         Invented(DefinitionFace("trail", Choices.TRAIL, typeLine = "Land", rulesText = TRAIL_TEXT),

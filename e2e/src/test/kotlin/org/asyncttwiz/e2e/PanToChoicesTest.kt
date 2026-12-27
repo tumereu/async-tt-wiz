@@ -2,6 +2,9 @@ package org.asyncttwiz.e2e
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -33,6 +36,13 @@ class PanToChoicesTest : E2e() {
     private val setting get() = PanToChoicesPreferences(AppPlatform.current)
     private val glow = hasTestTag(hiddenChoicesTag(WindowSide.Bottom))
     private val density get() = alice.activity.resources.displayMetrics.density
+
+    private fun E2ePlayer.tappedCount(name: String) = field(name).count { state.obj(it)?.tapped == true }
+
+    private fun E2ePlayer.tapCast() {
+        val cast = nodes(hasClickAction() and hasAnyDescendant(hasText("Cast"))).fetchSemanticsNodes().minBy { it.size.width * it.size.height }
+        node(SemanticsMatcher("Cast button") { it.id == cast.id }).performClick()
+    }
 
     @After fun off() { setting.enabled = false }
 
@@ -134,5 +144,33 @@ class PanToChoicesTest : E2e() {
         assertTrue(hers.bottom <= bar().top, "above the bar (${bar()}): $hers")
         picksTheBear()
         assertEquals(hers.top, bear().top, 2f, "the table stays where she left it")
+    }
+
+    // TBL-250, SYS-212 (owner, 2026-12-27): Autotap has paid Alice's Rally as its panel opens over her Shards: the one left untapped under it is nothing to pick,
+    // so nothing glows and, with the setting on, the table stays put
+    @Test fun aCompletePaymentLeavesNothingToShow() {
+        setting.enabled = true
+        startGame(TestDeck("Rallies", listOf(TestCards.shard to 26, TestCards.rally to 14)), TestDeck.glimmers(),
+            deal = { a, _ -> hand(a).count { it == "Ember Shard" } >= 4 && "Ember Rally" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        repeat(4) { n ->
+            alice.playFromHand("Ember Shard", this)
+            waitUntil("Shard ${n + 1} on the battlefield", along = listOf(bob)) { alice.field("Ember Shard").size == n + 1 && alice.inOwnMain() }
+        }
+        waitUntil("Alice's table settled") { alice.settled(this) }
+        fun shards(): Rect = alice.battlefieldCard("Ember Shard").fetchSemanticsNode().boundsInRoot
+        drag(alice.battlefieldBounds().bottom - 6 * density - shards().bottom)
+        val before = shards()
+        alice.playFromHand("Ember Rally", this)
+        waitUntil("the Rally's panel, paid: ${alice.screen()}") { alice.shows(hasContentDescription("Payment: Paid with", substring = true)) }
+        repeat(20) { run() }
+        val panel = alice.described("Cast panel").fetchSemanticsNode().boundsInRoot
+        assertTrue(before.center.y > panel.top, "the panel ($panel) stands over the Shards: $before")
+        assertFalse(alice.shows(glow), "nothing left to pick: ${alice.screen()}")
+        assertEquals(before.top, shards().top, 2f, "nothing to pan to")
+        alice.tapCast()
+        waitUntil("the Rally resolved", along = listOf(bob)) { alice.tappedCount("Ember Shard") == 3 && alice.state.stack.isEmpty() && alice.inOwnMain() }
+        assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 }

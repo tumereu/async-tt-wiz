@@ -30,6 +30,13 @@ class ColorsChoiceTest {
         assertEquals("Choose one to three colours", choiceWhat(colors(1, 3)))
     }
 
+    // STK-287 (owner, 2026-12-27), CR 106.1b: a type of mana only where colourless is offered; every other colour question keeps its title
+    @Test fun colourlessMakesItAChoiceOfAType() {
+        val decision = Decision.ChooseColor(DecisionId("t"), PlayerId("alice"), null, listOf(Color.Green), colorless = true)
+        assertEquals("Choose a type of mana", choiceWhat(decision))
+        assertEquals("Choose a colour", choiceWhat(decision.copy(among = Color.all, colorless = false)))
+    }
+
     // STK-181: the ability shown with the choice is the one naming a colour
     @Test fun theAbilityAskedAboutNamesTheColours() {
         val text = "Flying\n{T}: Target creature becomes the color or colors of your choice until end of turn."

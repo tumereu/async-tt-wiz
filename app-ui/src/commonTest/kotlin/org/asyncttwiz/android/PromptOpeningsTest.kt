@@ -10,12 +10,12 @@ import kotlin.test.assertTrue
 
 /**
  * WEB-144 (owner, 2026-12-24): under the desktop overlay of a cast that shows its payment the cards that can pay stay bright and take their
- * clicks: those with a mana ability usable now, exactly where they are seen.
+ * clicks, exactly where they are seen: those with a mana ability usable now and (owner, 2026-12-27) those only tapped for convoke or improvise.
  */
 class PromptOpeningsTest {
     // WEB-144, CR 605.1a, 702.51a: a ready Shard; not one tapped already, nor a Censer whose ability makes mana but moves a card from a library (no mana
-    // ability), nor a creature that could only be tapped for convoke, which the payment itself does take (STK-024)
-    @Test fun onlyAManaAbilityUsableNowCanPayThroughTheDimming() {
+    // ability); a creature that can only be tapped for convoke too
+    @Test fun whatTheCastTakesCanPayThroughTheDimming() {
         val scene = EngineScene()
         val shard = Card("Ember Shard", type = "Artifact", text = "{T}: Add {R}.")
         val (ready) = scene.put(ALICE, Zone.Battlefield, shard)
@@ -25,11 +25,38 @@ class PromptOpeningsTest {
         val (rally) = scene.put(ALICE, Zone.Hand, Card("Ember Rally", "{X}{R}", "Sorcery", "Convoke\nYou gain X life."))
         val play = scene.board(ALICE)
         val cast = CastController(ALICE, { play }, { }, engineSend = { null })
-        assertEquals(emptySet(), cast.manaSources(), "nothing is cast")
+        assertEquals(emptySet(), cast.payableSources(), "nothing is cast")
         assertTrue(cast.start(rally.card.value))
         assertTrue(cast.paying, "its X panel shows the payment")
         assertEquals(setOf(ready.card.value, scout.card.value), cast.payableSources())
-        assertEquals(setOf(ready.card.value), cast.manaSources())
+    }
+
+    // WEB-144, CR 702.126a: improvise the same: an artifact without a mana ability can be tapped for it
+    @Test fun anArtifactTappedForImproviseCanPayThroughTheDimming() {
+        val scene = EngineScene()
+        val (idol) = scene.put(ALICE, Zone.Battlefield, Card("Ember Idol", type = "Artifact", text = "{4}: You gain 1 life."))
+        scene.put(ALICE, Zone.Battlefield, Card("Ember Scout", "{R}", "Creature — Goblin", power = "1", toughness = "1"))
+        val (spell) = scene.put(ALICE, Zone.Hand, Card("Ember Tinkering", "{X}{1}", "Sorcery", "Improvise\nYou gain X life."))
+        val play = scene.board(ALICE)
+        val cast = CastController(ALICE, { play }, { }, engineSend = { null })
+        assertTrue(cast.start(spell.card.value))
+        assertEquals(setOf(idol.card.value), cast.payableSources())
+    }
+
+    // STK-160, TBL-130: Autotap's source swapped for the topmost of its stack still says all the mana it adds
+    @Test fun theTopmostOfAStackSaysAllItsMana() {
+        val scene = EngineScene()
+        val rock = Card("Ember Twin Rock", type = "Artifact", text = "{T}: Add {C}{C}.")
+        val (under, top) = scene.put(ALICE, Zone.Battlefield, rock, rock)
+        val (spell) = scene.put(ALICE, Zone.Hand, Card("Ember Errand", "{X}{2}", "Sorcery", "You gain X life."))
+        val play = scene.board(ALICE)
+        val cast = CastController(ALICE, { play }, { }, engineSend = { null })
+        assertTrue(cast.start(spell.card.value))
+        val payment = cast.payment!!
+        val swapped = TopmostMana.of(payment.suggestion, payment.options, listOf(listOf(under.card.value, top.card.value))) {
+            (it as arcanum.engine.state.ObjectId.Card).card.value }
+        assertEquals(listOf(top), swapped.map { (it as arcanum.engine.decision.ManaUse.Ability).source })
+        assertEquals(listOf("{C}{C}"), swapped.map(org.asyncttwiz.automatum.ManaWays::label))
     }
 
     private fun card(id: String, bounds: TableBounds, visible: List<TableBounds> = listOf(bounds), viewport: String = "battlefield/$ALICE", leaving: Boolean = false) =

@@ -300,6 +300,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   (`OracleParser.rememberLinkedExiles`, CR 607.1b).
 - "If <condition>, instead only ..." replaces the whole sentence before it; "you may ... instead" keeps the old instruction
   when declined (CR 608.2c).
+- "Can't be activated" without "unless they're mana abilities" stops mana abilities too (CR 605.1a). "A permanent is put into
+  a graveyard" is from the battlefield; "a spell you control is put into a graveyard" isn't, and stays unread.
 - A set's `<set>Effect`/`<set>Modify` hook sees "You may pay X. If you do, ..." as one merged sentence: keep a rule's groups
   free of "." and of a leading If/When, or it swallows the payment (CR 118.12).
 
@@ -476,6 +478,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   applies (`Replacements.choose`, CR 616.1b, c, f).
 - A trigger with one legal target takes it without asking: give the board two to assert `Decision.Targets`. An unaffordable
   cast doesn't throw: assert through `Engine.options`.
+- A `Condition.Compare` on a single object's number is false when there is no such object; "you control the <noun> with the
+  greatest ..." is false with none. One damage instruction deals to each recipient once (`Actions.recipientsOf`, CR 120.1).
+- A "becomes untapped" trigger is played from the player before's End step: `advanceTo(Upkeep, turn = n)`, `resolveAll()`.
 - `paying = listOf("Mountain")` is always the first one, even when tapped; the next is `"Mountain#1"`.
 
 ## Test conventions

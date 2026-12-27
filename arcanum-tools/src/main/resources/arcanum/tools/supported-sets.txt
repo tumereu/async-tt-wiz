@@ -25,6 +25,7 @@ IKO Ikoria: Lair of Behemoths
 INR Innistrad Remastered
 ISD Innistrad
 KHM Kaldheim
+KLD Kaladesh
 LCI The Lost Caverns of Ixalan
 LTR The Lord of the Rings: Tales of Middle-earth
 M19 Core Set 2019

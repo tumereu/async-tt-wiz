@@ -204,6 +204,8 @@ internal object StateBasedActions {
             view[it]?.has { m -> m == Mechanic.LegendRuleDoesntApply } != true }
             .groupBy { (view[it]?.controller ?: state.objOrThrow(it).owner) to view[it]?.characteristics?.name }
             .filter { (key, ids) -> key.second != null && ids.size >= 2 }
+            // cr 29, CR 101.4: the active player chooses first, then the others in turn order, each knowing the choices before
+            .toList().sortedBy { (key, _) -> state.apnap().indexOf(key.first) }
             .forEach { (key, ids) ->
                 val kept = (act.ask { Decision.LegendRule(it, key.first, null, key.second!!, ids) } as Answer.Keep).kept
                 require(kept in ids) { "Keep one of $ids" }

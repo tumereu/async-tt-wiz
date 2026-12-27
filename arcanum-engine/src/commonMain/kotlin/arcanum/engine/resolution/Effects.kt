@@ -591,13 +591,19 @@ internal object Effects {
                     locked = listOfNotNull(id, next), extra = follow)
             }
             is Effect.WinGame -> scope.players(effect.players).forEach { winner ->
+                // cr 29, CR 104.5: a player who has lost has left the game and can't win it
+                if (act.state.player(winner).lost) return@forEach
                 // CR 104.2b: an effect can't make a player win who can't win
                 if (act.view().players[winner]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantWinGame }) return@forEach
                 // aer chunk 02: CR 104.1: the game ends at once with that winner. The others are recorded as having lost, but no effect makes them lose:
                 // neither "You can't lose the game" nor "If you would lose the game, instead …" stops it
                 act.state.players.filter { it.id != winner && !it.lost }.forEach { act.record(Change.Lost(it.id, null, lossReason(scope))) }
             }
-            is Effect.LoseGame -> scope.players(effect.players).forEach { lose(scope, it) }
+            is Effect.LoseGame -> {
+                // cr 29, CR 104.5, 800.4a: those who lost together leave the game at once, before the next instruction (not a state-based action)
+                val lost = scope.players(effect.players).filter { lose(scope, it) }
+                if (!arcanum.engine.setup.GameEnd.over(act.state)) lost.forEach { arcanum.engine.setup.GameEnd.leave(act.recorder, it) }
+            }
             is Effect.Cast -> Casts.castByEffect(scope, effect)
             // CR 603.12: "when you do" triggers now and goes on the Stack the next time a player would get priority; as a delayed trigger does, it
             // counts from now for transforming its source (CR 701.27g)
@@ -810,11 +816,13 @@ internal object Effects {
         if (diff > 0) Actions.gainLife(scope.act, scope.cause, player, diff) else if (diff < 0) Actions.loseLife(scope.act, scope.cause, player, -diff)
     }
 
-    private fun lose(scope: Scope, player: PlayerId) {
+    /** [player] loses the game by an effect, when nothing stops or replaces it (true); leaving it is the caller's part. */
+    private fun lose(scope: Scope, player: PlayerId): Boolean {
         val act = scope.act
-        if (act.state.player(player).lost) return
-        if (act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantLoseGame }) return
-        Actions.loss(act, scope.cause, player, lossReason(scope))?.let(act::record)
+        if (act.state.player(player).lost) return false
+        if (act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantLoseGame }) return false
+        act.record(Actions.loss(act, scope.cause, player, lossReason(scope)) ?: return false)
+        return true
     }
 
     /** CR 104.3e: the loss names the effect's source, as the name it had while its instructions run. */

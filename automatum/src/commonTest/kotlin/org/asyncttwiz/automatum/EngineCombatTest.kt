@@ -114,6 +114,32 @@ class EngineCombatTest {
             divided.working.objects[it]?.zone == Zone.Battlefield }, "the Bear took the Ogre's 3 damage")
     }
 
+    // STK-033, CMB-092 (CR 702.19c): trample over planeswalkers past a blocker: the planeswalker gets damage only once the blocker has lethal damage, its
+    // controller only once the planeswalker has its loyalty too; "In order" keeps to that wherever the planeswalker is in the order
+    @Test fun aPlaneswalkerIsTrampledOverAfterTheBlocker() {
+        Cards.invent("Lone Keeper", "{4}{W}", "Planeswalker — Keeper", "[+1]: You gain 1 life.", loyalty = "2")
+        Cards.invent("Horned Charger", "{4}{G}", "Creature — Beast",
+            "Trample over planeswalkers (This creature can deal excess combat damage to the controller of the planeswalker it's attacking.)", "6/6")
+        val (charger) = table.put(alice, Zone.Battlefield, "Horned Charger")
+        val (ogre, keeper) = table.put(bob, Zone.Battlefield, "Hill Ogre", "Lone Keeper")
+        table.update(keeper) { it.copy(counters = listOf(CounterEntry(CounterKind.Loyalty, 2, 1))) }
+        val blocking = toBlockers(declaredAttackers(listOf(LaneAttack(charger, keeper))))
+        val declared = run(blocking).also { CombatFlow.declareBlockers(it, listOf(LaneBlock(ogre, charger))) }.working
+        val open = assertNotNull(CombatFlow.division(run(passUntil(declared) { it.pending != null })))
+        val blocker = MtgRef.Card(ogre, 0)
+        val walker = assertIs<MtgRef.Card>(open.walker)
+        val player = MtgRef.Player(bob)
+        assertEquals(keeper, walker.cardId)
+        assertEquals(mapOf<MtgRef, Int>(blocker to 3, walker to 2), open.lethal)
+        assertEquals("Every blocker needs lethal damage before the planeswalker gets any.", Divisions.refusal(open, mapOf(blocker to 2, walker to 4)))
+        assertNotNull(Divisions.refusal(open, mapOf(blocker to 4, walker to 1, player to 1)))
+        assertNull(Divisions.refusal(open, mapOf(blocker to 3, walker to 3)))
+        val inOrder = mapOf<MtgRef, Int>(blocker to 3, walker to 2, player to 1)
+        assertEquals(inOrder, Divisions.inOrder(open, listOf(blocker, walker)))
+        assertEquals(inOrder, Divisions.inOrder(open, listOf(walker, blocker)))
+        assertEquals(inOrder, open.suggested)
+    }
+
     // CMB-050, CMB-088, CMB-089 (owner playtest 2026-11-10; CR 510.2, 702.15b): the combat damage dealt stays readable until the combat ends:
     // the defending player's net total (life lost to it minus life gained at the same moment), what each attacker dealt to
     // its own target (not to its blockers), and the life each player gained with it

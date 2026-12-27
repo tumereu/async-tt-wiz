@@ -237,6 +237,10 @@ val nextEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.Any)
 fun enchant(filter: ObjectFilter): Keyword = Keyword.Enchant(TargetKind.Objects(filter))
 /** The permanent this Aura is attached to ("enchanted creature", "enchanted permanent"). */
 val enchanted: Objects = Objects.AttachedTo(Objects.Self)
+/** "Enchant player" (a Curse, CR 702.5d) */
+val enchantPlayer: Keyword = Keyword.Enchant(TargetKind.Players(PlayerFilter.Any))
+/** The player this Aura is attached to ("enchanted player", CR 303.4b). */
+val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
 
 // ---- Delirium (an ability word, CR 207.2c)
 
@@ -257,3 +261,12 @@ val werewolfFront: Ability = triggered(eachUpkeep, transformSelf, interveningIf 
 /** "At the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.": one player cast them all. */
 val werewolfBack: Ability = triggered(eachUpkeep, transformSelf, interveningIf = Condition.PlayerExists(PlayerFilter.Where(
     Condition.HappenedLastTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.Is(Players.Tested)), atLeast = 2, measure = Measure.Events)), atLeast = 1))
+
+// ---- Madness (CR 702.35)
+
+fun madness(cost: String): Keyword = Keyword.Madness(manaCost(cost))
+const val MADNESS_TEXT: String =
+    "(If you discard this card, discard it into exile. When you do, cast it for its madness cost or put it into your graveyard.)"
+/** "This spell's madness cost was paid" (CR 702.35b) */
+val madnessPaid: Condition = Condition.Paid(Keyword.Madness.Kind, times = 1, of = Objects.Self)
+val zombie: TokenSpec = creatureToken("Zombie", listOf(Color.Black), 2, 2)

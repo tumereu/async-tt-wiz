@@ -1,0 +1,1 @@
+3: When a card mills one card and another effect makes it two, "if an instant or sorcery card was milled this way" and the like are now true if either of them is one, not only when both are.

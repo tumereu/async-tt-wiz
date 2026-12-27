@@ -11,8 +11,9 @@ internal object CostPerTargetWordings {
     val MORE_FOR_EACH_TARGET_BEYOND_THE_FIRST = Regex("""This spell costs ((?:\{[^}]+\})+) more to cast for each target (\w+) beyond the first\.""")
     /** "This spell costs {B}{B} more to cast for each creature type among target creatures." */
     val MORE_FOR_EACH_TYPE_AMONG_TARGETS = Regex("""This spell costs ((?:\{[^}]+\})+) more to cast for each creature type among target (\w+)s\.""")
-    /** "Spells your opponents cast that target this creature cost {2} more to cast." */
-    val OPPONENTS_SPELLS_TARGETING_THIS_COST_MORE = Regex("""Spells your opponents cast that target (.+?) cost ((?:\{[^}]+\})+) more to cast\.""")
+    /** "Spells your opponents cast that target this creature cost {2} more to cast."; soi chunk 05: also "… cost {1} less to cast." (Accursed Witch),
+     * "Spells you cast that target enchanted player …" (Infectious Curse), "Aura spells you cast that target enchanted creature …" */
+    val SPELLS_TARGETING_COST = Regex("""((?:.+ )?[Ss]pells) (you|your opponents) cast that target (.+?) cost ((?:\{[^}]+\})+) (more|less) to cast\.""")
     /** otj chunk 05: "Spells your opponents cast that target this creature cost an additional 3 life to cast." */
     val OPPONENTS_SPELLS_TARGETING_THIS_COST_LIFE = Regex("""Spells your opponents cast that target (.+?) cost an additional (\w+) life to cast\.""")
 }

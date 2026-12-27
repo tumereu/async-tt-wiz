@@ -28,6 +28,7 @@ import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
+import arcanum.engine.state.protector
 
 /**
  * Combat (CR 506–511): declaring attackers and blockers ([CombatRules]), and the combat damage steps: first and double
@@ -41,12 +42,30 @@ import arcanum.engine.state.TargetRef
  */
 internal object Combat {
     /** What one of [ids] attacks, or last attacked this turn before it left combat (ninjutsu, sneak: "the same player,
-     * planeswalker, or battle as the returned creature", CR 702.49c, 702.190b); null when none attacked. */
+     * planeswalker, or battle as the returned creature", CR 702.49c, 702.190b); null when none attacked, or it attacked a planeswalker or battle that
+     * was removed from combat (CR 506.4c). */
     fun lastTarget(s: GameState, ids: Collection<ObjectId>): TargetRef? {
         val of = ids.toSet()
-        s.combat?.attackers.orEmpty().firstOrNull { it.id in of }?.let { return it.target }
-        return s.eventsOf(s.turn.number).asReversed().asSequence().filterIsInstance<Change.Combat>()
-            .mapNotNull { c -> c.before?.attackers.orEmpty().firstOrNull { it.id in of }?.target }.firstOrNull()
+        val attack = s.combat?.attackers.orEmpty().firstOrNull { it.id in of }
+            ?: s.eventsOf(s.turn.number).asReversed().asSequence().filterIsInstance<Change.Combat>()
+                .mapNotNull { c -> c.before?.attackers.orEmpty().firstOrNull { it.id in of } }.firstOrNull()
+        return attack?.takeIf { !it.targetRemoved }?.target
+    }
+
+    // cr 34
+    /** CR 508.4a, b: whether a creature may enter, or be made, attacking [target]: a player still in the game, a planeswalker a defending player controls or
+     * a battle one protects; else it is never an attacking creature. */
+    fun canEnterAttacking(act: arcanum.engine.action.Act, target: TargetRef): Boolean {
+        val s = act.state
+        val defending = s.opponents(s.turn.active)
+        return when (target) {
+            is TargetRef.Player -> !s.player(target.id).lost
+            is TargetRef.Object -> {
+                val c = act.view()[target.id]?.characteristics
+                onBattlefield(s, target.id) && c != null &&
+                    (c.isType(CardType.Planeswalker) && act.controllerOf(target.id) in defending || c.isType(CardType.Battle) && s.obj(target.id)?.protector in defending)
+            }
+        }
     }
 
     /** Whether the game waits for attackers or blockers to be declared (CR 508.1, 509.1). */

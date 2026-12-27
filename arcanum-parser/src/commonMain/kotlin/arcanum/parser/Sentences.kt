@@ -5010,8 +5010,22 @@ internal class Sentences(
                         context.previous = targetsFrom to stepsFrom
                         continue
                     }
+                    // hou sweep: "that creature" of a later sentence is the one just picked, not the trigger's own object
+                    val aboutPicked = if (saysPicked(sentence, steps, context)) context.it to context.that else null
+                    if (aboutPicked != null) {
+                        context.that = PICKED
+                        // some readers take "that creature" from "it": so is it too, unless the sentence says "it" of this object first
+                        val rest = sentence.substringAfter(". If you do, ")
+                        val said = THAT_PICKED.find(rest)?.range?.first ?: rest.length
+                        if (IF_IT_WAS_PICKED.containsMatchIn(sentence) || !IT_OR_ITS.containsMatchIn(rest.substring(0, said))) context.it = PICKED
+                    }
+                    fun restore() { if (aboutPicked != null) {
+                        if (context.it == PICKED) context.it = aboutPicked.first
+                        if (context.that == PICKED) context.that = aboutPicked.second
+                    } }
                     val modified = modify(sentence, steps, context)
                     if (modified != null) {
+                        restore()
                         steps.clear(); steps += modified
                         // dmu sweep: a sentence read with those before it may put an object onto the battlefield too ("Mill three cards. You
                         // may put a creature card from among them onto the battlefield.")
@@ -5028,6 +5042,7 @@ internal class Sentences(
                     // soi sweep: a permanent (this one, or the one a trigger is about) is no card (CR 109.2): "it" is a card the sentence before named that isn't known
                     if (stepsFrom > 0 && Soi.IF_IT_IS_A_CARD.containsMatchIn(sentence) && (event as? EventPattern.ZoneChange)?.to != Zone.Graveyard &&
                         ((parsed?.singleOrNull() as? Step.If)?.condition as? arcanum.api.Condition.ObjectMatches)?.objects.let { it == Objects.Self || it is Objects.EventObject }) return null
+                    restore()
                     // dmu sweep: any later sentence's "it" ("Put the rest on the bottom of your library in a random order. It gains haste …")
                     if (parsed != null && context.it == itBefore && all.drop(index + 1).any { IT_WORD.containsMatchIn(it) })
                         if (all.getOrNull(index + 1)?.let { it.startsWith("It ") && !it.startsWith("It has ") } != true || !nameCreatedToken(steps, context, stepsFrom))
@@ -5050,14 +5065,15 @@ internal class Sentences(
                     if (parsed != null && context.it == itBefore && context.targets.size == targetsFrom + 1 && self.none { sentence.contains(it, ignoreCase = true) } &&
                         (itBefore is Objects.EventObject || itBefore == Objects.Self)) context.targetInSelfTrigger()?.let { context.it = it }
                     if (itNumber != null && itX == null && X_WORD.containsMatchIn(sentence))
-                        itX = Value.Of(itNumber.second, itReferent(itNumber.first, steps, context)
+                        itX = Value.Of(itNumber.second, itReferent(itNumber.first, steps, context)?.let { pickedReferent(it, itNumber.first, steps, context) }
                             ?: (if (itNumber.first == "creature" || itNumber.first == "permanent") sacrificedReferent(steps) else null) ?: return null,
                             arcanum.api.Combine.Single)
                 }
             }
         } finally { announcedX = outerX }
-        val base = Instructions(targets = context.targets, steps = playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
-            context.targets), text), text), text), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
+        if (!namePicked(steps)) return null
+        val base = Instructions(targets = context.targets, steps = takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
+            context.targets), text), text), text))), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
         val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withX(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
@@ -5175,6 +5191,214 @@ internal class Sentences(
         fun exiles(step: Step): Boolean = ((step as? Step.Do)?.effect as? Effect.Move)?.let { m -> m.postBind == "exiled" && m.to.zone == Zone.Exile } == true ||
             step is Step.Pay && step.steps.any { exiles(it) }
         return if (steps.any { exiles(it) }) boundExileReturns(steps) else steps
+    }
+
+    /**
+     * hou sweep: whether [sentence] says "that creature" or "If it was …" of the one object the [steps] before it had a player pick and sacrifice, destroy,
+     * exile, return, discard or mill, in a trigger about this object itself or about no object: that is the nearest object the words can mean (CR 608.2c),
+     * not this object ("this creature"). A trigger about another object, or one with an object target, names that.
+     */
+    private fun saysPicked(sentence: String, steps: List<Step>, context: Context): Boolean {
+        val said = THAT_PICKED.find(sentence)?.groupValues?.get(1) ?: if (IF_IT_WAS_PICKED.containsMatchIn(sentence)) "" else return false
+        if (context.targets.any { it.what is TargetKind.Objects }) return false
+        fun self(f: ObjectFilter?): Boolean = ((f as? ObjectFilter.And)?.all?.firstOrNull() ?: f) == ObjectFilter.Is(Objects.Self)
+        val aboutSelf = when (val e = context.event) {
+            is EventPattern.StepBegins -> e.whose !is PlayerFilter.Is
+            is EventPattern.ZoneChange -> self(e.objects)
+            is EventPattern.Attack -> self(e.attacker)
+            else -> false
+        }
+        if (!aboutSelf) return false
+        // "You may sacrifice another creature. If you do, … that creature": both in one sentence, the pick not read yet
+        MAY_PICK_IF_YOU_DO.matchEntire(sentence)?.let { m -> return Regex("\\b$said\\b").containsMatchIn(m.groupValues[1]) && THAT_PICKED.containsMatchIn(m.groupValues[2]) }
+        val picked = Picked().also { it.all(steps) }.found.singleOrNull() ?: return false
+        return when (said) {
+            "" -> true
+            "card" -> picked.card
+            "permanent" -> !picked.card
+            else -> !picked.card && ObjectFilter.Type(CARD_TYPE_WORDS.getValue(said)).let { type -> picked.filter == type || (picked.filter as? ObjectFilter.And)?.all?.contains(type) == true }
+        }
+    }
+
+    /** hou sweep: "it gets +X/+0 until end of turn, where X is that creature's power" after a creature was returned or exiled: that one, named in
+     * [steps], instead of [referent], this object. */
+    private fun pickedReferent(referent: Objects, word: String, steps: MutableList<Step>, context: Context): Objects {
+        if (word == "its" || referent is Objects.Target || !saysPicked("that $word", steps, context)) return referent
+        val scan = Picked()
+        val named = scan.all(steps)
+        steps.clear(); steps += named
+        return Objects.Bound(scan.found.single().name)
+    }
+
+    /** What steps have a player pick and act on. [filter]: what it was picked as; [card]: a card that isn't on the battlefield. */
+    private class PickedObject(val filter: ObjectFilter, val card: Boolean, val name: String)
+
+    /** hou sweep: finds the objects steps have a player pick and act on, giving each a name that finds it as it last was (a card discarded or milled: as it is
+     * where it went, CR 400.7j). */
+    private class Picked {
+        val found = mutableListOf<PickedObject>()
+
+        fun all(steps: List<Step>): List<Step> = steps.mapIndexed { i, step ->
+            val chosen = ((steps.getOrNull(i - 1) as? Step.Choose)?.takeIf { (it.choice as? arcanum.api.Choice.Objects)?.max == Value.Fixed(1) })
+            when (step) {
+                is Step.Do -> Step.Do(effect(step.effect, chosen))
+                is Step.Pay -> step.copy(cost = step.cost?.let { c -> c.copy(parts = c.parts.map(::part)) }, steps = all(step.steps))
+                is Step.May -> step.copy(steps = all(step.steps))
+                is Step.ForEach -> step.copy(steps = all(step.steps))
+                else -> step
+            }
+        }
+
+        private fun effect(e: Effect, chosen: Step.Choose?): Effect {
+            val bound = chosen?.let { Objects.Bound(it.bind) }
+            fun note(pre: String?, card: Boolean = false): String = (pre ?: "picked").also { found += PickedObject((chosen!!.choice as arcanum.api.Choice.Objects).filter, card, it) }
+            return when {
+                bound != null && e is Effect.Sacrifice && e.objects == bound -> e.copy(preBind = note(e.preBind))
+                bound != null && e is Effect.Destroy && e.objects == bound -> e.copy(preBind = note(e.preBind))
+                bound != null && e is Effect.Move && e.objects == bound && (e.to.zone == Zone.Hand || e.to.zone == Zone.Exile || e.to.zone == Zone.Library) &&
+                    ObjectFilter.InZone(Zone.Hand) !in parts(chosen) && ObjectFilter.InZone(Zone.Graveyard) !in parts(chosen) -> e.copy(preBind = note(e.preBind))
+                e is Effect.Discard && e.objects == null && e.count == Value.Fixed(1) -> e.copy(postBind = card(e.postBind))
+                e is Effect.Mill && e.count == Value.Fixed(1) -> e.copy(postBind = card(e.postBind))
+                else -> e
+            }
+        }
+
+        private fun parts(chosen: Step.Choose): List<ObjectFilter> = (chosen.choice as arcanum.api.Choice.Objects).filter.let { if (it is ObjectFilter.And) it.all else listOf(it) }
+
+        private fun card(name: String?): String = (name ?: "picked").also { found += PickedObject(ObjectFilter.Any, true, it) }
+
+        private fun part(p: CostPart): CostPart {
+            fun note(what: CostObjects, pre: String?): String? {
+                val choose = (what as? CostObjects.Choose)?.takeIf { it.count == Value.Fixed(1) } ?: return pre
+                return (pre ?: "picked").also { found += PickedObject(choose.filter, false, it) }
+            }
+            return when {
+                p is CostPart.Sacrifice -> p.copy(preBind = note(p.what, p.preBind))
+                p is CostPart.ReturnToHand -> p.copy(preBind = note(p.what, p.preBind))
+                p is CostPart.Exile && p.from == Zone.Battlefield -> p.copy(preBind = note(p.what, p.preBind))
+                else -> p
+            }
+        }
+    }
+
+    /** hou sweep: gives the object [saysPicked] found its name in [steps]; false when there isn't exactly one any more. */
+    private fun namePicked(steps: MutableList<Step>): Boolean {
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        val picked = boundJson(PICKED.name)
+        var used = false
+        fun named(e: JsonElement, name: JsonElement): JsonElement = when {
+            e == picked -> { used = true; name }
+            e is JsonArray -> JsonArray(e.map { named(it, name) })
+            e is JsonObject -> JsonObject(e.mapValues { named(it.value, name) })
+            else -> e
+        }
+        named(json.encodeToJsonElement(serializer, steps), picked)
+        if (!used) return true
+        val scan = Picked()
+        val all = scan.all(steps)
+        val found = scan.found.singleOrNull() ?: return false
+        val result = json.decodeFromJsonElement(serializer, named(json.encodeToJsonElement(serializer, all), boundJson(found.name)))
+        steps.clear(); steps += result
+        return true
+    }
+
+    /**
+     * hou sweep: a characteristic, a copy or the controller of a permanent sacrificed or destroyed is read as it last existed on the battlefield (CR 608.2h,
+     * 707.2, 701.21a), not from the card it became: a name for the new objects ("postBind") that is only looked at like that becomes a name for the old
+     * ones ("preBind"). What is said of the cards in the graveyard, or done to them, keeps the name. A token copying a moved target already reads it right.
+     */
+    private fun asTheyLastWere(steps: List<Step>): List<Step> {
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        val before = json.encodeToJsonElement(serializer, steps)
+        val gone = mutableSetOf<String>()
+        fun find(e: JsonElement) { when (e) {
+            is JsonArray -> e.forEach(::find)
+            is JsonObject -> {
+                val bind = e["postBind"].string()?.takeIf { e["preBind"].string() == null }
+                if (bind != null && (e["type"] == TYPE_SACRIFICE || e["type"] == TYPE_DESTROY)) gone += bind
+                e.values.forEach(::find)
+            }
+            else -> {}
+        } }
+        find(before)
+        if (gone.isEmpty()) return steps
+        var all = before
+        for (name in gone) {
+            val bound = boundJson(name)
+            var looked = false
+            var other = false
+            fun walk(e: JsonElement) { when (e) {
+                is JsonArray -> e.forEach(::walk)
+                is JsonObject -> {
+                    val about = e["objects"]
+                    val where = (about as? JsonObject)?.takeIf { it["type"] == TYPE_WHERE && it["objects"] == bound }
+                    val inZone = "in-zone" in (where ?: e)["filter"].toString()
+                    when {
+                        // the act itself, on what was chosen under the same name
+                        e["postBind"].string() == name && about == bound -> e.forEach { (k, v) -> if (k != "objects") walk(v) }
+                        e == bound -> other = true
+                        (about == bound || where != null) && !inZone && (e["type"] in LOOKED_AT || e["type"] == TYPE_WHERE || where != null && e["type"] == TYPE_COUNT) -> {
+                            looked = true
+                            e.forEach { (k, v) -> if (k != "objects") walk(v) }
+                        }
+                        about == bound && e["type"] == TYPE_COUNT -> {}
+                        else -> e.values.forEach(::walk)
+                    }
+                }
+                else -> {}
+            } }
+            walk(all)
+            if (!looked || other) continue
+            fun renamed(e: JsonElement): JsonElement = when (e) {
+                is JsonArray -> JsonArray(e.map(::renamed))
+                is JsonObject -> JsonObject((if ((e["type"] == TYPE_SACRIFICE || e["type"] == TYPE_DESTROY) && e["postBind"].string() == name) e - "postBind" + ("preBind" to JsonPrimitive(name))
+                    else e).mapValues { renamed(it.value) })
+                else -> e
+            }
+            all = renamed(all)
+        }
+        return if (all == before) steps else json.decodeFromJsonElement(serializer, all)
+    }
+
+    /**
+     * hou fixes 5: "You may put a creature card from your hand onto the battlefield. … Return that creature to your hand at the beginning of the next end
+     * step.": a delayed trigger that takes back what the [steps] put onto the battlefield is about the permanent, expected there (CR 603.7c): not about
+     * the card a replacement effect sent elsewhere instead ("If a creature would enter and it wasn't cast, exile it instead").
+     */
+    private fun takenBackFromBattlefield(steps: List<Step>): List<Step> {
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        fun JsonObject.movesTo(vararg zones: Zone) = this["type"] == TYPE_MOVE && (this["to"] as? JsonObject)?.get("zone") in zones.map { json.encodeToJsonElement(Zone.serializer(), it) }
+        val before = json.encodeToJsonElement(serializer, steps)
+        val put = mutableSetOf<JsonElement>()
+        var delayed = false
+        fun find(e: JsonElement) { when (e) {
+            is JsonArray -> e.forEach(::find)
+            is JsonObject -> {
+                if (e["type"] == TYPE_DELAYED_TRIGGER) delayed = true
+                if (e.movesTo(Zone.Battlefield)) e["postBind"].string()?.let { put += boundJson(it) }
+                e.values.forEach(::find)
+            }
+            else -> {}
+        } }
+        find(before)
+        if (put.isEmpty() || !delayed) return steps
+        fun narrowed(e: JsonElement, inDelayed: Boolean): JsonElement = when (e) {
+            is JsonArray -> JsonArray(e.map { narrowed(it, inDelayed) })
+            is JsonObject -> {
+                val takesBack = inDelayed && e.movesTo(Zone.Hand, Zone.Library, Zone.Graveyard) && e["objects"] in put
+                val inner = JsonObject(e.mapValues { narrowed(it.value, inDelayed || e["type"] == TYPE_DELAYED_TRIGGER) })
+                if (!takesBack) inner else {
+                    val there = Objects.Where(json.decodeFromJsonElement(Objects.serializer(), e.getValue("objects")), ObjectFilter.InZone(Zone.Battlefield))
+                    JsonObject(inner + ("objects" to json.encodeToJsonElement(Objects.serializer(), there)))
+                }
+            }
+            else -> e
+        }
+        val after = narrowed(before, false)
+        return if (after == before) steps else json.decodeFromJsonElement(serializer, after)
     }
 
     /**
@@ -23759,6 +23983,21 @@ internal class Sentences(
         val TYPE_BOUND = JsonPrimitive("bound")
         val TYPE_TARGET = JsonPrimitive("target")
         val TYPE_NON_EMPTY = JsonPrimitive("non-empty")
+        // hou sweep
+        val TYPE_SACRIFICE = JsonPrimitive("sacrifice")
+        val TYPE_DESTROY = JsonPrimitive("destroy")
+        val TYPE_COPY = JsonPrimitive("copy")
+        val TYPE_WHERE = JsonPrimitive("where")
+        val TYPE_COUNT = JsonPrimitive("count")
+        val TYPE_DELAYED_TRIGGER = JsonPrimitive("delayed-trigger")
+        /** A number, a quality, a condition, the controller and a copy of objects. */
+        val LOOKED_AT = listOf("of", "count-distinct", "object-is", "controller-of", "copy").map { JsonPrimitive(it) }
+        /** The picked object of [saysPicked], until [namePicked] names it. */
+        val PICKED = Objects.Bound("\$picked")
+        val THAT_PICKED = Regex("""\bthat (creature|permanent|artifact|enchantment|land|card)\b""")
+        val MAY_PICK_IF_YOU_DO = Regex("""(?:You may (?:sacrifice|exile|return)|Return) an(?:other)? ((?:(?!\btarget\b|\bcard\b)[^.])+)\. If you do, (.+)""")
+        val IF_IT_WAS_PICKED = Regex("""^If it (?:was|wasn't|had)\b""")
+        val CARD_TYPE_WORDS: Map<String, CardType> = mapOf("creature" to CardType.Creature, "artifact" to CardType.Artifact, "enchantment" to CardType.Enchantment, "land" to CardType.Land)
         /** "other", "another": other than this object. */
         val NOT_THIS: ObjectFilter = ObjectFilter.Not(ObjectFilter.Is(Objects.Self))
 
@@ -34963,8 +35202,10 @@ internal class Sentences(
             }
             val cards = if (m.groupValues[1] == "card") ObjectFilter.InZone(Zone.Exile)
                 else Filters.all(Filters.noun(m.groupValues[1]) ?: return@let, ObjectFilter.InZone(Zone.Exile))
-            val kinds = (listOf(m.groupValues[3]) + m.groupValues[5].split(LazyRegexes.AND_LIST)).map { name ->
-                if (name == "protection") arcanum.api.Keyword.Protection.Kind else (OracleParser.keyword(name) as? arcanum.api.Keyword)?.kind ?: return@let
+            val kinds = (listOf(m.groupValues[3]) + m.groupValues[5].split(LazyRegexes.AND_LIST)).flatMap { name ->
+                val kind = if (name == "protection") arcanum.api.Keyword.Protection.Kind else (OracleParser.keyword(name) as? arcanum.api.Keyword)?.kind ?: return@let
+                // hou sweep: trample over planeswalkers is a trample ability (CR 702.19c)
+                if (kind == arcanum.api.Keyword.Trample) listOf(kind, arcanum.api.Keyword.TrampleOverPlaneswalkers) else listOf(kind)
             }
             return Ability.Static(listOf(Mechanic.GainAbilitiesOf(Objects.Where(Objects.Remembered(EXILED_WITH), cards), onlyKeywords = kinds)),
                 affects = Affected.Objects(affected))

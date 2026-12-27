@@ -1,0 +1,1 @@
+2: What a card asks about a creature or other permanent that was just sacrificed or destroyed (its toughness, its types, who controlled it) is now answered as it last was on the battlefield, and "that creature" means the one just sacrificed.

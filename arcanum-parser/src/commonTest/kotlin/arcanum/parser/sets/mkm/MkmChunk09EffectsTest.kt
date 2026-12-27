@@ -146,7 +146,7 @@ class MkmChunk09EffectsTest {
             Step.Choose(Choice.Objects(creature, n(0), n(1), from = Objects.Bound("exiled")), bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "put"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(Keyword.Haste))), Affected.Objects(Objects.Bound("put")), Duration.Indefinitely)),
-            delayed(stepBegins(TurnStep.End, PlayerFilter.Any), move(Objects.Bound("put"), Zone.Hand)),
+            delayed(stepBegins(TurnStep.End, PlayerFilter.Any), move(Objects.Where(Objects.Bound("put"), arcanum.api.ObjectFilter.InZone(Zone.Battlefield)), Zone.Hand)), // CR 603.7c: the permanent, there
         ),
     )
 

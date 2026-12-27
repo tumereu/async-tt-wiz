@@ -312,6 +312,11 @@ data class Instructions(
     // cr 19
     /** Steps carried out before the chosen modes' (a gift happens before any other spell ability of the card, CR 702.174j); empty without modes. */
     val stepsBeforeModes: List<Step> = emptyList(),
+    // cr 34
+    /** The text of each card spliced onto the spell (CR 702.47a), in the order its controller chose: followed after everything else (CR 702.47b),
+     * each with targets, division and names of its own, whatever the others call theirs (CR 702.47d). Set by the engine as the spell is cast, never
+     * by a definition; what they announce is among [announced] and [announcedChoices]. */
+    val spliced: List<Instructions> = emptyList(),
 )
 
 /** A choice announced as a spell is cast or an ability activated, before its targets (CR 601.2c): [choice] (a creature type, or objects),

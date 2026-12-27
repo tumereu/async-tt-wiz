@@ -231,7 +231,8 @@ internal object Triggers {
                 else -> false
             }
         }
-        return instructions != null && (waits(instructions.steps) || instructions.modes?.options.orEmpty().any { untilEvent(it.instructions) })
+        return instructions != null && (waits(instructions.steps) || instructions.modes?.options.orEmpty().any { untilEvent(it.instructions) } ||
+            instructions.spliced.any { untilEvent(it) })
     }
 
     // fra

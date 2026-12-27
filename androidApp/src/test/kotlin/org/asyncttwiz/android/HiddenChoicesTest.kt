@@ -226,6 +226,26 @@ class HiddenChoicesTest {
         assertEquals(mine, camera, "back where she had it")
     }
 
+    // TBL-250, SYS-212 (owner, 2026-12-27): the Whelp's {1}{R} paid with her two rocks, the Mountains she could still tap under the panel no longer count: no
+    // glow and no pan to them; one rock taken out again, they do
+    @Test fun aCompletePaymentHasNothingLeftToPick() {
+        board()
+        render()
+        cast(Choices.WHELP)
+        assertEquals(hidden(WindowSide.Bottom to 3), counts())
+        val rocks = (toolkit.cast.payableSources() - mountains).toList()
+        for (rock in rocks) { compose.runOnIdle { toolkit.tapSource(rock) }; settle() }
+        assertTrue(toolkit.cast.paid, "paid with ${toolkit.cast.paySources()}")
+        assertEquals(hidden(), counts(), "paid: nothing left to pick")
+        compose.runOnIdle { setting.enabled = true; toolkit.tapSource(rocks.first()) }
+        settle()
+        assertEquals(1, toolkit.cast.paySources().size, "one taken out")
+        assertTrue(toolkit.choicePicks(kit.alice.play()).containsAll(mountains), "the Mountains count again")
+        compose.runOnIdle { toolkit.tapSource(rocks.first()) }
+        settle()
+        assertEquals(emptySet(), toolkit.choicePicks(kit.alice.play()))
+    }
+
     // SYS-214: her own pan while the panel is open wins: the table stays where she left it
     @Test fun herOwnPanWins() {
         setting.enabled = true

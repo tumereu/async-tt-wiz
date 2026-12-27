@@ -93,8 +93,13 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
     private fun bottomAt(x: Float): Float =
         if (panel != null && !beside && x.coerceIn(bounds.x, bounds.right) in panel.x..panel.right) panel.y else bounds.bottom
 
+    /** WEB-080, TBL-250: the panel floats (a centred overlay on the desktop table), with room for a glow between it and the window's own bottom border. */
+    private val floats = panel != null && !beside && bounds.bottom - panel.bottom >= depth
+    /** [b] lies further down than the floating panel. */
+    private fun belowPanel(b: TableBounds): Boolean = floats && panel != null && b.center.y >= panel.bottom
+
     /** The border [b] reaches furthest past, and how far (not past any: 0 or less). */
-    private fun past(b: TableBounds): Pair<WindowSide, Float> = listOf(WindowSide.Bottom to b.bottom - bottomAt(b.center.x),
+    private fun past(b: TableBounds): Pair<WindowSide, Float> = listOf(WindowSide.Bottom to b.bottom - (if (belowPanel(b)) bounds.bottom else bottomAt(b.center.x)),
         WindowSide.Top to bounds.y - b.y, WindowSide.Left to left - b.x, WindowSide.Right to b.right - bounds.right).maxBy { it.second }
 
     /** The border [b], a card out of view, lies past: the one it reaches furthest past; under a cover, the one next to that. */
@@ -115,11 +120,11 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
     fun glows(choices: List<ChoicePlaces>): List<BorderGlow> = hidden(choices).mapNotNull { (side, cards) ->
         // The bottom border is in stretches (the panel's top edge, the window's own beside it): those with cards past them glow
         val stretches = stretches(side)
-        val by = cards.groupingBy { b -> stretches.indexOfFirst { it.width > 0f && b.center.x.coerceIn(bounds.x, bounds.right) in it.x..it.right }
-            .coerceAtLeast(0) }.eachCount()
+        fun across(b: TableBounds, line: TableBounds) = line.width > 0f && b.center.x.coerceIn(bounds.x, bounds.right) in line.x..line.right
+        val by = cards.groupingBy { b -> stretches.indexOfFirst { across(b, it) && !(belowPanel(b) && ofPanel(side, it)) }.coerceAtLeast(0) }.eachCount()
         val lines = by.keys.sorted().associateWith { clear(side, stretches[it]) }
         val badge = lines.getValue(lines.keys.maxBy { by.getValue(it) }).maxBy { maxOf(it.width, it.height) }.center
-        val room = if (side == WindowSide.Top || side == WindowSide.Bottom) bottomAt(badge.x) - bounds.y else lines.values.flatten().maxOf { it.height }
+        val room = if (side == WindowSide.Top || side == WindowSide.Bottom) (if (floats && badge.y == bounds.bottom) badge.y else bottomAt(badge.x)) - bounds.y else lines.values.flatten().maxOf { it.height }
         if (room < depth) null else BorderGlow(side, cards.size, lines.values.flatten(), badge, scale,
             if (panel != null && lines.keys.any { ofPanel(side, stretches[it]) } && cards.any { it.intersection(panel) != null }) around(panel) else emptyList())
     }
@@ -149,7 +154,7 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
         WindowSide.Bottom -> if (panel == null || beside) listOf(TableBounds(left, bounds.bottom, bounds.right - left, 0f)) else {
             val from = panel.x.coerceIn(bounds.x, bounds.right); val to = panel.right.coerceIn(bounds.x, bounds.right)
             listOf(TableBounds(bounds.x, bounds.bottom, from - bounds.x, 0f), TableBounds(from, panel.y, to - from, 0f),
-                TableBounds(to, bounds.bottom, bounds.right - to, 0f)).filter { it.width > 0f }
+                TableBounds(to, bounds.bottom, bounds.right - to, 0f), TableBounds(from, bounds.bottom, if (floats) to - from else 0f, 0f)).filter { it.width > 0f }
         }
     }
 

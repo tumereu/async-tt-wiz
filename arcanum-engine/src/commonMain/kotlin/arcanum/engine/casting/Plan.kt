@@ -209,6 +209,20 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return Mana.Reserved(tapped, leaving, needed, life)
     }
 
+    /** Owner, 2026-12-27: the permanent Autotap uses last for this cost ([Mana.suggest]): the source of an ability that makes it a creature ("{2}: This land
+     * becomes a 3/3 creature until end of turn. It's still a land."), which tapped for it couldn't attack or block. */
+    val payLast: ObjectId? = sourceId.takeIf { (ability as? Ability.Activated)?.instructions?.steps.orEmpty().any(::animatesItself) }
+
+    private fun animatesItself(step: Step): Boolean = when (step) {
+        is Step.Do -> (step.effect as? Effect.ApplyMechanics)?.let { e -> (e.affects as? arcanum.api.Affected.Objects)?.objects == arcanum.api.Objects.Self &&
+            e.mechanics.any { it is Mechanic.SetTypes && arcanum.api.CardType.Creature in it.add } } == true
+        is Step.May -> step.steps.any(::animatesItself)
+        is Step.Pay -> step.steps.any(::animatesItself)
+        is Step.Simultaneously -> step.steps.any(::animatesItself)
+        is Step.If -> (step.then + step.otherwise).any(::animatesItself)
+        else -> false
+    }
+
     val overloaded = alternative?.second?.keyword == Keyword.Overload.Kind
     // gtc
     val fused = way.fused
@@ -1490,9 +1504,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         } ?: Decision.ChooseSubtype(id, player, sourceId, (q.part.choice as? arcanum.api.Choice.CreatureTypeAmong)?.among)
         is Question.Pay -> if (cantSpendMana) {
             Decision.ManaPayment(id, player, sourceId, q.cost, Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom)
-                .filter { it is ManaUse.Special || it is ManaUse.Life }, Mana.suggest(snap, player, q.cost, itemId, manaWays, canSpendMana = false, reserved = reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom))
+                .filter { it is ManaUse.Special || it is ManaUse.Life }, Mana.suggest(snap, player, q.cost, itemId, manaWays, canSpendMana = false, reserved = reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast))
         } else Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom).let { options ->
-            val suggested = Mana.suggestion(snap, player, q.cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom)
+            val suggested = Mana.suggestion(snap, player, q.cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast)
             Decision.ManaPayment(id, player, sourceId, q.cost, options, suggested.uses,
                 costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
         }

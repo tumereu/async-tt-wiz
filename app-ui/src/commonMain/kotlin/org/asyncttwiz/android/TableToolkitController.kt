@@ -376,13 +376,14 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
 
     /**
      * TBL-250, SYS-212 (owner, 2026-12-24): the cards the viewer can pick on the table for the open choice on [play] now: its legal
-     * targets (or permanents to choose) not picked yet, or the sources a tap adds to its payment; none without an open choice. What
+     * targets (or permanents to choose) not picked yet, or the sources a tap adds to its payment while it isn't complete; none without an open choice. What
      * the hidden-choices glow counts and the table pans to: whatever else should count as something to pick joins here.
      */
     fun choicePicks(play: TableBoard): Set<String> = when {
         openChoice(play) == null -> emptySet()
         cast.targeting || flows.targeting -> cast.glow(play) + flows.glow(play) - cast.pickedGlow(play) - flows.pickedGlow(play)
-        paying -> payableSources() - paySources()
+        // Owner, 2026-12-27: once the payment is complete nothing is left to pick for it
+        paying -> if (if (cast.paying) cast.paid else flows.paid) emptySet() else payableSources() - paySources()
         else -> emptySet()
     }
 

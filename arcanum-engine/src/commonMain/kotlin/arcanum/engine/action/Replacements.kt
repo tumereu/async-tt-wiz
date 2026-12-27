@@ -202,11 +202,14 @@ internal object Replacements {
     ): T? {
         val all = candidates(act, cause) + extra
         if (all.isEmpty() && more(initial).isEmpty()) return initial
+        // CR 616.1f, 702.82a: a static ability whose permanent one of the replacements applied since took away (devour sacrificed it) no longer applies
+        val there = all.filter { r -> !r.own && r.effect == null && r.source != null && act.state.obj(r.source) != null }.map { it.key }.toSet()
+        fun left(r: Replacement) = r.key in there && act.state.obj(r.source!!) == null
         var current = initial
         while (true) {
             val change = proposed(current) ?: return current
             // mh3 sweep: and those the event as modified so far brings (an entering copy's own "enters with", CR 614.12)
-            val matching = (all + more(current)).filter { it.key !in used && it.key !in act.replacing && !skip(it, current) }.map { adjust(it, current) }.mapNotNull { r ->
+            val matching = (all + more(current)).filter { it.key !in used && it.key !in act.replacing && !left(it) && !skip(it, current) }.map { adjust(it, current) }.mapNotNull { r ->
                 matches(act, r, change, board(current)).firstOrNull()?.let { r to it }
             }
             if (matching.isEmpty()) return current
@@ -286,6 +289,7 @@ internal object Replacements {
         // Only ask when the order can matter: modifications that just add to how something enters commute. cr 41: "enters untapped" goes last among
         // them, so one that taps it and comes to apply only once another has (it enters as a creature too) is still asked about
         if (matching.size < 2) return matching.first()
+        devouring(act, matching, affected, about, token)?.let { return it }
         if (commute(matching.map { it.first })) return matching.firstOrNull { (r, _) -> Modification.EntersUntapped !in r.mechanic.modify } ?: matching.first()
         // CR 616.1e with prevention effects: the order can't matter when one prevents all of the damage and the others
         // only prevent or change the amount (none is left either way); among prevention effects only, those that aren't
@@ -299,6 +303,34 @@ internal object Replacements {
         }
         return choose(act, matching, affected, about, token)
     }
+
+    /**
+     * CR 616.1e, 702.82a (owner, 2026-12-27): with a devour among [matching], ways to enter that would otherwise commute: another permanent's ability whose
+     * permanent the devour could sacrifice, after which it no longer applies. The order is [affected]'s to choose where that ability is a [drawback] for
+     * them; any other goes first unasked, so they keep what it gives and may still sacrifice its permanent. Null: nothing here depends on the order.
+     */
+    private fun devouring(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?, token: ObjectId?): Pair<Replacement, TriggerEvent>? {
+        if (!commute(matching.map { it.first })) return null
+        val devours = matching.filter { devoured(it.first) != null }
+        if (devours.isEmpty()) return null
+        fun edible(r: Replacement) = r.effect == null && r.source != null && act.state.obj(r.source)?.zone == arcanum.api.Zone.Battlefield && devours.any { (d, _) ->
+            Evaluator(act.board(), Context(you = affected, self = d.source, names = d.names)).matches(devoured(d)!!, r.source) } &&
+            !Actions.cantBeSacrificed(act, r.source, null)
+        val asked = matching.filter { (r, _) -> devoured(r) == null && drawback(r) && edible(r) }
+        if (asked.isEmpty()) return null
+        return matching.firstOrNull { it !in asked && it !in devours } ?: choose(act, matching, affected, about, token)
+    }
+
+    /** What the devour ability [r] is of lets its player sacrifice (CR 702.82a, c); null for any other replacement. */
+    private fun devoured(r: Replacement): arcanum.api.ObjectFilter? = r.mechanic.modify.filterIsInstance<Modification.AsEnters>().flatMap { it.steps }
+        .filterIsInstance<arcanum.api.Step.Choose>().firstOrNull { it.bind == arcanum.api.KeywordExpansions.DEVOURED }?.let { (it.choice as? arcanum.api.Choice.Objects)?.filter }
+
+    /** Whether how [r] has a creature enter is a drawback for its player, whatever else it gives: tapped, or with counters that lower its power or
+     * toughness, keep it tapped (stun) or exile it once it dies (finality). */
+    private fun drawback(r: Replacement): Boolean = r.mechanic.modify.any { mayTap(it) || it is Modification.EntersWithCounters && harmful(it.kind) }
+
+    private fun harmful(kind: arcanum.api.CounterKind): Boolean = kind == arcanum.api.CounterKind.Stun || kind == arcanum.api.CounterKind.Finality ||
+        kind is arcanum.api.CounterKind.PowerToughness && (kind.power < 0 || kind.toughness < 0)
 
     /** CR 616.1e: the one of [matching] that applies first, chosen by [affected] when they differ. */
     fun choose(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?, token: ObjectId? = null): Pair<Replacement, TriggerEvent> {

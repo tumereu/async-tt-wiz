@@ -429,7 +429,7 @@ sealed interface ManaUse {
     ) : ManaUse {
         // ogw fix 9
         /** All the mana the ability itself adds, in its order (null: colorless), without what triggered mana abilities add: "{G}{G}" is two green. For a host to show, so no part of which
-         * use this is (equality leaves it out). Said only for one paid partly with life ([lifeFor]) and read from the board; empty otherwise, and where an amount it announces decides it. */
+         * use this is (equality leaves it out). Said for one paid partly with life ([lifeFor]) and wherever [color] alone doesn't tell it (two mana, mana of two colours); empty otherwise, and where an amount it announces decides it. */
         var adds: List<Color?> = emptyList()
             internal set
 

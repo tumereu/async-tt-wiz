@@ -760,17 +760,11 @@ class CastController(
         return mana.mapNotNull { tableCard(it) }.toSet() + mana.filterIsInstance<ManaUse.Special>().flatMap { it.objects.mapNotNull(::atw) }
     }
 
-    /** STK-024: the table cards a tap adds to the open panel's payment (or takes out). */
+    /** STK-024: the table cards a tap adds to the open panel's payment (or takes out); WEB-144 (owner, 2026-12-27): with what is only tapped for
+     * convoke or improvise (CR 702.51a, 702.126a), not a card whose ability makes mana but is no mana ability (CR 605.1a). */
     fun payableSources(): Set<String> {
         if (!paying) return emptySet()
         return payment?.options.orEmpty().mapNotNull { tableCard(it) }.toSet()
-    }
-
-    /** WEB-144 (owner, 2026-12-24): the table cards that can pay the open panel's cast with a mana ability they may use now (CR 605.1a: the
-     * payment lists no other ability that makes mana); not what only pays another way (convoke, improvise). */
-    fun manaSources(): Set<String> {
-        if (!paying) return emptySet()
-        return payment?.options.orEmpty().filterIsInstance<ManaUse.Ability>().mapNotNull(::tableCard).toSet()
     }
 
     /** STK-140: the panel's Cast pressed: it gives the choice built up in the panel ([answering]: an X, several modes, a division), which goes

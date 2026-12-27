@@ -252,13 +252,15 @@ private fun PanelWithGoOn(content: @Composable () -> Unit) {
  * [PromptPlace.MainButton]: such a strip at the battlefields' right end, on the action area's top.
  * [PromptPlace.Choice]: a centred overlay [DesktopTable.OVERLAY_WIDTH] wide over the battlefields, the table and the dock
  * dimmed under it and taking no input while it shows (the eye hides it, and the dimming with it), but for the battlefield cards
- * [lit] (card ids, read as it draws; WEB-144), which stay bright and take their clicks; the top row and the action
+ * [lit] (card ids, read as it draws; WEB-144), which stay bright and take their clicks, and the glow toward those of [picks] out of view, behind it or
+ * past the table's edges (TBL-250); the top row and the action
  * area stay as they are, since the go-on is the main button too; the panel has its go-on in its own bottom right corner as well
  * ([PanelWithGoOn]). Reports its height as a docked panel (D2) for the strip. Either draws the panel [DesktopTable.UI_SCALE]
  * larger than the phone's (owner, desktop playtest 2026-11-14), in its same width.
  */
 @Composable
-fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boolean = false, lit: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
+fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boolean = false, lit: () -> Set<String> = { emptySet() },
+    picks: () -> Set<String> = { emptySet() }, content: @Composable () -> Unit) {
     val docked = rememberDockedPanel(givesWay)
     if (place == PromptPlace.Board || place == PromptPlace.MainButton) {
         val atEnd = place == PromptPlace.MainButton
@@ -313,6 +315,9 @@ fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boole
         }.pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
         } else Modifier))
+    // TBL-250, WEB-144 (owner, 2026-12-27): over the dimming, under the panel, the glow toward the cards that can pay out of view
+    var stands by remember { mutableStateOf<TableBounds?>(null) }
+    if (table != null) HiddenChoicesGlow(picks(), { table.scene }, { listOfNotNull(stands) }, shows = { blocking })
     // WEB-082 (prod report YFJWGG): as wide as its cards want, up to 60 % of the window
     val wish = remember { PanelWidthWish() }
     val logged = remember { floatArrayOf(-1f) }
@@ -330,9 +335,10 @@ fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boole
             val width = wide.dp.roundToPx()
             val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width,
                 maxHeight = (room - 32.dp.roundToPx()).coerceAtLeast(0)))
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                placeable?.place((tableRight - width) / 2, ((room - placeable.height) / 2).coerceAtLeast(0))
-            }
+            val x = (tableRight - width) / 2
+            val y = ((room - (placeable?.height ?: 0)) / 2).coerceAtLeast(0)
+            stands = placeable?.takeIf { it.height > 0 }?.let { TableBounds(x.toDp().value, y.toDp().value, width.toDp().value, it.height.toDp().value) }
+            layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(x, y) }
         }
     }
 }

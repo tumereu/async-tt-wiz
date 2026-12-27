@@ -184,6 +184,49 @@ class WebGameFlowTest : E2e() {
         }
     }
 
+    // WEB-144, WEB-080, CR 702.51a (owner, 2026-12-27): under Ember Swell's X panel in her browser Alice's Goat, which can only be tapped for convoke, takes a
+    // click through the dimming and pays; Cast sends it, and Bob's phone has the Goat tapped and Alice at 21 life
+    @Test fun aClickOnACreaturePaysForConvokeThroughTheDimming() {
+        startGame(TestDeck("Swells", listOf(TestCards.oneType to 20, TestCards.swell to 20)), alicePhone = false,
+            aliceSettings = PlaySettings(autotap = false), bobSettings = PlaySettings(assume = AssumeResolves.Always),
+            deal = { a, _ -> listOf("Lone Goat", "Ember Swell").all { it in hand(a) } })
+        bob.openGame(game, this)
+        val alice = PlayerId(aliceAccount.id)
+        E2eBrowser(width = 1440, height = 900).use { web ->
+            try {
+                web.signIn(aliceAccount, "/games/${game.id}")
+                waitUntil("Keep among Alice's quick actions in her browser", timeoutSeconds = 180) { web.showsControl("Keep") }
+                web.tap(web.control("Keep"))
+                waitUntil("Bob's phone holding Alice's keep from her browser") {
+                    bob.shown.held.any { it.author == aliceAccount.id && it.assumed == null }
+                }
+                bob.tap("Keep")
+                waitUntil("Alice's Main 1 in her browser") { web.restsInMain() }
+                playFromHand(web, "Lone Goat")
+                waitUntil("the Goat on Alice's battlefield in her browser", along = listOf(bob)) { web.onBattlefield("Lone Goat", aliceName).isNotEmpty() && web.restsInMain() }
+                var clicked = 0L
+                waitUntil("the Swell's X panel in Alice's browser", timeoutSeconds = 60) {
+                    if (web.showsControl("One more")) return@waitUntil true
+                    if (System.nanoTime() - clicked > 1_500_000_000L) { web.click(web.inHand("Ember Swell", aliceName).first()); clicked = System.nanoTime() }
+                    false
+                }
+                web.click(web.settledBox(web.control("One more")))
+                waitUntil("X at 1 in Alice's browser") { web.shows("div[role=button][aria-label='Value 1']") }
+                assertTrue(!web.shows("div[aria-label^='Pays Convoke: ']"), "nothing pays yet")
+                web.click(web.onBattlefield("Lone Goat", aliceName).single())
+                waitUntil("the Goat paying after the click through the dimming") { web.shows("div[aria-label^='Pays Convoke: ']") }
+                tapMain(web)
+                waitUntil("the Swell resolved on Bob's phone", timeoutSeconds = 60, along = listOf(bob)) { bob.state.player(alice).life == 21 }
+                assertEquals(true, bob.state.obj(bob.field("Lone Goat", alice).single())?.tapped, "the Goat tapped for it")
+                val faults = web.faults()
+                assertTrue(faults.isEmpty(), "The page reported faults:\n${faults.joinToString("\n")}")
+            } catch (failure: Throwable) {
+                web.evidence("WebGameFlowTest.aClickOnACreaturePaysForConvokeThroughTheDimming-browser")
+                throw failure
+            }
+        }
+    }
+
     /**
      * WEB-023, ZON-079, ZON-102: Alice's hand card [name] played by clicks in her browser once her table rests in her Main 1:
      * a click raises it, a click on the raised card plays it. Done once her battlefield and the Stack together say they hold

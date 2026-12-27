@@ -112,10 +112,10 @@ object ManaWays {
             "kept open: ${kept.opened.joinToString { name(it) }}"
     }
 
-    /** A way as the chip of a source's ways names it: the mana it makes ("{G}", "{W}{U}"; "{C}" for colourless or what the
+    /** A way as the chip of a source's ways names it: all the mana it adds ("{G}", "{G}{G}", "{W}{U}"; "{C}" for colourless or what the
      * payment doesn't name), then the mana chosen for the triggered mana abilities it sets off (STK-166: "{G}{W}", "{C}{C}"), "Convoke",
      * "Improvise" and the like for the ways that spend no mana, "2 life", "Pool mana". One whose own cost is paid partly with life says so
-     * in card wording, cost then effect, with all the mana it adds: "Pay 2 life: Add {G}{G}" ([lifeOf]). */
+     * in card wording, cost then effect: "Pay 2 life: Add {G}{G}" ([lifeOf]). */
     fun label(use: ManaUse): String = when (use) {
         is ManaUse.Ability -> if (lifeOf(use) > 0) withLife(lifeOf(use), manaOf(use)) else manaOf(use)
         is ManaUse.Special -> wayName(use.way)
@@ -133,7 +133,7 @@ object ManaWays {
     /** [name], the source of [use], where a chip names the source rather than its mana: with the way it pays when that takes life. */
     fun named(name: String, use: ManaUse): String = if (lifeOf(use) > 0) "$name · ${label(use)}" else name
 
-    /** The mana [use] makes, as symbols: with life all its ability adds ([ManaUse.Ability.adds]), otherwise each colour it says once; then
+    /** The mana [use] makes, as symbols: all its ability adds ([ManaUse.Ability.adds]; where that isn't said, the one colour it pays or those chosen); then
      * the mana chosen for the triggered mana abilities it sets off. */
     fun manaOf(use: ManaUse.Ability): String = symbols(use.adds).ifEmpty {
         colorsOf(use).takeIf { it.isNotEmpty() }?.let { colors ->

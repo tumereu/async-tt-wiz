@@ -1,0 +1,1 @@
+3: When a creature with devour would enter tapped or weakened because of a creature you could sacrifice to it, you now choose which happens first

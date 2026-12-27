@@ -1,0 +1,1 @@
+2: On the web, creatures and artifacts you can tap for convoke or improvise stay bright and clickable under the cast panel, and a violet glow points to sources the panel covers

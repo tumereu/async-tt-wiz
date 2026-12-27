@@ -1,0 +1,1 @@
+3: Choosing a type of mana with colorless among the choices is now titled "Choose a type of mana"

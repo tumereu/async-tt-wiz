@@ -56,6 +56,7 @@ internal object Kld {
     // kld chunk 04: Aetherworks Marvel, "a permanent you control is put into a graveyard" (with no zone named: only a permanent is one, so from the
     // battlefield, CR 110.1)
     val PUT_INTO_A_GRAVEYARD = Regex("""(an? .+?) is put into a graveyard""")
-    /** A subject that can only be a permanent: "permanent", or one controlled ("a creature you control", CR 108.4, 110.1). */
-    val ONLY_A_PERMANENT = Regex("""\bpermanent\b(?! cards?\b)| (?:you control|an opponent controls|you don't control)$""")
+    /** A subject that can only be a permanent: "permanent", or one controlled ("a creature you control", CR 108.4, 110.1); not a
+     *  spell, which is controlled on the Stack ("a spell you control", CR 112.1). */
+    val ONLY_A_PERMANENT = Regex("""^(?!.*\bspells?\b)(?:.*\bpermanent\b(?! cards?\b)|.* (?:you control|an opponent controls|you don't control)$)""")
 }

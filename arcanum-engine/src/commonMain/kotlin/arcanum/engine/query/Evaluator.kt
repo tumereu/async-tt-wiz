@@ -496,7 +496,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // fin: in an effect a triggered ability created, "that player" is its event's player, kept as the effect began (CR 608.2h)
         Players.EventPlayer -> ctx.event?.players ?: (ctx.names[EVENT_PLAYERS] as? arcanum.engine.state.NamedValue.Players)?.ids.orEmpty()
         // dmu chunk 04: "its controller" of an object that has left its zone is its last known controller (CR 608.2h)
-        is Players.ControllerOf -> objects(players.objects).mapNotNull { controllerOf(it) ?: lki(it)?.controller }.distinct()
+        // cr 33, CR 608.2h, 702.21a: an activated or triggered ability that has left the Stack too ("unless that player pays"), as it last existed there
+        is Players.ControllerOf -> objects(players.objects).mapNotNull { controllerOf(it) ?: lki(it)?.controller ?: Lki.stackItem(state, it)?.controller }.distinct()
         is Players.OwnerOf -> objects(players.objects).mapNotNull { ownerOf(it) }.distinct()
         // reaudit2: a turn that goes on after its player left the game has no active player (CR 800.4j): "an opponent's turn" isn't one
         Players.Active -> listOf(state.turn.active).filterNot { state.player(it).lost }
@@ -1428,11 +1429,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     // ---- Conditions
 
+    /** Whether [value] is a number of a single object ("its mana value") and there is no such object. */
+    private fun ofNoObject(value: Value): Boolean = value is Value.Of && value.how == Combine.Single && objects(value.objects).isEmpty()
+
     fun holds(condition: Condition): Boolean = when (condition) {
         is Condition.And -> condition.all.all { holds(it) }
         is Condition.Or -> condition.any.any { holds(it) }
         is Condition.Not -> !holds(condition.condition)
-        is Condition.Compare -> compare(value(condition.left), condition.comparison, value(condition.right))
+        // kld sweep: a number of one object that doesn't exist ("If its mana value is 3 or less" with no card revealed or found) isn't 0: it
+        // compares as nothing (CR 608.2c, 609.3)
+        is Condition.Compare -> !ofNoObject(condition.left) && !ofNoObject(condition.right) &&
+            compare(value(condition.left), condition.comparison, value(condition.right))
         is Condition.Exists -> each(condition.filter).size >= condition.atLeast
         is Condition.PlayerMatches -> players(condition.players).let { ps -> ps.isNotEmpty() && ps.all { matches(condition.filter, it) } }
         is Condition.PlayerExists -> state.apnap().count { matches(condition.filter, it) } >= condition.atLeast

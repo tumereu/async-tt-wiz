@@ -475,13 +475,16 @@ internal class EnteringBoard(
     private val base: Board, private val id: ObjectId, private val player: PlayerId,
     /** cr 14: its types there before type-changing effects ([Board.enteringTypes]), worked out when read; null: as printed. */
     private val types: () -> List<arcanum.api.CardType>? = { null },
-    there: () -> arcanum.engine.view.ObjectView?,
+    // cr 33
+    /** Its characteristics there, when they are known without its view. */
+    private val characteristics: () -> Characteristics? = { null },
+    there: () -> arcanum.engine.view.ObjectView? = { null },
 ) : Board by base {
     private val there by lazy(LazyThreadSafetyMode.NONE, there)
 
     override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? = (if (id == this.id) types() else null) ?: base.enteringTypes(id)
 
-    override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) there?.characteristics else null) ?: base.characteristics(id)
+    override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) characteristics() ?: there?.characteristics else null) ?: base.characteristics(id)
 
     override fun controller(id: ObjectId): PlayerId? = if (id == this.id) there?.controller ?: player else base.controller(id)
 }

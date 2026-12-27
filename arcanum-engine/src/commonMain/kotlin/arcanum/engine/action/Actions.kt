@@ -244,7 +244,7 @@ internal object Actions {
                 proposed = proposed,
                 modify = { m, r, instance ->
                     goingOn[r.key]?.moves?.add(m.id to instance)
-                    modifyMove(act, m, r, linked)
+                    modifyMove(act, m, r, linked, asEntering)
                 },
                 instead = { r, instance -> insteads += r to instance },
                 linked = linked,
@@ -260,7 +260,7 @@ internal object Actions {
                     r.source == m.id && r.effect == null && !r.own && !r.key.startsWith(REJUDGED) && !r.key.startsWith(GRANTED) && underAnother(m) &&
                         selfEntering(r.mechanic.event) && conditional.any { it.origin.key == r.origin } },
                 extra = backOwn + shieldCounterReplacement(act, pm),
-                more = { m -> copiedOwn(act, o, m) + granted(m) + rejudged(m) },
+                more = { m -> copiedOwn(act, o, m) + granted(m) + rejudged(m) + regained(act, o, m) { existing(m) } },
                 eventUses = eventUses,
                 // cr 03, CR 614.12, 110.2: its own replacements of its entering are applied by the player it enters under (tribute's "choose an
                 // opponent", a Clone's "you may"), not by its owner where it is now
@@ -607,6 +607,20 @@ internal object Actions {
         }
     }
 
+    // cr 33
+    /** CR 614.12: the replacements of [o]'s entering by its own abilities that it hasn't got where it is now ("Cards in graveyards lose all abilities")
+     * but will have on the battlefield it enters as [m] says ([there]). */
+    private fun regained(act: Act, o: GameObject, m: PlannedMove, there: () -> Pair<arcanum.engine.view.View, ObjectId>?): List<Replacement> {
+        if (m.to != Zone.Battlefield || m.faceDown || m.copyOf != null || backUp(o, m)) return emptyList()
+        val face = o.definition.faces.getOrNull(o.face) ?: return emptyList()
+        val has = act.view()[o.id]?.characteristics?.abilities ?: return emptyList()
+        val lost = face.abilities.filter { a -> changesEntering(a) && has.none { it.ability == a } }.ifEmpty { return emptyList() }
+        val rules = ownRules(face.copy(abilities = lost)).map { it.first }
+        val (view, id) = there() ?: return emptyList()
+        return rules.mapIndexed { i, r -> Replacement(r, m.controller ?: o.owner, m.id, Bindings.EMPTY, null, own = false, key = "regained:${m.id}:$i/${r.hashCode()}",
+            text = arcanum.engine.decision.Texts.of(lost.first())) }.filter { hasThere(view, id, it) }
+    }
+
     /** Keys of [grantedEntering]'s replacements. */
     private const val GRANTED = "granted:"
 
@@ -786,7 +800,8 @@ internal object Actions {
 
     private fun isRegeneration(r: Replacement): Boolean = r.names[REGENERATED] != null
 
-    private fun modifyMove(act: Act, m: PlannedMove, r: Replacement, linked: MutableList<WaitingTrigger>): PlannedMove? {
+    private fun modifyMove(act: Act, m: PlannedMove, r: Replacement, linked: MutableList<WaitingTrigger>,
+                           seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
         var move = m
         // spm: the entering permanent's own replacements read the names its spell's keyword costs made ("the returned creature")
         val names = if (m.memory.values.isEmpty() || r.source != m.id) r.names else Bindings(m.memory.values + r.names.values)
@@ -837,7 +852,7 @@ internal object Actions {
                         asCopy(act, move, of, mod, e, r.controller)
                     } ?: move
                 }
-                is Modification.AsEnters -> Steps.asEnters(act, r, move, mod.steps) ?: return null
+                is Modification.AsEnters -> Steps.asEnters(act, r, move, mod.steps, seen) ?: return null
                 // fra: "enters prepared" (CR 723.3a)
                 // otj: a resolving spell exiled instead "becomes plotted" there (CR 702.170c): wherever the mark can live
                 is Modification.EntersMarked -> if (move.to in arcanum.api.MarkRules.of(mod.mark).zones) move.copy(marks = move.marks + mod.mark) else move
@@ -1033,9 +1048,11 @@ internal object Actions {
             val controller = m.controller ?: act.state.obj(m.id)?.owner
             val board = act.board()
             if (controller == null || (attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, { board.controller(it) }, attacker.target)) != controller) return@forEach
+            // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
+            val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(moved.id, listOf(attacker.id), controller))
             act.record(Change.Combat(combat, combat.copy(
-                attackers = combat.attackers.map { if (it.id == attacker.id) it.copy(blocked = true) else it },
-                blockers = combat.blockers + arcanum.engine.state.Blocker(moved.id, listOf(attacker.id), controller))))
+                attackers = combat.attackers.map { if (it.id in blocker.attackers) it.copy(blocked = true) else it },
+                blockers = combat.blockers + blocker)))
         }
         arcanum.engine.room.Rooms.enteredUnlocked(act, all.filter { it.before.zone == Zone.Stack && it.after.zone == Zone.Battlefield }.map { it.after.id })
         // fra: marks it enters with; becoming prepared makes its prepare spell's copy (CR 723.3a, c)
@@ -2070,7 +2087,10 @@ internal object Actions {
                 // card entering: what they give it (tapped, counters, marks, what was chosen, abilities and effects as it enters) is its
                 is Modification.AsEnters -> {
                     val moved = arcanum.engine.resolution.Steps.asEnters(act, r, PlannedMove(o.id, Zone.Battlefield, controller = o.controller ?: o.owner,
-                        tapped = o.tapped, memory = o.linked), mod.steps) ?: return null
+                        tapped = o.tapped, memory = o.linked), mod.steps, seen = {
+                            // cr 33: the token isn't there yet: on the board as it is by then, with the token as it will exist
+                            EnteringBoard(ProposedBoard(act.board(), mapOf(o.id to now.there())), o.id, o.controller ?: o.owner, characteristics = { board.characteristics(o.id) })
+                        }) ?: return null
                     now.copy(
                         o = o.copy(tapped = moved.tapped, marks = (o.marks + moved.marks).distinct(), linked = moved.memory,
                             counters = o.counters + moved.counters.filter { it.second > 0 }.map { (kind, n) -> CounterEntry(kind, n, o.timestamp) }),

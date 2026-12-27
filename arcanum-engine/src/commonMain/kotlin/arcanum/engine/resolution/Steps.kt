@@ -51,6 +51,9 @@ internal class Scope(
     var actor: PlayerId = cause.controller,
     var batch: MutableList<Batched>? = null,
     var entering: PlannedMove? = null,
+    // cr 33
+    /** The board with [entering] as it will exist on the battlefield (CR 614.12), which its "as enters" steps read; null: as it is now. */
+    val seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null,
 ) {
     /** emn fixes: the controller of the spell or ability causing a sacrifice or discard now, for "spells and abilities your opponents control can't cause you to
      * sacrifice permanents (discard cards)" ([arcanum.engine.action.Actions.cantBeSacrificed], [arcanum.engine.action.Actions.cantBeMadeToDiscard]). The costs
@@ -61,7 +64,7 @@ internal class Scope(
     val you: PlayerId get() = cause.controller
     val self: ObjectId? get() = cause.source
 
-    fun eval(dividedShare: Int? = null): Evaluator = act.evaluator(Context(
+    fun eval(dividedShare: Int? = null): Evaluator = Evaluator(entering?.let { m -> seen?.invoke(m) } ?: act.board(), Context(
         you = cause.controller, self = entering?.id ?: cause.source, names = names, event = event, stackItem = cause.item,
         dividedShare = dividedShare,
     ))
@@ -318,7 +321,7 @@ internal object Steps {
         }
         val outer = scope.names
         val scopes = values.map { v ->
-            Scope(scope.act, scope.cause, outer.with(step.bind, v), scope.event, actorOf(scope, v), scope.batch, scope.entering)
+            Scope(scope.act, scope.cause, outer.with(step.bind, v), scope.event, actorOf(scope, v), scope.batch, scope.entering, scope.seen)
         }
         val damage = ((step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage)?.takeIf { it.bind == null }
         if (damage != null) {
@@ -517,7 +520,8 @@ internal object Steps {
                 val from = choice.from?.let { e.objects(it) }
                 if (from != null) act.show(chooser, from)
                 // I-D18: whether cards only the chooser sees decide what is offered (filled in first when unknown)
-                val pool = (from ?: e.inZonesOf(choice.filter)).filter { act.state.obj(it) != null }
+                // cr 33, CR 614.13a, 702.38a: as a permanent enters, not another object entering (or leaving a zone) with it
+                val pool = (from ?: e.inZonesOf(choice.filter).filter { scope.entering == null || it !in act.changingZones }).filter { act.state.obj(it) != null }
                 // cr 08: "a source of your choice": also what something waiting refers to, gone or not (CR 609.7a)
                 val referred = if (choice.orReferredTo) Referred.objects(act.state).filter { it !in pool } else emptyList()
                 val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) }
@@ -620,7 +624,7 @@ internal object Steps {
 
     private fun payOne(scope: Scope, step: Step.Pay, payer: PlayerId): PayOutcome {
         val act = scope.act
-        val cost = step.cost
+        val cost = step.cost?.let { Costs.spelledOut(scope, it) }
         step.payerBind?.let { scope.bind(it, NamedValue.Players(listOf(payer))) }
         return if (cost != null) {
             val text = arcanum.engine.decision.Texts.pay(scope.cause.item?.ability, "Pay ${Costs.describe(cost)}?")
@@ -712,9 +716,9 @@ internal object Steps {
     }
 
     /** Runs "as enters" [steps] of replacement [r] for [move] (CR 614.12); null when it no longer enters. */
-    fun asEnters(act: Act, r: Replacement, move: PlannedMove, steps: List<Step>): PlannedMove? {
+    fun asEnters(act: Act, r: Replacement, move: PlannedMove, steps: List<Step>, seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
         val cause = Cause(r.controller, move.id, key = "enters:${move.id}")
-        val scope = Scope(act, cause, r.names, null, entering = move)
+        val scope = Scope(act, cause, r.names, null, entering = move, seen = seen)
         run(scope, steps)
         return scope.entering
     }

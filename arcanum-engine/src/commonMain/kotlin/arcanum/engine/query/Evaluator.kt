@@ -496,7 +496,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // fin: in an effect a triggered ability created, "that player" is its event's player, kept as the effect began (CR 608.2h)
         Players.EventPlayer -> ctx.event?.players ?: (ctx.names[EVENT_PLAYERS] as? arcanum.engine.state.NamedValue.Players)?.ids.orEmpty()
         // dmu chunk 04: "its controller" of an object that has left its zone is its last known controller (CR 608.2h)
-        is Players.ControllerOf -> objects(players.objects).mapNotNull { controllerOf(it) ?: lki(it)?.controller }.distinct()
+        // cr 33, CR 608.2h, 702.21a: an activated or triggered ability that has left the Stack too ("unless that player pays"), as it last existed there
+        is Players.ControllerOf -> objects(players.objects).mapNotNull { controllerOf(it) ?: lki(it)?.controller ?: Lki.stackItem(state, it)?.controller }.distinct()
         is Players.OwnerOf -> objects(players.objects).mapNotNull { ownerOf(it) }.distinct()
         // reaudit2: a turn that goes on after its player left the game has no active player (CR 800.4j): "an opponent's turn" isn't one
         Players.Active -> listOf(state.turn.active).filterNot { state.player(it).lost }

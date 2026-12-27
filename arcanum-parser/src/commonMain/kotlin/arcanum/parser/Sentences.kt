@@ -38170,11 +38170,11 @@ internal class Sentences(
                     Step.Do(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.Bound("exiled"))))))))))
         }
         // spm chunk 06: "you may exchange life totals with target opponent. If you lost life this way, draw that many cards." (CR 701.12c:
-        // after the exchange, the difference is what you lost)
+        // the life really lost, after replacement effects, not the difference between the totals)
         if (Spm.MAY_EXCHANGE_LIFE_DRAW_LOST.matches(text)) {
             val opponent = context.targetOpponent()
-            val lost = Value.Difference(Value.LifeOf(opponent), Value.LifeOf(Players.You))
-            return listOf(Step.Pay(steps = listOf(Step.Do(Effect.ExchangeLife(Players.You, opponent))), payer = Players.You, bind = "paid"),
+            val lost = Value.Bound("lost")
+            return listOf(Step.Pay(steps = listOf(Step.Do(Effect.ExchangeLife(Players.You, opponent, lostBind = "lost"))), payer = Players.You, bind = "paid"),
                 Step.If(arcanum.api.Condition.And(listOf(arcanum.api.Condition.Did("paid"), arcanum.api.Condition.Compare(lost, arcanum.api.Comparison.Greater, Value.Fixed(0)))),
                     then = listOf(Step.Do(Effect.Draw(Players.You, lost)))))
         }

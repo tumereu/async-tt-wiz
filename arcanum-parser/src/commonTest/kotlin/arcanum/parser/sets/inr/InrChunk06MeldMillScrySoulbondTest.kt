@@ -25,6 +25,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.api.AttackTarget
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.anyMilled
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
@@ -157,7 +158,7 @@ class InrChunk06MeldMillScrySoulbondTest {
             """,
         ) to abilities(Keyword.Flying,
             triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You), mill(1, postBind = "milled"),
-                Step.If(Condition.ObjectMatches(Objects.Bound("milled"), or(instant, sorcery)), then = listOf(transformSelf)))),
+                Step.If(anyMilled(or(instant, sorcery)), then = listOf(transformSelf)))),
         card(
             name = "Perfected Shape",
             cost = null,

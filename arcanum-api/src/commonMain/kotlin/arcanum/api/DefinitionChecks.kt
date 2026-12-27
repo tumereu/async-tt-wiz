@@ -90,7 +90,7 @@ object DefinitionChecks {
     private val eventScoped =setOf("replacement", "prevention", "cost-change", "triggers-additional-time", "damage-cant-be-prevented")
     private val manyObjects = setOf("each", "union", "except", "library-cards", "remembered", "where")
     private val asEntersSteps = setOf("pay", "choose", "if", "modify")
-    private val nameKeys = listOf("bind", "preBind", "postBind", "foundBind", "restBind", "chosenBind", "otherBind", "payerBind", "onTop", "timesChosenAs", "countBind", "headsBind", "tailsBind", "amountBind") // inr chunk 08: payerBind; lci chunk 04: onTop (surveil); mid chunk 10: timesChosenAs; reaudit2 fixes 05: countBind (draw); rna chunk 09: amountBind (damage)
+    private val nameKeys = listOf("bind", "preBind", "postBind", "foundBind", "restBind", "chosenBind", "otherBind", "payerBind", "onTop", "timesChosenAs", "countBind", "headsBind", "tailsBind", "amountBind", "lostBind") // inr chunk 08: payerBind; lci chunk 04: onTop (surveil); mid chunk 10: timesChosenAs; reaudit2 fixes 05: countBind (draw); rna chunk 09: amountBind (damage)
 
     /** Problems in [card], one readable line each; empty when it is fine. [keywordTable]: [card] holds abilities from
      * [KeywordExpansions], where keyword costs and keyword-only mechanics belong. */
@@ -376,7 +376,9 @@ object DefinitionChecks {
         val alternativeX = abilities.any { a ->
             val ability = runCatching { json.decodeFromJsonElement(Ability.serializer(), a) }.getOrNull()
             // khm chunk 01: a foretell cost with {X} ("Foretell {X}{X}{W}") is paid as an alternative cost (CR 702.143a, 601.2b)
-            (ability is Keyword.Foretell && ability.cost.parts.any { p -> p is CostPart.Mana && p.cost.symbols.any { it is ManaSymbol.Variable } }) ||
+            // soi chunk 04: so is a madness or miracle cost with {X} ("Madness {X}{R}"), by the effect of its own triggered ability (CR 702.35a-b, 702.94a, 107.3a)
+            ((ability is Keyword.Foretell || ability is Keyword.Madness || ability is Keyword.Miracle) &&
+                (ability as HasCost).cost.parts.any { p -> p is CostPart.Mana && p.cost.symbols.any { it is ManaSymbol.Variable } }) ||
             ((ability as? Keyword)?.let { KeywordExpansions.expand(it) } ?: listOfNotNull(ability)).any { e ->
                 e is Ability.Static && e.mechanics.any { m -> m is Mechanic.AlternativeCost &&
                     m.cost.parts.any { p -> p is CostPart.Mana && p.cost.symbols.any { it is ManaSymbol.Variable } } }

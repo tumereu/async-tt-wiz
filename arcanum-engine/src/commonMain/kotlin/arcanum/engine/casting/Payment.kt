@@ -725,13 +725,13 @@ internal object Payment {
                 else if (n < 0) recorder.record(Changes.counters(s, TargetRef.Object(plan.sourceId), CounterKind.Loyalty, n, listOf(Meaning.Paid)))
             }
             is CostPart.Mill -> {
-                val n = eval.value(part.count)
+                val n = eval.value(part.count).coerceAtLeast(0) // cr 30, CR 107.1b
                 val ids = s.cardsIn(Zone.Library, player).take(n)
                 if (ids.size < n) refuse("Not enough cards to mill")
                 move(ids, Zone.Graveyard, listOf(Meaning.Milled), null, null)
             }
             // Reminder text the definition can't express: left to the players (P4)
-            is CostPart.Manual -> Unit
+            is CostPart.Manual, is CostPart.Repeated -> Unit
             // mkm fix: the secret choice the source keeps is revealed: no longer marked secret
             is CostPart.RevealChoice -> {
                 val o = recorder.state.obj(plan.sourceId) ?: refuse("It's gone")

@@ -1,6 +1,10 @@
 package arcanum.engine.sets.soi
 
+import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
+import arcanum.engine.decision.Answer
+import arcanum.engine.input.Input
+import arcanum.engine.scenario.Scenario
 
 /** Plain invented cards of the Shadows over Innistrad scenarios (D15), one of each card type, for delirium. */
 internal object Soi {
@@ -20,3 +24,7 @@ internal object Soi {
     val threeTypes: Array<String> = arrayOf("Swamp", hauler, lantern)
     val delirious: Array<String> = arrayOf("Swamp", hauler, lantern, damp)
 }
+
+/** The numbers (values of X) the open question offers Alice. */
+internal fun Scenario.offeredNumbers(): List<Int> =
+    Engine.options(state, alice.id).mapNotNull { ((it as? Input.Answer)?.answer as? Answer.Number)?.value }

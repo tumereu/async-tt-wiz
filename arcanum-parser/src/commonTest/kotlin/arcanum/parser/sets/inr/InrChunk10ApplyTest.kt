@@ -24,7 +24,7 @@ class InrChunk10ApplyTest {
         steps = listOf(doing(Effect.ApplyMechanics(
             mechanics = listOf(Mechanic.ModifyPowerToughness(
                 power = Value.Of(NumericProperty.Power, Objects.Bound("creature"), Combine.Single),
-                toughness = Value.Of(NumericProperty.Toughness, Objects.Bound("creature"), Combine.Single))),
+                toughness = Value.Of(NumericProperty.Toughness, Objects.Bound("creature"), Combine.Single), multiplied = true)),
             affects = Affected.Objects(Objects.Bound("creature")),
             duration = Duration.EndOfTurn))),
     )

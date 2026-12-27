@@ -252,6 +252,7 @@ internal object Texts {
         is CostPart.Discard -> "Discard"
         is CostPart.Exile -> "Exile"
         is CostPart.OneOf -> "OneOf"
+        is CostPart.Repeated -> "Repeated"
         is CostPart.Action -> "Action"
         is CostPart.ReturnToHand -> "ReturnToHand"
         is CostPart.PutOnBottomOfLibrary -> "PutOnBottomOfLibrary"

@@ -51,7 +51,7 @@ class SncChunk04AllianceConniveCrewTest {
     ) parsesTo abilities(
         Keyword.Trample,
         Keyword.Haste,
-        alliance(untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0)))),
+        alliance(untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0), multiplied = true))),
     )
 
     // CR 115.3 ("other than this creature"), 207.2c

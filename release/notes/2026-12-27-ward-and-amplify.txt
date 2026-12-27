@@ -1,0 +1,1 @@
+3: Ward only ever asks the player whose spell or ability it was to pay; amplify counts the types the creature will have on the battlefield and leaves out cards entering with it; cumulative upkeep asks nothing once its permanent has left.

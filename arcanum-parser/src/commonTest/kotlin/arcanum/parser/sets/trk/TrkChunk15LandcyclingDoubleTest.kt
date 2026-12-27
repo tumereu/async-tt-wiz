@@ -98,7 +98,7 @@ class TrkChunk15LandcyclingDoubleTest {
             Tap two untapped artifacts and/or creatures you control: Put a +1/+1 counter on Kaleth. Activate only as a sorcery.
         """,
     ) parsesTo abilities(
-        triggered(youAttack, untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0))), triggersOnlyIf = totalPower8),
+        triggered(youAttack, untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0), multiplied = true)), triggersOnlyIf = totalPower8),
         activated(cost(CostPart.TapObjects(CostObjects.Choose(or(artifact, creature), n(2)))), counters(Objects.Self), rules = asSorcery),
     )
 

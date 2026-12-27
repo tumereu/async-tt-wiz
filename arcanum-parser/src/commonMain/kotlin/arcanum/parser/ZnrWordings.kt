@@ -68,7 +68,9 @@ internal object Znr {
     // znr chunk 06: Iridescent Hornbeetle: "for each +1/+1 counter you've put on creatures under your control this turn"
     val COUNTER_YOUVE_PUT_ON_THIS_TURN = Regex("""(\S+) counter you've put on (.+?)(?: under your control)? this turn""")
     // znr chunk 06: Shatterskull Smashing: "If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead."
-    val IF_DEALS_TWICE_DIVIDED_AMONG_THEM_INSTEAD = Regex("""If (.+?), (.+?) deals twice X damage divided as you choose among them instead\.""")
+    // soi chunk 04: Avacyn's Judgment: "If this spell's madness cost was paid, it deals X damage divided as you choose among those permanents and/or
+    // players instead."
+    val IF_DEALS_DIVIDED_AMONG_THEM_INSTEAD = Regex("""If (.+?), (.+?) deals (twice X|X|\d+) damage divided as you choose among (?:them|those [a-z/ ]+) instead\.""")
     // znr chunk 07
     val EACH_PLAYER_SELF_ATTACKED_THIS_TURN_LOSES = Regex("""[Ee]ach player (.+?) attacked this turn loses the game\.""")
     val RETURN_ANY_NUMBER_DIFFERENT_MANA_VALUES = Regex("""Return from your graveyard to the battlefield any number of target (.+?) that each have a different mana value (X|\d+) or less\.""")

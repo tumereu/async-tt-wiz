@@ -29,8 +29,9 @@ sealed interface Effect {
          * replacement and dealt in the same damage event. */
         val excessTo: Recipients? = null,
         // vow fixes
-        /** Names the objects this damage was actually dealt to, after prevention and replacement ("a creature dealt damage this way can't
-         * block this turn": not one whose damage was all prevented, CR 120.1, 615.1a). */
+        /** Names what this damage was actually dealt to, after prevention and replacement ("a creature dealt damage this way can't block this
+         * turn": not one whose damage was all prevented, CR 120.1, 615.1a). soi chunk 06: the objects ([Objects.Bound]) and the players
+         * ([Players.Bound], "if a player is dealt damage this way, they discard a card"), those damage was redirected to (CR 614.9) among them. */
         val postBind: String? = null,
         // rna chunk 09
         /** Names the amount [source] is told to deal, [amount] as this damage determines it, before prevention and replacement, for a later
@@ -443,7 +444,9 @@ sealed interface Effect {
          * ([CreateDelayedTrigger.inPhase]); null: unnamed. */
         val mark: String? = null,
     ) : Effect
-    @Serializable @SerialName("exchange-life") data class ExchangeLife(val first: Players, val second: Players) : Effect
+    /** [first] and [second] exchange life totals (CR 701.12c). [lostBind] names the life [first] lost by it, after replacement effects ("If
+     * you lost life this way, draw that many cards"); 0 when they lost none. */
+    @Serializable @SerialName("exchange-life") data class ExchangeLife(val first: Players, val second: Players, val lostBind: String? = null) : Effect
     // inr
     /** "Exchange target opponent's life total with this creature's toughness" (CR 701.12g): [player]'s life total becomes
      * [creature]'s [property] ([NumericProperty.Power] or [NumericProperty.Toughness]), gained or lost, and a continuous

@@ -154,8 +154,8 @@ class XlnChunk12PtMoveCountersSearchTapScenariosTest {
 
     // ---- Mermaid's Gambit
 
-    // CR 400.7j, 608.2h: the Pirate exiled and returned draws a card ("a Pirate was exiled this way": the card as it was in exile, though it has
-    // moved on to the battlefield); a creature that isn't a Pirate doesn't
+    // CR 400.7j, 109.2, 608.2i: the Pirate exiled and returned draws a card ("a Pirate was exiled this way": the permanent as it last was on the
+    // battlefield); a creature that isn't a Pirate doesn't
     @Test
     fun gambitDrawsOnlyForAPirate() = scenario {
         alice.battlefield("Island", "Island", "Island", "Island", deckhand, crab)

@@ -5,7 +5,9 @@ import arcanum.api.Condition
 import arcanum.api.CostObjects
 import arcanum.api.CostPart
 import arcanum.api.Keyword
+import arcanum.api.Comparison
 import arcanum.api.Objects
+import arcanum.api.Value
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
@@ -178,7 +180,7 @@ class DomChunk09ApplyTest {
     ) parsesTo abilities(
         activated(cost(mana("{1}"), sacrificeA(and(another, creature), preBind = "sacrificed")),
             pump(Objects.Self, 2, 2),
-            ifThen(Condition.ObjectMatches(Objects.Bound("sacrificed"), sub("Saproling")), gainLife(2))),
+            ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("sacrificed"), sub("Saproling"))), Comparison.AtLeast, n(1)), gainLife(2))),
     )
 
     // CR 611.2c, 702.7, 121.1

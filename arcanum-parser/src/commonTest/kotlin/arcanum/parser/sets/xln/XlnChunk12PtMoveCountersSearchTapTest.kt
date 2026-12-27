@@ -17,6 +17,7 @@ import arcanum.api.PlayKind
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.Step
+import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.anyOneColor
@@ -256,7 +257,8 @@ class XlnChunk12PtMoveCountersSearchTapTest {
         spell(move(target("permanent"), Zone.Library, position = 0), targets = listOf(slot("permanent", or(artifact, creature)))),
     )
 
-    // CR 400.7j: the exiled card returns; CR 608.2h: "a Pirate was exiled this way" is the exiled card as it last was in exile
+    // CR 400.7j: the exiled card returns; CR 109.2, 608.2i: "a Pirate was exiled this way" is the permanent as it last was on the
+    // battlefield
     @Test
     fun mermaidsGambit() = card(
         name = "Mermaid's Gambit",
@@ -265,10 +267,9 @@ class XlnChunk12PtMoveCountersSearchTapTest {
         text = "Exile target creature you control, then return that card to the battlefield under its owner's control. If a Pirate was exiled this way, draw a card.",
     ) parsesTo abilities(
         spell(
-            doing(Effect.Move(target("creature"), Destination(Zone.Exile), postBind = "exiled")),
-            Step.Bind(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), "exiled this way"),
+            doing(Effect.Move(target("creature"), Destination(Zone.Exile), postBind = "exiled", arrivedBind = "permanents exiled this way")),
             doing(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.Bound("exiled"))))),
-            ifThen(Condition.ObjectMatches(Objects.Bound("exiled this way"), sub("Pirate")), draw(1)),
+            ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("permanents exiled this way"), sub("Pirate"))), Comparison.AtLeast, n(1)), draw(1)),
             targets = listOf(slot("creature", creatureYouControl)),
         ),
     )

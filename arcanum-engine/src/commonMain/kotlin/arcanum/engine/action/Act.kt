@@ -191,12 +191,12 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             id = id, owner = o.owner, controller = v?.controller ?: o.controller, zone = o.zone,
             characteristics = v?.characteristics, counters = o.counters, damage = o.damage, tapped = o.tapped,
             token = o.token, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
-            attacking = state.combat?.attackers.orEmpty().any { it.id == id }, marks = o.marks,
+            marks = o.marks,
             copiable = v?.copiable?.takeIf { it != arcanum.engine.view.Copiable.plain(o) },
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
                 else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
-        )
+        ).inCombatOf(state)
     }
 
     /** A copy of a spell on the Stack as everyone sees it (CR 707.10: a spell without a card). */

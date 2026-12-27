@@ -49,6 +49,7 @@ RNA Ravnica Allegiance
 RTR Return to Ravnica
 RVR Ravnica Remastered
 SNC Streets of New Capenna
+SOI Shadows over Innistrad
 SOS Secrets of Strixhaven
 SPM Marvel's Spider-Man
 STX Strixhaven: School of Mages

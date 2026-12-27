@@ -4,6 +4,7 @@ import arcanum.api.Affected
 import arcanum.api.CardType
 import arcanum.api.Choice
 import arcanum.api.Color
+import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.CostObjects
 import arcanum.api.CostPart
@@ -71,17 +72,17 @@ class HouFixesTest {
                 doing(Effect.Surveil(Players.You, n(1))))),
     )
 
-    // CR 400.7j, 614.6: "that card" is found where it went, but only one really exiled was "exiled this way": two names
+    // CR 400.7j, 614.6: "that card" is found where it went, but only one really exiled was "exiled this way": two names; CR 109.2, 608.2i: "a Pirate" is the
+    // permanent as it last was on the battlefield, not the card in exile
     @Test
     fun theCardExiledAndReturnedKeepsItsName() = card(
         name = "Mirage Slip", cost = "{1}{U}", type = "Instant",
         text = "Exile target creature you control, then return that card to the battlefield under its owner's control. If a Pirate was exiled this way, draw a card.",
     ) parsesTo abilities(
         spell(
-            move(target("creature"), Zone.Exile, postBind = "exiled"),
-            Step.Bind(Objects.Where(Objects.Bound("exiled"), inZone(Zone.Exile)), "exiled this way"),
+            doing(Effect.Move(target("creature"), Destination(Zone.Exile), postBind = "exiled", arrivedBind = "permanents exiled this way")),
             move(Objects.Bound("exiled"), Zone.Battlefield, controller = Players.OwnerOf(Objects.Bound("exiled"))),
-            ifThen(Condition.ObjectMatches(Objects.Bound("exiled this way"), sub("Pirate")), draw(1)),
+            ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("permanents exiled this way"), sub("Pirate"))), Comparison.AtLeast, n(1)), draw(1)),
             targets = listOf(slot("creature", and(creature, you)))),
     )
 

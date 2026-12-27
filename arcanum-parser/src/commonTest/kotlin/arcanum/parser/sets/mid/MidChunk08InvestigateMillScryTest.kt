@@ -190,7 +190,7 @@ class MidChunk08InvestigateMillScryTest {
             triggered(yourUpkeep,
                 Step.Choose(Choice.Objects(and(cardFilter, inZone(Zone.Graveyard)), n(0), n(1)), bind = "chosen", chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled").thisWay(),
-                ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), creature), counters(Objects.Self))),
+                ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("exiled"), creature)), Comparison.AtLeast, n(1)), counters(Objects.Self))),
         ),
     )
 

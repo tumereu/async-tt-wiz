@@ -9972,7 +9972,7 @@ internal class Sentences(
                 Filters.noun(noun.removePrefix("target ")) ?: return null)
             else Objects.Self.takeIf { isSelf(noun) } ?: return null
             val power = Value.Of(arcanum.api.NumericProperty.Power, creature, arcanum.api.Combine.Single)
-            return listOf(Step.Repeat(times, listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(power, Value.Fixed(0))),
+            return listOf(Step.Repeat(times, listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(power, Value.Fixed(0), multiplied = true)),
                 Affected.Objects(creature), arcanum.api.Duration.EndOfTurn)))))
         }
         // stx chunk 04: Tanazir Quandrix: "you may have the base power and toughness of other creatures you control become equal to Tanazir
@@ -35963,7 +35963,7 @@ internal class Sentences(
         Msh.CHOOSE_TARGET_DOUBLE_PT_GAINS.matchEntire(text)?.let { m ->
             val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             val keywords = mshKeywords(m.groupValues[2]) ?: return null
-            return listOf(mshUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(mshPower(target), mshToughness(target)), Mechanic.GainAbilities(keywords)))
+            return listOf(mshUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(mshPower(target), mshToughness(target), multiplied = true), Mechanic.GainAbilities(keywords)))
         }
         // msh chunk 08: "Choose up to that many target creatures you control. Put a +1/+1 counter on each of them." (that much life gained)
         Msh.CHOOSE_UP_TO_THAT_MANY_TARGETS_COUNTER.matchEntire(text)?.let { m ->
@@ -36290,7 +36290,7 @@ internal class Sentences(
             val target = if (m.groupValues[1].startsWith("target ")) context.target(Filters.slotName(m.groupValues[1].removePrefix("target ")),
                 Filters.noun(m.groupValues[1].removePrefix("target ")) ?: return null)
             else Objects.Self.takeIf { isSelf(m.groupValues[1]) } ?: return null
-            return listOf(mshUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(mshPower(target), mshToughness(target))))
+            return listOf(mshUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(mshPower(target), mshToughness(target), multiplied = true)))
         }
         return null
     }
@@ -40073,7 +40073,7 @@ internal class Sentences(
             val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             val power = Value.Of(arcanum.api.NumericProperty.Power, target, arcanum.api.Combine.Single)
             val toughness = Value.Of(arcanum.api.NumericProperty.Toughness, target, arcanum.api.Combine.Single)
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(Value.Times(power, 2), Value.Times(toughness, 2))),
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(Value.Times(power, 2), Value.Times(toughness, 2), multiplied = true)),
                 arcanum.api.Affected.Objects(target), arcanum.api.Duration.EndOfTurn)))
         }
         // fin chunk 02: "Exile up to two target cards from a single graveyard." (one owner, CR 115.1)
@@ -40849,7 +40849,7 @@ internal class Sentences(
         Fin.DOUBLE_SELF_POWER_EOT.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             val trigger = (triggered("${m.groupValues[1]}, draw a card.") as? Ability.Triggered) ?: return null
             return trigger.copy(instructions = Instructions(steps = listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(
-                Value.Of(arcanum.api.NumericProperty.Power, Objects.Self, arcanum.api.Combine.Single), Value.Fixed(0))), arcanum.api.Affected.Objects(Objects.Self),
+                Value.Of(arcanum.api.NumericProperty.Power, Objects.Self, arcanum.api.Combine.Single), Value.Fixed(0), multiplied = true)), arcanum.api.Affected.Objects(Objects.Self),
                 arcanum.api.Duration.EndOfTurn)))))
         }
         // fin chunk 13: "Whenever you cast your first Human creature spell each turn, that creature enters with an additional +1/+1 counter on it for
@@ -41757,7 +41757,7 @@ internal class Sentences(
             // dom chunk 01: "double its power and toughness" is +X/+Y, its toughness as it resolves too (CR 701.10b)
             val toughness = if (m.groupValues[4].isEmpty()) Value.Fixed(0) else Value.Of(arcanum.api.NumericProperty.Toughness, target, arcanum.api.Combine.Single)
             return listOf(eoeUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(Value.Of(arcanum.api.NumericProperty.Power, target, arcanum.api.Combine.Single),
-                toughness)))
+                toughness, multiplied = true)))
         }
         // "Return up to two target nonland permanent cards from your graveyard to your hand, then return up to two target land cards from your
         // graveyard to the battlefield tapped."
@@ -42506,7 +42506,7 @@ internal class Sentences(
             val name = tdmNewSlotName(context, Filters.slotName(m.groupValues[2]))
             context.targets += tdmSlot(name, Filters.noun(m.groupValues[2]) ?: return null, min = 0)
             return listOf(tdmUntilEndOfTurn(first, Mechanic.ModifyPowerToughness(tdmPower(first),
-                Value.Of(arcanum.api.NumericProperty.Toughness, first, arcanum.api.Combine.Single))),
+                Value.Of(arcanum.api.NumericProperty.Toughness, first, arcanum.api.Combine.Single), multiplied = true)),
                 Step.Do(Effect.Fight(first, Objects.Target(name))))
         }
         // tdm chunk 09: "Draw a card, then you may discard a card. When you discard a nonland card this way, Glacial Dragonhunt deals 3 damage to
@@ -42958,7 +42958,7 @@ internal class Sentences(
             val toughness = if (m.groupValues[1].isEmpty()) Value.Fixed(0)
                 else Value.Of(arcanum.api.NumericProperty.Toughness, Objects.Bound("creature"), arcanum.api.Combine.Single)
             return listOf(Step.ForEach(arcanum.api.Each.Objects(Objects.Each(filter)), "creature", listOf(tdmUntilEndOfTurn(Objects.Bound("creature"),
-                Mechanic.ModifyPowerToughness(tdmPower(Objects.Bound("creature")), toughness)))))
+                Mechanic.ModifyPowerToughness(tdmPower(Objects.Bound("creature")), toughness, multiplied = true)))))
         }
         // tdm chunk 09: "draw a card and put two +1/+1 counters on Eshki Dragonclaw"
         Tdm.DRAW_AND_PUT_COUNTERS.matchEntire(sentence)?.let { m ->

@@ -1224,6 +1224,18 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.LeastFor -> players(value.players).minOfOrNull { p -> with(ctx.copy(testedPlayer = p)).value(value.value) } ?: 0
     }
 
+    /**
+     * cr 30, CR 107.1b: what "gets +X/+X" or "gets -X/-X" adds to a power or toughness, and "that much plus X" to an amount: an X worked out to be negative (the power of a
+     * -2/4 creature) is 0; a number the card says ("-3/-0") is as it is. [multiplied]: doubling or tripling it, which does use the negative
+     * number (CR 701.10c).
+     */
+    fun modifier(value: Value, multiplied: Boolean = false): Int = when {
+        multiplied || value is Value.Fixed -> value(value)
+        value is Value.Times -> value(value.value).coerceAtLeast(0) * value.factor
+        value is Value.If -> modifier(if (holds(value.condition)) value.then else value.otherwise)
+        else -> value(value).coerceAtLeast(0)
+    }
+
     private fun boundNumber(value: NamedValue?): Int = when (value) {
         is NamedValue.Number -> value.value
         is NamedValue.Rolls -> value.results.sum() + value.modifier

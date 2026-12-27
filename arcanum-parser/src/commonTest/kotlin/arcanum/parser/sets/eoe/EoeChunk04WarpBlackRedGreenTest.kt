@@ -304,6 +304,7 @@ class EoeChunk04WarpBlackRedGreenTest {
                 Mechanic.ModifyPowerToughness(
                     power = Value.Of(property = NumericProperty.Power, objects = target("creature"), how = Combine.Single),
                     toughness = n(0),
+                    multiplied = true,
                 ),
             ),
             targets = listOf(slot("creature", and(creature, you))),

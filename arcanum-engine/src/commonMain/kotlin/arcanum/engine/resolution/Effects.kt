@@ -124,7 +124,7 @@ internal object Effects {
             is Effect.Move -> move(scope, effect)
             is Effect.Draw -> scope.players(effect.players).forEach { p ->
                 // reaudit2 fixes 05: the number determined for the draw, for a later "that many" (CR 608.2h)
-                val count = scope.value(effect.count)
+                val count = scope.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
                 scope.bind(effect.countBind, NamedValue.Number(count))
                 val drawn = Actions.draw(act, cause, p, count)
                 scope.bind(effect.preBind, NamedValue.Objects(drawn.keys.toList()))
@@ -1198,7 +1198,7 @@ internal object Effects {
             discarded += scope.objects(effect.objects!!).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Hand && !shielded(o.owner) } == true }
         } else scope.players(effect.players).filterNot(shielded).forEach { p ->
             val hand = act.state.cardsIn(Zone.Hand, p)
-            val n = scope.value(effect.count)
+            val n = scope.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
             discarded += if (effect.random) {
                 if (hand.size <= n) hand else (act.random(p, scope.self, RandomKind.Objects(hand, n)) as Answer.RandomObjects).chosen
             } else {
@@ -1215,7 +1215,8 @@ internal object Effects {
     }
 
     /** CR 701.22: look at the top N, put any number on the bottom in any order and the rest on top in any order. */
-    private fun scry(scope: Scope, player: PlayerId, n: Int, bind: String?) {
+    private fun scry(scope: Scope, player: PlayerId, count: Int, bind: String?) {
+        val n = count.coerceAtLeast(0) // cr 30, CR 107.1b
         val act = scope.act
         val top = act.state.cardsIn(Zone.Library, player).take(n)
         // CR 701.22b, d: scrying 0 is no event; scrying with no library is, the actions being impossible
@@ -1239,7 +1240,7 @@ internal object Effects {
     /** CR 701.25: look at the top N, put any number into the graveyard and the rest on top in any order. */
     private fun surveil(scope: Scope, player: PlayerId, count: Int, bind: String?, onTop: String? = null) {
         val act = scope.act
-        val n = lookedAtCount(scope, KeywordActionKind.Surveil, player, count)
+        val n = lookedAtCount(scope, KeywordActionKind.Surveil, player, count.coerceAtLeast(0)) // cr 30, CR 107.1b
         val top = act.state.cardsIn(Zone.Library, player).take(n)
         // CR 701.25c, d: surveilling 0 is no event; surveilling with no library is, the actions being impossible
         if (top.isEmpty()) {
@@ -1321,7 +1322,7 @@ internal object Effects {
             zones.forEach { z -> scope.bind(Evaluator.SEARCHED_PREFIX + (effect.bind ?: "") + ":" + z, NamedValue.Number(1)) }
             val e = scope.eval()
             var options = cards.filter { it !in before?.found.orEmpty() && e.matches(effect.filter, it) }
-            val max = scope.value(effect.max)
+            val max = scope.value(effect.max).coerceAtLeast(0) // cr 30, CR 107.1b
             val least = effect.min?.let { scope.value(it) } ?: max
             val quantityOnly = effect.filter == ObjectFilter.Any || effect.filter == ObjectFilter.Category(arcanum.api.ObjectCategory.Card)
             val mustFind = options.filter { id ->
@@ -1497,7 +1498,7 @@ internal object Effects {
         val e = scope.eval()
         // CR 608.2b, 609.3: a copy of an object that's undefined (an illegal target, nothing exiled) with no last known information: no token
         val values = Actions.tokenValues(act, e, effect.token) ?: run { scope.bind(effect.bind, NamedValue.Objects(emptyList())); return }
-        val count = e.value(effect.count)
+        val count = e.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
         val attachTo = effect.attachedTo?.let { recipients(scope, it).firstOrNull() }
         // woe chunk 01: an Aura token to be created attached to an object or player that is undefined (no target chosen, or the target
         // became illegal) isn't created (CR 303.4i)
@@ -1762,11 +1763,13 @@ internal object Effects {
                     }
                 }
                 val times = kind.times?.let { e.value(it) } ?: 1
-                List(times) { one }.flatten()
+                List(times.coerceAtLeast(0)) { one }.flatten() // cr 30, CR 107.1b: a negative amount is none
             }
             is ManaKind.Choose -> {
-                val among = kind.colors?.flatMap { e.colors(it) }?.distinct()?.ifEmpty { null } ?: Color.all
-                val amount = e.value(kind.amount)
+                // cr 30, CR 106.5: no color among those it says (the colors of a colorless card): mana of an undefined type, so none
+                val among = kind.colors?.flatMap { e.colors(it) }?.distinct() ?: Color.all
+                val amount = e.value(kind.amount).coerceAtLeast(0) // CR 107.1b
+                if (among.isEmpty() || amount == 0) return
                 // war chunk 04: "two mana of different colors": a colour each, all different (CR 106.1a); (owner, 2026-12-23) chosen at once
                 if (kind.combination && kind.different) minOf(amount, among.size).coerceAtLeast(0).let { n -> act.chooseColors(player, scope.self, among, n, n) }
                 else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
@@ -1967,7 +1970,11 @@ internal object Effects {
     }
 
     private fun fixOwn(e: Evaluator, mechanic: Mechanic): Mechanic = when (mechanic) {
-        is Mechanic.ModifyPowerToughness -> Mechanic.ModifyPowerToughness(fixValue(e, mechanic.power), fixValue(e, mechanic.toughness))
+        is Mechanic.ModifyPowerToughness -> {
+            // cr 30, CR 107.1b: a negative X is 0 ([Evaluator.modifier])
+            fun fixed(v: Value) = if (mentionsAffected(v)) v else Value.Fixed(e.modifier(v, mechanic.multiplied))
+            mechanic.copy(power = fixed(mechanic.power), toughness = fixed(mechanic.toughness))
+        }
         is Mechanic.SetPowerToughness -> Mechanic.SetPowerToughness(mechanic.power?.let { fixValue(e, it) }, mechanic.toughness?.let { fixValue(e, it) })
         // znr chunk 07b: "You may play X additional lands this turn": X as it resolves (CR 608.2h)
         is Mechanic.ExtraLandPlays -> mechanic.copy(amount = mechanic.amount?.let { Value.Fixed(e.value(it)) })
@@ -1977,7 +1984,7 @@ internal object Effects {
             if (m is arcanum.api.Modification.EntersWithCounters) m.copy(amount = fixValue(e, m.amount))
             // otj: "it deals that much damage plus X instead" made by an ability: X as it resolved (CR 608.2h); the replaced event's
             // own amount is read as it happens
-            else if (m is arcanum.api.Modification.AddAmount && !mentionsEvent(m.amount)) m.copy(amount = fixValue(e, m.amount))
+            else if (m is arcanum.api.Modification.AddAmount && !mentionsEvent(m.amount) && !mentionsAffected(m.amount)) m.copy(amount = Value.Fixed(e.modifier(m.amount)))
             else m
         })
         // woe chunk 08: "Spells you cast this turn … cost {X} less to cast, where X is the amount of life you lost this turn": X found as the

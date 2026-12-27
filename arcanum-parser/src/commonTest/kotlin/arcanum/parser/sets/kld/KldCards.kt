@@ -64,6 +64,7 @@ import arcanum.api.Zone
 val creature: ObjectFilter = ObjectFilter.Type(CardType.Creature)
 val land: ObjectFilter = ObjectFilter.Type(CardType.Land)
 val artifact: ObjectFilter = ObjectFilter.Type(CardType.Artifact)
+val planeswalker: ObjectFilter = ObjectFilter.Type(CardType.Planeswalker)
 val enchantment: ObjectFilter = ObjectFilter.Type(CardType.Enchantment)
 val instant: ObjectFilter = ObjectFilter.Type(CardType.Instant)
 val sorcery: ObjectFilter = ObjectFilter.Type(CardType.Sorcery)

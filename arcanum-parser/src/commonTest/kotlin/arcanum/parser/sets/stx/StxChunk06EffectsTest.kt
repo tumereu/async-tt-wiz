@@ -175,7 +175,7 @@ class StxChunk06EffectsTest {
                 targets = listOf(slot("creature", creature, min = 0))),
             loyalty(-3, draw(2)),
             loyalty(-7,
-                doing(Effect.Move(target("permanents"), Destination(Zone.Exile), preBind = "permanent", postBind = "exiled")),
+                doing(Effect.Move(target("permanents"), Destination(Zone.Exile), preBind = "permanent", postBind = "exiled", arrivedOnly = true)),
                 Step.ForEach(Each.Objects(Objects.Bound("permanent")), "each", listOf(doing(Effect.CreateToken(
                     creatureToken("Elemental", listOf(Color.Blue, Color.Red), 4, 4), n(1), Players.ControllerOf(Objects.Bound("each")))))),
                 targets = listOf(slot("permanents", and(permanentFilter), min = 0, max = 5))),
@@ -205,7 +205,9 @@ class StxChunk06EffectsTest {
             Mode(Instructions(targets = listOf(targetPlayer.copy(name = "player2", distinctFrom = listOf("player", "player3"))), steps = listOf(
                 draw(1, Players.Target("player2")), loseLife(1, Players.Target("player2"))))),
             Mode(Instructions(targets = listOf(targetPlayer.copy(name = "player3", distinctFrom = listOf("player", "player2"))), steps = listOf(
-                counters(Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("player3"))))), 1)))),
+                // CR 122.6: that player puts them
+                doing(Effect.PutCounters(Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("player3"))))), p1p1, n(1),
+                    by = Players.Target("player3")))))),
         ), min = 2, max = 2, chooser = Players.You, optional = true))),
     )
 

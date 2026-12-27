@@ -16,7 +16,9 @@ class OtjChunk09SurveilWardTest {
         modify = listOf(Modification.EntersTapped))), affects = Affected.Objects(Objects.Self))
     private fun addColorless(mana: String) = activated(cost(tap), Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(mana)!!)), Players.You)))
     private val desert = sub("Desert")
-    private fun castThisTurn(from: Zone?) = Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = from), atLeast = 1,
+    // xln fixes: "from your hand" is a card you own (CR 400.3)
+    private fun castThisTurn(from: Zone?) = Condition.HappenedThisTurn(EventPattern.Cast(if (from == Zone.Hand) ObjectFilter.OwnedBy(PlayerFilter.You)
+        else ObjectFilter.Any, PlayerFilter.You, from = from), atLeast = 1,
         measure = Measure.Events)
     private fun ward(mana: String) = Keyword.Ward(manaCost(mana))
     private val wardReminder = "(Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays"
@@ -36,8 +38,8 @@ class OtjChunk09SurveilWardTest {
         entersTapped,
         triggered(entersSelf,
             Step.Choose(Choice.Objects(and(land, you), n(1), n(1)), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Hand),
-            ifThen(Condition.ObjectMatches(Objects.Bound("chosen"), and(another, desert)), surveil(1))),
+            Step.Do(Effect.Move(Objects.Bound("chosen"), arcanum.api.Destination(Zone.Hand), preBind = "returned", arrivedOnly = true)),
+            ifThen(Condition.ObjectMatches(Objects.Bound("returned"), and(another, desert)), surveil(1))),
         addColorless("{C}{C}"),
     )
 

@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.api.ObjectFilter
 import kotlin.test.Test
 
 /** Chunk 7: Equipment (attach on an attack alone, a pump counting its own resolutions, keywords of the cards it exiled, tap on attach), mill and
@@ -172,10 +173,12 @@ class NeoChunk07EquipMillScryTest {
         activated(cost(mana("{B}"), sacrificeA(creature)), scry(2)),
         activated(cost(mana("{2}{R}"), tap),
             move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
+            // CR 400.7j, 614.6: "that card" is found where it went; it was "exiled this way" only if it really was exiled
+            Step.Bind(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), "exiled this way"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
                 Duration.EndOfTurn)),
-            ifThen(Condition.ObjectMatches(Objects.Bound("exiled"), nonland),
-                reflexive(damage(Value.Of(NumericProperty.ManaValue, Objects.Bound("exiled"), Combine.Single), toAny), targets = listOf(anyTarget)))),
+            ifThen(Condition.ObjectMatches(Objects.Bound("exiled this way"), nonland),
+                reflexive(damage(Value.Of(NumericProperty.ManaValue, Objects.Bound("exiled this way"), Combine.Single), toAny), targets = listOf(anyTarget)))),
     )
 
     // CR 603.12 (when you do), 701.17a (target player mills), 205.3 (Shrines you control, counted as it resolves)

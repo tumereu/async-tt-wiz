@@ -1,0 +1,1 @@
+3: Phased-out permanents are left alone by effects that name them, and echo is asked whenever a permanent has come under your control since your last upkeep, copies and creatures you got back included.

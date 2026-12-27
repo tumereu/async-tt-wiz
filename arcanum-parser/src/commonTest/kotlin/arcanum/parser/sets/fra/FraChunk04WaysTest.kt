@@ -27,6 +27,7 @@ import arcanum.api.Recipients
 import arcanum.api.Step
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.sets.gtc.creature
@@ -163,8 +164,7 @@ class FraChunk04WaysTest {
     ) parsesTo abilities(
             triggered(entersSelf, empower(5)),
             static(Mechanic.GainAbilities(listOf(loyalty(-4,
-                damage(2, Recipients(objects = target("permanent"))),
-                damage(2, Recipients(players = Players.Target("player"))),
+                atOnce(damage(2, Recipients(objects = target("permanent"))), damage(2, Recipients(players = Players.Target("player")))),
                 targets = listOf(slot("permanent", creatureOrPlaneswalker, min = 0), targetPlayer)))), affects = Objects.Each(and(planeswalker, you))),
         )
 

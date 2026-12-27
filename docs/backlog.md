@@ -10,6 +10,10 @@ Changes the owner wants but that are not built yet. The feature catalog
 
 ## Ready to build
 
+Owner, 2026-12-24:
+
+- See a macro's steps while the other player repeats it (HIS-279, STK-246): a tap on the notice over your main button opens the steps of the macro, read only, as its own player reviews them.
+
 Owner, 2026-12-14:
 
 - Companions (HIS-091, HIS-112): companions are not properly supported yet. When companion support is built, putting your companion into your hand (the special action of CR 702.139c) gets its own event text and play shown ("Bob put <card> into their hand"), instead of today's generic "Bob used <card>" play shown (which logs a fault, `PlayShows.special`) and "activated <card>'s ability" log line; `CastFlow.specialActionDone` has no companion case yet.

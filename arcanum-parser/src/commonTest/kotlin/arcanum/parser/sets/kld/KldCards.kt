@@ -64,6 +64,7 @@ import arcanum.api.Zone
 val creature: ObjectFilter = ObjectFilter.Type(CardType.Creature)
 val land: ObjectFilter = ObjectFilter.Type(CardType.Land)
 val artifact: ObjectFilter = ObjectFilter.Type(CardType.Artifact)
+val planeswalker: ObjectFilter = ObjectFilter.Type(CardType.Planeswalker)
 val enchantment: ObjectFilter = ObjectFilter.Type(CardType.Enchantment)
 val instant: ObjectFilter = ObjectFilter.Type(CardType.Instant)
 val sorcery: ObjectFilter = ObjectFilter.Type(CardType.Sorcery)
@@ -253,3 +254,14 @@ val payAnyAmountOfEnergy: List<Step> = listOf(
     Step.Choose(arcanum.api.Choice.Number(n(0), Value.PlayerCounters(Players.You, CounterKind.Energy)), bind = "energy", chooser = Players.You),
     Step.Pay(cost(CostPart.PayEnergy(Value.Bound("energy"))), payer = Players.You, mandatory = true, bind = "energy paid"))
 val energyPaid: Value = Value.Bound("energy")
+
+// ---- Energy payments in triggers (copied from AER's generic ones; CR 107.14, 118.12a, 603.12)
+
+/** "You may pay {E}{E}. If you do, …" */
+fun mayPayEnergy(amount: Int, vararg then: Step): Array<Step> = arrayOf(
+    Step.Pay(cost(payEnergy(amount)), payer = Players.You, bind = "paid"), ifThen(Condition.Did("paid"), *then))
+/** "[Do] unless you pay {E}" (CR 118.12a) */
+fun unlessYouPayEnergy(amount: Int, vararg steps: Step): Array<Step> = arrayOf(
+    Step.Pay(cost(payEnergy(amount)), payer = Players.You, bind = "paid"), ifThen(Condition.Not(Condition.Did("paid")), *steps))
+/** "this creature or another <filter>" as a trigger subject */
+val isSelf: ObjectFilter = ObjectFilter.Is(Objects.Self)

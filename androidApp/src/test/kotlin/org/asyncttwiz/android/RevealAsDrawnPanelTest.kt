@@ -90,7 +90,8 @@ class RevealAsDrawnPanelTest {
         assertEquals(emptyList(), reveal.about, "the source is the card drawn itself")
         assertEquals(Choices.EPIPHANY, kit.state().obj(assertIs<ObjectId.Card>(reveal.source))?.definition?.faces?.first()?.name)
         render(kit)
-        compose.onNodeWithText("You may").assertIsDisplayed()
+        // STK-285: its keyword is the title
+        compose.onNodeWithText("Miracle").assertIsDisplayed()
         compose.onNodeWithTag(CHOICE_SOURCE_TAG, useUnmergedTree = true).assertIsDisplayed()
         compose.onAllNodesWithText("Yes").onFirst().assertIsDisplayed()
         compose.onAllNodesWithText("No").onFirst().assertIsDisplayed()

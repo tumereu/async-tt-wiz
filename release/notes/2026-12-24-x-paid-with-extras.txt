@@ -1,0 +1,1 @@
+3: When you set X and then add an extra such as a kicker, the cast panel shows what pays for both, no longer for X at 0.

@@ -23,6 +23,7 @@ import arcanum.engine.decision.Decision
 import arcanum.engine.decision.DecisionId
 import arcanum.engine.input.Input
 import arcanum.engine.state.CardId
+import arcanum.engine.state.ControlSince
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.LoggedChange
@@ -82,6 +83,27 @@ class AnswerTextTest {
             listOf(Change.PendingSet(before, after)) + more, assumedBy))))
     private fun read(event: GameEvent, viewer: String) = EngineEventText.of(event, state, viewer, names, Departed.NONE)
 
+    // HIS-300, CR 701.38a: a vote says who voted for what, to both players; STK-291: the log names the vote it is one of
+    @Test fun aVoteSaysWhatWasVotedFor() {
+        val choice = Decision.ChooseObjects(DecisionId("wave/0.1"), bob, wave, listOf(cub), 1, 1, "Vote for a nonland permanent they don't control.", they = listOf(alice))
+        val voters = arcanum.engine.decision.Voting(listOf(alice, bob), listOf(arcanum.engine.decision.Vote(alice, cub)))
+        val event = event("bob", Answer.Objects(listOf(cub)), Pending(choice, resolving, voting = voters), null)
+        assertEquals("Bob voted for Bob's Ember Cub", read(event, "alice"))
+        assertEquals("You voted for your Ember Cub", read(event, "bob"))
+        val open = state.deepCopy().also { it.apply(Change.PendingSet(null, Pending(choice, resolving, voting = voters))) }
+        val line = GameLog("game", alice).decision(open).orEmpty()
+        assertTrue("a vote of [alice, bob], given so far: [alice for Ember Cub" in line, line)
+    }
+
+    // STK-291: the most votes first, those with as many in the order of their first vote; the reader is "you"
+    @Test fun theVotesAreCountedForEachPermanent() {
+        fun vote(voter: PlayerId, choice: ObjectId) = arcanum.engine.decision.Vote(voter, choice)
+        val carol = PlayerId("carol")
+        val tally = VoteTally.of(listOf(vote(alice, sage), vote(bob, cub), vote(carol, cub)))
+        assertEquals(listOf<ObjectId>(cub, sage), tally.rows.map { it.choice })
+        assertEquals(listOf("2 votes: you, Carol", "1 vote: Alice"), tally.rows.map { it.words(bob, names + ("carol" to "Carol")) })
+    }
+
     // HIS-289: Bob pays for his Ember Cub while the question goes on to Alice's Ember Sage: his answer for it, as chosen
     @Test fun aPerObjectAnswerNamesItsObjectWhileTheStepStillAsks() {
         val bobs = Pending(may(0, bob), resolving, about = listOf(cub))
@@ -138,6 +160,8 @@ class AnswerTextTest {
         assertEquals("Bob chose trample", one(Decision.ChooseOption(d, bob, wave, listOf("reach", "trample")), Answer.Option("trample")))
         assertEquals("Bob chose 3", one(Decision.ChooseNumber(d, bob, wave, 0, 5), Answer.Number(3)))
         assertEquals("Bob chose blue", one(Decision.ChooseColor(d, bob, wave, Color.all), Answer.ColorChoice(Color.Blue)))
+        // STK-287, CR 106.7: colourless chosen as a type of mana
+        assertEquals("Bob chose colorless", one(Decision.ChooseColor(d, bob, wave, listOf(Color.Green), colorless = true), Answer.Colorless))
         // STK-263: several colours chosen at once, each named
         assertEquals("Bob chose red and green", one(Decision.ChooseColors(d, bob, wave, Color.all, 2, 2), Answer.Colors(listOf(Color.Red, Color.Green))))
         assertEquals("Bob chose white, blue, black, red and green",
@@ -151,6 +175,21 @@ class AnswerTextTest {
         val secret = Decision.ChooseSubtype(d, bob, wave)
         assertEquals("Bob chose", one(secret, Answer.SubtypeChoice(Subtype("Goblin")), secret = true))
         assertEquals("You chose Goblin (secret)", one(secret, Answer.SubtypeChoice(Subtype("Goblin")), "bob", secret = true))
+    }
+
+    // HIS-288, HIS-244, CR 613.1b (push review 2026-12-24): a chosen creature that changed hands reads by who controlled it at the answer
+    @Test fun aChosenCreatureIsItsControllersAtTheAnswer() {
+        val choice = Pending(Decision.ChooseObjects(DecisionId("d"), bob, wave, listOf(cub), 1, 1, "Choose a creature"), Continuation.StateBased())
+        fun chosen(id: String) = event("bob", Answer.Objects(listOf(cub)), choice, null).copy(id = id)
+        val before = chosen("before")
+        val taken = GameEvent("taken", "p", "alice", EnginePart(0, listOf(EngineStep(null, listOf(Change.ControlStart(cub, ControlSince(bob, 1), ControlSince(alice, 3)))))))
+        val after = chosen("after")
+        val now = GameState.of(players = state.players, objects = state.objects + (cub to state.objects.getValue(cub).copy(controlSince = ControlSince(alice, 3))),
+            battlefield = state.battlefield, turn = state.turn)
+        val departed = Departed.of(listOf(before, taken, after))
+        assertEquals("Bob chose Bob's Ember Cub", EngineEventText.of(before, now, "alice", names, departed))
+        assertEquals("Bob chose your Ember Cub", EngineEventText.of(after, now, "alice", names, departed))
+        assertEquals("You chose Alice's Ember Cub", EngineEventText.of(after, now, "bob", names, departed))
     }
 
     // HIS-288 (owner, 2026-12-15): a "you may" declined reads in the card's words from the reader's side; a face-down pile by how many cards
@@ -170,6 +209,115 @@ class AnswerTextTest {
             Answer.YesNo(false), "bob"))
         assertEquals("Bob chose the face-down pile (2 cards)", one(Decision.ChooseOption(d, bob, wave, listOf("first", "second"),
             piles = Decision.Piles(listOf(cub), listOf(sage, wave), secondFaceDown = true)), Answer.Option("second")))
+    }
+
+    // HIS-062, HIS-288, CR 702.94a, 402.3 (push review 2026-12-24): Bob keeps the miracle card he draws hidden: Alice reads only that he chose,
+    // as the card's own words would tell her what he drew; Bob's own line says it. Once revealed, it is public
+    @Test fun aDeclinedMayOfACardTheReaderCantSeeSaysOnlyThatTheyChose() {
+        val top = id("bob.wonder")
+        val inLibrary = card(top, bob, Zone.Library, "Ember Wonder", 8)
+        val inHand = card(ObjectId.Card(top.card, 1), bob, Zone.Hand, "Ember Wonder", 9)
+        val pending = Pending(Decision.May(DecisionId("d"), bob, top, "You may reveal this card as you draw it."), Continuation.StateBased())
+        val drew = Change.ZoneChange(listOf(Move(inLibrary, inHand, 0, 0, meanings = listOf(Meaning.Drew))))
+        val declined = event("bob", Answer.YesNo(false), pending, null, drew)
+        assertEquals("Bob chose", read(declined, "alice"))
+        assertEquals("You didn't reveal this card as you draw it", read(declined, "bob"))
+        assertEquals("Bob chose (assumed)", read(event("alice", Answer.YesNo(false), pending, null, drew, assumedBy = alice), "alice"))
+        assertEquals("Bob chose yes · You may reveal this card as you draw it.", read(event("bob", Answer.YesNo(true), pending, null, drew), "alice"))
+        // Another question comes before the card is drawn (CR 121.2: he draws two): it still lies in his library
+        val waiting = GameState.of(listOf(PlayerState(alice, 20), PlayerState(bob, 20, library = listOf(top))), mapOf(top to inLibrary),
+            turn = TurnState(3, bob, TurnStep.Draw))
+        val asked = event("bob", Answer.YesNo(false), pending, pending.copy(decision = Decision.May(DecisionId("e"), bob, wave, "You may draw a card.")))
+        assertEquals("Bob chose", EngineEventText.of(asked, waiting, "alice", names, Departed.NONE))
+        assertEquals("You didn't reveal this card as you draw it", EngineEventText.of(asked, waiting, "bob", names, Departed.NONE))
+        // Read again once he has drawn it: it left his library in a later event
+        assertEquals("Bob chose", EngineEventText.of(asked, state, "alice", names, Departed.of(listOf(asked, declined))))
+    }
+
+    // HIS-288, CR 731.3a, 401.4 (push review 2026-12-24): Bob orders the cards of his merged creature as it goes into his library: each reads
+    // by its own card's name, in the order he chose, not by the creature's name for the one and "a card" for the other
+    @Test fun theCardsOfAMergedCreatureAreNamedEachByItsOwnName() {
+        val bear = id("bob.bear")
+        val drake = id("bob.drake")
+        val merged = card(bear, bob, Zone.Battlefield, "Stout Bear", 8).copy(statuses = listOf(arcanum.engine.state.ObjectStatus.Merged(
+            above = listOf(arcanum.engine.state.MergedPart(drake, bob, CardDefinition(Layout.Normal, listOf(FaceDefinition("Sky Drake"))), timestamp = 9)))))
+        val gone = card(ObjectId.Card(bear.card, 1), bob, Zone.Library, "Stout Bear", 10)
+        val order = Decision.ChooseObjects(DecisionId("d"), bob, wave, listOf(bear, drake), 2, 2, "Order, first on top")
+        val left = Change.ZoneChange(listOf(Move(merged, gone, 0, 0)))
+        fun ordered(vararg cards: ObjectId) = event("bob", Answer.Objects(cards.toList()), Pending(order, resolving), null, left)
+        assertEquals("You chose your Sky Drake and your Stout Bear", read(ordered(drake, bear), "bob"))
+        assertEquals("You chose your Stout Bear and your Sky Drake", read(ordered(bear, drake), "bob"))
+        // While another player still orders theirs it is on the battlefield; once it has left in a later event, as it was there
+        val waiting = GameState.of(listOf(PlayerState(alice, 20), PlayerState(bob, 20)), mapOf(bear to merged), battlefield = listOf(bear),
+            turn = TurnState(3, bob, TurnStep.PrecombatMain))
+        val asked = event("bob", Answer.Objects(listOf(drake, bear)), Pending(order, resolving), Pending(may(1, alice), resolving))
+        assertEquals("You chose your Sky Drake and your Stout Bear", EngineEventText.of(asked, waiting, "bob", names, Departed.NONE))
+        assertEquals("You chose your Sky Drake and your Stout Bear", EngineEventText.of(asked, state, "bob", names, Departed.of(listOf(asked, ordered(drake, bear)))))
+        assertEquals("Bob ordered the cards", read(ordered(drake, bear), "alice"))
+        assertEquals("Bob ordered the cards", EngineEventText.of(asked, waiting, "alice", names, Departed.NONE))
+    }
+
+    // STK-289, CR 404.3 (owner, 2026-12-25): the order Bob puts his cards in his graveyard is there for everyone to read, from the top down
+    @Test fun theOrderOfAGraveyardIsEveryonesToRead() {
+        val bolt = id("bob.bolt")
+        val board = GameState.of(listOf(PlayerState(alice, 20), PlayerState(bob, 20, graveyard = listOf(cub, bolt))),
+            mapOf(cub to card(cub, bob, Zone.Graveyard, "Ember Cub", 2), bolt to card(bolt, bob, Zone.Graveyard, "Storm Bolt", 3)),
+            turn = TurnState(3, bob, TurnStep.PrecombatMain))
+        val asked = Pending(Decision.ChooseObjects(DecisionId("d"), bob, null, listOf(cub, bolt), 2, 2, Decision.ChooseObjects.ORDER_INTO_GRAVEYARD), resolving)
+        val event = event("bob", Answer.Objects(listOf(bolt, cub)), asked, null)
+        assertEquals("Bob ordered the cards going to their graveyard, from the top: Storm Bolt, Ember Cub",
+            EngineEventText.of(event, board, "alice", names, Departed.NONE))
+        assertEquals("You ordered the cards going to your graveyard, from the top: Storm Bolt, Ember Cub",
+            EngineEventText.of(event, board, "bob", names, Departed.NONE))
+    }
+
+    // HIS-062, HIS-288 (owner, 2026-12-24), CR 401.4: the order Bob puts cards of his library in is his to know: Alice reads that he ordered them, the
+    // same whatever the order; he reads his cards in it
+    @Test fun theOrderOfALibrarysCardsIsOnlyTheirChoosersToRead() {
+        val bolt = id("bob.bolt")
+        val board = GameState.of(listOf(PlayerState(alice, 20), PlayerState(bob, 20, graveyard = listOf(cub, bolt))),
+            mapOf(cub to card(cub, bob, Zone.Graveyard, "Ember Cub", 2), bolt to card(bolt, bob, Zone.Graveyard, "Storm Bolt", 3)),
+            turn = TurnState(3, bob, TurnStep.PrecombatMain))
+        fun answered(text: String, order: List<ObjectId>, viewer: String, assumedBy: PlayerId? = null): String {
+            val asked = Pending(Decision.ChooseObjects(DecisionId("d"), bob, wave, listOf(cub, bolt), 2, 2, text), resolving)
+            val event = event(if (assumedBy == null) "bob" else "alice", Answer.Objects(order), asked, null, assumedBy = assumedBy)
+            return EngineEventText.of(event, board, viewer, names, Departed.NONE)
+        }
+        // "In any order" and costs; scry (CR 701.22a) and surveil (CR 701.25a)
+        for (text in listOf("Order, first on top", "Order on top, first on top", "Order on the bottom, first on top",
+            Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY)) {
+            assertEquals("Bob ordered the cards", answered(text, listOf(cub, bolt), "alice"), text)
+            assertEquals("Bob ordered the cards", answered(text, listOf(bolt, cub), "alice"), text)
+            assertEquals("Bob ordered the cards (assumed)", answered(text, listOf(bolt, cub), "alice", alice), text)
+            assertEquals("You chose Storm Bolt in your graveyard and Ember Cub in your graveyard", answered(text, listOf(bolt, cub), "bob"), text)
+        }
+        // The orders everyone sees keep their cards
+        for (text in listOf("Order to cast, first cast first", "Order the copies: the first one chosen goes on the Stack first"))
+            assertEquals("Bob chose Storm Bolt in Bob's graveyard and Ember Cub in Bob's graveyard", answered(text, listOf(bolt, cub), "alice"), text)
+    }
+
+    // HIS-062, HIS-288, CR 701.23e, 401.4 (owner, 2026-12-25): the cards Bob picks of his library and graveyard together: Alice reads those of the
+    // public graveyard by name and only how many of his library, the same whatever order he picked them in (the order list opens in it)
+    @Test fun aSearchOfALibraryAndGraveyardNamesOnlyTheGraveyardsCards() {
+        val bolt = id("bob.bolt")
+        val (lynx, moth, newt) = listOf("lynx", "moth", "newt").map { id("bob.$it") }
+        val library = mapOf(lynx to "Pale Lynx", moth to "Pale Moth", newt to "Pale Newt")
+        val board = GameState.of(listOf(PlayerState(alice, 20), PlayerState(bob, 20, library = library.keys.toList(), graveyard = listOf(cub, bolt))),
+            library.entries.associate { (i, name) -> i to card(i, bob, Zone.Library, name, 4) } +
+                mapOf(cub to card(cub, bob, Zone.Graveyard, "Ember Cub", 2), bolt to card(bolt, bob, Zone.Graveyard, "Storm Bolt", 3)),
+            turn = TurnState(3, bob, TurnStep.PrecombatMain))
+        fun answered(vararg picked: ObjectId, viewer: String = "alice"): String {
+            val asked = Pending(Decision.ChooseObjects(DecisionId("d"), bob, wave, library.keys.toList() + listOf(cub, bolt), picked.size, picked.size,
+                "Search your library and graveyard for five cards and exile the rest."), resolving)
+            return EngineEventText.of(event("bob", Answer.Objects(picked.toList()), asked, null), board, viewer, names, Departed.NONE)
+        }
+        val said = "Bob chose Ember Cub in Bob's graveyard, Storm Bolt in Bob's graveyard and 3 cards in Bob's library"
+        assertEquals(said, answered(moth, bolt, lynx, cub, newt))
+        assertEquals(said, answered(cub, newt, bolt, moth, lynx))
+        assertEquals("Bob chose Ember Cub in Bob's graveyard and a card in Bob's library", answered(moth, cub))
+        assertEquals("Bob chose 2 cards in Bob's library", answered(newt, lynx))
+        // He saw them as he picked: his own line names them, in his order, though they are hidden from him in his library again
+        assertEquals("You chose Pale Moth in your library, Ember Cub in your graveyard and Pale Lynx in your library", answered(moth, cub, lynx, viewer = "bob"))
     }
 
     // HIS-288 (owner, 2026-12-15), HIS-062: "its owner puts it on their choice of the top or bottom of their library" reads where the card went;

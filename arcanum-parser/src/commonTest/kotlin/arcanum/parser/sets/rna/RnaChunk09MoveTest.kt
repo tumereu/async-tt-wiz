@@ -25,6 +25,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** RNA chunk 09: moves between zones: exiles by power, from a graveyard (with life if you do, by the graveyard's owner's choice, from a single
@@ -176,7 +177,7 @@ class RnaChunk09MoveTest {
         """,
     ) parsesTo abilities(
         loyalty(1,
-            move(target("card"), Zone.Exile, postBind = "exiled"),
+            move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("exiled"), creature)), Comparison.AtLeast, n(1)), gainLife(2)),
             targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard)), min = 0, max = 2).copy(sameOwner = true)),
         ),

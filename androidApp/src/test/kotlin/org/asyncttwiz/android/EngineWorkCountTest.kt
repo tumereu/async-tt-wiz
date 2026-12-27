@@ -78,7 +78,10 @@ class EngineWorkCountTest {
     // PLAYS_ON) to his upkeep, where the order of his three Clerics' triggers is his own question (this device doesn't know him to be
     // on Quick, SYS-206). Its work grew with the turn it now covers and that judgement (layer runs 31 to 86, state copies 73 to 137,
     // option searches 10 to 16) and so did its events' bytes, more events in the same format (18,020 to 54,805); the checkpoint, now
-    // of a new turn, shrank (176,389 to 91,860)
+    // of a new turn, shrank (176,389 to 91,860). CR 702.30a (reaudit CR fixes 17): each stored turn state counts the upkeep steps each
+    // player has had (TurnState.upkeeps, for echo; 53 bytes, 94 once both have had one): 54,805 to 55,694 and 91,860 to 93,108
+    // CR 103.8a (reaudit CR fixes 29): turn 1 has no draw step, so the game before has one step and its passes fewer
+    // (476 bytes of the checkpoint's log; shorter counts in the events): 55,694 to 55,686 and 93,108 to 92,632
     @Test fun endTurnOnTheHeavyBoard() {
         val board = BenchBoard("heavy", BenchBoard.HEAVY)
         val game = board.game()
@@ -90,7 +93,7 @@ class EngineWorkCountTest {
                 "stack ${s.stack.size}"
         }
         assertEquals("turn 2 Upkeep, Bob's, priority null, decision OrderTriggers, stack 0", at, "where End turn stops")
-        assertWork(Work(layers = 86, copies = 137, searches = 16, eventBytes = 54_805, checkpointBytes = 91_860), work)
+        assertWork(Work(layers = 86, copies = 137, searches = 16, eventBytes = 55_686, checkpointBytes = 92_632), work)
     }
 
     // On the heavy board, Alice casts Storm Spark at Bob's Thornback Brute: she chooses its target; the device pays its
@@ -125,7 +128,13 @@ class EngineWorkCountTest {
         // stored crime marker, 17 bytes in its event and in the checkpoint's log (26,754 to 26,771 and 172,631 to 172,648).
         // CR 106.3 (SNC fixes 4): each mana keeps its source as it was when it made the mana (ManaUnit.sourceThen, the cast's
         // CastFacts.manaSourcesThen), the Mountain's characteristics in its events and checkpoint (26,771 to 27,805, 172,648 to 173,551)
-        assertWork(Work(layers = 749, copies = 1_008, searches = 12, eventBytes = 27_805, checkpointBytes = 173_551), work)
+        // CR 201.2, 601.2i (AKH, "you've cast another spell named ... this game"): the count of spells cast this game is kept by the name each
+        // was cast with, since a card asking may come into the game after the cast: ":Storm Spark" in its key, 12 bytes in its event and in
+        // the checkpoint (27,805 to 27,817, 173,551 to 173,563)
+        // CR 702.30a (reaudit CR fixes 17): the upkeep count in the checkpoint's turn states (TurnState.upkeeps, 6 of 53 bytes): 173,563 to 173,881
+        // CR 103.8a (reaudit CR fixes 29): turn 1 has no draw step, so the game before has one step and its passes fewer:
+        // 27,817 to 27,806 and 173,881 to 173,405
+        assertWork(Work(layers = 749, copies = 1_008, searches = 12, eventBytes = 27_806, checkpointBytes = 173_405), work)
     }
 
     // MassDeathTriggersScenariosTest's 30-creature board wipe: Alice with four Plains, a Ledger of Debts and 15 creatures,
@@ -162,6 +171,10 @@ class EngineWorkCountTest {
         }
         // CR 106.3 (SNC fixes 4): the four Plains' characteristics kept with their mana and in the wipe's cast facts
         // (ManaUnit.sourceThen, CastFacts.manaSourcesThen): 362,348 to 366,092 and 298,518 to 301,814
-        assertWork(Work(layers = 599, copies = 728, searches = 67, eventBytes = 366_092, checkpointBytes = 301_814), work)
+        // CR 201.2, 601.2i (AKH): the wipe counted by its name, ":Last Reckoning", 15 bytes: 366,092 to 366,107 and 301,814 to 301,829
+        // CR 702.30a (reaudit CR fixes 17): the upkeep count in the checkpoint's turn states (TurnState.upkeeps, 6 of 53 bytes): 301,829 to 302,147
+        // CR 103.8a (reaudit CR fixes 29): turn 1 has no draw step, so the game before has one step and its passes fewer:
+        // 366,107 to 366,096 and 302,147 to 301,671
+        assertWork(Work(layers = 599, copies = 728, searches = 67, eventBytes = 366_096, checkpointBytes = 301_671), work)
     }
 }

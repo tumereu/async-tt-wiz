@@ -43,6 +43,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -194,7 +195,7 @@ class Mh3Chunk07ConniveCrewEmergeAurasTest {
             type = "Instant",
             text = "Until end of turn, double target creature's power and it gains first strike.",
         ) to abilities(
-            spell(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0))),
+            spell(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0), multiplied = true)),
                 gains(target("creature"), Keyword.FirstStrike), targets = listOf(slot("creature", creature))),
         ),
         card(
@@ -208,7 +209,8 @@ class Mh3Chunk07ConniveCrewEmergeAurasTest {
         ) to abilities(entersTapped, addEither("R", "W")),
     )
 
-    // CR 702.119b (emerge from artifact); CR 608.2g: a spell cast from among the exiled cards while the ability resolves
+    // CR 702.119b (emerge from artifact); CR 608.2g: a spell cast from among the exiled cards while the ability resolves, each judged as the spell it would be
+    // (CR 601.3e)
     @Test
     fun clawmonstrosity() = card(
         name = "Clawmonstrosity",
@@ -225,12 +227,11 @@ class Mh3Chunk07ConniveCrewEmergeAurasTest {
         abilities(
             Keyword.Emerge(manaCost("{5}{B}{B}"), from = artifact),
             triggered(entersSelf,
-                move(Objects.LibraryCards(opponent, n(1), fromTop = true), Zone.Exile, postBind = "exiled 0"),
-                move(Objects.Random(theirs(Zone.Graveyard), n(1)), Zone.Exile, postBind = "exiled 1"),
-                move(Objects.Random(theirs(Zone.Hand), n(1)), Zone.Exile, postBind = "exiled 2"),
-                Step.Choose(arcanum.api.Choice.Objects(not(land), min = n(0), max = n(1),
-                    from = Objects.Union(listOf(Objects.Bound("exiled 0"), Objects.Bound("exiled 1"), Objects.Bound("exiled 2")))), bind = "cast", chooser = Players.You),
-                doing(Effect.Cast(Objects.Bound("cast"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+                move(Objects.LibraryCards(opponent, n(1), fromTop = true), Zone.Exile, postBind = "exiled 0").thisWay(),
+                move(Objects.Random(theirs(Zone.Graveyard), n(1)), Zone.Exile, postBind = "exiled 1").thisWay(),
+                move(Objects.Random(theirs(Zone.Hand), n(1)), Zone.Exile, postBind = "exiled 2").thisWay(),
+                doing(Effect.Cast(Objects.Union(listOf(Objects.Bound("exiled 0"), Objects.Bound("exiled 1"), Objects.Bound("exiled 2"))), PlayKind.Cast,
+                    withoutPaying = true, bind = "cast", caster = Players.You, upTo = 1, resultingSpell = nonland)),
                 targets = listOf(targetOpponent)),
         )
     }

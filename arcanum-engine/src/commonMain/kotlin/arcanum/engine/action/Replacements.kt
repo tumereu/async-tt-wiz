@@ -279,8 +279,9 @@ internal object Replacements {
                      token: ObjectId? = null): Pair<Replacement, TriggerEvent> {
         matching.firstOrNull { it.first.own }?.let { return it }
         matching.firstOrNull { (r, _) -> spellsInstruction(r) }?.let { return it }
-        matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.EntersUnderControlOf } }?.let { return it }
-        matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.EntersAsCopy } }?.let { return it }
+        // rix sweep, CR 616.1b, c: one of these must be chosen first; which of several is the affected player's choice
+        matching.filter { (r, _) -> r.mechanic.modify.any { it is Modification.EntersUnderControlOf } }.ifEmpty { null }?.let { return choose(act, it, affected, about, token) }
+        matching.filter { (r, _) -> r.mechanic.modify.any { it is Modification.EntersAsCopy } }.ifEmpty { null }?.let { return choose(act, it, affected, about, token) }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.ChangeDestination && it.to.transformed } }?.let { return it }
         // Only ask when the order can matter: modifications that just add to how something enters commute. cr 41: "enters untapped" goes last among
         // them, so one that taps it and comes to apply only once another has (it enters as a creature too) is still asked about
@@ -296,6 +297,12 @@ internal object Replacements {
             if (all != null && matching.all { (r, _) -> r.prevention != null || onlyAmount(r) }) return all
             if (preventions.size == matching.size) return preventions.sortedBy { if (it.first.prevention is Prevention.Shield) 1 else 0 }.first()
         }
+        return choose(act, matching, affected, about, token)
+    }
+
+    /** CR 616.1e: the one of [matching] that applies first, chosen by [affected] when they differ. */
+    fun choose(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?, token: ObjectId? = null): Pair<Replacement, TriggerEvent> {
+        if (matching.size < 2) return matching.first()
         // CR 616.1 (owner, 2026-12-01): identical effects (two copies of one card under one controller) give the same result in
         // any order, so they aren't asked about: the first of them stands for them all, and the player is asked only among the
         // different ones (the rest are checked again after each, CR 616.1f)
@@ -395,7 +402,9 @@ internal object Replacements {
         val id = r.effect ?: return
         val effect = act.state.effects[id] ?: return
         // neo fixes: a per-event shield covers every object of the event (CR 614.1, 616.1); it is used once, after the event's replacements
-        if (effect.usesPerEvent && eventUses != null) { eventUses += id; return }
+        // ogw chunk 02, CR 615.8: as "the next time … would deal damage" covers all the damage dealt at once, to however many recipients
+        // ogw sweep: whatever it does to that damage, preventing it or not
+        if ((effect.usesPerEvent || r.prevention != null || r.mechanic.event is arcanum.api.EventPattern.Damage) && eventUses != null) { eventUses += id; return }
         useUpEffect(act, id)
     }
 
@@ -440,6 +449,11 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
 
     override fun proposedZone(id: ObjectId): arcanum.api.Zone? = extra[id]?.zone ?: base.proposedZone(id)
 
+    override fun castFacts(id: ObjectId): arcanum.engine.state.CastFacts? = extra[id]?.cast ?: base.castFacts(id)
+
+    override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? =
+        extra[id]?.let { it.definition.faces.getOrNull(it.face)?.types } ?: base.enteringTypes(id)
+
     override fun createdBy(id: ObjectId): ObjectId? = extra[id]?.statuses?.filterIsInstance<arcanum.engine.state.ObjectStatus.CreatedBy>()?.firstOrNull()?.source
         ?: base.createdBy(id)
 
@@ -452,9 +466,14 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
  * out only when one of them reads it.
  */
 internal class EnteringBoard(
-    private val base: Board, private val id: ObjectId, private val player: PlayerId, there: () -> arcanum.engine.view.ObjectView?,
+    private val base: Board, private val id: ObjectId, private val player: PlayerId,
+    /** cr 14: its types there before type-changing effects ([Board.enteringTypes]), worked out when read; null: as printed. */
+    private val types: () -> List<arcanum.api.CardType>? = { null },
+    there: () -> arcanum.engine.view.ObjectView?,
 ) : Board by base {
     private val there by lazy(LazyThreadSafetyMode.NONE, there)
+
+    override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? = (if (id == this.id) types() else null) ?: base.enteringTypes(id)
 
     override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) there?.characteristics else null) ?: base.characteristics(id)
 

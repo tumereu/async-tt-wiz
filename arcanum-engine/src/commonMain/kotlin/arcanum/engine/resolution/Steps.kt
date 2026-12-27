@@ -6,6 +6,7 @@ import arcanum.api.Color
 import arcanum.api.Each
 import arcanum.api.Effect
 import arcanum.api.Modification
+import arcanum.api.Objects
 import arcanum.api.Step
 import arcanum.engine.CardSupport
 import arcanum.engine.action.Act
@@ -32,8 +33,8 @@ internal class Batched(
     val scope: Scope, val moves: List<PlannedMove>, val postBind: String?, val noRegeneration: Boolean = false,
     val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null, val attacking: arcanum.engine.state.TargetRef? = null,
     val attackChosen: Boolean = false,
-    /** khm fixes: the rest of the move's effect, once its objects have moved (and become these objects). */
-    val then: ((List<ObjectId>) -> Unit)? = null,
+    /** khm fixes: the rest of the move's effect, once its objects have moved (what each became). */
+    val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
 )
 
 /**
@@ -51,14 +52,11 @@ internal class Scope(
     var batch: MutableList<Batched>? = null,
     var entering: PlannedMove? = null,
 ) {
-    /** znr fixes: an optional cost the payer chose to pay as this resolves is under way ("you may [X]. If you do", "unless [player]
-     * [X]", CR 118.12, 118.12a): the payer does X by their own choice, so the spell or ability doesn't cause it. */
-    var payingChosenCost: Boolean = false
-
-    /** znr fixes: the controller of the spell or ability causing a sacrifice now, for "spells and abilities your opponents control can't
-     * cause you to sacrifice permanents" ([arcanum.engine.action.Actions.cantBeSacrificed]); null while a chosen cost is paid, which no
-     * spell or ability causes (CR 118.12, 701.21a). war chunk 05: likewise of a discard ([arcanum.engine.action.Actions.cantBeMadeToDiscard]). */
-    val sacrificeCausedBy: PlayerId? get() = if (payingChosenCost) null else cause.controller
+    /** emn fixes: the controller of the spell or ability causing a sacrifice or discard now, for "spells and abilities your opponents control can't cause you to
+     * sacrifice permanents (discard cards)" ([arcanum.engine.action.Actions.cantBeSacrificed], [arcanum.engine.action.Actions.cantBeMadeToDiscard]). The costs
+     * it contains ("you may [X]. If you do", "unless [player] [X]", ward) are its instructions too, which their payer carries out (CR 118.1, 118.12), so one that
+     * includes what it can't cause can't be paid (CR 614.17b). Another player's than [cause]'s for a cost to attack or block that player's ability asks. */
+    var causedBy: PlayerId = cause.controller
 
     val you: PlayerId get() = cause.controller
     val self: ObjectId? get() = cause.source
@@ -75,6 +73,11 @@ internal class Scope(
         val n = value(o.count).coerceAtLeast(0)
         return if (among.size <= n) among else act.randomObjects(actor, self, among, n)
     }
+    // reaudit cr 17
+    /** The objects [o] means now that an effect can do something to: not a phased-out permanent, however it is named ("it", "this creature";
+     * CR 702.26b: it's treated as though it doesn't exist). */
+    fun affected(o: arcanum.api.Objects): List<ObjectId> = objects(o).filter { act.state.obj(it)?.phasedOut != true }
+
     fun players(p: arcanum.api.Players): List<PlayerId> = eval().players(p)
     fun value(v: arcanum.api.Value): Int = eval().value(v)
     fun holds(c: arcanum.api.Condition): Boolean = eval().holds(c)
@@ -97,13 +100,28 @@ internal object Steps {
     private fun sacrificedNext(steps: List<Step>, i: Int): Boolean {
         val step = steps[i] as? Step.Choose ?: return false
         return step.choice is Choice.Objects && steps.drop(i + 1).any { later ->
-            ((later as? Step.Do)?.effect as? Effect.Sacrifice)?.objects == arcanum.api.Objects.Bound(step.bind)
+            // cr 22: "Sacrifice a creature, an artifact, and a land.": each choice is one of those sacrificed together
+            ((later as? Step.Do)?.effect as? Effect.Sacrifice)?.objects?.let { of -> val chosen = arcanum.api.Objects.Bound(step.bind)
+                of == chosen || of is arcanum.api.Objects.Union && chosen in of.parts } == true
         }
     }
 
-    fun run(scope: Scope, step: Step) = run(scope, step, sacrificing = false)
+    /** One step on its own. [Resolution] runs a resolving spell's or ability's own steps one at a time, so one of them that chooses objects
+     * a later one sacrifices ("that player sacrifices a creature or planeswalker of their choice. If the player can't, …") is looked up
+     * among them ([ownStepSacrificedNext]): one that can't be sacrificed isn't offered there either (CR 701.21a, 118.12). */
+    fun run(scope: Scope, step: Step) = run(scope, step, sacrificing = step is Step.Choose && ownStepSacrificedNext(scope, step))
+
+    /** akh chunk 05: whether [step] is one of the resolving item's own steps ([Resolution.stepsOf], the same step objects) that a later
+     * one of them sacrifices the choice of ([sacrificedNext]). */
+    private fun ownStepSacrificedNext(scope: Scope, step: Step): Boolean {
+        val steps = scope.cause.item?.let { Resolution.stepsOf(it) } ?: return false
+        val i = steps.indexOfFirst { it === step }
+        return i >= 0 && sacrificedNext(steps, i)
+    }
 
     private fun run(scope: Scope, step: Step, sacrificing: Boolean) {
+        // cr 29, CR 104.1: the game ends at once when a player wins or all but one have lost: no instruction after that is followed
+        if (arcanum.engine.setup.GameEnd.over(scope.act.state)) return
         // What the step's changes are made by, for history (D33): this scope's source and Stack item
         val recorder = scope.act.recorder
         val outer = recorder.by
@@ -147,6 +165,7 @@ internal object Steps {
                 // three cards" with two there): not asked, the choice is no
                 val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
                 if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.cardsIn(arcanum.api.Zone.Library, player).size) return
+                if (nothingToCast(scope, step.steps)) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -173,9 +192,33 @@ internal object Steps {
                 } while (times < REPEAT_LIMIT && scope.holds(step.condition))
             }
             is Step.Choose -> choose(scope, step)
+            is Step.Vote -> vote(scope, step)
             // Text a definition couldn't express: not carried out. CardSupport.manualParts names it, so the card isn't supported
             is Step.Manual -> Unit
         }
+    }
+
+    // vcube
+    /** CR 701.38a: each player votes in turn order from [Step.Vote.startingWith]; the votes given are open to the players still to vote
+     * ([Act.voting]), and are recorded together once all are in. Voting isn't targeting (CR 115.10a). */
+    private fun vote(scope: Scope, step: Step.Vote) {
+        val act = scope.act
+        val first = scope.players(step.startingWith).firstOrNull() ?: scope.you
+        val voters = act.state.playersFrom(first)
+        val e = scope.eval()
+        val options = e.inZonesOf(step.among).filter { act.state.obj(it) != null && e.matches(step.among, it) }
+        val votes = mutableListOf<arcanum.engine.decision.Vote>()
+        if (options.isNotEmpty()) voters.forEach { voter ->
+            act.voting = arcanum.engine.decision.Voting(voters, votes.toList())
+            // The card's "you" is the player it works for, another than the voter then
+            val theirs = voter != scope.you
+            val chosen = act.chooseObjects(voter, scope.self, options, 1, 1, arcanum.engine.decision.ChoiceQuestion.vote(scope.cause.item?.ability, theirs),
+                they = if (theirs) listOf(scope.you) else emptyList()).single()
+            votes += arcanum.engine.decision.Vote(voter, chosen)
+        }
+        act.voting = null
+        votes.forEach { act.record(Change.Happened(arcanum.engine.change.GameEvent.Voted(it, e.characteristics(it.choice)?.name))) }
+        scope.bind(step.bind, NamedValue.Objects(votes.map { it.choice }))
     }
 
     /** Runs [block] with [Act.askingSecretly] set when [secret] (a "secretly choose", [Step.Choose.secret]). */
@@ -212,14 +255,6 @@ internal object Steps {
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
     }
 
-    /** znr fixes: runs [block] as the payment of [step]: an optional one is the payer's own choice, not caused by the resolving spell or
-     * ability (CR 118.12, 118.12a; [Scope.payingChosenCost]); a mandatory one ("[X]. If you can't, …") is. */
-    private fun chosenCost(scope: Scope, step: Step.Pay, block: () -> Unit) {
-        val saved = scope.payingChosenCost
-        scope.payingChosenCost = !step.mandatory
-        try { block() } finally { scope.payingChosenCost = saved }
-    }
-
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
         val saved = scope.actor
         scope.actor = player
@@ -254,7 +289,7 @@ internal object Steps {
         moving.forEach { b ->
             b.scope.bind(b.postBind, NamedValue.Objects(b.moves.flatMap { moved.all(it.id) }))
         }
-        moving.forEach { b -> b.then?.invoke(b.moves.flatMap { moved.all(it.id) }) }
+        moving.forEach { b -> b.then?.invoke(moved) }
     }
 
     /**
@@ -291,7 +326,7 @@ internal object Steps {
             // objects or players, processed simultaneously: one damage event
             Effects.dealDamageTogether(scopes, damage)
         } else if (step.together) {
-            step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes, s, step.bind, sacrificedNext(step.steps, i)) }
+            step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes.filterNot { gone(it, step) }, s, step.bind, sacrificedNext(step.steps, i)) }
         } else if (step.each is Each.Objects && scopes.size > 1 && step.steps.any(::casts)) {
             // rvr fixes, CR 608.2f: casting each of several objects ("for each card exiled this way, copy it, and you may cast the copy")
             // can't be done simultaneously: the resolving spell's controller chooses the order, one object at a time
@@ -304,11 +339,13 @@ internal object Steps {
                 // Its order is chosen as it goes, so what comes after it isn't known: its question is about this object alone (STK-254)
                 askingFor(scopes[next], step.bind, listOf(scopes[next])) { run(scopes[next], step.steps) }
             }
-        } else if (step.steps.all { (it as? Step.Do)?.effect is arcanum.api.Effect.CreateToken }) {
-            // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event
-            together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, step.steps) }; it.batch = null } }
         } else {
-            scopes.forEach { askingFor(it, step.bind, scopes) { run(it, step.steps) } }
+            // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event; cr 14: those of "you may create"
+            // too (myriad, CR 702.116a), and when more is done with each ("… that attacks that opponent this turn if able", encore, CR 702.141a), after it
+            val creating = step.steps.takeWhile(::createsToken)
+            if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
+            val rest = step.steps.drop(creating.size)
+            if (rest.isNotEmpty()) scopes.forEach { if (!gone(it, step)) askingFor(it, step.bind, scopes) { run(it, rest) } }
         }
         // Names bound inside the loop become the group of all of them (CR 608.2c)
         var merged = outer
@@ -317,6 +354,17 @@ internal object Steps {
             group(scopes.mapNotNull { sc -> sc.names[name]?.takeIf { it != outer[name] } })?.let { merged = merged.with(name, it) }
         }
         scope.names = merged
+    }
+
+    /** cr 29, CR 104.5, 800.4a: whether the player this [scope] of the loop [step] over players is for has lost, and so left, since it began. */
+    private fun gone(scope: Scope, step: Step.ForEach): Boolean = step.each is Each.Players &&
+        (scope.names[step.bind] as? NamedValue.Players)?.ids?.singleOrNull()?.let { scope.act.state.player(it).lost } == true
+
+    /** Whether [step] only creates tokens, or only may. */
+    private fun createsToken(step: Step): Boolean = when (step) {
+        is Step.Do -> step.effect is arcanum.api.Effect.CreateToken
+        is Step.May -> step.steps.isNotEmpty() && step.steps.all(::createsToken)
+        else -> false
     }
 
     /** One step of a "together" loop for every player's [scopes]. "Each player may search …, put them onto the
@@ -328,12 +376,20 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
+                if (nothingToCast(sc, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
         together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, bind, scopes) { run(it, s, sacrificing) }; it.batch = null } }
+    }
+
+    /** ogw chunk 02: [steps] one after another, each for all of [scopes] at once, its zone changes and tokens one event (CR 608.2f): what a replacement
+     * does instead for several objects of one event (CR 614.6). [scope]: the replacement's own. */
+    fun runTogether(scope: Scope, scopes: List<Scope>, steps: List<Step>) {
+        if (scopes.size == 1) return run(scopes.single(), steps)
+        steps.forEachIndexed { i, step -> stepTogether(scope, scopes, step, bind = "", sacrificing = sacrificedNext(steps, i)) }
     }
 
     /**
@@ -364,7 +420,8 @@ internal object Steps {
     private fun actorOf(scope: Scope, value: NamedValue): PlayerId =
         (value as? NamedValue.Players)?.ids?.firstOrNull() ?: scope.actor
 
-    private fun group(parts: List<NamedValue>): NamedValue? {
+    /** One name's values in several loops or scopes as one: the group of all of them. */
+    fun group(parts: List<NamedValue>): NamedValue? {
         if (parts.isEmpty()) return null
         return when (val first = parts.firstOrNull { it is NamedValue.Targets } ?: parts.first()) {
             is NamedValue.Objects -> NamedValue.Objects(parts.filterIsInstance<NamedValue.Objects>().flatMap { it.ids })
@@ -405,6 +462,9 @@ internal object Steps {
                 (min..max).map { NamedValue.Number(it) }
             }
             is Choice.Option -> offered(choice, e).map { NamedValue.Option(it) }
+            // vcube chunk 01: "choose an opponent at random": a lone player needs no randomness
+            is Choice.Player -> act.state.apnap().filter { e.matches(choice.filter, it) }.map { NamedValue.Players(listOf(it)) }
+                .let { if (it.size == 1) return it.single() else it }
             else -> error("$choice can't be chosen at random")
         }
         if (options.isEmpty()) return null
@@ -415,7 +475,7 @@ internal object Steps {
     private fun choose(scope: Scope, step: Step.Choose, sacrificing: Boolean = false) {
         val act = scope.act
         // inr sweep: "an opponent chooses" with several opponents: the controller picks which one chooses (CR 102.3), not the first
-        val chooser = scope.players(step.chooser).let { all -> act.choosePlayer(scope.you, scope.self, all) } ?: return
+        val chooser = scope.players(step.chooser).let { all -> act.whoChooses(scope.you, scope.self, all) } ?: return
         val e = scope.eval()
         val source = scope.self
         // 6QKG9L: a secret choice's decision says so (Pending.secret), so a host shows its answer only to who knows it
@@ -458,11 +518,12 @@ internal object Steps {
                 val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) }
                 val e2 = scope.eval()
                 val options = pool.filter { act.state.obj(it) != null && e2.matches(choice.filter, it) &&
-                    !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.sacrificeCausedBy)) &&
+                    !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.causedBy)) &&
                     (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) } + referred
                 // gtc, dgm: "an artifact and a land": one object for each, all different, as many as can be (CR 701.21a, 609.3)
                 val oneEach = choice.oneEach?.let { filters -> { ids: List<ObjectId> -> standingForOneEach(e2, filters, ids) } }
-                val most = oneEach?.invoke(options)
+                // emn fixes, I-D18: with nothing to choose from, the number asked for stands: that none fits may be the chooser's to know
+                val most = oneEach?.invoke(options)?.takeIf { it > 0 }
                 // "from among them": the group's cards it can't choose, shown to the chooser with the options (not permanents or
                 // spells, which the table shows where they are)
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options &&
@@ -559,22 +620,22 @@ internal object Steps {
         return if (cost != null) {
             val text = arcanum.engine.decision.Texts.pay(scope.cause.item?.ability, "Pay ${Costs.describe(cost)}?")
             // I-D18: whether cards only the payer sees decide if it can be paid (filled in first when unknown)
-            var hidden = false
-            var payable = false
-            chosenCost(scope, step) { hidden = Costs.hiddenDecides(scope, payer, cost); payable = Costs.canPay(scope, payer, cost) }
+            val hidden = Costs.hiddenDecides(scope, payer, cost)
+            val payable = Costs.canPay(scope, payer, cost)
             when {
-                !payable -> PayOutcome.CouldNotPay.also { act.cannotPay(payer, scope.self, text, cost, hidden) }
+                !payable -> PayOutcome.CouldNotPay.also { act.cannotPay(payer, scope.self, text, cost, hidden, may = !step.mandatory) }
                 !step.mandatory && !act.yesNo(payer, scope.self, text, cost) -> PayOutcome.Declined
-                else -> { withActor(scope, payer) { chosenCost(scope, step) { Costs.pay(scope, payer, cost) } }; PayOutcome.Paid }
+                else -> { withActor(scope, payer) { Costs.pay(scope, payer, cost) }; PayOutcome.Paid }
             }
         } else {
-            if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
+            if (nothingToCast(scope, step.steps)) PayOutcome.CouldNotPay
+            else if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
                 val draws = act.drawsBegun
                 val damage = act.damageBegun
                 val chosenBefore = step.steps.filterIsInstance<Step.Choose>().associate { it.bind to scope.names[it.bind] }
-                withActor(scope, payer) { chosenCost(scope, step) { run(scope, step.steps) } }
+                withActor(scope, payer) { run(scope, step.steps) }
                 // CR 608.2c: "if you do" asks whether the action was performed, not whether it was chosen: steps that made no
                 // event (what they move or sacrifice is gone) and chose nothing weren't done. cr 05: a draw is done once begun, from an
                 // empty library or replaced too (CR 121.3, 118.11, 118.12); grn fixes: so is damage the player had the source deal, prevented
@@ -582,6 +643,17 @@ internal object Steps {
                 if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.drawsBegun > draws || act.damageBegun > damage) PayOutcome.Paid
                 else PayOutcome.CouldNotPay
             }
+        }
+    }
+
+    /** aer fixes: whether [steps] only cast a card the text names ("You may cast that card without paying its mana cost.") and there is none: nothing was
+     * revealed or chosen before, or it has gone (CR 400.7). There is no choice then, so none is asked (CR 608.2d). A card that is there is asked about
+     * even when it can't be cast, and so are cards looked for in a zone ("a spell from your hand"): skipping those would tell what a hidden card is. */
+    private fun nothingToCast(scope: Scope, steps: List<Step>): Boolean {
+        val cast = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.Cast ?: return false
+        return when (cast.objects) {
+            is Objects.Each, is Objects.Where, is Objects.Except, is Objects.Union, is Objects.Random -> false
+            else -> scope.objects(cast.objects).none { scope.act.state.obj(it) != null }
         }
     }
 
@@ -616,7 +688,7 @@ internal object Steps {
                 else m.copy(counters = m.counters + (modification.kind to e.value(modification.amount)))
             // cr 03: the marks it enters with ("tribute paid", CR 702.104b)
             is Modification.EntersMarked -> if (m.to in arcanum.api.MarkRules.of(modification.mark).zones) m.copy(marks = m.marks + modification.mark) else m
-            is Modification.EntersUnderControlOf -> m.copy(controller = e.players(modification.players).firstOrNull() ?: m.controller)
+            is Modification.EntersUnderControlOf -> e.players(modification.players).firstOrNull()?.let { m.under(it) } ?: m
             is Modification.EntersWithAbilities -> m.copy(abilities = m.abilities + modification.abilities)
             // mh3: what it enters as, chosen as it enters ("it becomes your choice of a 3/3 creature with flying, …", CR 614.12)
             // reaudit cr 10: with a power and toughness it is part of its copiable values (CR 613.2a)

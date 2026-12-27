@@ -120,7 +120,8 @@ internal object Fra {
     val DEALS_DAMAGE_TO_THAT_CREATURES_CONTROLLER = Regex("""(.+?) deals (\d+) damage to that (creature|permanent|spell)'s controller\.""") // rvr chunk 04: permanent; eld chunk 05a: spell
     val DEALS_DAMAGE_TO_UP_TO_ONE_AND_PLAYER = Regex("""(.+?) deals (\d+) damage to up to one target (.+?) and (\d+) damage to target player\.""")
     // afr chunk 08: also a number, and "up to five Dragon cards not named Tiamat that each have different names"
-    val SEARCH_UP_TO_X_DIFFERENT_NAMES = Regex("""[Ss]earch your library for up to (X|\w+) (.+?) (?:with|that each have) different names, reveal them, put them into your hand, then shuffle\.""")
+    // hou chunk 07: also "… with different names that each have mana value X, reveal them, …" (a quality of each found card)
+    val SEARCH_UP_TO_X_DIFFERENT_NAMES = Regex("""[Ss]earch your library for up to (X|\w+) (.+?) (?:with|that each have) different names(?: that each have (.+?))?, reveal them, put them into your hand, then shuffle\.""")
     val UNTAP_UP_TO = Regex("""Untap up to (\w+) target (.+)\.""")
     val UNTAP_ALL = Regex("""Untap all (.+)\.""")
     val UNTIL_NEXT_TURN_WHENEVER_ATTACK_OPPONENT = Regex("""Until your next turn, whenever one or more creatures attack one of your opponents, those creatures get \+(\d+)/\+(\d+) and gain (\w+) until end of turn\.""")
@@ -172,7 +173,9 @@ internal object FraPhrases {
         // fra chunk 05: "prepared spell" (CR 723.3d)
         if (phrase == "prepared spell" || phrase == "prepared") return ObjectFilter.PrepareSpell
         // fra chunk 10: "spells with mana value less than or equal to the number of creatures you control"
-        WITH_MV_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
+        // akh chunk 06: not "a land card or a creature card with mana value less than or equal to …" (the last alternative's own "with", as in
+        // Filters: the " or " split owns it)
+        WITH_MV_AT_MOST_VALUE.matchEntire(phrase)?.takeUnless { Filters.OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             val base = Filters.noun(m.groupValues[1]) ?: Filters.noun(m.groupValues[1].removeSuffix("s")) ?: return null
             // eld chunk 04c: "its" in the number is the object tested ("… the number of cards in its controller's graveyard")
             return Filters.all(base, ObjectFilter.ManaValue(Comparison.AtMost, Values.value(m.groupValues[2], its = arcanum.api.Objects.Tested) ?: return null))
@@ -186,17 +189,22 @@ internal object FraPhrases {
             return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.ZoneChange(entered, to = Zone.Battlefield)))
         }
         THAT_ATTACKED_THIS_TURN.matchEntire(phrase)?.let { m ->
-            // znr chunk 06: the blocker of a block, not the attacker it blocked (CR 509.1a)
-            val blocked = ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Any, ObjectFilter.Any), role = arcanum.api.EventRole.Object)
-            val attacked = ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any))
-            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, when (m.groupValues[2]) {
-                "blocked" -> blocked
-                "attacked" -> attacked
-                // war chunk 06: Gideon's Triumph: declared as an attacker or as a blocker this turn (CR 508.1, 509.1)
-                else -> ObjectFilter.Or(listOf(attacked, blocked))
-            })
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, attackedOrBlockedThisTurn(m.groupValues[2]))
         }
         return null
+    }
+
+    /** "attacked", "blocked" or "attacked or blocked" this turn (akh chunk 06: also "if it attacked or blocked this turn"). */
+    fun attackedOrBlockedThisTurn(verb: String): ObjectFilter {
+        // znr chunk 06: the blocker of a block, not the attacker it blocked (CR 509.1a)
+        val blocked = ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Any, ObjectFilter.Any), role = arcanum.api.EventRole.Object)
+        val attacked = ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any))
+        return when (verb) {
+            "blocked" -> blocked
+            "attacked" -> attacked
+            // war chunk 06: Gideon's Triumph: declared as an attacker or as a blocker this turn (CR 508.1, 509.1)
+            else -> ObjectFilter.Or(listOf(attacked, blocked))
+        }
     }
 
     fun events(text: String, self: Set<String>): List<EventPattern>? {

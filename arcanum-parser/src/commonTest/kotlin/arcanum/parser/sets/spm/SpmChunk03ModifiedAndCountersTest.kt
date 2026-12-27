@@ -294,7 +294,8 @@ class SpmChunk03ModifiedAndCountersTest {
         triggered(
             on(EventPattern.StepBegins(step = TurnStep.PrecombatMain, whose = PlayerFilter.Any)),
             Step.Pay(
-                steps = listOf(doing(Effect.PutCounters(objects = Objects.Self, kind = p1p1, amount = n(1)))),
+                // CR 122.6: that player puts it
+                steps = listOf(doing(Effect.PutCounters(objects = Objects.Self, kind = p1p1, amount = n(1), by = Players.EventPlayer))),
                 payer = Players.EventPlayer,
                 bind = "paid",
             ),

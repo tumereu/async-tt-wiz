@@ -240,8 +240,8 @@ class BlbChunk12LegendsAndLandsTest {
     ) parsesTo abilities(
         Keyword.Deathtouch,
         Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, one(), fromTop = true))), affects = Affected.Players(Players.You)),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(land, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You)),
+            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))),
         // reaudit fixes 22, CR 601.3e: the spell's mana value, judged as the face cast
         Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You,
             resultingSpell = ObjectFilter.ManaValue(Comparison.AtLeast, one(4)))),

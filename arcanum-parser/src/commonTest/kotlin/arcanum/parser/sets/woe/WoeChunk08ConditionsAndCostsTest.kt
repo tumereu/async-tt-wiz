@@ -210,9 +210,9 @@ class WoeChunk08ConditionsAndCostsTest {
                 doing(Effect.Search(player, ObjectFilter.SameNameAs(exiled), max = count(and(ObjectFilter.OwnedBy(PlayerFilter.Is(player)),
                     ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))), zones = zones, bind = "found", searcher = Players.You, min = n(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "from hand"),
-                move(Objects.Bound("found"), Zone.Exile),
+                Step.Do(Effect.Move(Objects.Bound("found"), arcanum.api.Destination(Zone.Exile), preBind = "exiled", arrivedOnly = true)),
                 doing(Effect.Shuffle(player)),
-                doing(Effect.Draw(player, Value.Count(Objects.Bound("from hand")))),
+                doing(Effect.Draw(player, Value.Count(Objects.Where(Objects.Bound("from hand"), ObjectFilter.Is(Objects.Bound("exiled")))))),
                 targets = listOf(slot("permanent", or(creature, ObjectFilter.Type(CardType.Planeswalker)))),
             ),
         )

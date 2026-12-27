@@ -34,8 +34,8 @@ import kotlin.test.assertTrue
 
 /**
  * STK-176: hiding an Automatum panel with its eye only takes it out of view to look at the board; shown again, it holds exactly
- * what the player had done in it: a trigger order being arranged, an X set, a division made. (Found by a worker: hiding reset
- * each of them to where the panel had opened.)
+ * what the player had done in it: a trigger order being arranged, an X set, a division made, colours tapped. (Found by a worker:
+ * hiding reset each of them to where the panel had opened.) The Remember switch: AutoplayUiTest.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-port-mdpi")
@@ -116,6 +116,19 @@ class PanelEyeKeepsInputTest {
         assertTrue(top() < 0f, "the life trigger still at the top")
         compose.onNodeWithText("OK").performClick()
         assertEquals(listOf<Answer>(triggerAnswer(listOf(life.index, draw.index))), q.answers)
+    }
+
+    // STK-176, STK-263, CR 106.1a (push review 2026-12-24): the colours tapped on are still on after the eye, and OK gives them
+    @Test fun coloursStayChosenThroughTheEye() {
+        kit.opening()
+        val q = show(Decision.ChooseColors(id("colors"), kit.me, spark(), arcanum.api.Color.all, 2, 2))
+        compose.onNodeWithText("Red").performClick()
+        compose.onNodeWithText("Blue").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("OK").assertIsEnabled()
+        hideAndShow("Automatum panel", hasText("Red"))
+        compose.onNodeWithText("OK").assertIsEnabled().performClick()
+        assertEquals(listOf<Answer>(Answer.Colors(listOf(arcanum.api.Color.Red, arcanum.api.Color.Blue))), q.answers)
     }
 
     // STK-176, STK-030, CR 601.2d: a division being made is there as it was after the eye, and OK gives it

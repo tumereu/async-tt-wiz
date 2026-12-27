@@ -40,8 +40,10 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** BRO chunk 08: damage, discard, draw, exile, life and control effects of single cards. */
@@ -78,8 +80,8 @@ class BroChunk08EffectsTest {
     ) parsesTo abilities(
         spell(
             destroy(target("land")),
-            damage(3, Recipients(players = Players.Target("opponent"))),
-            damage(1, toObjects(Objects.Each(and(creature, theirs(Players.Target("opponent")))))),
+            atOnce(damage(3, Recipients(players = Players.Target("opponent"))),
+                damage(1, toObjects(Objects.Each(and(creature, theirs(Players.Target("opponent"))))))),
             targets = listOf(targetOpponent, slot("land", and(land, theirs(Players.Target("opponent"))))),
         ),
     )
@@ -352,7 +354,7 @@ class BroChunk08EffectsTest {
             Instructions(
                 targets = listOf(targetOpponent),
                 steps = listOf(
-                    move(Objects.LibraryCards(Players.Target("opponent"), Value.Announced("X"), fromTop = true), Zone.Exile, postBind = "exiled"),
+                    move(Objects.LibraryCards(Players.Target("opponent"), Value.Announced("X"), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
                     Step.ForEach(Each.Objects(Objects.Bound("exiled")), bind = "card", steps = listOf(
                         Step.May(listOf(doing(Effect.Cast(Objects.Bound("card"), PlayKind.Play, withoutPaying = true, caster = Players.You))), player = Players.You))),
                 ),

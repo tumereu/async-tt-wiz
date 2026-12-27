@@ -1,0 +1,1 @@
+1: When your ability triggers each time an opponent draws a card, the choices it asks you no longer show which cards they drew.

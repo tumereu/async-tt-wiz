@@ -1,0 +1,1 @@
+3: A triggered ability you choose no mode for, such as one that says "choose up to one", no longer goes on the stack.

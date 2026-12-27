@@ -48,6 +48,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -80,7 +81,8 @@ class DmuChunk05WardAndConditionsTest {
         Keyword.Vigilance,
         Keyword.Ward(manaCost("{2}")),
         static(has(Keyword.Vigilance), affects = Objects.Each(and(another, sub("Zombie"), you))),
-        triggered(dies(and(another, legendary, creature, you)), doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.EventObject(arcanum.api.EventRole.After), except = listOf(
+        // the creature as it last existed on the battlefield, not its card (CR 603.10a, 608.2h, 707.2)
+        triggered(dies(and(another, legendary, creature, you)), doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.EventObject(arcanum.api.EventRole.Before), except = listOf(
             CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)),
             CopyException.PowerToughness(2, 2),
             CopyException.Colors(listOf(ColorRef.Literal(Color.Black)), add = true),
@@ -261,7 +263,7 @@ class DmuChunk05WardAndConditionsTest {
         triggered(attacksSelf,
             doing(Effect.LookAt(topCard, Players.You, bind = "seen")),
             Step.If(Condition.ObjectMatches(Objects.Bound("seen"), land), then = listOf(
-                Step.May(listOf(move(Objects.Bound("seen"), Zone.Battlefield, tapped = true, postBind = "put")), Players.You))),
+                Step.May(listOf(move(Objects.Bound("seen"), Zone.Battlefield, tapped = true, postBind = "put").thisWay()), Players.You))),
             Step.If(Condition.Not(Condition.NonEmpty("put")), then = listOf(create(creatureToken("Goblin", listOf(Color.Red), 1, 1)))),
         ),
     )

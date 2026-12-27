@@ -32,6 +32,7 @@ import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** The RIX Auras, Equipment, fight and raid cards (chunk 02). The invented names carry the oracle text of the real cards. */
@@ -109,7 +110,7 @@ class RixChunk02EnchantEquipFightRaidTest {
         triggered(enchantedDies,
             move(Objects.LibraryCards(Players.OwnerOf(dying), power(dying), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely))),
+                Affected.Objects(whileExiled()), Duration.Indefinitely))),
     )
 
     // CR 603.10a: "it" is the creature card that died (CR 400.7); 400.7f: "this card" is the Aura in its owner's graveyard, put there for being

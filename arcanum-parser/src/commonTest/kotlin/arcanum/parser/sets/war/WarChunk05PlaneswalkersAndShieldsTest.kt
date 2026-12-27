@@ -192,7 +192,7 @@ class WarChunk05PlaneswalkersAndShieldsTest {
     ) parsesTo abilities(
         Keyword.Deathtouch,
         whenThisEnters(Step.ForEach(arcanum.api.Each.Objects(Objects.Each(and(another, creature, you))), "creature", listOf(
-            untilEndOfTurn(Objects.Bound("creature"), Mechanic.ModifyPowerToughness(power(Objects.Bound("creature")), n(0))),
+            untilEndOfTurn(Objects.Bound("creature"), Mechanic.ModifyPowerToughness(power(Objects.Bound("creature")), n(0), multiplied = true)),
             gains(Objects.Bound("creature"), Keyword.Vigilance)))),
         Ability.Triggered(Trigger.On(listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Graveyard),
             EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Exile))),

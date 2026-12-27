@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -608,7 +609,7 @@ class TdmChunk13GreenTest {
                             Step.Pay(
                                 steps = listOf(
                                     doing(Effect.Reveal(objects = bound("top"))),
-                                    doing(Effect.Move(objects = bound("top"), to = Destination(zone = Zone.Hand))),
+                                    doing(Effect.Move(objects = bound("top"), to = Destination(zone = Zone.Hand))).thisWayAsItWas("put into hand this way"),
                                 ),
                                 payer = Players.You,
                                 bind = "kept",
@@ -616,7 +617,7 @@ class TdmChunk13GreenTest {
                         ),
                     ),
                     Step.If(
-                        condition = Condition.Not(condition = Condition.Did(name = "kept")),
+                        condition = Condition.Not(condition = Condition.NonEmpty("put into hand this way")),
                         then = listOf(
                             Step.May(
                                 steps = listOf(doing(Effect.Move(objects = bound("top"), to = Destination(zone = Zone.Graveyard)))),

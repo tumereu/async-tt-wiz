@@ -28,6 +28,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -190,7 +191,7 @@ class DftChunk14GreenTest {
             ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any, target = RecipientFilter(players = PlayerFilter.Opponent)))))),
         activated(cost(mana("{G}"), tap),
             Step.Choose(Choice.Objects(and(creatureOrVehicle, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "put"),
+            move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "put").thisWay(),
             Step.If(Condition.ObjectMatches(Objects.Bound("put"), artifact), then = listOf(counters(Objects.Bound("put"), 2)))),
     )
 

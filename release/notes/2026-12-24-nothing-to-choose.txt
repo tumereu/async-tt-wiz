@@ -1,0 +1,1 @@
+2: You are no longer asked a question when there is nothing to choose, such as targets for a spell cast with X = 0.

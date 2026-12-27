@@ -23,8 +23,10 @@ import arcanum.api.Step
 import arcanum.api.TokenSpec
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -79,7 +81,7 @@ class TmtChunk07FoodAndEquipmentTest {
             {2}, {T}, Sacrifice this artifact: You gain 3 life.
         """,
     ) parsesTo abilities(
-        triggered(entersSelf, damage(4, toAny), damage(3, Recipients(players = Players.You)), targets = listOf(anyTarget)),
+        triggered(entersSelf, atOnce(damage(4, toAny), damage(3, Recipients(players = Players.You))), targets = listOf(anyTarget)),
         foodAbility,
     )
 
@@ -146,8 +148,8 @@ class TmtChunk07FoodAndEquipmentTest {
         pt = "1/2",
     ) parsesTo abilities(
         triggered(entersSelf,
-            Step.May(listOf(search(sub("Food"), reveal = true), move(Objects.Bound("found"), Zone.Hand), shuffle), player = Players.You),
-            Step.If(Condition.Not(Condition.NonEmpty("found")), then = listOf(createFood()))),
+            Step.May(listOf(search(sub("Food"), reveal = true), move(Objects.Bound("found"), Zone.Hand).thisWayAsItWas("put into hand this way"), shuffle), player = Players.You),
+            Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(createFood()))),
     )
 
     // CR 608.2h: the destroyed permanent's mana value as it last existed

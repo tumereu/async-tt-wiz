@@ -4,6 +4,7 @@ import arcanum.api.Ability
 import arcanum.api.CardDefinition
 import arcanum.api.Condition
 import arcanum.api.Cost
+import arcanum.api.DamageTo
 import arcanum.api.DefinitionChecks
 import arcanum.api.Effect
 import arcanum.api.EventPattern
@@ -161,7 +162,7 @@ fun checkCostSpans(name: String, abilities: List<Ability>) {
 /**
  * Each target slot of a parsed ability knows where its phrase sits in the ability's text, or a mode's slot in the mode's
  * text ([TargetSlot.span]): every slot has one, unless its text names no target of its own (a keyword action that
- * targets, "earthbend 2", "support 2"; targets only in a reflexive trigger's sentence); it names a target ("any
+ * targets, "earthbend 2", "support 2", beside other slots' phrases too; targets only in a reflexive trigger's sentence); it names a target ("any
  * target", "up to two target creatures"), and a text's spans come in order without overlapping (slots sharing one phrase,
  * "two target creatures controlled by different players", share its span).
  */
@@ -172,7 +173,8 @@ fun checkSpans(name: String, abilities: List<Ability>) {
         for (slot in instructions.targets) {
             val span = slot.span
             if (span == null) {
-                assertEquals(emptyList(), TargetSpans.phrases(TargetSpans.ownText(text, instructions)),
+                val others = if (slot.name in TargetSpans.actionSlots(instructions)) instructions.targets.mapNotNull { it.span }.toSet() else emptySet()
+                assertEquals(emptyList(), TargetSpans.phrases(TargetSpans.ownText(text, instructions)) - others,
                     "$name: slot ${slot.name} has no span in \"$text\"")
                 continue
             }
@@ -392,6 +394,13 @@ fun whenThisEnters(vararg steps: Step, targets: List<TargetSlot> = emptyList(), 
 /** "[You] draw [n] cards." */
 fun drawCards(n: Int, players: Players = Players.You): Step = Step.Do(Effect.Draw(players, count = Value.Fixed(n)))
 
+/** One source's damage of several amounts, "N damage to … and M damage to …": [first] and [more] dealt in one damage event (CR 608.2f). */
+fun atOnce(first: Step, vararg more: Step): Step {
+    fun deal(step: Step) = (step as Step.Do).effect as Effect.DealDamage
+    more.forEach { assertEquals(deal(first).source, deal(it).source, "one source deals it all") }
+    return Step.Do(deal(first).copy(also = more.map { DamageTo(deal(it).to, deal(it).amount) }))
+}
+
 /** A target slot of objects. */
 fun objectSlot(name: String, filter: ObjectFilter, min: Int = 1) =
     TargetSlot(name = name, what = TargetKind.Objects(filter), min = Value.Fixed(min), max = Value.Fixed(1))
@@ -401,3 +410,18 @@ fun allOf(vararg filters: ObjectFilter): ObjectFilter = ObjectFilter.And(filters
 
 /** Your graveyard, as a zone filter. */
 val inYourGraveyard: List<ObjectFilter> = listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+
+/** This move with its own names for only the objects it really put into its zone ("exiled this way", CR 608.2c, 614.6: [Effect.Move.arrivedOnly]). */
+fun Step.thisWay(): Step = arrivedOnly { it }
+
+/** This move naming [name] those it really put into its zone, as they were before it ([Effect.Move.preBind]): for what is counted or asked about them. Something
+ * done to them needs [thisWayNow]: the objects as they were are gone (CR 400.7). */
+fun Step.thisWayAsItWas(name: String): Step = arrivedOnly { it.copy(preBind = name) }
+
+/** This move naming [name] the new objects of those it really put into its zone ([Effect.Move.postBind]), for what is done to them (CR 400.7j). */
+fun Step.thisWayNow(name: String): Step = arrivedOnly { it.copy(postBind = name) }
+
+private fun Step.arrivedOnly(named: (Effect.Move) -> Effect.Move): Step = Step.Do(named((this as Step.Do).effect as Effect.Move).copy(arrivedOnly = true))
+
+/** The cards named [name] while they are in exile ("for as long as it remains exiled", "from exile", "the exiled card"). */
+fun whileExiled(name: String = "exiled"): Objects = Objects.Where(Objects.Bound(name), ObjectFilter.InZone(Zone.Exile))

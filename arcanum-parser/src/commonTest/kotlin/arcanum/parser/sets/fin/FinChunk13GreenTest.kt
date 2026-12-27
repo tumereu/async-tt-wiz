@@ -34,6 +34,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -251,7 +252,7 @@ class FinChunk13GreenTest {
         """,
     ) parsesTo abilities(
         Keyword.Trample,
-        triggered(landfall, untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0))), abilityWord = "Landfall"),
+        triggered(landfall, untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0), multiplied = true)), abilityWord = "Landfall"),
     )
 
     @Test
@@ -281,8 +282,8 @@ class FinChunk13GreenTest {
     ) parsesTo abilities(
         triggered(entersSelf, mill(4, postBind = "milled"),
             Step.Choose(Choice.Objects(land, n(0), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Hand),
-            ifThen(Condition.ObjectMatches(Objects.Bound("chosen"), town), gainLife(2))),
+            move(Objects.Bound("chosen"), Zone.Hand).thisWayAsItWas("put into hand this way"),
+            ifThen(Condition.ObjectMatches(Objects.Bound("put into hand this way"), town), gainLife(2))),
     )
 
     // CR 401.5, 603.2d
@@ -299,8 +300,8 @@ class FinChunk13GreenTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = sub("Bird")),
             affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         static(Mechanic.TriggersAdditionalTime(EventPattern.ZoneChange(and(or(land, sub("Bird")), you), to = Zone.Battlefield), and(permanentFilter, you))),

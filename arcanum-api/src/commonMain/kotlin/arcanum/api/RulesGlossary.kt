@@ -497,6 +497,7 @@ object RulesGlossary {
         Triple("affinity", "Affinity", "This spell costs {1} less to cast for each permanent of the named kind you control."),
         Triple("splice", "Splice", "As you cast a spell of the named kind, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell."),
         Triple("partner-with", "Partner with", "When this creature enters, target player may put its named partner into their hand from their library, then shuffle. As commanders, the two can lead one deck together."),
+        Triple("choose-a-background", "Choose a Background", "You can have a legendary Background enchantment as a second commander. This matters only in Commander games."),
         Triple("commander-ninjutsu", "Commander ninjutsu", "Pay its commander ninjutsu cost, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand or the command zone tapped and attacking."),
         Triple("companion", "Companion", "If your deck meets its condition, you may choose this card as your companion and keep it outside the game. Once each game, you may pay {3} any time you could cast a sorcery to put it into your hand."),
         Triple("prototype", "Prototype", "You may cast this spell with different mana cost, color, and size. It keeps its abilities and types."),

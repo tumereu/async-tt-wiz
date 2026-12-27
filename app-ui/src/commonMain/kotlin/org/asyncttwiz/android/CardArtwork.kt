@@ -10,6 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.graphicsLayer
@@ -33,6 +40,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.asyncttwiz.storage.*
 import kotlin.concurrent.Volatile
+import kotlin.math.roundToInt
 import org.asyncttwiz.appui.synchronized
 import org.asyncttwiz.appui.ioDispatcher
 
@@ -109,7 +117,8 @@ fun ArtworkViewport(modifier: Modifier = Modifier, scroll: ScrollState = remembe
 
 /** Reusable ordinary native presentation, not a catalog browser or a new inspector.
  * Text is visible while missing/loading/invalid; rebind/disposal cancels the Coil request and
- * cannot display a late previous face. No HTML, name guessing, retries per frame or saved secrets. */
+ * cannot display a late previous face. No HTML, name guessing, retries per frame or saved secrets.
+ * [crop]: the picture fills the box, cut to it: a card's small picture ([smallPart] of a printing's upside-down half, SYS-072). */
 @Composable
 fun CardArtwork(reference: ArtworkReference?, fallback: String, width: Int, height: Int,
     modifier: Modifier = Modifier, service: ArtworkService? = null, crop: Boolean = false,
@@ -117,8 +126,10 @@ fun CardArtwork(reference: ArtworkReference?, fallback: String, width: Int, heig
     val context = LocalPlatformContext.current
     // A quarter-turned image is printed upright: decode it at the box's swapped size.
     val quarter = degrees % 180 != 0
-    val decodeWidth = if (quarter) height else width
-    val decodeHeight = if (quarter) width else height
+    val part = if (crop) (reference ?: previewReference)?.smallPart else null
+    fun decoded(extent: Int) = (extent * partZoom(part)).roundToInt().coerceIn(1, 4096)
+    val decodeWidth = decoded(if (quarter) height else width)
+    val decodeHeight = decoded(if (quarter) width else height)
     val request = reference?.takeIf { it.printing != null || it.customUrl != null }?.let { CardArtworkRequest(it, decodeWidth, decodeHeight) }
     val previewRequest = previewReference?.takeIf { it.printing != null || it.customUrl != null }?.let { CardArtworkRequest(it, decodeWidth, decodeHeight) }
     val availableService = service ?: PublicArtwork.current()
@@ -153,8 +164,17 @@ fun CardArtwork(reference: ArtworkReference?, fallback: String, width: Int, heig
         // SYS-072: a picture whose upside-down half this face is reads upright turned 180° more
         val turn = if ((reference ?: previewReference)?.turned == true) 180 else 0
         if (loaded == null) { if (placeholder != null) placeholder() else Text(fallback) }
-        else Image(loaded.asPainter(context), contentDescription = fallback, modifier = Modifier.fillMaxSize().turned(degrees + turn),
-            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+        else Image(loaded.asPainter(context).let { if (part == null) it else PartPainter(it, part) }, contentDescription = fallback,
+            modifier = Modifier.fillMaxSize().turned(degrees + turn), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+    }
+}
+
+/** [part] of the picture [whole] paints (shares of its size), as a picture of its own. */
+private class PartPainter(private val whole: Painter, private val part: Rect) : Painter() {
+    override val intrinsicSize: Size get() = whole.intrinsicSize.let { if (it.isSpecified) Size(it.width * part.width, it.height * part.height) else it }
+    override fun DrawScope.onDraw() {
+        val full = Size(size.width / part.width, size.height / part.height)
+        clipRect { translate(-part.left * full.width, -part.top * full.height) { with(whole) { draw(full) } } }
     }
 }
 

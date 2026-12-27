@@ -50,7 +50,7 @@ class NeoChunk10EffectsAndTriggersTest {
             move(Objects.Bound("found"), Zone.Exile, postBind = "found exiled"),
             doing(Effect.Shuffle(player)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You, total = 1, manaAsAnyColorOnly = true)),
-                Affected.Objects(Objects.Union(listOf(exiled, Objects.Bound("found exiled")))),
+                Affected.Objects(Objects.Where(Objects.Union(listOf(exiled, Objects.Bound("found exiled"))), inZone(Zone.Exile))),
                 Duration.AsLongAs(Condition.ObjectMatches(Objects.Self, you)))),
             targets = listOf(slot("card", and(cardFilter, not(basicLand()), inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Opponent)))),
         )

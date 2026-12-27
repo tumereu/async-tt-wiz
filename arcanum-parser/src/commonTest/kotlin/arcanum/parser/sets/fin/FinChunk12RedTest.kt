@@ -33,8 +33,11 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayNow
 import kotlin.test.Test
 
 /**
@@ -111,10 +114,10 @@ class FinChunk12RedTest {
         triggered(entersOrAttacksSelf,
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(6), fromTop = true), Players.You, bind = "seen")),
             Step.Choose(Choice.Objects(equipment, n(0), null, from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Battlefield),
+            move(Objects.Bound("chosen"), Zone.Battlefield).thisWayNow("put onto the battlefield this way"),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
-            ifThen(Condition.NonEmpty("chosen"), reflexive(
-                Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), n(1), from = Objects.Bound("chosen")), bind = "equipment", chooser = Players.You),
+            ifThen(Condition.NonEmpty("put onto the battlefield this way"), reflexive(
+                Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), n(1), from = Objects.Bound("put onto the battlefield this way")), bind = "equipment", chooser = Players.You),
                 Step.Choose(Choice.Objects(and(sub("Samurai"), you), n(1), n(1)), bind = "samurai", chooser = Players.You),
                 doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = Objects.Bound("samurai"))))))),
     )
@@ -201,8 +204,8 @@ class FinChunk12RedTest {
         text = "Target creature you control deals X damage to any other target and X damage to itself, where X is its power.",
     ) parsesTo abilities(
         spell(
-            damage(power(target("creature")), toAny.copy(), source = target("creature")),
-            damage(power(target("creature")), toObjects(target("creature")), source = target("creature")),
+            atOnce(damage(power(target("creature")), toAny.copy(), source = target("creature")),
+                damage(power(target("creature")), toObjects(target("creature")), source = target("creature"))),
             targets = listOf(slot("creature", creatureYouControl), anyTarget.copy(distinctFrom = listOf("creature")))),
     )
 
@@ -232,7 +235,7 @@ class FinChunk12RedTest {
         text = "At the beginning of your upkeep, each player exiles the top card of their library. Until end of turn, you may play the card you own exiled this way and each other card exiled this way with lesser mana value than it without paying their mana costs.",
     ) parsesTo abilities(
         triggered(yourUpkeep,
-            move(Objects.LibraryCards(Players.Each(PlayerFilter.Any), n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
+            move(Objects.LibraryCards(Players.Each(PlayerFilter.Any), n(1), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, withoutPaying = true, holder = PlayerFilter.You)),
                 Affected.Objects(Objects.Union(listOf(mine, Objects.Where(Objects.Bound("exiled"), and(not(ObjectFilter.OwnedBy(PlayerFilter.You)),
                     ObjectFilter.ManaValue(Comparison.Less, Value.Of(NumericProperty.ManaValue, mine, Combine.Greatest))))))), Duration.EndOfTurn))),
@@ -282,7 +285,7 @@ class FinChunk12RedTest {
         type = "Instant",
         text = "Judgment Strike deals 5 damage to target creature and X damage to that creature's controller, where X is the number of Equipment you control.",
     ) parsesTo abilities(
-        spell(damage(5, toObjects(target("creature"))), damage(count(and(equipment, you)), Recipients(players = Players.ControllerOf(target("creature")))),
+        spell(atOnce(damage(5, toObjects(target("creature"))), damage(count(and(equipment, you)), Recipients(players = Players.ControllerOf(target("creature"))))),
             targets = listOf(slot("creature", creature))),
     )
 

@@ -57,7 +57,7 @@ data class GameRepro(
                         // time, which the bundle doesn't hold: each recorded one counts as remembered here
                         autoplay = remembered(model, event),
                         // HIS-042: the line's reshuffle as the event made it (none: the game's switch off, or nothing moved)
-                        reshuffle = event.engine?.steps?.firstOrNull()?.let { it.input == null } == true))
+                        reshuffle = event.reshuffles))
                 } catch (e: Refusal) { out += Mismatch(event.id, e.reason); null }
                 if (made != null && made != event) out += Mismatch(event.id, "made differently")
             }

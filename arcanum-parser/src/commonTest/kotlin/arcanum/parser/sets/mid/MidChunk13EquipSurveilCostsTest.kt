@@ -2,6 +2,7 @@ package arcanum.parser.sets.mid
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.whenThisEnters
@@ -181,8 +182,7 @@ class MidChunk13EquipSurveilCostsTest {
         Ability.Static(listOf(selfCostChange(CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
             affects = Affected.Objects(Objects.Self), condition = Condition.Exists(and(sub("Vampire"), you), atLeast = 1)),
         spell(
-            damage(1, toObjects(target("creature"))),
-            damage(1, Recipients(players = Players.ControllerOf(target("creature")))),
+            atOnce(damage(1, toObjects(target("creature"))), damage(1, Recipients(players = Players.ControllerOf(target("creature"))))),
             draw(1),
             targets = listOf(slot("creature", creature)),
         ),

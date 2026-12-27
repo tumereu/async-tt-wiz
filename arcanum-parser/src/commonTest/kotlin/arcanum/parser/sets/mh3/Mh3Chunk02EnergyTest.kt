@@ -36,6 +36,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /*
@@ -78,7 +79,7 @@ class Mh3Chunk02EnergyTest {
         Keyword.FirstStrike,
         triggered(entersSelf,
             getEnergy(2),
-            ifThen(Condition.CastFrom(Zone.Hand, of = Objects.Self),
+            ifThen(Condition.CastFrom(Zone.Hand, of = Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You),
                 doing(Effect.RevealUntil(filter = nonland, library = Players.You, count = n(1), reveal = false, into = Zone.Exile, foundBind = "found", restBind = "rest")),
                 Step.May(listOf(doing(Effect.Cast(Objects.Bound("found"), PlayKind.Cast,
                     cost = cost(CostPart.PayEnergy(Value.Of(NumericProperty.ManaValue, Objects.Bound("found"), Combine.Single))), caster = Players.You))),
@@ -432,7 +433,7 @@ class Mh3Chunk02EnergyTest {
         """,
     ) parsesTo abilities(
         entersGetEnergy(2),
-        triggered(youCast(ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))), damage(1, eachOpponent)),
+        triggered(youCast(ObjectFilter.Not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))))), damage(1, eachOpponent)),
         activated(cost(tap, payEnergy(2)),
             move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             ifThen(Condition.NonEmpty("exiled"),
@@ -480,7 +481,7 @@ class Mh3Chunk02EnergyTest {
             getEnergy(3),
             *payAnyAmountOfEnergy.toTypedArray(),
             Step.ForEach(Each.Players(Players.Each(PlayerFilter.Any)), "player", listOf(Step.May(listOf(
-                move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("player"))))), Zone.Exile, postBind = "exiled"),
+                move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("player"))))), Zone.Exile, postBind = "exiled").thisWay(),
                 doing(Effect.Draw(Players.Bound("player"), energyPaid))), player = Players.Bound("player"))), together = true),
             ifThen(Condition.Compare(energyPaid, Comparison.AtLeast, n(7)),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),

@@ -151,7 +151,9 @@ internal object StateBasedActions {
                 toGraveyard += id
             // CR 704.5m: an Aura attached to an illegal object or player, or not attached
             // cr 12, CR 303.4d: an Aura that's also a creature first becomes unattached (704.5p, below), then, not attached, is put there too
-            if (c.subtypes.any { it.name == "Aura" } && (!c.isType(CardType.Creature) || o.attachedTo == null)) {
+            // cr 30, CR 310.10, 704.5p: a battle too, whatever else it is
+            val unattachable = c.isType(CardType.Creature) || c.isType(CardType.Battle)
+            if (c.subtypes.any { it.name == "Aura" } && (!unattachable || o.attachedTo == null)) {
                 // CR 702.103f: a bestowed Aura attached illegally or unattached becomes unattached and stops being
                 // bestowed (an exception to 704.5m)
                 if (!auraLegal(act, id)) { if (o.bestowed) unbestow += id else toGraveyard += id }
@@ -159,8 +161,8 @@ internal object StateBasedActions {
                 // CR 704.5n, p: Equipment or Fortification attached illegally, or anything else attached, becomes unattached
                 val host = (o.attachedTo as? TargetRef.Object)?.id
                 val hostChars = host?.let { view[it]?.characteristics }
-                val equipment = c.subtypes.any { it.name == "Equipment" } && !c.isType(CardType.Creature)
-                val fortification = c.subtypes.any { it.name == "Fortification" } && !c.isType(CardType.Creature)
+                val equipment = c.subtypes.any { it.name == "Equipment" } && !unattachable
+                val fortification = c.subtypes.any { it.name == "Fortification" } && !unattachable
                 val legal = host != null && state.obj(host)?.zone == Zone.Battlefield && when {
                     equipment -> hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, host)
                     fortification -> hostChars?.isType(CardType.Land) == true
@@ -177,7 +179,9 @@ internal object StateBasedActions {
                 val final = c.abilities.mapNotNull { ((it.ability as? Ability.Triggered)?.trigger as? Trigger.Chapter)?.chapters?.maxOrNull() }.maxOrNull()
                 val busy = state.stackItems.values.any { it.source == id && (it.ability as? Ability.Triggered)?.trigger is Trigger.Chapter } ||
                     state.triggered.any { it.source == id && (it.ability as? Ability.Triggered)?.trigger is Trigger.Chapter }
-                if (final != null && o.counters(CounterKind.Lore) >= final && !busy) sacrificed += id
+                if (final != null && o.counters(CounterKind.Lore) >= final && !busy &&
+                    // cr 22, CR 101.2, 701.21a: one that can't be sacrificed stays
+                    !Actions.cantBeSacrificed(act, id, null)) sacrificed += id
             }
         }
 
@@ -202,6 +206,8 @@ internal object StateBasedActions {
             view[it]?.has { m -> m == Mechanic.LegendRuleDoesntApply } != true }
             .groupBy { (view[it]?.controller ?: state.objOrThrow(it).owner) to view[it]?.characteristics?.name }
             .filter { (key, ids) -> key.second != null && ids.size >= 2 }
+            // cr 29, CR 101.4: the active player chooses first, then the others in turn order, each knowing the choices before
+            .toList().sortedBy { (key, _) -> state.apnap().indexOf(key.first) }
             .forEach { (key, ids) ->
                 val kept = (act.ask { Decision.LegendRule(it, key.first, null, key.second!!, ids) } as Answer.Keep).kept
                 require(kept in ids) { "Keep one of $ids" }
@@ -277,10 +283,11 @@ internal object StateBasedActions {
     /** rvr fixes, CR 701.3a, b: whether the permanent [id] can be attached to [host] as it is: an Aura as its enchant abilities allow, an
      * Equipment to a creature (or as its abilities allow, CR 301.5c), a Fortification to a land (CR 301.6), without protection from it
      * (CR 702.16c, d). cr 21: nothing else can be, nor an Aura or Fortification that's also a creature (CR 303.4d, 301.6), nor an Equipment
-     * that's one, unless it has reconfigure (CR 301.5c). */
+     * that's one, unless it has reconfigure (CR 301.5c); cr 30: nor any battle (CR 310.10). */
     internal fun canBeAttached(act: Act, id: ObjectId, host: TargetRef): Boolean {
         val view = act.view()
         val c = view[id]?.characteristics ?: return false
+        if (c.isType(CardType.Battle)) return false
         val creature = c.isType(CardType.Creature)
         if (c.subtypes.any { it.name == "Aura" }) return !creature && canEnchant(act, id, view[id]?.controller ?: act.state.objOrThrow(id).owner,
             view[id]?.mechanics.orEmpty().mapNotNull { a -> (a.mechanic as? Mechanic.CanEnchant)?.what }, host)
@@ -295,7 +302,7 @@ internal object StateBasedActions {
 
     /**
      * CR 303.4d, 303.4f, 704.5m: whether Aura [aura], controlled by [controller] and with enchant abilities allowing
-     * [enchant], can be attached to [host]: a permanent (not a phased-out one, CR 702.26b) other than itself or a player still in the game, each of [enchant]
+     * [enchant], can be attached to [host]: a permanent, or a card in a zone [enchant] names (not a phased-out one, CR 702.26b) other than itself or a player still in the game, each of [enchant]
      * allowing it, without protection from the Aura (CR 702.16c). Also asked of an Aura about to enter (CR 303.4f, i).
      */
     internal fun canEnchant(
@@ -304,7 +311,8 @@ internal object StateBasedActions {
     ): Boolean {
         val e = arcanum.engine.query.Evaluator(board, Context(controller, aura))
         return when (host) {
-            is TargetRef.Object -> act.state.obj(host.id)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true && host.id != aura && enchant.all { what ->
+            // vcube chunk 02: a card in the zone its enchant abilities name ("enchant creature card in a graveyard", CR 303.4a, 303.4c), else a permanent
+            is TargetRef.Object -> act.state.obj(host.id)?.let { !it.phasedOut && it.zone in enchantedZones(enchant) } == true && host.id != aura && enchant.all { what ->
                 when (what) {
                     is TargetKind.Objects -> e.matches(what.filter, host.id)
                     is TargetKind.Either -> e.matches(what.objects, host.id)
@@ -320,6 +328,17 @@ internal object StateBasedActions {
             }
         } && !protectedFrom(act, host, aura, board)
     }
+
+    // vcube chunk 02
+    /** The zones an object that an Aura with [enchant] can enchant may be in: those all of its enchant abilities name (CR 702.5c), the battlefield
+     * for one that names none (CR 109.2). */
+    internal fun enchantedZones(enchant: List<TargetKind>): Set<Zone> = enchant.map { what ->
+        when (what) {
+            is TargetKind.Objects -> arcanum.engine.query.Evaluator.zonesIn(what.filter)
+            is TargetKind.Either -> arcanum.engine.query.Evaluator.zonesIn(what.objects)
+            is TargetKind.Players -> emptySet()
+        }.ifEmpty { setOf(Zone.Battlefield) }
+    }.reduceOrNull { a, b -> a intersect b } ?: setOf(Zone.Battlefield)
 
     /** CR 702.16c, d: a permanent or player with protection can't be enchanted by an Aura, or equipped or fortified by
      * an Equipment or Fortification, with that quality. */

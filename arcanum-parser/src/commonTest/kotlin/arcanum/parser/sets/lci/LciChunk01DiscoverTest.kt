@@ -158,7 +158,9 @@ class LciChunk01DiscoverTest {
         loyalty(-3, discover(4)),
         loyalty(-6,
             move(target("cards"), Zone.Exile, postBind = "exiled"),
-            doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}")!!, times = Value.Count(Objects.Bound("exiled")))), Players.You)),
+            // CR 400.7j, 614.6: "those cards" are found where they went; only those really exiled were "exiled this way"
+            Step.Bind(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), "exiled this way"),
+            doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}")!!, times = Value.Count(Objects.Bound("exiled this way")))), Players.You)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
                 Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
             targets = listOf(slot("cards", inYourGraveyard(cardFilter), min = 0, max = null))),
@@ -303,7 +305,7 @@ class LciChunk01DiscoverTest {
         pt = "3/2",
         text = "When this creature enters, if you cast it, discover 3. ${reminder(3)}",
     ) parsesTo abilities(
-        triggered(entersSelf, discover(3), interveningIf = Condition.CastFrom(null, Objects.Self)),
+        triggered(entersSelf, discover(3), interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     /** The five Caves that enter tapped, tap for one colour and sacrifice to discover 4. */

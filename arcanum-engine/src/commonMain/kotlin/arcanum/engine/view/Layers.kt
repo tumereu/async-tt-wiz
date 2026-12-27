@@ -120,7 +120,9 @@ internal object Layers {
     fun active(state: GameState, board: Board, effect: EffectObject): Boolean = when (val d = effect.duration) {
         // mkm fix: tracked continuously, never through last known information: "for as long as this artifact remains tapped" ends
         // once it leaves the battlefield (CR 611.2b, 400.7: it is a new object), though it left tapped
-        is Duration.AsLongAs -> Evaluator(arcanum.engine.trigger.CurrentBoard(board), Context(effect.controller, effect.source, followed(state, effect))).holds(d.condition)
+        // reaudit cr 17, CR 702.26f: one tracking a permanent ends as it phases out, no longer seeing it
+        is Duration.AsLongAs -> Evaluator(arcanum.engine.trigger.CurrentBoard(board), Context(effect.controller, effect.source, followed(state, effect)))
+            .let { it.holds(d.condition) && !tracksPhasedOut(state, it, d.condition) }
         is Duration.UntilLeaves -> Evaluator(board, Context(effect.controller, effect.source, effect.names)).objects(d.objects)
             .any { state.obj(it)?.zone == Zone.Battlefield }
         // fra: while the card is where it was, or on the Stack being cast but not cast yet (CR 601.2a, 601.2i)
@@ -140,6 +142,15 @@ internal object Layers {
         is Duration.DuringNextTurnOf -> effect.createdTurn < state.turn.number &&
             state.turn.active in Evaluator(board, Context(effect.controller, effect.source, effect.names)).players(d.players)
         else -> true
+    }
+
+    /** Whether [condition] of a "for as long as" duration tracks a phased-out permanent (CR 702.26f); of alternatives, only when each does. */
+    private fun tracksPhasedOut(state: GameState, e: Evaluator, condition: arcanum.api.Condition): Boolean = when (condition) {
+        is arcanum.api.Condition.ObjectMatches -> e.objects(condition.objects).any { state.obj(it)?.phasedOut == true }
+        is arcanum.api.Condition.And -> condition.all.any { tracksPhasedOut(state, e, it) }
+        is arcanum.api.Condition.Or -> condition.any.isNotEmpty() && condition.any.all { tracksPhasedOut(state, e, it) }
+        is arcanum.api.Condition.Not -> tracksPhasedOut(state, e, condition.condition)
+        else -> false
     }
 
     /** An effect on a spell and the permanent it becomes (CR 400.7d): its names mean whichever of the two exists now. */
@@ -181,6 +192,8 @@ internal data class Partial(
     val controller: PlayerId?,
     /** Keywords it can't have (CR 613.1f). */
     val cantHave: Set<KeywordKind> = emptySet(),
+    /** vcube: [ObjectView.coloredWithAll]. */
+    val coloredWithAll: ColoredWithAll? = null,
 )
 
 /** The board part-way through the layers: the evaluator reads characteristics as far as they are worked out. */
@@ -247,11 +260,13 @@ internal class ContinuousEffect(
     /** reaudit cr 10, CR 613.7a: among the abilities of one object with the same timestamp (it got a new one): its own before those granted to it,
      * these in the order they were granted (the grant's timestamp; -1: its own). */
     val granted: Long = -1,
+    /** cr 19: the origin of the ability it gives, when it is a static ability's grant that goes on ([EffectObject.grantedAs]). */
+    val keeps: AbilityOrigin? = null,
 ) {
     fun mechanicsIn(layer: Layer) = mechanics.withIndex().filter { Layers.layerOf(it.value, cda) == layer }
 
     /** Everything it is made of, for [Layers.checkShortcuts]'s comparisons. */
-    fun parts() = listOf(key, timestamp, cda, mechanics, you, self, names, affects, locked, condition, holder, instance, effect, granted)
+    fun parts() = listOf(key, timestamp, cda, mechanics, you, self, names, affects, locked, condition, holder, instance, effect, granted, keeps)
 }
 
 /** What applying an effect would do in one layer: whether it exists, what it applies to, and to each what. */
@@ -273,7 +288,10 @@ private sealed interface Op {
     data object LoseAllCreatureTypes : Op
     /** fin: no land types (layer 4). */
     data object LoseAllLandTypes : Op
-    data class Colors(val colors: List<Color>, val add: Boolean) : Op
+    /** vcube: [withAll], the object whose effect colors every object of the game ([ColoredWithAll]). */
+    data class Colors(val colors: List<Color>, val add: Boolean, val withAll: ObjectId? = null) : Op {
+        fun on(before: List<Color>): List<Color> = Color.all.filter { it in colors || (add && it in before) }
+    }
     data class Gain(val abilities: List<AbilityInstance>) : Op
     /** rix chunk 03: [exceptMana], all but the mana abilities (CR 605.1a, 605.1b). */
     data class Lose(val keyword: KeywordKind?, val exceptMana: Boolean = false) : Op
@@ -586,7 +604,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             ContinuousEffect(
                 key = "e:${e.id.value}", timestamp = e.timestamp, cda = false, mechanics = e.mechanics, you = e.controller,
                 self = e.source, names = e.names, affects = e.affects, locked = e.locked, condition = null,
-                holder = null, instance = null, effect = e.id,
+                holder = null, instance = null, effect = e.id, keeps = e.grantedAs,
             )
         }
 
@@ -653,11 +671,12 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
 
     private fun affected(board: WorkBoard, e: ContinuousEffect): Set<ObjectId> {
         started[e.key]?.let { return it.affected }
-        val ids = e.locked ?: when (val a = e.affects) {
+        // cr 19, CR 400.7b: a grant goes on only on the spell and the permanent it becomes, not on its card anywhere else
+        val ids = (if (e.keeps == null) e.locked else e.locked?.filter { id -> state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack } }) ?: when (val a = e.affects) {
             // spm: a keyword with an alternative cost given to spells is on the cards as the spells they would be (CR 601.2a, b)
             is Affected.Objects -> if (e.mechanics.isNotEmpty() && e.mechanics.all { grantsAlternativeCost(it) })
                 evaluator(board, e).let { ev -> ev.with(ev.ctx.copy(prospectiveCast = true)) }.objects(a.objects).filter { state.obj(it)?.zone != Zone.Battlefield }
-                else evaluator(board, e).objects(a.objects)
+                else permanentsOnly(a.objects, evaluator(board, e).objects(a.objects))
             else -> emptyList()
         }
         // reaudit cr 13: a followed spell's card applies only as the permanent it became
@@ -685,7 +704,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             Mechanic.AllCreatureTypes -> Op.AllCreatureTypes
             Mechanic.LoseAllCreatureTypes -> Op.LoseAllCreatureTypes
             Mechanic.LoseAllLandTypes -> Op.LoseAllLandTypes
-            is Mechanic.SetColors -> Op.Colors(mechanic.colors.flatMap { ev.colors(it) }.distinct(), mechanic.add)
+            is Mechanic.SetColors -> Op.Colors(mechanic.colors.flatMap { ev.colors(it) }.distinct(), mechanic.add,
+                withAll = e.self.takeIf { mechanic.add && (e.affects as? Affected.Objects)?.objects == arcanum.api.EveryObject.objects })
             is Mechanic.GainAbilities -> Op.Gain(Copiable.expand(mechanic.abilities.mapIndexed { i, ability ->
                 AbilityInstance(ability, grantOrigin(e, index, i), e.timestamp)
             }))
@@ -705,7 +725,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana)
             is Mechanic.CantHaveAbility -> Op.CantHave(mechanic.keyword)
             is Mechanic.SetPowerToughness -> Op.SetPT(mechanic.power?.let { ev.value(it) }, mechanic.toughness?.let { ev.value(it) })
-            is Mechanic.ModifyPowerToughness -> Op.ModifyPT(ev.value(mechanic.power), ev.value(mechanic.toughness))
+            is Mechanic.ModifyPowerToughness -> Op.ModifyPT(ev.modifier(mechanic.power, mechanic.multiplied), ev.modifier(mechanic.toughness, mechanic.multiplied))
             Mechanic.SwitchPowerToughness -> Op.Switch
             // tla: layer 3, a name set by an effect (CR 612.8)
             is Mechanic.SetName -> Op.Name(mechanic.name)
@@ -725,6 +745,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     }
 
     private fun grantOrigin(e: ContinuousEffect, mechanic: Int, index: Int): AbilityOrigin = when {
+        e.keeps != null -> e.keeps
         e.effect != null -> AbilityOrigin.FromEffect(e.effect, mechanic, index)
         e.instance?.origin is AbilityOrigin.FromCounter -> e.instance.origin
         e.holder != null && e.instance != null -> AbilityOrigin.FromAbility(e.holder, e.instance.origin, mechanic, index)
@@ -732,6 +753,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         e.instance?.origin is AbilityOrigin.Rule && e.self != null -> AbilityOrigin.FromAbility(e.self, e.instance.origin, mechanic, index)
         else -> AbilityOrigin.FromEffect(EffectId(e.key), mechanic, index)
     }
+
+    /** cr 19: whether an effect object goes on giving what a static ability gave ([EffectObject.grantedAs]). */
+    private val keepsGrants: Boolean = state.effects.values.any { it.grantedAs != null }
 
     private fun apply(board: WorkBoard, resolved: Resolved) {
         resolved.ops.forEach { (id, ops) ->
@@ -768,8 +792,15 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             // ecl: its creature types (also every creature type from changeling) are gone; other subtypes stay
             Op.LoseAllCreatureTypes -> p.copy(chars = c.copy(allCreatureTypes = false, subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Creature }))
             Op.LoseAllLandTypes -> p.copy(chars = c.copy(subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Land }))
-            is Op.Colors -> p.copy(chars = c.copy(colors = Color.all.filter { it in op.colors || (op.add && it in c.colors) }))
-            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) }))
+            is Op.Colors -> p.copy(chars = c.copy(colors = op.on(c.colors)), coloredWithAll = when {
+                // No color chosen (CR 607.2d): nothing is added
+                op.withAll != null && op.colors.isEmpty() -> p.coloredWithAll
+                op.withAll != null -> ColoredWithAll(p.coloredWithAll?.otherwise ?: c.colors, p.coloredWithAll?.by.orEmpty() + op.withAll)
+                else -> p.coloredWithAll?.let { it.copy(otherwise = op.on(it.otherwise)) }
+            })
+            // cr 19, CR 400.7b: a grant that goes on applying and the static ability it came from give the same ability once
+            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) ||
+                keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
             is Op.Lose -> p.copy(chars = c.copy(abilities = when {
                 op.keyword != null -> c.abilities.without(op.keyword)
                 op.exceptMana -> c.abilities.filter { it.ability.isManaAbility() }
@@ -846,6 +877,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     private fun collect(board: WorkBoard): View {
         val objectMechanics = LinkedHashMap<ObjectId, MutableList<AppliedMechanic>>()
         val playerMechanics = LinkedHashMap<PlayerId, MutableList<AppliedMechanic>>()
+        // cr 22: and on abilities on the Stack, which aren't among the board's objects
+        val abilityMechanics = LinkedHashMap<ObjectId, MutableList<AppliedMechanic>>()
         val rules = mutableListOf<AppliedMechanic>()
 
         fun place(e: ContinuousEffect, mechanic: Mechanic, lockedPlayers: List<PlayerId>?) {
@@ -867,8 +900,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                     else list += applied
                 }
                 affects is Affected.Objects -> placedOn(board, e, mechanic, affects.objects)
-                    .filter { it in board.work && state.obj(it)?.phasedOut != true }
-                    .forEach { objectMechanics.getOrPut(it) { mutableListOf() } += applied }
+                    .forEach { id ->
+                        if (id in board.work) { if (state.obj(id)?.phasedOut != true) objectMechanics.getOrPut(id) { mutableListOf() } += applied }
+                        else if (id in state.stackItems) abilityMechanics.getOrPut(id) { mutableListOf() } += applied
+                    }
             }
         }
 
@@ -912,7 +947,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 id = o.id, owner = o.owner, controller = controller, zone = o.zone,
                 characteristics = board.work[o.id]?.chars?.let { withAdditionalCosts(it, objectMechanics[o.id]) }, mechanics = objectMechanics[o.id].orEmpty(),
                 summoningSick = evaluator.summoningSick(o, controller), obj = o, base = initial[o.id], copiable = copiable.values(o.id),
-                basePower = board.basePowers[o.id], statuses = viewStatuses(o, board.work[o.id]?.chars), links = links[o.id].orEmpty(),
+                basePower = board.basePowers[o.id], statuses = viewStatuses(o, board.work[o.id]?.chars, evaluator), links = links[o.id].orEmpty(),
+                coloredWithAll = board.work[o.id]?.coloredWithAll,
             )
         }
         state.stackItems.values.filter { it.kind is StackItemKind.SpellCopy }.forEach { item ->
@@ -920,10 +956,11 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 id = item.id, owner = item.controller, controller = board.work[item.id]?.controller ?: item.controller,
                 zone = Zone.Stack, characteristics = board.work[item.id]?.chars, mechanics = objectMechanics[item.id].orEmpty(),
                 summoningSick = false, obj = null, base = initial[item.id], copiable = copiable.values(item.id),
+                coloredWithAll = board.work[item.id]?.coloredWithAll,
             )
         }
         val players = state.players.associate { it.id to PlayerView(it.id, it.life, playerMechanics[it.id].orEmpty(), it.statuses) }
-        return playable(View(objects, players, GameView(state.statuses, rules), board.devotionAbilities.orEmpty()))
+        return playable(View(objects, players, GameView(state.statuses, rules), board.devotionAbilities.orEmpty(), abilityMechanics))
     }
 
     /**
@@ -961,19 +998,18 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             if (usable.isNotEmpty()) uses.getOrPut(id) { HashMap() }[player] = usable.map { it.origin }
         }
         val permitted = held.associate { o ->
-            val definition = o.obj!!.definition
-            val lands = definition.faces.isNotEmpty() && definition.faces.all { arcanum.api.CardType.Land in it.types }
-            val anyLand = definition.faces.any { arcanum.api.CardType.Land in it.types }
+            val playedAsLand = arcanum.engine.casting.Legality.landFaces(snap, o.id).isNotEmpty()
             o.id to players.associateWith { player ->
                 // reaudit fixes 22: a permission for some spells only names a card one of whose ways of casting may make such a spell (CR
-                // 601.3e); a play permission names a land with one whatever spells it is for
+                // 601.3e); cr 43: one to play it as a land names it when it can be (CR 305.1, 712.9), whatever spells it is for, and one to cast
+                // it when it can be cast some way: a land with an Adventure or disguise too (CR 716.3a, 702.168b), no other land (CR 305.9)
                 val kinds = arcanum.engine.casting.Legality.permissions(snap, player, o.id, arcanum.api.PlayKind.Cast)
-                    .filter { (_, applied) -> anyLand && (applied.mechanic as arcanum.api.Mechanic.MayPlay).how == arcanum.api.PlayKind.Play ||
-                        arcanum.engine.casting.Legality.permitsSomeSpell(snap, player, o.id, applied) }
+                    .filter { (_, applied) -> arcanum.engine.casting.Legality.permitsSomeSpell(snap, player, o.id, applied) }
                     .map { (it.second.mechanic as arcanum.api.Mechanic.MayPlay).how }
                 when {
+                    playedAsLand && arcanum.engine.casting.Legality.permissions(snap, player, o.id, arcanum.api.PlayKind.Land).isNotEmpty() -> arcanum.api.PlayKind.Play
                     arcanum.api.PlayKind.Play in kinds -> arcanum.api.PlayKind.Play
-                    kinds.isNotEmpty() && !lands -> arcanum.api.PlayKind.Cast
+                    kinds.isNotEmpty() -> arcanum.api.PlayKind.Cast
                     else -> null
                 }
             }
@@ -992,11 +1028,33 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     }
 
     /** [o]'s statuses with those the view derives: level 1 for a Class on the battlefield, a copy too, that has gained none (CR 717.2a, d). */
-    private fun viewStatuses(o: arcanum.engine.state.GameObject, chars: Characteristics?): List<arcanum.engine.state.ObjectStatus> {
+    private fun viewStatuses(o: arcanum.engine.state.GameObject, chars: Characteristics?, e: Evaluator): List<arcanum.engine.state.ObjectStatus> {
+        val echoes = if (o.zone != Zone.Battlefield) emptyList() else chars?.abilities.orEmpty().filter { it.ability is arcanum.api.Keyword.Echo }.map { it.origin }
+        if (echoes.isNotEmpty() && echoDue(o.id, echoes, e))
+            return (o.statuses + arcanum.engine.state.ObjectStatus.EchoDue).sortedBy { it.key }
         if (o.zone != Zone.Battlefield || o.statuses.any { it is arcanum.engine.state.ObjectStatus.ClassLevel } ||
             arcanum.api.Subtype("Class") !in chars?.subtypes.orEmpty()) return o.statuses
         return (o.statuses + arcanum.engine.state.ObjectStatus.ClassLevel(1)).sortedBy { it.key }
     }
+
+    /** reaudit cr 17: whether the echo of [id], a permanent with echo, is still to be asked for ([arcanum.engine.state.ObjectStatus.EchoDue]):
+     * in its controller's upkeep, not once the ability of one of its [echoes] has left the Stack since that upkeep began. */
+    private fun echoDue(id: ObjectId, echoes: List<AbilityOrigin>, e: Evaluator): Boolean {
+        if (!e.matches(arcanum.api.ObjectFilter.HasStatus(arcanum.api.Status.CameUnderControlSinceLastUpkeep), id)) return false
+        if (state.turn.step != arcanum.api.TurnStep.Upkeep || state.turn.active != e.controllerOf(id)) return true
+        reads.log = true
+        val events = state.eventsOf(state.turn.number)
+        val began = events.indexOfLast { it is arcanum.engine.change.Change.Step && it.after.upkeeps != it.before.upkeeps }
+        return events.drop(began + 1).none { change ->
+            change is arcanum.engine.change.Change.StackItemRemoved && change.item.source == id &&
+                (change.item.origin as? AbilityOrigin.Expansion)?.keyword in echoes
+        }
+    }
+
+    // vcube chunk 02
+    /** "Enchanted creature gets …" is about a permanent (CR 109.2): a card in a graveyard an Aura enchants isn't affected. */
+    private fun permanentsOnly(objects: arcanum.api.Objects, ids: List<ObjectId>): List<ObjectId> =
+        if (objects is arcanum.api.Objects.AttachedTo) ids.filter { state.obj(it)?.zone == Zone.Battlefield } else ids
 
     /** The objects a rule applies to; a permission "any player may …" ([arcanum.api.Players.Holder]) to the cards each
      * player could use it for. */
@@ -1006,7 +1064,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         // (CR 601.2a), and on the spell being cast
         if (mechanic is Mechanic.AlternativeCost) return eval.with(eval.ctx.copy(prospectiveCast = true)).objects(objects)
             .filter { state.obj(it)?.zone != Zone.Battlefield }
-        if (mechanic !is Mechanic.MayPlay) return eval.objects(objects)
+        if (mechanic !is Mechanic.MayPlay) return permanentsOnly(objects, eval.objects(objects))
         return state.players.flatMap { p -> eval.with(eval.ctx.copy(holder = p.id)).objects(objects) }.distinct()
     }
 

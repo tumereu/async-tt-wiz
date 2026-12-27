@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** GRN chunk 04: permanents: a surveil that may look at more cards, a draw replaced by a look, play from the top of the library with play
@@ -69,11 +70,13 @@ class GrnChunk04PermanentsTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(nonland, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
-        playerStatic(Mechanic.CantPlayLands(and(land, inZone(Zone.Hand))), Mechanic.CantCast(ObjectFilter.WasCast(Zone.Hand))),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        // xln fixes: "your hand", a card you own (CR 400.3)
+        playerStatic(Mechanic.CantPlayLands(and(land, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
+            Mechanic.CantCast(and(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         activated(manaCost("{3}{R}"), destroy(Objects.Self)),
     )
 
@@ -129,7 +132,7 @@ class GrnChunk04PermanentsTest {
         triggered(entersSelf,
             doing(Effect.Move(target("permanent"), Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled")),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(slot("permanent", and(another, or(creature, artifact))))),
     )
 
@@ -235,7 +238,7 @@ class GrnChunk04PermanentsTest {
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Graveyard))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely))),
+                Affected.Objects(whileExiled()), Duration.Indefinitely))),
     )
 
     // CR 614.1a, 614.11: each draw of yours is replaced, also with an empty library; the card is put into your hand, not drawn (CR 121.1)

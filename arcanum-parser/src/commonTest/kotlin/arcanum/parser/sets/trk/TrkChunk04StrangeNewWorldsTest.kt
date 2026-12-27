@@ -4,6 +4,8 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** TRK chunk 04: "Strange new worlds" (the number of differently named lands you control, CR 201.2) and the cards around it. */
@@ -47,12 +49,12 @@ class TrkChunk04StrangeNewWorldsTest {
         text = "Strange new worlds — When Ensign Varnek enters, each opponent exiles the top X cards of their library, where X is the number of differently named lands you control. For each opponent, choose a land card that player owns exiled this way. You may play the chosen cards for as long as they remain exiled.",
     ) parsesTo abilities(
         triggered(entersSelf,
-            Step.Do(Effect.Move(Objects.LibraryCards(Players.Each(PlayerFilter.Opponent), named, fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
+            Step.Do(Effect.Move(Objects.LibraryCards(Players.Each(PlayerFilter.Opponent), named, fromTop = true), Destination(Zone.Exile), postBind = "exiled")).thisWay(),
             Step.ForEach(Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "owner", together = true, steps = listOf(
                 Step.Choose(Choice.Objects(and(land, ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("owner")))), n(1), n(1), from = Objects.Bound("exiled")),
                     bind = "chosen", chooser = Players.You))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("chosen")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled("chosen")), Duration.Indefinitely)),
             abilityWord = "Strange new worlds"),
     )
 
@@ -102,8 +104,8 @@ class TrkChunk04StrangeNewWorldsTest {
     ) parsesTo abilities(
         static(Mechanic.SetPowerToughness(power = named, toughness = named), characteristicDefining = true).word(),
         Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true))), affects = Affected.Players(Players.You)),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You)),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
     )
 
     // CR 601.2f

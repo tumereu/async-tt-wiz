@@ -35,6 +35,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -335,7 +336,7 @@ class MshChunk18MulticoloredMoreTest {
         text = "Exile all creatures. Each player may put any number of creature cards from their hand onto the battlefield. Then put all cards exiled this way into their owners' hands. Exile Realms Within Realms.",
     ) parsesTo abilities(
         spell(
-            move(Objects.Each(creature), Zone.Exile, postBind = "exiled"),
+            move(Objects.Each(creature), Zone.Exile, postBind = "exiled").thisWay(),
             Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", listOf(
                 Step.Choose(Choice.Objects(and(creature, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("player")))), n(0), null),
                     bind = "chosen", chooser = Players.Bound("player")),

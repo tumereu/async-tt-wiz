@@ -70,7 +70,7 @@ internal object Battles {
      * null when nobody can be (the state-based actions then put it into the graveyard, 704.5x). */
     fun protectorAsEnters(act: Act, id: ObjectId, controller: PlayerId, subtypes: List<Subtype>): PlayerId? {
         val options = choices(act.state, controller, subtypes)
-        return if (options.size <= 1) options.firstOrNull() else act.choosePlayer(controller, id, options)
+        return act.choosePlayer(controller, id, options)
     }
 
     /**
@@ -90,7 +90,7 @@ internal object Battles {
             val current = o.protector?.takeIf { !s.player(it).lost }
             val ok = current != null && current in options
             if (ok || (current == null && id in attacked)) return@forEach
-            val chosen = if (options.size <= 1) options.firstOrNull() else act.choosePlayer(controller, id, options)
+            val chosen = act.choosePlayer(controller, id, options)
             if (chosen == null) gone += id
             else act.record(Change.ObjectUpdated(o, o.withStatus(arcanum.engine.state.ObjectStatus.Protector(chosen).key, arcanum.engine.state.ObjectStatus.Protector(chosen))))
         }

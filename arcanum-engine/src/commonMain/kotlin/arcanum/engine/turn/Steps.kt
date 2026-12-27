@@ -186,8 +186,9 @@ internal object Steps {
     /** The step after [from] in the turn of [player] (null: the next turn), skipping the declare blockers and combat damage steps
      * when no creature was declared as an attacker or put onto the battlefield attacking (CR 508.8; reaudit cr 01: also when they have
      * since left combat, they happen), adding a second combat damage step after a first-strike one (CR 510.4), and skipping steps
-     * [player] skips. */
-    private fun nextStep(s: GameState, from: TurnStep = s.turn.step, player: PlayerId = s.turn.active, passed: MutableList<TurnStep>? = null): TurnStep? {
+     * [player] skips; cr 29: also the draw step of the starting player's first turn in a two-player game (CR 103.8a: that turn, number [turn],
+     * has none, CR 500.11; an effect skipping their next one waits for another, so it isn't among the [passed]), but not an additional one. */
+    private fun nextStep(s: GameState, from: TurnStep = s.turn.step, player: PlayerId = s.turn.active, passed: MutableList<TurnStep>? = null, turn: Int = s.turn.number): TurnStep? {
         var step: TurnStep? = from
         val skipped = skippedSteps(s, player)
         while (true) {
@@ -198,6 +199,7 @@ internal object Steps {
                 TurnStep.CombatDamage -> if (s.combat?.firstStrikeStep == true && step == from) TurnStep.CombatDamage else TurnStep.EndOfCombat
                 else -> ORDER[ORDER.indexOf(step) + 1]
             }
+            if (step == TurnStep.Draw && s.hasNoDrawStep(turn)) continue
             if (step !in skipped || step == TurnStep.Cleanup) return step
             if (passed != null && step != null) passed += step
         }
@@ -238,6 +240,10 @@ internal object Steps {
             // CR 511.2: "until end of combat" effects end; CR 511.3: everything is removed from combat
             endEffects(recorder) { d, _ -> d == Duration.EndOfCombat }
             if (recorder.state.combat != null) recorder.record(Change.Combat(recorder.state.combat, null, listOf(Meaning.CombatEnded)))
+            // cr 20, CR 724.2: a control of the player during their next combat phase was for this one, not an additional one later (CR 500.8)
+            val turn = recorder.state.turn
+            val controls = turn.controls
+            if (controls.any { it.combatOnly }) recorder.record(Changes.step(recorder.state, turn.withControls(controls.filterNot { it.combatOnly })))
         }
     }
 
@@ -247,7 +253,13 @@ internal object Steps {
 
     private fun begin(recorder: Recorder, step: TurnStep) {
         val s = recorder.state
-        recorder.record(Changes.step(s, s.turn.copy(step = step), listOf(Meaning.StepBegan)))
+        // reaudit cr 17, CR 702.30a: control that changed during the untap step changed before the upkeep began
+        if (step == TurnStep.Upkeep) arcanum.engine.sba.ControlChanges.notice(recorder)
+        // cr 20, CR 724.2: as a combat phase begins, the controls of the active player for their next one made during this turn apply
+        val combatBegins = step in COMBAT && (s.turn.step !in COMBAT || s.turn.step == TurnStep.EndOfCombat)
+        val (forCombat, waiting) = s.turn.controlNext.partition { combatBegins && it.combatOnly && it.player == s.turn.active }
+        val turn = if (forCombat.isEmpty()) s.turn else s.turn.withControls(s.turn.controls + forCombat).copy(controlNext = waiting)
+        recorder.record(Changes.step(s, turn.begun(step), listOf(Meaning.StepBegan)))
         // CR 500.4: effects that last until this step end as it begins
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == step && untilStepMatches(recorder.state, d, you) }
     }
@@ -282,13 +294,14 @@ internal object Steps {
         val number = s.turn.number + 1
         // CR 724.1, 724.1a, b: control of the player whose turn actually begins applies to it, the last created winning; the
         // control of the turn before ends as this one begins
-        val (taken, waiting) = s.turn.controlNext.partition { it.player == next }
+        // cr 20, CR 724.2: one for the last turn's combat phase that had none goes on waiting
+        val (taken, waiting) = (s.turn.controls.filter { it.combatOnly } + s.turn.controlNext).partition { it.player == next }
         // reaudit cr 01: a player who skips their untap step begins the turn with the first step they don't skip (CR 500.11, 614.10;
         // 702.26m: no phasing)
         // rna chunk 07b: the steps passed over are skipped, using up skips of only that player's next such step once the turn has begun (CR 614.10a)
         val passed = mutableListOf<TurnStep>()
         val first = if (TurnStep.Untap !in skippedSteps(s, next)) TurnStep.Untap
-            else nextStep(s, from = TurnStep.Untap, player = next, passed = passed.also { it += TurnStep.Untap }) ?: TurnStep.Untap
+            else nextStep(s, from = TurnStep.Untap, player = next, passed = passed.also { it += TurnStep.Untap }, turn = number) ?: TurnStep.Untap
         val turn = TurnState(
             number = number, active = next, step = first,
             turnStarted = s.turn.turnStarted + (next to number),
@@ -302,7 +315,8 @@ internal object Steps {
             skippedTurns = skipped,
             controlNext = waiting, controlled = taken.lastOrNull(), controlledBefore = taken.dropLast(1),
             orderFrom = if (extra != null) orderFrom else null,
-        )
+            upkeeps = s.turn.upkeeps,
+        ).begun(first)
         // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order)
         val passedOver = if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()
         recorder.record(Changes.step(s, turn, listOf(Meaning.TurnBegan, Meaning.StepBegan)))
@@ -313,6 +327,11 @@ internal object Steps {
             recorder.record(Change.Ledger(next, arcanum.engine.query.Evaluator.EXTRA_TURN_BEGUN, before, before + 1))
         }
         // Their effects lasting until their next turn, or until a point in it, end as that turn would have begun
+        // reaudit cr 17, CR 702.26n: what phased out under one of them phases in during the next untap step, this turn's or a later one
+        if (passedOver.isNotEmpty()) recorder.state.battlefield.toList().forEach { id ->
+            val under = recorder.state.obj(id)?.phasedOutUnder?.takeIf { it.player in passedOver && !it.turnPassed } ?: return@forEach
+            Changes.status(recorder.state, id, under.key, under.copy(turnPassed = true))?.let(recorder::record)
+        }
         passedOver.forEach { left -> endEffects(recorder, onlyController = left) { d, _ -> keyedToYourNextTurn(d) } }
         // "Until your next turn" ends as that player's next turn begins (CR 611.2b); so does their goading (CR 701.15a)
         endEffects(recorder, onlyController = next) { d, _ -> d == Duration.UntilYourNextTurn }
@@ -346,10 +365,8 @@ internal object Steps {
                 Progress.Done -> Next.GoOn
             }
             TurnStep.Draw -> {
-                // CR 103.8a: the starting player skips the draw of their first turn in a two-player game
-                if (s.turn.number == 1 && s.skipFirstDraw) Next.Priority
                 // Through the event pipeline, so replacements of draws apply (CR 121.6, 614)
-                else when (val p = arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Draw(s.turn.active, 1, also = drawsDuring(s)))) {
+                when (val p = arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Draw(s.turn.active, 1, also = drawsDuring(s)))) {
                     is Progress.Waiting -> Next.Wait(p)
                     Progress.Done -> Next.Priority
                 }
@@ -398,13 +415,15 @@ internal object Steps {
         s.battlefield.toList().forEach { id ->
             val o = s.obj(id) ?: return@forEach
             // reaudit cr 01: the player who controlled it as it phased out (CR 502.1, 702.26a), not the one it entered under
-            val controller = o.phasedOutUnder ?: o.controller ?: o.owner
+            val under = o.phasedOutUnder
+            val due = under?.turnPassed == true || (under?.player ?: o.controller ?: o.owner) == active
             // dmu: held out while a player controls an object (CR 611.2b, 702.26b)
             val heldWhile = o.heldPhasedOutWhile?.takeIf { h -> s.obj(h.source)?.let { it.zone == Zone.Battlefield && !it.phasedOut && snap.board.controller(h.source) == h.player } == true }
             // m21: one that phased out indirectly phases in with its permanent, not by itself (CR 702.26g)
-            if (o.phasedOut && controller == active && !o.heldPhasedOut /* mh2 */ && heldWhile == null && !o.phasedOutIndirectly &&
+            if (o.phasedOut && due && !o.heldPhasedOut /* mh2 */ && heldWhile == null && !o.phasedOutIndirectly &&
                 !arcanum.engine.resolution.Effects.cantPhaseIn(s, id) /* m21 */) {
                 if (cantPhaseIn) return@forEach
+                arcanum.engine.action.Phasing.unattachFromGone(recorder, id)
                 recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
                 phasedIn += id
                 if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, "held-phased-out-while", null)?.let(recorder::record)

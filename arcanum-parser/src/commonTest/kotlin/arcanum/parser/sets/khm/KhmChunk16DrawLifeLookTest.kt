@@ -47,7 +47,7 @@ class KhmChunk16DrawLifeLookTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(youCast(not(ObjectFilter.WasCast(Zone.Hand))), draw(1)),
+        triggered(youCast(not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))))), draw(1)),
     )
 
     // CR 715.2b (chapters), 701.12 (exchange control), 608.2d (may), 205.2a (share a card type), 119.3

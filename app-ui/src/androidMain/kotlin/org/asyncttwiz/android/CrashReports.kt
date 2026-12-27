@@ -15,6 +15,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** App-private pending queue. An interrupted write is never mistaken for a complete report. */
 class CrashReportStore(private val directory: File) {
+    private companion object {
+        const val DAY_MS = 24 * 60 * 60 * 1000L
+        const val TRACE_CHARS = 40_000
+        const val LOG_CHARS = 20_000
+    }
+
     init {
         // A killed process may leave its temporary write, but never an uploadable partial report.
         directory.listFiles()?.filter { it.isFile && it.extension == "part" }?.forEach { it.delete() }
@@ -68,6 +74,27 @@ class CrashReportStore(private val directory: File) {
         } finally { part.delete() }
     }
 
+    /**
+     * Each of [exits] not recorded before (newer than the last one recorded; on the first look, of the last day) as a crash report
+     * of its own, and a line in the app log, so a problem report tells it too (prod 2026-12-24: a table that froze at each Resolve,
+     * closed by Android, left nothing on the server). Its body: the reason, the system's description and its kept trace (the
+     * threads' stacks), then the end of the app log, which still holds that run's lines.
+     */
+    @Synchronized fun recordExits(exits: List<ProcessExit>, version: String, device: String, log: String, now: Long = System.currentTimeMillis()) {
+        check(directory.isDirectory || directory.mkdirs())
+        val marker = File(directory, "exits-seen.txt")
+        val seen = runCatching { marker.readText().trim().toLong() }.getOrNull() ?: (now - DAY_MS)
+        val fresh = exits.filter { it.at > seen }.sortedBy { it.at }
+        if (fresh.isEmpty()) return
+        for (exit in fresh) {
+            val at = Instant.ofEpochMilli(exit.at).toString()
+            AppLog.warn("crash", "The app's run before ended at $at: ${exit.reason} (${exit.description.take(300)})")
+            write(CrashReport(at, version, device, redactLog("Process ended: ${exit.reason}\nTime: $at\nApp now: $version\nDevice: $device\n" +
+                "Description: ${exit.description}\n\n${exit.trace.take(TRACE_CHARS)}\n\nApp log, latest lines:\n${log.takeLast(LOG_CHARS)}")))
+        }
+        marker.writeText(fresh.maxOf { it.at }.toString())
+    }
+
     /** One attempt per file per start. Only success or a permanent daily-cap rejection drops it. */
     suspend fun upload(files: List<File> = pending(), send: suspend (CrashReport) -> Boolean) {
         for (file in files) {
@@ -115,9 +142,13 @@ actual object DebugCrashes {
         if (!Diagnostics.enabled || store != null) return
         val reports = CrashReportStore(hooks.directory)
         store = reports
-        pending = reports.pending()
         val version = "${AppBuild.VERSION_NAME} (${AppBuild.VERSION_CODE}) ${AppBuild.BUILD_TYPE}; commit ${AppBuild.GIT_COMMIT}"
         val device = "${deviceModel()}; ${osVersion()}"
+        // A run the system closed (not responding) or that crashed natively never reached the handler below
+        try { reports.recordExits(hooks.exits(), version, device, AppLog.text()) } catch (failure: Exception) {
+            AppLog.warn("crash", "The app's earlier runs' ends couldn't be read", failure)
+        }
+        pending = reports.pending()
         Thread.setDefaultUncaughtExceptionHandler(CrashExceptionHandler(reports,
             Thread.getDefaultUncaughtExceptionHandler(), version, device, enabled = { Diagnostics.enabled },
             automatum = { AutomatumReports.text() }))

@@ -188,7 +188,7 @@ class MshChunk15GreenTest {
         pt = "3/2",
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You), affects = Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You), affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         triggered(entersSelf, create(TokenSpec.Defined(FaceDefinition("Sabre", colorIndicator = listOf(Color.Green), supertypes = listOf(Supertype.Legendary),
             types = listOf(CardType.Creature), subtypes = listOf(Subtype("Cat")), power = PrintedNumber.Fixed(2), toughness = PrintedNumber.Fixed(2),
             abilities = listOf(triggered(landfall, counters(Objects.Self), abilityWord = "Landfall")))))),
@@ -241,7 +241,7 @@ class MshChunk15GreenTest {
         """,
         pt = "1/1",
     ) parsesTo abilities(
-        static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You), affects = Objects.Each(and(land, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You), affects = Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         triggered(landfall, create(TokenSpec.Defined(FaceDefinition("Underling", colorIndicator = listOf(Color.Green), types = listOf(CardType.Creature),
             subtypes = listOf(Subtype("Minion")), power = PrintedNumber.Fixed(1), toughness = PrintedNumber.Fixed(1),
             abilities = listOf(triggered(attacksSelf, Step.May(listOf(mill(1)), player = Players.You))))), bind = "created"),

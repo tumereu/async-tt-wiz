@@ -36,6 +36,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** lci chunk 09: life-loss doubling, "this way" conditions, lands that become creatures, linked exiles and restricted mana. */
@@ -78,7 +79,7 @@ class LciChunk09ConditionsAndManaTest {
     ) parsesTo abilities(
         triggered(entersSelf, draw(1),
             Step.Choose(Choice.Objects(and(land, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "returned"),
+            move(Objects.Bound("chosen"), Zone.Battlefield, postBind = "returned").thisWay(),
             ifThen(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("returned"), cave)), Comparison.AtLeast, n(1)), gainLife(4))),
         static(Mechanic.Replacement(EventPattern.ZoneChange(and(land, you), to = Zone.Battlefield), modify = listOf(Modification.EntersUntapped))),
     )
@@ -231,7 +232,7 @@ class LciChunk09ConditionsAndManaTest {
             Step.Do(Effect.Move(Objects.Each(and(creature, inZone(Zone.Graveyard), not(ObjectFilter.Is(Objects.Bound("sacrificed"))))),
                 Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.Each(and(creature, inZone(Zone.Graveyard),
                     not(ObjectFilter.Is(Objects.Bound("sacrificed"))))))))),
-            interveningIf = Condition.CastFrom(null, Objects.Self)),
+            interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 106.6, 106.6a: only for a creature spell of the chosen type, which can't be countered

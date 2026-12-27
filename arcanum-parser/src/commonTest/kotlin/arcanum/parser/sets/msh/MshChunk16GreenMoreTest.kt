@@ -49,7 +49,7 @@ class MshChunk16GreenMoreTest {
         """,
     ) parsesTo abilities(
         Ability.Spell(Instructions(modes = modes(
-            mode(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), toughness(target("creature")))),
+            mode(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), toughness(target("creature")), multiplied = true)),
                 targets = listOf(slot("creature", creature))),
             mode(Step.Do(Effect.Fight(target("creature"), target("second creature"))),
                 targets = listOf(slot("creature", creatureYouControl), slot("second creature", creatureOpponentControls))),

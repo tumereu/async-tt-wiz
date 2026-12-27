@@ -59,6 +59,8 @@ import arcanum.parser.sets.gtc.targetOpponent
 import arcanum.parser.sets.gtc.targetPlayer
 import arcanum.parser.sets.gtc.untilEndOfTurn
 import arcanum.parser.sets.gtc.you
+import arcanum.parser.cube.thisWay
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /**
@@ -204,7 +206,7 @@ class DgmChunk06MulticoloredBTest {
         // reaudit fixes 22, CR 601.3e: "instant and sorcery spells" is the spell's kind, judged as the face cast
         Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = instantOrSorcery)),
             affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))),
-        Ability.Triggered(Trigger.On(EventPattern.Cast(ObjectFilter.And(listOf(instantOrSorcery, ObjectFilter.Category(ObjectCategory.Spell))), by = PlayerFilter.You, from = Zone.Library)),
+        Ability.Triggered(Trigger.On(EventPattern.Cast(ObjectFilter.And(listOf(instantOrSorcery, ObjectFilter.Category(ObjectCategory.Spell), ObjectFilter.OwnedBy(PlayerFilter.You))), by = PlayerFilter.You, from = Zone.Library)),
             steps(Step.Do(Effect.CopySpell(Objects.EventObject(EventRole.Object), Players.You, newTargets = true)))),
     )
 
@@ -238,8 +240,8 @@ class DgmChunk06MulticoloredBTest {
         Ability.Spell(Instructions(
             targets = listOf(slot("card", ObjectFilter.And(listOf(creature, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))), anyTarget),
             steps = listOf(
-                Step.Do(Effect.Move(Objects.Target("card"), Destination(Zone.Hand))),
-                Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.Of(NumericProperty.Power, Objects.Target("card"), Combine.Single), source = Objects.Self)),
+                Step.Do(Effect.Move(Objects.Target("card"), Destination(Zone.Hand))).thisWayAsItWas("put into hand this way"),
+                Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.Of(NumericProperty.Power, Objects.Bound("put into hand this way"), Combine.Single), source = Objects.Self)),
             ),
         )),
     )
@@ -396,7 +398,7 @@ class DgmChunk06MulticoloredBTest {
                 steps = listOf(
                     Step.Do(Effect.Reveal(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), owned))), bind = "revealed")),
                     Step.Choose(Choice.Objects(ObjectFilter.Not(land), n(0), Value.Announced("X"), from = Objects.Bound("revealed")), bind = "chosen", chooser = Players.You),
-                    Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
+                    Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")).thisWay(),
                     Step.Do(Effect.Search(opponent, ObjectFilter.SameNameAs(Objects.Bound("exiled")),
                         max = Value.Count(Objects.Each(ObjectFilter.And(listOf(owned, ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.InZone(Zone.Hand),
                             ObjectFilter.InZone(Zone.Library))))))),

@@ -49,10 +49,26 @@ internal object EventMatcher {
         else -> filter
     }
 
+    /** The objects [item], a spell or ability just put on the Stack, targets, of those [filter] says the event is about ("a spell that targets a
+     * creature you control": not its other targets); null for none. */
+    private fun targetedBy(e: Evaluator, filter: ObjectFilter?, item: arcanum.engine.state.StackItem?): RoleObjects? {
+        val about = ((filter as? ObjectFilter.And)?.all ?: listOf(filter)).mapNotNull { (it as? ObjectFilter.Targets)?.objects }.map { e.objects(it).toSet() }
+        return item?.targets?.values.orEmpty().flatten().mapNotNull { (it as? TargetRef.Object)?.id }.distinct().filter { id -> about.all { id in it } }
+            .takeIf { it.isNotEmpty() }?.let { RoleObjects(EventRole.Targeted, it) }
+    }
+
     fun instances(e: Evaluator, pattern: EventPattern, change: Change, proposed: Boolean = false, door: Int? = null, history: Boolean = false): List<TriggerEvent> =
         // snc: counters put on several objects at once (one event, CR 122.6): every part's occurrences (CR 603.2c)
         if (change is Change.Simultaneous) change.parts.flatMap { instances(e, pattern, it, proposed, door, history) }
         else partInstances(e, pattern, change, proposed, door, history)
+
+    /** cr 28: [e] reading the source of [d], damage of the [history], as it was when it dealt it, its controller then too (CR 702.173a, 702.76a,
+     * 608.2h): not as it has become since. */
+    private fun sourceThen(e: Evaluator, d: arcanum.engine.change.DamageDealt, history: Boolean): Evaluator {
+        val seen = d.sourceSeen?.takeIf { history } ?: return e
+        val then = seen.characteristics?.let { CharacteristicsThenBoard(e.board, d.source, it) } ?: e.board
+        return Evaluator(seen.controller?.let { ControllerThenBoard(then, d.source, it) } ?: then, e.ctx)
+    }
 
     private fun partInstances(e: Evaluator, pattern: EventPattern, change: Change, proposed: Boolean, door: Int?, history: Boolean): List<TriggerEvent> = when (pattern) {
         is EventPattern.ZoneChange -> {
@@ -63,15 +79,20 @@ internal object EventMatcher {
             // reaudit2 fixes 05: an object leaving the battlefield is tested against the battlefield as it was just before the event,
             // with the others that left it at the same time (CR 603.10a)
             val left = if (proposed || history) emptyList() else moves(change).filter { it.from == Zone.Battlefield }.map { it.before.id }
-            moves(change).filter { m ->
+            // cr 20
+            val cardWise = !proposed && eachCard(pattern)
+            moves(change).flatMap { if (proposed || it.parts.isEmpty()) listOf(it) else if (cardWise) components(it) else listOf(permanentLeft(it)) }.filter { m ->
                 // mkm fix: an event of the history is about the object as it was then: one that entered and is still there is
                 // read as it entered (CR 603.4, 708.2a: a creature that entered face down and was turned face up later still
                 // entered face down)
                 // reaudit cr 07, CR 700.11: or the card as it was put there ("a permanent card put into your graveyard")
-                val tested = if (pattern.asPut) m.after.id else if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
+                val tested = if (pattern.asPut || cardWise && m.before.merged) m.after.id else if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
                 val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after))
                     else if (left.isNotEmpty() && m.from == Zone.Battlefield) back.with(back.ctx.copy(lookedBack = left)) else back
-                (pattern.from == null || m.from == pattern.from) && (pattern.to == null || m.to == pattern.to) &&
+                // vcube chunk 04: a card moved within its library (scry, "put that card on the bottom") changes no zone (CR 400.7, 401.2); vcube
+                // sweep: nor does a card in exile that is exiled (CR 400.8)
+                (m.from != m.to || m.from != Zone.Library && m.from != Zone.Exile) &&
+                    (pattern.from == null || m.from == pattern.from) && (pattern.to == null || m.to == pattern.to) &&
                     (pattern.notTo == null || m.to != pattern.notTo) &&
                     (pattern.notFrom == null || m.from != pattern.notFrom) &&
                     (!pattern.resolving || Meaning.Resolved in m.meanings) &&
@@ -85,7 +106,7 @@ internal object EventMatcher {
                     // rvr: a card leaving the library is a new object where it went, and a move out of a hidden zone doesn't look back
                     // ("when this card is put into your graveyard from your library": the card in the graveyard, CR 400.7, 603.10)
                     (pattern.objects is ObjectFilter.Is && !proposed && m.from == Zone.Library && back.matches(pattern.objects, m.after.id)))
-            }.map { moveEvent(e, it, proposed, pattern.from, EventRole.After.takeIf { pattern.asPut }) }
+            }.map { moveEvent(e, it, proposed, pattern.from, EventRole.After.takeIf { _ -> pattern.asPut || cardWise && it.before.merged }) }
         }
         is EventPattern.Cast -> if (isCast(change)) {
             val item = (change as Change.StackItemAdded).item
@@ -96,14 +117,14 @@ internal object EventMatcher {
             // left the Stack, was a spell as it was cast (CR 601.2a)
             val spell = if (e.board.state.stackItems.containsKey(item.id)) pattern.spell else castAsSpell(pattern.spell)
             // dmu fixes: and the objects it targeted as it was cast, read later as last known if they have left (CR 601.2c, 608.2h)
-            val targeted = item.targets.values.flatten().mapNotNull { (it as? TargetRef.Object)?.id }.distinct()
+            // ogw sweep: only those the event is about ("a spell that targets a creature you control": not the other targets it has)
             // vow chunk 01: a named object ("you play a card exiled with this creature") is the card that was cast, before it moved to the
             // Stack (CR 400.7)
             val before = (item.id as? ObjectId.Card)?.takeIf { pattern.spell is ObjectFilter.Is && it.zoneChanges > 0 }?.let { ObjectId.Card(it.card, it.zoneChanges - 1) }
             if ((e.matches(spell, item.id) || before != null && e.matches(pattern.spell, before)) && e.matches(pattern.by, item.controller) &&
                 (pattern.from == null || from == pattern.from))
                 listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(item.id))) +
-                    listOfNotNull(targeted.takeIf { it.isNotEmpty() }?.let { RoleObjects(EventRole.Targeted, it) }), listOf(item.controller))) else emptyList()
+                    listOfNotNull(targetedBy(e, pattern.spell, item)), listOf(item.controller))) else emptyList()
         } else emptyList()
         is EventPattern.Activate -> ((change as? Change.Happened)?.event as? GameEvent.Activated)?.let { a ->
             // fra: only loyalty abilities, and only those whose cost removed enough loyalty counters (CR 606.4)
@@ -120,13 +141,15 @@ internal object EventMatcher {
             if (kindMatches && labelMatches && abilityMatches && (pattern.manaAbilities || !a.manaAbility) && e.matches(pattern.source, a.source) && e.matches(pattern.by, a.player))
                 // gtc backfill: the activated ability is the event's object ("copy that ability", like the spell of a cast
                 // event); its source is the source (CR 113.7)
-                listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(a.item ?: a.source)), RoleObjects(EventRole.Source, listOf(a.source))),
+                // vcube sweep: and the objects it targeted as it was activated, those the event is about, as for a spell cast (CR 602.2b, 608.2h)
+                listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(a.item ?: a.source)), RoleObjects(EventRole.Source, listOf(a.source))) +
+                    listOfNotNull(targetedBy(e, pattern.ability, a.item?.let { e.board.state.stackItems[it] })),
                     listOf(a.player))) else null
         }.orEmpty()
         is EventPattern.Damage -> (change as? Change.Damage)?.dealt.orEmpty().filter { d ->
             // ltr chunk 07: "is dealt excess damage" (CR 120.4a): only the part over lethal, its amount the excess
             (!pattern.excess || d.excess > 0) && (pattern.combat == null || pattern.combat == d.combat) &&
-                e.matches(pattern.source, d.source) && recipient(e, pattern.to, d.recipient)
+                sourceThen(e, d, history).matches(pattern.source, d.source) && recipient(e, pattern.to, d.recipient)
         }.let { parts ->
             // rvr fixes: one occurrence per source and recipient, per recipient ("is dealt damage") or per source ("deals damage"),
             // as the wording says (CR 603.2c); a group's amount is its total
@@ -212,10 +235,9 @@ internal object EventMatcher {
             if (delta > 0 && (pattern.kind == null || pattern.kind == c.kind) && e.matches(pattern.players, holder.id))
                 listOf(TriggerEvent(players = listOf(holder.id), amount = delta)) else null
         }.orEmpty()
-        // fin: "tap a land for {C}": seen as the mana its ability added goes to the pool ([tappedProducing])
-        is EventPattern.Tap -> if (pattern.producing != null || pattern.producingColor != null) tappedProducing(e, change, pattern, pattern.producing)
-            else (change as? Change.Status)?.takeIf { it.flag == StatusFlag.Tapped && !it.before && it.after }?.let { c ->
-            val forMana = Meaning.ManaAdded in c.meanings
+        // ogw fixes: "tap a land for {C}": the tap itself, as for any mana; whether it made some of that type is known once its ability has resolved ([Triggers.resolveManaTriggers])
+        is EventPattern.Tap -> (change as? Change.Status)?.takeIf { it.flag == StatusFlag.Tapped && !it.before && it.after }?.let { c ->
+            val tappedForMana = Meaning.ManaAdded in c.meanings
             // msh: tapped to pay a keyword's cost (CR 702.194a)
             val paid = c.meanings.firstOrNull { it is Meaning.PaidFor && it.keyword == pattern.forCost } as? Meaning.PaidFor
             val forCost = pattern.forCost == null || paid != null
@@ -224,7 +246,7 @@ internal object EventMatcher {
             val byOk = pattern.by == null || c.by?.let { e.matches(pattern.by!!, it.controller) } == true
             // rna: "if it isn't being declared as an attacker" (CR 508.1f)
             val declaredOk = pattern.declaredAsAttacker == null || pattern.declaredAsAttacker == (Meaning.DeclaredAsAttacker in c.meanings)
-            if ((pattern.forMana == null || pattern.forMana == forMana) && forCost && byOk && declaredOk && e.matches(pattern.objects, c.id))
+            if ((pattern.forMana == null && !forMana(pattern) || tappedForMana == forMana(pattern)) && forCost && byOk && declaredOk && e.matches(pattern.objects, c.id))
                 listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.id))) + listOfNotNull(paid?.source?.let { RoleObjects(EventRole.Source, listOf(it)) }),
                     listOfNotNull(e.controllerOf(c.id)))) else null
         }.orEmpty()
@@ -314,6 +336,8 @@ internal object EventMatcher {
         is EventPattern.Attach -> {
             fun attached(id: ObjectId, onto: TargetRef): TriggerEvent? {
                 val to = (onto as? TargetRef.Object)?.id
+                // vcube chunk 02: nor is a card in a graveyard an Aura enchants (CR 109.2)
+                if (to != null && e.board.state.obj(to)?.let { it.zone != Zone.Battlefield } == true) return null
                 // cr 21: a player isn't "a creature" or "a permanent" (a Curse put onto one)
                 return if (e.matches(pattern.objects, id) && (if (to == null) pattern.to == ObjectFilter.Any else e.matches(pattern.to, to)))
                     TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))) + listOfNotNull(to?.let { RoleObjects(EventRole.To, listOf(it)) })) else null
@@ -379,6 +403,10 @@ internal object EventMatcher {
         // CR 309.7
         is EventPattern.CompletesDungeon -> ((change as? Change.Happened)?.event as? GameEvent.CompletedDungeon)
             ?.takeIf { e.matches(pattern.players, it.player) }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+        // vcube: CR 726.1, 726.3: also as the monarch leaves the game (726.4)
+        is EventPattern.BecomesMonarch -> (change as? Change.PlayerStatusChanged)
+            ?.takeIf { it.before == null && it.after == arcanum.engine.state.PlayerStatus.Designated(arcanum.api.Designation.Monarch) && e.matches(pattern.players, it.player) }
+            ?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
         is EventPattern.BecomesLevel -> ((change as? Change.Happened)?.event as? GameEvent.BecameLevel)
             ?.takeIf { it.level == pattern.level && e.matches(pattern.objects, it.id) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))))) }.orEmpty()
@@ -431,13 +459,38 @@ internal object EventMatcher {
 
     /** Zone-change parts of [change]: moves, and tokens and emblems coming into existence (CR 111.1, 603.6a). */
     private fun moves(change: Change): List<Move> = when (change) {
-        is Change.ZoneChange -> change.moves
+        // reaudit cr 17, CR 603.6c, 702.26k: a phased-out permanent leaves only as a player leaves the game, and that isn't a zone change
+        // to any ability
+        is Change.ZoneChange -> if (change.moves.none(::phasedOutLeaving)) change.moves else change.moves.filterNot(::phasedOutLeaving)
         is Change.Created -> change.objects.map { p ->
             // A created token comes from nowhere; its "before" is itself, never matched as a leaving object.
             Move(p.obj.copy(zone = Zone.Outside), p.obj, -1, p.index, change.meanings + Meaning.Entered)
         }
         else -> emptyList()
     }
+
+    private fun phasedOutLeaving(m: Move): Boolean = m.from == Zone.Battlefield && m.before.phasedOut
+
+    // cr 20
+    /** Whether [pattern] is about a card being put into a zone from anywhere, which each card of a merged or melded permanent is (CR 713.8,
+     * 731.3; never a leaves-the-battlefield ability, CR 603.6c); one about a permanent leaving the battlefield ("dies") happens once. */
+    fun eachCard(pattern: EventPattern.ZoneChange): Boolean = pattern.from == null && pattern.to != null && pattern.to != Zone.Battlefield && aCard(pattern.objects)
+
+    private fun aCard(filter: ObjectFilter): Boolean = when (filter) {
+        is ObjectFilter.Category -> filter.category == arcanum.api.ObjectCategory.Card
+        is ObjectFilter.And -> filter.all.any { aCard(it) }
+        is ObjectFilter.Or -> filter.any.isNotEmpty() && filter.any.all { aCard(it) }
+        else -> false
+    }
+
+    /** The merged permanent's move [m] as one move for each object it became. */
+    fun components(m: Move): List<Move> = listOf(m.copy(parts = emptyList())) + m.parts.map { m.copy(after = it.obj, toIndex = it.index, parts = emptyList()) }
+
+    /** The merged permanent's move [m] as the permanent's: with its components going to different zones (CR 731.3e), a token goes where its token
+     * components do. */
+    private fun permanentLeft(m: Move): Move = if (!m.before.isToken || m.after.isToken) m
+        else m.parts.firstOrNull { it.obj.isToken }?.let { token ->
+            m.copy(after = token.obj, toIndex = token.index, parts = m.parts.map { if (it === token) arcanum.engine.change.Placed(m.after, m.toIndex) else it }) } ?: m
 
     /** Leaving the battlefield and the other public-zone moves of CR 603.10a look back; entering looks at the new object. */
     /** The object a move pattern tests: as it was for leaving the battlefield and moves "from" a zone, but the permanent
@@ -465,18 +518,12 @@ internal object EventMatcher {
         )
     }
 
-    /** fin: a permanent tapped for mana of [cost]'s kind (CR 106.12): mana a tapped [EventPattern.Tap.objects] permanent's ability adds to the
-     * pool ([arcanum.engine.state.ManaUnit.source]); {C}: colorless mana, a colour symbol: mana of that colour. */
-    private fun tappedProducing(e: Evaluator, change: Change, pattern: EventPattern.Tap, cost: arcanum.api.ManaCost?): List<TriggerEvent> {
-        val c = change as? Change.ManaPool ?: return emptyList()
-        if (Meaning.ManaAdded !in c.meanings || c.after.size <= c.before.size) return emptyList()
-        // dmr: "of the chosen color" (CR 106.12a)
-        val wanted = cost?.symbols?.mapNotNull { (it as? arcanum.api.ManaSymbol.Colored)?.color } ?: e.colors(pattern.producingColor!!)
-        return c.after.drop(c.before.size).filter { u -> if (wanted.isEmpty()) cost != null && u.color == null else u.color in wanted }
-            .mapNotNull { it.source }.distinct()
-            .filter { id -> e.board.state.obj(id)?.tapped == true && e.matches(pattern.objects, id) }
-            .map { id -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))), listOfNotNull(e.controllerOf(id))) }
-    }
+    /** Whether [pattern] is about tapping for mana, or for mana of a type (CR 106.12). */
+    fun forMana(pattern: EventPattern.Tap): Boolean = pattern.forMana == true || pattern.producing != null || pattern.producingColor != null
+
+    /** The types of mana (null: colorless) one of which a permanent has to produce to be tapped for mana as [pattern] says (CR 106.12a: "for {C}", dmr: "of the chosen color"); null: any mana. */
+    fun producing(e: Evaluator, pattern: EventPattern.Tap): Set<arcanum.api.Color?>? =
+        pattern.producing?.symbols?.map { (it as? arcanum.api.ManaSymbol.Colored)?.color }?.toSet() ?: pattern.producingColor?.let { e.colors(it).toSet() }
 
     private fun life(e: Evaluator, change: Change, players: PlayerFilter, meaning: Meaning): List<TriggerEvent> {
         val c = change as? Change.Life ?: return emptyList()
@@ -648,12 +695,16 @@ internal object EventMatcher {
     private fun unattached(e: Evaluator, change: Change, pattern: EventPattern.Unattach): List<TriggerEvent> {
         fun unattachedFrom(id: ObjectId, from: TargetRef): TriggerEvent? {
             val fromId = (from as? TargetRef.Object)?.id
+            // vcube chunk 02: a card in a graveyard an Aura enchanted isn't a permanent (CR 109.2)
+            if (fromId != null && e.board.state.obj(fromId)?.let { it.zone != Zone.Battlefield } == true) return null
             if (!e.matches(pattern.objects, id) || (fromId != null && !e.matches(pattern.from, fromId))) return null
             return TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))) + listOfNotNull(fromId?.let { RoleObjects(EventRole.From, listOf(it)) }))
         }
         if (change is Change.Attached) {
             val from = change.before ?: return emptyList()
             if (change.after == from) return emptyList()
+            // reaudit cr 17, CR 702.26j: one becoming unattached as it phases in
+            if (e.board.state.obj(change.id)?.phasedOut == true) return emptyList()
             return listOfNotNull(unattachedFrom(change.id, from))
         }
         // rix chunk 02: an Aura, Equipment or Fortification that leaves the battlefield while attached becomes unattached from what it was

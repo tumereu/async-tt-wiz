@@ -72,6 +72,7 @@ val instant: ObjectFilter = ObjectFilter.Type(CardType.Instant)
 val sorcery: ObjectFilter = ObjectFilter.Type(CardType.Sorcery)
 val nonland: ObjectFilter = ObjectFilter.Not(land)
 val legendary: ObjectFilter = ObjectFilter.Super(Supertype.Legendary)
+val planeswalker: ObjectFilter = ObjectFilter.Type(CardType.Planeswalker)
 val permanentCard: ObjectFilter = ObjectFilter.Or(listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment,
     CardType.Land, CardType.Planeswalker).map { ObjectFilter.Type(it) })
 val spellFilter: ObjectFilter = ObjectFilter.Category(ObjectCategory.Spell)

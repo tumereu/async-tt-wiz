@@ -119,6 +119,10 @@ sealed interface Status {
     @Serializable @SerialName("blocked") data object Blocked : Status
     @Serializable @SerialName("unblocked") data object Unblocked : Status
     @Serializable @SerialName("goaded") data object Goaded : Status
+    // reaudit cr 17
+    /** Came under its controller's control since the beginning of that player's last upkeep, during their upkeep the one before it (echo,
+     * CR 702.30a): it entered, was created or changed hands since then, whatever it was or could do at the time. */
+    @Serializable @SerialName("came-under-control-since-last-upkeep") data object CameUnderControlSinceLastUpkeep : Status
     /** Has [mark] ("monstrous", "suspected"). */
     @Serializable @SerialName("marked") data class Marked(val mark: ObjectMark) : Status
 }
@@ -170,6 +174,11 @@ sealed interface ObjectMark {
      * another player gains control of it. Not a copiable value. Set by the engine; "your Ring-bearer" is a creature you control
      * with it (701.54e). */
     @Serializable @SerialName("ring-bearer") data object RingBearer : ObjectMark
+    // akh
+    /** An embalmed token (CR 702.128b): created by a resolving embalm ability, which gives it this mark as it is created
+     * ([Effect.CreateToken.marks]), so the replacements of its own entering see it (CR 614.12). Not a copiable value: a copy of an
+     * embalmed token isn't embalmed. */
+    @Serializable @SerialName("embalmed") data object Embalmed : ObjectMark
     /** Any other mark by name. */
     @Serializable @SerialName("named") data class Named(val name: String) : ObjectMark
 }

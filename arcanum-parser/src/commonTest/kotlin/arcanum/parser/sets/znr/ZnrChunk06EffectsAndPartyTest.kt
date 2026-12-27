@@ -2,6 +2,7 @@ package arcanum.parser.sets.znr
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
@@ -126,7 +127,7 @@ class ZnrChunk06EffectsAndPartyTest {
         type = "Instant",
         text = "Concerted Sorcery deals 4 damage to target creature and X damage to that creature's controller, where X is the number of creatures in your party. $partyReminder",
     ) parsesTo abilities(
-        spell(damage(4, toObjects(target("creature"))), damage(party, Recipients(players = Players.ControllerOf(target("creature")))),
+        spell(atOnce(damage(4, toObjects(target("creature"))), damage(party, Recipients(players = Players.ControllerOf(target("creature"))))),
             targets = listOf(slot("creature", creature))),
     )
 

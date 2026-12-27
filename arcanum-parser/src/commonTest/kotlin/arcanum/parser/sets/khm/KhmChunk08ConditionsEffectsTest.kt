@@ -287,7 +287,7 @@ class KhmChunk08ConditionsEffectsTest {
     ) parsesTo abilities(
         triggered(entersSelf,
             move(Objects.Each(and(permanentFilter, not(or(sub("Giant"), sub("Wizard"), land)))), Zone.Hand),
-            interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self)),
+            interveningIf = Condition.CastFrom(Zone.Hand, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
     )
 
     // CR 106.6 (a restriction on spending), CR 702.143a / 116.2h (foretelling's special action)

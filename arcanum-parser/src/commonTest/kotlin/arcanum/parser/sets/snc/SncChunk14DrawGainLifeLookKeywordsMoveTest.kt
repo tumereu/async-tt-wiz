@@ -6,6 +6,8 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.whenThisEnters
+import arcanum.parser.cube.thisWayAsItWas
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** Streets of New Capenna chunk 14: draw, gaining abilities, life, keywords, look, modifying power and toughness, move. */
@@ -100,7 +102,7 @@ class SncChunk14DrawGainLifeLookKeywordsMoveTest {
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(activated(cost(tap),
                 Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(n(1), listOf(ColorRef.Literal(Color.White), ColorRef.Literal(Color.Blue), ColorRef.Literal(Color.Black)))), Players.You)))))),
                 Affected.Objects(target("land")), Duration.UntilCast(Objects.Bound("exiled")))),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(whileExiled()),
                 Duration.Indefinitely)),
             targets = listOf(slot("land", land))),
     )
@@ -171,9 +173,9 @@ class SncChunk14DrawGainLifeLookKeywordsMoveTest {
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You),
             Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "top")),
             Step.If(Condition.ObjectMatches(Objects.Bound("top"), or(creature, ObjectFilter.Type(CardType.Planeswalker))), then = listOf(
-                Step.Pay(steps = listOf(Step.Do(Effect.Reveal(Objects.Bound("top"))), Step.Do(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand)))),
+                Step.Pay(steps = listOf(Step.Do(Effect.Reveal(Objects.Bound("top"))), Step.Do(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand))).thisWayAsItWas("put into hand this way")),
                     payer = Players.You, bind = "kept"))),
-            Step.If(Condition.Not(Condition.Did("kept")), then = listOf(
+            Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(
                 Step.May(listOf(Step.Do(Effect.Move(Objects.Bound("top"), Destination(Zone.Library, libraryPosition = -1)))), Players.You)))),
     )
 

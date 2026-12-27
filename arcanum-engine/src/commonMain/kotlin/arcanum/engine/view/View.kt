@@ -34,8 +34,17 @@ data class View(
     /** thb fixes: the static abilities that modify devotion of each object that has one, as they are after copy, control and
      * text-changing effects (layers 1–3): devotion is worked out from them, not from the final abilities (CR 700.5a). */
     val devotionAbilities: Map<ObjectId, List<AbilityInstance>> = emptyMap(),
+    // cr 22
+    /** The rules applied to activated and triggered abilities on the Stack, which are objects without characteristics (CR 109.1, 113.9):
+     * "Spells and abilities can't be countered." */
+    val abilityMechanics: Map<ObjectId, List<AppliedMechanic>> = emptyMap(),
 ) {
     operator fun get(id: ObjectId): ObjectView? = objects[id]
+
+    // cr 22
+    /** Whether a spell or ability on the Stack can't be countered (CR 101.2, 701.6a). */
+    fun cantBeCountered(id: ObjectId): Boolean =
+        (objects[id]?.mechanics ?: abilityMechanics[id].orEmpty()).any { it.mechanic == Mechanic.CantBeCountered }
 }
 
 /** One object as the view sees it. */
@@ -65,13 +74,17 @@ data class ObjectView(
      * noncreature. */
     val basePower: Int? = null,
     /** Its statuses ([GameObject.statuses]) with those the view derives: a Class on the battlefield that has gained no level
-     * shows level 1 ([arcanum.engine.state.ObjectStatus.ClassLevel], CR 717.2a). */
+     * shows level 1 ([arcanum.engine.state.ObjectStatus.ClassLevel], CR 717.2a), and an echo still to be asked for
+     * ([arcanum.engine.state.ObjectStatus.EchoDue], CR 702.30a). */
     val statuses: List<arcanum.engine.state.ObjectStatus> = emptyList(),
     /** The objects the rules link to it now, both ways, one [ObjectLink] per kind ([LinkKind]): the cards its linked abilities
      * remember and the objects that remember it (CR 607.2a: "exiled with", imprint, hideaway, craft), what it exiled until it
      * leaves the battlefield and what holds it so (CR 610.3), the creature it haunts and the cards haunting it (CR 702.55b), the
      * creature it is paired with (CR 702.95b). Only objects that exist now; none on a copy of a spell. */
     val links: List<ObjectLink> = emptyList(),
+    // vcube chunk 10
+    /** What an effect that colors every object of the game ([arcanum.api.EveryObject]) did to it; null when there is none. */
+    val coloredWithAll: ColoredWithAll? = null,
 ) {
     val name: String? get() = characteristics?.name
     val power: Int? get() = characteristics?.power
@@ -82,6 +95,12 @@ data class ObjectView(
 
     fun has(mechanic: (Mechanic) -> Boolean): Boolean = mechanics.any { mechanic(it.mechanic) }
 }
+
+/** An object under effects that color every object of the game (CR 105.3: "all cards that aren't on the battlefield, spells, and permanents
+ * are the chosen color in addition to their other colors"), so that they can be told from what is particular to it: [otherwise], the colors it
+ * would have without them, and [by], the objects whose effects they are, in the order applied (CR 613.7). */
+@Serializable
+data class ColoredWithAll(val otherwise: List<Color>, val by: List<ObjectId>)
 
 /** A player as the view sees it: their [life] total, the rules applied to them (CR 613.10) and their statuses
  * ([arcanum.engine.state.PlayerStatus]: speed, the Ring, dungeons completed, designations). */

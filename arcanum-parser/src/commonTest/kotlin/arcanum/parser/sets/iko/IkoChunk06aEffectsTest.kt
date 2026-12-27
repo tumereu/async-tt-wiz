@@ -27,6 +27,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** IKO chunk 06a: an attack trigger's "if it doesn't have", odd or even mana values (exile, protection), a planeswalker's exiled cards that
@@ -87,7 +88,7 @@ class IkoChunk06aEffectsTest {
         """,
     ) parsesTo abilities(
         loyalty(1,
-            move(Objects.LibraryCards(Players.You, n(3), fromTop = true), Zone.Exile, postBind = "exiled"),
+            move(Objects.LibraryCards(Players.You, n(3), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
             Step.Do(Effect.ApplyMechanics(
                 listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You,
                     condition = Condition.Exists(and(sub("Lukka"), ObjectFilter.Type(CardType.Planeswalker), you), atLeast = 1))),

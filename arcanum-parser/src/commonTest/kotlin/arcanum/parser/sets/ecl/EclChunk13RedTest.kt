@@ -34,8 +34,10 @@ import arcanum.api.TokenSpec
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -87,7 +89,7 @@ class EclChunk13RedTest {
         type = "Sorcery",
         text = "Rockslide Rush deals 2 damage to any target and 1 damage to any other target.",
     ) parsesTo abilities(
-        spell(damage(2, toAny), damage(1, Recipients(target = "other")), targets = listOf(anyTarget,
+        spell(atOnce(damage(2, toAny), damage(1, Recipients(target = "other"))), targets = listOf(anyTarget,
             TargetSlot("other", TargetKind.Either(anyFilter, PlayerFilter.Any), min = n(1), max = n(1), distinctFrom = listOf("any")))),
     )
 
@@ -113,7 +115,7 @@ class EclChunk13RedTest {
         spell(damage(Value.Announced(name = "X"), toObjects(target("creature"))),
             doing(Effect.CreateDelayedTrigger(on(EventPattern.ZoneChange(ObjectFilter.Is(target("creature")), from = Zone.Battlefield, to = Zone.Graveyard)),
                 Instructions(steps = listOf(
-                    move(Objects.LibraryCards(Players.You, power(Objects.EventObject(EventRole.Before)), fromTop = true), Zone.Exile, postBind = "exiled"),
+                    move(Objects.LibraryCards(Players.You, power(Objects.EventObject(EventRole.Before)), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
                     Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("exiled")), bind = "chosen", chooser = Players.You),
                     doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
                         arcanum.api.Affected.Objects(Objects.Bound("chosen")), Duration.UntilEndOfYourNextTurn)))),
@@ -219,7 +221,7 @@ class EclChunk13RedTest {
             targets = listOf(slot("creature", creature))),
     )
 
-    // CR 614.1a: the spell gets the replacement; CR 122.1: a dream counter on the card in exile
+    // CR 614.1a: the spell gets the replacement; CR 122.1: a dream counter on the card in exile; CR 601.3e: each card judged as the spell it would be
     @Test
     fun colossusReverist() = card(
         name = "Colossus Reverist",
@@ -231,14 +233,13 @@ class EclChunk13RedTest {
         """,
         pt = "4/4",
     ) parsesTo abilities(
-        triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter), PlayerFilter.You, from = Zone.Hand)),
+        triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), PlayerFilter.You, from = Zone.Hand)),
             doing(Effect.SpellGets(Objects.EventObject(EventRole.Object), listOf(Mechanic.Replacement(
                 EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), from = Zone.Stack, to = Zone.Graveyard, resolving = true),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile, counters = listOf(CountersToPut(CounterKind.Named("dream"), n(1))))))))))),
         triggered(attacksSelf,
-            Step.Choose(Choice.Objects(and(inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.HasCounter(CounterKind.Named("dream"), atLeast = 1)),
-                n(0), n(1)), bind = "chosen", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("chosen"), PlayKind.Cast, withoutPaying = true, caster = Players.You))),
+            doing(Effect.Cast(Objects.Each(and(inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.HasCounter(CounterKind.Named("dream"), atLeast = 1))),
+                PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1, resultingSpell = nonland))),
     )
 
     // CR 702.21a: ward paid with life, given to other creatures too

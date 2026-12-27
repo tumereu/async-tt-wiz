@@ -31,6 +31,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -54,7 +55,7 @@ class HobChunk10BlueTest {
         """,
         pt = "2/2",
     ) parsesTo abilities(
-        static(Mechanic.CostChange(and(spellFilter, you, not(ObjectFilter.WasCast(Zone.Hand))), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
+        static(Mechanic.CostChange(and(spellFilter, you, not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))))), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
         triggered(attacksSelf,
             // reaudit fixes 12: the spell's types, judged on the face it is cast as (CR 601.3e)
             Step.Do(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,
@@ -210,7 +211,7 @@ class HobChunk10BlueTest {
         spell(
             Step.Do(Effect.Counter(target("spell"))),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+                Affected.Objects(whileExiled()), Duration.Indefinitely)),
             targets = listOf(slot("spell", spellFilter)),
             replacements = listOf(Mechanic.Replacement(EventPattern.ZoneChange(and(ObjectFilter.Is(target("spell")), permanentCard), from = Zone.Stack, to = Zone.Graveyard),
                 instead = Instructions(steps = listOf(Step.Do(Effect.Move(Objects.EventObject(EventRole.Before), Destination(Zone.Exile), postBind = "exiled"))))))),

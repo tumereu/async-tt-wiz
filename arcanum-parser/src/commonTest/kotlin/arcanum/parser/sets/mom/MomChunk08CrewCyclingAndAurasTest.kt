@@ -231,7 +231,7 @@ class MomChunk08CrewCyclingAndAurasTest {
     ) parsesTo abilities(
         Keyword.Menace,
         triggered(on(EventPattern.Attack(ObjectFilter.Is(Objects.Self), target = RecipientFilter(objects = battle))),
-            untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0)))),
+            untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(power(Objects.Self), n(0), multiplied = true))),
     )
 
     // CR 303.4a; CR 605.1b: the added mana is a triggered mana ability's, for the land's controller (CR 106.12a)

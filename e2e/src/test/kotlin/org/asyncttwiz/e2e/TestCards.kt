@@ -156,6 +156,11 @@ object TestCards {
     /** HIS-289 (problem report 6QKG9L, Killing Wave's wording with a fixed amount): a free sorcery asking each creature's controller
      * about each creature in turn. */
     val culling = card("Ember Culling", "Sorcery", "{0}", "For each creature, its controller sacrifices it unless they pay 2 life.")
+    /** STK-291 (Council's Judgment's wording): a free vote, and a free sorcery giving the other player two different permanents to vote for. */
+    val verdict = card("Ember Verdict", "Sorcery", "{0}", "Will of the council — Starting with you, each player votes for a nonland permanent " +
+        "you don't control. Exile each permanent with the most votes or tied for most votes.")
+    val goatGift = card("Goat for You", "Sorcery", "{0}", "Target opponent creates a 1/1 white Goat creature token.")
+    val bearGift = card("Bear for You", "Sorcery", "{0}", "Target opponent creates a 2/2 green Bear creature token.")
     /** STK-254 (owner, 2026-12-15; Remembered Ancient's wording on an enters trigger): a free creature entering with three +1/+1 counters
      * that may move any number of them onto other creatures, how many asked once per creature. */
     val hoarder = card("Ember Hoarder", "Creature — Elemental", "{0}", "This creature enters with three +1/+1 counters on it.\nWhen this " +
@@ -184,6 +189,10 @@ object TestCards {
     val prism = card("Ember Prism", "Artifact", "{0}", "{T}: Add one mana of any color.")
     /** STK-263: two different colours chosen at once (CR 106.1a). */
     val pairstone = card("Ember Pairstone", "Artifact", "{0}", "{T}: Add two mana of different colors.")
+    /** STK-287: one mana of any type a land could produce, colourless among them beside the [ashFlats]' red (CR 106.7). */
+    val mirrorstone = card("Ember Mirrorstone", "Artifact", "{0}", "{T}: Add one mana of any type that a land you control could produce.")
+    /** STK-287: a land that makes {C} or {R}. */
+    val ashFlats = card("Ashen Flats", "Land", rulesText = "{T}: Add {C}.\n{T}: Add {R}.")
     /** STK-263: one colour or more chosen at once as its ability resolves (CR 105.1). */
     val dyestone = card("Ember Dyestone", "Artifact", "{0}", "{T}: Target creature becomes the color or colors of your choice until end of turn.")
     val boost = card("Mountain Hymn", "Enchantment", "{0}", "Whenever you tap a Mountain for mana, add an additional {R}.")
@@ -308,11 +317,31 @@ object TestCards {
         "If a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards.")
     /** A free sorcery whose resolving shows its caster the target player's hidden hand (TRN-067). */
     val glance = card("Ember Glance", "Sorcery", "{0}", "Look at target player's hand.")
+    /** ZON-144 (problem report PPNPF6, Frost Augur's wording): a look at the caster's own top card that asks about it only when it's a creature card. */
+    val augur = card("Ember Augur", "Sorcery", "{0}",
+        "Look at the top card of your library. If it's a creature card, you may reveal it and put it into your hand.")
+    /** STK-286 (problem report 39RUB9, Agonizing Remorse's wording): a choice from a revealed hand or a graveyard. */
+    val remorse = card("Ember Remorse", "Sorcery", "{0}", "Target opponent reveals their hand. You choose a nonland card from it or a card " +
+        "from their graveyard. Exile that card. You lose 1 life.")
+    /** Fills the opponent's graveyard before an Ember Remorse. */
+    val erosion = card("Ember Erosion", "Sorcery", "{0}", "Each opponent mills three cards.")
+    /** Fault report N9V6GN: a spell whose own trigger goes on the Stack above it (CR 702.40a). */
+    val tempest = card("Ember Tempest", "Sorcery", "{0}",
+        "You gain 1 life.\nStorm (When you cast this spell, copy it for each spell cast before it this turn.)")
     /** A free sorcery revealing the target player's hand (LOB-135: held back unless "Allow assumes that reveal hands"). */
     val exposure = card("Ember Exposure", "Sorcery", "{0}", "Target player reveals their hand.")
     /** A free sorcery whose caster chooses a card from the other player's revealed hand for them to discard (STK-030, ZON-001, ZON-127). */
     val extraction = card("Ember Extraction", "Sorcery", "{0}",
         "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card.")
+    /** Prod 2026-12-24 (Tidehollow Sculler's wording, free): its enter trigger has the target opponent reveal their hand, resolved on that
+     * player's device, and its controller choose a nonland card from it to exile. */
+    val sexton = card("Hollow Sexton", "Artifact Creature — Zombie", "{0}",
+        "When this creature enters, target opponent reveals their hand and you choose a nonland card from it. Exile that card.\n" +
+            "When this creature leaves the battlefield, return the exiled card to its owner's hand.", "2", "2")
+    /** Prod 2026-12-24 (March of Otherworldly Light's wording): an X spell whose own cost may exile cards from the hand to cost less. */
+    val procession = card("Procession of Ashen Dawn", "Instant", "{X}{W}",
+        "As an additional cost to cast this spell, you may exile any number of white cards from your hand. This spell costs {2} less to cast for each card exiled this way.\n" +
+            "Exile target artifact, creature, or enchantment with mana value X or less.")
     /** STK-241..STK-244 (prod report 5HZ5J7, Dread Fugue's wording, free): the caster chooses a nonland card with mana value 2 or less
      * from the target opponent's revealed hand, which they discard. */
     val inquisition = card("Ember Inquisition", "Sorcery", "{0}",
@@ -351,10 +380,27 @@ object TestCards {
     val raider = card("Ember Raider", "Creature — Elemental", "{0}", "Haste\nWhenever this creature attacks, it deals 1 damage to any target.", "1", "3")
     /** An instant with kicker, so its cast panel opens on its way before its target (ZON-113; owner playtest 2026-11-21). */
     val jab = card("Ember Jab", "Instant", "{R}", "Kicker {1}\nEmber Jab deals 1 damage to any target.")
+    /** Problem report N6J6XR: a free creature copying its controller's instants and sorceries on a won coin flip, with new targets, a sorcery
+     * whose targets are the cards of its caster's graveyard its X allows, and a second instant for it to target beside an Ember Jab. */
+    val gambler = card("Ember Gambler", "Legendary Creature — Goblin Wizard", "{0}", "Whenever you cast an instant or sorcery spell, flip a coin. " +
+        "If you lose the flip, return that spell to its owner's hand. If you win the flip, copy that spell, and you may choose new targets for the copy.", "2", "2")
+    val finale = card("Ember Finale", "Sorcery", "{X}{R}", "You may cast up to one target instant card and/or up to one target sorcery card from your " +
+        "graveyard each with mana value X or less without paying their mana costs. If a spell cast this way would be put into your graveyard, exile it " +
+        "instead. If X is 10 or more, copy each of those spells twice. You may choose new targets for the copies.")
+    val tonic = card("Ember Tonic", "Instant", "{R}", "You gain 3 life.")
     /** A free creature whose own trigger goes on the Stack when it dies (no target: nothing to choose). */
     val martyr = card("Ember Martyr", "Creature — Elemental", "{0}", "When this creature dies, you gain 2 life.", "1", "1")
     /** A free board wipe (HIS-112: several Ember Martyrs dying at once, their triggers shown one after another). */
     val reckoning = card("Ember Reckoning", "Sorcery", "{0}", "Destroy all creatures.")
+    /** STK-289 (VCUBE chunk 09): a free instant that reads a graveyard's order. */
+    val exhumation = card("Ember Exhumation", "Instant", "{0}", "Return the top creature card of your graveyard to the battlefield. That " +
+        "creature gains haste until end of turn. Exile it at the beginning of the next end step.")
+    /** STK-292 (VCUBE chunk 10): a free search of one's library and graveyard for five cards, the rest exiled. */
+    val winnowing = card("Ember Winnowing", "Sorcery", "{0}", "Search your library and graveyard for five cards and exile the rest. Put the " +
+        "chosen cards on top of your library in any order. You lose half your life, rounded up.")
+    /** TBL-254 (VCUBE chunk 10): a free creature whose chosen colour every card is in addition to its other colours. */
+    val tinter = card("Ember Tinter", "Artifact Creature — Scarecrow", "{0}", "As this creature enters, choose a color.\nAll cards that aren't on " +
+        "the battlefield, spells, and permanents are the chosen color in addition to their other colors.", "1", "3")
     /** A free creature with a trigger of its own when another of its controller's creatures dies (with an Ember Martyr
      * dying: two different triggers, one of a source that has left the battlefield; problem report 3UE2NW). */
     val mourner = card("Ember Mourner", "Creature — Elemental", "{0}", "Whenever another creature you control dies, you gain 1 life.", "1", "1")
@@ -427,8 +473,15 @@ object TestCards {
         "When this creature enters, you may search your library for a creature card with toughness 2 or less, reveal it, put it into your hand, then shuffle.",
         "1", "1")
 
+    /** STK-190, STK-242 (owner, 2026-12-24): a free sorcery searching the other player's library (CR 701.23a), worded as real such cards. */
+    val raid = card("Zinc Raid", "Sorcery", "{0}", "Search target opponent's library for a creature card and put that card onto the battlefield " +
+        "under your control. Then that player shuffles.")
+
     /** A free source of two colours (STK-024, STK-161: its ways to pay). */
     val fork = card("Ember Fork", "Artifact", "{0}", "{T}: Add {R} or {U}.")
+    /** STK-160: a free source whose own {R} life may pay (CR 107.4f). */
+    val orchid = card("Ember Orchid", "Artifact", "{0}", "{R/P}, {T}: Add {G}{G}.")
+    val orchidVow = card("Orchid Vow", "Sorcery", "{G}{G}", "Draw a card.")
     /** STK-024, STK-162 (owner, 2026-11-14): a free creature whose mana ability taps other creatures (worded as a real such card). */
     val elders = card("Hearth Elders", "Creature — Human Citizen", "{0}", "Tap two untapped creatures you control: Add one mana of any color.", "1", "1")
     /** A free Vehicle with crew 2 (CR 702.122a). */
@@ -727,6 +780,10 @@ object TestCards {
     /** STK-183 (owner, 2026-12-23): a free enchantment whose one ability triggers once for each attacking creature, about that creature:
      * their order is asked (CR 603.3b), in Normal and Control. */
     val gale = card("Wearying Gale", "Enchantment", "{0}", "Whenever a creature attacks, it gets -1/-0 until end of turn.")
+    /** STK-283 (owner, 2026-12-24): a free Vehicle whose crew cost a loyalty counter of a planeswalker (the Sage's) can pay instead. */
+    val galley = card("Ember Galley", "Artifact — Vehicle", "{0}", "Crew 3 (Tap any number of creatures you control with total power 3 or more: This " +
+        "Vehicle becomes an artifact creature until end of turn.)\nYou may remove a loyalty counter from a planeswalker you control rather than pay this " +
+        "Vehicle's crew cost.", "4", "4")
 
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

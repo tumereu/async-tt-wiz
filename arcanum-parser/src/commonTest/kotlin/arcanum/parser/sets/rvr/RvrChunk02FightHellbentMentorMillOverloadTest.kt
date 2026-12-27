@@ -29,6 +29,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 class RvrChunk02FightHellbentMentorMillOverloadTest {
@@ -299,13 +300,13 @@ class RvrChunk02FightHellbentMentorMillOverloadTest {
         """,
     ) parsesTo abilities(
         spell(
-            move(target("card"), Zone.Exile, postBind = "exiled"),
+            move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             castCopies,
             move(Objects.Self, Zone.Exile),
             targets = listOf(slot("card", instantOrSorceryInYourGraveyard)),
         ),
         overload("{5}{R}{R}{R}",
-            move(Objects.Each(instantOrSorceryInYourGraveyard), Zone.Exile, postBind = "exiled"),
+            move(Objects.Each(instantOrSorceryInYourGraveyard), Zone.Exile, postBind = "exiled").thisWay(),
             castCopies,
             move(Objects.Self, Zone.Exile),
         ),

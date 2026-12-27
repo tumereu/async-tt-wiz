@@ -39,6 +39,7 @@ import arcanum.parser.sets.gtc.creatureYouControl
 import arcanum.parser.sets.gtc.land
 import arcanum.parser.sets.gtc.targetOpponent
 import arcanum.parser.sets.gtc.you
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -197,7 +198,7 @@ class FraChunk03EmpowerJaceTest {
         type = "Sorcery",
         text = "Exile all creatures. Empower Jace X, where X is the number of creatures exiled this way. (Put that many loyalty counters on a Jace token you control. If you don't control one, first create a blue Jace planeswalker token with \"[−1]: Surveil 1\" and \"[−3]: Draw a card.\")",
     ) parsesTo abilities(spell(
-            Step.Do(Effect.Move(Objects.Each(creature), Destination(Zone.Exile), postBind = "exiled")),
+            Step.Do(Effect.Move(Objects.Each(creature), Destination(Zone.Exile), postBind = "exiled")).thisWay(),
             empower(Value.Count(Objects.Bound("exiled"))),
         ))
 

@@ -205,7 +205,8 @@ internal object Mh2Phrases {
             return Condition.Compare(Value.ManaSpent(distinctColors = true, of = Objects.EventObject(arcanum.api.EventRole.Object)), Comparison.Equal, Value.Fixed(0))
         // mh2 chunk 16: "you didn't cast it from your hand" (the creature that entered, CR 601.2a)
         if (Mh2.YOU_DIDNT_CAST_IT_FROM_YOUR_HAND.matches(text))
-            return Condition.Not(Condition.CastFrom(Zone.Hand, Objects.EventObject(arcanum.api.EventRole.After)))
+            // xln fixes: you cast it, from a hand you own (CR 601.2a, 400.3)
+            return Condition.Not(Condition.CastFrom(Zone.Hand, Objects.EventObject(arcanum.api.EventRole.After), by = PlayerFilter.You, owner = PlayerFilter.You))
         // mh1 chunk 06a: "this card is the only creature card in your graveyard": it is there and no other such card is (the zone it works in,
         // CR 113.6b)
         Mh2.IS_THE_ONLY_CARD_IN_YOUR_GRAVEYARD.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -234,15 +235,15 @@ internal object Mh2Phrases {
     }
 
     fun noun(phrase: String): ObjectFilter? {
-        // mh2 chunk 15: "creature that's attacking you or a planeswalker you control"; reaudit: you (no planeswalker or battle attacked) or a
-        // planeswalker you control, never a battle you protect, whose protector is also its defending player (CR 506.3, 508.1b, 508.5)
+        // mh2 chunk 15: "creature that's attacking you or a planeswalker you control"; reaudit: you yourself or a planeswalker you control, never a
+        // battle you protect, whose protector is also its defending player (CR 506.3, 508.1b, 508.5); cr 43: nor one whose planeswalker or battle
+        // left the battlefield: it attacks nothing (CR 506.4c)
         Mh2.THATS_ATTACKING_YOU_OR_YOUR_PLANESWALKER.matchEntire(phrase)?.let { m ->
             val noun = Filters.noun(m.groupValues[1]) ?: return null
             val attacked = Objects.AttackedBy(Objects.Tested)
             val yourPlaneswalker = Filters.all(ObjectFilter.Type(arcanum.api.CardType.Planeswalker), ObjectFilter.ControlledBy(PlayerFilter.You))
             return Filters.all(noun, ObjectFilter.HasStatus(arcanum.api.Status.Attacking), ObjectFilter.Where(Condition.Or(listOf(
-                Condition.And(listOf(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You),
-                    Condition.Compare(Value.Count(attacked), arcanum.api.Comparison.Equal, Value.Fixed(0)))),
+                Condition.PlayerMatches(Players.AttackedBy(Objects.Tested), PlayerFilter.You),
                 Condition.Compare(Value.Count(Objects.Where(attacked, yourPlaneswalker)), arcanum.api.Comparison.AtLeast, Value.Fixed(1))))))
         }
         // mh2 chunk 14: "artifact card with mana cost {0} or {1}" (CR 202.1)

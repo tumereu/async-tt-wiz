@@ -32,6 +32,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** The FDN cards whose first unread clause was a condition (chunk 07). The invented names carry the oracle text of the real cards. */
@@ -79,7 +80,7 @@ class FdnChunk07ConditionsTest {
         pt = "6/6",
         text = "During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard.",
     ) parsesTo abilities(
-        fromGraveyard(PlayKind.Play, CardType.Land),
+        fromGraveyard(PlayKind.Land),
         fromGraveyard(PlayKind.Cast, CardType.Artifact),
         fromGraveyard(PlayKind.Cast, CardType.Battle),
         fromGraveyard(PlayKind.Cast, CardType.Creature),
@@ -87,11 +88,11 @@ class FdnChunk07ConditionsTest {
         fromGraveyard(PlayKind.Cast, CardType.Planeswalker),
     )
 
-    // reaudit fixes 22: a cast permission's type is the spell's, judged as the face cast (CR 601.3e); the land permission is for land cards
-    private fun fromGraveyard(how: PlayKind, type: CardType) = Ability.Static(
-        listOf(Mechanic.MayPlay(Zone.Graveyard, how = how, perTurn = 1, holder = PlayerFilter.You, resultingSpell = ObjectFilter.Type(type).takeIf { how == PlayKind.Cast })),
-        affects = Affected.Objects(Objects.Each(if (how == PlayKind.Play) and(ObjectFilter.Type(type), inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
-            else and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+    // reaudit fixes 22: a cast permission's type is the spell's, judged as the face cast (CR 601.3e); cr 43: the land permission lets nothing be
+    // cast (CR 305.1, 601.3)
+    private fun fromGraveyard(how: PlayKind, type: CardType? = null) = Ability.Static(
+        listOf(Mechanic.MayPlay(Zone.Graveyard, how = how, perTurn = 1, holder = PlayerFilter.You, resultingSpell = type?.let { ObjectFilter.Type(it) })),
+        affects = Affected.Objects(Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         condition = Condition.YourTurn,
     )
 
@@ -162,7 +163,7 @@ class FdnChunk07ConditionsTest {
     ) parsesTo abilities(
         triggered(
             entersSelf,
-            move(target("card"), Zone.Exile, postBind = "exiled"),
+            move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             Step.If(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("exiled"), creature)), Comparison.AtLeast, n(1)), then = listOf(
                 loseLife(2, Players.Each(PlayerFilter.Opponent)), gainLife(2))),
             targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard)), min = 0, max = 2).copy(sameOwner = true)),

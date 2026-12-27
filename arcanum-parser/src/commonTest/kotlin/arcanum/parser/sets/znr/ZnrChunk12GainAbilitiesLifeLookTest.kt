@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /** ZNR chunk 12: test-only cards (gaining abilities, life, looking at cards, may-play, power/toughness changes). Invented names, the real cards' oracle text. */
@@ -115,9 +116,9 @@ class ZnrChunk12GainAbilitiesLifeLookTest {
         doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(5), fromTop = true), Players.You, bind = "seen")),
         Step.Choose(Choice.Objects(creature, min = n(0), max = n(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
         doing(Effect.Reveal(Objects.Bound("chosen"))),
-        move(Objects.Bound("chosen"), Zone.Hand),
+        move(Objects.Bound("chosen"), Zone.Hand).thisWayAsItWas("put into hand this way"),
         doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
-        Step.If(Condition.Not(Condition.NonEmpty("chosen")), then = listOf(draw(1))),
+        Step.If(Condition.Not(Condition.NonEmpty("put into hand this way")), then = listOf(draw(1))),
     ))
 
     // CR 401.4 (bottom in any order), 119.3 (lose life)
@@ -163,8 +164,8 @@ class ZnrChunk12GainAbilitiesLifeLookTest {
         If a land entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.
     """) parsesTo abilities(
         Keyword.Reach,
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(inYourGraveyard(land)))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You)),
+            affects = Affected.Objects(Objects.Each(inYourGraveyard()))),
         static(Mechanic.TriggersAdditionalTime(EventPattern.ZoneChange(land, to = Zone.Battlefield), and(permanentFilter, you))),
     )
 

@@ -1,7 +1,9 @@
 package org.asyncttwiz.android
 
+import org.asyncttwiz.automatum.ComputedCard
 import org.asyncttwiz.protocol.Automatum
 import org.asyncttwiz.protocol.BoardState
+import org.asyncttwiz.protocol.PlayCard
 import org.asyncttwiz.protocol.SubmittedDefinition
 import org.asyncttwiz.protocol.game.EngineView
 
@@ -29,7 +31,27 @@ data class TableBoard(
     /** HIS-113: a step of a board's motion ([EngineGame.Transition.steps]) right after a combat damage step's damage was
      * dealt (damage marked, life changed), before what follows it (the creatures it destroys still on the battlefield). */
     val damageDealt: Boolean = false,
+    /** The values of the tokens gone from the board that [withGone] put on it for a panel, by ATW card id ([values] has those of the cards really there). */
+    val gone: Map<String, ComputedCard> = emptyMap(),
 ) {
     /** A choice of the game is open (a shared flow waits for an answer, D32): on engine state its pending decision. */
     val flowOpen: Boolean get() = engine?.let { it.state.pending != null } ?: Automatum.flowOpen(board)
+}
+
+/**
+ * A token that has left the board, as the table last drew it: its [card], its card data, picture included ([definition]), and the [values] its frame showed. Off the battlefield a token
+ * ceases to exist (CR 704.5d), while a macro's steps still name it ([EngineGame.Shown.macroTokens]).
+ */
+data class GoneToken(val card: PlayCard, val definition: SubmittedDefinition, val values: ComputedCard? = null)
+
+/** This board with those of [tokens] it hasn't any more on it as well, in no zone, for a panel that shows them as cards a hold inspects. */
+fun TableBoard.withGone(tokens: Map<String, GoneToken>): TableBoard {
+    if (tokens.isEmpty()) return this
+    val here = board.cards.mapTo(HashSet()) { it.id }
+    val back = tokens.values.filter { it.card.id !in here }
+    if (back.isEmpty()) return this
+    val known = definitions.mapTo(HashSet()) { it.digest }
+    return copy(board = board.copy(cards = board.cards + back.map { it.card }),
+        definitions = definitions + back.map { it.definition }.filter { known.add(it.digest) },
+        gone = back.mapNotNull { token -> token.values?.let { token.card.id to it } }.toMap())
 }

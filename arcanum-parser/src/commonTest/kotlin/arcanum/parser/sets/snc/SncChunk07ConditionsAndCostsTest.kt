@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** SNC chunk 07: conditions on mana spent, entered creatures, life and draws; cost reductions; lists of costs and effects; casting from exile and the top of a library. */
@@ -122,7 +123,7 @@ class SncChunk07ConditionsAndCostsTest {
         text = "When this creature enters, exile up to one target creature card from a graveyard. If a card is put into exile this way, look at the top three cards of your library, then put one of those cards into your hand and the rest into your graveyard.",
     ) parsesTo abilities(
         triggered(entersSelf,
-            move(target("card"), Zone.Exile, postBind = "exiled"),
+            move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
             ifThen(Condition.NonEmpty("exiled"),
                 doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(3), fromTop = true), bind = "seen", players = Players.You)),
                 Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("seen")), bind = "kept", chooser = Players.You),
@@ -224,7 +225,7 @@ class SncChunk07ConditionsAndCostsTest {
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(of = Players.You, count = n(1), fromTop = true))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, additionalCost = cost(
             CostPart.RemoveCounters(null, n(1), CostObjects.Choose(creatureYouControl, count = n(1))))),
-            affects = Objects.Each(and(nonland, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 105.2 (exactly three colors), 106.6 (restricted mana), 601.2a

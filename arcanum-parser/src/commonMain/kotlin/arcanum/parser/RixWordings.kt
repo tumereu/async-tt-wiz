@@ -64,4 +64,17 @@ internal object Rix {
     val LOSE_ALL_ABILITIES_EXCEPT_MANA = Regex("""All (.+?) lose all abilities except mana abilities\.""")
     // rix chunk 03: Crafty Cutpurse, "each token that would be created under an opponent's control this turn is created under your control instead."
     val TOKENS_CREATED_UNDER_YOUR_CONTROL_INSTEAD = Regex("""[Ee]ach token that would be created under an opponent's control this turn is created under your control instead\.""")
+
+    // rix sweep: a payment offered with X ("you may pay {X}. If you do", "pay X life", "sacrifice X lands"), CR 107.3f, 118.12
+    val MAY_PAY_X = Regex("""pay \{X|\bmay (?:pay|sacrifice|discard|remove|exile|tap|return) (?:(?!target)[^.])*?\bX\b[^.]*\. (?:If|When) you do\b""")
+    // rix sweep: X in a cost the permanent spell may be cast with, besides its mana cost (CR 107.3a, 107.3m)
+    val CASTING_COST_X = Regex("""(?m)^(?:Kicker|Multikicker|Bestow|Evoke|Dash|Escape|Flashback|Mutate|Blitz|Emerge|Spectacle|Madness|Miracle|Warp|Offspring)\b[^(\n]*(?:\{X|\bX\b)|""" +
+        """As an additional cost to cast this spell, [^.\n]*\bX\b|\bX\b[^.\n]* rather than pay this spell's mana cost""")
+    // rix sweep: a morph, megamorph or disguise cost with X (CR 702.37f, 702.168e)
+    val TURN_UP_COST_X = Regex("""(?m)^(?:Morph|Megamorph|Disguise)\b[^(\n]*(?:\{X|\bX\b)""")
+    // rix sweep: a cycling or typecycling cost with X (CR 702.29a, 107.3a)
+    val CYCLING_COST_X = Regex("""(?mi)^[\w ]*cycling\b[^(\n]*(?:\{X|\bX\b)""")
+    // rix sweep: "the exiled card(s)" as a reference to another ability's exile (CR 607.2a), and an instruction to exile
+    val THE_EXILED_CARDS = Regex("""\b[Tt]he exiled cards?\b""")
+    val EXILES = Regex("""\b[Ee]xiles? """)
 }

@@ -1,0 +1,1 @@
+3: The table no longer stands still for a moment when a spell with storm goes on the Stack.

@@ -1,0 +1,1 @@
+3: Life gained from a mana source now counts for costs that ask life in the same payment, so more spells and abilities are playable when your life is low.

@@ -40,6 +40,8 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.drawCards
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.whenThisEnters
+import arcanum.parser.cube.thisWayAsItWas
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /**
@@ -66,8 +68,8 @@ class WarChunk04ManaCostsAndChoicesTest {
         activated(manaCost("{3}{G}"),
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "top")),
             ifThen(Condition.ObjectMatches(Objects.Bound("top"), or(creature, pw)),
-                Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("top"))), move(Objects.Bound("top"), Zone.Hand)), payer = Players.You, bind = "kept")),
-            ifThen(Condition.Not(Condition.Did("kept")), move(Objects.Bound("top"), Zone.Library, position = -1))),
+                Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("top"))), move(Objects.Bound("top"), Zone.Hand).thisWayAsItWas("put into hand this way")), payer = Players.You, bind = "kept")),
+            ifThen(Condition.Not(Condition.NonEmpty("put into hand this way")), move(Objects.Bound("top"), Zone.Library, position = -1))),
     )
 
     // CR 702.8a (as though they had flash); CR 611.2b (until your next turn); CR 406.3 (a face-down exiled card the player who
@@ -97,7 +99,7 @@ class WarChunk04ManaCostsAndChoicesTest {
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(exiled)), Affected.Players(Players.You), Duration.Indefinitely)),
                 move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Zone.Library, position = -1),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, resultingSpell = creature, holder = PlayerFilter.You)),
-                    Affected.Objects(exiled), Duration.Indefinitely))),
+                    Affected.Objects(whileExiled()), Duration.Indefinitely))),
         )
     }
 

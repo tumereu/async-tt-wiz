@@ -310,7 +310,7 @@ class DmuChunk06ChoicesAndExileTest {
         val permanent = Objects.Bound("permanent")
         val player = Players.ControllerOf(permanent)
         abilities(spell(
-            doing(Effect.Move(Objects.Union(names.map { target(it) }), Destination(Zone.Exile), preBind = "exiled")),
+            doing(Effect.Move(Objects.Union(names.map { target(it) }), Destination(Zone.Exile), preBind = "exiled", arrivedOnly = true)),
             Step.ForEach(Each.Objects(Objects.Bound("exiled")), bind = "permanent", steps = listOf(
                 doing(Effect.RevealUntil(ObjectFilter.Shares(SharedQuality.CardType, permanent), player, n(1), reveal = true, foundBind = "found")),
                 move(Objects.Bound("found"), Zone.Battlefield, controller = player),
@@ -358,7 +358,7 @@ class DmuChunk06ChoicesAndExileTest {
         val lesser = ObjectFilter.ManaValue(Comparison.Less, Value.Of(NumericProperty.ManaValue, Objects.EventObject(EventRole.Object), Combine.Single))
         abilities(
             static(Mechanic.ModifyPowerToughness(count(legendaryCreatures), count(legendaryCreatures)), affects = Objects.Each(legendaryCreatures)),
-            triggered(on(EventPattern.Cast(and(legendary, spellFilter), by = PlayerFilter.You, from = Zone.Hand)),
+            triggered(on(EventPattern.Cast(and(legendary, spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), by = PlayerFilter.You, from = Zone.Hand)),
                 doing(Effect.RevealUntil(and(legendary, nonland, lesser), Players.You, n(1), reveal = false, into = Zone.Exile, foundBind = "found",
                     restBind = "rest")),
                 Step.May(listOf(doing(Effect.Cast(Objects.Bound("found"), PlayKind.Cast, withoutPaying = true, caster = Players.You))), Players.You),

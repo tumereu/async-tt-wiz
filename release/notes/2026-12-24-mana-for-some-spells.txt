@@ -1,0 +1,1 @@
+3: Mana you may spend only on some spells now counts for a card that becomes one of them as you cast it, such as a spell with a big enough X or a kicked one.

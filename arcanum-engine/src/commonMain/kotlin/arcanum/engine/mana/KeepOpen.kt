@@ -50,7 +50,8 @@ internal object KeepOpen {
             val by = shown.statuses.filterIsInstance<ObjectStatus.Playable>().firstOrNull()?.by?.firstOrNull { it.player == player } ?: return@forEach
             val o = shown.obj ?: return@forEach
             val casts = if (by.how != PlayKind.Cast) emptyList() else {
-                val permitted = shown.mechanics.mapNotNull { it.mechanic as? Mechanic.MayPlay }.filter { it.from == shown.zone && it.how == PlayKind.Cast }
+                val permitted = shown.mechanics.mapNotNull { applied -> (applied.mechanic as? Mechanic.MayPlay)
+                    ?.takeIf { (it.from == shown.zone || Legality.foundElsewhere(applied, id)) && it.how == PlayKind.Cast } }
                 val own = permitted.mapNotNull { m -> if (m.withoutPaying) ManaCost(emptyList()) else m.cost?.let(::manaOf) }
                 own.ifEmpty { Legality.castableFaces(o).mapNotNull { o.definition.faces.getOrNull(it)?.manaCost } }
             }
@@ -97,7 +98,7 @@ internal object KeepOpen {
     fun leftover(sources: List<Mana.Source>, pool: List<Mana.Payer>, uses: List<ManaUse>, picks: List<Mana.Source>): Pair<List<Mana.Payer>, Set<ObjectId>> {
         val used = picks.filter { it.exclusive }.map { it.id }.toSet() + picks.flatMap { it.taps } + picks.flatMap { it.leaves }
         val left = pool.filter { it.use !in uses }.toMutableList()
-        sources.filter { !it.unknown && it.id !in used }.groupBy { it.id }.forEach { (_, of) ->
+        sources.filter { !it.unknown && it.lifeFor == null && it.id !in used }.groupBy { it.id }.forEach { (_, of) ->
             val net = of.maxOf { s -> s.amount - (s.ownCost?.let { Mana.leastMana(it) } ?: 0L).toInt() }
             if (net <= 0) return@forEach
             val colors: Set<Color?> = of.flatMap { s -> s.yields.flatMap { it.colors } + s.bonus.flatMap { it.colors } }.toSet()

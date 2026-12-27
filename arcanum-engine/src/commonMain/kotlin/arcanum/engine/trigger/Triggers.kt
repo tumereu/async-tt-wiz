@@ -111,13 +111,12 @@ internal object Triggers {
         found += additional(state, now, change, found, before?.let { b -> ViewBoard(b, beforeView!!.value) })
         // CR 727.2: the initiative's inherent triggered abilities
         found += arcanum.engine.dungeon.Dungeons.inherent(state, now, change)
+        // CR 726.2: the monarch's inherent triggered abilities
+        found += arcanum.engine.turn.Monarch.inherent(state, change)
         // CR 702.179d: speed's inherent triggered ability
         found += arcanum.engine.turn.Speed.inherent(state, now, change)
         val delayedFired = mutableListOf<arcanum.engine.state.DelayedTrigger>()
-        state.delayedTriggers.values.toList().forEach { dt ->
-            if (dt.laterTurn && state.turn.number <= dt.createdTurn) return@forEach
-            if (dt.inTurn != null && state.turn.extraTurnKey != dt.inTurn) return@forEach
-            if (dt.inPhase != null && state.turn.phaseKey != dt.inPhase) return@forEach
+        delayedNow(state).forEach { dt ->
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
             val instances = instancesOf(e, state, dt.trigger, change)
             if (instances.isNotEmpty()) {
@@ -140,27 +139,56 @@ internal object Triggers {
         stateTriggers(recorder, now, sourcesNow)
     }
 
+    // ogw fix 13
+    /** The delayed triggered abilities that can trigger now: those not of another turn or phase (CR 603.7). */
+    fun delayedNow(state: GameState): List<arcanum.engine.state.DelayedTrigger> = state.delayedTriggers.values.filter { dt ->
+        !(dt.laterTurn && state.turn.number <= dt.createdTurn) && (dt.inTurn == null || state.turn.extraTurnKey == dt.inTurn) && (dt.inPhase == null || state.turn.phaseKey == dt.inPhase)
+    }
+
     /**
      * CR 605.1b, 605.4a: a triggered mana ability (it triggers from tapping for mana, could add mana and has no targets)
      * doesn't wait for the Stack: it resolves right after the mana ability that triggered it, whatever else it does.
      */
-    fun resolveManaTriggers(act: Act, colors: List<arcanum.api.Color> = emptyList()) {
+    fun resolveManaTriggers(act: Act, colors: List<arcanum.api.Color?> = emptyList()) {
         val recorder = act.recorder
         val waiting = recorder.state.triggered.toList()
-        val mana = waiting.filter { isManaTrigger(it) }
-        if (mana.isEmpty()) return
-        recorder.record(Change.TriggersWaiting(waiting, waiting.filterNot { it in mana }))
+        // ogw chunk 07: a permanent whose mana ability made no mana, or none of the type asked for, wasn't tapped for it (CR 106.12a)
+        val triggered = waiting.filterIndexed { i, it -> !tappedForNone(act, it, i) }
+        val mana = triggered.filter { isManaTrigger(it) }
+        if (mana.isEmpty() && triggered.size == waiting.size) return
+        recorder.record(Change.TriggersWaiting(waiting, triggered.filterNot { it in mana }))
         // CR 605.4a: a colour they ask is chosen as they resolve: said already in a payment, else asked (the payment redone with the answer, D29)
         act.colorsAhead = colors.toMutableList()
         try {
+            // ogw fix 14, CR 603.2h: "triggers only once each turn" counts these too, though they are never put on the Stack
+            mana.forEach { t -> if ((t.ability as Ability.Triggered).let { it.perTurn != null || it.once }) t.source?.let { recordTriggerCount(act, it, t.origin) } }
             mana.forEach { t ->
+                val ability = t.ability as Ability.Triggered
+                if (ability.actionOncePerTurn && actionTaken(recorder.state, t.source, t.origin, t.controller)) return@forEach
+                // CR 603.4: an intervening "if" is checked again as it resolves
+                if (ability.interveningIf?.let { act.evaluator(Context(t.controller, t.source, t.names, event = t.event, origin = t.origin)).holds(it) } == false) return@forEach
                 val scope = arcanum.engine.resolution.Scope(act, arcanum.engine.action.Cause(t.controller, t.source, null,
                     "mana-trigger@${recorder.state.nextTimestamp()}"), t.names, t.event)
-                (t.ability as Ability.Triggered).instructions.steps.forEach { arcanum.engine.resolution.Steps.run(scope, it) }
+                val steps = ability.instructions.steps
+                steps.indices.forEach { i ->
+                    if (ability.actionOncePerTurn) arcanum.engine.resolution.Resolution.runCounted(scope, steps, i, t.source, t.origin, t.controller) else arcanum.engine.resolution.Steps.run(scope, steps[i])
+                }
             }
         } finally {
             act.colorsAhead = null
         }
+    }
+
+    /** Whether [t], waiting at [place], waits because a permanent was tapped for mana and the mana ability that tapped it made none, or none of the type [t] asks for ("for {C}", "of the chosen
+     * color"): then it doesn't trigger (CR 106.12a: it triggers when that ability "resolves and produces mana or the specified type of mana", known only once it has resolved). */
+    private fun tappedForNone(act: Act, t: WaitingTrigger, place: Int): Boolean {
+        val taps = ((t.ability as? Ability.Triggered)?.trigger as? Trigger.On)?.events.orEmpty().map { (it as? arcanum.api.EventPattern.Tap)?.takeIf(EventMatcher::forMana) ?: return false }
+        val tapped = t.event.objects.firstOrNull { it.role == EventRole.Object }?.ids?.firstOrNull() ?: return false
+        val made = act.madeByTapping(tapped) ?: return false
+        // One that waited before then is of an earlier tap, judged as that one's mana was made
+        if (taps.isEmpty() || place < (act.waitingAsTapped(tapped) ?: return false)) return false
+        val e = act.evaluator(Context(t.controller, t.source, t.names, event = t.event))
+        return taps.none { tap -> EventMatcher.producing(e, tap).let { wanted -> made.any { wanted == null || it.color in wanted } } }
     }
 
     private fun isManaTrigger(t: WaitingTrigger): Boolean = (t.ability as? Ability.Triggered)?.let(::isManaTrigger) == true
@@ -178,7 +206,32 @@ internal object Triggers {
     fun addWaiting(recorder: Recorder, triggers: List<WaitingTrigger>) {
         if (triggers.isEmpty()) return
         val before = recorder.state.triggered.toList()
-        recorder.record(Change.TriggersWaiting(before, before + triggers))
+        val state = recorder.state
+        recorder.record(Change.TriggersWaiting(before, before + triggers.map { t ->
+            if (!untilEvent((t.ability as? Ability.Triggered)?.instructions)) t
+            else t.copy(names = t.names.with(TRIGGERED_AT, arcanum.engine.state.NamedValue.Number(state.eventsOf(state.turn.number).size)))
+        }))
+    }
+
+    /** vcube: how many events of the turn had happened as an ability that moves something "until" an event triggered (CR 610.3b). */
+    internal const val TRIGGERED_AT = "\$triggered-at"
+
+    /** Whether [instructions] move something until an event ([arcanum.api.Effect.Move.untilEvent]). */
+    private fun untilEvent(instructions: arcanum.api.Instructions?): Boolean {
+        fun waits(steps: List<arcanum.api.Step>): Boolean = steps.any { s ->
+            when (s) {
+                is arcanum.api.Step.Do -> (s.effect as? arcanum.api.Effect.Move)?.untilEvent != null
+                is arcanum.api.Step.May -> waits(s.steps)
+                is arcanum.api.Step.Pay -> waits(s.steps)
+                is arcanum.api.Step.Simultaneously -> waits(s.steps)
+                is arcanum.api.Step.If -> waits(s.then) || waits(s.otherwise)
+                is arcanum.api.Step.ForEach -> waits(s.steps)
+                is arcanum.api.Step.Repeat -> waits(s.steps)
+                is arcanum.api.Step.RepeatWhile -> waits(s.steps)
+                else -> false
+            }
+        }
+        return instructions != null && (waits(instructions.steps) || instructions.modes?.options.orEmpty().any { untilEvent(it.instructions) })
     }
 
     // fra
@@ -269,11 +322,15 @@ internal object Triggers {
         fun on(e: Evaluator?, part: Change?) = if (e == null || part == null) emptyList() else EventMatcher.instances(e, pattern, part, door = door)
         if (change !is Change.ZoneChange) return if (looksBackFor(pattern, change)) on(sight.back, change) else on(sight.ahead, change)
         val fromAnywhere = pattern is arcanum.api.EventPattern.ZoneChange && pattern.from == null && pattern.to != Zone.Battlefield
-        val (back, ahead) = change.moves.partition { m ->
+        // cr 20, CR 603.6c, 731.3, 713.8: the cards of a merged or melded permanent each put into a zone "from anywhere": no look back, each as it is
+        // there, but never the move that made the ability's own object
+        val split = if (pattern is arcanum.api.EventPattern.ZoneChange && EventMatcher.eachCard(pattern)) change.moves.filter { it.parts.isNotEmpty() } else emptyList()
+        val cards = split.flatMap { EventMatcher.components(it) }.filter { it.after.id != sight.self }
+        val (back, ahead) = change.moves.filter { it !in split }.partition { m ->
             looksBack(m) && !(sight.self != null && fromAnywhere && m.after.id != sight.self) || leavesGraveyard(pattern, m)
         }
         fun part(moves: List<arcanum.engine.change.Move>) = if (moves.size == change.moves.size) change else moves.takeIf { it.isNotEmpty() }?.let { change.copy(moves = it) }
-        return on(sight.back, part(back)) + on(sight.ahead, part(ahead))
+        return on(sight.back, part(back)) + on(sight.ahead, if (cards.isEmpty()) part(ahead) else change.copy(moves = ahead + cards))
     }
 
     /** An event other than a zone change that looks back for [pattern]: control passing looks back for "loses control of" and "gains
@@ -291,12 +348,20 @@ internal object Triggers {
     private fun looksBack(m: arcanum.engine.change.Move): Boolean =
         m.from == Zone.Battlefield || ((m.to == Zone.Hand || m.to == Zone.Library) && m.from != Zone.Hand && m.from != Zone.Library)
 
+    /** cr 28, CR 702.154d, 607.2h: whether [change] is [s]'s object enlisting a creature for another of its enlist abilities than the one [s] is of. */
+    private fun forOtherEnlist(change: Change, s: Source): Boolean {
+        val enlisted = (change as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.Enlisted ?: return false
+        val keyword = (s.origin as? AbilityOrigin.Expansion)?.keyword ?: return false
+        return s.id == enlisted.attacker && enlisted.instance != null && keyword.key != enlisted.instance
+    }
+
     private fun check(
         state: GameState, board: ViewBoard, now: View, change: Change, s: Source, sees: Seen = Seen.Whole,
     ): List<WaitingTrigger> {
         // cr 06: with the granter's or the pair's memory its condition reads too ("a spell of the chosen color", CR 607.2d, 607.5)
         val names = grantedNames(board.state, s.id, s.origin)
         val e = Evaluator(board, Context(s.controller, s.id, names))
+        if (forOtherEnlist(change, s)) return emptyList()
         val seen = withoutMutedFor(state, board, now, change, s) ?: return emptyList()
         val nowBoard = ViewBoard(state, now)
         val lookBack = sees is Seen.Before
@@ -348,7 +413,8 @@ internal object Triggers {
         val o = board.state.obj(id) ?: return board.snapshot(id)
         val v = board.view[id]
         return ObjectSnapshot(id, o.owner, v?.controller ?: o.controller, o.zone, v?.characteristics, o.counters, o.damage,
-            o.tapped, o.token, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o), attacking = board.state.combat?.attackers.orEmpty().any { it.id == id })
+            o.tapped, o.token, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o), attacking = board.state.combat?.attackers.orEmpty().any { it.id == id },
+            frontFaceCost = arcanum.engine.query.FrontFaces.cost(board.state, o))
     }
 
     /** "Triggers only once each turn" (CR 603.2): counted on the source object per turn number (D41) once put on the
@@ -383,8 +449,17 @@ internal object Triggers {
     private fun damagedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
         if (trigger.events.all { it is arcanum.api.EventPattern.Damage }) unit.objects.firstOrNull { it.role == EventRole.Object }?.ids else null
 
-    /** What a [Trigger.On.batchPerPlayer] batch is about: its player, or the object (battle) it was dealt damage to (CR 310.6). */
-    private fun batchKey(trigger: Trigger.On, unit: TriggerEvent): Any? = unit.players.firstOrNull() ?: damagedObject(trigger, unit)
+    // cr 43
+    /** The planeswalker or battle an attack event of [trigger] is on, when it isn't on a player (CR 508.1b). */
+    private fun attackedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
+        if (trigger.events.all { it is arcanum.api.EventPattern.Attack }) unit.objects.firstOrNull { it.role == EventRole.Defender }?.ids else null
+
+    /** What a [Trigger.On.batchPerPlayer] batch is about: the planeswalker or battle attacked (an attack's player is the one defending it, so
+     * two planeswalkers of one player are two batches, CR 508.3e, 603.2c), else its player, or the object (battle) it was dealt damage to (CR 310.6);
+     * vcube chunk 04: for cards put into a library, whose library it is: their owner's, whoever controlled them (CR 400.3). */
+    private fun batchKey(e: Evaluator, trigger: Trigger.On, unit: TriggerEvent): Any? = attackedObject(trigger, unit) ?:
+        unit.takeIf { trigger.events.all { it is arcanum.api.EventPattern.ZoneChange && it.to == arcanum.api.Zone.Library } }
+            ?.objects?.firstOrNull { it.role == EventRole.After }?.ids?.firstNotNullOfOrNull { e.board.state.obj(it)?.owner } ?: unit.players.firstOrNull() ?: damagedObject(trigger, unit)
 
     /** The instances of [trigger] in [change] (CR 603.2): one per event, or one per batch ([Trigger.On.oneOrMore], CR
      * 603.2c by wording), the nth this turn only ([Trigger.On.nthThisTurn], counting the same units: earlier instances,
@@ -403,7 +478,7 @@ internal object Triggers {
                     !trigger.oneOrMore -> all
                     all.isEmpty() -> emptyList()
                     // mom: damage to a battle has no player: one batch per battle dealt damage ("to a player or battle", CR 310.6)
-                    trigger.batchPerPlayer -> all.groupBy { u -> batchKey(trigger, u) }.values.map { batch(it) }
+                    trigger.batchPerPlayer -> all.groupBy { u -> batchKey(e, trigger, u) }.values.map { batch(it) }
                     else -> listOf(batch(all))
                 }
                 // hob: "with creatures with total power 12 or greater": only a batch whose objects add up to it (CR 603.2c)
@@ -443,7 +518,7 @@ internal object Triggers {
                 if (!trigger.oneOrMore) now.filterIndexed { i, unit -> nth(earlier.count { same(it, unit) } + now.take(i).count { same(it, unit) } + 1) }
                 // mom: counted per batch key, so each battle dealt damage has its own first time ("to a player or battle", CR 603.2c, 310.6)
                 else now.filter { unit ->
-                    nth(earlier.count { !trigger.batchPerPlayer || batchKey(trigger, it) == batchKey(trigger, unit) } + 1)
+                    nth(earlier.count { !trigger.batchPerPlayer || batchKey(e, trigger, it) == batchKey(e, trigger, unit) } + 1)
                 }
             } ?: now
             counted.filter {
@@ -463,12 +538,20 @@ internal object Triggers {
             val from = c.before?.count ?: 0
             val to = c.after?.count ?: 0
             // CR 702.155a: read ahead: the turn it entered, only the chapter of exactly its number of lore counters
-            val o = e.board.state.obj(holder)
-            val readAhead = o != null && o.controlSince?.turn == e.board.state.turn.number &&
-                e.characteristics(holder)?.hasKeyword(arcanum.api.Keyword.ReadAhead) == true
+            // (cr 28: a change of its control isn't entering, so the turn's events say it, not since when its controller has it)
+            val readAhead = e.characteristics(holder)?.hasKeyword(arcanum.api.Keyword.ReadAhead) == true && enteredThisTurn(e.board.state, holder)
             trigger.chapters.filter { it in (from + 1)..to && (!readAhead || it == to) }
                 .map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(holder))), amount = it) }
         }.orEmpty()
+
+    /** Whether the permanent [id] entered the battlefield this turn, as a card or as a token. */
+    private fun enteredThisTurn(state: GameState, id: ObjectId): Boolean = state.eventsOf(state.turn.number).any { change ->
+        when (change) {
+            is Change.ZoneChange -> change.moves.any { it.to == Zone.Battlefield && it.after.id == id }
+            is Change.Created -> change.objects.any { it.obj.id == id }
+            else -> false
+        }
+    }
 
     private fun batch(instances: List<TriggerEvent>): TriggerEvent {
         val roles = instances.flatMap { it.objects }.groupBy { it.role }.map { (role, list) -> RoleObjects(role, list.flatMap { it.ids }.distinct()) }
@@ -591,6 +674,8 @@ internal object Triggers {
                 runOneShots(act)
                 return Progress.Done
             }
+            // cr 20, CR 725.1c, f: while the turn is being ended no triggered ability is put on the Stack: those that trigger wait for the cleanup step
+            if (recorder.state.turn.endingTurn) return Progress.Done
             recorder.record(Change.TriggersWaiting(waiting, emptyList()))
             // CR 603.3b: APNAP order: the active player's go on the Stack first, so they resolve last
             fun put(triggers: List<WaitingTrigger>) = act.state.apnap().forEach { player ->

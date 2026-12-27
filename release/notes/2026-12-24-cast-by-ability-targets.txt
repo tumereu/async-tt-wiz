@@ -1,0 +1,1 @@
+3: A spell an ability lets you cast, as with cascade, that has too few legal targets is skipped, instead of asking you for a target and accepting none.

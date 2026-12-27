@@ -22,7 +22,8 @@ import kotlinx.serialization.json.jsonPrimitive
  *   see the spell's target slots; abilities granted by the ability or on a token it creates are their own scope
  *   (seeing the names frozen when granted); X of the card's own spell elsewhere is [Value.CastX];
  * - [Value.DividedShare] without a divided target slot;
- * - an event role that the trigger's events don't have, each trigger (delayed ones too) checked against its own;
+ * - an event role that the trigger's events don't have, each trigger (delayed ones too) checked against its own; with several events, a
+ *   role every one of them has (grn sweep: one event that lacks it would name nothing, CR 603.2);
  * - "as enters" steps other than pay, choose, if and modify (CR 614.12), or with no pay or choose (then it is a plain
  *   modification with the static ability's condition);
  * - a pay with both or neither of a cost and steps; an "any target" slot not read whole with `Recipients.target`, or
@@ -75,7 +76,16 @@ object DefinitionChecks {
         "tap" to setOf("object", "source"),
         // dmu fixes: the spell cast and the objects it targeted (CR 601.2c)
         "cast" to setOf("object", "targeted"),
+        // vcube sweep: the ability activated, its source and the objects it targeted (CR 602.2b, 113.7)
+        "activate" to setOf("object", "source", "targeted"),
     )
+    /** grn sweep: the roles the event [pattern] matches gives its objects, which [Objects.EventObject] in a trigger on it may name (CR 603.2; the
+     * parser picks the role "it" names in a trigger on several events by them). */
+    fun eventRoles(pattern: EventPattern): Set<EventRole> {
+        val type = json.encodeToJsonElement(EventPattern.serializer(), pattern).jsonObject.typeName()
+        return (roles[type] ?: setOf("object")).mapTo(mutableSetOf()) { json.decodeFromJsonElement(EventRole.serializer(), JsonObject(mapOf("type" to JsonPrimitive(it)))) }
+    }
+
     private val selfAffected = json.encodeToJsonElement(Affected.serializer(), Affected.Objects(Objects.Self))
     private val eventScoped =setOf("replacement", "prevention", "cost-change", "triggers-additional-time", "damage-cant-be-prevented")
     private val manyObjects = setOf("each", "union", "except", "library-cards", "remembered", "where")
@@ -139,9 +149,9 @@ object DefinitionChecks {
                     found += "keyword-only mechanic \"$type\" used directly; grant the keyword ability instead (CR 613.1f)"
                 if (type == "of" && element.typeOf("how") == "single" && element.typeOf("objects") in manyObjects)
                     found += "a single object's number read from several objects; say total, greatest or least"
-                // khm: only a number or an option is chosen at random (Step.Choose.atRandom)
-                if (type == "choose" && element.boolean("atRandom") && element.typeOf("choice") !in setOf("number", "option"))
-                    found += "only a number or an option can be chosen at random, not \"${element.typeOf("choice")}\""
+                // khm, vcube: only a number, an option or a player is chosen at random (Step.Choose.atRandom)
+                if (type == "choose" && element.boolean("atRandom") && element.typeOf("choice") !in setOf("number", "option", "player"))
+                    found += "only a number, an option or a player can be chosen at random, not \"${element.typeOf("choice")}\""
                 if (type == "triggered") checkRoles(element["trigger"], listOfNotNull(element["instructions"], element["interveningIf"], element["triggersOnlyIf"]), found)
                 if (type == "delayed-trigger") checkRoles(element["trigger"], listOfNotNull(element["instructions"]), found)
                 if (type == "as-enters") {
@@ -436,6 +446,8 @@ object DefinitionChecks {
                     // paid, and the rest of the resolution reads it as X (CR 107.3f, 118.12)
                     if (element.typeName() == "pay") visitAll(element["cost"] ?: JsonArray(emptyList())) { part ->
                         if (part.typeName() == "mana" && "x" !in part && part.string("cost")?.contains("{X}") == true) announced += "X"
+                        // rix sweep: also as an amount of something else ("you may pay X life", "sacrifice X lands")
+                        listOf("amount", "count").mapNotNull { part[it] as? JsonObject }.filter { it.typeName() == "announced" }.forEach { announced += it.string("name") ?: "X" }
                     }
                     when (element.typeName()) {
                         "bound", "excess", "did", "could-not", "won-flip", "non-empty", "chose", "chosen", "chosen-name", "searched" ->
@@ -473,7 +485,9 @@ object DefinitionChecks {
     }
 
     private fun checkRoles(events: List<String>, parts: List<JsonElement>, found: MutableList<String>) {
-        val allowed = events.flatMap { roles[it] ?: setOf("object") }.toSet()
+        // grn sweep: a role every event has: one an event lacks names nothing when that event triggers it ("Whenever a Detective you control
+        // enters or is turned face up, put a +1/+1 counter on it": turning face up makes no new object, CR 603.2, 708.8)
+        val allowed = events.map { roles[it] ?: setOf("object") }.reduceOrNull { a, b -> a intersect b }.orEmpty()
         val used = mutableSetOf<String>()
         fun visit(element: JsonElement) {
             when (element) {

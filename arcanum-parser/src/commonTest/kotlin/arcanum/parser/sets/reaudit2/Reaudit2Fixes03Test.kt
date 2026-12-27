@@ -143,9 +143,7 @@ class Reaudit2Fixes03Test {
             Step.Do(Effect.Sacrifice(Objects.Self, postBind = "done this way", by = Players.You)),
             Step.If(Condition.NonEmpty("done this way"), then = listOf(reflexive(
                 move(Objects.LibraryCards(Players.Target("opponent"), n(5), fromTop = true), Zone.Exile, postBind = "exiled"),
-                Step.Choose(Choice.Objects(nonland, n(0), n(2), from = Objects.Bound("exiled")), bind = "chosen", chooser = Players.You),
-                Step.ForEach(Each.Objects(Objects.Bound("chosen")), "card", listOf(
-                    Step.Do(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))),
+                Step.Do(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 2, resultingSpell = nonland)),
                 targets = listOf(targetOpponent))))),
     )
 

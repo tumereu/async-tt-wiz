@@ -2,6 +2,7 @@ package arcanum.parser.sets.stx
 
 import arcanum.api.*
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.sets.mkm.counterUnless
@@ -48,7 +49,7 @@ class StxChunk13CounterDamageDestroyDiscardDrawGainTest {
         name = "Blasting Greeting", cost = "{7}{R}", type = "Instant",
         text = "Blasting Greeting deals 5 damage to any target and 3 damage to any other target. Add {R}{R}{R}.",
     ) parsesTo abilities(
-        spell(damage(5, toAny), damage(3, Recipients(target = "other")),
+        spell(atOnce(damage(5, toAny), damage(3, Recipients(target = "other"))),
             doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}{R}{R}")!!)), Players.You)),
             targets = listOf(anyTarget, anyTarget.copy(name = "other", distinctFrom = listOf("any")))),
     )

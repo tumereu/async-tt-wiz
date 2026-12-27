@@ -1,0 +1,1 @@
+1: Fixed the app freezing and closing when you had priority while holding a spell you couldn't pay for that costs less for each card you exile from your hand, such as March of Otherworldly Light.

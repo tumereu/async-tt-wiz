@@ -2,6 +2,7 @@ package arcanum.parser.sets.m21
 
 import arcanum.api.*
 import arcanum.parser.cube.*
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 class M21Chunk02FightAndConditionsTest {
@@ -185,7 +186,7 @@ class M21Chunk02FightAndConditionsTest {
         ) parsesTo abilities(
             loyalty(1,
                 discardYourHand,
-                move(Objects.LibraryCards(Players.You, n(3), fromTop = true), Zone.Exile, postBind = "exiled"),
+                move(Objects.LibraryCards(Players.You, n(3), fromTop = true), Zone.Exile, postBind = "exiled").thisWay(),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")), eot)),
             ),
             loyalty(1, damage(2, toAny), targets = listOf(anyTarget)),
@@ -336,9 +337,9 @@ class M21Chunk02FightAndConditionsTest {
                     max = count(and(ObjectFilter.OwnedBy(PlayerFilter.Is(opponent)), or(inZone(Zone.Graveyard), inZone(Zone.Hand), inZone(Zone.Library)))),
                     zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "exiled from hand"),
-                move(Objects.Bound("found"), Zone.Exile),
+                Step.Do(Effect.Move(Objects.Bound("found"), arcanum.api.Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
                 doing(Effect.Shuffle(opponent)),
-                doing(Effect.CreateToken(creatureToken("Zombie", listOf(Color.Black), 2, 2), Value.Count(Objects.Bound("exiled from hand")), opponent)),
+                doing(Effect.CreateToken(creatureToken("Zombie", listOf(Color.Black), 2, 2), Value.Count(Objects.Where(Objects.Bound("exiled from hand"), ObjectFilter.Is(Objects.Bound("exiled this way")))), opponent)),
                 targets = listOf(targetOpponent),
             ),
         )

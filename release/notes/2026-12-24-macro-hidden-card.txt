@@ -1,0 +1,1 @@
+3: When a macro stops, the game log no longer names a card the other player couldn't see.

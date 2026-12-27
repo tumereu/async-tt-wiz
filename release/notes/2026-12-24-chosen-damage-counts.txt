@@ -1,0 +1,1 @@
+3: Rules fix: when a card lets you have it deal damage or else do something else, choosing the damage now counts also when that damage is 0, for example because the exiled card is a land.

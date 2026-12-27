@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /** M20 chunk 11: discard and draw triggers, groups granted keywords, "during your turn" keywords, life gain and looking at the top of the library. */
@@ -195,7 +196,7 @@ class M20Chunk11DiscardDrawGainLookTest {
         triggered(enters(or(ObjectFilter.Is(Objects.Self), and(another, elemental, you))),
             Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "seen")),
             ifThen(Condition.ObjectMatches(Objects.Bound("seen"), land),
-                Step.Pay(steps = listOf(move(Objects.Bound("seen"), Zone.Battlefield, tapped = true)), payer = Players.You, bind = "put")),
-            ifThen(Condition.Not(Condition.Did("put")), move(Objects.Bound("seen"), Zone.Hand))),
+                Step.Pay(steps = listOf(move(Objects.Bound("seen"), Zone.Battlefield, tapped = true).thisWayAsItWas("put onto the battlefield this way")), payer = Players.You, bind = "put")),
+            ifThen(Condition.Not(Condition.NonEmpty("put onto the battlefield this way")), move(Objects.Bound("seen"), Zone.Hand))),
     )
 }

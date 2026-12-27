@@ -76,14 +76,13 @@ internal object KeywordExpansionsMore {
                 delayedAsEnters(steps(Effect.Sacrifice(Objects.SelfAfter, by = Players.You)), paid))
         }
         // CR 702.30a: "At the beginning of your upkeep, if this permanent came under your control since the beginning of your last
-        // upkeep, sacrifice it unless you pay [cost]." (it enters marked as due; the upkeep that asks for the echo removes the mark)
+        // upkeep, sacrifice it unless you pay [cost]."
         is Keyword.Echo -> listOf(
-            Ability.Static(listOf(Mechanic.Replacement(entersSelfEvent, modify = listOf(Modification.EntersMarked(ECHO_DUE)))), affects = self),
             Ability.Triggered(yourUpkeep, Instructions(steps = listOf(
-                Step.Do(Effect.Mark(Objects.Self, ECHO_DUE, remove = true)),
                 Step.Pay(keyword.cost, payer = Players.You, bind = "echo"),
                 Step.If(Condition.Not(Condition.Did("echo")), listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You)))))),
-                interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.HasStatus(Status.Marked(ECHO_DUE)))))
+                interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.And(listOf(ObjectFilter.ControlledBy(PlayerFilter.You),
+                    ObjectFilter.HasStatus(Status.CameUnderControlSinceLastUpkeep))))))
         // CR 702.24a: "At the beginning of your upkeep, if this permanent is on the battlefield, put an age counter on this permanent. Then
         // you may pay [cost] for each age counter on it. If you don't, sacrifice it."
         is Keyword.CumulativeUpkeep -> {
@@ -94,10 +93,11 @@ internal object KeywordExpansionsMore {
                 Step.If(Condition.Not(Condition.Did("upkeep")), listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You))))))))
         }
         // CR 702.128a: "[Cost], Exile this card from your graveyard: Create a token that's a copy of this card, except it's white, it has
-        // no mana cost, and it's a Zombie in addition to its other types. Activate only as a sorcery."
+        // no mana cost, and it's a Zombie in addition to its other types. Activate only as a sorcery."; akh chunk 04: the token is
+        // embalmed (702.128b)
         is Keyword.Embalm -> listOf(fromGraveyard(keyword.cost, "embalmed", listOf(
             Step.Do(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("embalmed"), except = listOf(CopyException.Colors(listOf(ColorRef.Literal(Color.White))),
-                CopyException.ManaCostOf(null), zombie)), count = Value.Fixed(1), controller = Players.You)))))
+                CopyException.ManaCostOf(null), zombie)), count = Value.Fixed(1), controller = Players.You, marks = listOf(ObjectMark.Embalmed))))))
         // CR 702.129a: "… except it's black, it's 4/4, it has no mana cost, and it's a Zombie in addition to its other types."
         is Keyword.Eternalize -> listOf(fromGraveyard(keyword.cost, "eternalized", listOf(
             Step.Do(Effect.CreateToken(TokenSpec.CopyOf(Objects.Bound("eternalized"), except = listOf(CopyException.Colors(listOf(ColorRef.Literal(Color.Black))),
@@ -129,11 +129,10 @@ internal object KeywordExpansionsMore {
             Step.If(Condition.NonEmpty("myriad"), listOf(Step.Do(Effect.CreateDelayedTrigger(
                 Trigger.On(EventPattern.StepBegins(TurnStep.EndOfCombat, PlayerFilter.Any)), steps(Effect.Move(Objects.Bound("myriad"), Destination(Zone.Exile)))))))))))
         // CR 702.121a: "Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked with a creature
-        // this combat."
+        // this combat." (declared as attackers attacking that player, CR 508.6, 508.4)
         Keyword.Melee -> {
             val attacked = Value.CountPlayers(Players.Each(PlayerFilter.And(listOf(PlayerFilter.Opponent,
-                PlayerFilter.Is(Players.DefendingPlayerOf(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.HasStatus(Status.Attacking),
-                    ObjectFilter.ControlledBy(PlayerFilter.You))))))))))
+                PlayerFilter.Is(Players.AttackedThisCombat(Players.You))))))
             listOf(Ability.Triggered(attacks, steps(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(attacked, attacked)),
                 Affected.Objects(Objects.Self), Duration.EndOfTurn))))
         }
@@ -309,7 +308,8 @@ internal object KeywordExpansionsMore {
         // cost an additional cost of the spell when chosen ([Mode.extraCost])
         Keyword.Spree, Keyword.Tiered -> emptyList()
         // CR 702.42a: "You may choose all modes of this spell instead of just the number specified. If you do, you pay an additional
-        // [cost]." (the engine lets all modes be chosen; the cost is added once more than one is)
+        // [cost]." (the engine lets that number or all modes be chosen, and adds the cost once
+        // for all of them: the number specified isn't known here, so [times] is right only for "choose one")
         is Keyword.Entwine -> listOf(Ability.Static(listOf(Mechanic.AdditionalCost(Keyword.Entwine.Kind, keyword.cost,
             times = Value.Min(listOf(Value.Fixed(1), Value.Difference(Value.ModesChosen, Value.Fixed(1)))))), affects = self))
         // CR 702.168a, d: "You may cast this card as a 2/2 face-down creature with ward {2}, no name, no subtypes, and no mana cost by
@@ -398,8 +398,6 @@ internal object KeywordExpansionsMore {
     /** A creature whose tribute was paid (CR 702.104b). */
     val TRIBUTE_PAID: ObjectMark = ObjectMark.Named("tribute paid")
 
-    /** A mark for a permanent with echo that came under its controller's control since their last upkeep. */
-    private val ECHO_DUE = ObjectMark.Named("echo")
     private val AGE = CounterKind.Named("age")
     private const val RIOT_COUNTER = "+1/+1 counter"
     private const val RIOT_HASTE = "haste"

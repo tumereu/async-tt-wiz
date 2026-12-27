@@ -1,0 +1,1 @@
+1: Macros (experimental): while you record, you are asked what you mean when a choice could be meant in more than one way, such as "The 2nd newest" of several Thopters.

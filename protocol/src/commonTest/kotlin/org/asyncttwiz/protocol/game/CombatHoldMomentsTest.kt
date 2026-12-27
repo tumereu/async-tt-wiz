@@ -48,4 +48,15 @@ class CombatHoldMomentsTest {
         )))
         assertEquals(listOf(GameDevice.CombatHold(event.id, GameDevice.CombatMoment.Damage, 0)), GameDevice.momentsIn(alone, alice))
     }
+
+    // HIS-113, SYS-134 (push review 2026-12-24): a hold whose event the other player's same event has replaced is still that hold, told in the
+    // log by the event it is now of; another event's hold at the same place is another one
+    @Test fun aHoldIsTheSameUnderTheOtherPlayersSameEvent() {
+        val mine = GameDevice.CombatHold("e-mine", GameDevice.CombatMoment.Damage, 0)
+        val theirs = mine.copy(event = "e-theirs")
+        assertEquals(mine, theirs)
+        assertEquals(mine.hashCode(), theirs.hashCode())
+        assertEquals("Damage 1 in e-theirs", theirs.label)
+        assertNotEquals(mine, GameDevice.CombatHold("e-theirs", GameDevice.CombatMoment.Damage, 0))
+    }
 }

@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** BRO chunk 16: moving cards between zones, a replacement effect and revealing a hand. */
@@ -105,7 +106,7 @@ class BroChunk16MoveReplacementRevealTest {
         """,
     ) parsesTo abilities(Ability.Spell(Instructions(modes = modes(min = 2, max = 2, options = arrayOf(
         mode(
-            move(Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("player"))))), Zone.Exile, postBind = "exiled"),
+            move(Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("player"))))), Zone.Exile, postBind = "exiled").thisWay(),
             Step.Do(Effect.GainLife(Players.You, Value.Times(Value.Count(Objects.Bound("exiled")), 1))),
             targets = listOf(targetPlayer),
         ),

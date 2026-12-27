@@ -1,0 +1,1 @@
+3: While a card you tapped in the Stack list flashes on the battlefield, taps no longer land on the hidden list or close it.

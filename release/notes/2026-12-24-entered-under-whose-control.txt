@@ -1,0 +1,1 @@
+3: "Entered the battlefield under your control this turn" now goes by who controlled the permanent as it entered, even if another player has taken control of it since.

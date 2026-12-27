@@ -1,0 +1,1 @@
+3: Freerunning, prowl and other effects that look back at damage dealt this turn now go by what the creature was, and who controlled it, when it dealt the damage

@@ -134,8 +134,7 @@ class ReauditFixes01Test {
     ) parsesTo abilities(
         activated(cost(mana("{W}"), sacrificeSelf), move(target("permanent"), Zone.Exile),
             targets = listOf(slot("permanent", and(creature, attacking, ObjectFilter.Where(Condition.Or(listOf(
-                Condition.And(listOf(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You),
-                    Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, n(0)))),
+                Condition.PlayerMatches(Players.AttackedBy(Objects.Tested), PlayerFilter.You),
                 Condition.Compare(Value.Count(Objects.Where(Objects.AttackedBy(Objects.Tested), and(ObjectFilter.Type(CardType.Planeswalker), you))),
                     Comparison.AtLeast, n(1))))))))),
     )
@@ -168,8 +167,8 @@ class ReauditFixes01Test {
             move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
                 Duration.EndOfTurn)),
-            doing(Effect.CreateDelayedTrigger(Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You, from = Zone.Exile),
-                EventPattern.PlayLand(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You, from = Zone.Exile))),
+            doing(Effect.CreateDelayedTrigger(Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You),
+                EventPattern.PlayLand(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You))),
                 Instructions(steps = listOf(damage(2, Recipients(players = Players.Each(PlayerFilter.Any))))), duration = Duration.EndOfTurn))),
     )
 }

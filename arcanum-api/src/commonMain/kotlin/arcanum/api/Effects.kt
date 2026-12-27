@@ -16,7 +16,8 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface Effect {
-    /** [source] deals [amount] damage to [to] (CR 120). [to] may hold objects and players. */
+    /** [source] deals [amount] damage to [to] (CR 120). [to] may hold objects and players. Damage of other amounts it deals at the same time
+     * is [also]: one instruction acting on several recipients deals all of it at once, as one damage event (CR 608.2f). */
     @Serializable @SerialName("damage") data class DealDamage(
         val to: Recipients, val amount: Value, val source: Objects,
         /** "This damage can't be prevented" (CR 615.12). */
@@ -37,7 +38,15 @@ sealed interface Effect {
          * "that much" ("deals damage to target player equal to the number of cards that player owns in exile and you gain that much life":
          * that number, even if more or less damage is dealt, CR 608.2h, 615, 614.1a). [bind] names the damage actually dealt instead. */
         val amountBind: String? = null,
-    ) : Effect
+        // aer fixes
+        /** The other amounts [source] deals in the same damage event: "deals 4 damage to any target and 2 damage to you" is 4 to the target
+         * and [also] 2 to you (CR 608.2f). A recipient named by more than one part is dealt their sum. [bind], [postBind], [amountBind],
+         * [excessTo] and [cantBePrevented] are about all of the damage. */
+        val also: List<DamageTo> = emptyList(),
+    ) : Effect {
+        /** Every recipient with its amount, in the order written: [amount] to [to], then [also]. */
+        val parts: List<DamageTo> get() = listOf(DamageTo(to, amount)) + also
+    }
     /** [first] and [second] each deal damage equal to their power to the other (CR 701.14). */
     @Serializable @SerialName("fight") data class Fight(
         val first: Objects, val second: Objects,
@@ -70,6 +79,16 @@ sealed interface Effect {
         /** Cards the same action puts on top of their library ("put up to two of them back on top of your library in any order and the rest into your
          * graveyard"; their order is chosen by a following [Reorder]): a shuffle a replacement makes of this move leaves them there (CR 701.24g). */
         val keptOnTop: Objects? = null,
+        // vcube
+        /** "exile … until an opponent becomes the monarch": when this event happens, the moved cards return at once without using the Stack, wherever
+         * the object that moved them is by then; if it has already happened since this ability triggered (or since this spell or ability was put on
+         * the Stack), nothing is moved (CR 610.3, 610.3a, b). */
+        val untilEvent: EventPattern? = null,
+        // hou fixes
+        /** [preBind] and [postBind] name only the objects this effect actually put into [to]'s zone: "for each creature exiled this way", "if a permanent
+         * was returned this way" aren't about one that a replacement effect sent elsewhere (CR 608.2c, 614.6). False: every object it moved, wherever
+         * each went ("its controller", "return that card", CR 400.7j). */
+        val arrivedOnly: Boolean = false,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,
@@ -142,6 +161,11 @@ sealed interface Effect {
          * "can't" or replacement that put none): "If you put +1/+1 counters on five Dragons this way", "put a +1/+1 counter on it. When you
          * do" (CR 609.3, 603.12). */
         val postBind: String? = null,
+        // hou chunk 12
+        /** The player who puts them, where the words name one ("Target opponent puts a -1/-1 counter on a creature they control", "that player may
+         * put a +1/+1 counter on this creature"): "whenever you put" and "if you would put one or more counters" are about that player (CR 122.6,
+         * 608.2c). Null: the controller of the spell or ability. */
+        val by: Players? = null,
     ) : Effect
     /** Remove [amount] counters of [kind] (any kind when null) from each of [objects]; [bind] names the number removed ("Draw
      * that many cards", dgm); mh3: also from each of [players] ("remove a counter from another target permanent or opponent": a player's
@@ -204,6 +228,10 @@ sealed interface Effect {
         /** Counters each token enters with ("The token enters with half that many +1/+1 counters on it"), put on as it enters, so
          * replacements on putting counters see them (CR 122.6, 614.1c); amounts fixed as the effect resolves (CR 608.2h). */
         val counters: List<CountersToPut> = emptyList(),
+        // akh chunk 04
+        /** Marks each token has as it is created (an embalmed token, CR 702.128b), so the replacements of its own entering see them
+         * (CR 614.12). */
+        val marks: List<ObjectMark> = emptyList(),
     ) : Effect
     // dsk gaps
     /** "Copy them" (CR 707.12): a copy of each card of [objects], created in the zone the card is in and owned by
@@ -468,6 +496,10 @@ sealed interface Effect {
         /** The keyword whose cost [cost] is (madness, CR 702.35a-b; miracle, CR 702.94a): the spell was cast for that keyword's cost ("if
          * this spell's madness cost was paid", [Condition.Paid]). */
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
+        // cr 42
+        /** "You may cast a spell from each opponent's graveyard": at most one of [objects] for each of their owners; [caster] then chooses and
+         * casts them one at a time, in the order they choose (CR 608.2g). With [anyNumber]. */
+        val onePerOwner: Boolean = false,
     ) : Effect
     /** "When you do, …" (CR 603.12): a reflexive triggered ability, put on the Stack as its own item, targets chosen
      * then. Placed inside a [Step.If] on what was done. It triggers once per time the action is taken, but only once
@@ -475,7 +507,8 @@ sealed interface Effect {
     @Serializable @SerialName("reflexive-trigger") data class ReflexiveTrigger(val instructions: Instructions) : Effect
     /** "Reveal cards from the top of [library]'s library until you reveal [count] cards matching [filter]" (cascade,
      * discover too): [foundBind] names the matching cards, [restBind] the other cards turned over. [into]: each card is
-     * put there as it is turned over ("exile cards from the top until you exile a nonland card"); null: revealed in
+     * put there as it is turned over ("exile cards from the top until you exile a nonland card"), and one a replacement effect sent
+     * elsewhere is neither found nor one of the others, so it goes on (CR 614.6); null: revealed in
      * place ([reveal] false: looked at only by the player). */
     @Serializable @SerialName("reveal-until") data class RevealUntil(
         val filter: ObjectFilter, val library: Players, val count: Value,
@@ -555,6 +588,10 @@ sealed interface Effect {
 @Serializable
 data class Recipients(val objects: Objects? = null, val players: Players? = null, val target: String? = null)
 
+/** [amount] damage to [to]: one part of the damage an [Effect.DealDamage] deals at once ([Effect.DealDamage.also]). */
+@Serializable
+data class DamageTo(val to: Recipients, val amount: Value)
+
 /** Where [Effect.Move] puts things (CR 400.7): the owner's zone of that kind. */
 @Serializable
 data class Destination(
@@ -596,6 +633,10 @@ data class Destination(
      * artifact creatures."), its only ones and its copiable values while it stays face down (CR 708.2); null: a 2/2 creature with no
      * text, name, subtypes or mana cost (CR 708.2a). */
     val faceDownAs: FaceDefinition? = null,
+    // vcube chunk 04
+    /** Into the library just beneath this many cards from its top ("just beneath the top X cards of that library", 0: on top), in place of
+     * [libraryPosition]; on the bottom of a library with no more cards than that (CR 401.7). */
+    val beneathTop: Value? = null,
 )
 
 /** [amount] counters of [kind]. */
@@ -680,7 +721,7 @@ sealed interface KeywordAction {
     /** Double counters, life, power, or mana (CR 701.10). */
     @Serializable @SerialName("double") data class Double(val what: Doubled) : KeywordAction
     @Serializable @SerialName("bolster") data class Bolster(val count: Value) : KeywordAction
-    /** "Support N" (CR 701.39a, b): put a +1/+1 counter on each of up to N (other, on a permanent) target creatures, the targets of
+    /** "Support N" (CR 701.41a): put a +1/+1 counter on each of up to N (other, on a permanent) target creatures, the targets of
      * [slot] declared in the enclosing [Instructions.targets] (at most [count]). [KeywordExpansions.expand] writes it out. */
     @Serializable @SerialName("support") data class Support(val count: Value, val slot: String) : KeywordAction
     @Serializable @SerialName("detain") data class Detain(val objects: Objects) : KeywordAction

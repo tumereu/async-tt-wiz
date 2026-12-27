@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
 
 /** Strixhaven chunk 05: the Masteries' keywordless alternative cost (CR 118.9), conditions on what an effect found or destroyed, cost changes
@@ -115,8 +116,8 @@ class StxChunk05ConditionsAndCastingTest {
         activated(cost(mana("{2}"), tap),
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), Players.You, bind = "top")),
             ifThen(Condition.ObjectMatches(Objects.Bound("top"), instantOrSorcery),
-                Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("top"))), move(Objects.Bound("top"), Zone.Hand)), payer = Players.You, bind = "kept")),
-            ifThen(Condition.Not(Condition.Did("kept")), Step.May(listOf(move(Objects.Bound("top"), Zone.Graveyard)), player = Players.You)),
+                Step.Pay(steps = listOf(doing(Effect.Reveal(Objects.Bound("top"))), move(Objects.Bound("top"), Zone.Hand).thisWayAsItWas("put into hand this way")), payer = Players.You, bind = "kept")),
+            ifThen(Condition.Not(Condition.NonEmpty("put into hand this way")), Step.May(listOf(move(Objects.Bound("top"), Zone.Graveyard)), player = Players.You)),
             rules = anyTime.copy(condition = Condition.Or(listOf(
                 Condition.Compare(Value.HandSize(Players.You), Comparison.Equal, n(0)),
                 Condition.Compare(Value.HandSize(Players.You), Comparison.Equal, n(7))))),

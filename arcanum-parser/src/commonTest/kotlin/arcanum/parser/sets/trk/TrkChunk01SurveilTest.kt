@@ -118,7 +118,7 @@ class TrkChunk01SurveilTest {
             Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Ferengi")), SubtypeRef.Literal(Subtype("Officer"))), replaceSubtypes = true),
             Mechanic.GainAbilities(listOf(
                 // CR 305.2: playing a land from the graveyard still uses a land play; CR 305.2a: one more land play each turn
-                static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You), affects = Objects.Each(inYourGraveyard(land))),
+                static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You), affects = Objects.Each(inYourGraveyard())),
                 playerStatic(Mechanic.ExtraLandPlays(1)),
             )),
         ), Affected.Objects(Objects.Self), Duration.Indefinitely)))),

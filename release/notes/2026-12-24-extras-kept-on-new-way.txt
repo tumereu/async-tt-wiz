@@ -1,0 +1,1 @@
+3: Changing the way you cast a card in its panel, to dash for example, keeps the extras you turned on, like kicker, as long as you can still pay for them.

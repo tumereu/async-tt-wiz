@@ -1,0 +1,1 @@
+1: When the other player repeats a macro, you are told over the main button and can skip any number of rounds at once. Undo takes you back to where you last pressed Resolve or a skip, so you can respond exactly where you want.

@@ -1,0 +1,1 @@
+2: When a card has the players vote, a panel shows every vote as it is given: what was voted for, by whom and how many times

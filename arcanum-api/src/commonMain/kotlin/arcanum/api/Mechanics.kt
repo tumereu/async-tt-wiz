@@ -132,7 +132,11 @@ sealed interface Mechanic {
         override val layer: Layer get() = Layer.PowerToughnessSet
         override val stacking: Stacking get() = Stacking.Independent
     }
-    @Serializable @SerialName("modify-pt") data class ModifyPowerToughness(val power: Value, val toughness: Value) : Mechanic {
+    /** "Gets +X/+Y" (layer 7c). A calculated X below 0 counts as 0 (CR 107.1b), unless [multiplied]: the effect doubles or triples the power
+     * or toughness, so a negative one gets that much lower (CR 701.10b, c). */
+    @Serializable @SerialName("modify-pt") data class ModifyPowerToughness(
+        val power: Value, val toughness: Value, val multiplied: Boolean = false,
+    ) : Mechanic {
         override val layer: Layer get() = Layer.PowerToughnessModify
         override val stacking: Stacking get() = Stacking.Independent
     }
@@ -303,7 +307,7 @@ sealed interface Mechanic {
     /** A static ability of a permanent spell that functions on the Stack: as the permanent the spell becomes is put onto the
      * battlefield, if [condition] holds of the spell then, it creates a delayed triggered ability ([trigger], [instructions]; CR 608.3g,
      * 603.7a), controlled by the spell's controller: it exists apart from the permanent, so it still triggers if the permanent loses
-     * its abilities. In it, [Objects.Self] is the spell and [Objects.SelfAfter] the permanent it becomes (CR 400.7). (Dash, blitz; "If
+     * its abilities. In it, [Objects.Self] is the spell and [Objects.SelfAfter] the permanent it becomes (CR 400.7). (Dash, blitz, warp; "If
      * you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning
      * of the next cleanup step.") */
     @Serializable @SerialName("delayed-trigger-as-enters") data class DelayedTriggerAsEnters(
@@ -320,7 +324,7 @@ sealed interface Mechanic {
     /**
      * The permission to play or cast cards from [from] ("you may cast ~ from your graveyard", "until end of turn, you may
      * play those cards", "you may look at and play the top card of your library"). [how]: play (lands too, using a land
-     * play, CR 305.1) or cast (spells only, CR 601). Which cards: [Static.affects] or the effect's affected objects (for a
+     * play, CR 305.1), cast (spells only, CR 601) or lands only ([PlayKind.Land]). Which cards: [Static.affects] or the effect's affected objects (for a
      * static ability on the card itself, the card); [resultingSpell] only conditions the spell it becomes ("if the
      * resulting spell is an instant or sorcery", CR 702.34a). [topOnly]: only the top card of a library; [cost] replaces
      * the mana cost (flashback, escape); [then] is where it goes when it leaves the Stack (flashback: exile);
@@ -558,14 +562,15 @@ sealed interface Mechanic {
     /** The affected permanents can't be sacrificed because of a spell or ability whose controller matches [controllers], seen
      * from this ability's controller (Sigarda, Host of Herons: "Spells and abilities your opponents control can't cause you to
      * sacrifice permanents" is [PlayerFilter.Opponent] on the permanents you control). A permanent that can't be sacrificed
-     * isn't (CR 701.21a); costs of its controller's own spells and abilities aren't caused by an opponent. */
+     * isn't (CR 701.21a). The costs such a spell or ability contains ("unless you sacrifice", "you may sacrifice … If you do", ward, a cost to attack) are its
+     * instructions too, so they can't be paid with it (CR 118.1, 614.17b); costs of its controller's own spells and abilities aren't caused by an opponent. */
     @Serializable @SerialName("cant-be-sacrificed-by") data class CantBeSacrificedBy(val controllers: PlayerFilter) : Mechanic
     // war chunk 05
     /** The affected players can't be made to discard cards by a spell or ability whose controller matches [controllers], seen from the
      * controller of the ability giving it (Tamiyo, Collector of Tales: "Spells and abilities your opponents control can't cause you to
      * discard cards" is [PlayerFilter.Opponent] on you): such a discard instruction discards none of their cards, the rest of it still
-     * happens (CR 701.9a, 101.2, 609.3). A cost, an optional cost its payer chooses to pay as a spell or ability resolves (CR 118.12) and the
-     * discard to hand size (CR 514.1) aren't caused by such a spell or ability. */
+     * happens (CR 701.9a, 101.2, 609.3). A cost such a spell or ability contains ("unless you discard a card", ward) is its instruction too, so a discard can't
+     * pay it (CR 118.1, 614.17b); the costs of their own spells and abilities and the discard to hand size (CR 514.1) aren't caused by it. */
     @Serializable @SerialName("cant-be-made-to-discard-by") data class CantBeMadeToDiscardBy(val controllers: PlayerFilter) : Mechanic
     /** The affected players can't draw more than [count] cards each turn. */
     @Serializable @SerialName("max-draws") data class MaxDrawsPerTurn(val count: Int) : Mechanic
@@ -869,6 +874,10 @@ sealed interface CopyException {
     /** Applies [then] only if the copy, with the exceptions before this one, has the card type [type] ("if it's a creature, it ...
      * has changeling"), judged as the copiable values are made (CR 707.9b). */
     @Serializable @SerialName("if-type") data class IfType(val cardType: CardType, val then: List<CopyException>) : CopyException
+    // akh chunk 04
+    /** Applies [then] only if the object entering as the copy ([Modification.EntersAsCopy]) has [mark] as it enters: "except if this
+     * creature was embalmed, the token has no mana cost, it's white, …" (an embalmed token, CR 702.128b, 707.9b, 614.12). */
+    @Serializable @SerialName("if-marked") data class IfMarked(val mark: ObjectMark, val then: List<CopyException>) : CopyException
 }
 
 /** Other ways to pay a spell's mana. */
@@ -893,11 +902,18 @@ sealed interface ManaPaymentWay {
     @Serializable @SerialName("waterbend") data object Waterbend : ManaPaymentWay
 }
 
-/** Whether a permission lets a card be played (lands included) or only cast. */
+/** Whether a permission lets a card be played (lands included), only cast, or only played as a land. */
 @Serializable
 sealed interface PlayKind {
+    /** Played: as a land or cast as a spell ("you may play that card", CR 701.18b). */
     @Serializable @SerialName("play") data object Play : PlayKind
+    /** Cast as a spell only, never played as a land (CR 305.9). */
     @Serializable @SerialName("cast") data object Cast : PlayKind
+    // cr 43
+    /** Played as a land only ("You may play lands from your graveyard", CR 305.1): it lets nobody cast anything, so neither a land card's
+     * Adventure (CR 716.3a) nor a land face down for disguise (CR 702.168b). Which face is a land is judged as it is played (a modal
+     * double-faced card's back, CR 712.9), so a [Mechanic.MayPlay] with it needs no filter for lands on the cards it affects. */
+    @Serializable @SerialName("land") data object Land : PlayKind
 }
 
 /** A word a text-changing effect replaces (CR 612.2): a colour word or a basic land type. */
@@ -1042,4 +1058,9 @@ sealed interface Modification {
      * deals damage equal to Ojer's power instead", CR 614.1a): the replacement applies only to an event whose amount is less, checked again
      * after each other replacement (616.1f). */
     @Serializable @SerialName("raise-amount-to") data class RaiseAmountTo(val amount: Value) : Modification
+    // akh
+    /** A search of a library ([EventPattern.Search]) looks at only its top [count] cards, all of them when it has fewer ("If an opponent
+     * would search a library, that player searches the top four cards of that library instead"): the rest of the instruction, a shuffle
+     * included, still applies, and abilities that trigger on a library being searched still trigger (CR 701.23f, 614.1a). */
+    @Serializable @SerialName("search-top") data class SearchTopCards(val count: Int) : Modification
 }

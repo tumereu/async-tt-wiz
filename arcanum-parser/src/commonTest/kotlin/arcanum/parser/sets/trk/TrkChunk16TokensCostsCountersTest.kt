@@ -54,7 +54,7 @@ class TrkChunk16TokensCostsCountersTest {
         static(Mechanic.MayPlay(from = Zone.Graveyard, how = PlayKind.Cast, holder = PlayerFilter.You)),
         static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
             modify = listOf(Modification.EntersWithCounters(kind = CounterKind.Finality, amount = n(1)))),
-            condition = Condition.CastFrom(zone = Zone.Graveyard, of = Objects.Self)),
+            condition = Condition.CastFrom(zone = Zone.Graveyard, of = Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
     )
 
     // CR 509.1b, 603.2: an upkeep trigger copying itself
@@ -118,8 +118,7 @@ class TrkChunk16TokensCostsCountersTest {
     ) parsesTo abilities(
         costLess("{2}", n(1), Condition.Exists(and(creature, attacking,
             // reaudit: attacking you, not a planeswalker you control or a battle you protect (CR 506.3, 508.1b)
-            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You)),
-            ObjectFilter.Where(Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, n(0)))), atLeast = 1)),
+            ObjectFilter.Where(Condition.PlayerMatches(Players.AttackedBy(Objects.Tested), PlayerFilter.You))), atLeast = 1)),
         spell(pump(Objects.Each(creatureYouControl), 2, 0)),
     )
 

@@ -5,6 +5,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.manaCost
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** Streets of New Capenna chunk 12: the cycling triomes, doubling power, scry, mana abilities, "can't be countered" and the
@@ -48,7 +49,7 @@ class SncChunk12CyclingDoubleScryManaCostsTest {
         text = "Whenever you attack, double target creature's power until end of turn.",
     ) parsesTo abilities(
         triggered(youAttack,
-            untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0))),
+            untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0), multiplied = true)),
             targets = listOf(slot("creature", creature))),
     )
 
@@ -104,7 +105,7 @@ class SncChunk12CyclingDoubleScryManaCostsTest {
         activated(cost(mana("{2}"), CostPart.Exile(CostObjects.Self, from = Zone.Hand, postBind = "exiled")),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(tapForThree('U', 'B', 'R')))),
                 Affected.Objects(target("land")), Duration.UntilCast(Objects.Bound("exiled")))),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)), Affected.Objects(whileExiled()),
                 Duration.Indefinitely)),
             targets = listOf(slot("land", land))),
     )

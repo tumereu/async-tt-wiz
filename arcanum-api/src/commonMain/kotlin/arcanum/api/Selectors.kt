@@ -29,7 +29,9 @@ sealed interface Objects {
     @Serializable @SerialName("self-after") data object SelfAfter : Objects
     /** Inside an [ObjectFilter]: the object being tested ("creatures whose power is greater than their toughness"). */
     @Serializable @SerialName("tested") data object Tested : Objects
-    /** The planeswalkers or battles [attackers] are attacking ("the planeswalker it's attacking"). */
+    /** The planeswalkers or battles [attackers] are attacking ("the planeswalker it's attacking"); for a creature that left the battlefield or
+     * phased out, what it was attacking as it last existed there (CR 608.2h). None for one that isn't or wasn't attacking then, or whose
+     * planeswalker or battle was removed from combat (CR 506.4c). */
     @Serializable @SerialName("attacked-by") data class AttackedBy(val attackers: Objects) : Objects
     /** Objects attached to [of] ("Auras attached to it"). */
     @Serializable @SerialName("attachments") data class AttachmentsOf(val of: Objects, val filter: ObjectFilter) : Objects
@@ -76,6 +78,12 @@ sealed interface Objects {
     /** The activated ability itself as it resolves, an object on the Stack (CR 113.1a, 113.7a): only what it was activated with is read
      * from it ("If mana from a Treasure was spent to activate this ability", [Value.ManaSpent], CR 106.3, 601.2h, 602.2b). */
     @Serializable @SerialName("this-ability") data object ThisAbility : Objects
+    // vcube
+    /** The topmost card matching [filter] in the graveyard of each of [of] ("the top creature card of your graveyard": not a test of the graveyard's
+     * top card). It reads the order of a graveyard (CR 404.2, 404.3), as nothing else here does. */
+    @Serializable @SerialName("top-of-graveyard") data class TopOfGraveyard(val of: Players, val filter: ObjectFilter) : Objects
+    /** What got the most votes, or is tied for the most, in the vote named [vote] ([Step.Vote], CR 701.38); nothing when nobody voted. */
+    @Serializable @SerialName("most-votes") data class MostVotes(val vote: String) : Objects
 }
 
 /**
@@ -109,7 +117,7 @@ sealed interface EventRole {
     @Serializable @SerialName("to") data object To : EventRole
     // dmu fixes
     /** In a cast: the objects the spell targeted as it became cast ("a copy of that artifact or creature" of "whenever you cast a spell that
-     * targets only a single artifact or creature you control"); one that has left its zone since is read by its last known information
+     * targets only a single artifact or creature you control"), of "a spell that targets a creature you control" only those creatures; one that has left its zone since is read by its last known information
      * (CR 115.1, 601.2c, 608.2h). */
     @Serializable @SerialName("targeted") data object Targeted : EventRole
 }
@@ -197,7 +205,8 @@ sealed interface ObjectFilter {
     @Serializable @SerialName("attachable-by") data class AttachableBy(val attachment: Objects) : ObjectFilter
     /** An ability (on the Stack, or being activated) of [kind] (any when null), whose source matches [source], labelled
      * [label] ("activated or triggered ability you control from an artifact source", "an exhaust ability"). Its
-     * controller is the ability's controller. Spells and abilities in other filters are matched as Stack objects too. */
+     * controller is the ability's controller. Spells and abilities in other filters are matched as Stack objects too. A special
+     * action isn't an activated ability (CR 116.2): it matches only by [keyword], or a [kind] that is a special action. */
     @Serializable @SerialName("ability") data class AbilityOf(
         val kind: AbilityKind? = null, val source: ObjectFilter? = null, val label: AbilityLabel? = null,
         /** An ability from this keyword's expansion ("a modular triggered ability"), or foretelling, the special action the rules give
@@ -205,8 +214,12 @@ sealed interface ObjectFilter {
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
     ) : ObjectFilter
     /** A spell (or the permanent it became, CR 400.7d) that was cast, from [from] when given ("spells you cast from
-     * exile"). */
-    @Serializable @SerialName("was-cast") data class WasCast(val from: Zone? = null) : ObjectFilter
+     * exile"). xln fixes: [by], the player who cast it (CR 601.2a), is such a player when given: "if you cast it from a graveyard"
+     * about a creature, which may since have come under another player's control. */
+    @Serializable @SerialName("was-cast") data class WasCast(
+        val from: Zone? = null,
+        val by: PlayerFilter? = null,
+    ) : ObjectFilter
     /** Its [keyword] optional cost was paid at least [times] ("kicked spells"), or its [keyword] alternative cost (eoe: "a spell was warped",
      * CR 702.185c). */
     @Serializable @SerialName("was-paid") data class WasPaid(
@@ -497,8 +510,13 @@ sealed interface Players {
     @Serializable @SerialName("chosen-as-cost") data class ChosenAsCost(val of: Objects) : Players
     // m20
     /** The players [attackers] are attacking directly ("the player or planeswalker it's attacking": a planeswalker's controller or a battle's
-     * protector isn't one, CR 506.3, 508.1b); none for an attacker that isn't attacking. */
+     * protector isn't one, CR 506.3, 508.1b); for a creature that left the battlefield or phased out, the one it was attacking as it last
+     * existed there (CR 608.2h). None for one that isn't or wasn't attacking then. */
     @Serializable @SerialName("attacked-by") data class AttackedBy(val attackers: Objects) : Players
+    /** reaudit cr 27: the players [by] attacked with a creature this combat: those creatures were declared as attackers attacking (CR 508.6),
+     * whatever has become of the creatures since. Not one attacked only through a planeswalker or battle (CR 508.1b), nor by a creature put onto
+     * the battlefield attacking (CR 508.4). None outside a combat with declared attackers. */
+    @Serializable @SerialName("attacked-this-combat") data class AttackedThisCombat(val by: Players) : Players
 }
 
 /** A test a player passes or not, relative to the ability's controller ("you", "an opponent"). */
@@ -522,4 +540,19 @@ sealed interface PlayerFilter {
      * reference moves on as their next turn begins, CR 800.4i); a player who hasn't had a turn yet passes none ("unless that
      * player cast a spell or put a nontoken permanent onto the battlefield during their last turn"). */
     @Serializable @SerialName("last-turn") data class LastTurn(val event: EventPattern) : PlayerFilter
+}
+
+// vcube chunk 10
+/** Every object of the game that has characteristics, as "all cards that aren't on the battlefield, spells, and permanents" says it: cards in
+ * every zone, hidden ones too (CR 109.2a), spells and copies of spells on the Stack (CR 112.1), tokens on the battlefield. Not a card outside
+ * the game (CR 400.11c). */
+object EveryObject {
+    val objects: Objects = Objects.Union(listOf(
+        Objects.Each(ObjectFilter.And(listOf(
+            ObjectFilter.Category(ObjectCategory.Card),
+            ObjectFilter.Or(listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Stack, Zone.Command).map { ObjectFilter.InZone(it) }),
+        ))),
+        Objects.Each(ObjectFilter.Category(ObjectCategory.Spell)),
+        Objects.Each(ObjectFilter.Category(ObjectCategory.Permanent)),
+    ))
 }

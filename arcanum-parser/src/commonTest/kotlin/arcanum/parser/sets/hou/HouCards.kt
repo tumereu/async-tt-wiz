@@ -153,6 +153,7 @@ val entersOrAttacksSelf: Trigger = Trigger.On(listOf(EventPattern.ZoneChange(Obj
 /** "Whenever you attack" (CR 508.3d: once per declaration). */
 val youAttack: Trigger = Trigger.On(EventPattern.Attack(you), oneOrMore = true)
 fun enters(filter: ObjectFilter): Trigger = on(EventPattern.ZoneChange(filter, to = Zone.Battlefield))
+fun dies(filter: ObjectFilter): Trigger = on(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard))
 fun stepBegins(step: TurnStep, whose: PlayerFilter): Trigger = on(EventPattern.StepBegins(step, whose))
 val beginningOfCombatOnYourTurn: Trigger = stepBegins(TurnStep.BeginningOfCombat, PlayerFilter.You)
 /** "Landfall — Whenever a land you control enters" (an ability word, CR 207.2c). */

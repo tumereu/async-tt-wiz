@@ -37,6 +37,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** MOM chunk 12: damage from targets and to battles, looking and exiling with a permission, preventing, discarding and gaining abilities. */
@@ -242,7 +243,7 @@ class MomChunk12DamageLookAndPermissionsTest {
             move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
+                Affected.Objects(whileExiled()), Duration.EndOfTurn)),
         ),
     )
 
@@ -299,7 +300,7 @@ class MomChunk12DamageLookAndPermissionsTest {
             move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
+                Affected.Objects(whileExiled()), Duration.EndOfTurn)),
             targets = listOf(slot("permanent", creaturePlaneswalkerOrBattle)),
         ),
     )

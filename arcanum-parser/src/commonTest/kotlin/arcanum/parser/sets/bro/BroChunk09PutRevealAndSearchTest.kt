@@ -50,10 +50,10 @@ class BroChunk09PutRevealAndSearchTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(land, inZone(Zone.Library), yours))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You),
+            affects = Objects.Each(and(inZone(Zone.Library), yours))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(nonland, inZone(Zone.Library), yours))),
+            affects = Objects.Each(and(inZone(Zone.Library), yours))),
         Ability.Static(
             listOf(
                 Mechanic.MayPlay(Zone.Hand, PlayKind.Cast, withoutPaying = true, perTurn = 1, holder = PlayerFilter.You),
@@ -222,9 +222,9 @@ class BroChunk09PutRevealAndSearchTest {
             doing(Effect.Search(Players.Target("opponent"), ObjectFilter.ChosenName("name"), max = n(4),
                 zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
             Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "exiled from hand"),
-            move(Objects.Bound("found"), Zone.Exile),
+            Step.Do(Effect.Move(Objects.Bound("found"), arcanum.api.Destination(Zone.Exile), preBind = "exiled this way", arrivedOnly = true)),
             doing(Effect.Shuffle(Players.Target("opponent"))),
-            doing(Effect.Draw(Players.Target("opponent"), Value.Count(Objects.Bound("exiled from hand")))),
+            doing(Effect.Draw(Players.Target("opponent"), Value.Count(Objects.Where(Objects.Bound("exiled from hand"), ObjectFilter.Is(Objects.Bound("exiled this way")))))),
             targets = listOf(targetOpponent),
             rules = asSorcery,
         ),

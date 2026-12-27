@@ -25,6 +25,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -289,7 +290,7 @@ class EclChunk12BlackTest {
                 Step.Choose(Choice.Objects(opponentsHand, x, x), bind = "revealed", chooser = Players.Target("opponent")),
                 doing(Effect.Reveal(Objects.Bound("revealed"))),
                 Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("revealed")), bind = "chosen", chooser = Players.You),
-                move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
+                move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled").thisWay(),
                 Step.If(Condition.ObjectMatches(Objects.Bound("exiled"), or(instant, sorcery)), then = listOf(doing(Effect.ApplyMechanics(
                     listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, manaAsAnyColor = true)),
                     arcanum.api.Affected.Objects(Objects.Bound("exiled")), Duration.AsLongAs(Condition.ObjectMatches(Objects.Self, you)))))),

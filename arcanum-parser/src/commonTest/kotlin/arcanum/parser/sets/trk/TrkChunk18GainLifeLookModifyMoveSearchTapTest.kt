@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.whileExiled
 import kotlin.test.Test
 
 /** TRK chunk 18: life gain, looking at cards, modifying and setting P/T, moving, reflexive triggers, sacrifice, search, tap and untap. */
@@ -125,7 +126,7 @@ class TrkChunk18GainLifeLookModifyMoveSearchTapTest {
             Step.ForEach(Each.Objects(Objects.Bound("exiled")), bind = "card", steps = listOf(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.Is(Players.OwnerOf(Objects.Bound("card"))),
                     costChange = CostChange.More(ManaCost.parse("{2}")!!, n(1)))),
-                    Affected.Objects(Objects.Bound("card")), Duration.Indefinitely)))),
+                    Affected.Objects(whileExiled("card")), Duration.Indefinitely)))),
             targets = listOf(targetOpponent)),
     )
 

@@ -13,9 +13,10 @@ internal object Soi {
     // soi chunk 01: "Search the graveyard, hand, and library of that spell's controller for any number of cards with the same name as that spell, exile
     // those cards, then that player shuffles." (Invasive Surgery), "Search that player's graveyard, hand, and library for any number of cards with
     // the same name as the exiled card, exile …" (Pick the Brain); also "Search its controller's graveyard, … as that land and exile them.", its
-    // shuffle in the next sentence. Not "all cards with the same name": those in the graveyard must be found (CR 701.23b is about hidden zones).
+    // shuffle in the next sentence. soi fixes: "for all cards with the same name as that creature" (Eradicate): those in the graveyard must be found
+    // (CR 701.23b is about hidden zones).
     val SEARCH_ZONES_FOR_SAME_NAME_EXILE = Regex("""Search (?:(its controller|its owner|that player)'s graveyard, hand, and library|the graveyard, hand, and library of (that \w+'s (?:controller|owner)))""" +
-        """ for any number of cards with the same name as (the exiled card|that (?:card|spell|permanent|creature|land|artifact|enchantment|planeswalker))""" +
+        """ for (any number of|all) cards with the same name as (the exiled card|that (?:card|spell|permanent|creature|land|artifact|enchantment|planeswalker))""" +
         """(?: and exile them|, exile (?:them|those cards))(, then that player shuffles)?\.""")
     // soi chunk 02: "the total number of cards in all players' hands" (Sage of Ancient Lore), "the number of cards in all graveyards" (Lord of Extinction)
     val CARDS_IN_EVERY_ZONE = Regex("""the (?:total )?number of cards in all (?:players' )?(libraries|hands|graveyards)""")
@@ -24,6 +25,14 @@ internal object Soi {
     val INVESTIGATE = Regex("""[Ii]nvestigate(?: (once|twice|that many times|an additional time|\w+ (?:additional )?times))?\.""")
     // soi chunk 03: "That player investigates for each nontoken creature exiled this way." (Declaration in Stone)
     val INVESTIGATES_FOR_EACH_THIS_WAY = Regex("""(?:(.+) investigates|(?:You )?[Ii]nvestigate) (?:once )?for each (.+) (exiled|destroyed) this way\.""")
+    // soi fixes: "If a Pirate was exiled this way, draw a card." (Siren's Ruse): a permanent, no "card" or "spell" in its words (CR 109.2)
+    val IF_PERMANENT_EXILED_THIS_WAY = Regex("""If (?:an?|at least one|(another)) ((?:(?!\b(?:cards?|spells?)\b)[^,.])+?) (?:was|is) exiled this way, (.+)""")
+    // soi sweep: a sentence that says what an object chosen before was, or a number of it ("If it was an Elf, …", "… life equal to its power")
+    val LOOKS_BACK_AT_IT = Regex("""\b[Ii]f it (?:was|wasn't|had|didn't have)\b|\bits (?:power|toughness|mana value)\b""")
+    val OTHER_SUBJECT = Regex("""\b(?:that|enchanted|equipped|each|another|the) (?:creature|permanent|land|artifact|planeswalker|spell|token)""", RegexOption.IGNORE_CASE)
+    // "If a Pirate was sacrificed this way, …": a permanent, no "card" in its words (CR 109.2)
+    val IF_SACRIFICED_THIS_WAY = Regex("""If an? ((?:(?!\bcards?\b)[^,.])+?) was sacrificed this way, (.+)""")
+    val IF_IT_IS_A_CARD = Regex("""^(?:Then )?[Ii]f (?:it|that card)(?:'s| is| isn't|'s not| was| wasn't) (?:an? )?[^,.]*\bcard\b""")
     // soi chunk 04: "instead create X of those tokens and you gain X life" (From Under the Floorboards)
     val CREATE_OF_THOSE_TOKENS = Regex("""create (\w+) of those tokens(?: and (.+))?""")
     // soi chunk 04: "gain control of that creature" (Welcome to the Fold)

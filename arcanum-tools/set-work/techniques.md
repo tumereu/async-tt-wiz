@@ -232,6 +232,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   player (CR 506.2; `Battles.defender`, `ObjectFilter.ProtectedBy`).
 - "up to one target X, up to one target player, and/or ..." = min-0 slots and one `DealDamage` with `Recipients(objects =
   Union, players)`. "If a <kind> card was milled this way" = any milled card of that kind, wherever it went (CR 701.17c).
+- A joint loop creates everything at once, so another player who does a keyword action several times is `Step.Repeat(count,
+  ForEach(player, together, one action))`. A later paragraph naming what an earlier one did reads with it (`afterParagraphs`).
+- "Search ... for any number of cards with the same name" is `Effect.Search.min` 0, "for all cards" `min` null: as many as can be found.
 - "Choose a number between A and B." binds `thatMuch = Bound("number")`; "During that turn, X." after an extra turn =
   mark the turn (`markExtraTurn`) + `Duration.DuringTurn(mark)`, not a delayed upkeep trigger. "it's night/day" are
   `Condition.IsNight/IsDay`; daybound/nightbound are plain keywords (the engine runs day/night). "If your life total would
@@ -332,6 +335,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   `kicked = 2` answers both Mays of a two-kicker card; to kick only one, answer the Mays by hand. With `kicked` and no
   targets `Decision.Targets` stays open and shows only the slots of the version cast (CR 702.33g): check its `slot`. Several "up to one"
   slots: `while (pending is Decision.Targets) answer(Answer.Targets(emptyList()))`, then pay.
+- Blocks by several same-named creatures: `perform(Input.DeclareBlockers(id, listOf(Block(card(x), card(y, 1)), ...)))`; a name alone
+  means the first. Which of several "you may pay" triggers is asked: `Decision.May.text`.
 - Casting never throws for missing mana, and `Engine.options` lists unaffordable activations: test "can't pay" with
   `decision<Decision.ManaPayment>().suggestion` empty. A spell
   with no legal target throws `IllegalArgumentException`, as does casting without permission, a failed activation
@@ -527,7 +532,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "That card"/"it" follows a card a replacement effect sent to another public zone (CR 400.7j); "remains exiled", "from
   exile" and "the exiled card" don't. "If you didn't put it there" asks about arrival, "if you do"/"when you do" about the
   action (CR 603.12); a delayed "return it" looks only where the object is expected (CR 603.7c).
-- What is asked about an object just sacrificed or destroyed is answered from last known information (CR 608.2h): `preBind`.
+- What is asked about an object just sacrificed or destroyed is answered from last known information (CR 608.2h): `preBind`; its
+  part in combat (attacking, alone, blocking, blocked, unblocked) from `ObjectSnapshot.inCombatOf`: a new combat question about a
+  creature that left gets a field there. Nothing is determined about a target gone before the spell resolves (CR 608.2b).
 - A player the words name as putting counters is `Effect.PutCounters.by` (CR 122.6), also inside keyword actions.
 - A change to how a shared phrase is modelled moves many sets' tests at once: have a fresh reader check the changed
   expectations against the card texts before merging; bent expectations are where a real break hides.

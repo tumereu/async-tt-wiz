@@ -89,6 +89,11 @@ sealed interface Effect {
          * was returned this way" aren't about one that a replacement effect sent elsewhere (CR 608.2c, 614.6). False: every object it moved, wherever
          * each went ("its controller", "return that card", CR 400.7j). */
         val arrivedOnly: Boolean = false,
+        // soi fixes
+        /** Names the objects this effect actually put into [to]'s zone, as they last were before it: "if a Pirate was exiled this way" is about the permanent
+         * that was on the battlefield (CR 109.2, 608.2i), not the card in exile, also when the rest of the effect acts on the card ([postBind]) wherever it
+         * went ("then return that card to the battlefield", CR 400.7j). */
+        val arrivedBind: String? = null,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,

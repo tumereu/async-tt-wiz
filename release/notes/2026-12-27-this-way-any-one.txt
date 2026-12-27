@@ -1,0 +1,1 @@
+2: Cards that check whether a certain kind of permanent was exiled, sacrificed or destroyed "this way" now work when several were, and gain life or draw cards only for the kind the card names.

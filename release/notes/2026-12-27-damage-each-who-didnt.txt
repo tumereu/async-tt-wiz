@@ -1,0 +1,1 @@
+3: Damage a card deals to each opponent who didn't pay or sacrifice something is now dealt to all of them at once.

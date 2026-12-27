@@ -171,7 +171,12 @@ internal object DftPhrases {
                 atLeast = Numbers.count(m.groupValues[1]) ?: return null)
         }
         // dft chunk 12: "the sacrificed permanent was a Vehicle" (the cost's permanent as it last existed, CR 608.2h)
-        Dft.SACRIFICED_WAS.matchEntire(text)?.let { m -> return Condition.ObjectMatches(Objects.Bound(SACRIFICED), Filters.noun(m.groupValues[1].ifEmpty { m.groupValues[2] }) ?: return null) }
+        Dft.SACRIFICED_WAS.matchEntire(text)?.let { m ->
+            // soi sweep: "a Pirate was sacrificed this way": any one of them when several were
+            if (m.groupValues[1].isEmpty()) return Condition.Compare(Value.Count(Objects.Where(Objects.Bound(SACRIFICED), Filters.noun(m.groupValues[2]) ?: return null)),
+                arcanum.api.Comparison.AtLeast, Value.Fixed(1))
+            return Condition.ObjectMatches(Objects.Bound(SACRIFICED), Filters.noun(m.groupValues[1]) ?: return null)
+        }
         // dft chunk 08: "it's not their turn" (the player of the event isn't the active player)
         if (text == "it's not their turn") return Condition.PlayerMatches(Players.EventPlayer, arcanum.api.PlayerFilter.Not(arcanum.api.PlayerFilter.Is(Players.Active)))
         // dft chunk 03: "a Pirate and a Vehicle attacked this combat" (declared as attackers, even if since removed from combat: mkm chunk 10, CR 506.4)

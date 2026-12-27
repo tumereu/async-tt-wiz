@@ -38,11 +38,11 @@ class SoiChunk01DeliriumTest {
     private fun ownedBy(player: Players): ObjectFilter = ObjectFilter.OwnedBy(PlayerFilter.Is(player))
     private fun controlledBy(player: Players): ObjectFilter = ObjectFilter.ControlledBy(PlayerFilter.Is(player))
 
-    /** You search [player]'s graveyard, hand, and library for any number of cards with the same name as [named] and exile them. */
-    private fun exilesNamesakes(player: Players, named: Objects): List<Step> = listOf(
+    /** You search [player]'s graveyard, hand, and library for any number of cards (or [all] cards) with the same name as [named] and exile them. */
+    private fun exilesNamesakes(player: Players, named: Objects, all: Boolean = false): List<Step> = listOf(
         doing(Effect.Search(player, ObjectFilter.SameNameAs(named),
             max = count(and(ownedBy(player), or(inZone(Zone.Graveyard), inZone(Zone.Hand), inZone(Zone.Library)))),
-            zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
+            zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = if (all) null else n(0))),
         move(Objects.Bound("found"), Zone.Exile))
     private fun shuffles(player: Players): Step = doing(Effect.Shuffle(player))
 
@@ -198,6 +198,22 @@ class SoiChunk01DeliriumTest {
             *exilesNamesakes(Players.ControllerOf(target("land")), target("land")).toTypedArray(),
             shuffles(Players.ControllerOf(target("land"))),
             targets = listOf(slot("land", and(not(ObjectFilter.Super(Supertype.Basic)), land))),
+        ),
+    )
+
+    // CR 701.23b: "all cards": no fewer than there are, where they must be found (the graveyard)
+    @Test
+    fun uprootTheKin() = card(
+        name = "Uproot the Kin",
+        cost = "{2}{B}{B}",
+        type = "Sorcery",
+        text = "Exile target nonblack creature. Search its controller's graveyard, hand, and library for all cards with the same name as that creature and exile them. Then that player shuffles.",
+    ) parsesTo abilities(
+        spell(
+            move(target("creature"), Zone.Exile),
+            *exilesNamesakes(Players.ControllerOf(target("creature")), target("creature"), all = true).toTypedArray(),
+            shuffles(Players.ControllerOf(target("creature"))),
+            targets = listOf(slot("creature", and(not(ObjectFilter.OfColor(Color.Black)), creature))),
         ),
     )
 

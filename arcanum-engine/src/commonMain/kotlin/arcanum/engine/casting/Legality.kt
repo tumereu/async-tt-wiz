@@ -51,7 +51,7 @@ internal object Legality {
             if (permissions(snap, player, card, PlayKind.Play).isEmpty()) return "no permission to play it from ${o.zone}"
         }
         // rvr: "Your opponents can't play land cards from graveyards" (CR 101.2)
-        if (cantPlayLandBy(snap, player, card)) return "an effect says this player can't play that land (CR 101.2)"
+        if (cantPlayLandBy(snap, player, card, face)) return "an effect says this player can't play that land (CR 101.2)"
         // cr 25, CR 702.8a: with flash, any time its player could cast an instant, on their own turn only (CR 305.3)
         if (!sorceryTiming(snap, player) && !(snap.state.turn.active == player && hasPriority(snap, player) && landHasFlash(snap, player, card, face)))
             return "lands are played in your main phase with an empty Stack (CR 305.1)"
@@ -80,8 +80,8 @@ internal object Legality {
     fun landFacesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): List<Int> {
         val o = snap.state.obj(card) ?: return emptyList()
         val turn = snap.state.turn
-        if (turn.active != player || (turn.landsPlayed[player] ?: 0) >= landPlays(snap, player) || cantPlayLandBy(snap, player, card)) return emptyList()
-        return playableFaces(o).filter { isLandAsPlayed(snap, o, it) }
+        if (turn.active != player || (turn.landsPlayed[player] ?: 0) >= landPlays(snap, player)) return emptyList()
+        return playableFaces(o).filter { isLandAsPlayed(snap, o, it) && !cantPlayLandBy(snap, player, card, it) }
     }
 
     /** Whether the land [card], played with its [face] up, has flash there (CR 702.8a, 712.8c). */
@@ -619,14 +619,20 @@ internal object Legality {
     }
 
     /** rvr: [Mechanic.CantPlayLands] on [player] for this land (CR 101.2). bfz fixes: one exiled face down is turned face up just before it's
-     * played, so it is judged face up (CR 406.3a: face down it would be no land card). */
-    internal fun cantPlayLandBy(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean {
+     * played, so it is judged face up (CR 406.3a: face down it would be no land card). bfz sweep: played as its [face], which "can't play lands"
+     * judges ([Mechanic.CantPlayLands.asPlayed], CR 712.9). */
+    internal fun cantPlayLandBy(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int): Boolean {
         if (!hasRule(snap, player) { it is Mechanic.CantPlayLands }) return false
         val o = snap.state.obj(card)
-        val board = if (o == null || !o.faceDown || o.zone != Zone.Exile) snap else Snapshot(snap.state.deepCopy().also {
-            it.apply(arcanum.engine.change.Change.Status(card, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false)) })
-        return board.view.players[player]?.mechanics.orEmpty().any { applied ->
+        val turnUp = o != null && o.faceDown && o.zone == Zone.Exile
+        fun board(up: Int?) = if (o == null || !turnUp && (up == null || up == o.face)) snap else Snapshot(snap.state.deepCopy().also {
+            if (turnUp) it.apply(arcanum.engine.change.Change.Status(card, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false))
+            if (up != null && up != o.face) it.apply(arcanum.engine.change.Change.Face(card, o.face, up)) })
+        val asCard by lazy { board(null) }
+        val asPlayed by lazy { board(face) }
+        return snap.view.players[player]?.mechanics.orEmpty().any { applied ->
             val m = applied.mechanic as? Mechanic.CantPlayLands ?: return@any false
+            val board = if (m.asPlayed) asPlayed else asCard
             board.evaluator(applied.controller, self = applied.source, names = applied.names).let { e ->
                 e.with(e.ctx.copy(tested = card, affectedPlayer = player)).matches(m.lands, card)
             }

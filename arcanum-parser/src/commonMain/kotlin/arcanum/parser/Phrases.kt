@@ -1107,6 +1107,12 @@ internal object Events {
             val subject = subject(m.groupValues[1], self) ?: return null
             return listOf(EventPattern.Block(subject, attacker = ObjectFilter.Any), EventPattern.BecomesBlocked(subject, ObjectFilter.Any))
         }
+        // bfz sweep: "this creature blocks or becomes blocked by one or more red creatures" (once each combat either way, CR 509.3a, 509.3e)
+        BLOCKS_OR_BECOMES_BLOCKED_BY_ONE_OR_MORE.matchEntire(text)?.let { m ->
+            val subject = subject(m.groupValues[1], self) ?: return null
+            val others = Filters.noun(m.groupValues[2]) ?: return null
+            return listOf(EventPattern.Block(subject, attacker = others), EventPattern.BecomesBlocked(subject, others))
+        }
         // mkm chunk 01: "this creature enters or is turned face up" (CR 702.168d: turning it face up isn't entering)
         Mkm.ENTERS_OR_TURNED_FACE_UP.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
@@ -1548,6 +1554,10 @@ internal object Events {
         // dmu chunk 03: "this creature enlists a creature" (CR 702.154c)
         DMU_ENLISTS.matchEntire(text)?.let { m -> return EventPattern.Enlists(subject(m.groupValues[1], self) ?: return null) }
         // gtc chunk 06: "this creature blocks" (once per combat, CR 509.3a); "a creature blocks"
+        // bfz sweep: "this creature blocks one or more colorless creatures" (once, however many it blocks, CR 509.3a, 509.3f)
+        BLOCKS_ONE_OR_MORE.matchEntire(text)?.let { m ->
+            return EventPattern.Block(subject(m.groupValues[1], self) ?: return null, attacker = Filters.noun(m.groupValues[2]) ?: return null)
+        }
         GTC_BLOCKS.matchEntire(text)?.let { m -> return EventPattern.Block(subject(m.groupValues[1], self) ?: return null, attacker = ObjectFilter.Any) }
         // gtc chunk 04: "a +1/+1 counter is put on this creature" (one event per counter put, CR 122.6); "this creature evolves"
         // (CR 702.100b: +1/+1 counters put on it by its evolve ability resolving)
@@ -1793,6 +1803,8 @@ internal object Events {
     private val ENTERS_OR_LEAVES = Regex("""(.+) enters or (leaves the battlefield|is put into a graveyard from the battlefield)""")
     private val ATTACKS_OR_BLOCKS = Regex("""(.+) attacks or blocks""")
     private val BLOCKS_OR_BECOMES_BLOCKED = Regex("""(.+) blocks or becomes blocked""")
+    private val BLOCKS_OR_BECOMES_BLOCKED_BY_ONE_OR_MORE = Regex("""(.+) blocks or becomes blocked by one or more (.+)""")
+    private val BLOCKS_ONE_OR_MORE = Regex("""(.+) blocks one or more (.+)""")
     private val YOU_DISCARD = Regex("""(you discard|an opponent discards) an? (.+)""")
     // chunk 30
     private val ANOTHER = Regex("""another (.+)""")

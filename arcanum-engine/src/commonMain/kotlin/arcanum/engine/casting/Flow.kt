@@ -34,7 +34,8 @@ internal class ViewBoard(override val state: GameState, val view: View) : Board 
         if (o == null) return view[id]?.controller ?: state.stackItems[id]?.controller ?: snapshot(id)?.let { it.controller ?: it.owner }
         return if (o.zone == Zone.Battlefield || o.zone == Zone.Stack) view[id]?.controller ?: o.controller ?: o.owner else o.owner
     }
-    override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = view[id]?.has(mechanic) == true
+    override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean =
+        if (state.obj(id) == null && view[id] == null) snapshot(id)?.ruledBy(mechanic) == true else view[id]?.has(mechanic) == true
     override fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = view[id]?.mechanics.orEmpty()
     override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = view.devotionAbilities[id].orEmpty()
 }
@@ -75,6 +76,7 @@ internal class Snapshot(
             token = o.token, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
             marks = o.marks,
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
+            stationsWithToughness = view[id]?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
         ).inCombatOf(state)
     }
 }

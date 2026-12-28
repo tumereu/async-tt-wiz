@@ -158,6 +158,8 @@ class TransitionWire(
     val undone: UndoneWire? = null,
     /** The delta tags each board brings (the app's `EngineGame.Transition.stepChanges`). */
     val stepChanges: List<List<TableChangeWire>> = emptyList(),
+    /** TBL-249: the coin chips a corrected board ends (the app's `EngineGame.Transition.coinsEnded`; their serials unused). */
+    val coinsEnded: List<CoinWire>? = null,
 )
 
 /** A change flash (the app's `TableChange`): its key, its deltas as decimal numbers, what it links, and where what it changed

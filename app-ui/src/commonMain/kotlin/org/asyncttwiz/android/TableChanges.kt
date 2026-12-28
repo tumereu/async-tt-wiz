@@ -23,9 +23,18 @@ class TableChanges(private val now: () -> Long = { nanoTime() / 1_000_000 }) {
     fun stopMotion() { motionCursor = null; stoppedBy = "the main button's skip" }
     private var serial = 0L
     /** On engine state (I-D56 step D): [changes] the shown events made, worked out from the engine's own changes; the
-     * board at [cursor] animates (its card motion, and the [shuffled] libraries); a [jump] (a load) clears instead. */
-    fun applyEngine(cursor: String, jump: Boolean, changes: List<TableChange>, shuffled: Set<String>) {
-        if (jump) { clear(); stoppedBy = "a jump to ${cursor.take(8)} (a load, a reload or a skip ahead)"; return }
+     * board at [cursor] animates (its card motion, and the [shuffled] libraries); a [jump] (a load) clears instead.
+     * TBL-249: on the jump to a board corrected after the player's own move lost a race ([coinsEnded] not null) the coin chips
+     * show on for their time, but for the flips the correction took back. */
+    fun applyEngine(cursor: String, jump: Boolean, changes: List<TableChange>, shuffled: Set<String>, coinsEnded: List<CoinFlip>? = null) {
+        if (jump) {
+            val kept = if (coinsEnded == null) emptyMap() else coins.toMap().toMutableMap().also { left ->
+                for (flip in coinsEnded) left.values.filter { it.flip == flip }.maxByOrNull { it.serial }?.let { left.remove(it.serial) }
+            }
+            if (coins.isNotEmpty()) AppLog.info("game", "Coin chips at the jump to ${cursor.take(8)}" +
+                (if (coinsEnded == null) "" else " (the board corrected after a lost race)") + ": ${kept.size} of ${coins.size} show on")
+            clear(); coins.putAll(kept); stoppedBy = "a jump to ${cursor.take(8)} (a load, a reload or a skip ahead)"; return
+        }
         motionCursor = cursor
         shuffledLibraries = shuffled
         add(changes)

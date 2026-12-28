@@ -12,6 +12,8 @@ internal object Dtk {
     // dtk chunk 04: "Dash costs you pay cost {2} less (as long as this creature is on the battlefield)." (Warbringer: what the parentheses say is
     // so of any such ability of a permanent, CR 113.6), "Flashback costs your opponents pay cost {2} more."
     val KEYWORD_COSTS_PAID_BY = Regex("""(\w+) costs (you|your opponents) pay cost ((?:\{[^}]+\})+) (less|more)(?: \(as long as this creature is on the battlefield\))?\.""")
+    // dtk chunk 05: "all creatures your opponents control with toughness less than the exploited creature's toughness" (Profaner of the Dead)
+    val EXPLOITED_PROPERTY = Regex("""the exploited creature's (power|toughness|mana value)""")
     /** The keywords whose cost is an alternative one a spell is cast for (CR 118.9), recorded as paid on the spell. */
     val ALTERNATIVE_COST_KEYWORDS: Map<String, KeywordKind> = listOf(Keyword.Dash.Kind, Keyword.Blitz.Kind, Keyword.Evoke.Kind, Keyword.Flashback.Kind)
         .associateBy { it.text }

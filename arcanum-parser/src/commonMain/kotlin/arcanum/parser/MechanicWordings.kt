@@ -277,7 +277,7 @@ internal object MechanicWordings {
     /** "Enchanted creature can't attack unless its controller pays {3}.", "… can't attack or block unless …" (CR 508.1d, 509.1d) */
     val CANT_ATTACK_UNLESS_ITS_CONTROLLER_PAYS = Regex("""(.+?) can't (attack|block|attack or block) unless its controller pays (\{[^}]+\})\.""")
     /** "This creature can't attack unless you sacrifice a land." (CR 508.1h: a cost other than mana) */
-    val SELF_CANT_ATTACK_UNLESS_YOU = Regex("""(.+?) can't (attack|block) unless you (sacrifice .+|return .+|pay .+|discard .+|exile .+|tap .+)\.""")
+    val SELF_CANT_ATTACK_UNLESS_YOU = Regex("""(.+?) can't (attack|block|attack or block) unless you (sacrifice .+|return .+|pay .+|discard .+|exile .+|tap .+)\.""")
     /** "Black creatures can't attack unless their controller sacrifices a land of their choice for each black creature they control
      * that's attacking." */
     val CANT_ATTACK_UNLESS_CONTROLLER_SACRIFICES = Regex(

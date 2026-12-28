@@ -23,5 +23,12 @@ internal object Bfz {
     val LOOK_AT_THE_TOP = Regex("""Look at the top (?:card|\w+ cards) of your library""")
     // bfz chunk 04: "Reveal any number of Ally cards from among them, then put those cards on top of your library in any order and the rest on the
     // bottom in any order."
-    val REVEAL_ANY_NUMBER_ON_TOP_REST_BOTTOM = Regex("""Reveal any number of (.+?) cards from among them, then put those cards on top of your library in any order and the rest on the bottom(?: of your library)? in (any|a random) order\.""")
+    // bfz chunk 06: Fertile Thicket, "Reveal up to one basic land card from among them, then put that card on top of your library and the rest …"
+    val REVEAL_ANY_NUMBER_ON_TOP_REST_BOTTOM = Regex("""Reveal (?:any number of|up to (\w+)) (.+?) cards? from among them, then put (?:those cards|that card) on top of your library(?: in any order)? and the rest on the bottom(?: of your library)? in (any|a random) order\.""")
+    // bfz chunk 06: Void Winnower, "Your opponents can't block with creatures with even mana values."
+    val PLAYERS_CANT_BLOCK_WITH = Regex("""(You|Players|Your opponents|Each opponent) can't (block|attack|attack or block) with (.+)\.""")
+    // bfz chunk 06: Bane of Bala Ged, "defending player exiles two permanents they control."
+    val PLAYER_EXILES_THEY_CONTROL = Regex("""(Defending player|That player) exiles (an?|\w+) (.+?) they control(?: of their choice)?\.""")
+    // bfz chunk 06: Oblivion Sower, "you may put any number of land cards that player owns from exile onto the battlefield under your control."
+    val PUT_ANY_NUMBER_PLAYER_OWNS_FROM_EXILE = Regex("""You may put any number of (.+? cards) that player owns from exile onto the battlefield( tapped)? under your control\.""")
 }

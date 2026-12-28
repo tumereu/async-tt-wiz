@@ -719,8 +719,12 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                     .filter { !mechanic.exceptMana || !it.ability.isManaAbility() }
                     // rvr: "all loyalty abilities of" (CR 606.2)
                     .filter { !mechanic.onlyLoyalty || (it.ability as? Ability.Activated)?.cost?.parts.orEmpty().any { p -> p is CostPart.Loyalty } }
+                    // cr 37, CR 702.186b, 702.178a: "∞ — [ability]" and "Max speed — [ability]" give their own object the ability, only while it is harnessed or its
+                    // controller has max speed: gained then, without that condition
+                    .filter { inst -> arcanum.api.KeywordExpansions.labelGrant(inst.ability)?.let { grant ->
+                        ev.with(ev.ctx.copy(self = from, you = board.controller(from) ?: state.obj(from)?.owner ?: ev.ctx.you)).holds(grant) } ?: true }
                     // lci: "You may activate each of those abilities only once each turn" (CR 602.5b)
-                    .map { AbilityInstance(limited(it.ability, mechanic.perTurn), AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
+                    .map { AbilityInstance(limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn), AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
             })
             is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana)
             is Mechanic.CantHaveAbility -> Op.CantHave(mechanic.keyword)

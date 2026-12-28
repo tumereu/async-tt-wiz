@@ -99,7 +99,7 @@ internal object Fra {
     val MAY_EXILE_SPELL_AND_NAMED = Regex("""You may exile this spell and (\w+) cards named (.+?) from your graveyard\. If you do, (.+)""")
     val EACH_PLAYER_MAY_DISCARD_HAND_DRAW = Regex("""Each player may (discard|exile) their hand and draw (?:(\w+) cards|a number of cards equal to (.+?))\.""") // mh3 chunk 02: exile, a number
     // trk chunk 07: also "target opponent" and any copy exception ("except it has menace")
-    val FOR_EACH_CREATURE_COPY_EXCEPT = Regex("""[Ff]or each creature target (player|opponent) controls, create a token that's a copy of that creature, except (.+)\.""")
+    val FOR_EACH_CREATURE_COPY_EXCEPT = Regex("""[Ff]or each creature target (player|opponent) controls, create a token that's a copy of that creature(?:, except (.+))?\.""") // dtk chunk 09: no exception
     val HAS_KEYWORD_AND_QUOTED = Regex("""it has (\w+) and "(.+)"""")
     // iko chunk 06a: Lukka: "..., then reveal cards ... until you reveal a creature card with greater mana value" (than the exiled one)
     val REVEAL_UNTIL = Regex("""[Rr]eveal cards from the top of your library until you reveal an? (.+?) card( with greater mana value)?\.?""")

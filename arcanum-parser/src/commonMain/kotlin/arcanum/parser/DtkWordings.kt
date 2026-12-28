@@ -24,6 +24,15 @@ internal object Dtk {
     val REVEALED_OR_CONTROLLED_AS_CAST = Regex("""you revealed an? (.+) card or controlled an? (.+) as you cast this spell""")
     // dtk chunk 07: "Exile that token at end of combat." after "you may create a token ..." (Mirror Mockery)
     val THAT_TOKEN_AT_LATER_STEP = Regex("""(?:Exile|Sacrifice) that token at (?:end of combat|the beginning of the next end step)\.""")
+    // dtk chunk 08a: "As long as you control exactly one creature, that creature gets +2/+0 and has deathtouch and lifelink." (Deadly Wanderings)
+    val AS_LONG_AS_EXACTLY_ONE_THAT = Regex("""As long as you control exactly one (.+?), that (\w+) ((?:gets|has|can't) .+)\.""")
+    // dtk chunk 08a: "You may cast this creature from your graveyard if you pay {1} more to cast it for each other creature card in your graveyard."
+    // (Risen Executioner)
+    val MAY_CAST_SELF_FROM_GRAVEYARD_PAYING_MORE = Regex("""You may cast (.+?) from your graveyard if you pay ((?:\{[^}]+\})+) more to cast it(?: for each (.+))?\.""")
+    // dtk chunk 08a: "can block Dragons as though it had reach" (Dragon Hunter)
+    val CAN_BLOCK_AS_THOUGH_REACH = Regex("""can block (.+) as though (?:it|they) had reach""")
+    // dtk chunk 08a: "the number of cards exiled this way" about the cards an activation cost exiled (Corpseweft)
+    val NUMBER_OF_CARDS_EXILED_THIS_WAY = Regex("""(twice )?the number of cards exiled this way""")
     /** The keywords whose cost is an alternative one a spell is cast for (CR 118.9), recorded as paid on the spell. */
     val ALTERNATIVE_COST_KEYWORDS: Map<String, KeywordKind> = listOf(Keyword.Dash.Kind, Keyword.Blitz.Kind, Keyword.Evoke.Kind, Keyword.Flashback.Kind)
         .associateBy { it.text }

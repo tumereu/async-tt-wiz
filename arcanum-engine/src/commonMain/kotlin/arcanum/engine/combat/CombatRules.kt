@@ -11,6 +11,7 @@ import arcanum.api.Zone
 import arcanum.engine.casting.Snapshot
 import arcanum.engine.input.Attack
 import arcanum.engine.input.Block
+import arcanum.engine.query.Evaluator
 import arcanum.engine.state.Attacker
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
@@ -461,12 +462,25 @@ internal object CombatRules {
             }
         }
         if (!blockerOk) return Unable.Otherwise
+        // dtk chunk 08a: "can block Dragons as though it had reach" (CR 609.4)
+        val asThoughReach = mechanics(snap, blocker).any { applied ->
+            val m = applied.mechanic
+            m is Mechanic.CanBlockAsThoughReach && snap.evaluator(applied.controller, self = applied.source ?: blocker, names = applied.names).matches(m.attackers, attacker)
+        }
+        /** Whether [blocker] matches [filter], with [asThoughReach] as though it had reach. */
+        fun blockerMatches(e: Evaluator, filter: ObjectFilter): Boolean = when {
+            !asThoughReach -> e.matches(filter, blocker)
+            filter == ObjectFilter.HasKeyword(Keyword.Reach) -> true
+            filter is ObjectFilter.And -> filter.all.all { blockerMatches(e, it) }
+            filter is ObjectFilter.Or -> filter.any.any { blockerMatches(e, it) }
+            else -> e.matches(filter, blocker)
+        }
         val attackerOk = mechanics(snap, attacker).none { applied ->
             // "can't be blocked by creatures with greater power" given by another object compares with the attacker (Objects.Affected)
             val e = snap.evaluator(applied.controller, self = applied.source ?: attacker, names = applied.names, affected = attacker)
             when (val m = applied.mechanic) {
                 Mechanic.CantBeBlocked -> true
-                is Mechanic.CanBeBlockedOnlyBy -> !e.matches(m.blockers, blocker)
+                is Mechanic.CanBeBlockedOnlyBy -> !blockerMatches(e, m.blockers)
                 is Mechanic.CantBeBlockedBy -> e.matches(m.blockers, blocker)
                 // CR 702.16e: can't be blocked by creatures with the quality
                 is Mechanic.Protection -> e.matches(m.from, blocker)
@@ -475,7 +489,7 @@ internal object CombatRules {
         }
         if (attackerOk) return null
         fun flies(id: ObjectId) = snap.view[id]?.characteristics?.hasKeyword(Keyword.Flying) == true
-        val reach = snap.view[blocker]?.characteristics?.hasKeyword(Keyword.Reach) == true
+        val reach = asThoughReach || snap.view[blocker]?.characteristics?.hasKeyword(Keyword.Reach) == true
         return if (flies(attacker) && !flies(blocker) && !reach) Unable.AttackerFlies else Unable.Otherwise
     }
 

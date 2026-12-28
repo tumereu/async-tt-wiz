@@ -1709,6 +1709,8 @@ internal class Sentences(
     private var seedRemovedKind: arcanum.api.CounterKind? = null
     /** emn chunk 03: what "this way" refers to in the activated ability being read ("for each creature sacrificed this way": those its cost sacrificed). */
     private var seedThisWay: Objects? = null
+    /** dtk chunk 08a: "cards exiled this way" are those the activation cost being read exiled, bound `exiled`. */
+    private var exiledByCostCounted: Boolean = false
 
     // soi chunk 01: [before], the earlier paragraphs' text: a later one that names what they did ("the exiled card") is read after them, as one text
     fun continuation(line: String, previous: Instructions, before: List<String>): Instructions? {
@@ -2197,6 +2199,7 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.CantBeBlockedBy(Filters.noun(m.groupValues[2]) ?: return null)), affects = Affected.Objects(Objects.Self))
         }
         // dsk chunk 03: "Unlock costs you pay cost {1} less."; dtk chunk 04: "Dash costs you pay cost {2} less …" (CR 601.2f, 118.9d)
+        dtkLine(line)?.let { return it } // dtk
         Dtk.KEYWORD_COSTS_PAID_BY.matchEntire(line)?.let { return keywordCostsChange(it) }
         // dtk chunk 07: Gate Smasher (CR 301.5c, 701.3a)
         Dtk.CAN_BE_ATTACHED_ONLY_TO.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -3255,6 +3258,12 @@ internal class Sentences(
             cost = Cost(cost.parts.map { if (it is CostPart.Mana && it.cost.symbols.any { s -> s is arcanum.api.ManaSymbol.Variable }) it.copy(xColors = colors) else it })
             text = text.removeRange(m.range)
         }
+        // dtk chunk 08a: Corpseweft: "Exile one or more creature cards from your graveyard: …, where X is twice the number of cards exiled this way"
+        // (the cards the cost exiled, whatever became of them since, CR 608.2h); the text defines X, none is announced (CR 107.3c)
+        val exilesOneOrMore = (cost.parts.filterIsInstance<CostPart.Exile>().singleOrNull()?.what as? CostObjects.Choose)
+            ?.let { it.count == null && it.atLeast != null && it.total == null } == true
+        val countsExiled = exilesOneOrMore && Dtk.NUMBER_OF_CARDS_EXILED_THIS_WAY.containsMatchIn(text)
+        if (countsExiled) cost = cost.copy(parts = cost.parts.map { if (it is CostPart.Exile && it.preBind == null) it.copy(preBind = "exiled") else it })
         var costChange: arcanum.api.CostChange? = null
         var condition: arcanum.api.Condition? = null
         var timing: arcanum.api.Timing = arcanum.api.Timing.Any
@@ -3358,7 +3367,7 @@ internal class Sentences(
             text = text.removeRange(m.range).trim()
         }
         // chunk 40: an X in the activation cost ("{X}", "Sacrifice X Squirrels") is announced as it is activated (CR 107.3a, k)
-        val xInCost = X_IN_COST.containsMatchIn(line.substring(0, colon)) || line.substring(0, colon).contains(" one or more ") || // gtc chunk 04
+        val xInCost = X_IN_COST.containsMatchIn(line.substring(0, colon)) || !exilesOneOrMore && line.substring(0, colon).contains(" one or more ") || // gtc chunk 04
             line.substring(0, colon).contains("Remove any number of ") // msh chunk 08
         announcedX = xInCost
         costIt = cost.parts.firstNotNullOfOrNull { (it as? CostPart.ManaCostOf)?.objects }
@@ -3367,9 +3376,10 @@ internal class Sentences(
             ?: cost.parts.firstNotNullOfOrNull { (it as? CostPart.RemoveCounters)?.bind?.let { b -> Value.Bound(b) } } // znr chunk 05: "Remove all … counters"
         seedRemovedKind = cost.parts.firstNotNullOfOrNull { (it as? CostPart.RemoveCounters)?.kind } // ori chunk 03
         seedThisWay = if (countsSacrificed) sacrificedBy(cost) else null // emn chunk 03
+        exiledByCostCounted = countsExiled // dtk chunk 08a
         val linkedExiledCard = exiledCard
         if (exiledByCost) exiledCard = Objects.Bound("exiled") // ogw chunk 01: the card this cost exiled, not one another ability did
-        val parsed = try { instructions(text) } finally { announcedX = false; costIt = null; seedThatMuch = null; seedRemovedKind = null; seedThisWay = null; exiledCard = linkedExiledCard }
+        val parsed = try { instructions(text) } finally { announcedX = false; costIt = null; seedThatMuch = null; seedRemovedKind = null; seedThisWay = null; exiledCard = linkedExiledCard; exiledByCostCounted = false }
         val instructions = parsed?.let { i ->
             if (xInCost || cost.parts.any { (it as? CostPart.Mana)?.cost?.symbols?.any { s -> s is arcanum.api.ManaSymbol.Variable } == true })
                 i.copy(announced = listOf("X")) else i
@@ -4544,6 +4554,9 @@ internal class Sentences(
                     val filter = Filters.noun(noun.removePrefix("other ")) ?: return null
                     CostObjects.Choose(Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), filter), count = Value.Fixed(count))
                 }
+                // dtk chunk 08a: Corpseweft: "one or more creature cards": at least one, no X announced (CR 601.2b, 602.2b)
+                phrase.startsWith("one or more ") ->
+                    CostObjects.Choose(Filters.noun(phrase.removePrefix("one or more ")) ?: return null, count = null, atLeast = 1)
                 else -> costChoice(phrase) ?: return null
             }
             // mkm sweep: kept with this object when another ability refers to the cards exiled with it (CR 607.2a)
@@ -4890,6 +4903,8 @@ internal class Sentences(
 
     /** The number a "where X is" defines. */
     private fun whereValue(text: String, event: EventPattern?): Value? =
+        (if (exiledByCostCounted) Dtk.NUMBER_OF_CARDS_EXILED_THIS_WAY.matchEntire(text) else null)?.let { m -> // dtk chunk 08a
+            Value.Count(Objects.Bound("exiled")).let { if (m.groupValues[1].isEmpty()) it else Value.Times(it, 2) } } ?:
         LtrPhrases.value(text, event) /* ltr */ ?: mh2Value(text) /* mh2 */ ?: finValue(text, event) /* fin */ ?: tlaValue(text, event) ?: fdnValue(text, event) ?: sosValue(text, event) ?: SosPhrases.value(text) ?: Values.value(text, exiledCard) ?: mshValue(text) // msh, sos
             ?: TmtPhrases.value(text, self) // tmt
             ?: WoePhrases.value(text, event) // woe
@@ -6610,6 +6625,36 @@ internal class Sentences(
         val by = ObjectFilter.ControlledBy(if (payer == "you") PlayerFilter.You else PlayerFilter.Opponent)
         val change = if (direction == "less") arcanum.api.CostChange.Less(mana, Value.Fixed(1)) else arcanum.api.CostChange.More(mana, Value.Fixed(1))
         return Ability.Static(listOf(Mechanic.CostChange(Filters.all(*paidFor.toTypedArray(), by), change = change)), affects = Affected.Objects(Objects.Self))
+    }
+
+    /** [steps], whose last one is a player's sacrifice, then [text] only if something was sacrificed (a mandatory sacrifice is no payment, CR 701.21a,
+     * 608.2c); null when the last step is something else or [text] doesn't read. */
+    private fun ifSacrificed(text: String, steps: List<Step>, context: Context): List<Step>? {
+        val sacrifice = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Sacrifice ?: return null
+        val then = effect(text.replaceFirstChar { it.uppercase() }, context) ?: return null
+        val bind = sacrifice.postBind ?: "sacrificed"
+        return steps.dropLast(1) + Step.Do(sacrifice.copy(postBind = bind)) + Step.If(arcanum.api.Condition.NonEmpty(bind), then = then)
+    }
+
+    /** dtk: lines read as one static ability; regexes in [Dtk]. */
+    private fun dtkLine(line: String): Ability? {
+        // dtk chunk 08a: Deadly Wanderings: the one there is, for as long as there is exactly one (CR 611.3a)
+        Dtk.AS_LONG_AS_EXACTLY_ONE_THAT.matchEntire(line)?.takeIf { it.groupValues[1].substringAfterLast(' ') == it.groupValues[2] }?.let { m ->
+            val condition = Conditions.condition("you control exactly one ${m.groupValues[1]}", self) ?: return@let
+            val one = Filters.noun("${m.groupValues[1]} you control") ?: return@let
+            val read = Sentences(setOf("this ${m.groupValues[2]}", "This ${m.groupValues[2]}")).line("This ${m.groupValues[2]} ${m.groupValues[3]}.") as? Ability.Static ?: return@let
+            if (read.affects != Affected.Objects(Objects.Self) || read.condition != null) return@let
+            return read.copy(affects = Affected.Objects(Objects.Each(one)), condition = condition)
+        }
+        // dtk chunk 08a: Risen Executioner: more mana than its other costs, for each such card besides itself (CR 601.2f)
+        Dtk.MAY_CAST_SELF_FROM_GRAVEYARD_PAYING_MORE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val each = m.groupValues[3]
+            val times = if (each.isEmpty()) null else Value.Count(Filters.objects(each, self) ?: return@let)
+            val more = CostPart.Mana(ManaCost.parse(m.groupValues[2]) ?: return@let, times = times)
+            return Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You, additionalCost = Cost(listOf(more)))),
+                affects = Affected.Objects(Objects.Self))
+        }
+        return null
     }
 
     /** dtk: single-sentence effects; regexes in [Dtk]. */
@@ -8844,11 +8889,8 @@ internal class Sentences(
         }
         // m20 sweep: Gisa's Favorite Shovel: "defending player sacrifices a creature of their choice. If they do, …": they did when something was
         // sacrificed (a mandatory sacrifice is no payment, CR 701.21a, 608.2c)
-        (steps.lastOrNull() as? Step.Do)?.effect?.let { it as? Effect.Sacrifice }?.takeIf { sentence.startsWith("If they do, ") }?.let { sacrifice ->
-            val then = effect(sentence.removePrefix("If they do, ").replaceFirstChar { it.uppercase() }, context) ?: return null
-            val bind = sacrifice.postBind ?: "sacrificed"
-            return steps.dropLast(1) + Step.Do(sacrifice.copy(postBind = bind)) + Step.If(arcanum.api.Condition.NonEmpty(bind), then = then)
-        }
+        if (sentence.startsWith("If they do, ") && (steps.lastOrNull() as? Step.Do)?.effect is Effect.Sacrifice)
+            return ifSacrificed(sentence.removePrefix("If they do, "), steps, context)
         // m20 sweep: Fiend of the Shadows: "that player exiles a card from their hand. You may play that card for as long as it remains exiled.":
         // the card that player exiled (CR 400.7, 608.2c)
         if (sentence == "You may play that card for as long as it remains exiled.") {
@@ -17456,6 +17498,8 @@ internal class Sentences(
         ?: Gtc.CANT_BE_BLOCKED_EXCEPT_BY.matchEntire(part)?.let { m -> listOf(Mechanic.CanBeBlockedOnlyBy(Filters.noun(m.groupValues[1]) ?: return null)) }
         // chunk 56, ori chunk 02: "can block only creatures with flying", of this creature or any other subject (CR 509.1b)
         ?: Gtc.CAN_BLOCK_ONLY.matchEntire(part)?.let { m -> listOf(Mechanic.CanBlockOnly(Filters.noun(m.groupValues[1]) ?: return null)) }
+        // dtk chunk 08a: "can block Dragons as though it had reach" (CR 609.4, 702.9b)
+        ?: Dtk.CAN_BLOCK_AS_THOUGH_REACH.matchEntire(part)?.let { m -> listOf(Mechanic.CanBlockAsThoughReach(Filters.noun(m.groupValues[1]) ?: return null)) }
         // rna chunk 01: "can block an additional creature each combat" (CR 509.1a)
         ?: Rna.CAN_BLOCK_ADDITIONAL.matchEntire(part)?.let { m ->
             listOf(Mechanic.CanBlockAdditional(if (m.groupValues[1].isEmpty()) 1 else Numbers.count(m.groupValues[1]) ?: return null))
@@ -18518,8 +18562,8 @@ internal class Sentences(
             val body = m.groupValues[3]
             val becomes = Gtc.BECOMES_COLOR_TYPE_BASE.find(body) ?: return null
             val colors = becomes.groupValues[1].split(" and ").map { ColorRef.Literal(BECOME_COLORS[it] ?: return null) }
-            val subtype = becomes.groupValues[2].takeIf { it in RulesWords.subtypes } ?: return null
-            val types = Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype))), replaceSubtypes = true)
+            val subtypes = becomes.groupValues[2].split(' ').map { arcanum.api.SubtypeRef.Literal(Subtype(it.takeIf { s -> s in RulesWords.subtypes } ?: return null)) }
+            val types = Mechanic.SetTypes(addSubtypes = subtypes, replaceSubtypes = true)
             val pt = Mechanic.SetPowerToughness(Value.Fixed(becomes.groupValues[3].toInt()), Value.Fixed(becomes.groupValues[4].toInt()))
             val rest = body.removeRange(becomes.range).split(LazyRegexes.AND_LIST).map { it.trim() }.filter { it.isNotEmpty() }
             val loses = "loses all abilities" in rest
@@ -22600,6 +22644,8 @@ internal class Sentences(
             // eld chunk 04a: Skullknocker Ogre, "that player discards a card at random. If the player does, they draw a card." (a card was
             // discarded: none from an empty hand, CR 608.2c)
             if (m.groupValues[1] == "the player" || m.groupValues[1] == "that player") {
+                // dtk chunk 08a: Self-Inflicted Wound, "Target opponent sacrifices …. If that player does, they lose 2 life."
+                ifSacrificed(m.groupValues[2] + ".", steps, context)?.let { return it }
                 val discard = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Discard ?: return null
                 val bind = discard.postBind ?: "discarded"
                 val lastPlayer = context.lastPlayer
@@ -26259,14 +26305,16 @@ internal class Sentences(
         }
         // hob chunk 07: '{5}{G}{G}: This enchantment becomes a Bear creature in addition to its other types and gains "This creature's
         // power and toughness are each equal to the number of lands you control."' (for good, CR 611.2a)
-        Hob.BECOMES_CREATURE_GAINS_QUOTED.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val subtype = m.groupValues[2].takeIf { it in RulesWords.subtypes } ?: return null
-            val read = Sentences(setOf("this creature")).line(m.groupValues[3]) ?: return null
+        // dtk chunk 08a: Myth Realized: "Until end of turn, this enchantment becomes a Monk Avatar creature …"
+        Hob.BECOMES_CREATURE_GAINS_QUOTED.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val subtypes = m.groupValues[3].split(' ').map { arcanum.api.SubtypeRef.Literal(Subtype(it.takeIf { s -> s in RulesWords.subtypes } ?: return null)) }
+            val read = Sentences(setOf("this creature")).line(m.groupValues[4]) ?: return null
             if (read is Ability.Unparsed) return null
             // an ability an effect grants isn't characteristic-defining (CR 604.3a): it sets power and toughness in layer 7b
             val granted = (read as? Ability.Static)?.copy(characteristicDefining = false) ?: read
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Creature),
-                addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype)))), Mechanic.GainAbilities(listOf(granted))), hobSelfOnly, arcanum.api.Duration.Indefinitely)))
+                addSubtypes = subtypes), Mechanic.GainAbilities(listOf(granted))), hobSelfOnly,
+                if (m.groupValues[1].isEmpty()) arcanum.api.Duration.Indefinitely else arcanum.api.Duration.EndOfTurn)))
         }
         // hob chunk 08: "until end of turn, this creature gets +1/+0 and creatures you control gain trample."
         Hob.UNTIL_EOT_GETS_AND_GAIN.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -44169,7 +44217,8 @@ internal class Sentences(
                 })
             // dmr chunk 07: "… equal to your life total" (any other value the general reader knows; counts are the chunk 46 rule's);
             // dmu chunk 01: "the greatest mana value among cards in your graveyard"; mkm chunk 09: "twice the number of …"
-            } ?: Values.value(amount, null)?.takeIf { twice || !amount.startsWith("the number of ") } ?: return@let
+            // dtk chunk 08a: Myth Realized: "… equal to the number of lore counters on it" (the subject's own counters)
+            } ?: amount.takeIf { Gtc.COUNTERS_ON_SELF.matches(it) }?.let(::gtcSelfValue) ?: Values.value(amount, null)?.takeIf { twice || !amount.startsWith("the number of ") } ?: return@let
             val each = if (twice) Value.Times(value, 2) else value
             return Ability.Static(listOf(Mechanic.SetPowerToughness(each, each)), affects = Affected.Objects(Objects.Self), characteristicDefining = true)
         }

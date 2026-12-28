@@ -105,6 +105,7 @@ internal object Restrictions {
         Mechanic.CanAttackDespiteDefender -> "Can attack as though it didn't have defender"
         Mechanic.AttacksWithoutTapping -> "Attacking doesn't tap it"
         is Mechanic.CanBlockAdditional -> "Can block ${mechanic.count} more ${if (mechanic.count == 1) "creature" else "creatures"}"
+        is Mechanic.CanBlockAsThoughReach -> "Can block ${creatures(mechanic.attackers)} as though it had reach"
         Mechanic.CanBlockAnyNumber -> "Can block any number of creatures"
         // CR 508.1d, 509.1c: requirements
         is Mechanic.MustAttack -> when {

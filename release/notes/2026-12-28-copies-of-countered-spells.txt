@@ -1,0 +1,1 @@
+3: A copy of a spell that was countered before the copy was made keeps its kicker and the X of a creature spell, and a copied Aura can get a new target. A permanent spell that can't enter the battlefield now goes to the graveyard.

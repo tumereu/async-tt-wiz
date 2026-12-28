@@ -1,0 +1,1 @@
+2: Paradigm keeps working when a copy of the Lesson resolves first, when the card is cast with flashback, or when it later leaves exile; copies of sneaked creatures enter attacking; and web-slinging can return a creature you tap while casting, for mana or convoke.

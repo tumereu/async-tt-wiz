@@ -269,3 +269,9 @@ fun outlast(cost: String): Keyword = Keyword.Outlast(manaCost(cost))
 val withP1p1: ObjectFilter = ObjectFilter.HasCounter(p1p1, atLeast = 1)
 fun equip(cost: String): Keyword = Keyword.Equip(manaCost(cost))
 val equippedCreature: Objects = Objects.AttachedTo(Objects.Self)
+
+// ---- Auras (CR 303.4, 702.5)
+
+fun enchant(filter: ObjectFilter): Keyword = Keyword.Enchant(TargetKind.Objects(filter))
+/** The permanent this Aura is attached to ("enchanted creature"). */
+val enchanted: Objects = Objects.AttachedTo(Objects.Self)

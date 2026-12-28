@@ -662,6 +662,10 @@ sealed interface Mechanic {
     /** The affected players skip each of their [step]s ("Skip your untap step.", CR 500.11, 614.10); from [Effect.ApplyMechanics] with uses,
      * only that many of them, the next ones ("That player skips their next untap step.", CR 614.10a). */
     @Serializable @SerialName("skip-step") data class SkipStep(val step: TurnStep) : Mechanic
+    // ktk
+    /** The affected players skip each extra turn they would begin ("If a player would begin an extra turn, that player skips that turn
+     * instead.", CR 500.7, 500.11, 614.10): it never begins, and nothing scheduled for it happens; their other turns are as usual. */
+    @Serializable @SerialName("skip-extra-turns") data object SkipExtraTurns : Mechanic
     /** "If [event] causes a triggered ability of [sources] to trigger, it triggers an additional time" (CR 603.2d); [event]
      * null: whatever event ("If a triggered ability of a permanent you control triggers"). */
     @Serializable @SerialName("triggers-additional-time") data class TriggersAdditionalTime(

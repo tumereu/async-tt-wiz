@@ -465,6 +465,14 @@ object OracleParser {
                     continue
                 }
             }
+            // ori chunk 07: "Spell mastery — If …, also regenerate each other creature you control.": other than what an earlier paragraph named
+            if (previous is Ability.Spell) (parsed?.singleOrNull() as? Ability.Spell)?.let { later ->
+                sentences.otherThanEarlier(previous.instructions.join(later.instructions))?.let { joined ->
+                    result[result.size - 1] = previous.copy(instructions = joined)
+                    raws[raws.size - 1] += "\n" + raw.trim()
+                    continue
+                }
+            }
             when {
                 instead != null -> { result[result.size - 1] = instead; raws[raws.size - 1] += "\n" + raw.trim() }
                 // An instant's or sorcery's text is one spell ability (CR 113.3a): join its lines.

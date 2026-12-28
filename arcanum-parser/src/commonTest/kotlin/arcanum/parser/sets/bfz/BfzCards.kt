@@ -271,3 +271,10 @@ fun doesntUntapNext(objects: Objects): Step = Step.Do(Effect.ApplyMechanics(list
 fun awakenText(count: Int, number: String, cost: String): String = "Awaken $count—$cost (If you cast this spell for $cost, also put $number +1/+1 counters " +
     "on target land you control and it becomes a 0/0 Elemental creature with haste. It's still a land.)"
 fun awaken(count: Int, cost: String): Ability = Keyword.Awaken(count, manaCost(cost))
+
+// ---- Exiled instead
+
+/** "If [what] would die this turn, exile it instead." (CR 614.1a, 700.4) */
+fun exiledInstead(what: ObjectFilter): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
+    EventPattern.ZoneChange(what, from = Zone.Battlefield, to = Zone.Graveyard),
+    modify = listOf(arcanum.api.Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn))

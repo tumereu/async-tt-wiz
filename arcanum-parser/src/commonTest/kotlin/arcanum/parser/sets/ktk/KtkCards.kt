@@ -259,3 +259,13 @@ val raid: Condition = Condition.HappenedThisTurn(EventPattern.Attack(you), atLea
 /** "Raid — When this creature enters, if you attacked this turn, [steps]" (an intervening "if", CR 603.4) */
 fun raidEnters(vararg steps: Step, targets: List<TargetSlot> = emptyList()): Ability =
     triggered(entersSelf, *steps, targets = targets, interveningIf = raid, abilityWord = RAID)
+
+// ---- Outlast (CR 702.107) and Equipment (CR 301.5)
+
+/** Outlast with its reminder text, as printed. */
+fun outlastText(cost: String): String = "Outlast $cost ($cost, {T}: Put a +1/+1 counter on this creature. Outlast only as a sorcery.)"
+fun outlast(cost: String): Keyword = Keyword.Outlast(manaCost(cost))
+/** "with a +1/+1 counter on it" */
+val withP1p1: ObjectFilter = ObjectFilter.HasCounter(p1p1, atLeast = 1)
+fun equip(cost: String): Keyword = Keyword.Equip(manaCost(cost))
+val equippedCreature: Objects = Objects.AttachedTo(Objects.Self)

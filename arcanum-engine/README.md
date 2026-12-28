@@ -658,7 +658,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   each first applies, `ObjectStatus.FixedCopies`, recorded with the checks before priority by `view/StaticCopies`, CR 707.2c), backup (the abilities printed below it, `KeywordMeanings.faceDependent`), entwine (every
   mode may be chosen), prototype (copiable values, CR 719.3), aftermath (each half from its zone), a permission that casts
   transformed (disturb, CR 712.8a), day and night (`turn/DayNight`: `GameStatus.DayNight`, untap check CR 732.2, daybound and nightbound
-  transforming and entering transformed), speed (`turn/Speed`: `PlayerStatus.Speed`, start your engines! as a state-based action, the
+  transforming in the same moment, no state-based action, and entering transformed), speed (`turn/Speed`: `PlayerStatus.Speed`, start your engines! as a state-based action, the
   inherent trigger (702.179d) as a sourceless waiting trigger of origin `AbilityOrigin.Rule("speed")`, only in its controller's turn,
   only below max speed (an intervening if, CR 603.4) and only once each turn, max speed), compleated (Phyrexian symbols paid with
   life, `CastFacts.phyrexianPaidWithLife`), read ahead (the lore counters chosen as it enters; only that chapter triggers that

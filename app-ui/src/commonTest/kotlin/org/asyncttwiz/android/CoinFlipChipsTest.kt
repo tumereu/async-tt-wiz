@@ -47,6 +47,20 @@ class CoinFlipChipsTest {
         assertEquals(3, changes.coins.size, "nothing begun again")
     }
 
+    // TBL-249 (full-verify 0.3.13): the flipper's own move lost a race just after its flip was shown: the board jumps to the
+    // corrected one, whose events make the same flip again: the chip shows on for its time (it was gone after 14 ms); a flip
+    // the correction took back ends, and a load ends them all
+    @Test fun aCorrectedBoardKeepsTheChipShowing() {
+        val changes = TableChanges { 0L }
+        coinFlipsShown(feed(1L to true, 2L to false), 0L, changes, "alice", names)
+        changes.applyEngine("corrected", jump = true, emptyList(), emptySet(), coinsEnded = emptyList())
+        assertEquals(listOf(true, false), changes.coins.values.sortedBy { it.serial }.map { it.flip.won })
+        changes.applyEngine("corrected again", jump = true, emptyList(), emptySet(), coinsEnded = listOf(CoinFlip("alice", false)))
+        assertEquals(listOf(true), changes.coins.values.map { it.flip.won })
+        changes.applyEngine("loaded", jump = true, emptyList(), emptySet())
+        assertTrue(changes.coins.isEmpty())
+    }
+
     // TBL-249: the table's first board (opening the game, coming back to it) begins no chip for flips made before
     @Test fun openingShowsNone() {
         val changes = TableChanges { 0L }

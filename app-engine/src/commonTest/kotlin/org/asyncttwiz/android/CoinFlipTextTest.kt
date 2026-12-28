@@ -90,10 +90,13 @@ class CoinFlipTextTest {
         val own = flips("own", "alice", false)
         val shown = listOf(common, own)
         val line = listOf(common, flips("b1", "bob"), flips("real", "bob", false))
-        assertEquals(emptyList(), EngineChanges.correctedFlips(shown, "own", line, line.drop(1)))
+        EngineChanges.correctedFlips(shown, "own", line, line.drop(1)).let { assertEquals(emptyList(), it.fresh); assertEquals(emptyList(), it.ended) }
         val more = line + flips("next", "bob", true)
-        assertEquals(listOf(CoinFlip("alice", true)), EngineChanges.correctedFlips(shown, "own", more, more.drop(1)))
+        assertEquals(listOf(CoinFlip("alice", true)), EngineChanges.correctedFlips(shown, "own", more, more.drop(1)).fresh)
+        // Bob's real events don't make her flip: it was taken back, its chip ends
+        val without = line.take(2)
+        assertEquals(listOf(CoinFlip("alice", false)), EngineChanges.correctedFlips(shown, "own", without, without.drop(1)).ended)
         // Nothing of the shown line dropped (it isn't on it): every flip new
-        assertEquals(listOf(CoinFlip("alice", false)), EngineChanges.correctedFlips(listOf(common), "x", line, line.drop(1)))
+        assertEquals(listOf(CoinFlip("alice", false)), EngineChanges.correctedFlips(listOf(common), "x", line, line.drop(1)).fresh)
     }
 }

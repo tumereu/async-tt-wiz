@@ -924,7 +924,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
          * [EngineChanges.STEPPED]) as each board brings them: index i what step i of [steps] brings over the board before it
          * (index 0 over the board shown before), the last what the board itself brings over the last step; the table shows each
          * as it draws that board, so the tag pops with each change. Empty for a jump or a take-back: [changes] show at once. */
-        val stepChanges: List<List<org.asyncttwiz.android.TableChange>> = emptyList())
+        val stepChanges: List<List<org.asyncttwiz.android.TableChange>> = emptyList(),
+        /** TBL-249: on the jump to a board corrected after the player's own move lost a race: the flips shown that the corrected
+         * line doesn't make again (their chips end); every other coin chip shows on for its time. Null for any other
+         * transition (a load, a reload or a skip ends every chip). */
+        val coinsEnded: List<CoinFlip>? = null)
 
     /** §29.4: what an undo took back of what this player had seen: [by] undid, [event] first (null when unknown). With
      * [branch] (HIS-097) it is a branch's take-back: [by] answered differently than assumed, the note says so. */
@@ -1003,25 +1007,23 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                 c.joinToString { "${it.key.kind.name} ${it.key.target.take(8)}${it.key.name?.let { n -> " $n" } ?: ""} ${it.text ?: it.delta.joinToString("/")}" }.ifEmpty { "none" } }.joinToString("; "))
         else if (stepChanges.any { c -> c.any { it.key.kind == TableChangeKind.DIES } }) AppLog.info("game", "Transition ${transitions + 1}: " +
             "deaths shown with the board itself: ${stepChanges.flatten().filter { it.key.kind == TableChangeKind.DIES }.joinToString { it.key.target.take(8) }}")
+        val corrected = if (!loaded && !leapt && before != null && from == null && to != null && undoing == null) corrected(before, line, to) else null
+        // TBL-249, HIS-283: after a lost race the flips new to the player, less those of their own events dropped for them (shown
+        // already, the same flips made again: their chips show on)
+        val correctedFlips = corrected?.let { EngineChanges.correctedFlips(lastShown?.line.orEmpty(), before!!.nodeId, line, it) }
         val transition = Transition(++transitions, tip, jump, changes, if (jump) emptySet() else EngineChanges.shuffled(after, forward),
-            forward, backward, steps, stepChanges = stepChanges)
+            forward, backward, steps, stepChanges = stepChanges, coinsEnded = correctedFlips?.ended)
         lastTransition = transition
         // TRN-074 (review 171522fa63-a): the board corrected after the player's own move lost a race is a jump, yet no undo:
         // a turn change among the events new to them shows its banner
-        val corrected = if (!loaded && !leapt && before != null && from == null && to != null && undoing == null) corrected(before, line, to) else null
         (TurnBanners.of(transition) ?: corrected?.let { events ->
             TurnBanners.corrected(transition.serial, events).also { change ->
                 AppLog.info("game", "Board corrected after own events lost a race (shown ${before?.nodeId?.take(8)}, now ${tip.take(8)}): " +
                     "${events.size} events new to the player, ${change?.let { "turn banner for ${it.player.take(8)}" } ?: "no turn change among them"}")
             }
         })?.let { lastTurnChange = it }
-        // TBL-249, HIS-283: the coins the events shown flipped; after a lost race the events new to the player, less the flips of
-        // the player's own events dropped for them (shown already, the same flips made again)
-        val flips = when {
-            !jump -> forward.flatMap(EngineChanges::coinFlips)
-            corrected != null -> EngineChanges.correctedFlips(lastShown?.line.orEmpty(), before!!.nodeId, line, corrected)
-            else -> emptyList()
-        }
+        // TBL-249, HIS-283: the coins the events shown flipped
+        val flips = if (!jump) forward.flatMap(EngineChanges::coinFlips) else correctedFlips?.fresh.orEmpty()
         if (flips.isNotEmpty()) {
             coinFeed = (coinFeed + flips.map { ShownCoin(++coinSerial, it) }).takeLast(MAX_COIN_FEED)
             AppLog.info("game", "Coin flips shown with transition ${transition.serial}${if (corrected != null) " (a board corrected after a lost race)" else ""}: " +

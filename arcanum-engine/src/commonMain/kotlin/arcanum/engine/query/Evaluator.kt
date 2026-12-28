@@ -872,7 +872,16 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             controllerOf(id) == since.player && begun <= (if (underWay) 1 else 0)
         } == true
         // mkm: one that left is read as it last existed ("if the sacrificed creature was suspected", CR 608.2h)
-        is Status.Marked -> (o?.marks ?: lki(id)?.marks)?.contains(status.mark) == true
+        is Status.Marked -> (o?.marks ?: lki(id)?.marks)?.contains(status.mark) == true &&
+            (status.mark != arcanum.api.ObjectMark.RingBearer || stillRingBearer(id, o))
+    }
+
+    /** cr 39, CR 701.54a: a Ring-bearer is one until another player gains control of it: from that moment, not from the next check of the
+     * state-based actions, which takes the mark away (TheRing.check). */
+    private fun stillRingBearer(id: ObjectId, o: GameObject?): Boolean {
+        val last = if (o == null) lki(id) else null
+        val of = (o?.statuses ?: last?.statuses).orEmpty().firstNotNullOfOrNull { it as? arcanum.engine.state.ObjectStatus.RingBearer }?.player ?: return true
+        return (if (o != null) controllerOf(id) else last?.controller) == of
     }
 
     /** CR 302.6: [controller] hasn't controlled [o] continuously since their most recent turn began. */

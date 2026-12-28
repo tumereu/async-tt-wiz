@@ -298,6 +298,13 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - In a spell or a noncreature permanent's ability, "Other ..." after an instruction on a group is other than that group as
   it was before the instruction: the group is bound first (`Sentences.otherThanTheGroupBefore`, CR 608.2c), and a group a
   later "those"/"they" names is bound the same way (`Sentences.namingTheGroupOnce`). Never repeat the group's filter.
+  After an instruction on targets, a spell's "other"/"another target" (a later paragraph or mode included) is other than
+  all those targets: `Sentences.otherInSpell` does it for every effect, so a new effect needs no line of its own.
+- "... instead of one" after a condition changes the step before it (a `<set>Modify` rule). "Discard your hand" names its
+  cards (`Effect.Discard.objects`): the count beside it isn't used. A graveyard cost names no owner: only the payer's cards
+  are offered; a "tap two untapped X" cost likewise needs no untapped filter.
+- "This combat" = `Condition.HappenedThisCombat` (creatures that died or left combat count); "the name of a card revealed
+  this way" = `Choice.CardName.from`.
 - "If you would create a token" = `OwnedBy(You)` (the creator owns it, CR 111.2); "would be created under your control" =
   `ControlledBy(You)`. "The exiled cards" on either face of a double-faced card are linked to the exile on the other
   (`OracleParser.rememberLinkedExiles`, CR 607.1b).
@@ -399,7 +406,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Objects that left are judged by last known information: a token "copy of it" copies the last known copiable values (a
   clone copies what it copied, CR 707.2); events and this-turn history read a gone object as it last was, controller and
   marks included, and an entered object as it entered (face down stays face down, CR 608.2h, 603.4); a copy of nothing (no
-  object, no last known information) creates no token (CR 609.3). "For as long as" durations never read it: they end when
+  object, no last known information) creates no token (CR 609.3). A rule about a spell or permanent that may have left
+  ("can't be copied") is kept in `ObjectSnapshot` and asked with `Board.hasMechanic`. "For as long as" durations never read it: they end when
   the object leaves (CR 611.2b). Test with 3 players and a control change (setup's `effect(... ControlledBy ...)`, above).
 - Damage results (life loss, infect/toxic poison, wither and infect -1/-1 counters) go through `Actions.loseLife` and
   `Actions.putCounters` with the source's controller as giver, so replacements apply (CR 120.3, 614.1a); a replacement
@@ -455,7 +463,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Engine facts: a search for N plain cards in a hidden zone finds min(N, available) (CR 701.23d), so give the library
   more cards when the test needs the choice; a spell's second paragraph read as another `Ability.Spell` is one spell, so
   with its target gone none of it happens (CR 608.2b); entering replacements a static grants on the battlefield (riot)
-  apply as a card enters (CR 614.12), but tokens still ignore "as enters" choices; a cost or effect moving a library card makes an ability no mana ability
+  apply as a card enters (CR 614.12); tokens and spell copies enter by a path of their own (`Actions.prepareTokens`,
+  `modifyTokenEntering`), so test a new entering rule with a token too (CR 701.7b); tokens still ignore "as enters" choices; a cost or effect moving a library card makes an ability no mana ability
   (CR 605.1a); an "instead" replacement of one card in a multi-card move replaces only that card (CR 614.6); a resolving
   instant that moves itself stays there, not in the graveyard (CR 608.2n); a card cast out of an until-leaves exile is a
   new object, so the exiler leaving returns nothing (CR 400.7); a stolen spell's permanent is its new controller's while

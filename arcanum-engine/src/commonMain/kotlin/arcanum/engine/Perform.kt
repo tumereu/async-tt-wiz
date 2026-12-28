@@ -145,7 +145,8 @@ internal object Perform {
             is Continuation.Resolving -> Resolution.resume(recorder, continuation, answer)
             is Continuation.Event -> Resolution.resumeEvent(recorder, continuation, answer)
             is Continuation.PlacingTriggers -> Triggers.resume(recorder, continuation, answer)
-            is Continuation.StateBased -> StateBasedActions.resume(recorder, continuation, answer)
+            is Continuation.StateBased -> if (continuation.cleanup) Steps.resumeCleanupChecks(recorder, continuation, answer)
+                else StateBasedActions.resume(recorder, continuation, answer)
             is Continuation.TurnBased -> when (continuation.action) {
                 is TurnAction.CombatDamage -> Combat.resume(recorder, continuation, answer)
                 is TurnAction.CleanupDiscard -> Steps.resumeCleanup(recorder, continuation.action, answer)
@@ -175,9 +176,11 @@ internal object Perform {
             recorder.rounds++
             val before = recorder.changes.size
             // CR 506.4: also after changes made by hand (D42), which don't pass through the engine's events
-            Combat.removeWhatLeft(recorder)
-            // CR 707.2c: the values a static copy effect grants, fixed as it first applies
-            arcanum.engine.view.StaticCopies.keep(recorder)
+            recorder.besides {
+                Combat.removeWhatLeft(recorder)
+                // CR 707.2c: the values a static copy effect grants, fixed as it first applies
+                arcanum.engine.view.StaticCopies.keep(recorder)
+            }
             val checked = recorder.changes.size
             (StateBasedActions.check(recorder) as? Progress.Waiting)?.let { return it }
             // CR 104.2a: one player left wins at once; CR 800.4a: in a game that goes on, players who lost leave it

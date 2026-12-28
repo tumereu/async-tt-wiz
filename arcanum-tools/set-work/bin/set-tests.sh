@@ -7,6 +7,7 @@
 #   set-tests.sh <code> --full --long                 the same with the long classes (the fix, sweep and close steps)
 # Before the set's own parser test folder exists, a quick run runs the whole parser suite (about a minute).
 # Extra test patterns apply to the engine only once the set's engine test folder exists.
+# Fails when a suite it ran executed no tests, even if Gradle passed.
 # Run from the worktree root. The base snapshot is ~/projects/atw-cache/set-plans/<CODE>/parser-base.snapshot (base-snapshot.sh
 # writes it when the set starts); a --full run's parserDiff output goes to <plan>/full-run/ (replaced each run). Its summary
 # also names held-out cards read differently that belong to another running set (a plan without DONE whose
@@ -58,14 +59,22 @@ if [ $rc != 0 ] && grep -q "Not enough memory to run compilation\|java.lang.OutO
 fi
 grep -E "^e: |error:|Compilation error|BUILD (SUCCESSFUL|FAILED)|No tests found|Execution failed for task" "$log" | head -20
 [ $full = 1 ] && python3 -I "$T/set-cards.py" "$CODE" --names >/dev/null
-python3 -I - "$CODE" "$out" "$full" <<'EOF'
+ran=(arcanum-parser)
+[ $full = 1 ] && ran=(arcanum-api arcanum-parser arcanum-engine)
+[ $full = 0 ] && [ ${#et[@]} -gt 0 ] && ran+=(arcanum-engine)
+python3 -I - "$CODE" "$out" "$full" "${ran[*]}" <<'EOF'
 import glob,sys,re,os,gzip,json,time
 import xml.etree.ElementTree as ET
-code,out,full=sys.argv[1],sys.argv[2],sys.argv[3]=='1'
+code,out,full,ran=sys.argv[1],sys.argv[2],sys.argv[3]=='1',sys.argv[4].split()
+empty=[]
+def executed(root): return sum(tc.find('skipped') is None for tc in root.iter('testcase'))
+def finish():
+    if empty: print(f'FAILED: 0 tests ran in {", ".join(empty)}, so this run checks nothing there; see any Gradle errors above, else run it again')
+    sys.exit(1 if empty else 0)
 for mod in (('arcanum-api',) if full else ())+('arcanum-parser','arcanum-engine'):
-    n=f=0;fails=[]
+    n=f=done=0;fails=[]
     for x in glob.glob(f'{mod}/build/test-results/jvmTest/*.xml'):
-        r=ET.parse(x).getroot()
+        r=ET.parse(x).getroot(); done+=executed(r)
         for tc in r.iter('testcase'):
             n+=1
             e=tc.find('failure') if tc.find('failure') is not None else tc.find('error')
@@ -74,14 +83,16 @@ for mod in (('arcanum-api',) if full else ())+('arcanum-parser','arcanum-engine'
                 fails.append(f"  {tc.get('classname').split('.')[-1]}.{tc.get('name')}: {' | '.join(msg[:3])[:400]}")
     print(f'{mod}: {n} tests, {f} failed')
     if fails: print('\n'.join(fails[:25]))
+    if mod in ran and not done: empty.append(mod)
 if full:
     x='arcanum-tools/build/test-results/test/TEST-arcanum.tools.InventedNamesTest.xml'
+    if not os.path.exists(x) or not executed(ET.parse(x).getroot()): empty.append('InventedNamesTest')
     if not os.path.exists(x): print('InventedNamesTest: no result (see Gradle errors above)')
     else:
         bad=[(tc.find('failure').get('message') or '')[:600] for tc in ET.parse(x).getroot().iter('testcase') if tc.find('failure') is not None]
         print('InventedNamesTest:', 'ok' if not bad else '\n  '.join(['FAILED']+bad))
     p=os.path.join(out,'parser-diff.txt')
-    if not os.path.exists(p): print('parserDiff: no output (see Gradle errors above)'); sys.exit()
+    if not os.path.exists(p): print('parserDiff: no output (see Gradle errors above)'); finish()
     secs={};cur=None
     for l in open(p):
         if l.strip() and not l.startswith(' '): cur=l.strip(); secs[cur]=[]
@@ -106,5 +117,8 @@ if full:
             n=sum(len(v) for v in watched.values())
             print(f'parserDiff cards of other running sets read differently: {n}', ' '.join(f'({o}: {", ".join(v[:15])})' for o,v in watched.items()))
     print('full diff:',p)
+finish()
 EOF
+summary=$?
+[ $rc != 0 ] || rc=$summary
 exit $rc

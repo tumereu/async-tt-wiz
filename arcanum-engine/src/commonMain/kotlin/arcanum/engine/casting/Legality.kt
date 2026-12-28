@@ -618,14 +618,20 @@ internal object Legality {
         return null
     }
 
-    /** rvr: [Mechanic.CantPlayLands] on [player] for this land (CR 101.2). */
-    internal fun cantPlayLandBy(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean =
-        snap.view.players[player]?.mechanics.orEmpty().any { applied ->
+    /** rvr: [Mechanic.CantPlayLands] on [player] for this land (CR 101.2). bfz fixes: one exiled face down is turned face up just before it's
+     * played, so it is judged face up (CR 406.3a: face down it would be no land card). */
+    internal fun cantPlayLandBy(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean {
+        if (!hasRule(snap, player) { it is Mechanic.CantPlayLands }) return false
+        val o = snap.state.obj(card)
+        val board = if (o == null || !o.faceDown || o.zone != Zone.Exile) snap else Snapshot(snap.state.deepCopy().also {
+            it.apply(arcanum.engine.change.Change.Status(card, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false)) })
+        return board.view.players[player]?.mechanics.orEmpty().any { applied ->
             val m = applied.mechanic as? Mechanic.CantPlayLands ?: return@any false
-            snap.evaluator(applied.controller, self = applied.source, names = applied.names).let { e ->
+            board.evaluator(applied.controller, self = applied.source, names = applied.names).let { e ->
                 e.with(e.ctx.copy(tested = card, affectedPlayer = player)).matches(m.lands, card)
             }
         }
+    }
 
     /** rvr fixes, CR 601.2e: whether [Mechanic.CantCast] prohibits the player from casting the spell [plan] proposes, with what has been
      * chosen for it so far (its announced X counting in its mana value, CR 202.3e), on the board with its provisional item. */

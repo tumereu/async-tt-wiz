@@ -100,7 +100,7 @@ internal object Inr {
     // stx chunk 08: also "you cast an instant or sorcery spell that targets only this creature" (Reflective Golem)
     val PLAYER_CASTS_SPELL_THAT_TARGETS_ONLY = Regex("""(?:a player casts|(you) cast) an? (.+?) spell that targets only (.+)""")
     val THAT_PLAYER_COPIES_FOR_EACH_COULD_TARGET =
-        Regex("""That player copies that spell for each (other )?(.+?) they control that the spell could target\. Each copy targets a different one of those \w+\.""")
+        Regex("""(That player copies|Copy) that spell for each (other )?(.+?) (they|you) control that the spell could target\. Each copy targets a different one of those \w+\.""")
     val RETURN_THEN_THAT_PLAYER_DISCARDS_IF = Regex("""Return target (.+?) to its owner's hand\. Then that player discards a card(?: if (.+))?\.""")
 }
 

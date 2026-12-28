@@ -676,7 +676,11 @@ internal object EventMatcher {
                 TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(a.id)), RoleObjects(EventRole.OtherCombatant, listOf(b.id))))
             }
         }
-        return c.after?.attackers.orEmpty().filter { it.blocked && it.id !in wasBlocked && e.matches(pattern.attacker, it.id) }.flatMap { a ->
+        // CR 509.3e: "becomes blocked by one or more colorless creatures" triggers once, when the first such creature blocks it: also one put
+        // onto the battlefield blocking an attacker that other creatures blocked already
+        val alreadySo = if (pattern.blocker == ObjectFilter.Any) wasBlocked else c.before?.blockers.orEmpty().filter { e.matches(pattern.blocker, it.id) }
+            .flatMap { it.attackers }.toSet()
+        return c.after?.attackers.orEmpty().filter { it.blocked && it.id !in alreadySo && e.matches(pattern.attacker, it.id) }.flatMap { a ->
             val blockers = c.after?.blockers.orEmpty().filter { a.id in it.attackers && e.matches(pattern.blocker, it.id) }.map { it.id }
             if (blockers.isEmpty()) emptyList() else listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(a.id)), RoleObjects(EventRole.OtherCombatant, blockers))))
         }

@@ -696,7 +696,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   permanent (`Mutate.follow`, 702.140f). Not done: turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
   `epic/EpicTest`): as a spell with epic finishes resolving, an effect object that its controller can't cast spells and a repeating
   delayed trigger at each of their upkeeps that copies the spell as it last was on the Stack (`NamedValue.Spell`: its choices
-  and snapshot), except for its epic ability (`CopyException.WithoutKeyword`), new targets allowed. Assist (CR 702.132, scenarios in
+  and snapshot), except for its epic ability (`CopyException.WithoutKeyword`), new targets allowed. Paradigm (`paradigm/Paradigm`, CR 702.192)
+  is done the same way, for copies too: the spell is exiled, and the first of its name makes the trigger that copies it into exile. Assist (CR 702.132, scenarios in
   `casting/AssistTest`): with the costs, the caster may choose another player (`Decision.ChooseOption`, "nobody" or a player),
   who chooses how much of the total cost's generic mana to pay (`ChooseNumber`) and pays it with their own mana (`ManaPayment`
   of that player, kept in `Choices.assist`); the caster pays the rest (`Plan.manaToPay`). The assisting player spends their mana

@@ -961,6 +961,9 @@ internal object Effects {
         scope.bind(effect.bind, NamedValue.Objects(listOf(copy.id)))
     }
 
+    /** What a copy made by [copyCards] is of, and the zone it is created in; [gained]: abilities that are copiable values besides the definition's. */
+    private class Copied(val zone: Zone, val definition: arcanum.api.CardDefinition, val gained: List<arcanum.api.Ability> = emptyList())
+
     private fun copyCards(scope: Scope, effect: Effect.CopyCard) {
         val act = scope.act
         val owner = scope.players(effect.owner).firstOrNull() ?: scope.actor
@@ -970,11 +973,16 @@ internal object Effects {
         val first = act.state.nextTimestamp()
         // trk: "Copy that card X times": X copies of each card
         val times = scope.value(effect.times).coerceAtLeast(0)
-        val copies = scope.objects(effect.objects).mapNotNull { act.state.obj(it) }.flatMap { card -> List(times) { card } }.mapIndexed { i, card ->
+        val copies = scope.objects(effect.objects).mapNotNull { id ->
+            // A card outside the battlefield and the Stack has its printed copiable values
+            act.state.obj(id)?.let { Copied(it.zone, it.definition) }
+                // cr 37, CR 702.192a, 608.2h: "create a copy of this object in exile", the spell as it last was on the Stack, wherever its card is now
+                ?: arcanum.engine.paradigm.Paradigm.lastValues(scope.names, id)?.let { Copied(Zone.Exile, it.definition, it.gained) }
+        }.flatMap { card -> List(times) { card } }.mapIndexed { i, card ->
             GameObject(
                 id = ObjectId.Card(TokenIds.token(creator, i), 0), owner = owner, zone = card.zone,
-                // A card outside the battlefield and the Stack has its printed copiable values
-                definition = card.definition, statuses = listOf(arcanum.engine.state.ObjectStatus.CopyOfCard), timestamp = first + i,
+                definition = card.definition, statuses = listOfNotNull(arcanum.engine.state.ObjectStatus.CopyOfCard,
+                    arcanum.engine.state.ObjectStatus.GainedInCopying(card.gained).takeIf { card.gained.isNotEmpty() }).sortedBy { it.key }, timestamp = first + i,
             )
         }
         if (copies.isNotEmpty()) {
@@ -1558,17 +1566,19 @@ internal object Effects {
      * chooses (CR 508.4); [bind] names them. */
     internal fun tokensCreated(scope: Scope, created: List<ObjectId>, attacking: TargetRef?, bind: String?, attackChosen: Boolean = false) {
         val act = scope.act
-        if (act.state.combat != null && (attacking != null || attackChosen)) {
-            // trk: a token a replacement already had enter attacking stays as it is
-            val already = act.state.combat?.attackers.orEmpty().map { it.id }.toSet()
-            val attackers = created.filter { it !in already }.mapNotNull { id ->
-                val to = attacking ?: chosenAttackTarget(act, act.controllerOf(id) ?: scope.actor, scope.self)
-                to?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }?.let { arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, it) }
-            }
-            val combat = act.state.combat
-            if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
-        }
+        if (attacking != null || attackChosen) tokensAttack(act, created) { id -> attacking ?: chosenAttackTarget(act, act.controllerOf(id) ?: scope.actor, scope.self) }
         scope.bind(bind, NamedValue.Objects(created))
+    }
+
+    /** Tokens [created] entered attacking what [target] says of each (CR 508.4), where one still can ([arcanum.engine.combat.Combat.canEnterAttacking]). */
+    internal fun tokensAttack(act: arcanum.engine.action.Act, created: List<ObjectId>, target: (ObjectId) -> TargetRef?) {
+        // trk: a token a replacement already had enter attacking stays as it is
+        val already = (act.state.combat ?: return).attackers.map { it.id }.toSet()
+        val attackers = created.filter { it !in already }.mapNotNull { id ->
+            target(id)?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }?.let { arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, it) }
+        }
+        val combat = act.state.combat
+        if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
     }
 
     /** emn chunk 05: the double-faced permanent [id] transforms (CR 701.27a), by an effect or by day and night: its other face up, a new timestamp

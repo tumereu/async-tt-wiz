@@ -534,8 +534,10 @@ internal object Payment {
             CostObjects.Self -> listOf(plan.sourceId)
             // aer sweep: CR 118.3, 400.7
             is CostObjects.These -> if (Costs.namesNothing(of.part, eval)) refuse("There is nothing to ${Costs.describe(of.part).lowercase()}") else eval.objects(what.objects)
-            is CostObjects.Choose -> (plan.choices.names[Plan.OBJECTS + of.key] as? NamedValue.Objects)?.ids
-                ?: refuse("Nothing chosen for ${Costs.describe(of.part)}")
+            is CostObjects.Choose -> (plan.choices.names[Plan.OBJECTS + of.key] as? NamedValue.Objects)?.ids?.also { ids ->
+                // cr 37, CR 601.2g, h: one chosen untapped, to be tapped by paying the mana, is tapped by now
+                if (Costs.takesTapped(of.part)) ids.forEach { if (s.obj(it)?.tapped != true) refuse("Tap ${snap.view[it]?.characteristics?.name} for this payment: only a tapped permanent pays the rest of the cost") }
+            } ?: refuse("Nothing chosen for ${Costs.describe(of.part)}")
         }
         fun check(ids: List<ObjectId>, zone: Zone?) = ids.forEach { id ->
             // emn sweep, CR 109.1, 707.10a: a copy of a spell is a spell on the Stack too, though no card

@@ -322,9 +322,11 @@ internal object Resolution {
         return item.origin is arcanum.engine.view.AbilityOrigin.Expansion && paid.keyword == arcanum.api.Keyword.Gift.Kind
     }
 
-    /** tla: whether [item] is the triggered ability of a firebending keyword's expansion (CR 702.189a), printed or granted. */
+    /** tla: whether [item] is the triggered ability of a firebending keyword's expansion (CR 702.189a), printed, granted or
+     * (cr 37) gained with all of another object's triggered abilities. */
     private fun isFirebending(item: StackItem): Boolean {
-        if (item.origin !is arcanum.engine.view.AbilityOrigin.Expansion) return false
+        val origin = generateSequence(item.origin) { (it as? arcanum.engine.view.AbilityOrigin.Borrowed)?.origin }.lastOrNull()
+        if (origin !is arcanum.engine.view.AbilityOrigin.Expansion) return false
         val ability = item.ability as? arcanum.api.Ability.Triggered ?: return false
         val add = (ability.instructions.steps.singleOrNull() as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana ?: return false
         val kind = add.mana.kind as? arcanum.api.ManaKind.Fixed ?: return false
@@ -370,12 +372,18 @@ internal object Resolution {
         } }
     }
 
+    /** What the creature returned for the sneak cost of [item] attacked (CR 702.190b), or null when that is gone. */
+    private fun sneakTarget(act: Act, item: StackItem): TargetRef? = (item.names[arcanum.api.KeywordExpansions.SNEAK_RETURNED] as? NamedValue.Objects)?.ids
+        ?.let { returned -> arcanum.engine.combat.Combat.lastTarget(act.state, returned) }
+
     private fun finishLeaving(act: Act, item: StackItem, fizzled: Boolean) {
         val meaning = if (fizzled) Meaning.Fizzled else Meaning.Resolved
         // reaudit cr 13, CR 112.2: its controller as it resolves, and what it does as theirs (before it leaves the Stack)
         val cause = causeOf(act, item)
         // CR 702.50a: epic's spell abilities, the last of the spell's instructions
         if (!fizzled) arcanum.engine.epic.Epic.resolves(act, item, cause.controller)
+        // cr 37, CR 702.192a: paradigm's spell abilities, of a copy of the spell too
+        val paradigm = !fizzled && arcanum.engine.paradigm.Paradigm.resolves(act, item, cause.controller)
         val card = act.state.obj(item.id)
         if (!fizzled && givesGift(act, item)) act.record(Change.Happened(arcanum.engine.change.GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.GiveGift, cause.controller)))
         // ltr chunk 13: CR 715.2c: the final chapter ability of a Saga resolved
@@ -402,8 +410,13 @@ internal object Resolution {
                 act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(meaning)))
                 // CR 110.2b, 111.13: under the player who put the copy on the Stack by default; an effect that gave another player control of
                 // it, or changed it, goes on applying to the token ([Actions.createTokensTogether])
-                Actions.createTokens(act, cause, values, 1, cause.controller, attachTo = attachTo,
-                    fromSpellCopy = item.cast, defaultController = item.controller).forEach { token ->
+                // cr 37, CR 707.10, 702.190b: the copy's sneak cost was paid too, with the creature returned for the original
+                val sneaked = item.cast?.alternative?.keyword == arcanum.api.Keyword.Sneak.Kind
+                val attacking = if (sneaked) sneakTarget(act, item) else null
+                val tokens = Actions.createTokens(act, cause, values, 1, cause.controller, tapped = sneaked, attachTo = attachTo,
+                    fromSpellCopy = item.cast, defaultController = item.controller)
+                if (attacking != null) Effects.tokensAttack(act, tokens) { attacking }
+                tokens.forEach { token ->
                     if (act.state.obj(token)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), token)) } }
                 return
             }
@@ -423,8 +436,7 @@ internal object Resolution {
             val attachTo = if (c.subtypes.any { it.name == "Aura" }) item.targets.values.flatten().firstOrNull() else null
             // msh: sneak (CR 702.190b): tapped and attacking what the returned creature attacked
             val sneaked = card.castOrNone.alternative?.keyword == arcanum.api.Keyword.Sneak.Kind
-            val attacking = if (!sneaked) null else (item.names[arcanum.api.KeywordExpansions.SNEAK_RETURNED] as? NamedValue.Objects)?.ids
-                ?.let { returned -> arcanum.engine.combat.Combat.lastTarget(act.state, returned) }
+            val attacking = if (sneaked) sneakTarget(act, item) else null
             // CR 708.4: a face-down spell enters face down
             // ecl: cards a cost of the spell kept for the permanent ("the exiled card", CR 607.2a)
             val memory = Bindings(item.names.values.filterKeys { it.startsWith(arcanum.engine.casting.Payment.REMEMBERED) }
@@ -437,6 +449,11 @@ internal object Resolution {
             val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = cause.controller, defaultController = item.controller,
                 meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memory)))[item.id]
             if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), entered)) }
+            return
+        }
+        // cr 37, CR 702.192a: "Exile this spell", an instruction of its own: nothing replaces a move to the graveyard, as it never goes there
+        if (paradigm) {
+            Actions.move(act, cause, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(meaning))))
             return
         }
         // CR 716.3d: a resolving Adventure is exiled instead, and its controller may play the card from exile later (fin: a land card, a Town,

@@ -132,18 +132,6 @@ object KeywordExpansions {
                     Condition.Compare(spent, Comparison.Greater, Value.Of(NumericProperty.Power, Objects.Self, Combine.Single)),
                     Condition.Compare(spent, Comparison.Greater, Value.Of(NumericProperty.Toughness, Objects.Self, Combine.Single))))))))
         }
-        // sos: CR 702.192a: as the spell finishes resolving it is exiled ("Exile this spell"), and if no spell its controller controlled with
-        // its name resolved before this game, "at the beginning of each of your precombat main phases for the rest of the game, create a
-        // copy of this object in exile. You may cast the copy without paying its mana cost" (CR 707.10, 707.12)
-        Keyword.Paradigm -> listOf(Ability.Static(listOf(Mechanic.Replacement(
-            EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Stack, to = Zone.Graveyard, resolving = true),
-            instead = Instructions(steps = listOf(
-                Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile), postBind = "paradigm")),
-                Step.If(Condition.Not(Condition.ResolvedEarlierThisGame(Objects.Self, PlayerFilter.You)), then = listOf(
-                    Step.Do(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.PrecombatMain, PlayerFilter.You)), Instructions(steps = listOf(
-                        Step.Do(Effect.CopyCard(Objects.Bound("paradigm"), owner = Players.You, bind = "copy")),
-                        Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("copy"), PlayKind.Cast, withoutPaying = true, caster = Players.You))), player = Players.You))),
-                        repeats = true)))))))), affects = Affected.Objects(Objects.Self)))
         // CR 702.29a: "[Cost], Discard this card: Draw a card." (works from the hand)
         is Keyword.Cycling -> listOf(cycling(keyword.cost, Effect.Draw(Players.You, count = Value.Fixed(1))))
         // CR 702.29e: "[Cost], Discard this card: Search your library for a [type] card, reveal it, put it into your
@@ -979,6 +967,37 @@ object KeywordExpansions {
         }
         else -> ability
     }
+
+    /** While what an object has [ability] ([withLabelRules] applied), when its label means "as long as …, this object has [ability]" (∞, CR 702.186b; max
+     * speed, 702.178a), read with that object as "this" and its controller as "you"; null for any other. An object that gains its abilities gains the
+     * ability alone ([withoutLabelGrant]), and only while this holds. */
+    fun labelGrant(ability: Ability): Condition? = when (labelOf(ability)) {
+        AbilityLabel.Infinity -> harnessed
+        AbilityLabel.MaxSpeed -> Condition.MaxSpeed
+        else -> null
+    }
+
+    /** [ability] as the static ability of its label gives it ([labelGrant]): without the label and its condition. */
+    fun withoutLabelGrant(ability: Ability): Ability {
+        val grant = labelGrant(ability) ?: return ability
+        return when (ability) {
+            is Ability.Activated -> ability.copy(label = null, rules = ability.rules.copy(condition = less(ability.rules.condition, grant)))
+            is Ability.Triggered -> ability.copy(label = null, triggersOnlyIf = less(ability.triggersOnlyIf, grant))
+            is Ability.Static -> ability.copy(label = null, condition = less(ability.condition, grant))
+            else -> ability
+        }
+    }
+
+    private fun labelOf(ability: Ability): AbilityLabel? = when (ability) {
+        is Ability.Activated -> ability.label
+        is Ability.Triggered -> ability.label
+        is Ability.Static -> ability.label
+        else -> null
+    }
+
+    /** What [and] was given, [added] to it before. */
+    private fun less(condition: Condition?, added: Condition): Condition? =
+        if (condition == added) null else (condition as? Condition.And)?.takeIf { it.all.size == 2 && it.all.last() == added }?.all?.first() ?: condition
 
     private val attackedThisTurn = Condition.ObjectMatches(Objects.Self, ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Self))))
     // mh2: "during your upkeep" (CR 702.57b: its owner's, who holds it in their hand)

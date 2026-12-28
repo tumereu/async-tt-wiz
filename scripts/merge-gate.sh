@@ -123,6 +123,14 @@ date +%s >"$new/start"
 # --light without --extra fails unless the merge is documentation only: such a request runs alone, as before the train.
 [ -z "$light" ] || [ ${#extras[@]} -gt 0 ] || : >"$new/alone"
 serving=; claimed=()
+# The Kotlin daemon this gate's builds started, by its pid: the one whose own arguments name this gate's verify worktree
+# (see stage), so never a worker's, or that of a gate with another worktree.
+gate_daemon() {
+    local p
+    for p in $(pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon'); do
+        tr '\0' '\n' 2>/dev/null <"/proc/$p/cmdline" | grep -qxF -- "-Datw.kotlin.daemon.worktree=$wt" && echo "$p"
+    done
+}
 finish() { # on every exit: the request leaves the queue; a serving gate hands back the requests it took and didn't finish
     local dir
     for dir in "${claimed[@]}"; do [ -e "$dir/result" ] || rm -f "$dir/claim"; done
@@ -130,7 +138,7 @@ finish() { # on every exit: the request leaves the queue; a serving gate hands b
     # The gate's own Kotlin daemon (see stage) holds its 5 GB heap until it idles out; left running beside the workers'
     # builds it filled the build slice's memory cap and stalled every build for an hour (2026-11-24), so it stops with
     # the gate.
-    [ -z "$serving" ] || pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon' | xargs -r kill
+    [ -z "$serving" ] || gate_daemon | xargs -r kill
 }
 trap finish EXIT
 mv "$new" "$req" || { rm -rf "$new"; exit 2; }
@@ -362,7 +370,6 @@ broke= # the log of the stage that failed last
 # Over a long gate the gate's own Kotlin daemon can outgrow its heap and spend its time collecting garbage: a
 # compile hung on it for 1h40m, another failed "GC overhead limit exceeded" (2026-12-15, three set lanes at once);
 # 5 GB ran out compiling the whole parser and engine test suites while set lanes built (2026-12-22), so 7 GB.
-gate_daemon() { pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon'; }
 gate_daemon_bloated() { # resident past 8 GB: the 7 GB heap full, plus the JVM's own memory
     local p kb
     for p in $(gate_daemon); do
@@ -370,13 +377,23 @@ gate_daemon_bloated() { # resident past 8 GB: the 7 GB heap full, plus the JVM's
     done
     return 1
 }
-run_slot() { # run_slot <gradle arguments...>: the stage's build, into $out; a daemon that stays bloated for 3 minutes is
-    # stopped, so the build fails like a killed daemon and gets the out-of-memory retry instead of hanging
-    if gate_daemon_bloated; then
-        say "[$name] the gate's Kotlin daemon is past its heap: restarting it before the build"
-        gate_daemon | xargs -r kill
-        sleep 3
-    fi
+# A stage that compiles another target set (the Wasm compiles after the JVM suites) in the daemon of the stage before starts
+# with that one's heap still full and outgrew the 7 GB: 20-30 minutes lost per light gate, or killed by the kernel
+# (2026-12-28). So every build of the gate starts with a fresh daemon.
+stop_daemon() { # stops the gate's own Kotlin daemon, if there is one, says so, and waits for its memory to be free
+    local p kb i
+    for p in $(gate_daemon); do
+        kb=$(ps -o rss= -p "$p" 2>/dev/null) || continue
+        kill "$p" 2>/dev/null || continue
+        for ((i = 0; i < 30; i++)); do kill -0 "$p" 2>/dev/null || break; sleep 1; done
+        ! kill -0 "$p" 2>/dev/null || kill -9 "$p" 2>/dev/null # full of garbage collection, it may not get to stopping
+        say "[$name] stopped the gate's Kotlin daemon of the build before (pid $p, $((kb / 1024)) MB resident): this build starts with a fresh heap"
+    done
+}
+run_slot() { # run_slot <gradle arguments...>: the stage's build, into $out, with a fresh Kotlin daemon; one that
+    # stays bloated for 3 minutes is stopped, so the build fails like a killed daemon and gets the out-of-memory retry
+    # instead of hanging
+    stop_daemon
     (cd "$wt" && "$slot" "$@") >"$out" 2>&1 &
     local pid=$! hot=0
     while kill -0 "$pid" 2>/dev/null; do
@@ -397,7 +414,7 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
     say "[$name] gradle $*"
     # The gate compiles with a Kotlin daemon of its own: sharing the machine's daemon with workers' builds ran it out of
     # memory on the web build (2026-11-19), a failure that says nothing about the branch.
-    set -- "-Pkotlin.daemon.jvmargs=-Xmx7g -Datw.kotlin.daemon=merge-gate" "$@"
+    set -- "-Pkotlin.daemon.jvmargs=-Xmx7g -Datw.kotlin.daemon=merge-gate -Datw.kotlin.daemon.worktree=$wt" "$@"
     run_slot "$@"
     rc=$?
     # A Kotlin daemon killed mid-compile (the build slice's memory cap) makes the plugin fall back to compiling without
@@ -407,7 +424,7 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
     if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
         say "[$name] the Kotlin daemon was lost mid-compile after $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s (its fallback compile can leave no classes and run no tests): clearing build/kotlin and build/classes and running the stage once more"
         mv "$out" "$out.daemon-lost"
-        pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon' | xargs -r kill
+        stop_daemon # before its files are cleared
         find "$wt" \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
         run_slot "$@"
         rc=$?
@@ -442,8 +459,7 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
         # run, its time included.
         say "[$name] the build ran out of memory or its daemon was killed after $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s: running the stage once more"
         mv "$out" "$out.out-of-memory"
-        # The gate's own Kotlin daemon keeps its heap between stages, so a retry in it runs out again: stop it first.
-        pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon' | xargs -r kill
+        stop_daemon # before its files are cleared
         # A compile killed halfway leaves the incremental caches broken: the retry then fails on "Unresolved reference"s
         # to classes that are there (2026-11-24), so they're cleared too.
         find "$wt" -path '*/build/kotlin' -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +

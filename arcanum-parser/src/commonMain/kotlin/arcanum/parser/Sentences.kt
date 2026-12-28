@@ -24509,7 +24509,8 @@ internal class Sentences(
         val IF_THAT_WOULD_DIE_THIS_TURN = Regex("""If that (?:creature|creature or planeswalker) would die this turn, exile it instead\.""")
         val REMOVE_THOSE_COUNTERS_AND_DEALS = Regex("""If there are (\w+) or more (\S+) counters on it, remove those counters and it deals (\d+) damage to you\.""")
         // dmu chunk 06: Twinferno, "When you cast your next instant or sorcery spell this turn, copy that spell."
-        val WHEN_YOU_NEXT_CAST = Regex("""When you (?:next cast an?|cast your next) (.+?) this turn, (copy that spell)\.""")
+        // ktk chunk 03: Howl of the Horde, "... copy that spell an additional time." (a delayed trigger of its own, beside the first one's copy)
+        val WHEN_YOU_NEXT_CAST = Regex("""When you (?:next cast an?|cast your next) (.+?) this turn, (copy that spell)(?: an additional time)?\.""")
         val CHOOSE_TARGETS_SAME_OPPONENT = Regex("""Choose (\w+) target (.+) controlled by the same (opponent|player)\.""") // snc chunk 08: player
         val DEALS_TO_THAT_CREATURE_OTHER_CANT_BLOCK = Regex("""(.+) deals (\d+) damage to that creature, and the other can't block this turn\.""")
         // dsk chunk 10

@@ -6688,7 +6688,7 @@ internal class Sentences(
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (who == "player") PlayerFilter.Any else PlayerFilter.Opponent)), who,
                 listOf(Step.Do(Effect.SetLife(Players.Bound(who), number))), together = true))
         }
-        // dtk chunk 07: Illusory Gains: the creature the trigger is about, or the target named before (CR 701.3a, 608.2c)
+        // dtk chunk 07: Illusory Gains: the creature an earlier step manifested, the target named before, or the one the trigger is about (CR 701.3a, 608.2c)
         Dtk.ATTACH_SELF_TO_THAT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             return listOf(Step.Do(Effect.Attach(Objects.Self, arcanum.api.Recipients(objects = gtcSubject(m.groupValues[2], context) ?: return@let))))
         }
@@ -14870,10 +14870,6 @@ internal class Sentences(
             } ?: return null
             return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.ManifestDread(player))))
         }
-        // dsk chunk 05: "Attach this Equipment to that creature." after manifesting dread
-        ATTACH_SELF_TO_THAT_CREATURE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) && context.manifested != null }?.let {
-            return listOf(Step.Do(Effect.Attach(Objects.Self, arcanum.api.Recipients(objects = context.manifested!!))))
-        }
         // dsk chunk 05: "When it dies this turn, [effect]." (a delayed trigger about the target, for the turn, CR 603.7b, c)
         WHEN_IT_DIES_THIS_TURN.matchEntire(sentence)?.let { m ->
             val target = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects && (m.groupValues[1].isEmpty() || it.name == m.groupValues[1]) }
@@ -19201,7 +19197,9 @@ internal class Sentences(
         // khm chunk 07: also "that permanent" after "tap target artifact or creature …"
         text == "That creature" || text == "that creature" || text == "The chosen creature" || text == "the chosen creature" ||
             text == "That permanent" || text == "that permanent" ->
-            context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: context.that
+            // the creature an earlier step manifested comes before the trigger's ("manifest dread, then attach this Equipment to that creature", CR 608.2c)
+            context.manifested?.takeIf { text.startsWith("that ", ignoreCase = true) }
+                ?: context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: context.that
         text.startsWith("Target ") || text.startsWith("target ") -> {
             val noun = text.substringAfter(' ')
             Filters.noun(noun)?.let { context.target(Filters.slotName(noun), it) }
@@ -24959,7 +24957,6 @@ internal class Sentences(
         val FACE_DOWN_CANT_BE_TURNED_FACE_UP = Regex("""As long as (enchanted creature) is face down, it can't be turned face up\.""")
         val DOESNT_UNTAP_DURING_CONTROLLERS = Regex("""(Enchanted creature|Equipped creature) doesn't untap during its controller's untap step\.""")
         val PLAYER_MANIFESTS_DREAD = Regex("""(Its controller|The exiled card's owner) manifests dread\.""")
-        val ATTACH_SELF_TO_THAT_CREATURE = Regex("""Attach (.+) to that creature\.""")
         // one chunk 07: "When it's put into a graveyard this turn" (from the battlefield: in another zone it is a new object, CR 400.7)
         // stx chunk 08: also "When the permanent you don't control dies this turn" (the target named so, Devouring Tendrils)
         val WHEN_IT_DIES_THIS_TURN = Regex("""When (?:it|the (permanent) you don't control)(?: dies| is put into a graveyard|'s put into a graveyard) this turn, (.+)""")

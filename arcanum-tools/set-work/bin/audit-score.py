@@ -24,7 +24,7 @@ def read(files):
     for f in files:
         for l in open(f, encoding='utf8').read().splitlines():
             p = l.split('\t')
-            if len(p) >= 2 and p[0].startswith('E'): res[p[0]] = (p[1].strip(), p[2] if len(p) > 2 else '')
+            if len(p) >= 2 and p[0].startswith('E'): res[p[0].split()[0]] = (p[1].strip(), p[2] if len(p) > 2 else '')
     return res
 
 def score(title, files):

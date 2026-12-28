@@ -500,7 +500,9 @@ object DefinitionChecks {
                     // "exile that card instead … as it resolves", given to the spell its trigger saw cast, moves the replaced event's card.
                     // war sweep: and the rest of what reads that event: a replacement's condition (checked with the event as the trigger event)
                     // and linked "when … this way" trigger (CR 603.11), and a prevention's additional instructions (CR 615.5)
-                    val own = when (element.typeName()) {
+                    // ktk chunk 01: a replacement of the instructions themselves ([Instructions.replacements], CR 614.15) is written without its type
+                    val untypedReplacement = "event" in element && ("instead" in element || "modify" in element || "whenApplied" in element)
+                    val own = when (element.typeName() ?: "replacement".takeIf { untypedReplacement }) {
                         "replacement" -> setOf("instead", "whenApplied", "condition")
                         "prevention" -> setOf("additional")
                         else -> emptySet()

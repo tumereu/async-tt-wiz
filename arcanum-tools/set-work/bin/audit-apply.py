@@ -18,6 +18,7 @@ found = {}
 for f in sorted(glob.glob(os.path.join(A, 'results-*.tsv'))):
     for l in open(f, encoding='utf8').read().splitlines():
         p = l.split('\t')
+        p[0] = p[0].split(' ')[0]  # some auditors add the card's name
         if len(p) < 2 or p[0] in seeded or p[0] not in entries or p[1].strip() not in ('incorrect', 'unsure'): continue
         found[entries[p[0]][0]] = (p[1].strip(), (p[2] if len(p) > 2 else '').strip(), p[0])
 chunk_files = sorted(glob.glob(os.path.join(P, 'chunks', '*.md')))

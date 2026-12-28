@@ -37,6 +37,18 @@ internal object Dtk {
     val CANT_BE_TARGETS_OF_SPELLS_THIS_TURN = Regex("""(.+? you control) can't be the targets of (.+? spells(?: your opponents control)?) this turn\.""")
     // dtk chunk 08b: "Volcanic Vision deals damage equal to that card's mana value to each creature your opponents control."
     val DEALS_THAT_CARDS_NUMBER_TO_EACH = Regex("""(.+?) deals damage equal to that card's (power|toughness|mana value) to each (.+)\.""")
+    // dtk chunk 09: "That creature gains haste." with no duration (Swift Warkite)
+    val THAT_GAINS = Regex("""[Tt]hat (?:creature|permanent) gains ([a-z ,]+)\.""")
+    // dtk chunk 09: "You may look at each face-down creature that's attacking or blocking." (Revealing Wind)
+    val LOOK_AT_EACH_FACE_DOWN = Regex("""[Ll]ook at each (face-down .+)\.""")
+    // dtk chunk 09: "you may put it on your choice of the top or bottom of its owner's library." (Arashin Sovereign)
+    val PUT_IT_ON_YOUR_CHOICE_OF_TOP_OR_BOTTOM = Regex("""[Pp]ut it on your choice of the top or bottom of its owner's library\.""")
+    // dtk chunk 09: "Turn this enchantment face down." (Obscuring Aether)
+    val TURN_SELF_FACE_DOWN = Regex("""[Tt]urn (.+?) face down\.""")
+    // dtk chunk 09: "where X is the toughness of the card returned this way" (Foul Renewal)
+    val NUMBER_OF_RETURNED_CARD = Regex("""the (power|toughness|mana value) of the card returned this way""")
+    // dtk chunk 09: "an opponent casts a creature or planeswalker spell with the same name as a card in their graveyard" (Dragonlord Kolaghan)
+    val CASTS_SAME_NAME_AS_IN_GRAVEYARD = Regex("""(?:(you) cast|(an opponent|a player) casts) an? (.+?) (?:with|that has) the same name as a card in (your|their) graveyard""")
     /** The keywords whose cost is an alternative one a spell is cast for (CR 118.9), recorded as paid on the spell. */
     val ALTERNATIVE_COST_KEYWORDS: Map<String, KeywordKind> = listOf(Keyword.Dash.Kind, Keyword.Blitz.Kind, Keyword.Evoke.Kind, Keyword.Flashback.Kind)
         .associateBy { it.text }

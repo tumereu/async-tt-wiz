@@ -168,6 +168,9 @@ internal object Steps {
                 val player = scope.players(step.player).firstOrNull() ?: return
                 if (cantMill(scope, player, step)) return
                 if (nothingToCast(scope, step.steps)) return
+                // dtk chunk 09: nor whether to look at nothing ("You may look at each face-down creature …" with none)
+                val look = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.LookAt
+                if (look != null && scope.objects(look.objects).isEmpty()) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)

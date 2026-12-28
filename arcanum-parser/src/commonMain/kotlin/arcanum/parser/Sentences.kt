@@ -1438,8 +1438,13 @@ internal class Sentences(
         // CR 508.1h, 509.1d: "This creature can't attack unless you sacrifice a land." (a cost other than mana, paid as it is declared)
         MechanicWordings.SELF_CANT_ATTACK_UNLESS_YOU.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val cost = cost(m.groupValues[3].replaceFirstChar { it.uppercase() }) ?: return null
-            val mechanic = if (m.groupValues[2] == "attack") Mechanic.AttackCost(cost) else Mechanic.BlockCost(cost)
-            return Ability.Static(listOf(mechanic), affects = Affected.Objects(Objects.Self))
+            // dtk chunk 09: Qal Sisma Behemoth, "can't attack or block unless you pay {2}"
+            val mechanics = when (m.groupValues[2]) {
+                "attack" -> listOf(Mechanic.AttackCost(cost))
+                "block" -> listOf(Mechanic.BlockCost(cost))
+                else -> listOf(Mechanic.AttackCost(cost), Mechanic.BlockCost(cost))
+            }
+            return Ability.Static(mechanics, affects = Affected.Objects(Objects.Self))
         }
         // CR 508.1h: "Black creatures can't attack unless their controller sacrifices a land of their choice for each black creature they
         // control that's attacking." (the cost for each attacker)
@@ -4709,6 +4714,7 @@ internal class Sentences(
         return ((if (itsTarget) null else read(text, defined, seedTargets, event, them, that, itZone, seedIt = it))
             ?.let { ltrBindAmassedArmy(text, it) } // ltr
             ?.let { mkmBindDiscarded(defined, it) }
+            ?.let { dtkBindReturned(defined, it) } // dtk chunk 09
             ?.let { bindLifeLost(it) } // bro sweep
             ?.let { bindSacrificedPay(it) } // afr sweep
             // lci chunk 01: "Discover X, where X is that spell's mana value." (the object "it" names where X is used, CR 608.2h)
@@ -4905,6 +4911,16 @@ internal class Sentences(
         return instructions.copy(steps = instructions.steps.toMutableList().also { it[at] = Step.Do(lose.copy(bind = "lost")) })
     }
 
+    /** dtk chunk 09: an X that is a number of "the card returned this way" reads the card where the return put it (CR 400.7j, 608.2h), so the return to a
+     * hand names it. */
+    private fun dtkBindReturned(defined: Value?, instructions: Instructions): Instructions {
+        if (defined == null || !defined.toString().contains("Bound(name=returned)")) return instructions
+        val at = instructions.steps.indexOfFirst { s -> ((s as? Step.Do)?.effect as? Effect.Move)?.let { it.to.zone == Zone.Hand && it.postBind == null } == true }
+        if (at < 0) return instructions
+        val move = (instructions.steps[at] as Step.Do).effect as Effect.Move
+        return instructions.copy(steps = instructions.steps.toMutableList().also { it[at] = Step.Do(move.copy(postBind = "returned")) })
+    }
+
     private fun mkmBindDiscarded(defined: Value?, instructions: Instructions): Instructions {
         if (defined == null || !defined.toString().contains("Bound(name=discarded)")) return instructions
         return instructions.copy(steps = instructions.steps.map { step ->
@@ -4955,6 +4971,10 @@ internal class Sentences(
         // mkm chunk 10: "the greatest mana value among cards discarded this way" (named by the discard before)
         if (text == "the greatest mana value among cards discarded this way")
             return Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Bound("discarded"), arcanum.api.Combine.Greatest)
+        // dtk chunk 09: Foul Renewal (named by the return before, [dtkBindReturned])
+        Dtk.NUMBER_OF_RETURNED_CARD.matchEntire(text)?.let { m ->
+            return Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound("returned"), arcanum.api.Combine.Single)
+        }
         // mkm chunk 10: "two plus the total number of …"
         Mkm.NUMBER_PLUS_VALUE.matchEntire(text)?.let { m ->
             return Value.Sum(listOf(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), whereValue(m.groupValues[2], event) ?: return null))
@@ -6699,6 +6719,28 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = Filters.noun(m.groupValues[2]) ?: return@let)),
                 Affected.Objects(Objects.Each(theirs)), arcanum.api.Duration.EndOfTurn)))
         }
+        // dtk chunk 09: Swift Warkite: the creature the instructions put there, named or targeted before; no duration, so for as long as it stays (CR 611.2a)
+        Dtk.THAT_GAINS.matchEntire(sentence)?.takeIf { " or " !in it.groupValues[1] }?.let { m ->
+            val keywords = keywords(m.groupValues[1]) ?: return@let
+            // with no target or manifested creature, the permanent an earlier step put there and named comes before the trigger's own object
+            val put = (context.it as? Objects.Bound)?.takeIf { context.manifested == null && context.targets.none { t -> t.what is TargetKind.Objects } }
+            val that = put ?: gtcSubject("That creature", context) ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords)), Affected.Objects(that), arcanum.api.Duration.Indefinitely)))
+        }
+        // dtk chunk 09: Revealing Wind: those there are as it resolves, shown only to you (CR 701.20e)
+        Dtk.LOOK_AT_EACH_FACE_DOWN.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.LookAt(Objects.Each(Filters.noun(m.groupValues[1]) ?: return@let), Players.You)))
+        }
+        // dtk chunk 09: Arashin Sovereign: top or bottom is chosen as it resolves (CR 608.2d), of its owner's library (CR 400.3)
+        if (Dtk.PUT_IT_ON_YOUR_CHOICE_OF_TOP_OR_BOTTOM.matches(sentence)) context.it?.let { card ->
+            fun put(position: Int) = listOf(Step.Do(Effect.Move(card, Destination(Zone.Library, libraryPosition = position))))
+            return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("top", "bottom")), bind = "position", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("position", "top"), then = put(0), otherwise = put(-1)))
+        }
+        // dtk chunk 09: Obscuring Aether: a 2/2 creature with no other characteristics (CR 708.2a); a permanent, not a card turned over during a draft
+        Dtk.TURN_SELF_FACE_DOWN.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) && it.groupValues[1] != "this card" }?.let {
+            return listOf(Step.Do(Effect.TurnFaceDown(Objects.Self)))
+        }
         return null
     }
 
@@ -6715,6 +6757,12 @@ internal class Sentences(
             context.it = Objects.Bound(name)
             val later = effect(sentence, context) ?: run { context.it = before; return null }
             return steps.dropLast(1) + may.copy(steps = may.steps.dropLast(1) + Step.Do(create.copy(bind = name)) + later)
+        }
+        // dtk chunk 09: Foul-Tongue Shriek: "that much" is the life the loss before took (CR 119.3, 608.2c)
+        if (sentence == "You gain that much life." && context.event == null && context.thatMuch == null) {
+            val lose = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.LoseLife)?.takeIf { it.players !is Players.Each } ?: return null
+            val name = lose.bind ?: "lost"
+            return steps.dropLast(1) + Step.Do(lose.copy(bind = name)) + Step.Do(Effect.GainLife(Players.You, Value.Bound(name)))
         }
         // dtk chunk 08b: Volcanic Vision: "that card" is the target card just returned, read where it went (CR 400.7j, 608.2h)
         Dtk.DEALS_THAT_CARDS_NUMBER_TO_EACH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -17530,8 +17578,14 @@ internal class Sentences(
         // khm: on an emblem, "cards exiled with <the card that created it>" (CR 607.1d)
         // dom chunk 04: Rona, "You may cast spells from among cards exiled with Rona." (no lands played, CR 601.3, 305.1)
         Gtc.MAY_PLAY_EXILED_WITH.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) || it.groupValues[2] in creator }?.let {
-            val how = if (it.groupValues[1] == "cast spells from among") PlayKind.Cast else PlayKind.Play
-            return Ability.Static(listOf(Mechanic.MayPlay(Zone.Exile, how, holder = PlayerFilter.You)),
+            // dtk chunk 09: Hedonist's Trove, "You may play lands from among …" (CR 305.1), "You can't cast more than one spell this way each turn."
+            val how = when (it.groupValues[1]) {
+                "cast spells from among" -> PlayKind.Cast
+                "play lands from among" -> PlayKind.Land
+                else -> PlayKind.Play
+            }
+            val perTurn = if (it.groupValues[3].isEmpty()) null else 1.takeIf { how == PlayKind.Cast } ?: return@let // only a permission to cast counts spells
+            return Ability.Static(listOf(Mechanic.MayPlay(Zone.Exile, how, perTurn = perTurn, holder = PlayerFilter.You)),
                 affects = Affected.Objects(Objects.Remembered(EXILED_WITH, ofCreator = !isSelf(it.groupValues[2]))))
         }
         // gtc chunk 12: "Prime Speaker Zegana enters with X +1/+1 counters on it, where X is the greatest power among other
@@ -23799,7 +23853,7 @@ internal class Sentences(
                 val keyword = OracleParser.keyword(q.groupValues[1].replaceFirstChar { it.uppercase() }) ?: return null
                 val granted = Sentences(setOf("this token", "This token", "this creature", "This creature")).line(q.groupValues[2]) ?: return null
                 listOf(arcanum.api.CopyException.AddAbilities(listOf(keyword, granted)))
-            } ?: copyExceptions(m.groupValues[2]) ?: return null
+            } ?: (if (m.groupValues[2].isEmpty()) emptyList() else copyExceptions(m.groupValues[2])) ?: return null // dtk chunk 09: no exception
             val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
             return listOf(Step.ForEach(arcanum.api.Each.Objects(Objects.Each(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.Is(player))))),
                 "creature", listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(Objects.Bound("creature"), except = except),
@@ -38815,6 +38869,18 @@ internal class Sentences(
             val spell = Filters.spellKind(m.groupValues[2]) ?: return null
             val who = when (m.groupValues[1]) { "you" -> PlayerFilter.You; "a player" -> PlayerFilter.Any; else -> PlayerFilter.Opponent }
             return arcanum.api.Trigger.On(EventPattern.Cast(Filters.all(spell, ObjectFilter.SameNameAs(Objects.Remembered(EXILED_WITH))), who)) to null
+        }
+        // dtk chunk 09: Dragonlord Kolaghan: the caster's own graveyard as the spell is cast (CR 601.2i, 603.2); "their" inside the graveyard's cards is still
+        // the player casting the spell tested
+        Dtk.CASTS_SAME_NAME_AS_IN_GRAVEYARD.matchEntire(text)?.let { m ->
+            val spell = Filters.spellKind(m.groupValues[3]) ?: return@let
+            val yours = m.groupValues[1].isNotEmpty()
+            if (yours != (m.groupValues[4] == "your")) return@let
+            fun sameName(owner: PlayerFilter) = ObjectFilter.SameNameAs(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(owner))))
+            val named = if (yours) sameName(PlayerFilter.You)
+                else ObjectFilter.Where(arcanum.api.Condition.ObjectMatches(Objects.Tested, sameName(PlayerFilter.Is(Players.ControllerOf(Objects.Tested)))))
+            val who = when (m.groupValues[2]) { "" -> PlayerFilter.You; "a player" -> PlayerFilter.Any; else -> PlayerFilter.Opponent }
+            return arcanum.api.Trigger.On(EventPattern.Cast(Filters.all(spell, named), who)) to null
         }
         Vow.YOU_PLAY_A_CARD_EXILED_WITH.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             val exiled = ObjectFilter.Is(Objects.Remembered(EXILED_WITH))

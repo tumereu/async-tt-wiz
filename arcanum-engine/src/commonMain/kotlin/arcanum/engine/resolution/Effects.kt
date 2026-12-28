@@ -85,8 +85,10 @@ internal object Effects {
                     val e = scope.eval()
                     // dtk chunk 07: "Whenever a creature you control fights"
                     act.record(Change.Happened(arcanum.engine.change.GameEvent.Fought(a, b)))
-                    val result = Actions.damage(act, cause, listOf(
-                        DamageDealt(a, TargetRef.Object(b), e.property(arcanum.api.NumericProperty.Power, a)),
+                    val power = e.property(arcanum.api.NumericProperty.Power, a)
+                    // CR 701.14c: fighting itself, it deals damage to itself once, twice its power
+                    val result = Actions.damage(act, cause, if (a == b) listOf(DamageDealt(a, TargetRef.Object(a), 2 * power)) else listOf(
+                        DamageDealt(a, TargetRef.Object(b), power),
                         DamageDealt(b, TargetRef.Object(a), e.property(arcanum.api.NumericProperty.Power, b)),
                     ))
                     // tla: the damage the first dealt to the second, and its excess (CR 120.4a)
@@ -2501,6 +2503,15 @@ internal object Effects {
         (scope.act.controllerOf(id) ?: arcanum.engine.query.Lki.find(scope.act.state, id)?.let { it.controller ?: it.owner })?.let { it to listOf(id) }
     }
 
+    /** CR 701.57c: the discovered card of a discover done in [scope]: the final card exiled when its mana value is [upTo] or less, so also the
+     * land the library ended with, which is neither cast nor put into the hand. */
+    private fun discovered(scope: Scope, upTo: Int): List<ObjectId> {
+        fun named(name: String) = (scope.names.values[name] as? NamedValue.Objects)?.ids.orEmpty()
+        return named("discovered").ifEmpty {
+            named("discover-rest").takeLast(1).filter { scope.eval().property(arcanum.api.NumericProperty.ManaValue, it) <= upTo }
+        }
+    }
+
     private fun performKeywordAction(scope: Scope, action: KeywordAction, bind: String?) {
         val act = scope.act
         // tla: CR 701.65a: exile them; each card exiled may be cast by its owner for {2} for as long as it stays exiled
@@ -2521,12 +2532,13 @@ internal object Effects {
             val steps = if (action !is KeywordAction.Investigate || bind == null) made
                 else made.map { st -> ((st as? Step.Do)?.effect as? Effect.CreateToken)?.let { Step.Do(it.copy(bind = bind)) } ?: st }
             if (scope.actor == scope.you && !(action is KeywordAction.Discover && bind != null)) return Steps.run(scope, steps)
+            val discoverUpTo = (action as? KeywordAction.Discover)?.let { scope.value(it.count) }
             val performed = if (scope.actor == scope.you) scope
                 else Scope(scope.act, scope.cause.copy(controller = scope.actor), scope.names, scope.event, scope.actor, scope.batch, scope.entering)
             Steps.run(performed, steps)
             scope.names = performed.names
             // lci: CR 701.57c: the bind names the discovered card, which the expansion found
-            if (action is KeywordAction.Discover) scope.bind(bind, performed.names["discovered"] ?: NamedValue.Objects(emptyList()))
+            if (discoverUpTo != null) scope.bind(bind, NamedValue.Objects(discovered(performed, discoverUpTo)))
             return
         }
         val cause = scope.cause

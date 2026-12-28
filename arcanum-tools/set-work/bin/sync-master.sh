@@ -17,7 +17,9 @@ set -u
 [ $# = 1 ] || { echo "Usage: sync-master.sh <CODE>" >&2; exit 2; }
 code=$(echo "$1" | tr 'A-Z' 'a-z'); CODE=$(echo "$1" | tr 'a-z' 'A-Z'); branch=set/$code
 T=$(cd "$(dirname "$0")" && pwd)
-[ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "Run it in the worktree of $branch" >&2; exit 2; }
+# set/<code>-next: the next chunk's worktree, while set/<code> waits in the merge queue
+[ "$(git rev-parse --abbrev-ref HEAD)" = "$branch-next" ] && branch=$branch-next
+[ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "Run it in the worktree of $branch or $branch-next" >&2; exit 2; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit first: the worktree has changes" >&2; exit 2; }
 resolved() { # the merge's conflicts, when they are all of those kinds: committed, with a line for each
   local file files how lines=() lib=$T/../../../scripts/lib kt=arcanum-parser/src/commonMain/kotlin/arcanum/parser

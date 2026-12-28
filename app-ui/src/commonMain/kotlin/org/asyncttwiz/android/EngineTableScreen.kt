@@ -279,7 +279,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 }
                 // HIS-031 (playtest Q): the tags that add up show board by board as the table draws each ([stepped] below)
                 changes.applyEngine(t.cursor, t.jump, (t.changes - kept.toSet()).filterNot {
-                    t.stepChanges.isNotEmpty() && it.key.kind in EngineChanges.STEPPED }, t.shuffled)
+                    t.stepChanges.isNotEmpty() && it.key.kind in EngineChanges.STEPPED }, t.shuffled, t.coinsEnded)
                 // HIS-076 (owner playtest 2026-11-04 #5): live, the newest event just shown, yours too (your own action's
                 // text fades at the top like the other player's); quiet on open and return. HIS-168, HIS-236 (owner,
                 // 2026-11-22 and 2026-11-23): an undo, yours or the other player's, shows no text at the top

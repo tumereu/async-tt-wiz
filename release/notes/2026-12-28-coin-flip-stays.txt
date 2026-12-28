@@ -1,0 +1,1 @@
+3: A coin flip's result no longer vanishes at once when both players act at the same moment

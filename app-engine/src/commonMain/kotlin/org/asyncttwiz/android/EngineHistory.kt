@@ -1417,15 +1417,20 @@ object EngineChanges {
      * real events came first and the board was corrected, so the flip shown never reached the table): the flips of [events] (new to
      * the player after their own move lost a race, shown before at [shownAt] on [shownLine]) less those of the player's own events
      * dropped for them (the shown line's events after its last one still on [line]: published already, the same flips made
-     * again), one of the same player and result for each.
+     * again), one of the same player and result for each. [CorrectedFlips.ended]: the dropped events' flips the new ones don't make
+     * again: their chips end, while every other chip shows on for its time.
      */
-    fun correctedFlips(shownLine: List<GameEvent>, shownAt: String, line: List<GameEvent>, events: List<GameEvent>): List<CoinFlip> {
+    fun correctedFlips(shownLine: List<GameEvent>, shownAt: String, line: List<GameEvent>, events: List<GameEvent>): CorrectedFlips {
         val at = shownLine.indexOfFirst { it.id == shownAt }
         val ids = line.mapTo(HashSet()) { it.id }
         val dropped = if (at < 0) emptyList() else shownLine.subList(0, at + 1).takeLastWhile { it.id !in ids }
         val left = dropped.flatMap(::coinFlips).toMutableList()
-        return events.flatMap(::coinFlips).filter { !left.remove(it) }
+        val fresh = events.flatMap(::coinFlips).filter { !left.remove(it) }
+        return CorrectedFlips(fresh, left)
     }
+
+    /** [correctedFlips]: the flips [fresh] to the player, and those shown that were taken back ([ended]). */
+    class CorrectedFlips(val fresh: List<CoinFlip>, val ended: List<CoinFlip>)
 
     /** The libraries the events shuffled (their containers), for the shuffle animation. */
     fun shuffled(play: TableBoard, events: List<GameEvent>): Set<String> {

@@ -109,9 +109,10 @@ class PickOnTableTest : E2e() {
         val withLife = "Pay 2 life: Add {G}{G}"
         waitUntil("the Orchid paying with life: ${alice.screen()}") { alice.shows(alice.chip(withLife)) && alice.mainSays("Cast") }
         alice.node(alice.chip(withLife)).performClick()
-        waitUntil("the Orchid's ways") { alice.shows(hasContentDescription("Pay with {G}")) }
+        // STK-160 (owner's answer 2026-12-27): a way says all the mana it adds, "{G}{G}" (it said "{G}")
+        waitUntil("the Orchid's ways") { alice.shows(hasContentDescription("Pay with {G}{G}")) }
         alice.node(hasContentDescription("Pay with $withLife, paying")).performClick()
-        waitUntil("the ways closed, Cast usable") { !alice.shows(hasContentDescription("Pay with {G}")) && alice.mainSays("Cast") }
+        waitUntil("the ways closed, Cast usable") { !alice.shows(hasContentDescription("Pay with {G}{G}")) && alice.mainSays("Cast") }
         val life = alice.state.player(alice.me).life
         alice.tap("Cast")
         waitUntil("Orchid Vow resolved, 2 life paid", along = listOf(bob)) {

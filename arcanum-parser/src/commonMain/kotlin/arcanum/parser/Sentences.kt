@@ -1637,10 +1637,12 @@ internal class Sentences(
                 val steps = spell.instructions.steps
                 val usual = steps.lastOrNull().singleDamage() ?: return null
                 return spell.copy(abilityWord = s.groupValues[1].ifEmpty { null }, instructions = spell.instructions.copy(steps = steps.dropLast(1) +
-                    Step.If(condition, then = listOf(Step.Do(usual.copy(amount = Value.Fixed(d.groupValues[2].toInt())))), otherwise = listOf(steps.last()))))
+                    Step.If(condition, then = listOf(Step.Do(usual.copy(amount = insteadAmount(d.groupValues[2], usual.amount) ?: return null))), otherwise = listOf(steps.last()))))
             }
             val replacement = instructions(s.groupValues[3].replaceFirstChar { it.uppercase() } + ".", spell.instructions.targets)
-                ?.takeIf { it.targets == spell.instructions.targets } ?: return null
+                ?.takeIf { it.targets == spell.instructions.targets }
+                // ktk chunk 02: Stubborn Denial: "If …, counter that spell instead.": as "Counter that spell instead if …."
+                ?: return insteadOfLast(s.groupValues[1], s.groupValues[3].replaceFirstChar { it.uppercase() }, condition, spell)
             return spell.copy(abilityWord = s.groupValues[1].ifEmpty { null }, instructions = spell.instructions.copy(
                 steps = listOf(Step.If(condition, then = replacement.steps, otherwise = spell.instructions.steps))))
         }
@@ -1649,6 +1651,11 @@ internal class Sentences(
         if (m.groupValues[1].isNotEmpty() && !RulesWords.isAbilityOrFlavorWord(m.groupValues[1])) return null
         // one chunk 03: "… instead if its controller has three or more poison counters" (the controller of the spell's target)
         val condition = Conditions.condition(m.groupValues[3], self) ?: OnePhrases.itsController(m.groupValues[3], spell.instructions.targets) ?: return null
+        return insteadOfLast(m.groupValues[1], m.groupValues[2], condition, spell)
+    }
+
+    /** [spell] whose last instruction is replaced by [text] while [condition] holds, with the ability word [word] of the paragraph saying so ("" for none). */
+    private fun insteadOfLast(word: String, text: String, condition: arcanum.api.Condition, spell: Ability.Spell): Ability.Spell? {
         val steps = spell.instructions.steps
         if (steps.isEmpty()) return null
         val last = steps.last()
@@ -1657,19 +1664,26 @@ internal class Sentences(
         val unpaid = ((last as? Step.If)?.condition as? arcanum.api.Condition.Not)?.condition as? arcanum.api.Condition.Did
         val payment = unpaid != null && (steps.getOrNull(steps.size - 2) as? Step.Pay)?.bind == unpaid.name
         // "[This] deals 4 damage instead": the same damage to the same recipients, another amount.
-        val damage = SELF_DEALS_N.matchEntire(m.groupValues[2])?.takeIf { isSelf(it.groupValues[1]) }?.let { d ->
+        val damage = SELF_DEALS_N.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { d ->
             val previous = last.singleDamage() ?: return null
-            listOf(Step.Do(previous.copy(amount = Value.Fixed(d.groupValues[2].toInt()))))
+            listOf(Step.Do(previous.copy(amount = insteadAmount(d.groupValues[2], previous.amount) ?: return null)))
         }
         // one chunk 03: "Exile that creature instead", "Counter that spell instead": the spell's one object target
         val that = spell.instructions.targets.singleOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
-        val replacement = damage ?: instructions(m.groupValues[2] + ".", spell.instructions.targets, that = that)?.takeIf { it.targets == spell.instructions.targets }?.steps
+        val replacement = damage ?: instructions("$text.", spell.instructions.targets, that = that)?.takeIf { it.targets == spell.instructions.targets }?.steps
             ?: return null
         val lastSteps = if (payment) steps.takeLast(2) else replacedSteps(steps, replacement)
         return spell.copy(
-            abilityWord = m.groupValues[1].ifEmpty { null },
+            abilityWord = word.ifEmpty { null },
             instructions = spell.instructions.copy(steps = steps.dropLast(lastSteps.size) + Step.If(condition, then = replacement, otherwise = lastSteps)),
         )
+    }
+
+    /** ktk chunk 02: the amount "[text] damage instead" of [usual]: a number, or "X plus N" where X is the [usual] amount (CR 107.3i). */
+    private fun insteadAmount(text: String, usual: Value): Value? = when {
+        !text.startsWith("X plus ") -> Value.Fixed(text.toInt())
+        usual is Value.Fixed -> null
+        else -> Value.Sum(listOf(usual, Value.Fixed(text.removePrefix("X plus ").toInt())))
     }
 
     /**
@@ -6696,6 +6710,7 @@ internal class Sentences(
                         ObjectFilter.Shares(arcanum.api.SharedQuality.CardType, discardedBy(PlayerFilter.You))),
                         then = listOf(Step.Do(Effect.LoseLife(opponent, Value.Fixed(m.groupValues[1].toInt())))))))
         }
+        ktkModify(sentence, steps, context)?.let { return it } // ktk
         return oriModify(sentence, steps, context)
     }
 
@@ -6826,6 +6841,18 @@ internal class Sentences(
         return null
     }
 
+    /** ktk: a sentence that changes the steps before it; regexes in [Ktk]. */
+    private fun ktkModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // chunk 02: Savage Punch: what happens before the fight the paragraph before orders, if the condition holds then (CR 608.2c)
+        Ktk.BEFORE_IT_FIGHTS_IF.matchEntire(sentence)?.let { m ->
+            if ((steps.lastOrNull() as? Step.Do)?.effect !is Effect.Fight) return null
+            val condition = Conditions.condition(m.groupValues[2], self) ?: return null
+            val first = effect("${m.groupValues[1]}.", context) ?: return null
+            return steps.dropLast(1) + Step.If(condition, then = first) + steps.last()
+        }
+        return null
+    }
+
     /**
      * ori: a sentence that changes the steps before it; regexes in [Ori]. Whether a condition ("If there are two or more instant and/or sorcery
      * cards in your graveyard") holds is asked where the instruction it changes is followed (CR 608.2c).
@@ -6849,11 +6876,12 @@ internal class Sentences(
         Ori.IF_PUT_UP_TO_N_INSTEAD_OF_ONE.matchEntire(sentence)?.let { m ->
             val condition = Conditions.condition(m.groupValues[1], self) ?: return null
             val n = Numbers.count(m.groupValues[2]) ?: return null
+            val zone = if (m.groupValues[4] == "into your hand") Zone.Hand else Zone.Battlefield // ktk chunk 02: See the Unwritten
             val i = steps.indexOfLast { it is Step.Choose && it.choice is arcanum.api.Choice.Objects }.takeIf { it >= 0 } ?: return null
             val choose = steps[i] as Step.Choose
             val one = choose.choice as arcanum.api.Choice.Objects
             if (one.min != Value.Fixed(0) || one.max != Value.Fixed(1) || one.from == null || Filters.noun(m.groupValues[3].removeSuffix("s")) != one.filter ||
-                ((steps.getOrNull(i + 1) as? Step.Do)?.effect as? Effect.Move)?.let { it.objects == Objects.Bound(choose.bind) && it.to.zone == Zone.Hand } != true) return null
+                ((steps.getOrNull(i + 1) as? Step.Do)?.effect as? Effect.Move)?.let { it.objects == Objects.Bound(choose.bind) && it.to.zone == zone } != true) return null
             return steps.take(i) + choose.copy(choice = one.copy(max = Value.If(condition, Value.Fixed(n), Value.Fixed(1)))) + steps.drop(i + 1)
         }
         // Nissa's Pilgrimage: the same search for more, what is done with the cards found as written (CR 701.23d)
@@ -14022,8 +14050,10 @@ internal class Sentences(
         }
         // dsk chunk 11: "Gain control of target creature until end of turn." ("it" afterwards)
         GAIN_CONTROL_UNTIL_EOT.matchEntire(sentence)?.let { m ->
-            val noun = m.groupValues[1]
-            val target = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+            val noun = m.groupValues[2]
+            val filter = Filters.noun(noun) ?: return null
+            // ktk chunk 01: "another target creature"
+            val target = context.target(Filters.slotName(noun), if (m.groupValues[1].isEmpty()) filter else Filters.all(context.another(), filter))
             context.it = target
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), arcanum.api.Affected.Objects(target), arcanum.api.Duration.EndOfTurn)))
         }
@@ -15733,7 +15763,8 @@ internal class Sentences(
         }
         // chunk 35: "Create a 1/1 … token for each +1/+1 counter on this creature." (read from the source, its last known
         // information once it has left, CR 113.7a, 608.2h)
-        CREATE_FOR_EACH_COUNTER_ON_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+        // ktk chunk 01: "on it" in an ability that triggers as this object dies
+        CREATE_FOR_EACH_COUNTER_ON_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) || it.groupValues[3] == "it" && context.selfDied() }?.let { m ->
             val (count, token) = Tokens.spec(m.groupValues[1]) ?: return null
             if (count != 1) return null
             // dsk chunk 12: "for each counter on this creature": every kind
@@ -24372,7 +24403,7 @@ internal class Sentences(
         val IF_UNCOUNTERABLE_AND_UNPREVENTABLE = Regex("""If (.+), this spell can't be countered( and the damage can't be prevented)?\.""")
         val X_AT_LEAST = Regex("""X is (\d+) or more""")
         val ADDITIONAL_COST = Regex("""As an additional cost to cast this spell, (.+)\.""")
-        val SELF_DEALS_N = Regex("""(.+) deals (\d+) damage""")
+        val SELF_DEALS_N = Regex("""(.+) deals (\d+|X plus \d+) damage""") // ktk chunk 02: X plus N
         val SELF_DEALS_DAMAGE_TO = Regex("""(.+?) deals (\d+|X|twice X) damage to (any (?:other )?target|(?:another )?target .+|enchanted creature|equipped creature)\.""") // inr chunk 08: another; rix chunk 02: enchanted creature
         val KICKED_DEALS_INSTEAD = Regex("""If this spell was kicked, it deals (\d+) damage instead\.""")
         // one chunk 03: also "Exile target creature if it has mana value 3 or less."
@@ -24535,7 +24566,7 @@ internal class Sentences(
         val MUST_BE_BLOCKED = Regex("""(.+) must be blocked if able\.""")
         val HAS_KEYWORDS_DURING_YOUR_TURN = Regex("""(.+) has ([a-z ,]+) during your turn\.""")
         val ATTACHED_GETS_X_COUNTERS = Regex("""Equipped creature gets (\+X|[+-]\d+)/(\+X|[+-]\d+), where X is the number of (\S+) counters on (.+)\.""")
-        val GAIN_CONTROL_UNTIL_EOT = Regex("""Gain control of target (.+) until end of turn\.""")
+        val GAIN_CONTROL_UNTIL_EOT = Regex("""Gain control of (another )?target (.+) until end of turn\.""")
         val SELF_DEALS_N_TO_THEM = Regex("""(.+) deals (\d+) damage to them\.""")
         // lci chunk 01: "Up to three target creatures can't block this turn."
         // isd chunk 01: also "Up to two target creatures can't block this turn."
@@ -26227,11 +26258,13 @@ internal class Sentences(
         }
         // hob chunk 09: "Counter target spell. If a permanent spell is countered this way, exile it instead of putting it into its
         // owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled." (CR 614.15)
-        if (Hob.COUNTER_EXILE_PERMANENT_CAST_FREE.matches(sentence)) {
+        // ktk chunk 01: "If that spell is countered this way, …": any spell
+        Hob.COUNTER_EXILE_PERMANENT_CAST_FREE.matchEntire(sentence)?.let { m ->
             val spell = context.target("spell", ObjectFilter.Category(arcanum.api.ObjectCategory.Spell))
-            val permanentSpell = Filters.all(ObjectFilter.Is(spell), Filters.noun("permanent card") ?: return null)
+            val exiledSpell = if (m.groupValues[1] == "that") ObjectFilter.Is(spell)
+                else Filters.all(ObjectFilter.Is(spell), Filters.noun("permanent card") ?: return null)
             val exiled = Objects.Bound("exiled")
-            context.replacements += Mechanic.Replacement(EventPattern.ZoneChange(permanentSpell, from = Zone.Stack, to = Zone.Graveyard),
+            context.replacements += Mechanic.Replacement(EventPattern.ZoneChange(exiledSpell, from = Zone.Stack, to = Zone.Graveyard),
                 instead = Instructions(steps = listOf(Step.Do(Effect.Move(Objects.EventObject(EventRole.Before), Destination(Zone.Exile), postBind = "exiled")))))
             return listOf(Step.Do(Effect.Counter(spell)),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)),
@@ -46371,14 +46404,19 @@ internal class Sentences(
             // dom chunk 03: "Put a +1/+1 counter on it if it's a creature." after "target permanent …": the instruction's "it" is the object the
             // condition asks about, that target (CR 608.2c)
             val itBefore = context.it
-            if (m.groupValues[7].isNotEmpty() && prior is Objects.Target) context.it = prior
+            if (m.groupValues[9].isNotEmpty() && prior is Objects.Target) context.it = prior
+            // bfz chunk 05: Exert Influence, "Gain control of target creature if its power is less than or equal to the number of colors of mana spent to
+            // cast this spell." (read before the instruction adds its target; "its" in the number could be more than one object)
+            val numberText = m.groupValues[8]
+            val number = if (numberText.isEmpty() || Ltr.ITS.containsMatchIn(numberText)) null else context.value(numberText)
+            if (numberText.isNotEmpty() && number == null) return@let
             val read = attempt(context) { effect("${m.groupValues[1]}.", context) }
             context.it = itBefore
             val then = read ?: return@let
             val objects = context.targets.drop(before).lastOrNull()?.let { Objects.Target(it.name) } ?: prior ?: run {
                 while (context.targets.size > before) context.targets.removeAt(context.targets.lastIndex); return@let }
             // dom chunk 03: Ancient Animus, "Put a +1/+1 counter on target creature you control if it's legendary." (the target, CR 608.2c)
-            val quality = when (val q = m.groupValues[7]) {
+            val quality = when (val q = m.groupValues[9]) {
                 "" -> null
                 "legendary" -> ObjectFilter.Super(Supertype.Legendary)
                 else -> Filters.noun(q.removeArticle()) ?: run {
@@ -46388,10 +46426,10 @@ internal class Sentences(
             val (comparison, n) = when {
                 m.groupValues[5].isNotEmpty() -> arcanum.api.Comparison.Equal to m.groupValues[5]
                 m.groupValues[6].isNotEmpty() -> arcanum.api.Comparison.Equal to m.groupValues[6]
-                m.groupValues[4] == "less" -> arcanum.api.Comparison.AtMost to m.groupValues[3]
+                m.groupValues[4] == "less" || m.groupValues[7] == "less" -> arcanum.api.Comparison.AtMost to m.groupValues[3]
                 else -> arcanum.api.Comparison.AtLeast to m.groupValues[3]
             }
-            val value = if (n == "X") Value.Announced(name = "X") else Value.Fixed(n.toInt())
+            val value = number ?: if (n == "X") Value.Announced(name = "X") else Value.Fixed(n.toInt())
             val filter = when (m.groupValues[2].substringAfterLast(' ')) {
                 "value" -> ObjectFilter.ManaValue(comparison, value)
                 "toughness" -> ObjectFilter.Toughness(comparison, value)

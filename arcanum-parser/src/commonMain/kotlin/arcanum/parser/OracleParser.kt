@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 372
+    const val VERSION: Int = 374
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -1011,6 +1011,10 @@ object OracleParser {
                 "Madness" -> Keyword.Madness(cost)
                 // hou chunk 05: "Eternalize—{3}{U}{U}, Discard a card." (CR 702.129a): a cost that isn't only mana
                 "Eternalize" -> Keyword.Eternalize(cost)
+                // ktk chunk 01: "Morph—Reveal a white card in your hand." (CR 702.37a, c): what turning it face up costs, not only mana
+                "Morph" -> Keyword.Morph(cost)
+                "Megamorph" -> Keyword.Megamorph(cost)
+                "Disguise" -> Keyword.Disguise(cost)
                 else -> Keyword.Escape(cost)
             }
         }
@@ -1166,7 +1170,7 @@ object OracleParser {
     // trk chunk 06: also two words ("Affinity for artifact creatures")
     private val AFFINITY = Regex("""Affinity for (\w+(?: \w+)?)""")
     private val CAST_THIS_TURN = Regex("""(permanents|creatures) that were cast this turn""")
-    private val DASH_COST = Regex("""(Evoke|Escape|Equip|Ward|ward|Warp|Blitz|Cycling|Cumulative upkeep|Madness|Eternalize)—(.+?)\.?""")
+    private val DASH_COST = Regex("""(Evoke|Escape|Equip|Ward|ward|Warp|Blitz|Cycling|Cumulative upkeep|Madness|Eternalize|Morph|Megamorph|Disguise)—(.+?)\.?""")
     // dsk chunk 06
     private val TYPECYCLING = Regex("""([A-Z][a-z]+(?: land)?)cycling (\{.+\})""")
     // hob chunk 06

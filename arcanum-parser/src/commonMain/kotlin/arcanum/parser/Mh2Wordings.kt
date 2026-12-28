@@ -21,7 +21,7 @@ internal object Mh2 {
     val YOU_GAIN_HEXPROOF_UNTIL_YOUR_NEXT_TURN = Regex("""You gain (hexproof|shroud) until (your next turn|end of turn)\.""")
     val PUT_TARGET_CARD_FROM_OPPONENTS_GRAVEYARD_ON_BOTTOM = Regex("""[Pp]ut target card from an opponent's graveyard on the bottom of their library\.""")
     // mh2 chunk 02
-    val REVEAL_SELF_FROM_HAND = Regex("""Reveal (.+) from your hand""")
+    val REVEAL_SELF_FROM_HAND = Regex("""Reveal (.+) (?:from|in) your hand""") // ktk chunk 01: "Reveal a white card in your hand"
     val UNTAP_ALL_THEN_PHASE_OUT_COUNTER_EACH = Regex("""Untap all (\w+), then those \1 phase out until (.+?) leaves the battlefield\. Put an? (\S+) counter on (.+?) for each (.+?) that phased out this way\.""")
     val EXILE_ALL_CARDS_OF_TWO_COLORS_FROM_ALL_GRAVEYARDS = Regex("""[Ee]xile all cards that are (\w+) or (\w+) from all graveyards\.""")
     val TWO_COLORS_WOULD_BE_PUT_INTO_GRAVEYARD_EXILE = Regex("""If an? (\w+) or (\w+) permanent, spell, or card not on the battlefield would be put into a graveyard, exile it instead\.""")

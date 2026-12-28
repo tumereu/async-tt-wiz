@@ -166,10 +166,7 @@ internal object Steps {
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
-                // war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill
-                // three cards" with two there): not asked, the choice is no
-                val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
-                if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.cardsIn(arcanum.api.Zone.Library, player).size) return
+                if (cantMill(scope, player, step)) return
                 if (nothingToCast(scope, step.steps)) return
                 // dtk chunk 09: nor whether to look at nothing ("You may look at each face-down creature …" with none)
                 val look = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.LookAt
@@ -269,6 +266,13 @@ internal object Steps {
         val e = scope.eval()
         val names = scope.objects(cast.objects).mapNotNull { e.characteristics(it)?.name }.ifEmpty { return null }
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
+    }
+
+    /** war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill three cards"
+     * with two there): not asked, the choice is no. */
+    private fun cantMill(scope: Scope, player: PlayerId, may: Step.May): Boolean {
+        val mill = (may.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return false
+        return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > scope.act.state.cardsIn(arcanum.api.Zone.Library, player).size
     }
 
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
@@ -399,7 +403,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (nothingToCast(sc, s.steps)) return@filter false
+                if (cantMill(sc, player, s) || nothingToCast(sc, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
@@ -574,7 +578,9 @@ internal object Steps {
                 val options = pool.filter { act.state.obj(it) != null && e2.matches(choice.filter, it) &&
                     !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.causedBy)) &&
-                    (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) } + referred
+                    (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) &&
+                    // cr 38, CR 201.2b: "with different names": not one that has no name
+                    (choice.distinct == null || e2.canDiffer(choice.distinct!!, it)) } + referred
                 // gtc, dgm: "an artifact and a land": one object for each, all different, as many as can be (CR 701.21a, 609.3)
                 val oneEach = choice.oneEach?.let { filters -> { ids: List<ObjectId> -> standingForOneEach(e2, filters, ids) } }
                 // emn fixes, I-D18: with nothing to choose from, the number asked for stands: that none fits may be the chooser's to know
@@ -590,9 +596,7 @@ internal object Steps {
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }
                 // "with different powers": no two chosen share the quality (D32: a rule-breaking answer is refused)
                 choice.distinct?.let { quality ->
-                    require(chosen.indices.none { i -> (0 until i).any { j -> e2.shares(quality, chosen[i], chosen[j]) } }) {
-                        "The chosen objects must differ in $quality"
-                    }
+                    require(e2.allDiffer(quality, chosen)) { "The chosen objects must differ in $quality" }
                 }
                 // blb gaps: "for each card type, … a card of that type": each chosen object stands for a value of its own
                 choice.onePer?.let { quality ->

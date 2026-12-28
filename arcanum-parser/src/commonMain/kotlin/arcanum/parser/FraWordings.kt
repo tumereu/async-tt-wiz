@@ -117,7 +117,7 @@ internal object Fra {
     val IF_YOU_DONT = Regex("""If you don't, (.+)\.""")
     val COUNTER_FOR_EACH_DISCARDED_THIS_TURN = Regex("""Put an? (\S+) counter on that creature for each card you've discarded this turn\.""")
     val IF_THAT_LAND_IS_ADD = Regex("""If that land is an? (.+?), (add .+)\.""")
-    val DEALS_DAMAGE_TO_THAT_CREATURES_CONTROLLER = Regex("""(.+?) deals (\d+) damage to that (creature|permanent|spell)'s controller\.""") // rvr chunk 04: permanent; eld chunk 05a: spell
+    val DEALS_DAMAGE_TO_THAT_CREATURES_CONTROLLER = Regex("""(.+?) deals (\d+|X) damage to that (creature|permanent|spell)'s controller\.""") // rvr chunk 04: permanent; eld chunk 05a: spell; ktk chunk 05r: X
     val DEALS_DAMAGE_TO_UP_TO_ONE_AND_PLAYER = Regex("""(.+?) deals (\d+) damage to up to one target (.+?) and (\d+) damage to target player\.""")
     // afr chunk 08: also a number, and "up to five Dragon cards not named Tiamat that each have different names"
     // hou chunk 07: also "… with different names that each have mana value X, reveal them, …" (a quality of each found card)

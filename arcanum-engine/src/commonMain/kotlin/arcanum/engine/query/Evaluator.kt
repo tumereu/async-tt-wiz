@@ -880,7 +880,16 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             controllerOf(id) == since.player && begun <= (if (underWay) 1 else 0)
         } == true
         // mkm: one that left is read as it last existed ("if the sacrificed creature was suspected", CR 608.2h)
-        is Status.Marked -> (o?.marks ?: lki(id)?.marks)?.contains(status.mark) == true
+        is Status.Marked -> (o?.marks ?: lki(id)?.marks)?.contains(status.mark) == true &&
+            (status.mark != arcanum.api.ObjectMark.RingBearer || stillRingBearer(id, o))
+    }
+
+    /** cr 39, CR 701.54a: a Ring-bearer is one until another player gains control of it: from that moment, not from the next check of the
+     * state-based actions, which takes the mark away (TheRing.check). */
+    private fun stillRingBearer(id: ObjectId, o: GameObject?): Boolean {
+        val last = if (o == null) lki(id) else null
+        val of = (o?.statuses ?: last?.statuses).orEmpty().firstNotNullOfOrNull { it as? arcanum.engine.state.ObjectStatus.RingBearer }?.player ?: return true
+        return (if (o != null) controllerOf(id) else last?.controller) == of
     }
 
     /** CR 302.6: [controller] hasn't controlled [o] continuously since their most recent turn began. */
@@ -965,7 +974,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 (ca.allCreatureTypes && (cb.allCreatureTypes || creatureTypes(cb).isNotEmpty())) ||
                     (cb.allCreatureTypes && ta.isNotEmpty()) || ta.any { it in creatureTypes(cb) }
             }
-            SharedQuality.Name -> ca.name != null && ca.name == cb.name
+            SharedQuality.Name -> names(ca).let { na -> names(cb).any { it in na } } // cr 38, CR 201.2a: one name in common is enough
             SharedQuality.Controller -> board.controller(a) != null && board.controller(a) == board.controller(b) // snc
             SharedQuality.BasicLandType -> ca.subtypes.any { it in Subtypes.basicLandTypes && it in cb.subtypes }
             SharedQuality.PlaneswalkerType -> planeswalkerTypes(ca).any { it in planeswalkerTypes(cb) }
@@ -977,6 +986,13 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             SharedQuality.ManaCost -> manaCostKey(ca) != null && manaCostKey(ca) == manaCostKey(cb) // m20
         }
     }
+
+    /** cr 38: whether [id] can be one of some objects that differ in [quality]: one with no name isn't differently named from anything (CR 201.2b). */
+    fun canDiffer(quality: SharedQuality, id: ObjectId): Boolean = quality != SharedQuality.Name || namesOf(id).isNotEmpty()
+
+    /** cr 38: whether [ids] all differ in [quality] ("with different names"): no two share it, and for names each has one (CR 201.2b). */
+    fun allDiffer(quality: SharedQuality, ids: List<ObjectId>): Boolean =
+        ids.all { canDiffer(quality, it) } && ids.indices.none { i -> (0 until i).any { j -> shares(quality, ids[i], ids[j]) } }
 
     /** Its names: one, or each half's (CR 709.4a), or none (face down, CR 708.2a). */
     /** blb gaps: whether each of [ids] can stand for a different value of [quality] that it has ("for each card type, … a

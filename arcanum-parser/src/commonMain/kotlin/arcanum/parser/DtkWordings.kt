@@ -33,6 +33,10 @@ internal object Dtk {
     val CAN_BLOCK_AS_THOUGH_REACH = Regex("""can block (.+) as though (?:it|they) had reach""")
     // dtk chunk 08a: "the number of cards exiled this way" about the cards an activation cost exiled (Corpseweft)
     val NUMBER_OF_CARDS_EXILED_THIS_WAY = Regex("""(twice )?the number of cards exiled this way""")
+    // dtk chunk 08b: "Permanents you control can't be the targets of blue or black spells your opponents control this turn." (Display of Dominance)
+    val CANT_BE_TARGETS_OF_SPELLS_THIS_TURN = Regex("""(.+? you control) can't be the targets of (.+? spells(?: your opponents control)?) this turn\.""")
+    // dtk chunk 08b: "Volcanic Vision deals damage equal to that card's mana value to each creature your opponents control."
+    val DEALS_THAT_CARDS_NUMBER_TO_EACH = Regex("""(.+?) deals damage equal to that card's (power|toughness|mana value) to each (.+)\.""")
     /** The keywords whose cost is an alternative one a spell is cast for (CR 118.9), recorded as paid on the spell. */
     val ALTERNATIVE_COST_KEYWORDS: Map<String, KeywordKind> = listOf(Keyword.Dash.Kind, Keyword.Blitz.Kind, Keyword.Evoke.Kind, Keyword.Flashback.Kind)
         .associateBy { it.text }

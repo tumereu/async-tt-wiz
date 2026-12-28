@@ -60,7 +60,7 @@ internal object Inr {
     // inr chunk 07: Emrakul, the Promised End (CR 724.1, 500.7)
     val CONTROL_NEXT_TURN_THEN_EXTRA_TURN = Regex("""[Yy]ou gain control of target (opponent|player) during that player's next turn\. After that turn, that player takes an extra turn\.""")
     // inr chunk 06: Briseis: "Your opponents can't cast spells with mana value 3 or less." (CR 101.2)
-    val OPPONENTS_CANT_CAST_SPELLS_WITH = Regex("""Your opponents can't cast (spells with .+)\.""")
+    val OPPONENTS_CANT_CAST_SPELLS_WITH = Regex("""Your opponents can't cast (spells with .+|[a-z]+ spells)\.""") // dtk chunk 08b: "noncreature spells"
     // inr chunk 06: Grisly Eelfish: "Creatures your opponents control attack this turn if able." (CR 508.1d)
     val CREATURES_ATTACK_THIS_TURN_IF_ABLE = Regex("""(Creatures .+?) attack this turn if able\.""")
     // inr chunk 08: Geistcatcher's Rig, Angel's Tomb: "you may have it deal 4 damage to …", "you may have this artifact become a 3/3 …" (CR 608.2d)

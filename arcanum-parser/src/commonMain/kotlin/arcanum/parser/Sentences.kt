@@ -6678,6 +6678,12 @@ internal class Sentences(
         Dtk.ATTACH_SELF_TO_THAT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             return listOf(Step.Do(Effect.Attach(Objects.Self, arcanum.api.Recipients(objects = gtcSubject(m.groupValues[2], context) ?: return@let))))
         }
+        // dtk chunk 08b: Display of Dominance: it changes no characteristics, so also permanents that come under your control later this turn (CR 611.2c)
+        Dtk.CANT_BE_TARGETS_OF_SPELLS_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val theirs = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = Filters.noun(m.groupValues[2]) ?: return@let)),
+                Affected.Objects(Objects.Each(theirs)), arcanum.api.Duration.EndOfTurn)))
+        }
         return null
     }
 
@@ -6694,6 +6700,14 @@ internal class Sentences(
             context.it = Objects.Bound(name)
             val later = effect(sentence, context) ?: run { context.it = before; return null }
             return steps.dropLast(1) + may.copy(steps = may.steps.dropLast(1) + Step.Do(create.copy(bind = name)) + later)
+        }
+        // dtk chunk 08b: Volcanic Vision: "that card" is the target card just returned, read where it went (CR 400.7j, 608.2h)
+        Dtk.DEALS_THAT_CARDS_NUMBER_TO_EACH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val move = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.objects is Objects.Target && it.to.zone == Zone.Hand } ?: return null
+            val name = move.postBind ?: "returned"
+            val amount = Value.Of(Dmr.property(m.groupValues[2]), Objects.Bound(name), arcanum.api.Combine.Single)
+            val each = Filters.noun(m.groupValues[3]) ?: return null
+            return steps.dropLast(1) + Step.Do(move.copy(postBind = name)) + Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(each)), amount, Objects.Self))
         }
         return null
     }
@@ -17429,7 +17443,7 @@ internal class Sentences(
                 affects = Affected.Objects(Objects.Each(Filters.noun("permanent you control") ?: return null)))
         // inr chunk 06: "Your opponents can't cast spells with mana value 3 or less." (CR 101.2)
         Inr.OPPONENTS_CANT_CAST_SPELLS_WITH.matchEntire(line)?.let { m ->
-            return Ability.Static(listOf(Mechanic.CantCast(Filters.noun(m.groupValues[1]) ?: return null)), affects = Affected.Players(Players.Each(PlayerFilter.Opponent)))
+            return Ability.Static(listOf(Mechanic.CantCast(Filters.noun(m.groupValues[1]) ?: return@let)), affects = Affected.Players(Players.Each(PlayerFilter.Opponent)))
         }
         // mh3 chunk 05: "Spells with the chosen name cost {3} more to cast." (every player's, CR 601.2f)
         Gtc.CHOSEN_NAME_COSTS_LESS.matchEntire(line)?.let { m ->
@@ -19225,6 +19239,12 @@ internal class Sentences(
                 "unlock doors", "unlock a door" -> ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Unlock)
                 // mkm chunk 08: "turn creatures face up" (a face-down permanent is a creature, CR 708.2a)
                 "turn permanents face up", "turn a permanent face up", "turn creatures face up", "to turn creatures face up" -> ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.TurnFaceUp)
+                // dtk chunk 08b: Qarsi Deceiver: the special action of a manifested card's mana cost (CR 701.40b; its disguise cost isn't one), and those of
+                // morph and megamorph costs (CR 702.37b, e)
+                "pay a mana cost to turn a manifested creature face up" -> Filters.all(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.TurnFaceUp,
+                    source = ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.Manifested))),
+                    ObjectFilter.Not(ObjectFilter.AbilityOf(keyword = arcanum.api.Keyword.Disguise.Kind)))
+                "pay a morph cost" -> ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.TurnFaceUp, keyword = arcanum.api.Keyword.Morph.Kind)
                 // as "Spend this mana only to cast artifact spells" reads (chunk 03)
                 else -> mh2SpendUse(use) /* mh2 */ ?: eoeSpendUse(use) ?: spmSpendUse(use) ?: eclSpendUse(use) ?: tmtSpendUse(use) ?: mshSpendUse(use) ?: CAST_SPELLS.matchEntire(use)?.let { m -> Filters.noun(m.groupValues[1] + m.groupValues[2])?.let { Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), it) } } ?: ogwSpendUse(use) ?: return null
             }
@@ -33300,7 +33320,7 @@ internal class Sentences(
             val controller = when (m.groupValues[3]) { "your" -> Players.You; "its owner's" -> Players.OwnerOf(exiled); else -> Players.Bound("opponent") }
             context.it = exiled
             return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile), postBind = "exiled"))) + choose +
-                Step.Do(Effect.Move(exiled, Destination(Zone.Battlefield, faceDown = m.groupValues[2].isNotEmpty(), controller = controller)))
+                Step.Do(Effect.Move(exiled, Destination(Zone.Battlefield, faceDown = m.groupValues[2] == " face down", tapped = m.groupValues[2] == " tapped", controller = controller)))
         }
         // dmu chunk 06: "the creature you control gets +1/+1 until end of turn" (a target named before by its noun)
         SELF_GETS_UNTIL_EOT.matchEntire(sentence)?.takeIf { it.groupValues[1].startsWith("The ") }?.let { m ->
@@ -33644,7 +33664,9 @@ internal class Sentences(
         // whatever a "destroy all" destroyed)
         Dmu.FOR_EACH_DESTROYED_CONTROLLER_CREATES.matchEntire(sentence)?.let { m ->
             val destroy = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Destroy)?.takeIf { it.preBind == null } ?: return null
-            val all = (destroy.objects as? Objects.Each)?.filter ?: return null
+            // dtk chunk 08b: Descent of the Dragons "Destroy any number of target creatures. For each creature destroyed this way, …"
+            val all = (destroy.objects as? Objects.Each)?.filter ?: (destroy.objects as? Objects.Target)?.let { t ->
+                (context.targets.singleOrNull { it.name == t.slot }?.what as? TargetKind.Objects)?.filter } ?: return null
             if (m.groupValues[1] != "permanent" && all != Filters.noun(m.groupValues[1])) return null
             val (count, token) = Tokens.spec(m.groupValues[2]) ?: return null
             return steps.dropLast(1) + Step.Do(destroy.copy(preBind = "destroyed")) + Step.ForEach(arcanum.api.Each.Objects(Objects.Bound("destroyed")), bind = m.groupValues[1],
@@ -41730,8 +41752,11 @@ internal class Sentences(
      * with the spell cast as "it" and "that creature". */
     private fun finNextCast(text: String, context: Context): List<Step>? {
         val m = Fin.WHEN_YOU_NEXT_CAST.matchEntire(text) ?: return null
-        val spells = Filters.noun(m.groupValues[1]) ?: return null
-        val event = EventPattern.Cast(spells, PlayerFilter.You)
+        // dtk chunk 08b: Narset Transcendent: "… spell from your hand this turn" (one cast from elsewhere isn't it, and the trigger waits on)
+        val fromHand = m.groupValues[1].endsWith(" from your hand")
+        val noun = Filters.noun(m.groupValues[1].removeSuffix(" from your hand")) ?: return null
+        val spells = if (fromHand) Filters.all(noun, ObjectFilter.OwnedBy(PlayerFilter.You)) else noun
+        val event = EventPattern.Cast(spells, PlayerFilter.You, from = if (fromHand) Zone.Hand else null)
         val body = m.groupValues[2].replaceFirstChar { it.uppercase() }
         val read = instructions(body, event = event) ?: return null
         if (read.targets.isNotEmpty()) return null
@@ -44194,8 +44219,9 @@ internal class Sentences(
         // mh2 chunk 13: "Imprint — As this Vehicle enters, exile a creature card from a graveyard." (the card kept as this permanent's memory, CR 607.2a)
         Mh2.AS_ENTERS_EXILE_A_CARD_FROM_A_GRAVEYARD.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val noun = Filters.noun(m.groupValues[2]) ?: return@let
-            // "a graveyard": any player's, so the owner is named
-            val exile = CostPart.Exile(CostObjects.Choose(Filters.all(noun, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(arcanum.api.PlayerFilter.Any)), count = Value.Fixed(1)), from = Zone.Graveyard,
+            // "a graveyard": any player's, so the owner is named; dtk chunk 08b: "your graveyard" (Living Lore)
+            val owner = if (m.groupValues[3] == "your") PlayerFilter.You else PlayerFilter.Any
+            val exile = CostPart.Exile(CostObjects.Choose(Filters.all(noun, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(owner)), count = Value.Fixed(1)), from = Zone.Graveyard,
                 postBind = "exiled", remember = EXILED_WITH)
             return mh2SelfStatic(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(Modification.AsEnters(listOf(
                 Step.Pay(Cost(listOf(exile)), payer = Players.You, mandatory = true, bind = "paid"))))))
@@ -44218,6 +44244,9 @@ internal class Sentences(
             // dmr chunk 07: "… equal to your life total" (any other value the general reader knows; counts are the chunk 46 rule's);
             // dmu chunk 01: "the greatest mana value among cards in your graveyard"; mkm chunk 09: "twice the number of …"
             // dtk chunk 08a: Myth Realized: "… equal to the number of lore counters on it" (the subject's own counters)
+            // dtk chunk 08b: Living Lore: "… equal to the exiled card's mana value" (its linked ability's card, CR 607.2a, while it stays in exile, CR 400.7)
+            } ?: Mh2.EXILED_CARDS_NUMBER.matchEntire(amount)?.let { n -> (exiledCard as? Objects.Remembered)?.let { card ->
+                Value.Of(Dmr.property(n.groupValues[1]), Objects.Where(card, ObjectFilter.InZone(Zone.Exile)), arcanum.api.Combine.Total) }
             } ?: amount.takeIf { Gtc.COUNTERS_ON_SELF.matches(it) }?.let(::gtcSelfValue) ?: Values.value(amount, null)?.takeIf { twice || !amount.startsWith("the number of ") } ?: return@let
             val each = if (twice) Value.Times(value, 2) else value
             return Ability.Static(listOf(Mechanic.SetPowerToughness(each, each)), affects = Affected.Objects(Objects.Self), characteristicDefining = true)

@@ -37,6 +37,13 @@ internal class ViewBoard(override val state: GameState, val view: View) : Board 
     override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = view[id]?.has(mechanic) == true
     override fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = view[id]?.mechanics.orEmpty()
     override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = view.devotionAbilities[id].orEmpty()
+
+    private val faceUp = mutableMapOf<ObjectId, List<arcanum.engine.view.AbilityInstance>>()
+    override fun faceUpAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = faceUp.getOrPut(id) {
+        val turned = state.deepCopy()
+        turned.apply(arcanum.engine.change.Change.Status(id, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false))
+        Layers.view(turned)[id]?.characteristics?.abilities.orEmpty()
+    }
 }
 
 /** A state and its view, worked out once for a step of a flow. */
@@ -51,14 +58,8 @@ internal class Snapshot(
 ) {
     val view: View by lazy { viewOf() }
     val board: ViewBoard by lazy { ViewBoard(state, view) }
-    private val faceUp = mutableMapOf<ObjectId, List<arcanum.engine.view.AbilityInstance>>()
-
     /** The abilities face-down permanent [id] would have if it were face up now (CR 702.37e, 708.8). */
-    fun faceUpAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = faceUp.getOrPut(id) {
-        val turned = state.deepCopy()
-        turned.apply(arcanum.engine.change.Change.Status(id, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false))
-        Layers.view(turned)[id]?.characteristics?.abilities.orEmpty()
-    }
+    fun faceUpAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = board.faceUpAbilities(id)
 
     fun evaluator(
         you: PlayerId, self: ObjectId? = null, names: Bindings = Bindings.EMPTY, stackItem: StackItem? = null,

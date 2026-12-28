@@ -1484,6 +1484,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // dmr: "If you cast it any time a sorcery couldn't have been cast" (CR 307.1)
         is Condition.CastOutsideSorceryTiming -> objects(condition.of).any { id -> facts(id)?.outsideSorceryTiming == true }
         is Condition.HappenedThisTurn -> History.count(this, condition.event, condition.measure) >= condition.atLeast
+        is Condition.HappenedThisCombat -> History.count(this, condition.event, condition.measure, thisCombat = true) >= condition.atLeast // ori
         is Condition.HappenedLastTurn -> History.count(this, condition.event, condition.measure, turn = state.turn.number - 1) >= condition.atLeast
         // mom: every turn after your last one ended, this one included (CR 500.1); turns a host dropped from the log count none
         is Condition.HappenedSinceYourLastTurn -> {
@@ -1661,45 +1662,49 @@ internal object History {
      * beginning of combat step began (CR 506.1); never outside a combat phase. */
     fun happenedThisCombat(evaluator: Evaluator, event: arcanum.api.EventPattern, objectId: ObjectId, role: arcanum.api.EventRole?): Boolean {
         evaluator.board.readingLog()
-        val state = evaluator.board.state
-        if (state.turn.step !in COMBAT_STEPS) return false
-        val events = state.eventsOf(state.turn.number)
-        val began = events.indexOfLast { it is arcanum.engine.change.Change.Step && arcanum.engine.change.Meaning.StepBegan in it.meanings &&
-            it.after.step == arcanum.api.TurnStep.BeginningOfCombat }
-        if (began < 0) return false
         val back = lastKnown(evaluator)
-        return events.drop(began).any { change ->
+        return eventsThisCombat(evaluator.board.state).any { change ->
             arcanum.engine.trigger.EventMatcher.instances(back, event, change, history = true).any { e ->
                 e.objects.any { (role == null || it.role == role) && objectId in it.ids }
             }
         }
     }
 
+    /** This turn's events since the current combat phase's beginning of combat step began (CR 506.1); none outside a combat phase. */
+    private fun eventsThisCombat(state: GameState): List<arcanum.engine.change.Change> {
+        if (state.turn.step !in COMBAT_STEPS) return emptyList()
+        val events = state.eventsOf(state.turn.number)
+        val began = events.indexOfLast { it is arcanum.engine.change.Change.Step && arcanum.engine.change.Meaning.StepBegan in it.meanings &&
+            it.after.step == arcanum.api.TurnStep.BeginningOfCombat }
+        return if (began < 0) emptyList() else events.drop(began)
+    }
+
     /** The steps of a combat phase (CR 506.1). */
     private val COMBAT_STEPS: Set<arcanum.api.TurnStep> = setOf(arcanum.api.TurnStep.BeginningOfCombat, arcanum.api.TurnStep.DeclareAttackers,
         arcanum.api.TurnStep.DeclareBlockers, arcanum.api.TurnStep.CombatDamage, arcanum.api.TurnStep.EndOfCombat)
 
-    /** How many times [event] happened in [turn] (this turn when null; fra: the previous turn for "last turn"). */
-    fun count(evaluator: Evaluator, event: arcanum.api.EventPattern, measure: arcanum.api.Measure, turn: Int? = null): Int {
+    /** How many times [event] happened in [turn] (this turn when null; fra: the previous turn for "last turn"; ori: only during the current
+     * combat phase with [thisCombat]). */
+    fun count(evaluator: Evaluator, event: arcanum.api.EventPattern, measure: arcanum.api.Measure, turn: Int? = null, thisCombat: Boolean = false): Int {
         evaluator.board.readingLog()
         val state = evaluator.board.state
-        val number = turn ?: state.turn.number
+        val changes = if (thisCombat) eventsThisCombat(state) else state.eventsOf(turn ?: state.turn.number)
         return when (measure) {
             arcanum.api.Measure.Events -> lastKnown(evaluator).let { back ->
-                state.eventsOf(number).count { change -> arcanum.engine.trigger.EventMatcher.instances(back, event, change, history = true).isNotEmpty() }
+                changes.count { change -> arcanum.engine.trigger.EventMatcher.instances(back, event, change, history = true).isNotEmpty() }
             }
             // mkm chunk 06: each object once ("three or more creatures attacked": a creature attacking in two combats is one creature)
-            arcanum.api.Measure.Objects -> instances(evaluator, event, number).flatMap { e ->
+            arcanum.api.Measure.Objects -> instances(evaluator, event, changes).flatMap { e ->
                 (e.objects.firstOrNull { it.role == arcanum.api.EventRole.Object || it.role == arcanum.api.EventRole.Before }
                     ?: e.objects.firstOrNull())?.ids.orEmpty()
             }.distinct().size
-            arcanum.api.Measure.Amount -> instances(evaluator, event, number).sumOf { it.amount ?: 0 }
+            arcanum.api.Measure.Amount -> instances(evaluator, event, changes).sumOf { it.amount ?: 0 }
             // mkm: each source once, however often it dealt damage
-            arcanum.api.Measure.Sources -> instances(evaluator, event, number).flatMap { e ->
+            arcanum.api.Measure.Sources -> instances(evaluator, event, changes).flatMap { e ->
                 e.objects.filter { it.role == arcanum.api.EventRole.Source }.flatMap { it.ids }
             }.distinct().size
             // tmt: the qualities among the events' objects, each as it was then ("card types among spells you've cast this turn")
-            is arcanum.api.Measure.Distinct -> evaluator.distinct(measure.quality, instances(evaluator, event, number).flatMap { e ->
+            is arcanum.api.Measure.Distinct -> evaluator.distinct(measure.quality, instances(evaluator, event, changes).flatMap { e ->
                 (e.objects.firstOrNull { it.role == arcanum.api.EventRole.Object || it.role == arcanum.api.EventRole.Before }
                     ?: e.objects.firstOrNull())?.ids.orEmpty()
             }.distinct())
@@ -1765,11 +1770,13 @@ internal object History {
         return casts.take(index).count { it.controller == caster && counts(it.id) } + 1 == filter.n
     }
 
-    private fun instances(evaluator: Evaluator, event: arcanum.api.EventPattern, turn: Int? = null): List<TriggerEvent> {
+    private fun instances(evaluator: Evaluator, event: arcanum.api.EventPattern, turn: Int? = null): List<TriggerEvent> =
+        evaluator.board.state.let { state -> instances(evaluator, event, state.eventsOf(turn ?: state.turn.number)) }
+
+    private fun instances(evaluator: Evaluator, event: arcanum.api.EventPattern, changes: List<arcanum.engine.change.Change>): List<TriggerEvent> {
         evaluator.board.readingLog()
-        val state = evaluator.board.state
         val back = lastKnown(evaluator)
-        return state.eventsOf(turn ?: state.turn.number).flatMap { arcanum.engine.trigger.EventMatcher.instances(back, event, it, history = true) }
+        return changes.flatMap { arcanum.engine.trigger.EventMatcher.instances(back, event, it, history = true) }
     }
 
     /** mkm sweep: the history's objects are read as they last existed when they have left since, their controller too (CR 608.2h,

@@ -15,7 +15,9 @@ import arcanum.api.Value
 internal object Ori {
     // ori chunk 01: spell mastery (an ability word, CR 207.2c), "If …, you may do more of what the paragraph before did"
     // Gather the Pack: "put up to two creature cards from among the revealed cards into your hand instead of one."
-    val IF_PUT_UP_TO_N_INSTEAD_OF_ONE = Regex("""If (.+?), put up to (\w+) (.+? cards) from among the revealed cards into your hand instead of one\.""")
+    // ktk chunk 02: See the Unwritten: "you may put two creature cards onto the battlefield instead of one." (up to that many, as "you may put a …")
+    val IF_PUT_UP_TO_N_INSTEAD_OF_ONE = Regex(
+        """If (.+?), (?:put up to|you may put) (\w+) (.+? cards)(?: from among the revealed cards)? (into your hand|onto the battlefield) instead of one\.""")
     // Nissa's Pilgrimage: "search your library for up to three basic Forest cards instead of two."
     val IF_SEARCH_FOR_UP_TO_N_INSTEAD = Regex("""If (.+?), search your library for up to (\w+) (.+? cards) instead of (\w+)\.""")
     // Talent of the Telepath: "you may cast up to two instant and/or sorcery spells from among the revealed cards instead of one."

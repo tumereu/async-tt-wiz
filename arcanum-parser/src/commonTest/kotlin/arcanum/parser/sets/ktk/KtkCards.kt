@@ -239,3 +239,14 @@ val entersOrTurnedFaceUpSelf: Trigger = Trigger.On(listOf(EventPattern.ZoneChang
 /** "As this creature is turned face up, [steps]" (CR 614.1e) */
 fun asTurnedFaceUp(vararg steps: Step): Mechanic.Replacement = Mechanic.Replacement(EventPattern.TurnedFaceUp(ObjectFilter.Is(Objects.Self)),
     modify = listOf(arcanum.api.Modification.AsTurnedFaceUp(steps.toList())))
+
+// ---- Ferocious (an ability word, CR 207.2c)
+
+const val FEROCIOUS: String = "Ferocious"
+/** "if you control a creature with power 4 or greater" */
+val ferocious: Condition = Condition.Exists(and(creature, power(Comparison.AtLeast, 4), you), atLeast = 1)
+/** "you don't control" (CR 102.3: a teammate's too) */
+val notYours: ObjectFilter = ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You))
+/** "[objects] don't untap during their controllers' next untap steps" (CR 502.3) */
+fun doesntUntapNext(objects: Objects): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(objects),
+    Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(objects))))

@@ -415,7 +415,8 @@ internal object Triggers {
         val v = board.view[id]
         return ObjectSnapshot(id, o.owner, v?.controller ?: o.controller, o.zone, v?.characteristics, o.counters, o.damage,
             o.tapped, o.token, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o),
-            frontFaceCost = arcanum.engine.query.FrontFaces.cost(board.state, o)).inCombatOf(board.state)
+            frontFaceCost = arcanum.engine.query.FrontFaces.cost(board.state, o),
+            stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true).inCombatOf(board.state)
     }
 
     /** "Triggers only once each turn" (CR 603.2): counted on the source object per turn number (D41) once put on the

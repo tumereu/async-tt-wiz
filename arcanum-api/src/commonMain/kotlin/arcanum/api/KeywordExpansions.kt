@@ -904,7 +904,8 @@ object KeywordExpansions {
     val warpExile: Instructions get() = Instructions(steps = listOf(
         Step.Do(Effect.Move(Objects.SelfAfter, Destination(Zone.Exile), postBind = WARP_EXILED)),
         Step.Do(Effect.Mark(Objects.Bound(WARP_EXILED), ObjectMark.Warped)),
-        Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You,
+        Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast,
+            holder = PlayerFilter.Is(Players.OwnerOf(Objects.Bound(WARP_EXILED))), // the owner, whoever controlled the spell (cr 36)
             condition = Condition.Not(Condition.ObjectMatches(Objects.Bound(WARP_EXILED), ObjectFilter.ThisTurn(
                 EventPattern.ZoneChange(ObjectFilter.Any, to = Zone.Exile), role = EventRole.After))))),
             Affected.Objects(Objects.Bound(WARP_EXILED)), Duration.Indefinitely))))

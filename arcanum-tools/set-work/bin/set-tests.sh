@@ -73,6 +73,9 @@ for mod in (('arcanum-api',) if full else ())+('arcanum-parser','arcanum-engine'
                 f+=1; msg=(e.get('message') or e.text or '').strip().splitlines()
                 fails.append(f"  {tc.get('classname').split('.')[-1]}.{tc.get('name')}: {' | '.join(msg[:3])[:400]}")
     print(f'{mod}: {n} tests, {f} failed')
+    # a killed or failed build leaves no results, which must not read as a pass (2026-12-28)
+    if n==0 and (full or os.path.isdir(f'{mod}/src/commonTest/kotlin/{mod.replace("-","/")}/sets/{code.lower()}')):
+        print(f'  NOT RUN: {mod} left no test results (killed or failed before it ran?); this is not a pass')
     if fails: print('\n'.join(fails[:25]))
 if full:
     x='arcanum-tools/build/test-results/test/TEST-arcanum.tools.InventedNamesTest.xml'

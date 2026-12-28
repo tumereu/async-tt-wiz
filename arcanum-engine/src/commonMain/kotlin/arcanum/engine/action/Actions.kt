@@ -564,6 +564,10 @@ internal object Actions {
                     }
                 }
                 else -> hostChars?.isType(CardType.Land) == true
+            } && face.abilities.all { a ->
+                // dtk chunk 07: "can be attached only to ..."
+                (a as? arcanum.api.Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.CanAttachOnlyTo>()
+                    .all { Evaluator(board, Context(controller, id)).matches(it.what, host) }
             } && !arcanum.engine.sba.StateBasedActions.protectedFrom(act, named, id, board)
             return Entering(true, if (legal) named else null)
         }

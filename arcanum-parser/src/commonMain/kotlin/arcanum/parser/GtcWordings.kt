@@ -50,7 +50,8 @@ internal object Gtc {
     // afr chunk 10: also "Up to one target creature blocks it this combat if able." (the attacker of the event)
     // iko chunk 01: also "Up to one other target creature blocks it this turn if able."
     val BLOCKS_IF_ABLE = Regex("""((?:[Uu]p to one (?:other )?)?[Tt]arget .+?|That creature) (blocks|attacks or blocks)( that \w+| it| this creature)? this (turn|combat) if able\.""")
-    val PUT_COUNTER_AND_UNTAP = Regex("""Put an? (\S+) counter on (target .+?) and untap it\.""")
+    // ktk chunk 05r: also "Put two +1/+1 counters on …"
+    val PUT_COUNTER_AND_UNTAP = Regex("""Put (\w+) (\S+) counters? on (target .+?) and untap it\.""")
     val PUT_COUNTER_ON_ATTACHED = Regex("""Put an? (\S+) counter on (?:enchanted|equipped) creature\.""")
     val CHOOSE_TARGET = Regex("""Choose target (.+)\.""")
     val GAIN_LIFE_POWER_PLUS_TOUGHNESS = Regex("""You gain life equal to that creature's power plus its toughness\.""")
@@ -140,7 +141,7 @@ internal object Gtc {
     val IF_ITS_A_PUT_ONTO_BATTLEFIELD_OTHERWISE_HAND = Regex("""If it's an? (.+?), put it onto the battlefield\. Otherwise, put it into your hand\.""")
     val EACH_OPPONENT_LOSES_TWO_TIMES_X = Regex("""Each opponent loses two times X life\.""")
     val UNTIL_EOT_BECOMES_WITH_BASE = Regex("""Until end of turn, (target|each) (.+?) (becomes .+|loses all abilities and becomes .+)\.""")
-    val BECOMES_COLOR_TYPE_BASE = Regex("""becomes an? ((?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))?) ([A-Z]\w+) with base power and toughness (\d+)/(\d+)""")
+    val BECOMES_COLOR_TYPE_BASE = Regex("""becomes an? ((?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))?) ([A-Z]\w+(?: [A-Z]\w+)*) with base power and toughness (\d+)/(\d+)""") // dtk chunk 08a: several subtypes
     val THAT_CREATURE_GETS_MINUS_FOR_EACH = Regex("""That creature gets (?:an additional )?-(\d+)/-(\d+) until end of turn for each (.+?) card in your graveyard\.""")
     val MAY_SWITCH_PT = Regex("""You may switch (.+?)'s power and toughness until end of turn\.""")
     val PUT_N_COUNTERS_ON_ATTACHED = Regex("""Put (two|three|four) (\S+) counters on enchanted creature\.""")

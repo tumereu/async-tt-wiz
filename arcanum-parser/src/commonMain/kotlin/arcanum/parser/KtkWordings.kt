@@ -34,5 +34,14 @@ internal object Ktk {
     val DO_AT_YOUR_NEXT_END_STEP = Regex("""(.+) at the beginning of your next end step\.""")
     // Meandering Towershell: "Return it to the battlefield under your control tapped and attacking at the beginning of the declare attackers step on your next turn."
     val DO_AT_STEP_ON_YOUR_NEXT_TURN = Regex("""(.+) at the beginning of the (declare attackers|end) step on your next turn\.""")
+    // ktk chunk 05r: Duneblast: "Choose up to one creature. Destroy the rest."
+    val CHOOSE_UP_TO_DESTROY_THE_REST = Regex("""Choose up to (\w+) ([^.]+)\. Destroy the rest\.""")
+    // End Hostilities: "Destroy all creatures and all permanents attached to creatures."
+    val DESTROY_ALL_AND_ALL_ATTACHED_TO = Regex("""Destroy all (.+?) and all (.+?) attached to (.+)\.""")
+    // Incremental Growth: "Put a +1/+1 counter on target creature, two +1/+1 counters on another target creature, and three +1/+1 counters on a third target creature."
+    val PUT_COUNTERS_ON_THREE_TARGETS =
+        Regex("""Put (\w+) (\S+) counters? on target ([^,]+), (\w+) (\S+) counters? on another target ([^,]+), and (\w+) (\S+) counters? on a third target ([^,]+)\.""")
+    // Burn Away: "exile its controller's graveyard."
+    val EXILE_ITS_PLAYERS_GRAVEYARD = Regex("""Exile (its controller|its owner)'s graveyard\.""")
     val RETURN_IT_TAPPED_AND_ATTACKING = Regex("""Return (?:it|that card) to the battlefield under your control tapped and attacking\.""")
 }

@@ -116,7 +116,7 @@ class GtcChunk04EvolveAndCountersTest {
                     Affected.Objects(Objects.Target("creature")), Duration.Indefinitely))),
                 announced = listOf("X"),
             ),
-            rules = anyTime,
+            rules = anyTime.copy(minimumX = 1), // CR 107.3: "one or more" can't be 0
         ),
     )
 
@@ -280,7 +280,7 @@ class GtcChunk04EvolveAndCountersTest {
                 ))),
                 announced = listOf("X"),
             ),
-            rules = anyTime,
+            rules = anyTime.copy(minimumX = 1), // CR 107.3: "one or more" can't be 0
         ),
     )
 

@@ -247,3 +247,13 @@ val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
 const val SPELL_MASTERY: String = "Spell mastery"
 /** "If there are two or more instant and/or sorcery cards in your graveyard" */
 val spellMastery: Condition = Condition.Exists(inYourGraveyard(or(instant, sorcery)), atLeast = 2)
+
+// ---- Auras
+
+/** "When enchanted creature dies" */
+val enchantedDies: Trigger = on(EventPattern.ZoneChange(ObjectFilter.Is(enchanted), from = Zone.Battlefield, to = Zone.Graveyard))
+/** "At the beginning of each upkeep" */
+val eachUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.Any)
+/** "if a player cast two or more spells last turn": one player cast them all. */
+val aPlayerCastTwoLastTurn: Condition = Condition.PlayerExists(PlayerFilter.Where(
+    Condition.HappenedLastTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.Is(Players.Tested)), atLeast = 2, measure = Measure.Events)), atLeast = 1)

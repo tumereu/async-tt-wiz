@@ -200,6 +200,7 @@ internal object Filters {
             val kinds = m.groupValues[2].split(LazyRegexes.OR_LIST).map { noun(it.removePrefix("an ").removePrefix("a ")) ?: return null }
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(kinds))
         }
+        OriPhrases.noun(phrase)?.let { return it } // ori
         // blb chunk 11: "creature you control with toughness greater than its power"
         // bro chunk 09: "creature you control with power equal to its toughness"
         TOUGHNESS_GREATER_THAN_POWER.matchEntire(phrase)?.let { m ->
@@ -727,7 +728,7 @@ internal object Filters {
         // chunk 21: "permanent an opponent controls with mana value 2 or less": drop the "with" part first
         // blb chunk 06: "… that was dealt damage this turn" is not part of the name; blb chunk 10: nor statuses as alternatives
         // mom chunk 05: "planeswalker that was activated this turn or tapped creature" names both kinds ("permanent")
-        val core = (STATUS_ALTERNATIVES.matchEntire(phrase)?.groupValues?.get(2) ?: phrase).replace(" that was activated this turn", "").substringBefore(" that was ").substringBefore(" that targets ").substringBefore(" that crewed ").substringBefore(" that saddled ") /* tmt chunks 09, 14 */.substringBefore(" that dealt ").substringBefore(" that attacked ").replace(" that blocked this turn", "") /* znr chunk 06 */.substringBefore(" that isn't exactly ").substringBefore(" that's exactly ") /* mom chunk 01 */.substringBefore(" that entered ").substringBefore(" that has ") /* rvr chunk 05 */.replace(WITHOUT_A_COUNTER_SUFFIX, "") /* neo chunk 03 */.substringBefore(" without ").substringBefore(" with ").substringBefore(" other than ") /* lci chunk 04 */.substringBefore(" not named ") /* afr chunk 10 */
+        val core = (STATUS_ALTERNATIVES.matchEntire(phrase)?.groupValues?.get(2) ?: phrase).replace(" that was activated this turn", "").substringBefore(" that was ").substringBefore(" that targets ").substringBefore(" whose power and toughness ").substringBefore(" that crewed ").substringBefore(" that saddled ") /* tmt chunks 09, 14 */.substringBefore(" that dealt ").substringBefore(" that attacked ").replace(" that blocked this turn", "") /* znr chunk 06 */.substringBefore(" that isn't exactly ").substringBefore(" that's exactly ") /* mom chunk 01 */.substringBefore(" that entered ").substringBefore(" that has ") /* rvr chunk 05 */.replace(WITHOUT_A_COUNTER_SUFFIX, "") /* neo chunk 03 */.substringBefore(" without ").substringBefore(" with ").substringBefore(" other than ") /* lci chunk 04 */.substringBefore(" not named ") /* afr chunk 10 */
             .let { Mkm.OWNED_NOT_CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it } // mkm chunk 01
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09
@@ -2046,6 +2047,7 @@ internal object Conditions {
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = if (m.groupValues[2].isEmpty()) 1 else Numbers.count(m.groupValues[2]) ?: return null))
         }
         SoiPhrases.condition(text)?.let { return it } // soi
+        OriPhrases.condition(text, self)?.let { return it } // ori
         Soi06.condition(text, self)?.let { return it } // soi chunk 06
         // dsk chunk 13: "a land entered the battlefield under your control this turn"; afr chunk 01: "you had a land enter the battlefield under
         // your control this turn"

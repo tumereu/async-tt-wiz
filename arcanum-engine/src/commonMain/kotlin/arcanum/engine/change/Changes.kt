@@ -222,6 +222,17 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     /** The rounds of state-based actions and triggers made in this call so far ([arcanum.engine.turn.Loops.capped]). */
     var rounds = 0
 
+    // cr 36
+    /** How many of the changes of the checks so far were neither state-based actions nor triggered abilities put on the Stack, but what is checked with
+     * them ("this happens immediately and isn't a state-based action", CR 702.145c): they give nobody priority in the cleanup step (CR 514.3a). */
+    var besides = 0
+
+    /** Runs [block], whose changes are no state-based actions ([besides]). */
+    inline fun <T> besides(block: () -> T): T {
+        val before = changes.size
+        return block().also { besides += changes.size - before }
+    }
+
     /** What the engine decided by itself in this call that a host may want in its log ([arcanum.engine.Outcome.notes]). */
     val notes = mutableListOf<String>()
 

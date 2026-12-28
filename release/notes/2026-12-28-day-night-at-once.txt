@@ -1,0 +1,1 @@
+2: Daybound and nightbound cards now turn over at the very moment day or night changes, so abilities at the beginning of the upkeep and the rest of the same spell see the right side; and foretold cards are revealed when their owner leaves or the game ends.

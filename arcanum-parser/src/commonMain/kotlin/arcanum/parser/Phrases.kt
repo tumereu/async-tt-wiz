@@ -896,7 +896,7 @@ internal object Filters {
     private val OWNED = Regex("""(.+) you own""")
     private val CONTROLLED_NOT_OWNED = Regex("""(.+) you control but don't own""")
     // m20 chunk 03c
-    private val NOT_OWNED = Regex("""(.+) you don't own""")
+    private val NOT_OWNED = Regex("""(.+) (?:you don't own|owned by another player)""") // ori chunk 04: Kothophed
     private val SAME_NAME_AS_ONE = Regex("""(.+?) with the same name as ((?:an?|another) .+)""")
     // dmu chunk 02: also "land cards that each have a basic land type"
     private val WITH_BASIC_LAND_TYPE = Regex("""(.+?) (?:with a|that (?:each )?ha(?:s|ve) a) basic land type""")
@@ -1328,6 +1328,8 @@ internal object Events {
         if (text == "the beginning of combat on your turn") return EventPattern.StepBegins(arcanum.api.TurnStep.BeginningOfCombat, PlayerFilter.You)
         // trk chunk 12: "at the beginning of combat on each player's turn" (CR 507.1)
         if (text == "the beginning of combat on each player's turn") return EventPattern.StepBegins(arcanum.api.TurnStep.BeginningOfCombat, PlayerFilter.Any)
+        // ori chunk 04: "at the beginning of combat on each opponent's turn"
+        if (text == "the beginning of combat on each opponent's turn") return EventPattern.StepBegins(arcanum.api.TurnStep.BeginningOfCombat, PlayerFilter.Opponent)
         // chunk 47: "a player sacrifices a permanent"
         // mkm chunk 10: "an opponent sacrifices an artifact" (only a permanent's controller sacrifices it, CR 701.21a)
         PLAYER_SACRIFICES.matchEntire(text)?.let { m ->

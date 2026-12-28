@@ -16,4 +16,23 @@ internal object Ktk {
     val UNTIL_EOT_MAY_CAST_KIND_FROM_AMONG = Regex("""Until end of turn, (you may cast .+ spells from among (?:them|those cards))( without paying their mana costs)?\.""")
     // Anafenza, the Foremost
     val WOULD_DIE_OR_CARD_TO_OPPONENTS_GRAVEYARD_EXILE = Regex("""If an? (.+?) would die or an? (.+? card) not on the battlefield would be put into an opponent's graveyard, exile that card instead\.""")
+
+    // ktk chunk 05: Ugin's Nexus: "If a player would begin an extra turn, that player skips that turn instead."
+    val WOULD_BEGIN_EXTRA_TURN_SKIPS = Regex("""If (you|a player|an opponent) would begin an extra turn, (?:you skip|that player skips) that turn instead\.""")
+    // Ugin's Nexus: "If Ugin's Nexus would be put into a graveyard from the battlefield, instead exile it and take an extra turn after this one."
+    val WOULD_GO_TO_GRAVEYARD_INSTEAD_EXILE_AND = Regex("""If (.+?) would be put into a graveyard from the battlefield, instead exile it and (.+)\.""")
+    // Lens of Clarity: "You may look at the top card of your library and at face-down creatures you don't control any time."
+    val MAY_LOOK_AT_BOTH_ANY_TIME = Regex("""You may look at (.+?) and at (.+) any time\.""")
+    // Smoke Teller: "Look at target face-down creature."
+    val LOOK_AT_TARGET_FACE_DOWN = Regex("""Look at target (face-down .+)\.""")
+    // Deflecting Palm
+    val NEXT_TIME_SOURCE_OF_CHOICE_PREVENT_DEALS = Regex("""The next time a source of your choice would deal damage to you this turn, prevent that damage\. If damage is prevented this way, (.+?) deals that much damage to that source's controller\.""")
+    // Kheru Lich Lord: "you may pay {2}{B}. If you do, return a creature card at random from your graveyard to the battlefield. It gains …. Exile that card …"
+    val MAY_PAY_IF_YOU_DO_RETURN_AT_RANDOM =
+        Regex("""[Yy]ou may pay ((?:\{[^}]+\})+)\. If you do, (return an? [^.]+ at random from your graveyard to the battlefield\.) (.+)""")
+    // Kheru Lich Lord: "Exile that card at the beginning of your next end step."
+    val DO_AT_YOUR_NEXT_END_STEP = Regex("""(.+) at the beginning of your next end step\.""")
+    // Meandering Towershell: "Return it to the battlefield under your control tapped and attacking at the beginning of the declare attackers step on your next turn."
+    val DO_AT_STEP_ON_YOUR_NEXT_TURN = Regex("""(.+) at the beginning of the (declare attackers|end) step on your next turn\.""")
+    val RETURN_IT_TAPPED_AND_ATTACKING = Regex("""Return (?:it|that card) to the battlefield under your control tapped and attacking\.""")
 }

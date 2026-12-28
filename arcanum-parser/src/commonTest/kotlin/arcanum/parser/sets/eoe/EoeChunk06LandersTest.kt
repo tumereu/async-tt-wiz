@@ -210,6 +210,7 @@ class EoeChunk06LandersTest {
                 Effect.CreateDelayedTrigger(
                     trigger = on(EventPattern.StepBegins(step = TurnStep.End, whose = PlayerFilter.You)),
                     instructions = Instructions(steps = listOf(doing(Effect.Sacrifice(objects = bound("token"), by = Players.You)))),
+                    duration = Duration.UntilEndOfYourNextTurn, // CR 603.7b, 614.10a: not in a later turn when that one has no end step
                     laterTurn = true,
                 ),
             ),

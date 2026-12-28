@@ -1005,6 +1005,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** m20: a mana cost as a whole, its symbols in any order (CR 202.1); null for no mana cost (CR 202.1b). */
     private fun manaCostKey(c: Characteristics): List<String>? = c.manaCost?.symbols?.map { it.toString() }?.sorted()
 
+    /** The names [id] has: two for a split card (CR 709.4a), none for a face-down object. */
+    internal fun namesOf(id: ObjectId): List<String> = names(characteristics(id))
+
     private fun names(c: Characteristics?): List<String> = c?.name?.split(" // ")?.filter { it.isNotEmpty() }.orEmpty()
 
     /** CR 709.4a: an object has the chosen name if one of its names is it. */

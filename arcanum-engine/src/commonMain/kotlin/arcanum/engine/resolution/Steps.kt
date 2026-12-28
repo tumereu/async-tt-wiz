@@ -544,7 +544,14 @@ internal object Steps {
             is Choice.CreatureTypeAmong -> NamedValue.SubtypeValue(act.chooseSubtype(chooser, source, choice.among))
             Choice.BasicLandType -> NamedValue.SubtypeValue(act.chooseSubtype(chooser, source, Subtypes.basicLandTypes.keys.toList()))
             is Choice.CardType -> NamedValue.CardTypeValue(act.chooseCardType(chooser, source, choice.among ?: ALL_TYPES))
-            is Choice.CardName -> NamedValue.Name(act.chooseCardName(chooser, source, choice.filter))
+            // ori: the name of one of some cards: the card is picked, then the half of a split one (CR 201.4b)
+            is Choice.CardName -> NamedValue.Name(choice.from?.let { among ->
+                val cards = e.objects(among)
+                val (options, others) = cards.partition { e.matches(choice.filter, it) }
+                val card = act.chooseObjects(chooser, source, options, 1, 1, step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, step),
+                    others = others, among = true).singleOrNull() ?: return
+                act.chooseOption(chooser, source, e.namesOf(card).ifEmpty { return })
+            } ?: act.chooseCardName(chooser, source, choice.filter))
             is Choice.Number -> NamedValue.Number(act.chooseNumber(chooser, source, e.value(choice.min), choice.max?.let { e.value(it) }))
             is Choice.Player -> {
                 val options = act.state.apnap().filter { e.matches(choice.filter, it) }

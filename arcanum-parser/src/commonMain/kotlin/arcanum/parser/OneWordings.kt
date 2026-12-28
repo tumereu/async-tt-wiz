@@ -219,10 +219,12 @@ internal object OnePhrases {
     }
 
     // snc chunk 08: "Each player who controls a multicolored creature draws a card." (checked as it resolves)
-    private val CONTROLS_A = Regex("""controls an? (.+)""")
+    // ori chunk 04: "each opponent who doesn't control an Elf"
+    private val CONTROLS_A = Regex("""(controls|doesn't control) an? (.+)""")
     private fun controlsA(text: String): Condition? {
         val m = CONTROLS_A.matchEntire(text) ?: return null
-        return Condition.Exists(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Tested))), atLeast = 1)
+        val controls = Condition.Exists(Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Tested))), atLeast = 1)
+        return if (m.groupValues[1] == "controls") controls else Condition.Not(controls)
     }
 
     /** "its controller has three or more poison counters" in a spell's later paragraph: "its" is the spell's one object target. */

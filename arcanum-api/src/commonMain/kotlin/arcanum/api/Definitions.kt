@@ -556,7 +556,14 @@ sealed interface Choice {
     @Serializable @SerialName("basic-land-type") data object BasicLandType : Choice
     /** A card type, one of [among] when given ("Choose artifact, creature, or land"). */
     @Serializable @SerialName("card-type") data class CardType(val among: List<arcanum.api.CardType>? = null) : Choice
-    @Serializable @SerialName("card-name") data class CardName(val filter: ObjectFilter) : Choice
+    @Serializable @SerialName("card-name") data class CardName(
+        val filter: ObjectFilter,
+        // ori
+        /** The name of one of these cards ("each opponent reveals their hand. You choose the name of a nonland card revealed this way"), a split
+         * card's being that of either half (CR 201.4b); with none matching [filter] no name is chosen (CR 609.3). Null: any card's name
+         * (CR 201.4). */
+        val from: arcanum.api.Objects? = null,
+    ) : Choice
     @Serializable @SerialName("number") data class Number(val min: Value, val max: Value? = null) : Choice
     @Serializable @SerialName("player") data class Player(val filter: PlayerFilter) : Choice
     /** Choose [min]..[max] objects matching [filter] (not targeting; [max] null: any number), from [from] when given

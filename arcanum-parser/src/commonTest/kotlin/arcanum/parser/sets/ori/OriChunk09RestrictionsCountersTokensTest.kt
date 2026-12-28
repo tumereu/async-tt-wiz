@@ -81,7 +81,7 @@ class OriChunk09RestrictionsCountersTokensTest {
         """,
     ) parsesTo abilities(
         static(Mechanic.CantBlock(ObjectFilter.Any)),
-        activated(cost(mana("{B}{B}"), CostPart.Exile(CostObjects.Choose(and(another, creature, cardFilter), n(2)), from = Zone.Graveyard)),
+        activated(cost(mana("{B}{B}"), CostPart.Exile(CostObjects.Choose(and(another, creature), n(2)), from = Zone.Graveyard)),
             move(Objects.Self, Zone.Battlefield, postBind = "returned")),
     )
 
@@ -165,7 +165,7 @@ class OriChunk09RestrictionsCountersTokensTest {
         """,
     ) parsesTo abilities(
         Ability.Activated(
-            cost(mana("{1}"), CostPart.Exile(CostObjects.Choose(and(or(instant, sorcery), cardFilter), n(1)), from = Zone.Graveyard)),
+            cost(mana("{1}"), CostPart.Exile(CostObjects.Choose(or(instant, sorcery), n(1)), from = Zone.Graveyard)),
             Instructions(modes = modes(
                 mode(
                     Step.Pay(cost = manaCost("{2}"), payer = Players.ControllerOf(target("spell")), bind = "paid"),
@@ -185,7 +185,8 @@ class OriChunk09RestrictionsCountersTokensTest {
         name = "Emberglass Mirroring",
         cost = "{3}{R}",
         type = "Enchantment",
-        text = "Whenever a nontoken creature you control enters, you may pay {R}. If you do, create a token that's a copy of that creature. That token gains haste. Exile it at the beginning of the next end step.",
+        text = "Whenever a nontoken creature you control enters, you may pay {R}. If you do, create a token that's a copy of that creature. " +
+            "That token gains haste. Exile it at the beginning of the next end step.",
     ) parsesTo abilities(
         triggered(enters(and(not(token), creature, you)),
             Step.Pay(manaCost("{R}"), payer = Players.You, bind = "paid"),

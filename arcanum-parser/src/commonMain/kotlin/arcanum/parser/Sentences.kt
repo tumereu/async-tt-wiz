@@ -3388,7 +3388,8 @@ internal class Sentences(
         })
         // chunk 45: "Activate only if this card is suspended" states the zone it works in (CR 113.6b)
         // dft chunk 16: "Sacrifice one or more artifacts": X can't be 0 (CR 107.3)
-        val minimumX = 1.takeIf { line.substring(0, colon).contains("Sacrifice one or more ") }
+        // ktk chunk 05r: and "Remove one or more +1/+1 counters from …"
+        val minimumX = 1.takeIf { line.substring(0, colon).let { "Sacrifice one or more " in it || "Remove one or more " in it } }
         // bro fixes: "this card from your graveyard" after a cost that sacrifices it is the new object there (CR 400.7j, 701.21a)
         val sacrificesSelf = cost.parts.any { it is CostPart.Sacrifice && it.what == CostObjects.Self }
         val read = if (sacrificesSelf && text.contains("this card from your graveyard")) selfAfterInGraveyard(instructions) else instructions
@@ -6890,6 +6891,32 @@ internal class Sentences(
             return listOf(Step.Do(delayed(arcanum.api.Trigger.On(EventPattern.StepBegins(step, PlayerFilter.You)), m.groupValues[1], Instructions(steps = inner))
                 .copy(duration = arcanum.api.Duration.UntilEndOfYourNextTurn, laterTurn = true)))
         }
+        // chunk 05r: End Hostilities: one event, so what is attached as it happens is destroyed whatever becomes of the creature (CR 608.2f, 701.8)
+        Ktk.DESTROY_ALL_AND_ALL_ATTACHED_TO.matchEntire(sentence)?.let { m ->
+            val first = Filters.noun(m.groupValues[1]) ?: return@let
+            val attached = Filters.all(Filters.noun(m.groupValues[2]) ?: return@let, ObjectFilter.Attached(to = Objects.Each(Filters.noun(m.groupValues[3]) ?: return@let)))
+            return listOf(Step.Do(Effect.Destroy(Objects.Each(ObjectFilter.Or(listOf(first, attached))))))
+        }
+        // chunk 05r: Incremental Growth: three different targets (CR 115.3); one instruction with one verb, so all the counters are put at once (CR 608.2c)
+        Ktk.PUT_COUNTERS_ON_THREE_TARGETS.matchEntire(sentence)?.let { m ->
+            val parts = m.groupValues.drop(1).chunked(3).map { (count, counter, noun) ->
+                Triple(Value.Fixed(Numbers.count(count) ?: return@let), Counters.kind(counter) ?: return@let, noun to (Filters.noun(noun) ?: return@let))
+            }
+            val names = mutableListOf<String>()
+            return listOf(Step.Simultaneously(parts.map { (count, kind, what) ->
+                val base = Filters.slotName(what.first)
+                val name = if (context.targets.none { it.name == base }) base else nextTargetName(base, context.targets.map { it.name })
+                context.targets += TargetSlot(name, TargetKind.Objects(what.second), min = Value.Fixed(1), max = Value.Fixed(1), distinctFrom = names.toList())
+                names += name
+                Step.Do(Effect.PutCounters(Objects.Target(name), kind, count))
+            }))
+        }
+        // chunk 05r: Burn Away: the graveyard of who controlled the creature as it last existed (CR 603.10a, 608.2h), every card in it as this resolves
+        Ktk.EXILE_ITS_PLAYERS_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val player = playersIn(m.groupValues[1], context) ?: return@let
+            return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))),
+                Destination(Zone.Exile))))
+        }
         // what it attacks is its controller's choice as it enters (CR 508.4)
         Ktk.RETURN_IT_TAPPED_AND_ATTACKING.matchEntire(sentence)?.let {
             val card = context.it ?: return@let
@@ -6902,6 +6929,10 @@ internal class Sentences(
 
     /** ktk: wordings of several sentences read as one; regexes in [Ktk]. */
     private fun ktkWhole(text: String, context: Context): List<Step>? {
+        // chunk 05r: Duneblast: as "Choose up to one creature, then destroy the rest." (chosen as it resolves, not targeted, CR 115.10, 608.2d)
+        Ktk.CHOOSE_UP_TO_DESTROY_THE_REST.matchEntire(text)?.let { m ->
+            return effect("Choose up to ${m.groupValues[1]} ${m.groupValues[2]}, then destroy the rest.", context)
+        }
         // chunk 05: Kheru Lich Lord: every sentence after the return is about the creature it put onto the battlefield (CR 608.2c, 400.7), so all of it
         // is part of "If you do": nothing waits for the end step when nothing was paid (CR 118.12)
         Ktk.MAY_PAY_IF_YOU_DO_RETURN_AT_RANDOM.matchEntire(text)?.let { m ->
@@ -18005,9 +18036,10 @@ internal class Sentences(
             return listOf(apply(listOf(Mechanic.DamageCantBePrevented(EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter()))), null))
         // gtc chunk 10: "Put a +1/+1 counter on target creature and untap it."
         Gtc.PUT_COUNTER_AND_UNTAP.matchEntire(sentence)?.let { m ->
-            val kind = Counters.kind(m.groupValues[1]) ?: return null
-            val objects = gtcSubject(m.groupValues[2], context) ?: return null
-            return listOf(Step.Do(Effect.PutCounters(objects, kind, Value.Fixed(1))), Step.Do(Effect.Untap(objects)))
+            val amount = Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
+            val kind = Counters.kind(m.groupValues[2]) ?: return null
+            val objects = gtcSubject(m.groupValues[3], context) ?: return null
+            return listOf(Step.Do(Effect.PutCounters(objects, kind, amount)), Step.Do(Effect.Untap(objects)))
         }
         // gtc chunk 10: "put a +1/+1 counter on enchanted creature." (lci chunk 06: also "equipped creature")
         Gtc.PUT_COUNTER_ON_ATTACHED.matchEntire(sentence)?.let { m ->
@@ -18044,8 +18076,10 @@ internal class Sentences(
         Gtc.MILL_COST.matchEntire(text)?.let { m -> return listOf(CostPart.Mill(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))) }
         Gtc.REMOVE_COUNTERS_COST.matchEntire(text)?.let { m ->
             val kind = Counters.kind(m.groupValues[2]) ?: return null
-            val amount = if (m.groupValues[1] == "one or more") Value.Announced("X") else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
             val among = m.groupValues[3].startsWith("among ")
+            // ktk chunk 05r: Retribution of the Ancients: "Remove X +1/+1 counters from among creatures you control" (X announced, 0 too, CR 107.3a, 602.2b)
+            val amount = if (m.groupValues[1] == "one or more" || m.groupValues[1] == "X" && among) Value.Announced("X")
+                else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
             val from = m.groupValues[3].removePrefix("among ")
             val objects = if (isSelf(from)) CostObjects.Self
                 else CostObjects.Choose(Filters.noun(from.removeArticle()) ?: return null, count = if (among) null else Value.Fixed(1))
@@ -23955,6 +23989,9 @@ internal class Sentences(
             // (the target's controller as it last existed, CR 608.2h)
             // eld chunk 05a: Bonecrusher Giant: "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's
             // controller." (the targeting spell, CR 115.10; its controller as it last existed if it has left the stack, CR 608.2h)
+            // ktk chunk 05r: Mindswipe: "Mindswipe deals X damage to that spell's controller." (the X announced, or one "where X is" defines)
+            val amount = if (m.groupValues[2] != "X") Value.Fixed(m.groupValues[2].toInt())
+                else context.definedX ?: Value.Announced("X").takeIf { isSpell || announcedX } ?: return@let
             if (m.groupValues[3] == "spell") {
                 val spell = when (context.event) {
                     is EventPattern.BecomesTarget -> Objects.EventObject(EventRole.Source)
@@ -23965,11 +24002,11 @@ internal class Sentences(
                         it.name.endsWith("spell") }?.let { Objects.Target(it.name) } ?: return@let
                     else -> return@let
                 }
-                return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(spell)), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)))
+                return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(spell)), amount, source = Objects.Self)))
             }
             val target = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects && it.min == Value.Fixed(1) }?.let { Objects.Target(it.name) }
             val that = context.that ?: (if (m.groupValues[3] == "permanent") target else null) ?: context.event?.let { Objects.EventObject(EventRole.Object) } ?: return@let
-            return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(that)), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)))
+            return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(that)), amount, source = Objects.Self)))
         }
         // fra chunk 09: "This planeswalker deals 2 damage to up to one target creature or planeswalker and 2 damage to target player."
         Fra.DEALS_DAMAGE_TO_UP_TO_ONE_AND_PLAYER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->

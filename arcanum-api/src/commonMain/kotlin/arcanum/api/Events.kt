@@ -310,6 +310,10 @@ sealed interface EventPattern {
     @Serializable @SerialName("mutates") data class Mutates(val objects: ObjectFilter) : EventPattern
     /** [objects] enlists a creature (CR 702.154c): roles object (the attacker) and other combatant (the creature it tapped). */
     @Serializable @SerialName("enlists") data class Enlists(val objects: ObjectFilter) : EventPattern
+    // dtk chunk 07
+    /** A creature matching [objects] fights (CR 701.14a), once for each creature that does; not when neither fights because one is no longer a
+     * creature on the battlefield (CR 701.14b). Role object: the creature. */
+    @Serializable @SerialName("fights") data class Fights(val objects: ObjectFilter) : EventPattern
     /** "Whenever the Ring tempts you" (CR 701.54d): once the player has chosen their Ring-bearer, or couldn't. Role object: the
      * creature chosen. */
     @Serializable @SerialName("ring-tempts") data class RingTempts(

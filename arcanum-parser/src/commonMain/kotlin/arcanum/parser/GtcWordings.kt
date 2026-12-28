@@ -141,7 +141,7 @@ internal object Gtc {
     val IF_ITS_A_PUT_ONTO_BATTLEFIELD_OTHERWISE_HAND = Regex("""If it's an? (.+?), put it onto the battlefield\. Otherwise, put it into your hand\.""")
     val EACH_OPPONENT_LOSES_TWO_TIMES_X = Regex("""Each opponent loses two times X life\.""")
     val UNTIL_EOT_BECOMES_WITH_BASE = Regex("""Until end of turn, (target|each) (.+?) (becomes .+|loses all abilities and becomes .+)\.""")
-    val BECOMES_COLOR_TYPE_BASE = Regex("""becomes an? ((?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))?) ([A-Z]\w+) with base power and toughness (\d+)/(\d+)""")
+    val BECOMES_COLOR_TYPE_BASE = Regex("""becomes an? ((?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))?) ([A-Z]\w+(?: [A-Z]\w+)*) with base power and toughness (\d+)/(\d+)""") // dtk chunk 08a: several subtypes
     val THAT_CREATURE_GETS_MINUS_FOR_EACH = Regex("""That creature gets (?:an additional )?-(\d+)/-(\d+) until end of turn for each (.+?) card in your graveyard\.""")
     val MAY_SWITCH_PT = Regex("""You may switch (.+?)'s power and toughness until end of turn\.""")
     val PUT_N_COUNTERS_ON_ATTACHED = Regex("""Put (two|three|four) (\S+) counters on enchanted creature\.""")
@@ -227,7 +227,7 @@ internal object Gtc {
     val BLOCKING_OR_BLOCKED_BY_HAVE = Regex("""Creatures blocking or blocked by (.+) have (.+)\.""")
     val TARGETABLE_DESPITE_HEXPROOF = Regex("""(.+) with hexproof can be the targets of spells and abilities you control as though they didn't have hexproof\.""")
     val MAY_LOOK_AT_EXILED_WITH = Regex("""You may look at cards exiled with (.+)\.""")
-    val MAY_PLAY_EXILED_WITH = Regex("""You may (play lands and cast spells from among|play|cast spells from among) cards exiled with (.+)\.""") // dom: cast
+    val MAY_PLAY_EXILED_WITH = Regex("""You may (play lands and cast spells from among|play lands from among|play|cast spells from among) cards exiled with ([^.]+)\.( You can't cast more than one spell this way each turn\.)?""") // dom: cast; dtk: lands only, one spell a turn
     val ENTERS_WITH_X_COUNTERS = Regex("""(.+) enters with X (\S+) counters on it, where X is (.+)\.""")
     val OTHERS_ENTER_WITH_COUNTERS_EQUAL_AND_AS = Regex("""(Each other .+) enters with a number of additional (\S+) counters on it equal to (.+?) and as an? (\w+) in addition to its other types\.""")
 }

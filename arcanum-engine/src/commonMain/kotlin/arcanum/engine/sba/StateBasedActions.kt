@@ -171,7 +171,7 @@ internal object StateBasedActions {
                     equipment -> hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, host)
                     fortification -> hostChars?.isType(CardType.Land) == true
                     else -> false
-                } && !protectedFrom(act, TargetRef.Object(host), id)
+                } && allowedOnto(act, id, host) && !protectedFrom(act, TargetRef.Object(host), id)
                 if (!legal) unattach += id
             }
             // CR 704.5q: +1/+1 and -1/-1 counters annihilate
@@ -208,12 +208,12 @@ internal object StateBasedActions {
         // fra: permanents the "legend rule" doesn't apply to
         battlefield.filter { view[it]?.characteristics?.supertypes?.contains(Supertype.Legendary) == true &&
             view[it]?.has { m -> m == Mechanic.LegendRuleDoesntApply } != true }
-            .groupBy { (view[it]?.controller ?: state.objOrThrow(it).owner) to view[it]?.characteristics?.name }
-            .filter { (key, ids) -> key.second != null && ids.size >= 2 }
+            .groupBy { view[it]?.controller ?: state.objOrThrow(it).owner }
+            .flatMap { (player, legends) -> sameNamed(legends) { view[it]?.characteristics?.name }.map { (name, ids) -> (player to name) to ids } }
             // cr 29, CR 101.4: the active player chooses first, then the others in turn order, each knowing the choices before
-            .toList().sortedBy { (key, _) -> state.apnap().indexOf(key.first) }
+            .sortedBy { (key, _) -> state.apnap().indexOf(key.first) }
             .forEach { (key, ids) ->
-                val kept = (act.ask { Decision.LegendRule(it, key.first, null, key.second!!, ids) } as Answer.Keep).kept
+                val kept = (act.ask { Decision.LegendRule(it, key.first, null, key.second, ids) } as Answer.Keep).kept
                 require(kept in ids) { "Keep one of $ids" }
                 toGraveyard += ids.filter { it != kept }
             }
@@ -263,6 +263,16 @@ internal object StateBasedActions {
         }
     }
 
+    // cr 38
+    /** CR 704.5j, 201.2a: the groups of two or more of one player's [legends] with the same name, each with the name they share. A permanent with two names
+     * (a Room with both doors unlocked, CR 709.5) is in a group for each: one that shares its left half's name and one that shares its right half's don't
+     * have the same name as each other. The same permanents sharing both names are one group. */
+    private fun sameNamed(legends: List<ObjectId>, nameOf: (ObjectId) -> String?): List<Pair<String, List<ObjectId>>> {
+        val byName = LinkedHashMap<String, MutableList<ObjectId>>()
+        legends.forEach { id -> nameOf(id)?.split(" // ")?.filter { it.isNotEmpty() }?.distinct()?.forEach { byName.getOrPut(it) { mutableListOf() } += id } }
+        return byName.entries.filter { it.value.size >= 2 }.groupBy({ it.value.toList() }, { it.key }).map { (ids, names) -> names.joinToString(" // ") to ids }
+    }
+
     /** Removing several objects from the same zone: each [Placed] index is its position once the ones before it in the
      * list are gone (removal applies in order). */
     private fun recomputeIndexes(act: Act, placed: List<Placed>): List<Placed> {
@@ -301,7 +311,7 @@ internal object StateBasedActions {
         val hostChars = view[hostId]?.characteristics
         return hostId != id && act.state.obj(hostId)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true &&
             (equipment && (hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, hostId)) ||
-                fortification && hostChars?.isType(CardType.Land) == true) && !protectedFrom(act, host, id)
+                fortification && hostChars?.isType(CardType.Land) == true) && allowedOnto(act, id, hostId) && !protectedFrom(act, host, id)
     }
 
     /**
@@ -357,6 +367,13 @@ internal object StateBasedActions {
             arcanum.engine.query.Evaluator(board, Context(a.controller, a.source ?: (host as? TargetRef.Object)?.id, a.names)).matches(p.from, attachment)
         }
     }
+
+    /** dtk chunk 07: whether [attachment]'s own restrictions ([Mechanic.CanAttachOnlyTo]) let it be attached to [host] (CR 301.5c, 701.3a). */
+    private fun allowedOnto(act: Act, attachment: ObjectId, host: ObjectId): Boolean =
+        act.view()[attachment]?.mechanics.orEmpty().all { a ->
+            val m = a.mechanic as? Mechanic.CanAttachOnlyTo ?: return@all true
+            act.evaluator(Context(a.controller, attachment)).matches(m.what, host)
+        }
 
     private fun canAttachTo(act: Act, equipment: ObjectId, host: ObjectId): Boolean =
         act.view()[equipment]?.mechanics.orEmpty().any { a ->

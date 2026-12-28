@@ -64,7 +64,7 @@ internal object GameEnd {
     fun over(s: GameState): Boolean = s.result != null
 
     /** The game ended (CR 104.1): nobody has priority any more; an open decision is dropped. What is still face down on the battlefield, the
-     * Stack and in the command zone is revealed to all players (cr 04, CR 708.9, 702.106e). */
+     * Stack and in the command zone, and the foretold cards, are revealed to all players (cr 04, CR 708.9, 702.106e, 702.143f). */
     fun close(recorder: Recorder) {
         val s = recorder.state
         s.players.forEach { revealFaceDown(recorder, it.id) }
@@ -206,7 +206,7 @@ internal object GameEnd {
      * not the second one-shot effect of an "until" (CR 610.3): it is no triggered ability, and what they exiled "until" something of theirs
      * left returns. Priority they held passes to the next player (CR 800.4a); passes made so far keep counting, theirs aside. An active
      * player's turn goes on without them (CR 800.4j). The initiative they had passes on (CR 727.4); their face-down permanents, spells and
-     * conspiracies are revealed (CR 708.9, 702.106e).
+     * conspiracies and their foretold cards are revealed (CR 708.9, 702.106e, 702.143f).
      */
     fun leave(recorder: Recorder, player: PlayerId) {
         endWhatIsTheirs(recorder, player)
@@ -234,7 +234,7 @@ internal object GameEnd {
             recorder.record(Change.StackItemRemoved(s.stackItems.getValue(id), s.stack.indexOf(id)))
         }
         // CR 708.9: their face-down permanents and spells are revealed to all players; CR 702.106e: so are their face-down
-        // conspiracies in the command zone
+        // conspiracies in the command zone; cr 36, CR 702.143f: and their foretold cards
         revealFaceDown(recorder, player)
         // Every object they own leaves the game
         val owned = owned(s, player)
@@ -263,10 +263,11 @@ internal object GameEnd {
         }
     }
 
-    /** [owner]'s face-down permanents, spells and conspiracies are revealed to all players (CR 708.9, 702.106e). */
+    /** [owner]'s face-down permanents, spells and conspiracies, and foretold cards still face down in exile, are revealed to all players (CR 708.9,
+     * 702.106e, 702.143f). */
     private fun revealFaceDown(recorder: Recorder, owner: PlayerId) {
         val faceDown = recorder.state.objects.values.filter { it.owner == owner && it.faceDown && (it.zone == Zone.Battlefield ||
-            it.zone == Zone.Stack || it.zone == Zone.Command) }.map { it.id }
+            it.zone == Zone.Stack || it.zone == Zone.Command || it.zone == Zone.Exile && arcanum.api.ObjectMark.Foretold in it.marks) }.map { it.id }
         if (faceDown.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(owner, faceDown)))
     }
 

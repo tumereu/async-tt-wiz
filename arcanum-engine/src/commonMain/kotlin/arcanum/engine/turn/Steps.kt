@@ -278,9 +278,13 @@ internal object Steps {
         // included, the first that player would take (614.10a)
         var skipped = s.turn.skippedTurns
         var extraAt = 0
+        // ktk: players who skip every extra turn ("If a player would begin an extra turn, that player skips that turn instead."); a skip of
+        // only their next turn waiting too is used up by the same turn, as with steps ([skip], CR 614.10a)
+        val skipExtra = if (s.turn.extraTurns.isEmpty()) emptySet() else Snapshot(s).view.players.values
+            .filter { p -> p.mechanics.any { it.mechanic == Mechanic.SkipExtraTurns } }.map { it.id }.toSet()
         while (extraAt < s.turn.extraTurns.size) {
             val p = s.turn.extraTurns[extraAt]
-            if (!s.player(p).lost && p !in skipped) break
+            if (!s.player(p).lost && p !in skipped && p !in skipExtra) break
             if (!s.player(p).lost) skipped = skipped - p
             extraAt++
         }
@@ -453,7 +457,17 @@ internal object Steps {
         arcanum.engine.action.Phasing.phaseInAttached(recorder, phasedIn)
         // reaudit cr 01: CR 502.2, 732.2: second, after phasing, whether day becomes night or night becomes day, in every untap step (an
         // additional one too): by the spells the previous turn's active player cast during that turn
-        previousTurnsPlayer(recorder.state)?.let { DayNight.untapCheck(recorder, it, recorder.state.turn.number - 1) }
+        val act = arcanum.engine.action.Act(recorder, arcanum.engine.action.Asker(answers, decisionId(s, active, "untap-choice").value))
+        fun waiting(n: arcanum.engine.action.NeedDecision): Progress {
+            recorder.rollback(mark)
+            return Progress.Waiting(Pending(n.decision, Continuation.TurnBased(TurnAction.Untap(answers))))
+        }
+        try {
+            // cr 36: with the permanents that transform as it does (CR 702.145b, e), which may ask something ("as this creature transforms into …")
+            previousTurnsPlayer(recorder.state)?.let { DayNight.untapCheck(act, it, recorder.state.turn.number - 1) }
+        } catch (n: arcanum.engine.action.NeedDecision) {
+            return waiting(n)
+        }
         val after = Snapshot(recorder.state)
         val untapping = recorder.state.battlefield.toList().filter { id ->
             val o = recorder.state.obj(id) ?: return@filter false
@@ -471,7 +485,6 @@ internal object Steps {
         // cr 08: the permanents whose stun counter's effect is applied before the one that removes another counter
         val stunFirst = mutableSetOf<arcanum.engine.state.ObjectId>()
         val allowed = try {
-            val act = arcanum.engine.action.Act(recorder, arcanum.engine.action.Asker(answers, decisionId(s, active, "untap-choice").value))
             // mkm: CR 502.3: the active player determines which permanents untap: "you may choose not to untap this creature"
             val optional = own.filter { id -> after.view[id]?.has { it == Mechanic.MayChooseNotToUntap } == true }
             val kept = if (optional.isEmpty()) emptyList()
@@ -489,8 +502,7 @@ internal object Steps {
                 }
             }
         } catch (n: arcanum.engine.action.NeedDecision) {
-            recorder.rollback(mark)
-            return Progress.Waiting(Pending(n.decision, Continuation.TurnBased(TurnAction.Untap(answers))))
+            return waiting(n)
         }
         allowed.forEach { id ->
             val o = recorder.state.obj(id) ?: return@forEach
@@ -533,9 +545,8 @@ internal object Steps {
         return left
     }
 
-    /** An answer to the untap step's choice of what untaps (CR 502.3): the untap step is redone with it, then the turn goes on. */
+    /** An answer to the untap step's choice of what untaps (CR 502.3), or of what transforms with day or night in it (CR 502.2): the untap step is redone with it, then the turn goes on. */
     fun resumeUntap(recorder: Recorder, action: TurnAction.Untap, answer: Answer): Progress {
-        require(answer is Answer.Objects || answer is Answer.Replacement) { "Choose the permanents that untap or don't" }
         (untap(recorder, action.answers + answer) as? Progress.Waiting)?.let { return it }
         return endStep(recorder, afterPriority = false)
     }
@@ -655,10 +666,36 @@ internal object Steps {
             s.obj(id)?.marks.orEmpty().filter { arcanum.api.MarkClear.EndOfTurn in arcanum.api.MarkRules.of(it).clears }
                 .forEach { recorder.record(Change.Status(id, StatusFlag.Marked(it), true, false)) }
         }
+        return cleanupChecks(recorder) { Perform.checks(recorder) }
+    }
+
+    /** CR 514.3a: [checks], the cleanup step's: players get priority when a state-based action was performed or a triggered ability put on the Stack. cr 36:
+     * not for what is checked with them but is neither (day or night transforming a permanent, CR 702.145c, f). */
+    private fun cleanupChecks(recorder: Recorder, checks: () -> Progress): Next {
         val before = recorder.changes.size
-        return when (val p = Perform.checks(recorder)) {
-            is Progress.Waiting -> Next.Wait(p)
-            Progress.Done -> if (recorder.changes.size > before) Next.Priority else Next.GoOn
+        val besides = recorder.besides
+        val progress = checks()
+        val acted = recorder.changes.size - before > recorder.besides - besides
+        return when (progress) {
+            is Progress.Waiting -> {
+                val waiting = progress.pending.continuation
+                Next.Wait(if (acted || waiting !is Continuation.StateBased) progress
+                    else Progress.Waiting(progress.pending.copy(continuation = waiting.copy(cleanup = true))))
+            }
+            Progress.Done -> if (acted) Next.Priority else Next.GoOn
+        }
+    }
+
+    /** cr 36: an answer to a decision of the cleanup step's checks before any state-based action was performed ([Continuation.StateBased.cleanup]): the
+     * checks go on, then the turn, or priority as [cleanupChecks] says. */
+    fun resumeCleanupChecks(recorder: Recorder, continuation: Continuation.StateBased, answer: Answer): Progress {
+        val next = cleanupChecks(recorder) {
+            (arcanum.engine.sba.StateBasedActions.resume(recorder, continuation, answer) as? Progress.Waiting) ?: Perform.checks(recorder)
+        }
+        return when (next) {
+            Next.GoOn -> endStep(recorder, afterPriority = false)
+            is Next.Wait -> next.progress
+            Next.Priority -> Progress.Done
         }
     }
 

@@ -196,6 +196,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
                 else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
+            stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
         ).inCombatOf(state)
     }
 

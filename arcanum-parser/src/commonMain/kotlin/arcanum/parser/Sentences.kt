@@ -2196,12 +2196,8 @@ internal class Sentences(
         CANT_BE_BLOCKED_BY.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             return Ability.Static(listOf(Mechanic.CantBeBlockedBy(Filters.noun(m.groupValues[2]) ?: return null)), affects = Affected.Objects(Objects.Self))
         }
-        // dsk chunk 03: "Unlock costs you pay cost {1} less." (the unlock special action, CR 709.5e)
-        UNLOCK_COSTS_LESS.matchEntire(line)?.let { m ->
-            val mana = ManaCost.parse(m.groupValues[1]) ?: return null
-            return Ability.Static(listOf(Mechanic.CostChange(Filters.all(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Unlock), ObjectFilter.ControlledBy(PlayerFilter.You)),
-                change = arcanum.api.CostChange.Less(mana, Value.Fixed(1)))), affects = Affected.Objects(Objects.Self))
-        }
+        // dsk chunk 03: "Unlock costs you pay cost {1} less."; dtk chunk 04: "Dash costs you pay cost {2} less …" (CR 601.2f, 118.9d)
+        Dtk.KEYWORD_COSTS_PAID_BY.matchEntire(line)?.let { return keywordCostsChange(it) }
         // mid chunk 09: Teferi's emblem: "You draw a card during each opponent's draw step." (right after the turn-based draw, not on the Stack, CR 504.1)
         Mid.DRAW_DURING_EACH_DRAW_STEP.matchEntire(line)?.let { m ->
             val count = if (m.groupValues[1] == "a card") 1 else Numbers.count(m.groupValues[1].removeSuffix(" cards")) ?: return null
@@ -6598,6 +6594,18 @@ internal class Sentences(
 
     /** vcube: reading the sentences after "choose an opponent at random". */
     private var vcubeRandomOpponent = false
+
+    /** dtk chunk 04: "[Keyword] costs you pay (your opponents pay) cost {N} less (more)": the unlock special action (CR 709.5e), or the total cost of
+     * the spells that player casts for the keyword's alternative cost, whatever its amount (CR 118.9d, 601.2f). */
+    private fun keywordCostsChange(m: MatchResult): Ability? {
+        val (name, payer, amount, direction) = m.destructured
+        val mana = ManaCost.parse(amount) ?: return null
+        val paidFor = if (name == "Unlock") listOf(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Unlock))
+            else listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.WasPaid(Dtk.ALTERNATIVE_COST_KEYWORDS[name] ?: return null, times = 1))
+        val by = ObjectFilter.ControlledBy(if (payer == "you") PlayerFilter.You else PlayerFilter.Opponent)
+        val change = if (direction == "less") arcanum.api.CostChange.Less(mana, Value.Fixed(1)) else arcanum.api.CostChange.More(mana, Value.Fixed(1))
+        return Ability.Static(listOf(Mechanic.CostChange(Filters.all(*paidFor.toTypedArray(), by), change = change)), affects = Affected.Objects(Objects.Self))
+    }
 
     /** dtk: single-sentence effects; regexes in [Dtk]. */
     private fun dtkEffect(sentence: String, context: Context): List<Step>? {
@@ -24740,7 +24748,6 @@ internal class Sentences(
         val PUT_ANY_NUMBER_WITH_DIFFERENT_FROM_AMONG = Regex("""Put any number of (.+?) with different (powers|mana values) from among them into your hand\.""")
         val EFFECT_IF_CONDITION = Regex("""(.+?) if (.+)\.""")
         // dsk chunk 03
-        val UNLOCK_COSTS_LESS = Regex("""Unlock costs you pay cost ((?:\{[^}]+\})+) less\.""")
         val UNLOCK_A_LOCKED_DOOR = Regex("""Unlock a locked door of (?:up to (\w+) )?(target |an? )(.+)\.""")
         /** A Room with at least one locked door (CR 709.5c). */
         val HAS_A_LOCKED_DOOR = ObjectFilter.Not(ObjectFilter.And(listOf(

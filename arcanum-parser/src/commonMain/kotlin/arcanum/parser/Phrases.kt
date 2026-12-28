@@ -2830,6 +2830,11 @@ internal object Values {
                 else -> arcanum.api.NumericProperty.ManaValue }
             return Value.Of(property, Objects.Bound(SACRIFICED), Combine.Single)
         }
+        // dtk chunk 05: "the exploited creature's toughness": the creature sacrificed in the event an exploit trigger is about, as it last existed
+        // (CR 702.110b, 608.2h)
+        Dtk.EXPLOITED_PROPERTY.matchEntire(text)?.let { m ->
+            return Value.Of(Dmr.property(m.groupValues[1]), Objects.EventObject(arcanum.api.EventRole.Object), Combine.Single)
+        }
         // mid chunk 01: "the total power of the sacrificed creatures" (each as it last existed, CR 608.2h)
         SACRIFICED_TOTAL.matchEntire(text)?.let { m ->
             val property = when (m.groupValues[1]) { "power" -> arcanum.api.NumericProperty.Power; "toughness" -> arcanum.api.NumericProperty.Toughness

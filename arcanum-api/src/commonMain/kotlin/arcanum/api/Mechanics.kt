@@ -188,6 +188,11 @@ sealed interface Mechanic {
     @Serializable @SerialName("cant-choose-as-target") data class CantChooseAsTarget(val what: ObjectFilter) : Mechanic
     /** What this Equipment or Fortification can be attached to besides the default (CR 301.5). */
     @Serializable @SerialName("can-attach-to") data class CanAttachTo(val what: ObjectFilter) : Mechanic
+    // dtk chunk 07
+    /** "This Equipment can be attached only to a creature with toughness 4 or greater": it can't be attached to anything that doesn't match
+     * [what], on top of the usual rules (CR 301.5, 701.3a, b), and becomes unattached from what no longer does (CR 301.5c, 704.5n). It
+     * restricts no targets: an equip ability may still target another creature, and then does nothing. */
+    @Serializable @SerialName("can-attach-only-to") data class CanAttachOnlyTo(val what: ObjectFilter) : Mechanic
 
     // ---- Combat restrictions and requirements (CR 508, 509) ----
     // dft
@@ -231,6 +236,10 @@ sealed interface Mechanic {
         override val stacking: Stacking get() = Stacking.Additive
     }
     @Serializable @SerialName("can-block-any-number") data object CanBlockAnyNumber : Mechanic
+    // dtk chunk 08a
+    /** Can block creatures matching [attackers] as though it had reach ("This creature can block Dragons as though it had reach"): what says that only
+     * creatures with reach (or flying) can block such a creature lets it block too (CR 609.4, 702.9b); it doesn't have reach (CR 702.17). */
+    @Serializable @SerialName("can-block-as-though-reach") data class CanBlockAsThoughReach(val attackers: ObjectFilter) : Mechanic
     // rna chunk 07a
     /** It adapts as though it had no +1/+1 counters on it: its adapt puts the counters even when it has some (CR 701.46a). From an effect
      * with uses ("The next time target creature adapts this turn, …", [Effect.ApplyMechanics.uses] 1) it applies to its next adapt, counters

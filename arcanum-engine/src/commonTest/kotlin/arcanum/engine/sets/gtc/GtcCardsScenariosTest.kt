@@ -230,6 +230,15 @@ class GtcCardsScenariosTest {
         }
     }
 
+    /** "One or more" can't be none, with counters there or not. */
+    // CR 107.3, 602.2b
+    @Test
+    fun vatCantRemoveNoCounters() = scenario {
+        alice.battlefield(vat, bear, "Forest", "Forest")
+        counters(bear, 1)
+        assertFailsWith<IllegalArgumentException> { alice.activates(vat, x = 0) }
+    }
+
     /** Attacking the first time: everything untaps and a second combat follows this one (the second attack doesn't
      * trigger it again). */
     // CR 500.8, 506.1

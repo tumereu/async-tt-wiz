@@ -1,0 +1,1 @@
+3: The legend rule now sees that a Room with one door unlocked has the same name as one with both unlocked, and tokens with no name can't be chosen as tokens with different names.

@@ -84,6 +84,10 @@ internal interface Board {
      * put into a zone applies to those). */
     fun testedAsCard(id: ObjectId): Boolean = false
 
+    // dtk chunk 08b
+    /** The abilities face-down permanent [id] would have if it were face up now (CR 702.37e, 708.8); none for a board without a view. */
+    fun faceUpAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = emptyList()
+
     /** Told before a power or toughness is read: the layer system tracks which effects read them (CR 613.8a). */
     fun readingPowerToughness() {}
 
@@ -200,7 +204,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
         // m21 fixes: each protection judged as its own ability sees it (its controller, source and names: a granted keyword reads its
         // granter's choice, CR 607.2d), as targeting and state-based actions do
-        return legal && board.appliedMechanicsOf(host).none { applied ->
+        // dtk chunk 07: "can be attached only to ..."
+        val allowed = mechanics.filterIsInstance<arcanum.api.Mechanic.CanAttachOnlyTo>().all { e.matches(it.what, host) }
+        return legal && allowed && board.appliedMechanicsOf(host).none { applied ->
             val p = applied.mechanic as? arcanum.api.Mechanic.Protection ?: return@none false
             Evaluator(board, Context(applied.controller, applied.source ?: host, applied.names)).matches(p.from, attachment)
         }
@@ -846,7 +852,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val root = item.origin?.root
             // mh2: a source that left (modular's "when it dies") is read as it last existed (CR 608.2h)
             item.origin is AbilityOrigin.Expansion && root != null &&
-                item.source?.let { s -> (characteristics(s) ?: lki(s)?.characteristics)?.abilities?.any { it.origin == root && (it.ability as? Keyword)?.kind == kind } } == true
+                // dtk chunk 08b: a face-down permanent shows no abilities; its morph cost is that of the keyword it would have face up (CR 702.37e)
+                item.source?.let { s -> (if (special && state.obj(s)?.let { it.faceDown && it.zone == Zone.Battlefield } == true) board.faceUpAbilities(s)
+                    else (characteristics(s) ?: lki(s)?.characteristics)?.abilities)?.any { it.origin == root && (it.ability as? Keyword)?.kind == kind } } == true
         } ?: true
         return kindOk && sourceOk && labelOk && keywordOk
     }
@@ -966,7 +974,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 (ca.allCreatureTypes && (cb.allCreatureTypes || creatureTypes(cb).isNotEmpty())) ||
                     (cb.allCreatureTypes && ta.isNotEmpty()) || ta.any { it in creatureTypes(cb) }
             }
-            SharedQuality.Name -> ca.name != null && ca.name == cb.name
+            SharedQuality.Name -> names(ca).let { na -> names(cb).any { it in na } } // cr 38, CR 201.2a: one name in common is enough
             SharedQuality.Controller -> board.controller(a) != null && board.controller(a) == board.controller(b) // snc
             SharedQuality.BasicLandType -> ca.subtypes.any { it in Subtypes.basicLandTypes && it in cb.subtypes }
             SharedQuality.PlaneswalkerType -> planeswalkerTypes(ca).any { it in planeswalkerTypes(cb) }
@@ -978,6 +986,13 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             SharedQuality.ManaCost -> manaCostKey(ca) != null && manaCostKey(ca) == manaCostKey(cb) // m20
         }
     }
+
+    /** cr 38: whether [id] can be one of some objects that differ in [quality]: one with no name isn't differently named from anything (CR 201.2b). */
+    fun canDiffer(quality: SharedQuality, id: ObjectId): Boolean = quality != SharedQuality.Name || namesOf(id).isNotEmpty()
+
+    /** cr 38: whether [ids] all differ in [quality] ("with different names"): no two share it, and for names each has one (CR 201.2b). */
+    fun allDiffer(quality: SharedQuality, ids: List<ObjectId>): Boolean =
+        ids.all { canDiffer(quality, it) } && ids.indices.none { i -> (0 until i).any { j -> shares(quality, ids[i], ids[j]) } }
 
     /** Its names: one, or each half's (CR 709.4a), or none (face down, CR 708.2a). */
     /** blb gaps: whether each of [ids] can stand for a different value of [quality] that it has ("for each card type, … a

@@ -97,7 +97,7 @@ internal object Hob {
     val MAY_HAVE_BASE_PT_BECOME = Regex("""[Yy]ou may have (.+?)'s base power and toughness become (\d+)/(\d+)(?: or (\d+)/(\d+))? until end of turn\.""")
     val MAY_DRAW_X_IF_YOU_DO_DISCARD = Regex("""You may draw X cards, where X is the amount of mana spent to cast that spell\. If you do, discard (\w+) cards\.""")
     val DISCARD_LAND_THIS_WAY_PUT_ONTO = Regex("""If you discard a land card this way, put it from your graveyard onto the battlefield tapped\.""")
-    val BECOMES_CREATURE_GAINS_QUOTED = Regex("""(.+?) becomes an? ([A-Z][a-z]+) creature in addition to its other types and gains "(.+)"\.""")
+    val BECOMES_CREATURE_GAINS_QUOTED = Regex("""(Until end of turn, )?(.+?) becomes an? ([A-Z]\w+(?: [A-Z]\w+)*) creature in addition to its other types and gains "(.+)"\.""") // dtk chunk 08a: until end of turn, several subtypes
 
     // hob chunk 08: wolves and ferocious
     val CANT_ATTACK_UNLESS_CONTROL = Regex("""(.+?) can't attack unless you control (\w+) or more (.+)\.""")

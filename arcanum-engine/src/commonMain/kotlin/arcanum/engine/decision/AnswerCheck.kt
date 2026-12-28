@@ -68,6 +68,8 @@ internal object AnswerCheck {
                 val subtype = expect<Answer.SubtypeChoice>(decision, answer).subtype
                 decision.among?.let { among(listOf(subtype), it, "a subtype offered") }
                 if (subtype.name.isBlank()) refuse("Name a subtype")
+                // cr 38, CR 205.3e: with no list given it is a creature type, and only an existing one
+                if (decision.among == null && !arcanum.engine.view.Subtypes.isCreatureType(subtype)) refuse("${subtype.name} isn't a creature type (CR 205.3e)")
             }
             is Decision.ChooseCardType -> among(listOf(expect<Answer.CardTypeChoice>(decision, answer).cardType), decision.among, "a card type offered")
             is Decision.ChooseCardName -> {

@@ -575,7 +575,9 @@ internal object Steps {
                 val options = pool.filter { act.state.obj(it) != null && e2.matches(choice.filter, it) &&
                     !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.causedBy)) &&
-                    (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) } + referred
+                    (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) &&
+                    // cr 38, CR 201.2b: "with different names": not one that has no name
+                    (choice.distinct == null || e2.canDiffer(choice.distinct!!, it)) } + referred
                 // gtc, dgm: "an artifact and a land": one object for each, all different, as many as can be (CR 701.21a, 609.3)
                 val oneEach = choice.oneEach?.let { filters -> { ids: List<ObjectId> -> standingForOneEach(e2, filters, ids) } }
                 // emn fixes, I-D18: with nothing to choose from, the number asked for stands: that none fits may be the chooser's to know
@@ -591,9 +593,7 @@ internal object Steps {
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }
                 // "with different powers": no two chosen share the quality (D32: a rule-breaking answer is refused)
                 choice.distinct?.let { quality ->
-                    require(chosen.indices.none { i -> (0 until i).any { j -> e2.shares(quality, chosen[i], chosen[j]) } }) {
-                        "The chosen objects must differ in $quality"
-                    }
+                    require(e2.allDiffer(quality, chosen)) { "The chosen objects must differ in $quality" }
                 }
                 // blb gaps: "for each card type, … a card of that type": each chosen object stands for a value of its own
                 choice.onePer?.let { quality ->

@@ -1845,6 +1845,11 @@ internal class Sentences(
         return instructions.copy(steps = instructions.steps.map { read(it) })
     }
 
+    /** ori chunk 07: [joined], a spell's paragraphs as one, with an "other" of the last one read as other than the target or the group an earlier
+     * paragraph named ("Regenerate target creature. …" / "Spell mastery — If …, also regenerate each other creature you control."): it can't mean
+     * other than the spell (CR 608.2c). Null when no "other" there refers to one. */
+    fun otherThanEarlier(joined: Instructions): Instructions? = otherThanTheGroupBefore(otherThanTheTarget(joined)).takeIf { it != joined }
+
     /** akh chunk 10: in a spell, "other" after an instruction about a group is other than that group ("Zombies you control get +2/+1
      * until end of turn. Other creatures you control get +1/+1 until end of turn.", CR 608.2c), as it can't mean other than the spell
      * ([otherThanTheTarget] first: a spell with one target means other than that one). akh fixes: the group is named before that
@@ -1888,6 +1893,7 @@ internal class Sentences(
             is Effect.Untap -> effect.objects
             is Effect.Move -> effect.objects
             is Effect.DealDamage -> effect.to.objects?.takeIf { effect.also.isEmpty() }
+            is Effect.Action -> (effect.action as? arcanum.api.KeywordAction.Regenerate)?.objects
             else -> null
         }
         else -> null
@@ -25862,6 +25868,7 @@ internal class Sentences(
             is Effect.Tap -> other(effect.objects)?.let { effect.copy(objects = it) }
             is Effect.Untap -> other(effect.objects)?.let { effect.copy(objects = it) }
             is Effect.Move -> other(effect.objects)?.let { effect.copy(objects = it) }
+            is Effect.Action -> (effect.action as? arcanum.api.KeywordAction.Regenerate)?.let { r -> other(r.objects)?.let { effect.copy(action = r.copy(objects = it)) } }
             else -> null
         } ?: return step
         return Step.Do(read)

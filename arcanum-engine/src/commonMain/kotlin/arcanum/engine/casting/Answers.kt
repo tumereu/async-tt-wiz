@@ -257,10 +257,11 @@ internal object Answers {
     private fun creatureTypes(plan: Plan): List<arcanum.api.Subtype> {
         val held = mutableMapOf<arcanum.api.Subtype, Int>()
         plan.snap.view.objects.values.forEach { o ->
-            o.characteristics?.subtypes.orEmpty().filter { arcanum.engine.view.Subtypes.kindOf(it) == arcanum.engine.view.SubtypeKind.Creature }
+            o.characteristics?.subtypes.orEmpty().filter { arcanum.engine.view.Subtypes.isCreatureType(it) }
                 .forEach { held[it] = (held[it] ?: 0) + if ((o.controller ?: o.owner) == plan.player) 1 else 0 }
         }
-        return held.entries.sortedWith(compareByDescending<Map.Entry<arcanum.api.Subtype, Int>> { it.value }.thenBy { it.key.name }).map { it.key } + arcanum.api.Subtype("any other type")
+        return held.entries.sortedWith(compareByDescending<Map.Entry<arcanum.api.Subtype, Int>> { it.value }.thenBy { it.key.name }).map { it.key } +
+            listOfNotNull(arcanum.engine.view.Subtypes.creatureTypes.firstOrNull { it !in held }) // one that nothing has
     }
 
     /** Every group of [size] of [among] in its order, with one of them more than once only when [again]; made as they are asked for. */

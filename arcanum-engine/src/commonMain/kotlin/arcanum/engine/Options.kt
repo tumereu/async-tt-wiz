@@ -25,7 +25,6 @@ import arcanum.engine.state.ManaUnit
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.setup.started
-import arcanum.engine.view.SubtypeKind
 import arcanum.engine.view.Subtypes
 
 /**
@@ -557,7 +556,7 @@ internal object Options {
     private fun creatureTypes(snap: Snapshot, player: PlayerId): List<Subtype> =
         snap.view.objects.values.sortedBy { if (it.controller == player || it.owner == player) 0 else 1 }
             .flatMap { it.characteristics?.subtypes.orEmpty() }.distinct()
-            .filter { Subtypes.kindOf(it) == SubtypeKind.Creature }.take(MAX_NAMES)
+            .filter { Subtypes.isCreatureType(it) }.take(MAX_NAMES)
 
     /** Names of cards in the game that match the decision's filter (CR 201.3). */
     private fun cardNames(snap: Snapshot, d: Decision.ChooseCardName): List<String> {

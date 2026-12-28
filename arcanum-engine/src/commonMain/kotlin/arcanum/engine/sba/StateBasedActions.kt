@@ -208,12 +208,12 @@ internal object StateBasedActions {
         // fra: permanents the "legend rule" doesn't apply to
         battlefield.filter { view[it]?.characteristics?.supertypes?.contains(Supertype.Legendary) == true &&
             view[it]?.has { m -> m == Mechanic.LegendRuleDoesntApply } != true }
-            .groupBy { (view[it]?.controller ?: state.objOrThrow(it).owner) to view[it]?.characteristics?.name }
-            .filter { (key, ids) -> key.second != null && ids.size >= 2 }
+            .groupBy { view[it]?.controller ?: state.objOrThrow(it).owner }
+            .flatMap { (player, legends) -> sameNamed(legends) { view[it]?.characteristics?.name }.map { (name, ids) -> (player to name) to ids } }
             // cr 29, CR 101.4: the active player chooses first, then the others in turn order, each knowing the choices before
-            .toList().sortedBy { (key, _) -> state.apnap().indexOf(key.first) }
+            .sortedBy { (key, _) -> state.apnap().indexOf(key.first) }
             .forEach { (key, ids) ->
-                val kept = (act.ask { Decision.LegendRule(it, key.first, null, key.second!!, ids) } as Answer.Keep).kept
+                val kept = (act.ask { Decision.LegendRule(it, key.first, null, key.second, ids) } as Answer.Keep).kept
                 require(kept in ids) { "Keep one of $ids" }
                 toGraveyard += ids.filter { it != kept }
             }
@@ -261,6 +261,16 @@ internal object StateBasedActions {
             val o = act.state.objOrThrow(id)
             if (o.bestowed) arcanum.engine.change.Changes.cast(act.state, id, o.castOrNone.copy(alternative = null))?.let(act::record)
         }
+    }
+
+    // cr 38
+    /** CR 704.5j, 201.2a: the groups of two or more of one player's [legends] with the same name, each with the name they share. A permanent with two names
+     * (a Room with both doors unlocked, CR 709.5) is in a group for each: one that shares its left half's name and one that shares its right half's don't
+     * have the same name as each other. The same permanents sharing both names are one group. */
+    private fun sameNamed(legends: List<ObjectId>, nameOf: (ObjectId) -> String?): List<Pair<String, List<ObjectId>>> {
+        val byName = LinkedHashMap<String, MutableList<ObjectId>>()
+        legends.forEach { id -> nameOf(id)?.split(" // ")?.filter { it.isNotEmpty() }?.distinct()?.forEach { byName.getOrPut(it) { mutableListOf() } += id } }
+        return byName.entries.filter { it.value.size >= 2 }.groupBy({ it.value.toList() }, { it.key }).map { (ids, names) -> names.joinToString(" // ") to ids }
     }
 
     /** Removing several objects from the same zone: each [Placed] index is its position once the ones before it in the

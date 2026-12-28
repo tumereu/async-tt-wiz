@@ -21981,11 +21981,15 @@ internal class Sentences(
         // rtr chunk 05: "Its controller reveals cards from the top of their library until they reveal a land card, then puts those
         // cards into their graveyard." after destroying a target (CR 701.20)
         Rtr.ITS_CONTROLLER_REVEALS_UNTIL.matchEntire(sentence)?.let { m ->
-            val target = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
-            val player = Players.ControllerOf(target)
-            val filter = Filters.noun(m.groupValues[1].removeArticle()) ?: return null
+            val player = if (m.groupValues[1].isEmpty()) {
+                Players.ControllerOf(context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null)
+            } else {
+                // dtk chunk 06: "that player" of a target "an opponent controls" is its controller ([thatPlayerOfTheTarget] in a spell, CR 608.2c)
+                context.targetInSelfZoneChange()?.let { Players.ControllerOf(it) } ?: playersIn("that player", context) ?: Players.EventPlayer
+            }
+            val filter = Filters.noun(m.groupValues[2].ifEmpty { m.groupValues[3] }.removeArticle()) ?: return null
             val reveal = Step.Do(Effect.RevealUntil(filter, library = player, count = Value.Fixed(1), reveal = true, foundBind = "found", restBind = "rest"))
-            if (m.groupValues[2].isEmpty()) return listOf(reveal)
+            if (m.groupValues[4].isEmpty()) return listOf(reveal)
             return listOf(reveal,
                 Step.Do(Effect.Move(Objects.Union(listOf(Objects.Bound("rest"), Objects.Bound("found"))), Destination(Zone.Graveyard))))
         }
@@ -24010,7 +24014,8 @@ internal class Sentences(
         val THAT_PLAYER = Regex("""That player (.+)\.""")
         val PUT_ON_TOP_OF_LIBRARY = Regex("""Put (it|target .+) on top of its owner's library\.""")
         // m21 chunk 04a: also "That creature's controller …", and without the graveyard tail (Transmogrify: the next sentence moves them)
-        val ITS_CONTROLLER_REVEALS_UNTIL = Regex("""(?:Its|That creature's) controller reveals cards from the top of their library until they reveal (an? .+?)(, then puts those cards into their graveyard)?\.""")
+        // dtk chunk 06: also "That player …" and "until a creature card is revealed" (Blessed Reincarnation)
+        val ITS_CONTROLLER_REVEALS_UNTIL = Regex("""(?:(?:Its|That creature's) controller|(That player)) reveals cards from the top of their library until (?:they reveal (an? .+?)|(an? .+?) is revealed)(, then puts those cards into their graveyard)?\.""")
         val RETURN_IT_UNDER_YOUR_CONTROL_AT_NEXT_END_STEP = Regex("""Return it to the battlefield under your control with an additional (\S+) counter on it at the beginning of the next end step\.""")
         val PUT_THAT_MANY_COUNTERS_ON_IT = Regex("""Put that many (\S+) counters on it\.""")
         val IT_DEALS_DAMAGE_EQUAL_TO_ITS_POWER = Regex("""It deals damage equal to its power to target (.+)\.""")

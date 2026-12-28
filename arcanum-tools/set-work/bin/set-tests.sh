@@ -49,6 +49,13 @@ if grep -q "FqNames can't be derived\|Could not perform incremental compilation"
   "$T/gradle-slot.sh" -Pkotlin.incremental=false -Pkotlin.incremental.multiplatform=false "${tasks[@]}" >"$log" 2>&1
   rc=$?
 fi
+# The full run's JVM and Wasm compiles together can outgrow the Kotlin daemon's heap (2026-12-28): once more, where what
+# already passed counts as up to date and only the rest compiles
+if [ $rc != 0 ] && grep -q "Not enough memory to run compilation\|java.lang.OutOfMemoryError\|GC overhead limit exceeded" "$log"; then
+  echo "(the compiler ran out of memory: running the rest once more)"
+  "$T/gradle-slot.sh" "${tasks[@]}" >"$log" 2>&1
+  rc=$?
+fi
 grep -E "^e: |error:|Compilation error|BUILD (SUCCESSFUL|FAILED)|No tests found|Execution failed for task" "$log" | head -20
 [ $full = 1 ] && python3 -I "$T/set-cards.py" "$CODE" --names >/dev/null
 python3 -I - "$CODE" "$out" "$full" <<'EOF'

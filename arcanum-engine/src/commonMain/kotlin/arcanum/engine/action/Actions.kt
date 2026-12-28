@@ -2097,6 +2097,9 @@ internal object Actions {
                 is Modification.EntersWithCounters -> if (mod.ifEntersAs.let { it != null && !e.matches(it, o.id) }) now
                     else now.copy(o = o.copy(counters = o.counters + CounterEntry(mod.kind, e.value(mod.amount), o.timestamp)))
                 Modification.Skip -> return null
+                // ori: "if a creature would enter and it wasn't cast, exile it instead" (CR 701.7b, 614.6): it never enters the battlefield, and a
+                // token anywhere else ceases to exist (CR 704.5d), so none is made
+                is Modification.ChangeDestination -> if (mod.to.zone == Zone.Battlefield) now else return null
                 // cr 22: its own "enters under the control of an opponent of your choice" (CR 616.1b, 614.12a): the player its "as enters" choice of
                 // this replacement chose just before, kept on the token's memory
                 is Modification.EntersUnderControlOf -> e.with(e.ctx.copy(enteringMemory = o.linked)).players(mod.players).firstOrNull()?.let { p ->

@@ -1,0 +1,1 @@
+3: A creature that fights itself is dealt damage once, milling as a cost is doubled like any other milling, a stolen Ring-bearer stops being one at once, and discovering with only lands left finds the last land.

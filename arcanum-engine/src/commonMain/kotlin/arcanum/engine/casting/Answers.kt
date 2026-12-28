@@ -374,7 +374,7 @@ internal object Answers {
     /** Whether the objects [part] asks its payer to choose can be found ([Plan.shortfall]); true for a part that asks for none. */
     private fun choosable(plan: Plan, part: CostPart): Boolean =
         Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
-            castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)?.let { plan.shortfall(it) == null } ?: true
+            castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)?.let { plan.shortfall(plan.orTappedPaying(part, it)) == null } ?: true
 
     /** Whether none of [ids] can't be sacrificed ([arcanum.api.Mechanic.CantBeSacrificed], CR 701.21a; znr chunk 07b: or can't for this cost,
      * [Costs.sacrificeBarred]). */

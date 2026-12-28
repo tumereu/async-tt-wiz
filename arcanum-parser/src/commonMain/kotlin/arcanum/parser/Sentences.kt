@@ -748,6 +748,11 @@ internal class Sentences(
         // khm chunk 11: Frenzied Raider, "you activate a boast ability" (CR 702.142a)
         if (text == "you activate an exhaust ability" || text == "you activate a boast ability") return arcanum.api.Trigger.On(EventPattern.Activate(ObjectFilter.Any,
             PlayerFilter.You, manaAbilities = true, label = if (text.endsWith("boast ability")) arcanum.api.AbilityLabel.Boast else arcanum.api.AbilityLabel.Exhaust)) to null
+        // ktk chunk 04: Herald of Anafenza: "you activate this creature's outlast ability": the ability the keyword stands for (CR 702.107a, 602.2)
+        Ktk.YOU_ACTIVATE_SELF_KEYWORD_ABILITY.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            return arcanum.api.Trigger.On(EventPattern.Activate(ObjectFilter.Is(Objects.Self), PlayerFilter.You,
+                ability = ObjectFilter.AbilityOf(keyword = arcanum.api.KeywordKind.byId(m.groupValues[2]) ?: return@let))) to null
+        }
         // dft chunk 12: "a player casts a spell they don't own" (its owner isn't its controller, the caster)
         if (text == "a player casts a spell they don't own") return arcanum.api.Trigger.On(EventPattern.Cast(ObjectFilter.Not(ObjectFilter.OwnedBy(
             PlayerFilter.Is(Players.ControllerOf(Objects.Tested)))), PlayerFilter.Any)) to null
@@ -1881,6 +1886,7 @@ internal class Sentences(
         mechanicStatic(line)?.let { return it }
         damageMultiplied(line)?.let { return it } // soi
         oriStatic(line)?.let { return it } // ori
+        ktkStatic(line)?.let { return it } // ktk
         lciStatic(line)?.let { return it } // lci
         woeStatic(line)?.let { return it } // woe
         ltrStatic(line)?.let { return it } // ltr
@@ -6743,6 +6749,44 @@ internal class Sentences(
         return null
     }
 
+    /** ktk: static lines; regexes in [Ktk]. */
+    private fun ktkStatic(line: String): Ability? {
+        // chunk 04: Ghostfire Blade: its cost is determined once its target is chosen (CR 601.2c, 601.2f, 602.2b); once, whoever activates it
+        Ktk.SELF_KEYWORD_ABILITY_COSTS_LESS_IF_TARGETS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val what = Filters.all(ObjectFilter.AbilityOf(keyword = arcanum.api.KeywordKind.byId(m.groupValues[2]) ?: return@let, source = ObjectFilter.Is(Objects.Self)),
+                ObjectFilter.Targets(Objects.Each(Filters.noun(m.groupValues[4]) ?: return@let)))
+            return Ability.Static(listOf(Mechanic.CostChange(what, arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[3]) ?: return@let, Value.Fixed(1)))),
+                affects = Affected.Objects(Objects.Self))
+        }
+        // chunk 04: Anafenza, the Foremost: a permanent is judged as it is on the battlefield, a card anywhere else by its own characteristics; only a
+        // card its owner's graveyard would get (CR 614.1a, 700.4, 404.1)
+        Ktk.WOULD_DIE_OR_CARD_TO_OPPONENTS_GRAVEYARD_EXILE.matchEntire(line)?.let { m ->
+            fun exiled(event: EventPattern) = Mechanic.Replacement(event, modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))
+            val card = Filters.all(Filters.noun(m.groupValues[2]) ?: return@let, ObjectFilter.OwnedBy(PlayerFilter.Opponent))
+            return Ability.Static(listOf(
+                exiled(EventPattern.ZoneChange(Filters.noun(m.groupValues[1]) ?: return@let, from = Zone.Battlefield, to = Zone.Graveyard)),
+                exiled(EventPattern.ZoneChange(card, to = Zone.Graveyard, notFrom = Zone.Battlefield))), affects = Affected.Objects(Objects.Self))
+        }
+        return null
+    }
+
+    /** ktk: single-sentence effects; regexes in [Ktk]. */
+    private fun ktkEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 04: Narset, Enlightened Master: the wording with "this turn" (the spell's own kind counts, CR 601.3e)
+        Ktk.UNTIL_EOT_MAY_CAST_KIND_FROM_AMONG.matchEntire(sentence)?.let { m ->
+            return effect("${m.groupValues[1].replaceFirstChar { it.uppercase() }} this turn${m.groupValues[2]}.", context)
+        }
+        // chunk 04: Rite of the Serpent: the creature targeted, as it last existed on the battlefield (CR 608.2h)
+        Ktk.IF_THAT_HAD_A_COUNTER.matchEntire(sentence)?.let { m ->
+            val that = context.targets.lastOrNull { it.what is TargetKind.Objects }?.takeIf { it.name.substringAfterLast(' ') == m.groupValues[1] }
+                ?.let { Objects.Target(it.name) } ?: return@let
+            val kind = Counters.kind(m.groupValues[2]) ?: return@let
+            val then = effect(m.groupValues[3].replaceFirstChar { it.uppercase() }, context) ?: return null
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(that, ObjectFilter.HasCounter(kind, atLeast = 1)), then = then))
+        }
+        return null
+    }
+
     /** ori: static lines; regexes in [Ori]. */
     private fun oriStatic(line: String): Ability? {
         // Alhammarret, High Arbiter: a replacement effect (CR 614.1c), done before anything else can happen; the name is kept (CR 607.2d)
@@ -6838,7 +6882,7 @@ internal class Sentences(
             val from = context.revealed.takeIf { context.chosen.isEmpty() } ?: return null
             return listOf(Step.Do(Effect.Move(Objects.Where(from, ObjectFilter.InZone(Zone.Library)), Destination(Zone.Graveyard))))
         }
-        return null
+        return ktkEffect(sentence, context)
     }
 
     /** ktk: a sentence that changes the steps before it; regexes in [Ktk]. */
@@ -14909,7 +14953,8 @@ internal class Sentences(
             if (filter != null && keywords?.contains(null) != true) {
                 val mechanics = listOf<Mechanic>(Mechanic.ModifyPowerToughness(change(m.groupValues[2]) ?: return null, change(m.groupValues[3]) ?: return null)) +
                     listOfNotNull(keywords?.let { Mechanic.GainAbilities(it.filterNotNull()) })
-                return listOf(Step.Do(Effect.ApplyMechanics(mechanics, arcanum.api.Affected.Objects(Objects.Each(filter)), arcanum.api.Duration.EndOfTurn)))
+                return listOf(Step.Do(Effect.ApplyMechanics(mechanics, arcanum.api.Affected.Objects(Objects.Each(filter)),
+                    if (m.groupValues[6] == "until your next turn") arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn)))
             }
         }
         SHUFFLE_INTO_OWNERS_LIBRARY.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
@@ -18710,6 +18755,8 @@ internal class Sentences(
         val (power, toughness) = pt ?: return null
         return listOf<Mechanic>(Mechanic.SetTypes(add = types, addSubtypes = subtypes.map { arcanum.api.SubtypeRef.Literal(Subtype(it)) },
             // CR 205.1b: a "[creature type] artifact creature" replaces only its creature types
+            // ktk chunk 04: Sarkhan, the Dragonspeaker: "becomes a legendary …" (a supertype it gains if it lacks it, CR 205.4b)
+            addSupertypes = listOfNotNull(arcanum.api.Supertype.Legendary.takeIf { text.startsWith("a legendary ") }),
             replaceTypes = !artifactCreature, replaceSubtypes = subtypes.isNotEmpty())) + listOfNotNull(colors?.let { Mechanic.SetColors(it) }) +
             Mechanic.SetPowerToughness(power, toughness) + listOfNotNull(keywords?.let { Mechanic.GainAbilities(it) })
     }
@@ -24457,7 +24504,7 @@ internal class Sentences(
         val ADD_MANA_FOR_EACH = Regex("""Add (\{.\}) for each (.+)\.""")
         // kld chunk 04, rix chunk 03: also "draw an additional card" (one card more than the draw step's, CR 504.1: a card like any
         // other; The Immortal Sun's draw-step trigger)
-        val DRAW = Regex("""Draw (a|an additional|one|two|three|four|five|six|seven) cards?\.""")
+        val DRAW = Regex("""Draw (a|an additional|one|two|three|four|five|six|seven)(?: additional)? cards?\.""") // ktk chunk 04: "two additional cards"
         val DISCARD = Regex("""[Dd]iscard (a|one|two|three|four|five|six|seven) cards?( at random)?\.""")
         // war chunk 02: "… token that's all colors" (read by [Tokens.spec])
         val CREATE_TOKEN = Regex("""[Cc]reate (.+ tokens?(?: with .+)?(?: that(?:'s| are) (?:tapped and attacking|all colors))?)\.""")
@@ -24714,7 +24761,8 @@ internal class Sentences(
         val SEARCH_LIBRARY_AND_OR_GRAVEYARD = Regex("""Search your (library and/or graveyard|graveyard, hand, and/or library) for (.+?) and put it onto the battlefield\.""")
         // stx chunk 03: also "If X is 1, …" (X equal to it)
         val IF_X_AT_LEAST = Regex("""If X is (\d+)( or more)?, (.+)""")
-        val GROUP_GETS_UNTIL_EOT = Regex("""(.+?) get ([+-](?:\d+|X))/([+-](?:\d+|X))(?: for each (.+?))?(?: and gain (.+?))? until end of turn\.""")
+        // ktk chunk 04: Sorin, Solemn Visitor: also "until your next turn"
+        val GROUP_GETS_UNTIL_EOT = Regex("""(.+?) get ([+-](?:\d+|X))/([+-](?:\d+|X))(?: for each (.+?))?(?: and gain (.+?))? (until end of turn|until your next turn)\.""")
         val SHUFFLE_INTO_OWNERS_LIBRARY = Regex("""Shuffle (.+) into its owner's library\.""")
         val DRAW_OR_DISCARD_X = Regex("""(Draw|Discard) X cards\.""")
         val RETURN_ANY_NUMBER_OF_TARGETS_TO_HAND = Regex("""Return any number of target (.+) to (their owners' hands|your hand)\.""") // hou chunk 03: your hand

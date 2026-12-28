@@ -491,7 +491,11 @@ internal object Filters {
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You)))
         }
         // dsk chunk 09: "creatures and/or enchantments you own"
-        OWNED.matchEntire(phrase)?.let { m -> noun(m.groupValues[1].replace(" and/or ", " or "))?.let { return and(it, ObjectFilter.OwnedBy(PlayerFilter.You)) } }
+        // ktk chunk 04: "a nontoken creature an opponent owns" (CR 108.3)
+        OWNED.matchEntire(phrase)?.let { m ->
+            val owner = if (m.groupValues[2] == "you own") PlayerFilter.You else PlayerFilter.Opponent
+            noun(m.groupValues[1].replace(" and/or ", " or "))?.let { return and(it, ObjectFilter.OwnedBy(owner)) }
+        }
         // akh sweep: not when "you control" ends the number the last alternative is compared with ("a land card or a creature card with mana value less
         // than or equal to the number of creatures you control"): the " or " split below owns it
         CONTROLLED.matchEntire(phrase)?.takeUnless { m -> GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(m.groupValues[1])?.let { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) } == true }?.let { m ->
@@ -893,7 +897,7 @@ internal object Filters {
     private val ON_THE_BATTLEFIELD = Regex("""(.+) on the battlefield""")
     private val CONTROLLED = Regex("""(.+) (you control|an opponent controls|you don't control|your opponents control|that player controls|defending player controls|enchanted player controls)""")
     // dsk chunk 09
-    private val OWNED = Regex("""(.+) you own""")
+    private val OWNED = Regex("""(.+) (you own|an opponent owns|your opponents own)""")
     private val CONTROLLED_NOT_OWNED = Regex("""(.+) you control but don't own""")
     // m20 chunk 03c
     private val NOT_OWNED = Regex("""(.+) (?:you don't own|owned by another player)""") // ori chunk 04: Kothophed

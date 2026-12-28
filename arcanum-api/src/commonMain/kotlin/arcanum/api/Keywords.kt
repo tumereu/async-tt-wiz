@@ -474,7 +474,7 @@ sealed interface Keyword : Ability {
     // sos
     /** Paradigm (CR 702.192): "If this is the first time a spell you control with this spell's name has resolved this game, at the
      * beginning of each of your precombat main phases for the rest of the game, create a copy of this object in exile. You may cast the copy
-     * without paying its mana cost" and "Exile this spell." [KeywordExpansions] writes it out. */
+     * without paying its mana cost" and "Exile this spell." Spell abilities: the engine does them as the spell finishes resolving. */
     @Serializable @SerialName("paradigm") data object Paradigm : Keyword, KeywordKind {
         override val kind: KeywordKind get() = this; override val id: String get() = "paradigm"
         override val text: String get() = "Paradigm"; override val rule: String get() = "702.192"

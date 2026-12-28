@@ -1108,7 +1108,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             // from which of the chosen objects each of those it takes from among them comes
             if (part is CostPart.RemoveCounters && picksCounters(part))
                 (counterProgress(kp.key, part, every && CounterCosts.counted(part.amount)) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
-            val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) } ?: return@forEach
+            val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(part, it)) } ?: return@forEach
             if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
         }
         if (isManaAbility) manaChoiceQuestion()?.let { return it }
@@ -1212,7 +1212,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             Costs.readsX(kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part))
         if (unannounced) return null
         if (choices.names[OBJECTS + kp.key] == null) {
-            Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }
+            Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(part, it)) }
                 ?.let(::shortfall)?.let { return it }
         }
         return if (Answers.payable(this, listOf(part))) null else "Can't pay ${Costs.describe(part)}"
@@ -1241,6 +1241,49 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return null
     }
 
+    // cr 37
+    /** [choice] for [part], a cost that takes a tapped permanent ("returning a tapped creature you control to its owner's hand", CR 702.188a), with the untapped
+     * ones that paying the mana can tap (for mana, convoke, improvise): mana abilities come before costs are paid and those are paid in any order
+     * (CR 601.2g, h), so it is tapped by the time it is returned. The payment must then tap it ([owedTaps]). */
+    fun orTappedPaying(part: CostPart, choice: Costs.ObjectChoice): Costs.ObjectChoice {
+        if (!Costs.takesTapped(part) || !paysMana) return choice
+        val untapped = snap.state.phasedIn.filter { it !in choice.options && snap.board.controller(it) == player && it != sourceId && snap.state.obj(it)?.tapped == false }
+        if (untapped.isEmpty()) return choice
+        val anyState = Costs.objectChoice(snap, player, if (isSpell) itemId else null, Costs.withoutTapped(part), eval, tappedByCost)?.options.orEmpty().toSet()
+        val tappable = untapped.filter { it in anyState && owedTaps(listOf(it)) != null }
+        return if (tappable.isEmpty()) choice else choice.copy(options = choice.options + tappable)
+    }
+
+    private val paysMana: Boolean get() = total.hasMana && manaToPay.symbols.isNotEmpty()
+
+    /** The untapped permanents chosen for a cost that takes tapped ones ([orTappedPaying]): the payment has to tap them. */
+    private val toTap: List<ObjectId> get() = total.parts.filter { Costs.takesTapped(it.part) }
+        .flatMap { (choices.names[OBJECTS + it.key] as? NamedValue.Objects)?.ids.orEmpty() }.filter { snap.state.obj(it)?.tapped == false }
+
+    /** Uses of a payment, with the player's own picks [picked] and none of [removed], that tap each of [ids] for it; empty when nothing has to be tapped or the
+     * picks do it, null when no payment does. */
+    fun owedTaps(ids: List<ObjectId> = toTap, picked: List<ManaUse> = emptyList(), removed: List<ManaUse> = emptyList()): List<ManaUse>? {
+        if (ids.isEmpty()) return emptyList()
+        if (!paysMana) return null
+        val kept = reserved.let { it.copy(leaving = it.leaving + ids) }
+        val all = Mana.options(snap, player, manaToPay, itemId, manaWays, manaAsAnyColor, kept, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom,
+            colorlessCost = total.hasColorless).filter { it !in removed && (!cantSpendMana || it is ManaUse.Special) }
+        val pins = mutableListOf<ManaUse>()
+        ids.forEach { id ->
+            if (picked.any { taps(it, id) }) return@forEach
+            pins += all.firstOrNull { use -> taps(use, id) && Mana.suggest(snap, player, manaToPay, itemId, manaWays, !cantSpendMana, manaAsAnyColor, kept, picked + pins + use, removed,
+                xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, colorlessCost = total.hasColorless).isNotEmpty() } ?: return null
+        }
+        return pins
+    }
+
+    /** Whether [use] taps [id] as it pays. */
+    private fun taps(use: ManaUse, id: ObjectId): Boolean = when (use) {
+        is ManaUse.Special -> use.way != ManaPaymentWay.ExileFromGraveyard && id in use.objects
+        is ManaUse.Ability -> use.source == id && Mana.tapsItself(snap, use)
+        else -> false
+    }
+
     /** [choice] for [kp] without the objects another part of its [Costs.usesOf] takes: those chosen for it, and (aer sweep) those it names
      * ("Sacrifice this creature, Sacrifice a creature"). */
     private fun notUsedByOthers(kp: KeyedPart, choice: Costs.ObjectChoice): Costs.ObjectChoice {
@@ -1261,7 +1304,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val open = total.parts.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
         return open.groupBy { Costs.usesOf(it.part) }.values.all { parts ->
             parts.size < 2 || Costs.eachHasItsOwn(parts.flatMap { kp ->
-                val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }
+                val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
                     ?: return@flatMap emptyList()
                 List(choice.min) { choice.options }
             })
@@ -1531,9 +1574,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         } ?: Decision.ChooseSubtype(id, player, sourceId, (q.part.choice as? arcanum.api.Choice.CreatureTypeAmong)?.among)
         is Question.Pay -> if (cantSpendMana) {
             Decision.ManaPayment(id, player, sourceId, q.cost, Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom)
-                .filter { it is ManaUse.Special || it is ManaUse.Life }, Mana.suggest(snap, player, q.cost, itemId, manaWays, canSpendMana = false, reserved = reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast))
+                .filter { it is ManaUse.Special || it is ManaUse.Life }, Mana.suggest(snap, player, q.cost, itemId, manaWays, canSpendMana = false, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast))
         } else Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom).let { options ->
-            val suggested = Mana.suggestion(snap, player, q.cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast)
+            val suggested = Mana.suggestion(snap, player, q.cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast)
             Decision.ManaPayment(id, player, sourceId, q.cost, options, suggested.uses,
                 costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
         }

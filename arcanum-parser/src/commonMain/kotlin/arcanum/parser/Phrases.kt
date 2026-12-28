@@ -993,6 +993,7 @@ internal object Filters {
         "foretell" to arcanum.api.Keyword.Foretell.Kind, // khm chunk 10: "card with foretell" (CR 702.143a)
         "emerge" to arcanum.api.Keyword.Emerge.Kind, // emn chunk 03: "a spell with emerge" (CR 702.119a)
         "kicker" to arcanum.api.Keyword.Kicker.Kind, // znr chunk 01: "card with a kicker ability" (CR 702.33a)
+        "awaken" to arcanum.api.Keyword.Awaken.Kind, // bfz chunk 06: "card with awaken" (CR 702.113a)
         "cycling" to arcanum.api.Keyword.Cycling.Kind, // iko chunk 01: "card with a cycling ability" (typecycling too, CR 702.29f)
         // hou chunk 07: Vizier of the Anointed, "a creature card with eternalize or embalm" (CR 702.128a, 702.129a)
         "eternalize" to arcanum.api.Keyword.Eternalize.Kind, "embalm" to arcanum.api.Keyword.Embalm.Kind)
@@ -1222,12 +1223,17 @@ internal object Events {
         BECOMES_BLOCKED_BY.matchEntire(text)?.let { m ->
             return EventPattern.BecomesBlocked(subject(m.groupValues[1], self) ?: return null, Filters.noun(m.groupValues[2]) ?: return null, perBlocker = true)
         }
+        // bfz chunk 06: "equipped creature becomes blocked by one or more colorless creatures" (once, however many of them block it, CR 509.3e)
+        BECOMES_BLOCKED_BY_ONE_OR_MORE.matchEntire(text)?.let { m ->
+            return EventPattern.BecomesBlocked(subject(m.groupValues[1], self) ?: return null, Filters.noun(m.groupValues[2]) ?: return null)
+        }
         BECOMES_BLOCKED.matchEntire(text)?.let { m -> return EventPattern.BecomesBlocked(subject(m.groupValues[1], self) ?: return null, ObjectFilter.Any) }
         // dsk chunk 11: "one or more creatures die" (a batch), "an opponent draws a card"
         DIE_PLURAL.matchEntire(text)?.let { m -> return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard) }
         // neo chunk 10: "one or more noncreature permanents are returned to hand" (from the battlefield to their owners' hands, CR 400.3)
         RETURNED_TO_HAND.matchEntire(text)?.let { m -> return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Hand) }
         if (text == "an opponent draws a card") return EventPattern.Draw(PlayerFilter.Opponent)
+        if (text == "a player draws a card") return EventPattern.Draw(PlayerFilter.Any) // bfz chunk 06
         // dsk chunk 10: "enchanted creature is dealt damage", "enchanted player is dealt damage", "this creature is dealt damage"
         // one chunk 10: "a source deals damage to this creature": the recipient of "is dealt damage", but once for each source's
         // damage (CR 603.2c), unlike "is dealt damage"
@@ -1716,6 +1722,7 @@ internal object Events {
     // dsk chunk 11
     private val DIE_PLURAL = Regex("""(one or more .+) die""")
     private val RETURNED_TO_HAND = Regex("""(one or more .+) are returned to hand""")
+    private val BECOMES_BLOCKED_BY_ONE_OR_MORE = Regex("""(.+) becomes blocked by one or more (.+)""")
     private val BECOMES_BLOCKED = Regex("""(.+) becomes blocked""")
     private val BECOMES_BLOCKED_BY = Regex("""(.+) becomes blocked by an? (.+)""")
     // dsk chunk 12

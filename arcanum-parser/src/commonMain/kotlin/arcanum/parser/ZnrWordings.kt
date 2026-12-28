@@ -37,7 +37,8 @@ internal object Znr {
     val QUOTED = Regex(""""([^"]+)"""")
     // znr chunk 04: Anticognition: "Counter target creature or planeswalker spell unless its controller pays {2}. If an opponent has eight or more
     // cards in their graveyard, instead counter that spell, then scry 2."
-    val COUNTER_UNLESS_PAYS_IF_INSTEAD_COUNTER_THEN = Regex("""Counter target (.+?) unless its controller pays (\{[^}]+\})\. If (.+?), instead counter that spell, then (.+)\.""")
+    // dtk chunk 07: also "counter that spell instead." alone (Silumgar's Scorn)
+    val COUNTER_UNLESS_PAYS_IF_INSTEAD_COUNTER_THEN = Regex("""Counter target (.+?) unless its controller pays (\{[^}]+\})\. If (.+?), (?:instead counter that spell, then (.+)|counter that spell instead)\.""")
     // znr chunk 04: Inscription of Abundance: "Target player gains X life, where X is the greatest power among creatures they control."
     val TARGET_PLAYER_GAINS_X_GREATEST_AMONG_THEY_CONTROL = Regex("""Target (player|opponent) gains X life, where X is the greatest (power|toughness) among (.+?) they control\.""")
     // znr chunk 05: Lullmage's Domination: "a creature whose controller has eight or more cards in their graveyard"

@@ -58,6 +58,10 @@ if [ $rc != 0 ] && grep -q "Not enough memory to run compilation\|java.lang.OutO
   rc=$?
 fi
 grep -E "^e: |error:|Compilation error|BUILD (SUCCESSFUL|FAILED)|No tests found|Execution failed for task" "$log" | head -20
+# a build that died without naming an error (killed, or its daemon lost) printed only "0 tests, 0 failed" (2026-12-28)
+if [ $rc != 0 ] && ! grep -qE "^e: |BUILD FAILED" "$log"; then
+  echo "Gradle ended with exit $rc without a result: the tests did not run. The end of its output:"; tail -15 "$log"
+fi
 [ $full = 1 ] && python3 -I "$T/set-cards.py" "$CODE" --names >/dev/null
 ran=(arcanum-parser)
 [ $full = 1 ] && ran=(arcanum-api arcanum-parser arcanum-engine)

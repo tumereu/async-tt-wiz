@@ -198,6 +198,9 @@ internal object Targeting {
         // mh3: a quality of the ability itself ("hexproof from activated and triggered abilities", CR 702.11d)
         is ObjectFilter.AbilityOf -> abilityMatches(e, filter, source, item, pendingKind)
         ObjectFilter.Category(arcanum.api.ObjectCategory.StackAbility) -> abilityMatches(e, filter, source, item, pendingKind)
+        // dtk chunk 08b: "spells" isn't an ability of a spell (a trigger on casting it, CR 113.7, 115.1)
+        ObjectFilter.Category(arcanum.api.ObjectCategory.Spell) -> source != null && e.matches(filter, source) &&
+            !abilityMatches(e, ObjectFilter.Category(arcanum.api.ObjectCategory.StackAbility), source, item, pendingKind)
         else -> source != null && e.matches(filter, source)
     }
 

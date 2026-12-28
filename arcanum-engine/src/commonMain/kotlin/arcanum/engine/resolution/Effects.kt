@@ -83,6 +83,8 @@ internal object Effects {
                 val b = scope.affected(effect.second).firstOrNull { creatureOnBattlefield(scope, it) }
                 if (a != null && b != null) {
                     val e = scope.eval()
+                    // dtk chunk 07: "Whenever a creature you control fights"
+                    act.record(Change.Happened(arcanum.engine.change.GameEvent.Fought(a, b)))
                     val result = Actions.damage(act, cause, listOf(
                         DamageDealt(a, TargetRef.Object(b), e.property(arcanum.api.NumericProperty.Power, a)),
                         DamageDealt(b, TargetRef.Object(a), e.property(arcanum.api.NumericProperty.Power, b)),

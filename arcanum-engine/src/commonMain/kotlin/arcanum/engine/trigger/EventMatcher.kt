@@ -396,6 +396,10 @@ internal object EventMatcher {
         is EventPattern.Enlists -> ((change as? Change.Happened)?.event as? GameEvent.Enlisted)
             ?.takeIf { e.matches(pattern.objects, it.attacker) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.attacker)), RoleObjects(EventRole.OtherCombatant, listOf(it.enlisted))))) }.orEmpty()
+        // dtk chunk 07, CR 701.14a, 603.2c: each creature that fought, once
+        is EventPattern.Fights -> ((change as? Change.Happened)?.event as? GameEvent.Fought)?.let { f ->
+            listOf(f.first, f.second).distinct().filter { e.matches(pattern.objects, it) }.map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it)))) }
+        }.orEmpty()
         // CR 701.54d: the Ring tempted a player; the creature chosen is the event's object
         is EventPattern.RingTempts -> ((change as? Change.Happened)?.event as? GameEvent.RingTempted)
             ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.chosen || it.bearer != null) }

@@ -84,6 +84,10 @@ internal interface Board {
      * put into a zone applies to those). */
     fun testedAsCard(id: ObjectId): Boolean = false
 
+    // dtk chunk 08b
+    /** The abilities face-down permanent [id] would have if it were face up now (CR 702.37e, 708.8); none for a board without a view. */
+    fun faceUpAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = emptyList()
+
     /** Told before a power or toughness is read: the layer system tracks which effects read them (CR 613.8a). */
     fun readingPowerToughness() {}
 
@@ -200,7 +204,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
         // m21 fixes: each protection judged as its own ability sees it (its controller, source and names: a granted keyword reads its
         // granter's choice, CR 607.2d), as targeting and state-based actions do
-        return legal && board.appliedMechanicsOf(host).none { applied ->
+        // dtk chunk 07: "can be attached only to ..."
+        val allowed = mechanics.filterIsInstance<arcanum.api.Mechanic.CanAttachOnlyTo>().all { e.matches(it.what, host) }
+        return legal && allowed && board.appliedMechanicsOf(host).none { applied ->
             val p = applied.mechanic as? arcanum.api.Mechanic.Protection ?: return@none false
             Evaluator(board, Context(applied.controller, applied.source ?: host, applied.names)).matches(p.from, attachment)
         }
@@ -846,7 +852,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val root = item.origin?.root
             // mh2: a source that left (modular's "when it dies") is read as it last existed (CR 608.2h)
             item.origin is AbilityOrigin.Expansion && root != null &&
-                item.source?.let { s -> (characteristics(s) ?: lki(s)?.characteristics)?.abilities?.any { it.origin == root && (it.ability as? Keyword)?.kind == kind } } == true
+                // dtk chunk 08b: a face-down permanent shows no abilities; its morph cost is that of the keyword it would have face up (CR 702.37e)
+                item.source?.let { s -> (if (special && state.obj(s)?.let { it.faceDown && it.zone == Zone.Battlefield } == true) board.faceUpAbilities(s)
+                    else (characteristics(s) ?: lki(s)?.characteristics)?.abilities)?.any { it.origin == root && (it.ability as? Keyword)?.kind == kind } } == true
         } ?: true
         return kindOk && sourceOk && labelOk && keywordOk
     }

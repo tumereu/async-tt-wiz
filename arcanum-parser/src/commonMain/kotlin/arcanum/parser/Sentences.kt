@@ -21062,7 +21062,9 @@ internal class Sentences(
             // enchantment. When you do, …"): the reflexive trigger needs the action done (CR 603.12)
             // war chunk 06: giving back the "it" the action named too (Regenerations Restored: "Then if this enchantment has no time counters on it,
             // exile it. When you do, …" read "exile it" inside the If first; the If's own reading then exiled "the exiled card")
-            if (first.lastOrNull() is Step.May || first.lastOrNull() is Step.If) {
+            // dtk fixes: nor after a delayed trigger ("At the beginning of the next end step, put it on the bottom of your library. When you do, …"): the
+            // action happens as that trigger resolves, so "when you do" is part of it, read by the delayed trigger's own rule (CR 603.7a, 603.12)
+            if (first.lastOrNull() is Step.May || first.lastOrNull() is Step.If || (first.lastOrNull() as? Step.Do)?.effect is Effect.CreateDelayedTrigger) {
                 while (context.targets.size > slots) context.targets.removeAt(context.targets.lastIndex)
                 context.it = itBefore
                 return@let

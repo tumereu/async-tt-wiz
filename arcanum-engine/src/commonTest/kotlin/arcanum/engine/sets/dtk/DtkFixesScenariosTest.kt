@@ -1,0 +1,309 @@
+package arcanum.engine.sets.dtk
+
+import arcanum.api.CounterKind
+import arcanum.api.Keyword
+import arcanum.api.TurnStep
+import arcanum.api.Zone
+import arcanum.engine.Engine
+import arcanum.engine.cards.Cards
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
+import arcanum.engine.input.CastWay
+import arcanum.engine.input.Input
+import arcanum.engine.scenario.Scenario
+import arcanum.engine.scenario.ScenarioPlayer
+import arcanum.engine.scenario.scenario
+import arcanum.engine.sets.ltr.alternativeOf
+import arcanum.engine.sets.ltr.playOut
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** DTK fixes: creatures put in for a turn, a creature turning itself face down, spells named like a card in the graveyard, and lower blitz and evoke costs. */
+class DtkFixesScenariosTest {
+    private val skiff = Cards.invent("Harbor Survey Skiff", "{6}", "Artifact Creature — Construct",
+        "Landfall — Whenever a land you control enters, you may put a creature card from your hand onto the battlefield. That creature gains haste. " +
+            "At the beginning of the next end step, put it on the bottom of your library. When you do, draw a card.", "4/4")
+    private val call = Cards.invent("Call the Fallen King", "{1}{B}", "Instant — Arcane", """
+        Return target legendary creature card from your graveyard to the battlefield. That creature gains haste. Exile it at the beginning of the next end step.
+        Splice onto Arcane {2}{B} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)
+    """.trimIndent())
+    private val rite = Cards.invent("Rite of Fleeting Embers", "{3}{R/G}", "Enchantment",
+        "{2}{R/G}: Reveal the top card of your library. If it isn't a creature card, put it into your graveyard. Otherwise, put that card onto the battlefield. " +
+            "That creature gains haste. Sacrifice it at the beginning of the next end step.")
+    private val ascent = Cards.invent("Echoing Ascent", "{1}{R}", "Enchantment", """
+        Whenever you cast an instant or sorcery spell that has the same name as a card in your graveyard, you may put a quest counter on this enchantment.
+        Whenever you cast an instant or sorcery spell while this enchantment has two or more quest counters on it, you may copy that spell. You may choose new targets for the copy.
+    """.trimIndent())
+    private val ravager = Cards.invent("Moody Ravager", "{6}{R}", "Creature — Beast", """
+        At the beginning of your upkeep, flip a coin. If you lose the flip, turn this creature face down.
+        Morph {5}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)
+    """.trimIndent(), "5/5")
+    private val wall = Cards.invent("Wall of Half-Truths", "{1}{U}", "Creature — Wall", """
+        Defender (This creature can't attack.)
+        {3}: Turn this creature face down.
+        Morph {U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)
+    """.trimIndent(), "0/5")
+    private val foreman = Cards.invent("Alley Foreman", "{2}{R}", "Creature — Devil Citizen", """
+        Blitz costs you pay cost {2} less (as long as this creature is on the battlefield).
+        Blitz {2}{R}
+    """.trimIndent(), "2/2")
+    private val herald = Cards.invent("Tidal Herald", "{2}{U}", "Creature — Merfolk Wizard", "Evoke costs you pay cost {2} less.", "2/2")
+
+    private val runner = Cards.invent("DtkFix Tavern Runner", "{4}{R}", "Creature — Devil Warrior", "Blitz {1}{R}{R}", "4/2")
+    private val visitor = Cards.invent("DtkFix Tidal Visitor", "{4}{U}", "Creature — Elemental", "Flying\nEvoke {1}{U}{U}", "3/3")
+    private val bear = Cards.invent("DtkFix Steppe Bear", "{0}", "Creature — Bear", "", "2/2")
+    private val king = Cards.invent("DtkFix Barrow King", "{4}{B}", "Legendary Creature — Zombie Noble", "", "5/4")
+    private val slay = Cards.invent("DtkFix Slaying", "{0}", "Instant", "Destroy target creature.")
+    private val balm = Cards.invent("DtkFix Quick Balm", "{0}", "Instant", "You gain 2 life.")
+    private val tonic = Cards.invent("DtkFix Quick Tonic", "{0}", "Instant", "You gain 3 life.")
+
+    private fun lands(name: String, count: Int): Array<String> = Array(count) { name }
+    private fun Scenario.stock() = players.forEach { it.library(*lands("Island", 4)) }
+    private fun Scenario.faceDown(name: String): Boolean = state.objOrThrow(card(name)).faceDown
+
+    /** Turns [name] face up for its morph cost, the only thing it can do (CR 702.37e). */
+    private fun Scenario.turnUp(name: String) {
+        perform(Engine.options(state, alice.id).filterIsInstance<Input.Activate>().single { it.source == card(name) })
+        while (pending is Decision.ManaPayment) answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+    }
+
+    /** The ways [player] can pay for casting [name], as the engine offers them. */
+    private fun Scenario.waysToCast(name: String, player: ScenarioPlayer = alice): List<CastWay> =
+        Engine.options(state, player.id).filterIsInstance<Input.Cast>().filter { it.card == card(name) }.map { it.way }.distinct()
+
+    // ---- A creature put onto the battlefield for a turn
+
+    // CR 603.7a, 603.12: the card is drawn at the end step, once the creature is on the bottom of the library, not as it is put onto the battlefield
+    @Test
+    fun theCardIsDrawnOnlyOnceTheCreatureIsInTheLibrary() = scenario(players = 3) {
+        stock()
+        alice.battlefield(skiff)
+        alice.hand("Forest", bear)
+        alice.plays("Forest")
+        playOut(bear)
+        expect {
+            bear.zone shouldBe Zone.Battlefield
+            bear hasKeyword Keyword.Haste.kind
+            skiff lacksKeyword Keyword.Haste.kind
+            alice.hand.size shouldBe 0
+        }
+        advanceTo(TurnStep.End)
+        playOut()
+        expect {
+            alice.hand.size shouldBe 1
+            alice.hand has "Island"
+        }
+        assertEquals(card(bear), state.player(alice.id).library.toList().last())
+    }
+
+    // CR 603.7c, 603.12: a creature that died, or none put in, isn't put into the library, so nothing is drawn
+    @Test
+    fun nothingIsDrawnWhenNothingIsPutIntoTheLibrary() = listOf(true, false).forEach { putIn -> scenario(players = 3) {
+        stock()
+        alice.battlefield(skiff)
+        alice.hand("Forest", bear, slay)
+        alice.plays("Forest")
+        if (putIn) playOut(bear) else playOut()
+        expect { bear.zone shouldBe if (putIn) Zone.Battlefield else Zone.Hand }
+        if (putIn) {
+            alice.casts(slay, target = bear)
+            playOut()
+        }
+        val inHand = state.player(alice.id).hand.toList().size
+        advanceTo(TurnStep.End)
+        playOut()
+        expect {
+            alice.hand.size shouldBe inHand
+            bear.zone shouldBe if (putIn) Zone.Graveyard else Zone.Hand
+        }
+    } }
+
+    // CR 611.2a, 603.7c: the returned creature can attack at once and is exiled at the end step, unless it died before
+    @Test
+    fun theReturnedLegendIsExiledUnlessItDied() = listOf(false, true).forEach { died -> scenario(players = 3) {
+        stock()
+        alice.battlefield("Swamp", "Swamp")
+        alice.graveyard(king)
+        alice.hand(call, slay)
+        alice.casts(call, target = king)
+        playOut()
+        expect {
+            king.zone shouldBe Zone.Battlefield
+            king hasKeyword Keyword.Haste.kind
+        }
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(king, defender = "carol")
+        if (died) {
+            alice.casts(slay, target = king)
+            playOut()
+        }
+        advanceTo(TurnStep.End)
+        playOut()
+        expect { king.zone shouldBe if (died) Zone.Graveyard else Zone.Exile }
+    } }
+
+    // CR 608.2c, 701.21a: a creature comes with haste and is sacrificed; another card is only put into the graveyard
+    @Test
+    fun theRevealedCreatureIsSacrificedAtTheEndStep() = listOf(bear, tonic).forEach { top -> scenario {
+        alice.battlefield(rite, *lands("Mountain", 3))
+        alice.library(top, *lands("Island", 3))
+        bob.library(*lands("Island", 4))
+        alice.activates(rite)
+        playOut()
+        expect { top.zone shouldBe if (top == bear) Zone.Battlefield else Zone.Graveyard }
+        if (top == bear) expect { bear hasKeyword Keyword.Haste.kind }
+        advanceTo(TurnStep.End)
+        playOut()
+        expect {
+            top.zone shouldBe Zone.Graveyard
+            rite.zone shouldBe Zone.Battlefield
+        }
+    } }
+
+    // ---- Spells named like a card in the graveyard
+
+    // CR 603.2, 707.10: only names in its controller's graveyard count; the spell that brings the second counter isn't copied, the next one is
+    @Test
+    fun theThirdSpellOfThatNameIsCopied() = scenario(players = 3) {
+        alice.battlefield(ascent)
+        alice.graveyard(balm)
+        carol.graveyard(tonic)
+        alice.hand(tonic, balm, balm, balm)
+        val quest = CounterKind.Named("quest")
+        alice.casts(tonic)
+        playOut()
+        expect {
+            ascent.counters(quest) shouldBe 0
+            alice.life shouldBe 23
+        }
+        for ((counters, life) in listOf(1 to 25, 2 to 27, 3 to 31)) {
+            alice.casts(balm)
+            playOut()
+            expect {
+                ascent.counters(quest) shouldBe counters
+                alice.life shouldBe life
+            }
+        }
+    }
+
+    // ---- Creatures turned face down
+
+    // CR 705.2, 708.2a: only a lost flip turns it over, into a 2/2
+    @Test
+    fun aLostFlipTurnsItFaceDown() = listOf(true, false).forEach { won -> scenario(players = 3) {
+        alice.battlefield(ravager)
+        random(Answer.CoinFlip(won))
+        beginStep(TurnStep.Upkeep)
+        settle()
+        playOut()
+        assertEquals(!won, faceDown(ravager))
+        expect { ravager.power shouldBe if (won) 5 else 2 }
+    } }
+
+    // CR 708.2a, 702.37e: face down it is a 2/2 without defender or its own ability, and its morph cost turns it up again
+    @Test
+    fun theWallTurnsDownAttacksAndTurnsUpAgain() = scenario {
+        stock()
+        alice.battlefield(wall, *lands("Island", 4))
+        alice.activates(wall)
+        playOut()
+        assertTrue(faceDown(wall))
+        expect {
+            wall.power shouldBe 2
+            wall.toughness shouldBe 2
+            wall lacksKeyword Keyword.Defender.kind
+        }
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(wall)
+        turnUp(wall)
+        assertFalse(faceDown(wall))
+        expect {
+            wall.power shouldBe 0
+            wall.toughness shouldBe 5
+            wall hasKeyword Keyword.Defender.kind
+        }
+    }
+
+    // ---- What blitz and evoke cost you pay
+
+    // CR 118.9d, 601.2f, 118.7a: {1}{R}{R} less {2} is {R}{R}: not one red mana, nor other colours
+    @Test
+    fun onlyTheGenericManaOfABlitzCostFalls() {
+        for ((lands, offered) in listOf(listOf("Mountain", "Mountain") to true, listOf("Mountain", "Forest", "Forest") to false, listOf("Mountain") to false)) scenario {
+            alice.battlefield(foreman, *lands.toTypedArray())
+            alice.hand(runner)
+            assertEquals(if (offered) listOf(alternativeOf(runner, Keyword.Blitz.Kind)) else emptyList(), waysToCast(runner))
+        }
+    }
+
+    // CR 118.7, 702.152a: paying the lowered cost is paying the blitz cost: haste, sacrificed at the end step, and a card drawn
+    @Test
+    fun aCheaperBlitzIsStillABlitz() = scenario(players = 3) {
+        stock()
+        alice.battlefield(foreman, "Mountain", "Mountain")
+        alice.hand(runner)
+        alice.casts(runner, way = alternativeOf(runner, Keyword.Blitz.Kind))
+        playOut()
+        expect {
+            runner.zone shouldBe Zone.Battlefield
+            runner hasKeyword Keyword.Haste.kind
+        }
+        advanceTo(TurnStep.End)
+        playOut()
+        expect {
+            runner.zone shouldBe Zone.Graveyard
+            alice.hand.size shouldBe 1
+        }
+    }
+
+    // CR 118.9d, 601.2f, 118.7a: likewise {1}{U}{U} is {U}{U}
+    @Test
+    fun onlyTheGenericManaOfAnEvokeCostFalls() {
+        for ((lands, offered) in listOf(listOf("Island", "Island") to true, listOf("Island", "Forest", "Forest") to false, listOf("Island") to false)) scenario {
+            alice.battlefield(herald, *lands.toTypedArray())
+            alice.hand(visitor)
+            assertEquals(if (offered) listOf(alternativeOf(visitor, Keyword.Evoke.Kind)) else emptyList(), waysToCast(visitor))
+        }
+    }
+
+    // CR 118.7, 702.74a: evoked for less it is still sacrificed as it enters
+    @Test
+    fun aCheaperEvokeIsStillAnEvoke() = scenario(players = 3) {
+        alice.battlefield(herald, "Island", "Island")
+        alice.hand(visitor)
+        alice.casts(visitor, way = alternativeOf(visitor, Keyword.Evoke.Kind))
+        playOut()
+        expect { visitor.zone shouldBe Zone.Graveyard }
+    }
+
+    // CR 118.9a, 601.2f: cast for its mana cost the spell isn't cheaper: with four lands only the keyword's cost can be paid
+    @Test
+    fun theManaCostStaysAsItIs() {
+        for ((reducer, land, spell) in listOf(Triple(foreman, "Mountain", runner), Triple(herald, "Island", visitor)))
+            for ((count, ways) in listOf(4 to 1, 5 to 2)) scenario {
+                alice.battlefield(reducer, *lands(land, count))
+                alice.hand(spell)
+                assertEquals(ways, waysToCast(spell).size)
+                assertEquals(ways == 2, CastWay() in waysToCast(spell))
+            }
+    }
+
+    // CR 109.5, 601.2f, 702.74a, 702.152a: each lowers only its own keyword's cost, and only what its controller pays
+    @Test
+    fun anotherKeywordsAndAnotherPlayersCostsStay() {
+        for ((reducer, land, spell) in listOf(Triple(herald, "Mountain", runner), Triple(foreman, "Island", visitor))) scenario {
+            alice.battlefield(reducer, land, land)
+            alice.hand(spell)
+            assertEquals(emptyList(), waysToCast(spell))
+        }
+        for ((reducer, land, spell) in listOf(Triple(foreman, "Mountain", runner), Triple(herald, "Island", visitor))) scenario(players = 3) {
+            alice.battlefield(reducer)
+            carol.battlefield(land, land)
+            carol.hand(spell)
+            turn(number = 3, active = carol)
+            assertEquals(emptyList(), waysToCast(spell, carol))
+        }
+    }
+}

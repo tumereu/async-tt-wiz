@@ -250,3 +250,22 @@ val notYours: ObjectFilter = ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFi
 /** "[objects] don't untap during their controllers' next untap steps" (CR 502.3) */
 fun doesntUntapNext(objects: Objects): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(objects),
     Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(objects))))
+
+// ---- Raid (an ability word, CR 207.2c)
+
+const val RAID: String = "Raid"
+/** "if you attacked this turn" (CR 508.1: declared one or more attackers) */
+val raid: Condition = Condition.HappenedThisTurn(EventPattern.Attack(you), atLeast = 1, measure = arcanum.api.Measure.Events)
+/** "Raid — When this creature enters, if you attacked this turn, [steps]" (an intervening "if", CR 603.4) */
+fun raidEnters(vararg steps: Step, targets: List<TargetSlot> = emptyList()): Ability =
+    triggered(entersSelf, *steps, targets = targets, interveningIf = raid, abilityWord = RAID)
+
+// ---- Outlast (CR 702.107) and Equipment (CR 301.5)
+
+/** Outlast with its reminder text, as printed. */
+fun outlastText(cost: String): String = "Outlast $cost ($cost, {T}: Put a +1/+1 counter on this creature. Outlast only as a sorcery.)"
+fun outlast(cost: String): Keyword = Keyword.Outlast(manaCost(cost))
+/** "with a +1/+1 counter on it" */
+val withP1p1: ObjectFilter = ObjectFilter.HasCounter(p1p1, atLeast = 1)
+fun equip(cost: String): Keyword = Keyword.Equip(manaCost(cost))
+val equippedCreature: Objects = Objects.AttachedTo(Objects.Self)

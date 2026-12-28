@@ -491,7 +491,11 @@ internal object Filters {
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You)))
         }
         // dsk chunk 09: "creatures and/or enchantments you own"
-        OWNED.matchEntire(phrase)?.let { m -> noun(m.groupValues[1].replace(" and/or ", " or "))?.let { return and(it, ObjectFilter.OwnedBy(PlayerFilter.You)) } }
+        // ktk chunk 04: "a nontoken creature an opponent owns" (CR 108.3)
+        OWNED.matchEntire(phrase)?.let { m ->
+            val owner = if (m.groupValues[2] == "you own") PlayerFilter.You else PlayerFilter.Opponent
+            noun(m.groupValues[1].replace(" and/or ", " or "))?.let { return and(it, ObjectFilter.OwnedBy(owner)) }
+        }
         // akh sweep: not when "you control" ends the number the last alternative is compared with ("a land card or a creature card with mana value less
         // than or equal to the number of creatures you control"): the " or " split below owns it
         CONTROLLED.matchEntire(phrase)?.takeUnless { m -> GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(m.groupValues[1])?.let { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) } == true }?.let { m ->
@@ -893,7 +897,7 @@ internal object Filters {
     private val ON_THE_BATTLEFIELD = Regex("""(.+) on the battlefield""")
     private val CONTROLLED = Regex("""(.+) (you control|an opponent controls|you don't control|your opponents control|that player controls|defending player controls|enchanted player controls)""")
     // dsk chunk 09
-    private val OWNED = Regex("""(.+) you own""")
+    private val OWNED = Regex("""(.+) (you own|an opponent owns|your opponents own)""")
     private val CONTROLLED_NOT_OWNED = Regex("""(.+) you control but don't own""")
     // m20 chunk 03c
     private val NOT_OWNED = Regex("""(.+) (?:you don't own|owned by another player)""") // ori chunk 04: Kothophed
@@ -993,6 +997,7 @@ internal object Filters {
         "foretell" to arcanum.api.Keyword.Foretell.Kind, // khm chunk 10: "card with foretell" (CR 702.143a)
         "emerge" to arcanum.api.Keyword.Emerge.Kind, // emn chunk 03: "a spell with emerge" (CR 702.119a)
         "kicker" to arcanum.api.Keyword.Kicker.Kind, // znr chunk 01: "card with a kicker ability" (CR 702.33a)
+        "awaken" to arcanum.api.Keyword.Awaken.Kind, // bfz chunk 06: "card with awaken" (CR 702.113a)
         "cycling" to arcanum.api.Keyword.Cycling.Kind, // iko chunk 01: "card with a cycling ability" (typecycling too, CR 702.29f)
         // hou chunk 07: Vizier of the Anointed, "a creature card with eternalize or embalm" (CR 702.128a, 702.129a)
         "eternalize" to arcanum.api.Keyword.Eternalize.Kind, "embalm" to arcanum.api.Keyword.Embalm.Kind)
@@ -1222,12 +1227,17 @@ internal object Events {
         BECOMES_BLOCKED_BY.matchEntire(text)?.let { m ->
             return EventPattern.BecomesBlocked(subject(m.groupValues[1], self) ?: return null, Filters.noun(m.groupValues[2]) ?: return null, perBlocker = true)
         }
+        // bfz chunk 06: "equipped creature becomes blocked by one or more colorless creatures" (once, however many of them block it, CR 509.3e)
+        BECOMES_BLOCKED_BY_ONE_OR_MORE.matchEntire(text)?.let { m ->
+            return EventPattern.BecomesBlocked(subject(m.groupValues[1], self) ?: return null, Filters.noun(m.groupValues[2]) ?: return null)
+        }
         BECOMES_BLOCKED.matchEntire(text)?.let { m -> return EventPattern.BecomesBlocked(subject(m.groupValues[1], self) ?: return null, ObjectFilter.Any) }
         // dsk chunk 11: "one or more creatures die" (a batch), "an opponent draws a card"
         DIE_PLURAL.matchEntire(text)?.let { m -> return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard) }
         // neo chunk 10: "one or more noncreature permanents are returned to hand" (from the battlefield to their owners' hands, CR 400.3)
         RETURNED_TO_HAND.matchEntire(text)?.let { m -> return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Hand) }
         if (text == "an opponent draws a card") return EventPattern.Draw(PlayerFilter.Opponent)
+        if (text == "a player draws a card") return EventPattern.Draw(PlayerFilter.Any) // bfz chunk 06
         // dsk chunk 10: "enchanted creature is dealt damage", "enchanted player is dealt damage", "this creature is dealt damage"
         // one chunk 10: "a source deals damage to this creature": the recipient of "is dealt damage", but once for each source's
         // damage (CR 603.2c), unlike "is dealt damage"
@@ -1718,6 +1728,7 @@ internal object Events {
     // dsk chunk 11
     private val DIE_PLURAL = Regex("""(one or more .+) die""")
     private val RETURNED_TO_HAND = Regex("""(one or more .+) are returned to hand""")
+    private val BECOMES_BLOCKED_BY_ONE_OR_MORE = Regex("""(.+) becomes blocked by one or more (.+)""")
     private val BECOMES_BLOCKED = Regex("""(.+) becomes blocked""")
     private val BECOMES_BLOCKED_BY = Regex("""(.+) becomes blocked by an? (.+)""")
     // dsk chunk 12
@@ -2822,6 +2833,11 @@ internal object Values {
             val property = when (m.groupValues[1]) { "power" -> arcanum.api.NumericProperty.Power; "toughness" -> arcanum.api.NumericProperty.Toughness
                 else -> arcanum.api.NumericProperty.ManaValue }
             return Value.Of(property, Objects.Bound(SACRIFICED), Combine.Single)
+        }
+        // dtk chunk 05: "the exploited creature's toughness": the creature sacrificed in the event an exploit trigger is about, as it last existed
+        // (CR 702.110b, 608.2h)
+        Dtk.EXPLOITED_PROPERTY.matchEntire(text)?.let { m ->
+            return Value.Of(Dmr.property(m.groupValues[1]), Objects.EventObject(arcanum.api.EventRole.Object), Combine.Single)
         }
         // mid chunk 01: "the total power of the sacrificed creatures" (each as it last existed, CR 608.2h)
         SACRIFICED_TOTAL.matchEntire(text)?.let { m ->

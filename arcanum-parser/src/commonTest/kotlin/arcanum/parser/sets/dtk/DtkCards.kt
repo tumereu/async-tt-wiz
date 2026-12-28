@@ -240,3 +240,9 @@ fun megamorph(cost: String): Keyword = Keyword.Megamorph(manaCost(cost))
 const val MEGAMORPH_TEXT: String = "(You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its megamorph cost and put a +1/+1 counter on it.)"
 /** "When this creature is turned face up" (CR 708.8: turning it face up isn't entering) */
 val turnedFaceUpSelf: Trigger = on(EventPattern.TurnedFaceUp(ObjectFilter.Is(Objects.Self)))
+
+// ---- Bolster (CR 701.39a)
+
+/** "Bolster N" */
+fun bolster(count: Value): Step = Step.Do(Effect.Action(KeywordAction.Bolster(count)))
+fun bolster(count: Int): Step = bolster(n(count))

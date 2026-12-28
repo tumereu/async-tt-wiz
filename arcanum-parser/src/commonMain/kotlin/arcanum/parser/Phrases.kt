@@ -1543,6 +1543,8 @@ internal object Events {
     private fun gtcEvent(text: String, self: Set<String>): EventPattern? {
         // dmu chunk 03: "this creature enlists a creature" (CR 702.154c)
         DMU_ENLISTS.matchEntire(text)?.let { m -> return EventPattern.Enlists(subject(m.groupValues[1], self) ?: return null) }
+        // dtk chunk 07: "a creature you control fights" (CR 701.14a)
+        Dtk.FIGHTS.matchEntire(text)?.let { m -> return EventPattern.Fights(subject(m.groupValues[1], self) ?: return null) }
         // gtc chunk 06: "this creature blocks" (once per combat, CR 509.3a); "a creature blocks"
         GTC_BLOCKS.matchEntire(text)?.let { m -> return EventPattern.Block(subject(m.groupValues[1], self) ?: return null, attacker = ObjectFilter.Any) }
         // gtc chunk 04: "a +1/+1 counter is put on this creature" (one event per counter put, CR 122.6); "this creature evolves"

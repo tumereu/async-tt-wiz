@@ -167,7 +167,7 @@ internal object StateBasedActions {
                     equipment -> hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, host)
                     fortification -> hostChars?.isType(CardType.Land) == true
                     else -> false
-                } && !protectedFrom(act, TargetRef.Object(host), id)
+                } && allowedOnto(act, id, host) && !protectedFrom(act, TargetRef.Object(host), id)
                 if (!legal) unattach += id
             }
             // CR 704.5q: +1/+1 and -1/-1 counters annihilate
@@ -297,7 +297,7 @@ internal object StateBasedActions {
         val hostChars = view[hostId]?.characteristics
         return hostId != id && act.state.obj(hostId)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true &&
             (equipment && (hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, hostId)) ||
-                fortification && hostChars?.isType(CardType.Land) == true) && !protectedFrom(act, host, id)
+                fortification && hostChars?.isType(CardType.Land) == true) && allowedOnto(act, id, hostId) && !protectedFrom(act, host, id)
     }
 
     /**
@@ -353,6 +353,13 @@ internal object StateBasedActions {
             arcanum.engine.query.Evaluator(board, Context(a.controller, a.source ?: (host as? TargetRef.Object)?.id, a.names)).matches(p.from, attachment)
         }
     }
+
+    /** dtk chunk 07: whether [attachment]'s own restrictions ([Mechanic.CanAttachOnlyTo]) let it be attached to [host] (CR 301.5c, 701.3a). */
+    private fun allowedOnto(act: Act, attachment: ObjectId, host: ObjectId): Boolean =
+        act.view()[attachment]?.mechanics.orEmpty().all { a ->
+            val m = a.mechanic as? Mechanic.CanAttachOnlyTo ?: return@all true
+            act.evaluator(Context(a.controller, attachment)).matches(m.what, host)
+        }
 
     private fun canAttachTo(act: Act, equipment: ObjectId, host: ObjectId): Boolean =
         act.view()[equipment]?.mechanics.orEmpty().any { a ->

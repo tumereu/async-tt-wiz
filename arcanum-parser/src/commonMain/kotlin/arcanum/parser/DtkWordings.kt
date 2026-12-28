@@ -14,6 +14,16 @@ internal object Dtk {
     val KEYWORD_COSTS_PAID_BY = Regex("""(\w+) costs (you|your opponents) pay cost ((?:\{[^}]+\})+) (less|more)(?: \(as long as this creature is on the battlefield\))?\.""")
     // dtk chunk 05: "all creatures your opponents control with toughness less than the exploited creature's toughness" (Profaner of the Dead)
     val EXPLOITED_PROPERTY = Regex("""the exploited creature's (power|toughness|mana value)""")
+    // dtk chunk 07: "This Equipment can be attached only to a creature with toughness 4 or greater." (Gate Smasher)
+    val CAN_BE_ATTACHED_ONLY_TO = Regex("""(.+?) can be attached only to an? (.+)\.""")
+    // dtk chunk 07: "attach this Aura to that creature" (Illusory Gains)
+    val ATTACH_SELF_TO_THAT = Regex("""[Aa]ttach (.+?) to (that (?:creature|permanent))\.""")
+    // dtk chunk 07: "a creature you control fights" (Foe-Razer Regent)
+    val FIGHTS = Regex("""(.+) fights""")
+    // dtk chunk 07: "you revealed a Dragon card or controlled a Dragon as you cast this spell" (Silumgar's Scorn)
+    val REVEALED_OR_CONTROLLED_AS_CAST = Regex("""you revealed an? (.+) card or controlled an? (.+) as you cast this spell""")
+    // dtk chunk 07: "Exile that token at end of combat." after "you may create a token ..." (Mirror Mockery)
+    val THAT_TOKEN_AT_LATER_STEP = Regex("""(?:Exile|Sacrifice) that token at (?:end of combat|the beginning of the next end step)\.""")
     /** The keywords whose cost is an alternative one a spell is cast for (CR 118.9), recorded as paid on the spell. */
     val ALTERNATIVE_COST_KEYWORDS: Map<String, KeywordKind> = listOf(Keyword.Dash.Kind, Keyword.Blitz.Kind, Keyword.Evoke.Kind, Keyword.Flashback.Kind)
         .associateBy { it.text }

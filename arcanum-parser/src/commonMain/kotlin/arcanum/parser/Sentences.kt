@@ -2198,6 +2198,10 @@ internal class Sentences(
         }
         // dsk chunk 03: "Unlock costs you pay cost {1} less."; dtk chunk 04: "Dash costs you pay cost {2} less …" (CR 601.2f, 118.9d)
         Dtk.KEYWORD_COSTS_PAID_BY.matchEntire(line)?.let { return keywordCostsChange(it) }
+        // dtk chunk 07: Gate Smasher (CR 301.5c, 701.3a)
+        Dtk.CAN_BE_ATTACHED_ONLY_TO.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            return Ability.Static(listOf(Mechanic.CanAttachOnlyTo(Filters.noun(m.groupValues[2]) ?: return null)), affects = Affected.Objects(Objects.Self))
+        }
         // mid chunk 09: Teferi's emblem: "You draw a card during each opponent's draw step." (right after the turn-based draw, not on the Stack, CR 504.1)
         Mid.DRAW_DURING_EACH_DRAW_STEP.matchEntire(line)?.let { m ->
             val count = if (m.groupValues[1] == "a card") 1 else Numbers.count(m.groupValues[1].removeSuffix(" cards")) ?: return null
@@ -4249,6 +4253,7 @@ internal class Sentences(
             is EventPattern.Explore -> other(event.objects)
             is EventPattern.Connive -> other(event.objects)
             is EventPattern.Mutates -> other(event.objects)
+            is EventPattern.Fights -> other(event.objects)
             is EventPattern.PlayLand -> other(event.lands)
             // "Whenever this creature is dealt damage, it deals …": "it" is this creature, the one dealt the damage
             is EventPattern.Damage -> other(event.source) && !(event.to.objects?.let { !other(it) } == true && damageThatRole(event) == EventRole.Object)
@@ -6624,6 +6629,27 @@ internal class Sentences(
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (who == "player") PlayerFilter.Any else PlayerFilter.Opponent)), who,
                 listOf(Step.Do(Effect.SetLife(Players.Bound(who), number))), together = true))
         }
+        // dtk chunk 07: Illusory Gains: the creature the trigger is about, or the target named before (CR 701.3a, 608.2c)
+        Dtk.ATTACH_SELF_TO_THAT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            return listOf(Step.Do(Effect.Attach(Objects.Self, arcanum.api.Recipients(objects = gtcSubject(m.groupValues[2], context) ?: return@let))))
+        }
+        return null
+    }
+
+    /** dtk: a sentence that changes the steps before it; regexes in [Dtk]. */
+    private fun dtkModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // dtk chunk 07: Mirror Mockery: "you may create a token .... Exile that token at end of combat.": the token the may created, so only if it did
+        // (CR 608.2c, 603.7a)
+        if (Dtk.THAT_TOKEN_AT_LATER_STEP.matches(sentence)) {
+            val may = steps.lastOrNull() as? Step.May ?: return null
+            val create = (may.steps.lastOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
+            if (create.count != Value.Fixed(1)) return null
+            val name = create.bind ?: CREATED_TOKEN
+            val before = context.it
+            context.it = Objects.Bound(name)
+            val later = effect(sentence, context) ?: run { context.it = before; return null }
+            return steps.dropLast(1) + may.copy(steps = may.steps.dropLast(1) + Step.Do(create.copy(bind = name)) + later)
+        }
         return null
     }
 
@@ -6777,6 +6803,7 @@ internal class Sentences(
                         then = listOf(Step.Do(Effect.LoseLife(opponent, Value.Fixed(m.groupValues[1].toInt())))))))
         }
         ktkModify(sentence, steps, context)?.let { return it } // ktk
+        dtkModify(sentence, steps, context)?.let { return it } // dtk
         return oriModify(sentence, steps, context)
     }
 
@@ -7573,7 +7600,8 @@ internal class Sentences(
         Znr.COUNTER_UNLESS_PAYS_IF_INSTEAD_COUNTER_THEN.matchEntire(text)?.let { m ->
             val condition = Conditions.condition(m.groupValues[3], self) ?: return null
             val cost = ManaCost.parse(m.groupValues[2]) ?: return null
-            val then = effect(m.groupValues[4].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            // dtk chunk 07: Silumgar's Scorn: "counter that spell instead."
+            val then = if (m.groupValues[4].isEmpty()) emptyList() else effect(m.groupValues[4].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             val spell = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             return listOf(Step.If(condition, then = listOf(Step.Do(Effect.Counter(spell))) + then,
                 otherwise = unlessPays(Players.ControllerOf(spell), Cost.mana(cost), listOf(Step.Do(Effect.Counter(spell))))))

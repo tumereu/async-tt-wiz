@@ -553,6 +553,8 @@ sealed interface GameEvent {
     /** [attacker] enlisted [enlisted]: tapped it as it attacked (CR 702.154a, c). cr 28: [instance]: the key of the enlist ability whose cost that
      * was, the only one whose linked ability triggers (CR 702.154d, 607.2h); empty when the attacker has lost it since. */
     @Serializable @SerialName("enlisted") data class Enlisted(val attacker: ObjectId, val enlisted: ObjectId, val instance: String? = null) : GameEvent
+    /** dtk chunk 07: [first] and [second] fought (CR 701.14a); the same creature twice when it fought itself (CR 701.14c). */
+    @Serializable @SerialName("fought") data class Fought(val first: ObjectId, val second: ObjectId) : GameEvent
     // afr
     /** [attacker] became an attacking creature as attackers were declared, with power [power] then (CR 508.1k); recorded right
      * after the declaration ([Change.Combat] with [Meaning.AttackersDeclared]). Pack tactics totals it. */

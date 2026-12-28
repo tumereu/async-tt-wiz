@@ -188,6 +188,11 @@ sealed interface Mechanic {
     @Serializable @SerialName("cant-choose-as-target") data class CantChooseAsTarget(val what: ObjectFilter) : Mechanic
     /** What this Equipment or Fortification can be attached to besides the default (CR 301.5). */
     @Serializable @SerialName("can-attach-to") data class CanAttachTo(val what: ObjectFilter) : Mechanic
+    // dtk chunk 07
+    /** "This Equipment can be attached only to a creature with toughness 4 or greater": it can't be attached to anything that doesn't match
+     * [what], on top of the usual rules (CR 301.5, 701.3a, b), and becomes unattached from what no longer does (CR 301.5c, 704.5n). It
+     * restricts no targets: an equip ability may still target another creature, and then does nothing. */
+    @Serializable @SerialName("can-attach-only-to") data class CanAttachOnlyTo(val what: ObjectFilter) : Mechanic
 
     // ---- Combat restrictions and requirements (CR 508, 509) ----
     // dft

@@ -200,7 +200,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
         // m21 fixes: each protection judged as its own ability sees it (its controller, source and names: a granted keyword reads its
         // granter's choice, CR 607.2d), as targeting and state-based actions do
-        return legal && board.appliedMechanicsOf(host).none { applied ->
+        // dtk chunk 07: "can be attached only to ..."
+        val allowed = mechanics.filterIsInstance<arcanum.api.Mechanic.CanAttachOnlyTo>().all { e.matches(it.what, host) }
+        return legal && allowed && board.appliedMechanicsOf(host).none { applied ->
             val p = applied.mechanic as? arcanum.api.Mechanic.Protection ?: return@none false
             Evaluator(board, Context(applied.controller, applied.source ?: host, applied.names)).matches(p.from, attachment)
         }

@@ -156,6 +156,12 @@ internal object AfrPhrases {
         Afr.REVEALED_OR_CHOSE_AS_CAST.matchEntire(text)?.takeIf { it.groupValues[1] == it.groupValues[2] }?.let {
             return Condition.Paid(null, times = 1, of = arcanum.api.Objects.Self)
         }
+        // dtk chunk 07: "you revealed a Dragon card or controlled a Dragon as you cast this spell": the optional reveal cost was paid (a copy keeps that,
+        // CR 707.10), or a Dragon was controlled as the spell was cast (never so for a copy, which isn't cast; CR 601.2i)
+        Dtk.REVEALED_OR_CONTROLLED_AS_CAST.matchEntire(text)?.let { m ->
+            val controlled = Conditions.condition("you control a ${m.groupValues[2]}") ?: return null
+            return Condition.Or(listOf(Condition.Paid(null, times = 1, of = arcanum.api.Objects.Self), Condition.AsCast(controlled)))
+        }
         return null
     }
 }

@@ -71,6 +71,26 @@ class ReauditCr39ScenariosTest {
         assertEquals(0, state.objOrThrow(card(ox)).damage)
     }
 
+    // ---- 4. Each opponent may mill (CR 701.17b)
+
+    private val offer = Cards.invent("Silt Offering C39", "{1}{B}", "Sorcery", "Each opponent may mill two cards.")
+
+    // CR 701.17b: Bob, with one card in his library, can't choose to mill two, so only Carol is asked
+    @Test
+    fun anOpponentWithTooFewCardsCantChooseToMill() = scenario(players = 3) {
+        alice.library("Island", "Island", "Island")
+        bob.library("Island")
+        carol.library("Island", "Island", "Island")
+        alice.hand(offer)
+        alice.castsWithoutCosts(offer)
+        allPass()
+        assertEquals(carol.id, decision<Decision.May>().player)
+        carol.answers(Answer.YesNo(true))
+        assertEquals(null, pending)
+        assertEquals(1, state.cardsIn(Zone.Library, bob.id).size)
+        assertEquals(1, state.cardsIn(Zone.Library, carol.id).size)
+    }
+
     // ---- 7. Milling as a cost (CR 701.17a, b, 614.1a)
 
     private val scholar = Cards.invent("Grave Scholar C39", "{1}{B}", "Creature — Human Wizard", "{T}, Mill two cards: Draw a card.", "1/3")

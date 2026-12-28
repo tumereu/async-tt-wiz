@@ -75,7 +75,7 @@ internal object Targeting {
         // ecl: "two target creature cards that share a creature type"
         slot.sharing?.let { q -> if (ids.any { a -> ids.any { b -> a != b && !e.shares(q, a, b) } }) return "The targets must share $q" }
         // spm: "up to six target creature cards with different names"
-        slot.distinct?.let { q -> if (ids.any { a -> ids.any { b -> a != b && e.shares(q, a, b) } }) return "The targets must differ in $q" }
+        slot.distinct?.let { q -> if (!e.allDiffer(q, ids.distinct())) return "The targets must differ in $q" }
         // fra: "up to one target … of each card type": each target stands for a value of its own
         slot.onePer?.let { q -> if (!e.eachStandsForOne(q, ids)) return "Each target must stand for a different $q" }
         // msh: "with total mana value 6 or less"

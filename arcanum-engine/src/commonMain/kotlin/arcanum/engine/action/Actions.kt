@@ -552,19 +552,15 @@ internal object Actions {
         val creature = CardType.Creature in face.types
         val battle = CardType.Battle in face.types
         if (!aura) {
-            val equipment = face.subtypes.any { it.name == "Equipment" } && !battle && (!creature || face.abilities.any { it is Keyword.Reconfigure })
-            val fortification = face.subtypes.any { it.name == "Fortification" } && !battle && !creature
-            if (named == null || !(equipment || fortification)) return Entering(true, null)
+            if (named == null || battle) return Entering(true, null)
             val host = (named as? TargetRef.Object)?.id
             val hostChars = host?.let { act.view()[it]?.characteristics }
-            val legal = host != null && host != id && act.state.obj(host)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true && when {
-                equipment -> hostChars?.isType(CardType.Creature) == true || face.abilities.any { a ->
+            val legal = host != null && host != id && act.state.obj(host)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true &&
+                arcanum.engine.sba.StateBasedActions.equipsOrFortifies(face.subtypes, creature, face.abilities.any { it is Keyword.Reconfigure }, hostChars) { face.abilities.any { a ->
                     (a as? arcanum.api.Ability.Static)?.mechanics.orEmpty().any { m ->
                         m is Mechanic.CanAttachTo && Evaluator(board, Context(controller, id)).matches(m.what, host)
                     }
-                }
-                else -> hostChars?.isType(CardType.Land) == true
-            } && face.abilities.all { a ->
+                } } && face.abilities.all { a ->
                 // dtk chunk 07: "can be attached only to ..."
                 (a as? arcanum.api.Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.CanAttachOnlyTo>()
                     .all { Evaluator(board, Context(controller, id)).matches(it.what, host) }
@@ -1482,8 +1478,13 @@ internal object Actions {
                 lifelink[d.source] = controller to ((lifelink[d.source]?.second ?: 0) + d.amount)
             }
         } }
-        lifeLosses.forEach { (player, losses) -> reduceLife(act, cause, player, losses, byDamage = true) }
-        lifelink.values.forEach { (player, amount) -> gainLife(act, cause, player, amount) }
+        // cr 40, CR 120.4c, d, 120.3f: the gains are results of the same event, so what looks at the life total it would leave ("damage that would
+        // reduce your life total to less than 1", "if your life total would be reduced to 0 or less") sees them too
+        val gains = lifelink.values.mapNotNull { (player, amount) -> lifeGain(act, cause, player, amount)?.let { player to it } }
+        lifeLosses.forEach { (player, losses) ->
+            reduceLife(act, cause, player, losses, byDamage = true, gained = gains.filter { it.first == player }.sumOf { it.second.amount })
+        }
+        gains.forEach { (player, gain) -> makeGain(act, player, gain) }
         Replacements.addLinked(act, linked)
         afterwards.forEach { it() }
         return DamageResult(dealt, dealt.sumOf { it.excess }, dealt.groupingBy { it.recipient }.fold(0) { n, d -> n + d.excess })
@@ -1745,17 +1746,29 @@ internal object Actions {
     // ---- Life (CR 119)
 
     /** [player] gains [amount] life (CR 119.3) unless they can't (CR 119.7); returns the life actually gained. */
-    fun gainLife(act: Act, cause: Cause?, player: PlayerId, amount: Int): Int {
-        if (amount <= 0 || act.state.player(player).lost) return 0
-        if (act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGainLife }) return 0
+    fun gainLife(act: Act, cause: Cause?, player: PlayerId, amount: Int): Int =
+        lifeGain(act, cause, player, amount)?.let { makeGain(act, player, it) } ?: 0
+
+    // cr 40
+    /** The life one source has a player gain, after its replacements (CR 119.10), not yet gained ([makeGain]). */
+    private class LifeGain(val amount: Int, val linked: List<WaitingTrigger>)
+
+    private fun makeGain(act: Act, player: PlayerId, gain: LifeGain): Int {
+        if (gain.amount > 0) act.record(Changes.life(act.state, player, gain.amount, listOf(Meaning.LifeGained)))
+        Replacements.addLinked(act, gain.linked)
+        return gain.amount
+    }
+
+    /** What [player] would gain of [amount] life after the replacements of that gain; null when they can't gain any. */
+    private fun lifeGain(act: Act, cause: Cause?, player: PlayerId, amount: Int): LifeGain? {
+        if (amount <= 0 || act.state.player(player).lost) return null
+        if (act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGainLife }) return null
         val linked = mutableListOf<WaitingTrigger>()
         val final = Replacements.apply(act, cause, amount, player, null,
             proposed = { n -> Changes.life(act.state, player, n, listOf(Meaning.LifeGained)) },
             modify = { n, r, _ -> modifyAmount(act, n, r) },
             instead = { r, instance -> runInstead(act, r, instance) }, linked = linked) ?: 0
-        if (final > 0) act.record(Changes.life(act.state, player, final, listOf(Meaning.LifeGained)))
-        Replacements.addLinked(act, linked)
-        return final.coerceAtLeast(0)
+        return LifeGain(final.coerceAtLeast(0), linked)
     }
 
     /** [player] loses [amount] life (CR 119.3); returns the life actually lost. */
@@ -1784,9 +1797,9 @@ internal object Actions {
      * mid fixes: [player] loses the life of [losses], those of one event (several sources' combat damage at once, CR 510.2), each recorded
      * as its own loss (CR 119.10), unless an "instead" replacement of their life total being reduced by them all applies ("If your life
      * total would be reduced to 0 or less, instead …", CR 614.1a, [EventPattern.LifeTotalReduced]): then none of it is lost. Returns the
-     * life lost.
+     * life lost. [gained]: the life the same event has them gain (lifelink, CR 120.4d), which the reduction is what is left after.
      */
-    private fun reduceLife(act: Act, cause: Cause?, player: PlayerId, losses: List<LifeLoss>, byDamage: Boolean = false): Int {
+    private fun reduceLife(act: Act, cause: Cause?, player: PlayerId, losses: List<LifeLoss>, byDamage: Boolean = false, gained: Int = 0): Int {
         val total = losses.sumOf { it.amount.coerceAtLeast(0) }
         // mh1 chunk 06a: a replacement of a reduction by damage only ("damage that would reduce your life total …", CR 120.3a) leaves other
         // losses alone
@@ -1795,10 +1808,10 @@ internal object Actions {
         var final = total
         if (total > 0 && Replacements.candidates(act, cause).any { applies(it) }) {
             val linked = mutableListOf<WaitingTrigger>()
-            val life = act.state.player(player).life
+            val life = act.state.player(player).life + gained
             // mh1 chunk 06a: "… reduces it to 1 instead": the reduction leaves that much life (CR 614.1a)
             val result = Replacements.apply(act, cause, total, player, null,
-                proposed = { n -> Changes.life(act.state, player, -n, listOf(Meaning.LifeLost)) },
+                proposed = { n -> Changes.life(act.state, player, gained - n, listOf(Meaning.LifeLost)) },
                 modify = { n, r, _ -> r.mechanic.modify.filterIsInstance<Modification.ReduceLifeTo>().fold(n) { a, m -> minOf(a, (life - m.life).coerceAtLeast(0)) } },
                 instead = { r, instance -> runInstead(act, r, instance) }, linked = linked,
                 skip = { r, _ -> !applies(r) })

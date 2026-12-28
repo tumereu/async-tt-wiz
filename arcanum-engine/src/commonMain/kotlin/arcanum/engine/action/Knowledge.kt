@@ -1,6 +1,8 @@
 package arcanum.engine.action
 
 import arcanum.api.Mechanic
+import arcanum.api.Objects
+import arcanum.api.Players
 import arcanum.api.Zone
 import arcanum.engine.change.Change
 import arcanum.engine.change.GameEvent
@@ -168,11 +170,19 @@ internal object Knowledge {
             }
         }
         val toObjects = view.objects.values.flatMap { o ->
-            o.mechanics.mapNotNull { applied ->
-                val m = applied.mechanic as? Mechanic.MayLookAt ?: return@mapNotNull null
-                o.id to (if (m.reveal) null else applied.controller)
+            o.mechanics.flatMap { applied ->
+                val m = applied.mechanic as? Mechanic.MayLookAt ?: return@flatMap emptyList()
+                if (m.reveal) listOf(o.id to null) else lookers(state, board, applied, m).map { o.id to it }
             }
         }
         return (toPlayers + toObjects).filter { state.obj(it.first) != null }.distinct()
+    }
+
+    /** cr 40: who may look at the card [m] is given to ([Mechanic.MayLookAt.by]). "The player who controls the permanent that exiled this card"
+     * (CR 702.75a) is nobody once that permanent has left the battlefield: it is a new object then (CR 400.7). */
+    private fun lookers(state: GameState, board: arcanum.engine.query.Board, applied: arcanum.engine.view.AppliedMechanic, m: Mechanic.MayLookAt): List<PlayerId> {
+        val by = m.by ?: return listOf(applied.controller)
+        if (by == Players.ControllerOf(Objects.Self) && applied.source?.let { state.obj(it) } == null) return emptyList()
+        return arcanum.engine.query.Evaluator(board, arcanum.engine.query.Context(applied.controller, applied.source, applied.names)).players(by)
     }
 }

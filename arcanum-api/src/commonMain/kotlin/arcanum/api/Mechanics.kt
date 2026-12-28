@@ -614,8 +614,9 @@ sealed interface Mechanic {
         val anyType: Boolean = false,
     ) : Mechanic
     /** May look at [objects] ("you may look at the top card of your library any time"); [reveal]: it's revealed to all
-     * instead ("play with the top card of your library revealed"). */
-    @Serializable @SerialName("may-look-at") data class MayLookAt(val objects: Objects, val reveal: Boolean = false) : Mechanic
+     * instead ("play with the top card of your library revealed"). [by]: given to a card, who may look at it now (cr 40: "The player who controls the
+     * permanent that exiled this card may look at this card in the exile zone", CR 702.75a); null: the controller of what gives it. */
+    @Serializable @SerialName("may-look-at") data class MayLookAt(val objects: Objects, val reveal: Boolean = false, val by: Players? = null) : Mechanic
     // otj
     /** The affected cards' [keyword] abilities function in [zone] too, not only where that keyword works ("You may plot nonland cards
      * from the top of your library", CR 702.170f, 113.6): its special action is taken from there, the card moving from that zone as

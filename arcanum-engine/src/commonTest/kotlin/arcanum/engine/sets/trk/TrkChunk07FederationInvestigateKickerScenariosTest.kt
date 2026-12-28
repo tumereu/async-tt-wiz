@@ -10,7 +10,6 @@ import arcanum.engine.decision.Decision
 import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.blb.resolveAll
-import arcanum.engine.view.Subtypes
 import kotlin.test.Test
 
 /** Star Trek chunk 07 in play: Federation (the number of creature types among non-Borg creatures you control, CR 205.3m; a changeling brings
@@ -94,7 +93,7 @@ class TrkChunk07FederationInvestigateKickerScenariosTest {
         alice.battlefield(census, mimic)
         alice.activates(census)
         resolveAll()
-        expect { alice.life shouldBe 20 + Subtypes.creatureTypeCount }
+        expect { alice.life shouldBe 20 + 367 }
     }
 
     private fun Scenario.solvarAtCombat(vararg creatures: String, library: Int) {

@@ -10,7 +10,7 @@ import kotlin.test.Test
 
 /** TRK chunk 04: "Strange new worlds" (the number of differently named lands you control, CR 201.2) and the cards around it. */
 class TrkChunk04StrangeNewWorldsTest {
-    private val named = Value.CountDistinct(Objects.Each(and(land, you)), SharedQuality.Name)
+    private val named = Value.CountDiffering(Objects.Each(and(land, you)), SharedQuality.Name)
     private val isSelf = ObjectFilter.Is(Objects.Self)
     private fun dies(filter: ObjectFilter) = Trigger.On(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard))
     private val minusX = Mechanic.ModifyPowerToughness(Value.Times(named, -1), Value.Times(named, -1))

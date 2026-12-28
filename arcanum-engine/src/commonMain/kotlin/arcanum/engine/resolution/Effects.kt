@@ -812,7 +812,7 @@ internal object Effects {
             return
         }
         val moved = Actions.move(scope.act, scope.cause, moves)
-        scope.bind(postBind, NamedValue.Objects(moves.flatMap { moved.all(it.id) }))
+        scope.bind(postBind, moved.named(moves.map { it.id }))
     }
 
     /** mh3 sweep: whether [player]'s life total may change by [diff] in an exchange: not up when they can't gain life, not down when they
@@ -1094,7 +1094,7 @@ internal object Effects {
         }
         val moved = act.keepingOnTop(effect.keptOnTop?.let { scope.objects(it) }.orEmpty()) { Actions.move(act, scope.cause, moves) }
         val after = moves.flatMap { moved.all(it.id) }
-        scope.bind(effect.postBind, NamedValue.Objects(after))
+        scope.bind(effect.postBind, moved.named(moves.map { it.id }))
         arrived(scope, effect, ids, spellCopies, moved)
         moved(scope, effect, from, after, arranged)
     }
@@ -1109,7 +1109,7 @@ internal object Effects {
         scope.bind(effect.arrivedBind, before)
         if (!effect.arrivedOnly) return
         scope.bind(effect.preBind, before)
-        scope.bind(effect.postBind, NamedValue.Objects(there.values.flatten()))
+        scope.bind(effect.postBind, moved.named(there.keys.toList()).copy(ids = there.values.flatten()))
     }
 
     /** hou fixes, CR 400.7j: a card among [ids] that a replacement effect sent to another public zone than [effect] moves it to is found there by the rest
@@ -1124,7 +1124,7 @@ internal object Effects {
         }.toMap()
         if (elsewhere.isEmpty()) return
         scope.names = arcanum.engine.state.Bindings(scope.names.values.mapValues { (_, v) ->
-            if (v is NamedValue.Objects && v.ids.any { it in elsewhere }) NamedValue.Objects(v.ids.map { elsewhere[it] ?: it }) else v
+            if (v is NamedValue.Objects && v.ids.any { it in elsewhere }) v.copy(ids = v.ids.map { elsewhere[it] ?: it }) else v
         })
     }
 
@@ -2288,7 +2288,7 @@ internal object Effects {
         val o = act.state.obj(self) ?: return
         val key = arcanum.engine.query.GrantedMemory.ownKey(scope.names, name)
         val before = o.linked[key] ?: return
-        val after = if (ids == null) null else (before as? NamedValue.Objects)?.let { NamedValue.Objects(it.ids - ids.toSet()) }
+        val after = if (ids == null) null else (before as? NamedValue.Objects)?.let { it.copy(ids = it.ids - ids.toSet()) }
         act.record(Change.Memory(self, key, before, after))
     }
 
@@ -2873,7 +2873,7 @@ internal object Effects {
                 )
             })
         }
-        scope.bind(bind, NamedValue.Objects(exiled))
+        scope.bind(bind, moved.named(ids).copy(ids = exiled))
         // CR 701.65b: only when one or more objects were exiled, tokens and copies of spells included
         if (copies.any { act.state.stackItems[it] == null } || ids.any { id -> moved.all(id).any { act.state.obj(it)?.zone == Zone.Exile } })
             act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Airbend, scope.actor, exiled)))

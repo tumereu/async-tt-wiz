@@ -151,6 +151,10 @@ sealed interface Announced {
         /** The keyword whose permission it is cast with (escape, flashback), as the card had it where it was cast from (CR 601.2a, 702.138b):
          * granted only to cards in a graveyard, the spell no longer has it. */
         @Serializable(with = arcanum.api.KeywordKindSerializer::class) val permissionKeyword: arcanum.api.KeywordKind? = null,
+        // cr 44
+        /** An effect let its player cast the card itself as though it had flash ("you may cast them as though they had flash", CR 601.3b): whatever
+         * spell is made of it, bestowed or prototyped too, though the spell is another object than the card the effect names. */
+        val cardAsThoughFlash: Boolean = false,
     ) : Announced
     /** Ability [origin] of [source] (CR 602.2a), with a copy of the [ability] (D23). */
     @Serializable @SerialName("ability") data class Ability(

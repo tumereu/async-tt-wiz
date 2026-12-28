@@ -345,12 +345,12 @@ internal object KeywordExpansionsMore {
                 ))
         }
         // CR 702.104a, b: "As this creature enters, choose an opponent. That player may put an additional N +1/+1 counters on it as it
-        // enters." (it enters marked when they do: "if tribute wasn't paid" reads that)
+        // enters." (it enters marked when they did put some: "if tribute wasn't paid" reads that)
         is Keyword.Tribute -> listOf(Ability.Static(listOf(Mechanic.Replacement(entersSelfEvent, modify = listOf(Modification.AsEnters(listOf(
             Step.Choose(Choice.Player(PlayerFilter.Opponent), bind = "tribute-opponent", chooser = Players.You),
             Step.May(listOf(
                 Step.Modify(Modification.EntersWithCounters(CounterKind.PowerToughness(1, 1), Value.Fixed(keyword.amount))),
-                Step.Modify(Modification.EntersMarked(TRIBUTE_PAID))), player = Players.Bound("tribute-opponent"))))))), affects = self))
+                Step.Modify(Modification.EntersMarked(TRIBUTE_PAID, ifPut = CounterKind.PowerToughness(1, 1)))), player = Players.Bound("tribute-opponent"))))))), affects = self))
         // CR 702.119a, c: "You may cast this spell by paying [cost] and sacrificing a creature rather than paying its mana cost" and "If
         // you chose to pay this spell's emerge cost, its total cost is reduced by an amount of generic mana equal to the sacrificed
         // creature's mana value." (the spell's own reduction reads the creature chosen for the cost, CR 601.2f)

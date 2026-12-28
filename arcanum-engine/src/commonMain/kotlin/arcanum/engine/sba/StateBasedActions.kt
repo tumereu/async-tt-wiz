@@ -257,9 +257,24 @@ internal object StateBasedActions {
     /** CR 702.103e–g: what stops a bestowed Aura or Aura spell being bestowed. */
     object Bestow {
         /** It ceases to be bestowed: the effect making it an Aura ends (it is a creature again). */
-        fun cease(act: Act, id: ObjectId) {
-            val o = act.state.objOrThrow(id)
-            if (o.bestowed) arcanum.engine.change.Changes.cast(act.state, id, o.castOrNone.copy(alternative = null))?.let(act::record)
+        fun cease(act: Act, id: ObjectId) = cease(act.recorder, id)
+
+        fun cease(recorder: arcanum.engine.change.Recorder, id: ObjectId) {
+            val o = recorder.state.objOrThrow(id)
+            if (o.bestowed) arcanum.engine.change.Changes.cast(recorder.state, id, o.castOrNone.copy(alternative = null))?.let(recorder::record)
+        }
+
+        // cr 44
+        /** What was bestowed on [hosts], permanents that have just left the battlefield, becomes unattached and ceases to be bestowed at once, not
+         * at the next check of state-based actions (CR 701.3d, 702.103f). One that is phased out does as it phases in (CR 702.103g). */
+        fun hostsLeft(recorder: arcanum.engine.change.Recorder, hosts: Collection<ObjectId>) {
+            if (hosts.isEmpty()) return
+            val s = recorder.state
+            s.phasedIn.filter { b -> s.obj(b)?.let { o -> o.bestowed && (o.attachedTo as? TargetRef.Object)?.id in hosts } == true }.forEach { id ->
+                val o = s.objOrThrow(id)
+                recorder.record(Change.Attached(id, o.attachedTo, null, o.timestamp, o.timestamp))
+                cease(recorder, id)
+            }
         }
     }
 

@@ -251,9 +251,14 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** cr 04, CR 713.8e, 731.3: how many [ids] are among [what] moved ("for each creature exiled this way"): the cards one merged or melded
      * permanent became count as the one object that moved, unless it is cards that are counted. */
-    private fun counted(ids: List<ObjectId>, what: Objects): Int {
-        fun moved(o: Objects): Boolean = o is Objects.Bound || o is Objects.Where && moved(o.objects) && !asksForCards(o.filter)
-        return if (ids.size < 2 || !moved(what)) ids.size else Merges.units(state, ids).size
+    private fun counted(ids: List<ObjectId>, what: Objects): Int = if (ids.size < 2 || !mergedMoved(what)) ids.size else Merges.units(state, ids).size
+
+    /** cr 44, CR 713.8e: whether [what] was named by the event in which a merged or melded permanent among them moved ([arcanum.engine.state.NamedValue.Objects.merged]),
+     * and not as cards. Cards named later, revealed or chosen where they lie, are separate cards though they left the battlefield together. */
+    fun mergedMoved(what: Objects): Boolean = when (what) {
+        is Objects.Bound -> (ctx.names[what.name] as? arcanum.engine.state.NamedValue.Objects)?.merged == true
+        is Objects.Where -> mergedMoved(what.objects) && !asksForCards(what.filter)
+        else -> false
     }
 
     private fun asksForCards(filter: ObjectFilter): Boolean = when (filter) {

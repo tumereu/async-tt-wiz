@@ -247,9 +247,12 @@ internal object Legality {
             ?.let { (state, spell) -> Snapshot(state) to spell } } }
         // cr 04, CR 709.3a, 712.8c, 601.3e: and only the half or face being cast is judged, not the card as it is where it is
         val asFace by lazy { if (way.fused) null else asFace(snap, player, card, up) }
-        val instant by lazy { !asSorcery && (during != null || if (faceDown) faceDownAtInstantSpeed(snap, player, card, asFaceDown) else
+        // cr 44, CR 601.3b: "without paying their mana costs and as though they had flash" is about what is cast with that permission only
+        val instant by lazy { !asSorcery && (during != null || (permission?.second?.mechanic as? Mechanic.MayPlay)?.asThoughFlash == true || if (faceDown) faceDownAtInstantSpeed(snap, player, card, asFaceDown) else
             asChanged?.let { (board, spell) -> board.view[spell]?.characteristics.let { c ->
-                instantSpeed(board, player, spell, c?.types.orEmpty(), c?.hasKeyword(Keyword.Flash) == true || ownConditionalFlash(snap, player, card), changed) } }
+                instantSpeed(board, player, spell, c?.types.orEmpty(), c?.hasKeyword(Keyword.Flash) == true || ownConditionalFlash(snap, player, card), changed) } ||
+                // cr 44: an effect that names the card, whatever spell is made of it
+                cardAsThoughFlash(snap, card) }
                 ?: faceAtInstantSpeed(snap, player, card, up, types, alternative(snap, card, way, player)?.second) { asFace }) }
         if (!sorceryTiming(snap, player)) {
             if (!instant) return "only as a sorcery: your main phase, empty Stack (CR 307.1)"
@@ -331,6 +334,14 @@ internal object Legality {
     fun cantCastByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, terms: Mechanic.MayPlay,
                          alternative: Mechanic.AlternativeCost? = null, prototyped: Boolean = false): String? {
         val o = snap.state.obj(card) ?: return "no such card"
+        // cr 44, CR 702.37c, 702.168b: cast face down, only the face-down creature spell is judged, not the card (a land with morph too)
+        if (alternative?.faceDown == true) {
+            if (!hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) return null
+            val (state, spell) = asCast(snap.state, player, card, face, faceDown = true, alternative.keyword) ?: return "no such card"
+            val board = Snapshot(state)
+            if (cantCastBy(board, player, spell)) return "$player can't cast it face down"
+            return if (onlyAsSorcery(board, player, spell)) "$player can cast it only as a sorcery (CR 307.5)" else null
+        }
         val f = o.definition.faces.getOrNull(face) ?: return "no face $face"
         if (CardType.Land in f.types) return "lands are played, not cast (CR 305.9)"
         if (o.zone != Zone.Graveyard && f.abilities.any { it == Keyword.Aftermath }) return "that half is cast only from a graveyard (CR 702.127a)"
@@ -367,7 +378,7 @@ internal object Legality {
      * cr 41: the alternative costs [player] may announce for [card] cast as its [face] by an effect on its [terms] (CR 601.2b, 608.2g): those of
      * [alternativeCosts] for the spell it is there ([notItsCost]) that no rule keeps it from being cast for ([cantCastByEffect]). None when the
      * terms are an alternative cost already (CR 118.9a), and none for a step "you could cast an instant" in (sneak, CR 702.190a): nobody has
-     * priority while something resolves (CR 304.5). A card cast by an effect is cast face up; prototype is no cost but other characteristics (CR 719.3).
+     * priority while something resolves (CR 304.5). cr 44: morph's and disguise's {3} among them (CR 702.37c, 702.168b); prototype is no cost but other characteristics (CR 719.3).
      * [fused]: for a split card with both halves, judged as the one spell it is already ([cantCastFusedByEffect]).
      */
     fun alternativesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, terms: Mechanic.MayPlay,
@@ -375,7 +386,7 @@ internal object Legality {
         val o = snap.state.obj(card) ?: return emptyList()
         if (terms.withoutPaying || terms.cost != null) return emptyList()
         return alternativeCosts(snap, card, player, prototyped).filter { (inst, m) ->
-            !m.faceDown && m.duringYour == null && m.keyword != Keyword.Prototype.Kind && notItsCost(o, face, inst, m, terms) == null &&
+            !(m.faceDown && (prototyped || fused)) && m.duringYour == null && m.keyword != Keyword.Prototype.Kind && notItsCost(o, face, inst, m, terms) == null &&
                 (fused || cantCastByEffect(snap, player, card, face, terms, m, prototyped) == null)
         }
     }
@@ -509,8 +520,19 @@ internal object Legality {
     private fun faceDownAtInstantSpeed(snap: Snapshot, player: PlayerId, card: ObjectId, spell: Pair<Snapshot, ObjectId>): Boolean {
         val (board, id) = spell
         return board.view[id]?.characteristics?.hasKeyword(Keyword.Flash) == true || castsAsThoughFlash(board, player, id) || nextSpellFlash(board, player, id) ||
-            snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
+            cardAsThoughFlash(snap, card)
     }
+
+    // cr 44
+    /** Whether an effect lets [card] itself be cast as though it had flash ("cards exiled with ~ … you may cast them as though they had flash",
+     * CR 601.3b), however it is cast; not what the card says of itself. */
+    fun cardAsThoughFlash(snap: Snapshot, card: ObjectId): Boolean =
+        snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
+
+    /** Whether the spell [plan] proposes was begun with an effect that lets it be cast as though it had flash whatever is announced for it: the
+     * permission it is cast with, or one about the card itself. */
+    private fun begunAsThoughFlash(plan: Plan): Boolean =
+        plan.permission?.first?.asThoughFlash == true || (plan.c.what as? arcanum.engine.decision.Announced.Spell)?.cardAsThoughFlash == true
 
     // vcube sweep
     /** Whether an effect gives card [o], seen as [seen], other types, subtypes, supertypes or colors than any of its faces, or all of them
@@ -646,7 +668,7 @@ internal object Legality {
                 (st.turn.step == TurnStep.PrecombatMain || st.turn.step == TurnStep.PostcombatMain)
             val c = proposed.view[plan.itemId]?.characteristics
             // cr 41, CR 719.3, 702.190a: a cost for a step it could cast an instant in (sneak) lets any spell be cast then, prototyped too
-            if (plan.byEffect || plan.alternative?.second?.duringYour != null) return false
+            if (plan.byEffect || plan.alternative?.second?.duringYour != null || begunAsThoughFlash(plan)) return false
             return !sorceryTime && c != null && !instantSpeed(proposed, plan.player, plan.itemId, c.types, c.hasKeyword(Keyword.Flash), plan.alternative?.second)
         }
         if (flashLostAsProposed(plan)) return true
@@ -673,7 +695,7 @@ internal object Legality {
      * be cast because its own conditional flash held, that condition must still hold with what has been announced (its X, CR 601.2b);
      * other ways to cast it any time it could cast an instant still count. */
     private fun flashLostAsProposed(plan: Plan): Boolean {
-        if (plan.byEffect || plan.alternative?.second?.duringYour != null) return false
+        if (plan.byEffect || plan.alternative?.second?.duringYour != null || begunAsThoughFlash(plan)) return false
         val o = plan.snap.state.obj(plan.itemId) ?: return false
         // CR 702.37c: a face-down spell wasn't begun by its card's own flash
         if (o.faceDown) return false

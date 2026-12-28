@@ -76,6 +76,12 @@ class Reaudit2CrFixes40ScenariosTest {
         assertEquals(4, blockedWithLifelink(3, seraph, chorus) { assertEquals(0, state.objOrThrow(card(seraph)).face) })
     }
 
+    // CR 614.1a, 120.4d: 1 - 5 + 3 is less than 1, so the loss is replaced (the life total becomes 3); the lifelink gain is still made
+    @Test
+    fun aReplacedLossLeavesTheLifelinkGain() {
+        assertEquals(6, blockedWithLifelink(1, seraph) { assertEquals(1, state.objOrThrow(card(seraph)).face) })
+    }
+
     // CR 120.4d (the Worship example): judged by what the whole event leaves; when that is less than 1, it is 1
     @Test
     fun damageThatWouldLeaveLessThanOneLeavesOneWithTheLifelinkCounted() {

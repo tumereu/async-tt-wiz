@@ -166,11 +166,11 @@ internal object Steps {
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
-                // war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill
-                // three cards" with two there): not asked, the choice is no
-                val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
-                if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.cardsIn(arcanum.api.Zone.Library, player).size) return
+                if (cantMill(scope, player, step)) return
                 if (nothingToCast(scope, step.steps)) return
+                // dtk chunk 09: nor whether to look at nothing ("You may look at each face-down creature …" with none)
+                val look = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.LookAt
+                if (look != null && scope.objects(look.objects).isEmpty()) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -266,6 +266,13 @@ internal object Steps {
         val e = scope.eval()
         val names = scope.objects(cast.objects).mapNotNull { e.characteristics(it)?.name }.ifEmpty { return null }
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
+    }
+
+    /** war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill three cards"
+     * with two there): not asked, the choice is no. */
+    private fun cantMill(scope: Scope, player: PlayerId, may: Step.May): Boolean {
+        val mill = (may.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return false
+        return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > scope.act.state.cardsIn(arcanum.api.Zone.Library, player).size
     }
 
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
@@ -396,7 +403,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (nothingToCast(sc, s.steps)) return@filter false
+                if (cantMill(sc, player, s) || nothingToCast(sc, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }

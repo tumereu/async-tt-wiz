@@ -250,3 +250,12 @@ val notYours: ObjectFilter = ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFi
 /** "[objects] don't untap during their controllers' next untap steps" (CR 502.3) */
 fun doesntUntapNext(objects: Objects): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(objects),
     Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(objects))))
+
+// ---- Raid (an ability word, CR 207.2c)
+
+const val RAID: String = "Raid"
+/** "if you attacked this turn" (CR 508.1: declared one or more attackers) */
+val raid: Condition = Condition.HappenedThisTurn(EventPattern.Attack(you), atLeast = 1, measure = arcanum.api.Measure.Events)
+/** "Raid — When this creature enters, if you attacked this turn, [steps]" (an intervening "if", CR 603.4) */
+fun raidEnters(vararg steps: Step, targets: List<TargetSlot> = emptyList()): Ability =
+    triggered(entersSelf, *steps, targets = targets, interveningIf = raid, abilityWord = RAID)

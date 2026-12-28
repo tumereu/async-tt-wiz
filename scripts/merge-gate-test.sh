@@ -2,8 +2,8 @@
 # Tests the merge gate's train (scripts/merge-gate.sh): gates queued for the merge lock together, served by the one that
 # takes it, on a throwaway repository. Gradle's slot command is a stub (it notes each stage: the lanes in the merge it runs
 # on and its tasks; it fails while the merge holds a FAIL file or the lane that $BREAKS names, and sleeps while $SLOW holds
-# seconds), and so is pgrep (no Kotlin daemon is ever stopped); HOME, the locks, the logs and the verify worktree are the
-# test's own, so the real gate, its lock and the build slots are never touched. A stage takes about 10 s (the gate looks
+# seconds), and so is pgrep (it finds only the pids in $DAEMONS, the case daemon's stand-ins, so no real Kotlin daemon is
+# ever stopped); HOME, the locks, the logs and the verify worktree are the test's own, so the real gate, its lock and the build slots are never touched. A stage takes about 10 s (the gate looks
 # at a running build every 10 s), about 6 minutes in all; runs of different cases can go side by side. A failed run keeps
 # its folder (named at the end) for a look.
 # The cases version to sync test how the parser's conflicts are resolved (its VERSION, rules both sides added to a list),
@@ -12,7 +12,7 @@
 # (the slot stub records it, from the files e2e/card-*; it fails while $NORECORD exists).
 #   scripts/merge-gate-test.sh [case...]    cases: two three conflict red culprit culprit_own culprit_names crash stop
 #                                           old version version_other sentences sentences_version additions sync
-#                                           daemon_lost fixture sync_fixture (default: all)
+#                                           daemon_lost daemon fixture sync_fixture (default: all)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 gate_script=$here/scripts/merge-gate.sh
@@ -46,11 +46,17 @@ setup() { # setup <case>: the case's own folders, stubs and throwaway repository
     c=$root/$1
     mkdir -p "$c/home" "$c/bin" "$c/out" "$c/hooks"
     export HOME=$c/home ATW_LOCKS=$c/locks ATW_GATE_LOGS=$c/logs ATW_GATE_WORKTREE=$c/verify ATW_GRADLE_SLOT=$c/bin/slot
-    export STAGES=$c/stages SLOW=$c/slow BREAKS=$c/breaks LOST=$c/lost NORECORD=$c/norecord PATH=$c/bin:$path0
+    export STAGES=$c/stages SLOW=$c/slow BREAKS=$c/breaks LOST=$c/lost NORECORD=$c/norecord DAEMONS=$c/daemons PATH=$c/bin:$path0
     git config --global user.name "Gate Test"
     git config --global user.email gate-test@example.invalid
     cat >"$c/bin/slot" <<'EOF'
 #!/usr/bin/env bash
+# $DAEMONS: the pids of stand-ins for Kotlin daemons; while it exists, a build whose own has gone starts one
+if [ -e "$DAEMONS" ] && ! { [ -s "$DAEMONS.own" ] && kill -0 "$(cat "$DAEMONS.own")" 2>/dev/null; }; then
+    # shellcheck disable=SC2086 # the daemon's arguments, one word each
+    setsid bash -c 'sleep 120; :' daemon ${1#*=} >/dev/null 2>&1 6>&- 7>&- &
+    echo $! | tee "$DAEMONS.own" >>"$DAEMONS"
+fi
 shift # the gate's Kotlin daemon options
 lanes=$(find . -name 'lane-*' -not -path './.git/*' | sed 's|.*/lane-||; s|\..*||' | sort | xargs)
 echo "$lanes | $*" >>"$STAGES"
@@ -76,7 +82,7 @@ if [ -s "$LOST" ] && [ "$(cat "$LOST")" -gt 0 ]; then
 fi
 echo "BUILD SUCCESSFUL"
 EOF
-    printf '#!/bin/sh\nexit 1\n' >"$c/bin/pgrep"
+    printf '#!/bin/sh\ncat "$DAEMONS" 2>/dev/null\n' >"$c/bin/pgrep"
     chmod +x "$c/bin/slot" "$c/bin/pgrep"
     git init -q -b master "$c/repo"
     mkdir -p "$c/repo/core" "$c/repo/app-ui" "$c/repo/docs"
@@ -568,6 +574,24 @@ case_daemon_lost() { # a build that lost its Kotlin daemon mid-compile passes wi
     check "it says the tests may not have run" said b "lost mid-compile again"
 }
 
+case_daemon() { # every build starts with a fresh Kotlin daemon: the gate stops its own of the build before, and no other
+    setup daemon
+    local other own
+    bash -c 'sleep 120; :' daemon -Datw.kotlin.daemon=merge-gate "-Datw.kotlin.daemon.worktree=$ATW_GATE_WORKTREE-other" 9>&- &
+    other=$!
+    echo $other >"$DAEMONS"
+    lane a core/lane-a.txt
+    gate a --light --extra ":core:jvmTest" --extra ":core:compileKotlinWasmJs"
+    await a
+    check "both stages ran, merged" eval 'exits a 0 && in_master a && stages "a | :core:jvmTest" "a | :core:compileKotlinWasmJs"'
+    mapfile -t own < <(sed 1d "$DAEMONS")
+    check "each stage had a daemon of its own" [ ${#own[@]} = 2 ]
+    check "it says which it stopped, once" eval '[ "$(grep -c "stopped the gate.s Kotlin daemon" "$c/out/a")" = 1 ] && said a "(pid ${own[0]},"'
+    check "none of them is left after the gate" eval '! kill -0 ${own[0]} 2>/dev/null && until_true 5 eval "! kill -0 ${own[1]} 2>/dev/null"'
+    check "another worktree's daemon still runs" kill -0 $other
+    kill $other
+}
+
 case_fixture() { # lanes adding test cards, queued together: the fixture is recorded again on the merge, also beside VERSION
     setup fixture
     lane a "$fixture=$(fixture_json byhand card-a)" e2e/card-a
@@ -641,7 +665,7 @@ case_sync_fixture() { # the same in sync-master.sh
 }
 
 all=(two three conflict red culprit culprit_own culprit_names crash stop old version version_other sentences sentences_version
-    additions sync daemon_lost fixture sync_fixture)
+    additions sync daemon_lost daemon fixture sync_fixture)
 cases=("$@")
 [ $# -gt 0 ] || cases=("${all[@]}")
 for name in "${cases[@]}"; do

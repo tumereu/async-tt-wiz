@@ -13896,8 +13896,10 @@ internal class Sentences(
         }
         // dsk chunk 11: "Gain control of target creature until end of turn." ("it" afterwards)
         GAIN_CONTROL_UNTIL_EOT.matchEntire(sentence)?.let { m ->
-            val noun = m.groupValues[1]
-            val target = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+            val noun = m.groupValues[2]
+            val filter = Filters.noun(noun) ?: return null
+            // ktk chunk 01: "another target creature"
+            val target = context.target(Filters.slotName(noun), if (m.groupValues[1].isEmpty()) filter else Filters.all(context.another(), filter))
             context.it = target
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), arcanum.api.Affected.Objects(target), arcanum.api.Duration.EndOfTurn)))
         }
@@ -15605,7 +15607,8 @@ internal class Sentences(
         }
         // chunk 35: "Create a 1/1 … token for each +1/+1 counter on this creature." (read from the source, its last known
         // information once it has left, CR 113.7a, 608.2h)
-        CREATE_FOR_EACH_COUNTER_ON_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+        // ktk chunk 01: "on it" in an ability that triggers as this object dies
+        CREATE_FOR_EACH_COUNTER_ON_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) || it.groupValues[3] == "it" && context.selfDied() }?.let { m ->
             val (count, token) = Tokens.spec(m.groupValues[1]) ?: return null
             if (count != 1) return null
             // dsk chunk 12: "for each counter on this creature": every kind
@@ -24398,7 +24401,7 @@ internal class Sentences(
         val MUST_BE_BLOCKED = Regex("""(.+) must be blocked if able\.""")
         val HAS_KEYWORDS_DURING_YOUR_TURN = Regex("""(.+) has ([a-z ,]+) during your turn\.""")
         val ATTACHED_GETS_X_COUNTERS = Regex("""Equipped creature gets (\+X|[+-]\d+)/(\+X|[+-]\d+), where X is the number of (\S+) counters on (.+)\.""")
-        val GAIN_CONTROL_UNTIL_EOT = Regex("""Gain control of target (.+) until end of turn\.""")
+        val GAIN_CONTROL_UNTIL_EOT = Regex("""Gain control of (another )?target (.+) until end of turn\.""")
         val SELF_DEALS_N_TO_THEM = Regex("""(.+) deals (\d+) damage to them\.""")
         // lci chunk 01: "Up to three target creatures can't block this turn."
         // isd chunk 01: also "Up to two target creatures can't block this turn."
@@ -26090,11 +26093,13 @@ internal class Sentences(
         }
         // hob chunk 09: "Counter target spell. If a permanent spell is countered this way, exile it instead of putting it into its
         // owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled." (CR 614.15)
-        if (Hob.COUNTER_EXILE_PERMANENT_CAST_FREE.matches(sentence)) {
+        // ktk chunk 01: "If that spell is countered this way, …": any spell
+        Hob.COUNTER_EXILE_PERMANENT_CAST_FREE.matchEntire(sentence)?.let { m ->
             val spell = context.target("spell", ObjectFilter.Category(arcanum.api.ObjectCategory.Spell))
-            val permanentSpell = Filters.all(ObjectFilter.Is(spell), Filters.noun("permanent card") ?: return null)
+            val exiledSpell = if (m.groupValues[1] == "that") ObjectFilter.Is(spell)
+                else Filters.all(ObjectFilter.Is(spell), Filters.noun("permanent card") ?: return null)
             val exiled = Objects.Bound("exiled")
-            context.replacements += Mechanic.Replacement(EventPattern.ZoneChange(permanentSpell, from = Zone.Stack, to = Zone.Graveyard),
+            context.replacements += Mechanic.Replacement(EventPattern.ZoneChange(exiledSpell, from = Zone.Stack, to = Zone.Graveyard),
                 instead = Instructions(steps = listOf(Step.Do(Effect.Move(Objects.EventObject(EventRole.Before), Destination(Zone.Exile), postBind = "exiled")))))
             return listOf(Step.Do(Effect.Counter(spell)),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)),

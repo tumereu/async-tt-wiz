@@ -101,6 +101,8 @@ class EngineGameTest {
         assertTrue(shown.line.none { it.id == ownKeep } && shown.line.first().id == f.keep.id, "her keep made again on his")
         assertEquals(1, shown.engine.turn.number)
         assertTrue(shown.transition?.jump == true && shown.transition?.undone == null, "a jump, no undo")
+        // TBL-249 (full-verify 0.3.13): told as a corrected board, not a load: the coin chips showing stay for their time
+        assertEquals(emptyList(), shown.transition?.coinsEnded)
         assertEquals(f.a, assertNotNull(shown.turnChange, "the turn banner").player)
         assertTrue(AppLog.text().lines().any { "lost a race" in it && "turn banner for ${f.a.take(8)}" in it }, "logged")
     }

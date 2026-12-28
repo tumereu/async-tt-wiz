@@ -110,6 +110,8 @@ class ShownCodecTest {
             t.steps.zip(u.steps).forEachIndexed { i, (x, y) -> board(x, y, channel, "$at step $i") }
             assertEquals(t.undone?.let { listOf(it.by, it.event, it.branch) }, u.undone?.let { listOf(it.by, it.event, it.branch) }, "$at: undone")
             assertTrue(t.undone?.state == u.undone?.state, "$at: the undone state")
+            // TBL-249: a corrected board keeps the coin chips showing in the browser too (null and empty differ)
+            assertEquals(t.coinsEnded, u.coinsEnded, "$at: the coin chips ended")
         }
     }
 

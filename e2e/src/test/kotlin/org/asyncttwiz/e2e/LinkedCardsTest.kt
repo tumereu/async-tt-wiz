@@ -52,8 +52,11 @@ class LinkedCardsTest : E2e() {
             assertTrue(alice.shows(exiledBy), "what holds it: ${alice.screen()}")
         }
 
-        waitUntil("the Pup in Bob's exile on his table", along = listOf(alice)) {
-            bob.named(bob.state.exile, "Ash Pup").isNotEmpty() && bob.shows(hasContentDescription("${bob.name} exile,", substring = true))
+        // Alice does nothing more, and Bob's table has played back all she did: a tap while playback runs pauses it instead of
+        // opening the exile view (HIS-165; full-verify 0.3.13: Alice, playing along, had just played a Mountain)
+        waitUntil("the Pup in Bob's exile on his table, all played back", along = listOf(bob)) {
+            bob.settled(this) && bob.state.exile.isNotEmpty() && bob.state.battlefield == alice.state.battlefield &&
+                bob.named(bob.state.exile, "Ash Pup").isNotEmpty() && bob.shows(hasContentDescription("${bob.name} exile,", substring = true))
         }
         bob.described("${bob.name} exile,", substring = true).performClick()
         waitUntil("Bob's exile view") { bob.shows(hasContentDescription("Exile panel: Ash Pup", substring = true)) }

@@ -165,17 +165,18 @@ class LciChunk01DiscoverScenariosTest {
         assertTrue(treasures.all { state.objOrThrow(it).tapped })
     }
 
-    // CR 701.57c: with no nonland card exiled there is no discovered card, so no Treasures
+    // CR 701.57c: the final card exiled is the discovered card when its mana value is 10 or less, a land too: ten Treasures
     @Test
-    fun strikeTheDeepSeamWithNothingDiscoveredCreatesNoTreasures() = scenario {
+    fun strikeTheDeepSeamDiscoversTheLandExiledLast() = scenario {
         alice.battlefield(*Array(7) { "Mountain" })
         alice.hand(strike)
         alice.library("Island", "Island")
         alice.casts(strike)
         resolveAll()
-        if (pending is Decision.May) alice.answers(Answer.YesNo(false))
-        resolveAll()
-        expect { alice.battlefield.size shouldBe 7 }
+        expect {
+            alice.battlefield.size shouldBe 17
+            alice.library.size shouldBe 2
+        }
     }
 
     // ---- Fling into Antiquity

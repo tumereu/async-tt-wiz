@@ -78,9 +78,10 @@ sealed interface Continuation {
         val answers: List<Answer> = emptyList(),
     ) : Continuation
 
-    /** State-based actions waiting on a choice (the legend rule, CR 704.5j); checked again afterwards (CR 704.3). */
+    /** State-based actions waiting on a choice (the legend rule, CR 704.5j); checked again afterwards (CR 704.3). [cleanup] (cr 36): in the cleanup
+     * step's own check, none performed and no ability triggered so far: unless one still is, the turn goes on without priority (CR 514.3a). */
     @Serializable @SerialName("state-based")
-    data class StateBased(override val then: Continuation? = null, val answers: List<Answer> = emptyList()) : Continuation
+    data class StateBased(override val then: Continuation? = null, val answers: List<Answer> = emptyList(), val cleanup: Boolean = false) : Continuation
 
     /** A turn-based action with a choice (CR 703): combat damage assignment (CR 510.1), the cleanup discard (CR 514.1). */
     @Serializable @SerialName("turn-based")

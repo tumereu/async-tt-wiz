@@ -52,6 +52,8 @@ object KeywordMeanings {
         Keyword.ReadAhead,
         // CR 702.50a: epic's two spell abilities, as the spell finishes resolving (arcanum.engine.epic.Epic)
         Keyword.Epic,
+        // cr 37, CR 702.192a: paradigm's two spell abilities, as the spell finishes resolving (arcanum.engine.paradigm.Paradigm)
+        Keyword.Paradigm,
         // CR 702.132a: another player paying part of the generic mana, with the costs (arcanum.engine.casting.Plan.assistable)
         Keyword.Assist,
         // CR 702.22: attacking bands and who assigns combat damage (arcanum.engine.combat.Banding)

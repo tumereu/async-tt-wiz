@@ -26,7 +26,7 @@ The definition model (overview in `Definitions.kt`):
   `KeywordExpansions` is the shared table mapping keywords to abilities built from
   mechanics (flying → `CanBeBlockedOnlyBy`, deathtouch → `Deathtouch`); a keyword without an entry is
   null there (the engine then carries it out in its own code, or has it done by hand); ability labels (exhaust, boast, …)
-  add their rules through `withLabelRules`; keyword actions expand through
+  add their rules through `withLabelRules` (what gains an ∞ or max speed ability gains it alone: `labelGrant`, `withoutLabelGrant`); keyword actions expand through
   `KeywordExpansions.expand(action)`; `PredefinedTokens` defines Treasure, Food, Clue,
   Blood and the other tokens of CR 111.10, each ability with CR 111.10's words as its `text`.
   Mechanics that are only a keyword's meaning are `Mechanic.KeywordOnly` and

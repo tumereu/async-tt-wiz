@@ -658,7 +658,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   each first applies, `ObjectStatus.FixedCopies`, recorded with the checks before priority by `view/StaticCopies`, CR 707.2c), backup (the abilities printed below it, `KeywordMeanings.faceDependent`), entwine (every
   mode may be chosen), prototype (copiable values, CR 719.3), aftermath (each half from its zone), a permission that casts
   transformed (disturb, CR 712.8a), day and night (`turn/DayNight`: `GameStatus.DayNight`, untap check CR 732.2, daybound and nightbound
-  transforming and entering transformed), speed (`turn/Speed`: `PlayerStatus.Speed`, start your engines! as a state-based action, the
+  transforming in the same moment, no state-based action, and entering transformed), speed (`turn/Speed`: `PlayerStatus.Speed`, start your engines! as a state-based action, the
   inherent trigger (702.179d) as a sourceless waiting trigger of origin `AbilityOrigin.Rule("speed")`, only in its controller's turn,
   only below max speed (an intervening if, CR 603.4) and only once each turn, max speed), compleated (Phyrexian symbols paid with
   life, `CastFacts.phyrexianPaidWithLife`), read ahead (the lore counters chosen as it enters; only that chapter triggers that
@@ -696,7 +696,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   permanent (`Mutate.follow`, 702.140f). Not done: turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
   `epic/EpicTest`): as a spell with epic finishes resolving, an effect object that its controller can't cast spells and a repeating
   delayed trigger at each of their upkeeps that copies the spell as it last was on the Stack (`NamedValue.Spell`: its choices
-  and snapshot), except for its epic ability (`CopyException.WithoutKeyword`), new targets allowed. Assist (CR 702.132, scenarios in
+  and snapshot), except for its epic ability (`CopyException.WithoutKeyword`), new targets allowed. Paradigm (`paradigm/Paradigm`, CR 702.192)
+  is done the same way, for copies too: the spell is exiled, and the first of its name makes the trigger that copies it into exile. Assist (CR 702.132, scenarios in
   `casting/AssistTest`): with the costs, the caster may choose another player (`Decision.ChooseOption`, "nobody" or a player),
   who chooses how much of the total cost's generic mana to pay (`ChooseNumber`) and pays it with their own mana (`ManaPayment`
   of that player, kept in `Choices.assist`); the caster pays the rest (`Plan.manaToPay`). The assisting player spends their mana

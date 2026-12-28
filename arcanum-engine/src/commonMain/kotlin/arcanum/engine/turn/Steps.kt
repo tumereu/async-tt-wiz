@@ -278,9 +278,13 @@ internal object Steps {
         // included, the first that player would take (614.10a)
         var skipped = s.turn.skippedTurns
         var extraAt = 0
+        // ktk: players who skip every extra turn ("If a player would begin an extra turn, that player skips that turn instead."); a skip of
+        // only their next turn waiting too is used up by the same turn, as with steps ([skip], CR 614.10a)
+        val skipExtra = if (s.turn.extraTurns.isEmpty()) emptySet() else Snapshot(s).view.players.values
+            .filter { p -> p.mechanics.any { it.mechanic == Mechanic.SkipExtraTurns } }.map { it.id }.toSet()
         while (extraAt < s.turn.extraTurns.size) {
             val p = s.turn.extraTurns[extraAt]
-            if (!s.player(p).lost && p !in skipped) break
+            if (!s.player(p).lost && p !in skipped && p !in skipExtra) break
             if (!s.player(p).lost) skipped = skipped - p
             extraAt++
         }

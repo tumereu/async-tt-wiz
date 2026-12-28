@@ -4,13 +4,10 @@ import arcanum.api.Affected
 import arcanum.api.Choice
 import arcanum.api.Comparison
 import arcanum.api.DamageTo
-import arcanum.api.Destination
 import arcanum.api.Duration
 import arcanum.api.Effect
-import arcanum.api.EventPattern
 import arcanum.api.Keyword
 import arcanum.api.Mechanic
-import arcanum.api.Modification
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
@@ -31,11 +28,6 @@ import kotlin.test.Test
 class BfzChunk01DevoidTest {
     private val creatureSlot = slot("creature", creature)
     private val targetSpell = slot("spell", spellFilter)
-
-    /** "If [what] would die this turn, exile it instead." (CR 614.1a, 700.4) */
-    private fun exiledInstead(what: ObjectFilter): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-        EventPattern.ZoneChange(what, from = Zone.Battlefield, to = Zone.Graveyard),
-        modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn))
 
     // CR 602.1a, 404.1: the cost is any card any opponent owns in exile, put into its owner's graveyard
     @Test

@@ -46341,14 +46341,19 @@ internal class Sentences(
             // dom chunk 03: "Put a +1/+1 counter on it if it's a creature." after "target permanent …": the instruction's "it" is the object the
             // condition asks about, that target (CR 608.2c)
             val itBefore = context.it
-            if (m.groupValues[7].isNotEmpty() && prior is Objects.Target) context.it = prior
+            if (m.groupValues[9].isNotEmpty() && prior is Objects.Target) context.it = prior
+            // bfz chunk 05: Exert Influence, "Gain control of target creature if its power is less than or equal to the number of colors of mana spent to
+            // cast this spell." (read before the instruction adds its target; "its" in the number could be more than one object)
+            val numberText = m.groupValues[8]
+            val number = if (numberText.isEmpty() || Ltr.ITS.containsMatchIn(numberText)) null else context.value(numberText)
+            if (numberText.isNotEmpty() && number == null) return@let
             val read = attempt(context) { effect("${m.groupValues[1]}.", context) }
             context.it = itBefore
             val then = read ?: return@let
             val objects = context.targets.drop(before).lastOrNull()?.let { Objects.Target(it.name) } ?: prior ?: run {
                 while (context.targets.size > before) context.targets.removeAt(context.targets.lastIndex); return@let }
             // dom chunk 03: Ancient Animus, "Put a +1/+1 counter on target creature you control if it's legendary." (the target, CR 608.2c)
-            val quality = when (val q = m.groupValues[7]) {
+            val quality = when (val q = m.groupValues[9]) {
                 "" -> null
                 "legendary" -> ObjectFilter.Super(Supertype.Legendary)
                 else -> Filters.noun(q.removeArticle()) ?: run {
@@ -46358,10 +46363,10 @@ internal class Sentences(
             val (comparison, n) = when {
                 m.groupValues[5].isNotEmpty() -> arcanum.api.Comparison.Equal to m.groupValues[5]
                 m.groupValues[6].isNotEmpty() -> arcanum.api.Comparison.Equal to m.groupValues[6]
-                m.groupValues[4] == "less" -> arcanum.api.Comparison.AtMost to m.groupValues[3]
+                m.groupValues[4] == "less" || m.groupValues[7] == "less" -> arcanum.api.Comparison.AtMost to m.groupValues[3]
                 else -> arcanum.api.Comparison.AtLeast to m.groupValues[3]
             }
-            val value = if (n == "X") Value.Announced(name = "X") else Value.Fixed(n.toInt())
+            val value = number ?: if (n == "X") Value.Announced(name = "X") else Value.Fixed(n.toInt())
             val filter = when (m.groupValues[2].substringAfterLast(' ')) {
                 "value" -> ObjectFilter.ManaValue(comparison, value)
                 "toughness" -> ObjectFilter.Toughness(comparison, value)

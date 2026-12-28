@@ -126,7 +126,7 @@ internal object Mutate {
         val was = setOfNotNull(spell, (spell as? ObjectId.Card)?.next())
         fun moved(ids: List<ObjectId>): List<ObjectId> = if (ids.none { it in was }) ids else ids.map { if (it in was) permanent else it }.distinct()
         fun renamed(names: Bindings): Bindings = Bindings(names.values.mapValues { (_, v) -> when (v) {
-            is NamedValue.Objects -> NamedValue.Objects(moved(v.ids))
+            is NamedValue.Objects -> v.copy(ids = moved(v.ids))
             is NamedValue.Targets -> NamedValue.Targets(v.refs.map { r -> if (r is TargetRef.Object && r.id in was) TargetRef.Object(permanent) else r }.distinct())
             else -> v
         } })

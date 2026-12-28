@@ -221,6 +221,10 @@ data class Attacker(
      * Should that change, the planeswalker or battle is removed from combat (CR 506.4), and this player stays the defending player for
      * it (CR 802.2a). Null when it attacks a player. */
     val defender: PlayerId? = null,
+    // cr 44
+    /** The controller of the planeswalker or battle as this began attacking it. A battle is removed from combat when its controller
+     * changes too, though its protector stays (CR 506.4). Null when it attacks a player. */
+    val targetController: PlayerId? = null,
 )
 
 /** [id] blocks [attackers]; [player] is the defending player who declared it (CR 509.1g), null when unknown. */

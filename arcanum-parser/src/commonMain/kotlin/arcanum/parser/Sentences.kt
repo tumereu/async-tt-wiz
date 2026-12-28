@@ -226,20 +226,17 @@ internal class Sentences(
             )
         }
         // chunk 25: "Any player may cast creature spells with mana value 3 or less without paying their mana costs and as
-        // though they had flash." A permission to cast from hand for free (each player for their own cards) and
-        // player-wide flash (CR 601.2a, 118.9, 702.8a).
+        // though they had flash." A permission to cast from hand for free (each player for their own cards), cr 44: and only what is
+        // cast with it as though it had flash, not what is cast for its mana cost or face down (CR 118.9, 601.3b).
         MAY_CAST_WITHOUT_PAYING.matchEntire(line)?.let { m ->
             val anyPlayer = m.groupValues[1] == "Any player"
             val spells = Filters.noun(m.groupValues[2].replace(" spells", "")) ?: return null
             val owner = if (anyPlayer) PlayerFilter.Is(Players.Holder) else PlayerFilter.You
             // reaudit fixes 22: the kind is the spell's, judged as the face cast (CR 601.3e): the permission's resulting spell
-            val free = Ability.Static(
+            return listOf(Ability.Static(
                 listOf(Mechanic.MayPlay(Zone.Hand, withoutPaying = true, holder = if (anyPlayer) PlayerFilter.Any else PlayerFilter.You, how = PlayKind.Cast,
-                    resultingSpell = spellKind(spells))),
-                affects = arcanum.api.Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(owner)))))
-            if (m.groupValues[3].isEmpty()) return listOf(free)
-            val players = if (anyPlayer) Players.Each(PlayerFilter.Any) else Players.You
-            return listOf(free, Ability.Static(listOf(Mechanic.CastAsThoughFlash(spells)), affects = arcanum.api.Affected.Players(players)))
+                    resultingSpell = spellKind(spells), asThoughFlash = m.groupValues[3].isNotEmpty())),
+                affects = arcanum.api.Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(owner))))))
         }
         // chunk 52: "This creature has all activated abilities of the chosen permanent except for loyalty abilities. You may
         // spend mana as though it were mana of any color to activate those abilities." (layer 6, CR 613.1f)

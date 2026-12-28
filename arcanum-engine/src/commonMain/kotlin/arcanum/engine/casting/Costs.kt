@@ -362,6 +362,25 @@ internal object Costs {
 
     // ---- Objects the parts use
 
+    // cr 37
+    /** Whether [part] takes only tapped permanents its payer chooses ("a tapped creature you control"). */
+    fun takesTapped(part: CostPart): Boolean = (part is CostPart.ReturnToHand || part is CostPart.Sacrifice || part is CostPart.Exile && part.from == Zone.Battlefield) &&
+        (objectsOf(part) as? CostObjects.Choose)?.filter.let { it == TAPPED || it is arcanum.api.ObjectFilter.And && TAPPED in it.all }
+
+    /** [part] that [takesTapped], for the untapped ones too. */
+    fun withoutTapped(part: CostPart): CostPart {
+        fun any(what: CostObjects): CostObjects = if (what !is CostObjects.Choose) what
+            else what.copy(filter = (what.filter as? arcanum.api.ObjectFilter.And)?.let { f -> f.copy(all = f.all - TAPPED) } ?: arcanum.api.ObjectFilter.Any)
+        return when (part) {
+            is CostPart.ReturnToHand -> part.copy(what = any(part.what))
+            is CostPart.Sacrifice -> part.copy(what = any(part.what))
+            is CostPart.Exile -> part.copy(what = any(part.what))
+            else -> part
+        }
+    }
+
+    private val TAPPED = arcanum.api.ObjectFilter.HasStatus(arcanum.api.Status.Tapped)
+
     /** How many objects a part uses and from which candidates (CR 601.2h): sacrifice, tap, discard, exile, return,
      * reveal. Null when the part uses no chosen objects. */
     data class ObjectChoice(

@@ -135,7 +135,8 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
             UndoneWire(u.by, u.event?.let(events::ref), number,
                 if (state != null && number == null) codec.encodeModelElement(GameModel(state, TableState())) else null, u.branch,
                 u.libraries.toList(), u.requested, u.entry)
-        }, t.stepChanges.map { it.map(::wire) })
+        }, t.stepChanges.map { it.map(::wire) },
+        t.coinsEnded?.map { org.asyncttwiz.automatum.boundary.CoinWire(0, it.player, it.won, it.called) })
 
     /** [b] as the page gets it: the very board or its engine state when the page holds them, else whole. [main]: the
      * message's own board (its state moves the page's mirror). */
@@ -291,7 +292,7 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
             val state = u.board?.let { n -> checkNotNull(boards[n]?.engine?.state) { "The page lacks board $n" } }
                 ?: u.state?.let { codec.decodeModelElement(it).engine }
             EngineGame.Undone(u.by, u.event?.let(events::get), state, u.branch, u.libraries.toSet(), u.requested, u.entry)
-        }, t.stepChanges.map { it.map(::change) })
+        }, t.stepChanges.map { it.map(::change) }, t.coinsEnded?.map { CoinFlip(it.player, it.won, it.called) })
 
     private fun board(w: TableBoardWire): TableBoard {
         val number = w.number

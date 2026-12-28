@@ -760,6 +760,11 @@ internal class Sentences(
         // khm chunk 11: Frenzied Raider, "you activate a boast ability" (CR 702.142a)
         if (text == "you activate an exhaust ability" || text == "you activate a boast ability") return arcanum.api.Trigger.On(EventPattern.Activate(ObjectFilter.Any,
             PlayerFilter.You, manaAbilities = true, label = if (text.endsWith("boast ability")) arcanum.api.AbilityLabel.Boast else arcanum.api.AbilityLabel.Exhaust)) to null
+        // ktk chunk 04: Herald of Anafenza: "you activate this creature's outlast ability": the ability the keyword stands for (CR 702.107a, 602.2)
+        Ktk.YOU_ACTIVATE_SELF_KEYWORD_ABILITY.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            return arcanum.api.Trigger.On(EventPattern.Activate(ObjectFilter.Is(Objects.Self), PlayerFilter.You,
+                ability = ObjectFilter.AbilityOf(keyword = arcanum.api.KeywordKind.byId(m.groupValues[2]) ?: return@let))) to null
+        }
         // dft chunk 12: "a player casts a spell they don't own" (its owner isn't its controller, the caster)
         if (text == "a player casts a spell they don't own") return arcanum.api.Trigger.On(EventPattern.Cast(ObjectFilter.Not(ObjectFilter.OwnedBy(
             PlayerFilter.Is(Players.ControllerOf(Objects.Tested)))), PlayerFilter.Any)) to null
@@ -1840,6 +1845,11 @@ internal class Sentences(
         return instructions.copy(steps = instructions.steps.map { read(it) })
     }
 
+    /** ori chunk 07: [joined], a spell's paragraphs as one, with an "other" of the last one read as other than the target or the group an earlier
+     * paragraph named ("Regenerate target creature. …" / "Spell mastery — If …, also regenerate each other creature you control."): it can't mean
+     * other than the spell (CR 608.2c). Null when no "other" there refers to one. */
+    fun otherThanEarlier(joined: Instructions): Instructions? = otherThanTheGroupBefore(otherThanTheTarget(joined)).takeIf { it != joined }
+
     /** akh chunk 10: in a spell, "other" after an instruction about a group is other than that group ("Zombies you control get +2/+1
      * until end of turn. Other creatures you control get +1/+1 until end of turn.", CR 608.2c), as it can't mean other than the spell
      * ([otherThanTheTarget] first: a spell with one target means other than that one). akh fixes: the group is named before that
@@ -1883,6 +1893,7 @@ internal class Sentences(
             is Effect.Untap -> effect.objects
             is Effect.Move -> effect.objects
             is Effect.DealDamage -> effect.to.objects?.takeIf { effect.also.isEmpty() }
+            is Effect.Action -> (effect.action as? arcanum.api.KeywordAction.Regenerate)?.objects
             else -> null
         }
         else -> null
@@ -1893,6 +1904,7 @@ internal class Sentences(
         mechanicStatic(line)?.let { return it }
         damageMultiplied(line)?.let { return it } // soi
         oriStatic(line)?.let { return it } // ori
+        ktkStatic(line)?.let { return it } // ktk
         lciStatic(line)?.let { return it } // lci
         woeStatic(line)?.let { return it } // woe
         ltrStatic(line)?.let { return it } // ltr
@@ -5208,6 +5220,8 @@ internal class Sentences(
         val chosen = (put?.objects as? Objects.Bound)?.name
         if (at != null && put != null && chosen != null && steps.any { st ->
                 !nothingInActivated && st is Step.Choose && st.bind == chosen && (st.choice as? arcanum.api.Choice.Objects)?.max == Value.Fixed(1) ||
+                    // ktk chunk 05: and one picked at random ("return a creature card at random from your graveyard to the battlefield")
+                    !nothingInActivated && st is Step.Bind && st.bind == chosen && (st.objects as? Objects.Random)?.count == Value.Fixed(1) ||
                     st is Step.Do && (st.effect as? Effect.Search)?.let { it.bind == chosen && it.max == Value.Fixed(1) } == true }) {
             val name = put.postBind ?: "put $chosen"
             if (put.postBind == null) steps[at] = Step.Do(put.copy(postBind = name))
@@ -6806,6 +6820,115 @@ internal class Sentences(
             val others = Objects.Except(Objects.Each(Filters.all(Filters.noun(m.groupValues[3]) ?: return@let, theirs)), Objects.Union(choices.map { Objects.Bound(it.bind) }))
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", together = true, steps = choices + Step.Do(Effect.Sacrifice(others))))
         }
+        return ktkWhole(text, context)
+    }
+
+    /** ktk: static lines; regexes in [Ktk]. */
+    private fun ktkStatic(line: String): Ability? {
+        // chunk 04: Ghostfire Blade: its cost is determined once its target is chosen (CR 601.2c, 601.2f, 602.2b); once, whoever activates it
+        Ktk.SELF_KEYWORD_ABILITY_COSTS_LESS_IF_TARGETS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val what = Filters.all(ObjectFilter.AbilityOf(keyword = arcanum.api.KeywordKind.byId(m.groupValues[2]) ?: return@let, source = ObjectFilter.Is(Objects.Self)),
+                ObjectFilter.Targets(Objects.Each(Filters.noun(m.groupValues[4]) ?: return@let)))
+            return Ability.Static(listOf(Mechanic.CostChange(what, arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[3]) ?: return@let, Value.Fixed(1)))),
+                affects = Affected.Objects(Objects.Self))
+        }
+        // chunk 04: Anafenza, the Foremost: a permanent is judged as it is on the battlefield, a card anywhere else by its own characteristics; only a
+        // card its owner's graveyard would get (CR 614.1a, 700.4, 404.1)
+        Ktk.WOULD_DIE_OR_CARD_TO_OPPONENTS_GRAVEYARD_EXILE.matchEntire(line)?.let { m ->
+            fun exiled(event: EventPattern) = Mechanic.Replacement(event, modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))
+            val card = Filters.all(Filters.noun(m.groupValues[2]) ?: return@let, ObjectFilter.OwnedBy(PlayerFilter.Opponent))
+            return Ability.Static(listOf(
+                exiled(EventPattern.ZoneChange(Filters.noun(m.groupValues[1]) ?: return@let, from = Zone.Battlefield, to = Zone.Graveyard)),
+                exiled(EventPattern.ZoneChange(card, to = Zone.Graveyard, notFrom = Zone.Battlefield))), affects = Affected.Objects(Objects.Self))
+        }
+        // chunk 05: Ugin's Nexus (CR 500.7, 614.10)
+        Ktk.WOULD_BEGIN_EXTRA_TURN_SKIPS.matchEntire(line)?.let { m ->
+            val players = when (m.groupValues[1]) { "you" -> Players.You; "an opponent" -> Players.Each(PlayerFilter.Opponent); else -> Players.Each(PlayerFilter.Any) }
+            return Ability.Static(listOf(Mechanic.SkipExtraTurns), affects = Affected.Players(players))
+        }
+        // chunk 05: Ugin's Nexus: exiled in the same event, the rest right after it (CR 614.1a, 614.6); "you" is its controller as it leaves
+        Ktk.WOULD_GO_TO_GRAVEYARD_INSTEAD_EXILE_AND.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) && !REFERS_BACK.containsMatchIn(it.groupValues[2]) }?.let { m ->
+            val also = instructions(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".")?.takeIf { it == Instructions(steps = it.steps) } ?: return@let
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Graveyard),
+                instead = Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile)))) + also.steps))), affects = Affected.Objects(Objects.Self))
+        }
+        // chunk 05: Lens of Clarity: each half as its own sentence reads (CR 401.5, 708.5)
+        Ktk.MAY_LOOK_AT_BOTH_ANY_TIME.matchEntire(line)?.let { m ->
+            val looks = m.groupValues.drop(1).map { static("You may look at $it any time.") as? Ability.Static ?: return@let }
+            if (looks.any { it != Ability.Static(it.mechanics, affects = Affected.Players(Players.You)) || it.mechanics.any { m -> m !is Mechanic.MayLookAt } }) return@let
+            return Ability.Static(looks.flatMap { it.mechanics }, affects = Affected.Players(Players.You))
+        }
+        return null
+    }
+
+    /** ktk: single-sentence effects; regexes in [Ktk]. */
+    private fun ktkEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 04: Narset, Enlightened Master: the wording with "this turn" (the spell's own kind counts, CR 601.3e)
+        Ktk.UNTIL_EOT_MAY_CAST_KIND_FROM_AMONG.matchEntire(sentence)?.let { m ->
+            return effect("${m.groupValues[1].replaceFirstChar { it.uppercase() }} this turn${m.groupValues[2]}.", context)
+        }
+        // chunk 04: Rite of the Serpent: the creature targeted, as it last existed on the battlefield (CR 608.2h)
+        Ktk.IF_THAT_HAD_A_COUNTER.matchEntire(sentence)?.let { m ->
+            val that = context.targets.lastOrNull { it.what is TargetKind.Objects }?.takeIf { it.name.substringAfterLast(' ') == m.groupValues[1] }
+                ?.let { Objects.Target(it.name) } ?: return@let
+            val kind = Counters.kind(m.groupValues[2]) ?: return@let
+            val then = effect(m.groupValues[3].replaceFirstChar { it.uppercase() }, context) ?: return null
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(that, ObjectFilter.HasCounter(kind, atLeast = 1)), then = then))
+        }
+        // chunk 05: Smoke Teller: shown only to you (CR 701.20e)
+        Ktk.LOOK_AT_TARGET_FACE_DOWN.matchEntire(sentence)?.let { m ->
+            val what = Filters.noun(m.groupValues[1]) ?: return@let
+            return listOf(Step.Do(Effect.LookAt(context.target(Filters.slotName(m.groupValues[1]), what), Players.You)))
+        }
+        // chunk 05: Kheru Lich Lord: as "At the beginning of your next end step, …" (CR 603.7); one plain sentence only
+        fun plain(text: String) = ". " !in text && listOf("If ", "When ", "Whenever ", "At ").none { text.startsWith(it) }
+        Ktk.DO_AT_YOUR_NEXT_END_STEP.matchEntire(sentence)?.takeIf { plain(it.groupValues[1]) }?.let { m ->
+            val outer = context.it // what the delayed trigger does later isn't "it" of the next sentence
+            return effect("At the beginning of your next end step, ${m.groupValues[1].replaceFirstChar { it.lowercase() }}.", context)?.also { context.it = outer }
+        }
+        // chunk 05: Meandering Towershell: a delayed trigger of your next turn only: a turn without that step passes it by, and what was scheduled
+        // for the step doesn't happen (CR 603.7b, 614.10a)
+        Ktk.DO_AT_STEP_ON_YOUR_NEXT_TURN.matchEntire(sentence)?.takeIf { plain(it.groupValues[1]) }?.let { m ->
+            val targets = context.targets.size
+            val outer = context.it
+            val inner = try { effect("${m.groupValues[1]}.", context) } finally { context.it = outer }?.takeIf { context.targets.size == targets } ?: return null
+            val step = if (m.groupValues[2] == "end") arcanum.api.TurnStep.End else arcanum.api.TurnStep.DeclareAttackers
+            return listOf(Step.Do(delayed(arcanum.api.Trigger.On(EventPattern.StepBegins(step, PlayerFilter.You)), m.groupValues[1], Instructions(steps = inner))
+                .copy(duration = arcanum.api.Duration.UntilEndOfYourNextTurn, laterTurn = true)))
+        }
+        // what it attacks is its controller's choice as it enters (CR 508.4)
+        Ktk.RETURN_IT_TAPPED_AND_ATTACKING.matchEntire(sentence)?.let {
+            val card = context.it ?: return@let
+            context.it = Objects.Bound("returned")
+            return listOf(Step.Do(Effect.Move(card, Destination(Zone.Battlefield, tapped = true, controller = Players.You, attacking = arcanum.api.AttackTarget.Chosen),
+                postBind = "returned")))
+        }
+        return null
+    }
+
+    /** ktk: wordings of several sentences read as one; regexes in [Ktk]. */
+    private fun ktkWhole(text: String, context: Context): List<Step>? {
+        // chunk 05: Kheru Lich Lord: every sentence after the return is about the creature it put onto the battlefield (CR 608.2c, 400.7), so all of it
+        // is part of "If you do": nothing waits for the end step when nothing was paid (CR 118.12)
+        Ktk.MAY_PAY_IF_YOU_DO_RETURN_AT_RANDOM.matchEntire(text)?.let { m ->
+            val cost = Cost.mana(ManaCost.parse(m.groupValues[1]) ?: return@let)
+            val before = context.it
+            fun giveUp(): Nothing? { context.it = before; return null }
+            val back = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return giveUp()
+            val move = (back.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return giveUp()
+            val rest = sentences(m.groupValues[3]).flatMap { context.it = Objects.Bound("returned"); effect(it, context) ?: return giveUp() }
+            return listOf(Step.Pay(cost, payer = Players.You, bind = "paid"),
+                Step.If(arcanum.api.Condition.Did("paid"), then = back.dropLast(1) + Step.Do(move.copy(postBind = "returned")) + rest))
+        }
+        // chunk 05: Deflecting Palm: the damage right after the prevention, without a trigger (CR 615.5), as much as was prevented: none of damage that
+        // can't be prevented (CR 615.12); the source is chosen as this resolves (CR 609.7a)
+        Ktk.NEXT_TIME_SOURCE_OF_CHOICE_PREVENT_DEALS.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            val source = Objects.Bound("source")
+            val back = Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(source)), Value.Bound("prevented"), Objects.Self))
+            return listOf(SOURCE_OF_YOUR_CHOICE,
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(source), RecipientFilter(players = PlayerFilter.You)),
+                    additional = Instructions(steps = listOf(back)), bind = "prevented")), null, arcanum.api.Duration.EndOfTurn, uses = 1)))
+        }
         return null
     }
 
@@ -6904,7 +7027,7 @@ internal class Sentences(
             val from = context.revealed.takeIf { context.chosen.isEmpty() } ?: return null
             return listOf(Step.Do(Effect.Move(Objects.Where(from, ObjectFilter.InZone(Zone.Library)), Destination(Zone.Graveyard))))
         }
-        return null
+        return ktkEffect(sentence, context)
     }
 
     /** ktk: a sentence that changes the steps before it; regexes in [Ktk]. */
@@ -14976,7 +15099,8 @@ internal class Sentences(
             if (filter != null && keywords?.contains(null) != true) {
                 val mechanics = listOf<Mechanic>(Mechanic.ModifyPowerToughness(change(m.groupValues[2]) ?: return null, change(m.groupValues[3]) ?: return null)) +
                     listOfNotNull(keywords?.let { Mechanic.GainAbilities(it.filterNotNull()) })
-                return listOf(Step.Do(Effect.ApplyMechanics(mechanics, arcanum.api.Affected.Objects(Objects.Each(filter)), arcanum.api.Duration.EndOfTurn)))
+                return listOf(Step.Do(Effect.ApplyMechanics(mechanics, arcanum.api.Affected.Objects(Objects.Each(filter)),
+                    if (m.groupValues[6] == "until your next turn") arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn)))
             }
         }
         SHUFFLE_INTO_OWNERS_LIBRARY.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
@@ -18778,6 +18902,8 @@ internal class Sentences(
         val (power, toughness) = pt ?: return null
         return listOf<Mechanic>(Mechanic.SetTypes(add = types, addSubtypes = subtypes.map { arcanum.api.SubtypeRef.Literal(Subtype(it)) },
             // CR 205.1b: a "[creature type] artifact creature" replaces only its creature types
+            // ktk chunk 04: Sarkhan, the Dragonspeaker: "becomes a legendary …" (a supertype it gains if it lacks it, CR 205.4b)
+            addSupertypes = listOfNotNull(arcanum.api.Supertype.Legendary.takeIf { text.startsWith("a legendary ") }),
             replaceTypes = !artifactCreature, replaceSubtypes = subtypes.isNotEmpty())) + listOfNotNull(colors?.let { Mechanic.SetColors(it) }) +
             Mechanic.SetPowerToughness(power, toughness) + listOfNotNull(keywords?.let { Mechanic.GainAbilities(it) })
     }
@@ -24526,7 +24652,7 @@ internal class Sentences(
         val ADD_MANA_FOR_EACH = Regex("""Add (\{.\}) for each (.+)\.""")
         // kld chunk 04, rix chunk 03: also "draw an additional card" (one card more than the draw step's, CR 504.1: a card like any
         // other; The Immortal Sun's draw-step trigger)
-        val DRAW = Regex("""Draw (a|an additional|one|two|three|four|five|six|seven) cards?\.""")
+        val DRAW = Regex("""Draw (a|an additional|one|two|three|four|five|six|seven)(?: additional)? cards?\.""") // ktk chunk 04: "two additional cards"
         val DISCARD = Regex("""[Dd]iscard (a|one|two|three|four|five|six|seven) cards?( at random)?\.""")
         // war chunk 02: "… token that's all colors" (read by [Tokens.spec])
         val CREATE_TOKEN = Regex("""[Cc]reate (.+ tokens?(?: with .+)?(?: that(?:'s| are) (?:tapped and attacking|all colors))?)\.""")
@@ -24782,7 +24908,8 @@ internal class Sentences(
         val SEARCH_LIBRARY_AND_OR_GRAVEYARD = Regex("""Search your (library and/or graveyard|graveyard, hand, and/or library) for (.+?) and put it onto the battlefield\.""")
         // stx chunk 03: also "If X is 1, …" (X equal to it)
         val IF_X_AT_LEAST = Regex("""If X is (\d+)( or more)?, (.+)""")
-        val GROUP_GETS_UNTIL_EOT = Regex("""(.+?) get ([+-](?:\d+|X))/([+-](?:\d+|X))(?: for each (.+?))?(?: and gain (.+?))? until end of turn\.""")
+        // ktk chunk 04: Sorin, Solemn Visitor: also "until your next turn"
+        val GROUP_GETS_UNTIL_EOT = Regex("""(.+?) get ([+-](?:\d+|X))/([+-](?:\d+|X))(?: for each (.+?))?(?: and gain (.+?))? (until end of turn|until your next turn)\.""")
         val SHUFFLE_INTO_OWNERS_LIBRARY = Regex("""Shuffle (.+) into its owner's library\.""")
         val DRAW_OR_DISCARD_X = Regex("""(Draw|Discard) X cards\.""")
         val RETURN_ANY_NUMBER_OF_TARGETS_TO_HAND = Regex("""Return any number of target (.+) to (their owners' hands|your hand)\.""") // hou chunk 03: your hand
@@ -25814,6 +25941,7 @@ internal class Sentences(
             is Effect.Tap -> other(effect.objects)?.let { effect.copy(objects = it) }
             is Effect.Untap -> other(effect.objects)?.let { effect.copy(objects = it) }
             is Effect.Move -> other(effect.objects)?.let { effect.copy(objects = it) }
+            is Effect.Action -> (effect.action as? arcanum.api.KeywordAction.Regenerate)?.let { r -> other(r.objects)?.let { effect.copy(action = r.copy(objects = it)) } }
             else -> null
         } ?: return step
         return Step.Do(read)
@@ -42494,7 +42622,9 @@ internal class Sentences(
             val (one, token) = Tokens.spec(m.groupValues[1]) ?: return null
             return listOf(Step.Do(Effect.CreateToken(token, Value.Fixed(one), Players.You, bind = "token")),
                 Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.You)),
-                    Instructions(steps = listOf(Step.Do(Effect.Sacrifice(Objects.Bound("token"), by = Players.You)))), laterTurn = true)))
+                    Instructions(steps = listOf(Step.Do(Effect.Sacrifice(Objects.Bound("token"), by = Players.You)))),
+                    // ktk chunk 05: that turn only: without an end step in it, never (CR 603.7b, 614.10a, 725.1e)
+                    duration = arcanum.api.Duration.UntilEndOfYourNextTurn, laterTurn = true)))
         }
         // "you may pay {2}. If you do, create a 2/2 colorless Robot artifact creature token that's tapped and attacking. Sacrifice that token at
         // end of combat." (CR 508.4: its controller chooses what it attacks)

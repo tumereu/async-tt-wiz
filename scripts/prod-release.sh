@@ -39,8 +39,21 @@ github-selftest) (( $# == 1 )) || usage ;; # Developer check of the GitHub mirro
 esac
 mkdir -p "$STATE"
 STATE=$(cd "$STATE" && pwd -P)
+lock_holders() {
+    # The lock lives as long as any process has the file open, so the holder may be a leftover child, not a release.
+    local pid
+    for pid in $(fuser "$STATE/release.lock" 2>/dev/null); do
+        [[ $pid == "$$" || $pid == "$BASHPID" ]] || ps -o pid=,lstart=,args= -p "$pid" || true
+    done
+}
+# Whatever may outlive this script (the adb server, Gradle and Kotlin daemons, ansible's ssh masters) is started with
+# 9>&-, or it keeps the lock: an adb server started by an install held it for two days (2026-12-28).
 exec 9>"$STATE/release.lock"
-flock -n 9 || die "Another production release/install is running."
+if ! flock -n 9; then
+    holders=$(lock_holders)
+    die "Another production release/install is running, or a process it left behind still holds $STATE/release.lock:
+${holders:-  (no holder found; see lslocks)}"
+fi
 source "$ROOT/scripts/lib/device-adb.sh"
 
 install_phone() {
@@ -236,7 +249,7 @@ if [[ $1 == install ]]; then
     if curl --fail --silent --show-error --max-time 15 "$ORIGIN/app/latest" -o "$download/latest.json" &&
         curl --fail --silent --show-error --max-time 600 "$ORIGIN/app/apk" -o "$download/app.apk" &&
         verify_apk "$download/app.apk" "$download/latest.json"; then
-        install_phone "$download/app.apk"
+        install_phone "$download/app.apk" 9>&-
     else
         [[ -f $STATE/last-built ]] || die "Published APK unavailable and no last-built APK exists."
         read -r commit < "$STATE/last-built"
@@ -248,12 +261,12 @@ if [[ $1 == install ]]; then
             curl --fail --silent --show-error --location --proto-redir =https --max-time 600 "$github" -o "$download/app.apk" &&
             verify_apk "$download/app.apk" "$built"; then
             echo "Server download unavailable; using the GitHub release of $commit."
-            install_phone "$download/app.apk"
+            install_phone "$download/app.apk" 9>&-
         else
             apk=$STATE/releases/$commit/app.apk
             verify_apk "$apk" "$built"
             echo "Published APK unavailable; using last built production APK ($commit)."
-            install_phone "$apk"
+            install_phone "$apk" 9>&-
         fi
     fi
     rm -f -- "$download/app.apk" "$download/latest.json"
@@ -291,7 +304,7 @@ cleanup() {
     pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=prod-release .*KotlinCompileDaemon' | xargs -r kill || true
 }
 trap cleanup EXIT
-git worktree add --detach "$worktree" "$commit"
+git worktree add --detach "$worktree" "$commit" 9>&-
 read -r code name < <(python3 - "$worktree/release/version.json" <<'PY'
 import json, sys
 last = json.load(open(sys.argv[1]))["allocations"][-1]
@@ -365,11 +378,11 @@ esac
 artifact=$STATE/releases/$commit
 mkdir -p "$artifact"
 rm -rf -- "$artifact/catalog"
-"$worktree/scripts/catalog-pin.sh" build "$artifact/catalog" || die "The card catalog couldn't be built from the pinned MTGJSON file; release refused."
+"$worktree/scripts/catalog-pin.sh" build "$artifact/catalog" 9>&- || die "The card catalog couldn't be built from the pinned MTGJSON file; release refused."
 catalog_checksum=$(tr -d '[:space:]' < "$artifact/catalog/current")
 [[ $catalog_checksum =~ ^[0-9a-f]{64}$ ]] || die "The card catalog build left no checksum; release refused."
 if [[ -n $old_catalog_file ]]; then
-    "$worktree/scripts/catalog-pin.sh" compare-support "$old_catalog_file" "$artifact/catalog" "$allow_dropped" ||
+    "$worktree/scripts/catalog-pin.sh" compare-support "$old_catalog_file" "$artifact/catalog" "$allow_dropped" 9>&- ||
         die "Release refused: it would drop Automatum support for the cards listed above (or the comparison failed; see above). We don't plan to drop support for cards. To release anyway, re-run with ATW_ALLOW_DROPPED_SUPPORT=<the number of cards listed>."
 fi
 # Its own Kotlin daemon: in the shared one, other builds wear the heap down until the web client's Wasm
@@ -386,7 +399,7 @@ build() {
 }
 # The web client (WEB-001), built from the same commit and served by the server on the
 # same origin; the playbook installs it beside the server (atw_web_artifact).
-build :webApp:webDist
+build :webApp:webDist 9>&-
 rm -rf -- "$artifact/web"
 cp -a "$worktree/webApp/build/web" "$artifact/web"
 [[ -f $artifact/web/index.html ]] || die "The web client build left no index.html; release refused."
@@ -401,7 +414,7 @@ variant=release apk_dir=release
 if (( ${#fcm_args[@]} )); then variant=fcmRelease apk_dir=fcm/release; fi
 build ":androidApp:assemble${variant^}" -PatwSelfHosted=true \
     "-PatwApiOrigin=$ORIGIN" "-PatwResetOrigin=$ORIGIN" -PatwAccountSwitcher=false -PatwCatalogTestOrigin= \
-    "-PatwCatalogChecksum=$catalog_checksum" "${fcm_args[@]}"
+    "-PatwCatalogChecksum=$catalog_checksum" "${fcm_args[@]}" 9>&-
 cp "$worktree/androidApp/build/outputs/apk/$apk_dir/"*.apk "$artifact/app.apk"
 python3 - "$artifact/app.apk" "$worktree/androidApp/build/outputs/apk/$apk_dir/output-metadata.json" "$code" "$artifact/latest.json" <<'PY'
 import hashlib, json, pathlib, sys
@@ -433,6 +446,6 @@ PY
     ATW_VERSION=$commit direnv exec . ansible-playbook async-tt-wiz.yml \
         -e "atw_controller_source=$worktree" -e "atw_app_release_artifact=$artifact" -e "atw_catalog_artifact=$artifact/catalog" \
         -e "atw_web_artifact=$artifact/web"
-)
+) 9>&-
 echo "Published production $commit (versionCode $code)."
-install_phone "$artifact/app.apk"
+install_phone "$artifact/app.apk" 9>&-

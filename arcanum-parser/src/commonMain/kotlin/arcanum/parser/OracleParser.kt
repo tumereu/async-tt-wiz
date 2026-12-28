@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 377
+    const val VERSION: Int = 381
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -460,6 +460,14 @@ object OracleParser {
             if (instead == null && parsed == null && isSpell && previous is Ability.Spell) {
                 val before = raws.last().split('\n').map { plainNumbers(dotless(REMINDER.replace(it, "").trim(), self)) }
                 sentences.continuation(line, previous.instructions, before)?.let { joined ->
+                    result[result.size - 1] = previous.copy(instructions = joined)
+                    raws[raws.size - 1] += "\n" + raw.trim()
+                    continue
+                }
+            }
+            // ori chunk 07: "Spell mastery — If …, also regenerate each other creature you control.": other than what an earlier paragraph named
+            if (previous is Ability.Spell) (parsed?.singleOrNull() as? Ability.Spell)?.let { later ->
+                sentences.otherThanEarlier(previous.instructions.join(later.instructions))?.let { joined ->
                     result[result.size - 1] = previous.copy(instructions = joined)
                     raws[raws.size - 1] += "\n" + raw.trim()
                     continue

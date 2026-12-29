@@ -207,6 +207,23 @@ class Reaudit2CrFixes46ScenariosTest {
         }
     }
 
+    private val husk = Cards.invent("Restless Husk C46", "{1}{B}", "Creature — Zombie",
+        "When this card is put into your graveyard from anywhere, you may exile this card from your graveyard. If you do, create a 2/2 black Zombie creature token.", "2/2")
+    private val cull = Cards.invent("Quiet Culling C46", "{B}", "Sorcery", "Mill a card.")
+
+    // CR 603.6c, 603.10 (found on the way): "this card" is the one that is there, also when it was milled
+    @Test
+    fun aCardMilledIsTheOneItsAbilityExiles() = scenario(players = 3) {
+        alice.hand(cull)
+        alice.library(husk)
+        alice.castsWithoutCosts(cull)
+        playOut(may = true)
+        expect {
+            alice.exile has husk
+            alice.battlefield has "Zombie Token"
+        }
+    }
+
     // ---- 6. Control lost and the permanent gone within one resolution
 
     private val broker = Cards.invent("Bargain Broker C46", "{2}{B}", "Creature — Human Advisor",

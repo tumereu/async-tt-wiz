@@ -292,7 +292,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // The source's new object after a zone change: bound by a flow that knows the move, else found in the log
         // (only a source that has left has one: the log isn't read for one still there, so a view of "another creature" stays cached)
         Objects.SelfAfter -> ctx.names[SELF_AFTER]?.let { boundObjects(it) }
-            ?: ctx.self?.takeIf { state.obj(it) == null }?.let { board.readingLog(); Lki.newObjects(state, it) }.orEmpty()
+            // cr 46: an ability that triggered on this card itself put into a graveyard or exile "from anywhere", where it is, already is
+            // the new object's (CR 603.6c, 603.10)
+            ?: ctx.self?.let { self ->
+                when {
+                    state.obj(self) == null -> { board.readingLog(); Lki.newObjects(state, self) }
+                    zoneOf(self) != Zone.Battlefield && ctx.event?.objects.orEmpty().any { it.role == arcanum.api.EventRole.After && self in it.ids } -> listOf(self)
+                    else -> emptyList()
+                }
+            }.orEmpty()
         Objects.Tested -> listOfNotNull(ctx.tested)
         // snc: the resolving activated ability, for what was spent to activate it (CR 602.2b)
         Objects.ThisAbility -> listOfNotNull(ctx.stackItem?.id)

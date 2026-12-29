@@ -679,7 +679,8 @@ object OracleParser {
             // mid chunk 10: Gisa, "If a creature an opponent controls would die, exile it instead.": the replacement's exile is linked too
             is Ability.Static -> return ability.copy(mechanics = ability.mechanics.map { m ->
                 // cr 46: abilities given together are linked to each other (CR 607.5)
-                if (m is arcanum.api.Mechanic.GainAbilities && m.abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH,") })
+                if (m is arcanum.api.Mechanic.GainAbilities && ability.mechanics.any {
+                        it is arcanum.api.Mechanic.GainAbilities && it.toString().contains("Remembered(key=$EXILED_WITH,") })
                     m.copy(abilities = m.abilities.map(::rememberLinkedExiles))
                 else if (m !is arcanum.api.Mechanic.Replacement) m else m.copy(modify = m.modify.map { mod ->
                     if (mod is arcanum.api.Modification.ChangeDestination && mod.to.zone == arcanum.api.Zone.Exile && mod.remember == null)

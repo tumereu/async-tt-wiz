@@ -190,7 +190,7 @@ internal object Options {
 
     /** Whether a payment may exist for the mana the plan's caster pays as it stands ([Mana.verdict]; what an assisting player pays
      * is theirs, CR 702.132a), with its other ways to pay too (convoke, delve, CR 702.51, 702.66). */
-    private fun manaFound(plan: Plan): Boolean = !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() || plan.owedTaps() != null && mayPay(plan, plan.manaToPay)
+    private fun manaFound(plan: Plan): Boolean = !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() || plan.owedTaps() != null && plan.waysToPay.any { mayPay(plan, it) }
 
     private fun mayPay(plan: Plan, cost: ManaCost, opens: (ManaUnit) -> Boolean = { false }): Boolean = Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays,
         !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless, opens = opens)
@@ -207,8 +207,9 @@ internal object Options {
         val opens = plan.manaMayOpen
         if (!opens && !plan.anyReduction) return false
         val most = if (plan.anyReduction) plan.mostFall ?: return true else ManaCost(emptyList())
-        val cost = arcanum.engine.casting.Costs.reduce(plan.manaToPay, most)
-        return if (opens) mayPay(plan, cost, plan::mayOpen) else mayPay(plan, cost)
+        // cr 45, CR 601.2b, 601.2f: however its hybrid symbols are announced
+        return plan.waysToPay.flatMap { arcanum.engine.casting.Costs.readings(it, listOf(most to 0)) }.distinct()
+            .any { cost -> if (opens) mayPay(plan, cost, plan::mayOpen) else mayPay(plan, cost) }
     }
 
     /**
@@ -405,8 +406,10 @@ internal object Options {
         val plan = Plan(state, c)
         // cr 37: what the cost needs tapped by the payment (CR 601.2g, h) stays in it
         val owed = plan.owedTaps(picked = pinned + exact, removed = removed).orEmpty()
-        return Mana.suggest(plan.snap, d.player, d.cost, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, pinned + owed, removed, exact,
-            xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless, last = plan.payLast)
+        return plan.suggested(pinned + owed, removed, exact) { cost, (pins, without, asGiven) ->
+            Mana.suggestion(plan.snap, d.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, pins, without, asGiven,
+                xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless, last = plan.payLast)
+        }.uses
     }
 
     private fun answers(snap: Snapshot, pending: Pending, player: PlayerId): List<Input> {
@@ -708,16 +711,18 @@ internal object Options {
         // From the hand: as usual, or under a permission that changes how (without paying its mana cost, CR 601.2f)
         val granted = Legality.permissions(snap, player, card, arcanum.api.PlayKind.Cast).map { it.first }
         val permissions = if (fromHand) listOf(null) + granted else granted
-        val alternatives = listOf(null) + Legality.alternativeCosts(snap, card, player).map { it.first.origin }
+        // cr 45, CR 709.3a, 716.3a: another object's alternative cost is for the half or face cast (null: both halves), not for the card where it is
+        fun alternatives(face: Int?) = listOf(null) + Legality.alternativeCosts(snap, card, player, face = face).map { it.first.origin }
         // cr 03: both halves of a fuse card from the hand, as usual, under a permission to cast it from there or for an alternative cost
         // (CR 702.102a)
-        val fused = if (fromHand && Legality.fusable(o)) permissions.flatMap { permission -> alternatives.map { alt -> CastWay(0, alt, permission, fused = true) } }
+        val fused = if (fromHand && Legality.fusable(o)) alternatives(null).let { all -> permissions.flatMap { permission -> all.map { alt -> CastWay(0, alt, permission, fused = true) } } }
             else emptyList()
         // cr 15, CR 719.3, 118.9a: prototyped for an alternative cost other than its prototype's mana cost ("without paying its mana cost")
         val prototyped = if (!Legality.prototype(o)) emptyList() else Legality.alternativeCosts(snap, card, player, prototyped = true)
             .filter { !it.second.faceDown && it.second.keyword != arcanum.api.Keyword.Prototype.Kind }
             .flatMap { alt -> permissions.map { permission -> CastWay(0, alt.first.origin, permission, prototyped = true) } }
         (Legality.castableFaces(o).flatMap { face ->
+            val alternatives = alternatives(face)
             permissions.flatMap { permission ->
                 alternatives.map { alt -> CastWay(face, alt, permission) }
             }

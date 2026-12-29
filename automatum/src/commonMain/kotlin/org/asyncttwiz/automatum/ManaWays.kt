@@ -17,6 +17,10 @@ import kotlinx.serialization.json.JsonPrimitive
  * (converge, sunburst, adamant, "if {R} was spent", [ColorCare]) the one that serves that first.
  */
 object ManaWays {
+    /** STK-024: what [payment] asks for: its cost, and the costs that may be paid instead, which other halves of its hybrid symbols leave of a reduced one
+     * (CR 601.2b, 118.7e): "{W/B} or {U}". */
+    fun costText(payment: arcanum.engine.decision.Decision.ManaPayment): String = (listOf(payment.cost) + payment.orCosts).joinToString(" or ")
+
     /** What a spell cares about in the colours of the mana spent to cast it. */
     sealed interface ColorCare {
         /** Nothing: any colour does. */

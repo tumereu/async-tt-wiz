@@ -121,7 +121,7 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             val v = if (outcome.same && version != null) sessions.replace(session, version, entry, what) else sessions.put(session, entry, what)
             // Prod reports V5LJML, SFBXD9 (convoke): the payment a panel opens on, Autotap's suggestion and every way offered
             ((outcome.ahead ?: outcome.flow).pending as? Decision.ManaPayment)?.let { pay ->
-                AppLog.info("cast", "Payment of ${outcome.flow.cardId} opens: ${pay.cost}; Autotap suggests " +
+                AppLog.info("cast", "Payment of ${outcome.flow.cardId} opens: ${org.asyncttwiz.automatum.ManaWays.costText(pay)}; Autotap suggests " +
                     "${pay.suggestion.joinToString { ManaWays.label(it) }.ifEmpty { "nothing" }}; ${pay.options.size} ways offered: " +
                     pay.options.take(24).joinToString { ManaWays.label(it) })
                 keptOpen(outcome.flow, pay)?.let { AppLog.info("cast", "Payment of ${outcome.flow.cardId}: $it") }
@@ -444,7 +444,7 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
         const val NOT_ALLOWED = "Automatum doesn't allow that choice."
         const val FAILED = "Automatum couldn't work that cast out."
         /** STK-024: a payment that can't be made with the mana chosen. */
-        fun notPaid(payment: Decision.ManaPayment) = "Not enough mana to pay ${payment.cost}."
+        fun notPaid(payment: Decision.ManaPayment) = "Not enough mana to pay ${org.asyncttwiz.automatum.ManaWays.costText(payment)}."
 
         /** STK-154: what Autotap's choice for [payment] of [flow] keeps open beside the plain order, for the log; null when it is the
          * plain order's ([ManaWays.keptOpen]). */

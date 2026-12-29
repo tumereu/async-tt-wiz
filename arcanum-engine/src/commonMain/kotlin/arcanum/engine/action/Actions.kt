@@ -1291,7 +1291,7 @@ internal object Actions {
 
     /** Sacrifices [ids] (CR 701.21): only permanents, and not those that can't be sacrificed; [by] is the controller of the spell or ability
      * causing it, a cost it contains included (CR 118.1); null: none. */
-    fun sacrifice(act: Act, cause: Cause?, ids: List<ObjectId>, by: PlayerId? = cause?.controller): Map<ObjectId, ObjectId> {
+    fun sacrifice(act: Act, cause: Cause?, ids: List<ObjectId>, by: PlayerId? = cause?.controller): Moved {
         val ok = ids.distinct().filter { act.obj(it)?.zone == Zone.Battlefield && !cantBeSacrificed(act, it, by) }
         return moveTo(act, cause, ok, Zone.Graveyard, listOf(Meaning.Sacrificed))
     }
@@ -1322,7 +1322,7 @@ internal object Actions {
     fun moveTo(
         act: Act, cause: Cause?, ids: List<ObjectId>, to: Zone, meanings: List<Meaning> = emptyList(),
         controller: PlayerId? = null, position: Changes.Position? = null,
-    ): Map<ObjectId, ObjectId> = move(act, cause, ids.map { PlannedMove(it, to, position, controller, meanings = meanings) })
+    ): Moved = move(act, cause, ids.map { PlannedMove(it, to, position, controller, meanings = meanings) })
 
     // ---- Damage (CR 120)
 

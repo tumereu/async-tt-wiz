@@ -16,6 +16,9 @@ internal class ViewCache(view: View? = null) {
      * outside is taken to have read them. */
     private var readsLog = true
 
+    /** cr 46: whether it read what permanents entered as ([arcanum.engine.query.Board.readingEntered]). */
+    private var readsEntered = true
+
     /** The view of this state with [item] put on the Stack provisionally ([arcanum.engine.casting.Plan]): kept until any
      * change. */
     private var provisionalItem: StackItem? = null
@@ -34,16 +37,17 @@ internal class ViewCache(view: View? = null) {
         }
     }
 
-    /** cr 46: an event says more than it did: a view that read the events is worked out again. */
+    /** cr 46: the last event now says what a permanent entered as: a view that read that is worked out again. */
     fun retold() {
-        if (readsLog) view = null
+        if (readsEntered) view = null
         provisionalItem = null
         provisionalView = null
     }
 
-    fun set(view: View, readsLog: Boolean) {
+    fun set(view: View, readsLog: Boolean, readsEntered: Boolean) {
         this.view = view
         this.readsLog = readsLog
+        this.readsEntered = readsEntered
     }
 
     /**
@@ -64,4 +68,13 @@ internal class ViewCache(view: View? = null) {
 internal class ViewReads {
     /** The tagged events ("this turn" questions) or last known information found in them. */
     var log = false
+
+    /** cr 46: what permanents entered the battlefield as, from an event that doesn't say. */
+    var entered = false
+
+    /** For a condition judged on a board that doesn't tell what it reads. */
+    fun all() {
+        log = true
+        entered = true
+    }
 }

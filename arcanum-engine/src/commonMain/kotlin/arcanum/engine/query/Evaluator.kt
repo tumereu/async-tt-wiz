@@ -95,6 +95,11 @@ internal interface Board {
      * stays the same while only events are added ([arcanum.engine.view.ViewCache]). */
     fun readingLog() {}
 
+    // cr 46
+    /** What a permanent entered the battlefield as is read from an event that doesn't say it isn't what is printed on it
+     * ([arcanum.engine.change.Move.entered]), as an event just made doesn't yet. */
+    fun readingEntered() {}
+
     /** eoe: whether a rule matching [mechanic] applies to [id] in the finished view (false part-way through the layers). */
     fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = false
 

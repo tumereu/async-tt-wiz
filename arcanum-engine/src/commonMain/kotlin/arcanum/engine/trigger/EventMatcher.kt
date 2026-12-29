@@ -90,7 +90,7 @@ internal object EventMatcher {
                 val put = !proposed && fromAnywhere(pattern)
                 val tested = if (pattern.asPut || put || cardWise && m.before.merged) m.after.id else if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
                 // cr 46: with what it was then ([Entered]), whatever it has become since
-                val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) (m.entered ?: Entered.printed(m.after)).let { was ->
+                val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) (m.entered ?: Entered.printed(m.after).also { e.board.readingEntered() }).let { was ->
                     Evaluator(if (was == null) back.board else CharacteristicsThenBoard(back.board, tested, was), back.ctx.copy(asOf = m.after)) }
                     else if (left.isNotEmpty() && m.from == Zone.Battlefield) back.with(back.ctx.copy(lookedBack = left)) else back
                 // vcube chunk 04: a card moved within its library (scry, "put that card on the bottom") changes no zone (CR 400.7, 401.2); vcube

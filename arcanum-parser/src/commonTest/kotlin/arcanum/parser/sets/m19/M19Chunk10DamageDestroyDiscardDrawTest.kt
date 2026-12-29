@@ -260,7 +260,7 @@ class M19Chunk10DamageDestroyDiscardDrawTest {
     ) parsesTo abilities(
         triggered(entersSelf, draw(4), loseLife(4)),
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You), doing(Effect.WinGame(Players.You)),
-            interveningIf = Condition.Compare(Value.CountDistinct(Objects.Each(and(sub("Demon"), you)), SharedQuality.Name), Comparison.AtLeast, n(4))),
+            interveningIf = Condition.Compare(Value.CountDiffering(Objects.Each(and(sub("Demon"), you)), SharedQuality.Name), Comparison.AtLeast, n(4))),
     )
 
     // CR 121.1, 202.3 (mana value); the greatest among them

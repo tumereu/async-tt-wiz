@@ -157,7 +157,7 @@ internal object Layers {
     private fun followed(state: GameState, effect: EffectObject): arcanum.engine.state.Bindings {
         if (effect.names[arcanum.engine.resolution.Effects.FOLLOWS_SPELL] == null) return effect.names
         return arcanum.engine.state.Bindings(effect.names.values.mapValues { (_, v) ->
-            if (v is arcanum.engine.state.NamedValue.Objects) arcanum.engine.state.NamedValue.Objects(v.ids.filter { state.obj(it) != null || it in state.stackItems })
+            if (v is arcanum.engine.state.NamedValue.Objects) v.copy(ids = v.ids.filter { state.obj(it) != null || it in state.stackItems })
             else v
         })
     }

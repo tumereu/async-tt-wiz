@@ -282,10 +282,13 @@ internal object Steps {
         // only their next turn waiting too is used up by the same turn, as with steps ([skip], CR 614.10a)
         val skipExtra = if (s.turn.extraTurns.isEmpty()) emptySet() else Snapshot(s).view.players.values
             .filter { p -> p.mechanics.any { it.mechanic == Mechanic.SkipExtraTurns } }.map { it.id }.toSet()
+        val leftExtra = mutableListOf<PlayerId>()
         while (extraAt < s.turn.extraTurns.size) {
             val p = s.turn.extraTurns[extraAt]
             if (!s.player(p).lost && p !in skipped && p !in skipExtra) break
-            if (!s.player(p).lost) skipped = skipped - p
+            // cr 44, CR 800.4m, 500.7: the extra turn of a player who left would have begun now, unless a skip waited for it (CR 614.10a)
+            if (s.player(p).lost && p !in skipped) leftExtra += p
+            skipped = skipped - p
             extraAt++
         }
         val extra = s.turn.extraTurns.getOrNull(extraAt)
@@ -321,8 +324,8 @@ internal object Steps {
             orderFrom = if (extra != null) orderFrom else null,
             upkeeps = s.turn.upkeeps,
         ).begun(first)
-        // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order)
-        val passedOver = if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()
+        // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order, or an extra turn of theirs)
+        val passedOver = (leftExtra + if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()).distinct()
         recorder.record(Changes.step(s, turn, listOf(Meaning.TurnBegan, Meaning.StepBegan)))
         passed.forEach { skip(recorder, next, it) }
         // trk: "haven't begun an extra turn this game" (CR 500.7): the extra turn counts as begun with its untap step

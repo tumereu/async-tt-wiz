@@ -244,6 +244,8 @@ internal object GameEnd {
         val controlled = controlled(Snapshot(s), player)
         removeSpells(recorder, controlled)
         if (controlled.isNotEmpty()) recorder.record(Changes.move(s, controlled, Zone.Exile))
+        // cr 44, CR 701.3d, 702.103f: what was bestowed on those is a creature again at once
+        arcanum.engine.sba.StateBasedActions.Bestow.hostsLeft(recorder, owned + controlled)
         // CR 800.4d: their triggered abilities aren't put on the Stack
         val triggers = s.triggered.filter { it.controller != player || it.oneShot }
         if (triggers.size != s.triggered.size) recorder.record(Change.TriggersWaiting(s.triggered.toList(), triggers))

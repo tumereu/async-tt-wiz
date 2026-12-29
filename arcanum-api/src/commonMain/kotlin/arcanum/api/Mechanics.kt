@@ -391,6 +391,10 @@ sealed interface Mechanic {
         /** Only mana from snow sources may be spent as though it were mana of any colour for them ("you may spend mana from snow
          * sources as though it were mana of any color to cast those spells", CR 609.4b; snow mana, CR 106.3, 107.4h). */
         val snowAsAnyColor: Boolean = false,
+        // cr 44
+        /** A spell cast with this permission may be cast as though it had flash ("Any player may cast creature spells with mana value 3 or
+         * less without paying their mana costs and as though they had flash", CR 601.3b): not one cast another way. */
+        val asThoughFlash: Boolean = false,
     ) : Mechanic
     /** "You may pay [cost] rather than pay this spell's mana cost" (CR 118.9). [faceDown]: cast face down as a 2/2 for
      * {3} (morph, disguise, CR 702.37c); the keyword's own cost is paid in the special action that turns it face up.
@@ -614,8 +618,9 @@ sealed interface Mechanic {
         val anyType: Boolean = false,
     ) : Mechanic
     /** May look at [objects] ("you may look at the top card of your library any time"); [reveal]: it's revealed to all
-     * instead ("play with the top card of your library revealed"). */
-    @Serializable @SerialName("may-look-at") data class MayLookAt(val objects: Objects, val reveal: Boolean = false) : Mechanic
+     * instead ("play with the top card of your library revealed"). [by]: given to a card, who may look at it now (cr 40: "The player who controls the
+     * permanent that exiled this card may look at this card in the exile zone", CR 702.75a); null: the controller of what gives it. */
+    @Serializable @SerialName("may-look-at") data class MayLookAt(val objects: Objects, val reveal: Boolean = false, val by: Players? = null) : Mechanic
     // otj
     /** The affected cards' [keyword] abilities function in [zone] too, not only where that keyword works ("You may plot nonland cards
      * from the top of your library", CR 702.170f, 113.6): its special action is taken from there, the card moving from that zone as
@@ -1051,8 +1056,9 @@ sealed interface Modification {
     /** The entering permanent enters with [mark] ("This creature enters prepared", CR 723.3a): it has the designation as it
      * enters, with what gaining it brings (a prepared permanent's copy of its prepare spell, 723.3c). otj: a moved card gets it wherever
      * [MarkRules] lets it live ("exile that spell instead of putting it into your graveyard as it resolves. If you do, it becomes
-     * plotted", CR 702.170c); where it can't, nothing. */
-    @Serializable @SerialName("enters-marked") data class EntersMarked(val mark: ObjectMark) : Modification
+     * plotted", CR 702.170c); where it can't, nothing. cr 44: [ifPut]: only when the player doing this puts one or more counters of that kind on
+     * it as it enters, whatever replaces their being put ("if tribute wasn't paid", CR 702.104b). */
+    @Serializable @SerialName("enters-marked") data class EntersMarked(val mark: ObjectMark, val ifPut: CounterKind? = null) : Modification
     /** The tokens of a token-creating event that match the replacement's event are created as [token] instead, as many ("that
      * many 5/5 red Dragon creature tokens with flying are created instead", CR 614.1a); other tokens of the event stay. */
     @Serializable @SerialName("create-instead") data class CreateInstead(val token: TokenSpec) : Modification

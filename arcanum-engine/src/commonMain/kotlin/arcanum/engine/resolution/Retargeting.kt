@@ -1,9 +1,13 @@
 package arcanum.engine.resolution
 
 import arcanum.engine.action.Act
+import arcanum.engine.action.Asker
 import arcanum.engine.action.Targeting
 import arcanum.engine.casting.SlotOf
 import arcanum.engine.casting.Targets
+import arcanum.engine.change.Change
+import arcanum.engine.change.Meaning
+import arcanum.engine.change.Recorder
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.RandomKind
@@ -17,20 +21,26 @@ import arcanum.engine.state.StackItem
 import arcanum.engine.state.TargetRef
 
 /**
- * cr 42: other targets for [item], a spell or ability on the Stack, or ([newCopy]) for a copy of it that will be [self] there (CR 115.7, 707.10c).
+ * cr 42: other targets for [item], a spell or ability on the Stack, or a copy of one about to be put there (CR 115.7, 707.10c).
  * Every target it has may change: each chosen mode's, though two modes call theirs the same (CR 700.2d); one chosen for each of several players
  * (CR 601.2c); and the one a keyword gives a spell, an Aura spell's or a mutating creature spell's ([Targeting.slotsOf]). They are judged for
  * [controller], each with the others as they are by then, and only the final set counts (CR 115.7e). [allowed]: those of the legal targets the
- * effect allows ("The new targets can't be you or a permanent you control").
+ * effect allows ("The new targets can't be you or a permanent you control"). cr 40: [judged]: the game they are judged in, for a new copy one with it
+ * on the Stack already ([withCopy]): what it may target is asked of the copy, with its controller and exceptions, not of what it copies (CR 702.16k).
  */
 internal class Retargeting(
     private val act: Act,
     private val item: StackItem,
     private val controller: PlayerId,
-    private val self: ObjectId,
-    newCopy: Boolean = false,
+    private val judged: Act = act,
     private val allowed: (List<TargetRef>) -> List<TargetRef> = { it },
 ) {
+    companion object {
+        /** [act]'s game with [copy] put on top of the Stack, to judge targets in; the game itself stays as it is. */
+        fun withCopy(act: Act, copy: StackItem): Act =
+            Act(Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs), Asker.NONE).also { it.record(Change.StackItemAdded(copy, it.state.stack.size, listOf(Meaning.Copied))) }
+    }
+
     /** Targets by the key of their slot, and the player each of a per-player slot's is for ([StackItem.targetPlayers]). */
     data class Chosen(val targets: Map<String, List<TargetRef>>, val players: Map<String, List<PlayerId>>) {
         fun player(key: String, place: Int): PlayerId? = players[key]?.getOrNull(place)
@@ -45,8 +55,9 @@ internal class Retargeting(
     /** The targets it has. */
     val current = Chosen(item.targets, item.targetPlayers)
 
+    private val self: ObjectId = item.id
     private val source = Resolution.selfOf(item)
-    private val slots = Targeting.slotsOf(act, item, newCopy)
+    private val slots = Targeting.slotsOf(judged, item)
 
     /** The slots it has targets for, in the order they were chosen. */
     private val targeted: List<SlotOf> = item.targets.filterValues { it.isNotEmpty() }.keys.mapNotNull { key -> slots.firstOrNull { it.key == key } }
@@ -149,7 +160,7 @@ internal class Retargeting(
     private fun forPlayers(of: SlotOf, places: List<Int>, now: Chosen): List<PlayerId?> {
         val filter = of.slot.perPlayer ?: return listOf(null)
         val e = evaluator(of, now)
-        val all = act.state.playersFrom(controller).filter { e.matches(filter, it) }
+        val all = judged.state.playersFrom(controller).filter { e.matches(filter, it) }
         val theirs = now.player(of.key, places.first())
         if (theirs != null && theirs in all) return listOf(theirs)
         val others = now.players[of.key].orEmpty().filterIndexed { i, _ -> i !in places }
@@ -162,7 +173,7 @@ internal class Retargeting(
         val elsewhere = now.targets.getValue(of.key).filterIndexed { i, _ -> i !in places }
         val legal = LinkedHashMap<TargetRef, PlayerId?>()
         forPlayers(of, places, now).forEach { p ->
-            allowed(Targeting.options(act, of.slot, controller, source, names(of, now), others(of, now), self, item, slotPlayer = p))
+            allowed(Targeting.options(judged, of.slot, controller, source, names(of, now), others(of, now), self, item, slotPlayer = p))
                 .forEach { if (it !in elsewhere && it !in legal) legal[it] = p }
         }
         return legal
@@ -214,7 +225,7 @@ internal class Retargeting(
     /** Whether [ref] would be a legal target of [of], for [player] in a per-player slot, with the others as they are [now], as it is checked on resolution
      * (CR 608.2b); it can't be the spell or ability itself (CR 115.5) or what it must differ from ("another target"). */
     private fun isTarget(of: SlotOf, ref: TargetRef, player: PlayerId?, now: Chosen): Boolean = (ref as? TargetRef.Object)?.id != self && ref !in differs(of, now) &&
-        Targeting.legal(act, of.slot, ref, controller, source, names(of, now), item, player)
+        Targeting.legal(judged, of.slot, ref, controller, source, names(of, now), item, player)
 
     // ---- What a slot reads of the others
 
@@ -226,5 +237,5 @@ internal class Retargeting(
     private fun names(of: SlotOf, now: Chosen): Bindings = others(of, now).entries.fold(item.names) { names, (key, refs) -> names.with(key, NamedValue.Targets(refs)) }
 
     private fun evaluator(of: SlotOf, now: Chosen, player: PlayerId? = null): Evaluator =
-        act.evaluator(Context(controller, source, names(of, now), slotPlayer = player, event = item.event, stackItem = item))
+        judged.evaluator(Context(controller, source, names(of, now), slotPlayer = player, event = item.event, stackItem = item))
 }

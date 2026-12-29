@@ -1958,7 +1958,7 @@ internal object Conditions {
         Trk.CONTROL_N_DIFFERENTLY_NAMED.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val among = Filters.noun(m.groupValues[2].removeSuffix("s") + " you control") ?: return null
-            return Condition.Compare(Value.CountDistinct(Objects.Each(among), arcanum.api.SharedQuality.Name), arcanum.api.Comparison.AtLeast, Value.Fixed(n))
+            return Condition.Compare(Value.CountDiffering(Objects.Each(among), arcanum.api.SharedQuality.Name), arcanum.api.Comparison.AtLeast, Value.Fixed(n))
         }
         IsdPhrases.condition(text, self)?.let { return it } // isd
         BroPhrases.condition(text, self)?.let { return it } // bro
@@ -2223,8 +2223,10 @@ internal object Conditions {
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val filter = Filters.noun(m.groupValues[2] + " you control") ?: return null
             // chunk 45: "with different powers" (coven)
-            val quality = if (m.groupValues[3] == "powers") SharedQuality.Number(arcanum.api.NumericProperty.Power) else SharedQuality.Name
-            return Condition.Compare(Value.CountDistinct(Objects.Each(filter), quality), Comparison.AtLeast, Value.Fixed(n))
+            // cr 40, CR 201.2b: as many objects, not names
+            val differing = if (m.groupValues[3] == "powers") Value.CountDistinct(Objects.Each(filter), SharedQuality.Number(arcanum.api.NumericProperty.Power))
+                else Value.CountDiffering(Objects.Each(filter), SharedQuality.Name)
+            return Condition.Compare(differing, Comparison.AtLeast, Value.Fixed(n))
         }
         // chunk 56: "you control five or more Blood tokens"
         // vow chunk 09: "you control exactly thirteen permanents" (counted as it is checked)

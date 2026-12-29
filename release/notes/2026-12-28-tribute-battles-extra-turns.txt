@@ -1,0 +1,1 @@
+3: The opponent who pays tribute is now the one who puts the counters on the creature, an attacked battle leaves combat when it changes controller, and cards that let you cast something free at any time no longer let you pay for it at that time.

@@ -468,7 +468,7 @@ internal object EventMatcher {
         is Change.ZoneChange -> if (change.moves.none(::phasedOutLeaving)) change.moves else change.moves.filterNot(::phasedOutLeaving)
         is Change.Created -> change.objects.map { p ->
             // A created token comes from nowhere; its "before" is itself, never matched as a leaving object.
-            Move(p.obj.copy(zone = Zone.Outside), p.obj, -1, p.index, change.meanings + Meaning.Entered)
+            Move(p.obj.copy(zone = Zone.Outside), p.obj, -1, p.index, change.meanings + Meaning.Entered, countersBy = p.countersBy)
         }
         else -> emptyList()
     }
@@ -558,14 +558,17 @@ internal object EventMatcher {
     private fun enteredWithCounters(e: Evaluator, change: Change, pattern: EventPattern.CountersPut): List<TriggerEvent> =
         moves(change).filter { it.after.zone == Zone.Battlefield && it.before.zone != Zone.Battlefield && it.after.counters.isNotEmpty() }.flatMap { m ->
             val controller = m.after.controller ?: m.after.owner
-            val by = when (val filter = pattern.causedBy) {
-                null -> true
-                is arcanum.api.ObjectFilter.ControlledBy -> e.matches(filter.players, controller)
-                else -> causedBy(e, change, filter)
+            // cr 44: how many of a kind the players that filter names put: the controller all but what an effect had others put
+            val putters = (pattern.causedBy as? arcanum.api.ObjectFilter.ControlledBy)?.players
+            fun put(kind: arcanum.api.CounterKind, count: Int): Int {
+                if (putters == null) return count
+                val others = m.countersBy.filter { it.kind == kind }
+                return (if (e.matches(putters, controller)) count - others.sumOf { it.count } else 0) + others.filter { e.matches(putters, it.player) }.sumOf { it.count }
             }
-            if (!by || !e.matches(pattern.objects, m.after.id)) return@flatMap emptyList()
+            if (putters == null && pattern.causedBy != null && !causedBy(e, change, pattern.causedBy) || !e.matches(pattern.objects, m.after.id)) return@flatMap emptyList()
             m.after.counters.filter { it.count > 0 && (pattern.kind == null || pattern.kind == it.kind) && (pattern.reaching == null || it.count >= pattern.reaching!!) }
-                .map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(m.after.id))), listOf(controller), it.count, counterKinds = listOf(it.kind)) }
+                .map { it.kind to put(it.kind, it.count) }.filter { (_, n) -> n > 0 }
+                .map { (kind, n) -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(m.after.id))), listOf(controller), n, counterKinds = listOf(kind)) }
         }
 
     /** msh: whether the counters put make the count reach [reaching] ("the fourth plan counter is put"): fewer before, at least that

@@ -555,7 +555,7 @@ internal object Payment {
             val after = moving.map { m -> m.ids.flatMap { moved.all(it) } }
             moving.forEachIndexed { i, m ->
                 m.preBind?.let { bound[it] = NamedValue.Objects(m.ids) }
-                m.postBind?.let { bound[it] = NamedValue.Objects(after[i]) }
+                m.postBind?.let { bound[it] = moved.named(m.ids) }
             }
             return after
         }

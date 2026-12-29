@@ -331,7 +331,7 @@ class Chunk03UtilityLandsTest {
                 to = Zone.Battlefield,
             )),
             interveningIf = Condition.Compare(
-                left = Value.CountDistinct(Objects.Each(yourOwn(CardType.Land)), SharedQuality.Name),
+                left = Value.CountDiffering(Objects.Each(yourOwn(CardType.Land)), SharedQuality.Name),
                 comparison = Comparison.AtLeast,
                 right = Value.Fixed(7),
             ),

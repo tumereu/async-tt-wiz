@@ -78,6 +78,7 @@ internal class Snapshot(
             marks = o.marks,
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
             stationsWithToughness = view[id]?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
+            cantBeCopied = view[id]?.has { it == arcanum.api.Mechanic.CantBeCopied } == true,
         ).inCombatOf(state)
     }
 }

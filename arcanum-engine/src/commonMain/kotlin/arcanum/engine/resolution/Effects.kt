@@ -1655,11 +1655,8 @@ internal object Effects {
                 .firstOrNull { it.item.id == id }?.item ?: arcanum.engine.query.Lki.stackItem(act.state, id) ?: return@forEach
             // sos: "This spell can't be copied." (CR 707.10): no copy is created
             // ori chunk 01: one countered or otherwise gone from the Stack since, as it last was there (CR 608.2h)
-            val seen = act.view()[id]
-            val cantBeCopied = if (seen != null) seen.has { it == Mechanic.CantBeCopied }
-                else arcanum.engine.query.Lki.find(act.state, id)?.characteristics?.abilities.orEmpty().any { instance ->
-                    (instance.ability as? arcanum.api.Ability.Static)?.let { it.condition == null && Mechanic.CantBeCopied in it.mechanics } == true }
-            if (cantBeCopied) return@forEach
+            // (ori sweep: whatever made it so)
+            if (act.board().hasMechanic(id) { it == Mechanic.CantBeCopied }) return@forEach
             // fin: "This ability can't be copied" (CR 707.10)
             if ((original.ability as? arcanum.api.Ability.Activated)?.rules?.cantBeCopied == true) return@forEach
             // inr chunk 09: a copy for each object the spell could target, each targeting only that object (CR 707.10d)
@@ -1690,9 +1687,11 @@ internal object Effects {
      * may get a new object or player to enchant (CR 707.10c), and whose target is checked again as it resolves (CR 608.3b). */
     internal fun enchantSlotOf(act: arcanum.engine.action.Act, id: ObjectId, slot: String): arcanum.api.TargetSlot? {
         if (slot != arcanum.api.Keyword.Enchant.SLOT) return null
-        if (act.state.obj(id)?.bestowed == true)
+        // ori sweep: a spell gone from the Stack since, as it last was there (CR 608.2h)
+        val gone = arcanum.engine.query.Lki.find(act.state, id)?.takeIf { it.zone == Zone.Stack }
+        if (act.state.obj(id)?.bestowed == true || gone?.cast?.alternative?.keyword == arcanum.api.Keyword.Bestow.Kind)
             return arcanum.api.TargetSlot(slot, arcanum.api.TargetKind.Objects(arcanum.api.ObjectFilter.Type(CardType.Creature)), Value.Fixed(1), Value.Fixed(1))
-        val enchant = act.view()[id]?.characteristics?.keywords?.let(::enchants) ?: return null
+        val enchant = (act.view()[id]?.characteristics ?: gone?.characteristics)?.keywords?.let(::enchants) ?: return null
         return arcanum.api.TargetSlot(slot, enchant, Value.Fixed(1), Value.Fixed(1))
     }
 
@@ -1735,7 +1734,9 @@ internal object Effects {
         }
         // emn: a copy of a delayed triggered ability is created now (CR 701.27g)
         return original.copy(id = ObjectId.StackItem("copy:$ts"), kind = kind, controller = controller, snapshots = snapshots, timestamp = ts, delayedSince = null,
-            cast = if (kind is StackItemKind.SpellCopy) copiedFacts(original.cast ?: act.state.obj(id)?.cast) else null, copyOf = id)
+            cast = if (kind is StackItemKind.SpellCopy) copiedFacts(original.cast ?: act.state.obj(id)?.cast
+                // ori sweep: a card countered or otherwise gone from the Stack since: X, the kicker … as it last was there (CR 608.2h)
+                ?: arcanum.engine.query.Lki.find(act.state, id)?.cast) else null, copyOf = id)
     }
 
     /** Puts [new] with [targets] (null: those it has) onto the Stack. */

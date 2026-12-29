@@ -11,6 +11,7 @@ import arcanum.api.Instructions
 import arcanum.api.Keyword
 import arcanum.api.Mechanic
 import arcanum.api.Modes
+import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayKind
@@ -155,6 +156,7 @@ class EclChunk12BlackTest {
     )
 
     // one X for both targets
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun murkRender() = card(
         name = "Murk Render",
@@ -164,8 +166,9 @@ class EclChunk12BlackTest {
         pt = "4/4",
     ) parsesTo abilities(
         run {
-            val x = Value.Sum(listOf(count(and(sub("Elf"), you)), count(inYourGraveyard(sub("Elf")))))
-            triggered(entersSelf, pumpBy(target("creature"), x, n(0)), pumpBy(target("second creature"), n(0), Value.Times(x, -1)),
+            val x = Value.Sum(listOf(Value.Count(Objects.Bound("counted")), Value.Count(Objects.Where(Objects.Bound("counted 2"), ObjectFilter.Category(ObjectCategory.Card)))))
+            triggered(entersSelf, Step.Bind(Objects.Each(and(sub("Elf"), you)), "counted"), Step.Bind(Objects.Each(inYourGraveyard(sub("Elf"))), "counted 2"),
+                pumpBy(target("creature"), x, n(0)), pumpBy(target("second creature"), n(0), Value.Times(x, -1)),
                 targets = listOf(slot("creature", creatureYouControl), slot("second creature", creatureOpponentControls, min = 0)))
         },
     )

@@ -240,6 +240,7 @@ class TlaChunk03EarthbendMoreTest {
     )
 
     // CR 701.66a: one target land for each earthbend (CR 115.3)
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun stoneGuardAgents() = card(
         name = "Stone Guard Agents",
@@ -253,8 +254,9 @@ class TlaChunk03EarthbendMoreTest {
     ) parsesTo abilities(
         triggered(entersSelf, earthbend(1), earthbend(1, slot = "second land"), targets = listOf(landSlot(), landSlot("second land"))),
         triggered(attacksSelf,
-            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), count(and(creature, you, ObjectFilter.HasCounter(p1p1, atLeast = 1))))),
-            doing(Effect.GainLife(Players.You, count(and(creature, you, ObjectFilter.HasCounter(p1p1, atLeast = 1)))))),
+            Step.Bind(Objects.Each(and(creature, you, ObjectFilter.HasCounter(p1p1, atLeast = 1))), "counted"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Count(Objects.Bound("counted")))),
+            doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted"))))),
     )
 
     @Test

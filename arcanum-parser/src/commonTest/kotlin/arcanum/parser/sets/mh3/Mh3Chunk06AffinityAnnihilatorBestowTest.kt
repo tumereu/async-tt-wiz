@@ -63,6 +63,7 @@ class Mh3Chunk06AffinityAnnihilatorBestowTest {
     )
 
     // CR 107.1a: half, rounded down; CR 608.2h: the sacrificed artifact's mana value as it last existed
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun kelzarSlagGlutton() = card(
         name = "Kelzar Slag-Glutton",
@@ -76,8 +77,9 @@ class Mh3Chunk06AffinityAnnihilatorBestowTest {
         """,
     ) parsesTo abilities(
         affinityForArtifacts,
-        Value.Half(count(and(artifact, you)), roundUp = false).let { x ->
-            triggered(entersSelf, Step.Do(Effect.Draw(Players.You, x)), Step.Do(Effect.LoseLife(Players.You, x)))
+        Value.Half(Value.Count(Objects.Bound("counted")), roundUp = false).let { x ->
+            triggered(entersSelf, Step.Bind(Objects.Each(and(artifact, you)), "counted"),
+                Step.Do(Effect.Draw(Players.You, x)), Step.Do(Effect.LoseLife(Players.You, x)))
         },
         activated(cost(mana("{3}{R}"), sacrificeA(artifact, preBind = "sacrificed")),
             damage(Value.Of(NumericProperty.ManaValue, Objects.Bound("sacrificed"), Combine.Single), toAny), targets = listOf(anyTarget)),

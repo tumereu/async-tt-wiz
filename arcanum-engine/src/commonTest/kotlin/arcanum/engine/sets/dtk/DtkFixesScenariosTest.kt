@@ -10,6 +10,7 @@ import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.CastWay
 import arcanum.engine.input.Input
+import arcanum.engine.mutate.Mutate
 import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.ScenarioPlayer
 import arcanum.engine.scenario.scenario
@@ -494,6 +495,93 @@ class DtkFixesScenariosTest {
         expect {
             bear hasKeyword Keyword.Haste.kind
             "Squirrel Token" lacksKeyword Keyword.Haste.kind
+        }
+    }
+
+    // ---- One "where X is the number of ..." for several instructions: X is counted once
+
+    private val pact = Cards.invent("Pact of the Mustered", "{0}", "Sorcery", "You draw X cards and you lose X life, where X is the number of creatures you control.")
+    private val tithe = Cards.invent("Tithe of the Mustered", "{0}", "Sorcery", "You draw X cards and each opponent loses X life, where X is the number of creatures you control.")
+    private val tally = Cards.invent("Tally of the Mustered", "{0}", "Sorcery", "You draw a card for each creature you control. You lose 1 life for each creature you control.")
+    private val barracks = Cards.invent("Barracks of Second Thoughts", "{2}{W}", "Enchantment", "If you would draw a card, create a 1/1 white Soldier creature token instead.")
+    private val dirge = Cards.invent("Dirge of the Buried", "{0}", "Sorcery", "You draw X cards and you gain X life, where X is the number of creature cards in your graveyard.")
+    private val sinkhole = Cards.invent("Sinkhole of Lost Pages", "{2}{B}", "Enchantment", "If you would draw a card, mill two cards instead.")
+    private val cub = Cards.invent("DtkFix Fused Cub", "{3}{G}", "Creature — Beast", "Mutate {0}", "4/4")
+
+    // CR 107.3i, 608.2h, 614.6: X is 2 as the draw is followed; the two Soldiers the replaced draws create don't make it 4 for the life lost
+    @Test
+    fun theCreaturesAReplacedDrawCreatesDontChangeXForTheLifeLost() = scenario(players = 3) {
+        stock()
+        alice.battlefield(barracks, bear, elk)
+        alice.hand(pact)
+        alice.casts(pact)
+        playOut()
+        expect {
+            alice.hand.size shouldBe 0
+            alice.life shouldBe 18
+        }
+    }
+
+    // CR 107.3i, 608.2h, 614.6: the same X for every opponent, whatever the replaced draws created
+    @Test
+    fun theCreaturesAReplacedDrawCreatesDontChangeXForTheOpponents() = scenario(players = 3) {
+        stock()
+        alice.battlefield(barracks, bear, elk)
+        alice.hand(tithe)
+        alice.casts(tithe)
+        playOut()
+        expect {
+            alice.life shouldBe 20
+            bob.life shouldBe 18
+            carol.life shouldBe 18
+        }
+    }
+
+    // CR 608.2c, 608.2h: two instructions that each count do so as each is followed: the Soldiers count for the second
+    @Test
+    fun separateInstructionsEachCountOnTheirOwn() = scenario(players = 3) {
+        stock()
+        alice.battlefield(barracks, bear, elk)
+        alice.hand(tally)
+        alice.casts(tally)
+        playOut()
+        expect {
+            alice.hand.size shouldBe 0
+            alice.life shouldBe 16
+        }
+    }
+
+    // CR 107.3i, 608.2h: cards milled by the replaced draw don't count
+    @Test
+    fun theCardsAReplacedDrawMillsDontChangeXForTheLifeGained() = scenario(players = 3) {
+        stock()
+        alice.battlefield(sinkhole)
+        alice.library(elk, elk, elk, elk)
+        alice.graveyard(bear)
+        alice.hand(dirge)
+        alice.casts(dirge)
+        playOut()
+        expect {
+            alice.hand.size shouldBe 0
+            alice.life shouldBe 21
+        }
+    }
+
+    // CR 731.3, 608.2h: the two cards of a merged creature that died are two cards in the graveyard for both instructions
+    @Test
+    fun bothCardsOfAMergedCreatureCountForX() = scenario(players = 3) {
+        stock()
+        alice.battlefield(bear)
+        alice.hand(cub, slay, dirge)
+        alice.casts(cub, way = alternativeOf(cub, Keyword.Mutate.Kind), target = bear)
+        playOut(options = listOf(Mutate.ON_TOP))
+        alice.casts(slay, target = cub)
+        playOut()
+        alice.casts(dirge)
+        playOut()
+        expect {
+            alice.hand.size shouldBe 2
+            alice.life shouldBe 22
         }
     }
 }

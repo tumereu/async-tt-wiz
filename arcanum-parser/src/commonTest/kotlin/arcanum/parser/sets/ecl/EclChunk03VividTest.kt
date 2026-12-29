@@ -82,6 +82,7 @@ class EclChunk03VividTest {
         vivid(triggered(entersSelf, doing(Effect.Draw(Players.You, x)))),
     )
 
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun glimmerslink() = card(
         name = "Glimmerslink",
@@ -94,7 +95,8 @@ class EclChunk03VividTest {
         pt = "3/5",
     ) parsesTo abilities(
         Keyword.Menace,
-        vivid(triggered(entersSelf, doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), x)), doing(Effect.GainLife(Players.You, x)))),
+        vivid(triggered(entersSelf, Step.Bind(Objects.Each(and(permanentFilter, you)), "counted"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.CountDistinct(Objects.Bound("counted"), SharedQuality.Color))), doing(Effect.GainLife(Players.You, Value.CountDistinct(Objects.Bound("counted"), SharedQuality.Color))))),
     )
 
     @Test

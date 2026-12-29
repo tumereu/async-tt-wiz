@@ -14,6 +14,7 @@ import arcanum.api.Keyword
 import arcanum.api.KeywordKind
 import arcanum.api.ManaCost
 import arcanum.api.Mechanic
+import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
@@ -21,6 +22,7 @@ import arcanum.api.Players
 import arcanum.api.Recipients
 import arcanum.api.Step
 import arcanum.api.TurnStep
+import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.OracleCard
 import arcanum.parser.OracleParser
@@ -248,4 +250,45 @@ class DtkFixesTest {
         val text = "Create a 1/1 white Soldier creature token for each creature you control. Those creatures gain haste until end of turn."
         assertEquals(listOf<Ability>(Ability.Unparsed(text)), OracleParser.parse(OracleCard("Census of the Forge", "{2}{W}", "Sorcery", text)).abilities)
     }
+
+    // ---- One "where X is the number of ..." for several instructions: what it counts is named before the first of them (CR 107.3i, 608.2h)
+
+    private val counted = Objects.Bound("counted")
+    private fun countedAre(filter: ObjectFilter): Step = Step.Bind(Objects.Each(filter), "counted")
+
+    @Test
+    fun xOfSeveralInstructionsIsCountedOnce() = card(
+        name = "Pact of the Mustered",
+        cost = "{0}",
+        type = "Sorcery",
+        text = "You draw X cards and you lose X life, where X is the number of creatures you control.",
+    ) parsesTo abilities(
+        spell(countedAre(creatureYouControl), doing(Effect.Draw(Players.You, Value.Count(counted))), doing(Effect.LoseLife(Players.You, Value.Count(counted)))),
+    )
+
+    // CR 731.3: the two cards of a merged creature that died are two of the cards counted
+    @Test
+    fun cardsInAGraveyardAreCountedAsCards() {
+        val cards = Value.Count(Objects.Where(counted, ObjectFilter.Category(ObjectCategory.Card)))
+        card(
+            name = "Dirge of the Buried",
+            cost = "{0}",
+            type = "Sorcery",
+            text = "You draw X cards and you gain X life, where X is the number of creature cards in your graveyard.",
+        ) parsesTo abilities(
+            spell(countedAre(and(creature, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))),
+                doing(Effect.Draw(Players.You, cards)), doing(Effect.GainLife(Players.You, cards))),
+        )
+    }
+
+    // CR 608.2h: one instruction finds its number as it is followed: nothing to name
+    @Test
+    fun xOfOneInstructionNamesNothing() = card(
+        name = "Census of the Mustered",
+        cost = "{0}",
+        type = "Sorcery",
+        text = "You draw X cards, where X is the number of creatures you control.",
+    ) parsesTo abilities(
+        spell(doing(Effect.Draw(Players.You, count(creatureYouControl)))),
+    )
 }

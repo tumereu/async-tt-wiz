@@ -5195,7 +5195,7 @@ internal class Sentences(
         if (!namePicked(steps)) return null
         val base = Instructions(targets = context.targets, steps = takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
             context.targets), text), text), text))), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
-        val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withX(x).announcedAsCast(x)
+        val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withXCountedOnce(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
         val named = context.lastPlayer
@@ -10845,10 +10845,11 @@ internal class Sentences(
     }
 
     /** thb chunk 07b: a count word that may be X: "X" (the X announced as the spell was cast, CR 107.3a, or defined by "where X is",
-     * CR 107.3c), "twice X", "that many" (the number an earlier part of the ability defines) or a number word. */
+     * CR 107.3c, put in its place once the whole ability is read, [withXCountedOnce]), "twice X", "that many" (the number an earlier part of the
+     * ability defines) or a number word. */
     private fun thbCount(word: String, context: Context): Value? = when {
-        word == "X" -> context.definedX ?: Value.Announced(name = "X")
-        word == "twice X" -> Value.Times(context.definedX ?: Value.Announced(name = "X"), 2)
+        word == "X" -> Value.Announced(name = "X")
+        word == "twice X" -> Value.Times(Value.Announced(name = "X"), 2)
         word == "that many" -> context.thatMuch
         else -> Numbers.count(word)?.let { Value.Fixed(it) }
     }
@@ -15808,7 +15809,7 @@ internal class Sentences(
             // eld chunk 03: "Each player draws X cards." (X of the cost or of "where X is", CR 107.3a, 107.3c)
             val n = when (m.groupValues[2]) {
                 "an additional" -> Value.Fixed(1)
-                "X" -> context.definedX ?: mechanicCount("X") ?: return null
+                "X" -> mechanicCount("X") ?: return null
                 else -> Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)
             }
             val steps = mutableListOf<Step>(Step.Do(Effect.Draw(players, n)))
@@ -15925,7 +15926,7 @@ internal class Sentences(
                 "", "once", "an additional time" -> Value.Fixed(1)
                 "twice" -> Value.Fixed(2)
                 "that many times" -> context.thatMany()
-                else -> times.substringBefore(' ').let { n -> if (n == "X") context.definedX ?: mechanicCount(n) else Numbers.count(n)?.let { Value.Fixed(it) } }
+                else -> times.substringBefore(' ').let { n -> if (n == "X") mechanicCount(n) else Numbers.count(n)?.let { Value.Fixed(it) } }
             } ?: return null
             return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Investigate(count))))
         }
@@ -24331,7 +24332,7 @@ internal class Sentences(
             // controller." (the targeting spell, CR 115.10; its controller as it last existed if it has left the stack, CR 608.2h)
             // ktk chunk 05r: Mindswipe: "Mindswipe deals X damage to that spell's controller." (the X announced, or one "where X is" defines)
             val amount = if (m.groupValues[2] != "X") Value.Fixed(m.groupValues[2].toInt())
-                else context.definedX ?: Value.Announced("X").takeIf { isSpell || announcedX } ?: return@let
+                else mechanicCount("X") ?: return@let
             if (m.groupValues[3] == "spell") {
                 val spell = when (context.event) {
                     is EventPattern.BecomesTarget -> Objects.EventObject(EventRole.Source)
@@ -34594,7 +34595,7 @@ internal class Sentences(
         // vcube chunk 06: "he deals damage equal to his power to each of up to X targets, where X is the number of times he was kicked."
         Mom.DEALS_TO_EACH_OF_UP_TO_TARGETS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) || it.groupValues[1].lowercase() in listOf("he", "she") }?.let { m ->
             // stx chunk 06: Crackle with Power: "five times X damage to each of up to X targets" (X announced before targets, CR 601.2b-c)
-            val x = context.definedX ?: if (isSpell || announcedX) Value.Announced(name = "X") else null
+            val x = mechanicCount("X")
             val amount = if (m.groupValues[2] == "X") x ?: return null
                 else if (m.groupValues[2].isEmpty()) Value.Of(arcanum.api.NumericProperty.Power, Objects.Self, arcanum.api.Combine.Single)
                 else if (m.groupValues[2].endsWith(" times X")) Value.Times(x ?: return null, Numbers.count(m.groupValues[2].removeSuffix(" times X")) ?: return null)
@@ -42372,7 +42373,7 @@ internal class Sentences(
                 min = Value.Fixed(0), max = Value.Fixed(1), perPlayer = PlayerFilter.Opponent)
             val target = Objects.Target("permanent")
             return Ability.Triggered(on(EventPattern.ZoneChange(selfIs, to = Zone.Battlefield)), Instructions(targets = listOf(slot), steps = listOf(
-                Step.Do(Effect.Tap(target)), Step.Do(Effect.PutCounters(target, arcanum.api.CounterKind.Stun, x)), Step.Do(Effect.GainLife(Players.You, x)))))
+                Step.Do(Effect.Tap(target)), Step.Do(Effect.PutCounters(target, arcanum.api.CounterKind.Stun, Value.Announced("X"))), Step.Do(Effect.GainLife(Players.You, Value.Announced("X"))))).withXCountedOnce(x))
         }
         // "Whenever Sin enters or attacks, exile a permanent card from your graveyard at random, then create a tapped token that's a copy of that card. If
         // the exiled card is a land card, repeat this process." (CR 608.2c)
@@ -47260,6 +47261,56 @@ private fun Instructions.withX(x: Value): Instructions {
         else -> e
     }
     return json.decodeFromJsonElement(Instructions.serializer(), replace(json.encodeToJsonElement(Instructions.serializer(), this)))
+}
+
+/**
+ * dtk fixes 4: [withX], X counted once: "Each opponent loses X life and you gain X life, where X is the number of creatures you control." has one X
+ * (CR 107.3i), determined once as the first instruction with it is followed (CR 608.2h), and following that one may change what would be counted (a
+ * replaced draw creating creatures). So where several steps in a row use X, the objects it counts are named before the first of them and each
+ * counts those. Cards in another zone than the battlefield are counted as cards: the two of a merged creature are two (CR 731.3).
+ * Only numbers of objects ([Value.Count], [Value.CountDistinct]) are fixed so; a total or a difference of their numbers is read at each step.
+ */
+private fun Instructions.withXCountedOnce(x: Value): Instructions {
+    val whole = withX(x)
+    if (x is Value.AsCast || steps.isEmpty()) return whole
+    val json = kotlinx.serialization.json.Json
+    fun type(e: kotlinx.serialization.json.JsonObject): String? = (e["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+    val groups = mutableListOf<Objects.Each>()
+    fun named(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+        is kotlinx.serialization.json.JsonObject -> {
+            val group = (e["objects"] as? kotlinx.serialization.json.JsonObject)?.takeIf { type(e) == "count" || type(e) == "count-distinct" }
+                ?.let { json.decodeFromJsonElement(Objects.serializer(), it) as? Objects.Each }
+            if (group == null) kotlinx.serialization.json.JsonObject(e.mapValues { named(it.value) })
+            else {
+                if (group !in groups) groups += group
+                val bound = Objects.Bound(if (groups.indexOf(group) == 0) "counted" else "counted ${groups.indexOf(group) + 1}")
+                fun elsewhere(filter: ObjectFilter): Boolean = filter is ObjectFilter.InZone && filter.zone != Zone.Battlefield ||
+                    filter is ObjectFilter.And && filter.all.any(::elsewhere)
+                val counted = if (elsewhere(group.filter)) Objects.Where(bound, ObjectFilter.Category(arcanum.api.ObjectCategory.Card)) else bound
+                kotlinx.serialization.json.JsonObject(e + ("objects" to json.encodeToJsonElement(Objects.serializer(), counted)))
+            }
+        }
+        is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map(::named))
+        else -> e
+    }
+    val once = json.decodeFromJsonElement(Value.serializer(), named(json.encodeToJsonElement(Value.serializer(), x)))
+    if (groups.isEmpty()) return whole
+    fun with(step: Step, value: Value): Step = Instructions(steps = listOf(step)).withX(value).steps.single()
+    fun place(list: List<Step>): List<Step> {
+        val using = list.indices.filter { with(list[it], x) != list[it] }
+        if (using.size > 1) return list.take(using.first()) + groups.mapIndexed { i, g -> Step.Bind(g, if (i == 0) "counted" else "counted ${i + 1}") } +
+            list.drop(using.first()).map { with(it, once) }
+        return list.map { step -> when (step) {
+            is Step.If -> step.copy(then = place(step.then), otherwise = place(step.otherwise))
+            is Step.May -> step.copy(steps = place(step.steps))
+            is Step.Pay -> step.copy(steps = place(step.steps))
+            is Step.ForEach -> step.copy(steps = place(step.steps))
+            is Step.Repeat -> step.copy(steps = place(step.steps))
+            is Step.RepeatWhile -> step.copy(steps = place(step.steps))
+            else -> step
+        } }
+    }
+    return copy(steps = place(steps)).withX(x)
 }
 
 /** aer chunk 02: "…, where X is [a number] as you cast this spell" ([x], a [Value.AsCast]): how many targets there are and what is divided among

@@ -326,6 +326,7 @@ class Mh3Chunk12EffectsAndTriggersTest {
     )
 
     // CR 120.3: X damage and X life, X counted once as the spell resolves (CR 107.3)
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun devouringBlight() = card(
         name = "Devouring Blight",
@@ -334,8 +335,9 @@ class Mh3Chunk12EffectsAndTriggersTest {
         text = "Devouring Blight deals X damage to target creature or planeswalker and you gain X life, where X is the number of Swamps you control.",
     ) parsesTo abilities(
         spell(
-            damage(count(and(sub("Swamp"), you)), Recipients(objects = target("permanent"))),
-            Step.Do(Effect.GainLife(Players.You, count(and(sub("Swamp"), you)))),
+            Step.Bind(Objects.Each(and(sub("Swamp"), you)), "counted"),
+            damage(Value.Count(Objects.Bound("counted")), Recipients(objects = target("permanent"))),
+            Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted")))),
             targets = listOf(slot("permanent", or(creature, planeswalker)))),
     )
 

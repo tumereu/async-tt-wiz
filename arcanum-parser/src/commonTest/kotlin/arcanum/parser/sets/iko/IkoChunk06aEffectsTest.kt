@@ -16,6 +16,7 @@ import arcanum.api.Keyword
 import arcanum.api.Mechanic
 import arcanum.api.Modification
 import arcanum.api.NumericProperty
+import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayKind
@@ -114,6 +115,7 @@ class IkoChunk06aEffectsTest {
     )
 
     // CR 107.3c (X defined by the text), 702.29 (a cycling ability, typecycling too)
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun apexGlare() = card(
         name = "Apex Glare",
@@ -122,8 +124,9 @@ class IkoChunk06aEffectsTest {
         text = "Apex Glare deals X damage to any target and you gain X life, where X is the number of cards with a cycling ability in your graveyard.",
     ) parsesTo abilities(
         spell(
-            damage(count(inYourGraveyard(cardFilter, kw(Keyword.Cycling.Kind))), toAny),
-            Step.Do(Effect.GainLife(Players.You, count(inYourGraveyard(cardFilter, kw(Keyword.Cycling.Kind))))),
+            Step.Bind(Objects.Each(inYourGraveyard(cardFilter, kw(Keyword.Cycling.Kind))), "counted"),
+            damage(Value.Count(Objects.Where(Objects.Bound("counted"), ObjectFilter.Category(ObjectCategory.Card))), toAny),
+            Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Where(Objects.Bound("counted"), ObjectFilter.Category(ObjectCategory.Card))))),
             targets = listOf(anyTarget),
         ),
     )

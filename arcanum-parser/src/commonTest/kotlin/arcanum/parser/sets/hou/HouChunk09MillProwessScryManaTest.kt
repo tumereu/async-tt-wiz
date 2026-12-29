@@ -42,7 +42,6 @@ class HouChunk09MillProwessScryManaTest {
     /** "Sacrifice a Desert": any Desert you control, this one included (CR 701.21a) */
     private val sacrificeADesert = sacrificeA(sub("Desert"))
     private fun removeA(counter: String) = CostPart.RemoveCounters(CounterKind.Named(counter), n(1), CostObjects.Self)
-    private val zombies = count(and(sub("Zombie"), you))
 
     // ---- Mill
 
@@ -179,6 +178,7 @@ class HouChunk09MillProwessScryManaTest {
     )
 
     // CR 107.3i (one X), 707.9b (the exceptions are copiable; "a 4/4 black Zombie" replaces its colors and creature types, CR 205.1a), 603.7c
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun theScarabGod() = card(
         name = "The Locust Sovereign",
@@ -192,8 +192,9 @@ class HouChunk09MillProwessScryManaTest {
         """,
     ) parsesTo abilities(
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You),
-            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), zombies)),
-            doing(Effect.Scry(Players.You, zombies))),
+            Step.Bind(Objects.Each(and(sub("Zombie"), you)), "counted"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Count(Objects.Bound("counted")))),
+            doing(Effect.Scry(Players.You, Value.Count(Objects.Bound("counted"))))),
         activated(cost(mana("{2}{U}{B}")),
             move(target("card"), Zone.Exile, postBind = "exiled"),
             create(TokenSpec.CopyOf(Objects.Bound("exiled"), except = listOf(

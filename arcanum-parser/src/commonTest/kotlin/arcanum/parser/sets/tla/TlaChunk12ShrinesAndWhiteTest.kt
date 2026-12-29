@@ -67,6 +67,7 @@ class TlaChunk12ShrinesAndWhiteTest {
         triggered(anotherShrineEnters, draw(1)),
     )
 
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun northernWindShrine() = card(
         name = "Northern Wind Shrine",
@@ -77,7 +78,8 @@ class TlaChunk12ShrinesAndWhiteTest {
             Whenever another Shrine you control enters, each opponent loses 1 life and you gain 1 life.
         """,
     ) parsesTo abilities(
-        triggered(entersSelf, doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), shrines)), doing(Effect.GainLife(Players.You, shrines))),
+        triggered(entersSelf, Step.Bind(Objects.Each(and(shrine, you)), "counted"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Count(Objects.Bound("counted")))), doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted"))))),
         triggered(anotherShrineEnters, loseLife(1, Players.Each(PlayerFilter.Opponent)), gainLife(1)),
     )
 

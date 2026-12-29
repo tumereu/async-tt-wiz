@@ -109,6 +109,7 @@ class MkmChunk09EffectsTest {
     )
 
     // CR 105.2: colour pairs of permanents that are exactly two colours; CR 702.11d: hexproof from
+    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
     @Test
     fun zarvexConcordOfPairs() = card(
         name = "Zarvex, Concord of Pairs",
@@ -122,8 +123,9 @@ class MkmChunk09EffectsTest {
     ) parsesTo abilities(
         Keyword.Flying,
         Keyword.HexproofFrom(ObjectFilter.Multicolored),
-        Value.CountDistinct(Objects.Each(and(permanentFilter, you)), SharedQuality.ColorPair).let { pairs ->
+        Value.CountDistinct(Objects.Bound("counted"), SharedQuality.ColorPair).let { pairs ->
             triggered(combatDamageToAPlayer,
+                Step.Bind(Objects.Each(and(permanentFilter, you)), "counted"),
                 damage(pairs, toAny),
                 doing(Effect.Draw(Players.Target("player"), pairs)),
                 doing(Effect.GainLife(Players.You, pairs)),

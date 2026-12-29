@@ -846,9 +846,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 else -> false
             }
         } ?: true
-        val keywordOk = filter.keyword?.let { kind ->
+        val keywordOk = filter.keyword?.let ofKeyword@{ kind ->
             // CR 702.143a: foretelling is the rules' special action of the foretell keyword, not its expansion
-            if (arcanum.engine.foretell.Foretell.isForetell(item.origin)) return@let kind == Keyword.Foretell.Kind
+            if (arcanum.engine.foretell.Foretell.isForetell(item.origin)) return@ofKeyword kind == Keyword.Foretell.Kind
+            // dtk fixes: an ability on the Stack stays its keyword's whatever its source has lost or become since (CR 113.7a)
+            item.keyword?.let { return@ofKeyword it.kind == kind }
             val root = item.origin?.root
             // mh2: a source that left (modular's "when it dies") is read as it last existed (CR 608.2h)
             item.origin is AbilityOrigin.Expansion && root != null &&

@@ -5128,8 +5128,8 @@ internal class Sentences(
                         context.manifested = null
                         // "Return that creature to your hand at the beginning of the next end step.": [afterMove] names what the move put there itself
                         val naming = all.drop(index + 1).filter { namesPut(it) && !it.startsWith("Return that ") }
-                        // "If that creature is a Bird, …" after an exiled target was returned stays about the exiled object: a token that didn't return is
-                        // read as it last existed (CR 608.2h)
+                        // "If that creature is a Bird, …" after an exiled target was returned keeps the exiled object's name: the engine gives that name to
+                        // the permanent it became (CR 400.7j), and leaves it to a token that didn't return, read as it last existed (CR 608.2h)
                         if (naming.isNotEmpty()) putThere(steps, if (put == null) minOf(stepsFrom, steps.size) else steps.size, context, targetsFrom,
                             onlyAsked = naming.all { it.startsWith("If that ") })?.let { (named, bound) ->
                             steps.clear(); steps += named

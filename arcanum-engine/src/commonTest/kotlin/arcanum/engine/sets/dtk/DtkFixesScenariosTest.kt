@@ -306,4 +306,134 @@ class DtkFixesScenariosTest {
             assertEquals(emptyList(), waysToCast(spell, carol))
         }
     }
+
+    // ---- An ability on the Stack stays its keyword's whatever its source has lost since (CR 113.7a)
+
+    private val hush = Cards.invent("DtkFix Hush", "{0}", "Instant", "Target creature loses all abilities until end of turn.")
+    private val hatchling = Cards.invent("DtkFix Hatchling", "{G}", "Creature — Lizard", "Evolve", "1/1")
+    private val watcher = Cards.invent("DtkFix Brood Watcher", "{G}", "Creature — Elf", "Whenever a creature you control evolves, you gain 1 life.", "1/1")
+    private val drillmaster = Cards.invent("DtkFix Drillmaster", "{W}", "Creature — Human Soldier", "Other creatures you control have training.", "1/1")
+    private val trainee = Cards.invent("DtkFix Trainee", "{W}", "Creature — Human", "Whenever this creature trains, you gain 1 life.", "1/1")
+    private val sponsor = Cards.invent("DtkFix Sponsor", "{2}{W}", "Creature — Human Soldier", "Backup 1\nFlying", "2/2")
+    private val echoer = Cards.invent("DtkFix Echoer", "{W}", "Creature — Human Wizard",
+        "Whenever a creature you control becomes the target of a backup ability, copy that ability. You may choose new targets for the copy. This ability triggers only once each turn.", "2/2")
+    private val listener = Cards.invent("DtkFix Listener", "{W}", "Creature — Human Cleric",
+        "Whenever a creature you control becomes the target of a backup ability, you gain 1 life.", "2/2")
+    private val exploiter = Cards.invent("DtkFix Exploiter", "{0}", "Creature — Zombie", "Exploit", "2/2")
+    private val ghoulkeeper = Cards.invent("DtkFix Ghoulkeeper", "{B}", "Creature — Zombie Wizard",
+        "Whenever a creature you control exploits a nontoken creature, you gain 1 life.", "1/1")
+    private val p1p1 = CounterKind.PowerToughness(1, 1)
+
+    // CR 113.7a, 702.100b: the creature evolves as its evolve ability resolves, though it has lost evolve
+    @Test
+    fun aCreatureEvolvesThoughItLostTheAbility() = scenario(players = 3) {
+        alice.battlefield(hatchling, watcher)
+        alice.hand(bear)
+        carol.hand(hush)
+        alice.casts(bear)
+        resolve()
+        alice.passes()
+        bob.passes()
+        carol.casts(hush, target = hatchling)
+        playOut()
+        expect {
+            hatchling.counters(p1p1) shouldBe 1
+            hatchling lacksKeyword Keyword.Evolve
+            alice.life shouldBe 21
+        }
+    }
+
+    // CR 113.7a, 702.149c: so does it train, though what gave it training has left the battlefield
+    @Test
+    fun aCreatureTrainsThoughItLostTheAbility() = scenario {
+        alice.battlefield(drillmaster, trainee, king)
+        bob.hand(slay)
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(trainee, king, defender = "bob")
+        alice.passes()
+        bob.casts(slay, target = drillmaster)
+        playOut()
+        expect {
+            trainee.counters(p1p1) shouldBe 1
+            trainee lacksKeyword Keyword.Training
+            alice.life shouldBe 21
+        }
+    }
+
+    // CR 113.7a, 702.165a, 707.10: a copy of a backup ability is one too, though the creature with backup lost it before the copy was made: bear
+    // and echoer each became the target of one
+    @Test
+    fun aCopiedBackupAbilityIsOneThoughItsSourceLostBackup() = scenario {
+        alice.battlefield(echoer, listener, bear)
+        alice.hand(sponsor)
+        bob.hand(hush)
+        alice.castsWithoutCosts(sponsor)
+        resolve()
+        answer(Answer.Targets(listOf(target(bear))))
+        (pending as? Decision.OrderTriggers)?.let { d -> answer(Answer.Order(d.triggers.map { it.index })) }
+        alice.passes()
+        bob.casts(hush, target = sponsor)
+        playOut(echoer)
+        expect {
+            sponsor lacksKeyword Keyword.Flying
+            bear.counters(p1p1) shouldBe 1
+            echoer.counters(p1p1) shouldBe 1
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 113.7a, 702.110b: a creature exploits as its exploit ability resolves, though it has lost exploit
+    @Test
+    fun aCreatureExploitsThoughItLostTheAbility() = scenario {
+        alice.battlefield(ghoulkeeper, bear)
+        alice.hand(exploiter)
+        bob.hand(hush)
+        alice.casts(exploiter)
+        resolve()
+        alice.passes()
+        bob.casts(hush, target = exploiter)
+        playOut(bear)
+        expect {
+            alice.graveyard has bear
+            alice.life shouldBe 21
+        }
+    }
+
+    // ---- "Exile target creature …, then return it …. If that creature is a Bird, …"
+
+    private val gate = Cards.invent("DtkFix Feather Gate", "{0}", "Sorcery",
+        "Exile target creature you control, then return it to the battlefield under its owner's control. If that creature is a Bird, Frog, Otter, or Rat, draw a card.")
+    private val mimic = Cards.invent("DtkFix Mimic", "{0}", "Creature — Shapeshifter", "You may have this creature enter as a copy of any creature on the battlefield.", "0/0")
+    private val heron = Cards.invent("DtkFix Heron", "{1}{U}", "Creature — Bird", "", "1/3")
+    private val hatch = Cards.invent("DtkFix Egg Hatching", "{0}", "Sorcery", "Create a 1/1 blue Bird creature token.")
+
+    // CR 400.7j, 608.2c, 608.2h: "that creature" is the permanent the card became as it returned: what it is a copy of now counts, not what it copied
+    // before it was exiled nor what the card in exile was
+    @Test
+    fun thatCreatureIsJudgedAsItReturned() {
+        for ((before, after, drawn) in listOf(Triple(bear, heron, 1), Triple(heron, bear, 0))) scenario {
+            stock()
+            alice.battlefield(bear, heron)
+            alice.hand(mimic, gate)
+            alice.casts(mimic)
+            playOut(before)
+            alice.casts(gate, target = mimic)
+            playOut(after)
+            assertEquals(after, view()[card(mimic)]!!.characteristics!!.name)
+            expect { alice.hand.size shouldBe drawn }
+        }
+    }
+
+    // CR 111.8, 608.2h: a token doesn't return: it is judged as it was in exile
+    @Test
+    fun aTokenThatDoesntReturnIsJudgedAsItWas() = scenario {
+        stock()
+        alice.hand(hatch, gate)
+        alice.casts(hatch)
+        playOut()
+        alice.casts(gate, target = "Bird Token")
+        playOut()
+        expect { alice.hand.size shouldBe 1 }
+        assertTrue(state.battlefield.isEmpty())
+    }
 }

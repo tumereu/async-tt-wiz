@@ -255,7 +255,7 @@ class BlbChunk08TypalTest {
         ),
     )
 
-    // CR 608.2h: the exiled card's types, as it last existed
+    // CR 400.7j, 608.2h: "exiled" is the permanent once it has returned, else the exiled object as it last existed
     @Test
     fun rippleGateway() = card(
         name = "Ripple Gateway",

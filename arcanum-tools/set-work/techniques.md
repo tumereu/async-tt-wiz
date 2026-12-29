@@ -315,6 +315,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   a new selector of that kind must also be known to protocol's `GraveyardOrder`, or games never ask for the order (CR 404.3).
 - "Those permanents" of a "whenever you cast a spell that targets ..." trigger = `EventObject(Targeted)`, never `TargetedBy`:
   the spell may be countered first. A copy of something that died is `EventObject(Before)` (`Sentences.copiedAsItDied`).
+- Before adding or widening a rule on "that creature", "it" or "attach this ...", grep the older rules that read the same words
+  and run their test classes: the new rule can take over another set's sentence and point at the trigger's object. "That
+  creature" is the one an earlier step put there or manifested (`Sentences.putThere`), else the target, else the event's (CR 608.2c).
+- A sentence after a delayed trigger ("When you do, ...", "That creature gains ...") belongs inside that trigger (CR 603.7a, 603.12).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -495,6 +499,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   greatest ..." is false with none. One damage instruction deals to each recipient once (`Actions.recipientsOf`, CR 120.1).
 - A "becomes untapped" trigger is played from the player before's End step: `advanceTo(Upkeep, turn = n)`, `resolveAll()`.
 - `paying = listOf("Mountain")` is always the first one, even when tapped; the next is `"Mountain#1"`.
+- An optional step that is impossible is not asked (`Steps.cantChoose`): one place for "you may", "you may. If you do" and
+  "each player may". A new impossible case goes there.
+- An ability is its keyword's by what it was when it triggered or was activated (`StackItem.keyword`, CR 113.7a), never by what
+  its source has now; a face-down permanent's own actions by the abilities it would have face up (`Board.faceUpAbilities`).
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

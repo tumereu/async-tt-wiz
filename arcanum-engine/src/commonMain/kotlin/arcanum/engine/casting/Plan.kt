@@ -1182,29 +1182,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         listOf(manaToPay) + total.orMana.filter { c -> c.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } >= assistPaid }.map(::notAssisted)
     }
 
-    /** [uses] with each symbol of [from] paid with life as the same one of [to]; null when [to] hasn't got it. */
-    private fun movedLife(uses: List<ManaUse>, from: ManaCost, to: ManaCost): List<ManaUse>? {
-        if (from == to) return uses
-        val taken = mutableSetOf<Int>()
-        return uses.map { use ->
-            if (use !is ManaUse.Life) return@map use
-            val symbol = from.symbols.getOrNull(use.symbol) ?: return null
-            ManaUse.Life(to.symbols.indices.firstOrNull { it !in taken && to.symbols[it] == symbol }?.also { taken += it } ?: return null)
-        }
-    }
-
     /** [uses], an answer to the payment of [manaToPay], as they pay [way] of [waysToPay]; null when they can't. */
-    fun usesFor(way: ManaCost, uses: List<ManaUse>): List<ManaUse>? = movedLife(uses, manaToPay, way)
+    fun usesFor(way: ManaCost, uses: List<ManaUse>): List<ManaUse>? = Costs.movedLife(uses, manaToPay, way)
 
-    /** The payment to suggest among those [of] suggests for each of [waysToPay] (with the player's [picks]): one without life, then the one that uses the fewest, then the first. */
-    fun suggested(vararg picks: List<ManaUse>, of: (ManaCost, List<List<ManaUse>>) -> Mana.Suggestion): Mana.Suggestion {
-        if (waysToPay.size == 1) return of(manaToPay, picks.toList())
-        return waysToPay.mapNotNull { way ->
-            val on = picks.map { usesFor(way, it) ?: return@mapNotNull null }
-            val found = of(way, on)
-            movedLife(found.uses, way, manaToPay)?.takeIf { it.isNotEmpty() }?.let { found.copy(uses = it) }
-        }.minWithOrNull(compareBy({ s -> s.uses.count { it is ManaUse.Life } }, { it.uses.size })) ?: Mana.Suggestion(emptyList())
-    }
+    /** The payment to suggest among those [of] suggests for each of [waysToPay] (with the player's [picks]), as [Costs.suggested]. */
+    fun suggested(vararg picks: List<ManaUse>, of: (ManaCost, List<List<ManaUse>>) -> Mana.Suggestion): Mana.Suggestion = Costs.suggested(waysToPay, picks.toList(), of)
 
     /**
      * Why the cast or activation can't be finished whatever is chosen from here (CR 601.2c, 601.2h, 119.4), or null:

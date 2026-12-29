@@ -1,0 +1,1 @@
+2: Cards with X that you may cast as though they had flash can be cast at instant speed when a big enough X allows it. A card exiled face down can be cast face down, evoked or prototyped, and a cost "reduced by {2}" lets you choose which half of a hybrid mana symbol you pay.

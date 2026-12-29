@@ -21780,8 +21780,9 @@ internal class Sentences(
             val upTo = m.groupValues[1].isNotEmpty()
             // chunk 11's rule reads "up to N … to your hand"
             if (upTo && m.groupValues[4] == "your hand") return@let
-            // eld chunk 06a: "up to X target": the X announced (CR 107.3a, 601.2c); "X target" without "up to" is read elsewhere
-            if (m.groupValues[2] == "X" && !upTo) return@let
+            // eld chunk 06a: "up to X target": the X announced (CR 107.3a, 601.2c); m15 chunk 01: "X target … to the battlefield" is
+            // exactly X of them; "X target … to your hand" is read by the hand rule
+            if (m.groupValues[2] == "X" && !upTo && m.groupValues[4] == "your hand") return@let
             val n = if (m.groupValues[2] == "X") Value.Announced("X") else Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)
             val filter = Filters.all(Filters.noun(m.groupValues[3].replace(" each with ", " with ")) ?: return null,
                 ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))

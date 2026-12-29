@@ -1139,9 +1139,14 @@ internal object Payment {
         // CR 106.12b: what a replacement changes is all the mana the ability makes, what it adds under a condition too: put together first
         val replacements = Mana.tapReplacements(snap, plan.player, plan.sourceId, ability, before = plan.snap)
         outer.producing = replacements?.let { arcanum.engine.action.Producing(plan.sourceId) }
-        val bound = choiceSteps.fold(costBound) { b, (i, step) ->
+        val chosenFor = choiceSteps.fold(costBound) { b, (i, step) ->
             val chosen = plan.choices.names[Plan.OBJECTS + Plan.MANA_CHOICE + i] as? NamedValue.Objects ?: return@fold b
             b.with(step.bind, chosen)
+        }
+        // dtk fixes 5: a number named for the mana is found once, before the mana is made (CR 107.3i, 608.2h)
+        val numbers = ability.instructions.steps.let { all -> all.take(all.indexOfLast { (it as? Step.Do)?.effect is Effect.AddMana } + 1) }.filterIsInstance<Step.BindValue>()
+        val bound = numbers.fold(chosenFor) { b, step ->
+            b.with(step.bind, NamedValue.Number(snap.evaluator(plan.player, self = plan.sourceId, names = plan.names.with(b)).value(step.value)))
         }
         ability.instructions.steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
@@ -1183,7 +1188,7 @@ internal object Payment {
         val chosenSteps = choiceSteps.map { it.second }.toSet()
         val rest = ability.instructions.steps.filterNot {
             (it is Step.Do && it.effect is Effect.AddMana) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
-                (it is Step.Choose && it in chosenSteps)
+                (it is Step.Choose && it in chosenSteps) || it in numbers
         }
         if (rest.isNotEmpty()) {
             // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)

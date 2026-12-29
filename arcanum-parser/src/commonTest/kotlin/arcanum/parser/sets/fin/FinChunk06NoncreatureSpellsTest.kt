@@ -6,6 +6,7 @@ import arcanum.api.CardType
 import arcanum.api.Color
 import arcanum.api.ColorRef
 import arcanum.api.Combine
+import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.Effect
 import arcanum.api.EventPattern
@@ -124,6 +125,7 @@ class FinChunk06NoncreatureSpellsTest {
             ifThen(manaSpentAtLeast(8), doing(Effect.Sacrifice(Objects.Self, by = Players.You)), damage(Value.ManaSpent(of = thatSpell), eachOpponent))),
     )
 
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun shanaraTacticianMagician() = card(
         name = "Shanara, Tactician Magician",
@@ -132,8 +134,8 @@ class FinChunk06NoncreatureSpellsTest {
         pt = "0/4",
         text = "Whenever you cast a noncreature spell, Shanara gets +X/+0 until end of turn, where X is the amount of mana spent to cast that spell. If X is 4 or more, draw a card.",
     ) parsesTo abilities(
-        triggered(youCast(noncreature), untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(Value.ManaSpent(of = thatSpell), n(0))),
-            ifThen(manaSpentAtLeast(4), draw(1))),
+        triggered(youCast(noncreature), Step.BindValue(Value.ManaSpent(of = thatSpell), "X"), untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(Value.Bound("X"), n(0))),
+            ifThen(Condition.Compare(Value.Bound("X"), Comparison.AtLeast, n(4)), draw(1))),
     )
 
     /** "Add X mana in any combination of {U} and/or {R}" (CR 106.1b); "only during your turn and only once each turn" (CR 602.5b). */

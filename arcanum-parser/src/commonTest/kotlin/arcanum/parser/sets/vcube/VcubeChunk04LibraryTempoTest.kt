@@ -97,6 +97,7 @@ class VcubeChunk04LibraryTempoTest {
     )
 
     // CR 903.3a, 113.6n (the last line works only before the game), 603.12 (reflexive), 608.2h (the sacrificed creature as it last existed)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun brannAndPip() = card(
         name = "Brann & Pip, Ageless Heroes",
@@ -121,9 +122,10 @@ class VcubeChunk04LibraryTempoTest {
             Step.Choose(Choice.Objects(creatureYouControl, n(1), n(1)), bind = "sacrificed", chooser = Players.You),
             Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"), postBind = "done this way")),
             ifThen(Condition.NonEmpty("done this way"), reflexive(
-                damage(power(Objects.Bound("sacrificed")), toAny),
+                Step.BindValue(power(Objects.Bound("sacrificed")), "X"),
+                damage(Value.Bound("X"), toAny),
                 ifThen(Condition.ObjectMatches(Objects.Bound("sacrificed"), sub("Hamster")),
-                    Step.Do(Effect.Draw(Players.You, power(Objects.Bound("sacrificed"))))),
+                    Step.Do(Effect.Draw(Players.You, Value.Bound("X")))),
                 targets = listOf(anyTarget)))),
         Ability.Static(emptyList(), affects = Affected.Objects(Objects.Self), functionsIn = emptyList()),
     )

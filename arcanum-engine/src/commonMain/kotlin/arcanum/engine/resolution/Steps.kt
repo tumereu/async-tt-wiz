@@ -165,15 +165,13 @@ internal object Steps {
             // CR 608.2c: the steps' zone changes happen at once
             is Step.Simultaneously -> act.recorder.atOnce { act.recorder.countersTogether { together(scope) { run(scope, step.steps) } } }
             is Step.Bind -> scope.bind(step.bind, NamedValue.Objects(scope.objects(step.objects), merged = scope.eval().mergedMoved(step.objects)))
+            // CR 107.3i, 608.2h
+            is Step.BindValue -> scope.bind(step.bind, NamedValue.Number(scope.value(step.value)))
             is Step.Pay -> pay(scope, step)
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
-                if (cantMill(scope, player, step)) return
-                if (nothingToCast(scope, step.steps) || nothingToDamage(scope, step.steps)) return
-                // dtk chunk 09: nor whether to look at nothing ("You may look at each face-down creature …" with none)
-                val look = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.LookAt
-                if (look != null && scope.objects(look.objects).isEmpty()) return
+                if (cantChoose(scope, player, step.steps)) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -273,21 +271,6 @@ internal object Steps {
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
     }
 
-    /** war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill three cards"
-     * with two there): not asked, the choice is no. */
-    private fun cantMill(scope: Scope, player: PlayerId, may: Step.May): Boolean {
-        val mill = (may.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return false
-        return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > scope.act.state.cardsIn(arcanum.api.Zone.Library, player).size
-    }
-
-    /** frf chunk 04b: "you may have ~ deal that much damage to target creature" with that creature gone: nothing would be dealt damage, so it isn't
-     * asked (CR 608.2d: an impossible option can't be chosen; 120.1). */
-    private fun nothingToDamage(scope: Scope, steps: List<Step>): Boolean {
-        val damage = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return false
-        return damage.parts.flatMap { Actions.recipientsOf(scope.eval(), it.to) }
-            .none { it !is TargetRef.Object || scope.act.obj(it.id)?.zone == arcanum.api.Zone.Battlefield }
-    }
-
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
         val saved = scope.actor
         scope.actor = player
@@ -377,7 +360,8 @@ internal object Steps {
         } else {
             // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event; cr 14: those of "you may create"
             // too (myriad, CR 702.116a), and when more is done with each ("… that attacks that opponent this turn if able", encore, CR 702.141a), after it
-            val creating = step.steps.takeWhile(::createsToken)
+            // dtk fixes 5: a number named before the tokens ([Step.BindValue]) is found with their number
+            val creating = step.steps.takeWhile { createsToken(it) || it is Step.BindValue }.dropLastWhile { it is Step.BindValue }
             if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
             val rest = step.steps.drop(creating.size)
             // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it
@@ -416,7 +400,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (cantMill(sc, player, s) || nothingToCast(sc, s.steps) || nothingToDamage(sc, s.steps)) return@filter false
+                if (cantChoose(sc, player, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
@@ -705,7 +689,7 @@ internal object Steps {
                 else -> { withActor(scope, payer) { Costs.pay(scope, payer, cost) }; PayOutcome.Paid }
             }
         } else {
-            if (nothingToCast(scope, step.steps)) PayOutcome.CouldNotPay
+            if (cantChoose(scope, payer, step.steps)) PayOutcome.CouldNotPay
             else if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
@@ -722,14 +706,38 @@ internal object Steps {
         }
     }
 
-    /** aer fixes: whether [steps] only cast a card the text names ("You may cast that card without paying its mana cost.") and there is none: nothing was
-     * revealed or chosen before, or it has gone (CR 400.7). There is no choice then, so none is asked (CR 608.2d). A card that is there is asked about
-     * even when it can't be cast, and so are cards looked for in a zone ("a spell from your hand"): skipping those would tell what a hidden card is. */
-    private fun nothingToCast(scope: Scope, steps: List<Step>): Boolean {
-        val cast = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.Cast ?: return false
-        return when (cast.objects) {
-            is Objects.Each, is Objects.Where, is Objects.Except, is Objects.Union, is Objects.Random -> false
-            else -> scope.objects(cast.objects).none { scope.act.state.obj(it) != null }
+    /**
+     * CR 608.2d: whether the optional [steps] can't be chosen by [player], being impossible: not asked then and the choice is no, whichever step asks ("you
+     * may …", "you may …. If you do, …", "each player may …"). One place for every such case:
+     * - war fixes 3, CR 701.17b: a mill of more cards than their library holds, whatever is done after it.
+     * - dtk sweep: one action when nothing it acts on is there: a cast, a look ("You may look at each face-down creature …" with none), a move, a
+     *   destruction, a sacrifice, a tap or untap of what has left or never was (CR 400.7), damage when nothing would be dealt any (frf chunk 04b; what has
+     *   left, has phased out or is no longer a creature, planeswalker or battle, CR 120.1a, 702.26b), a fight without both creatures (CR 701.14b).
+     *
+     * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
+     * your hand"): skipping those would tell what a hidden card is.
+     */
+    private fun cantChoose(scope: Scope, player: PlayerId, steps: List<Step>): Boolean {
+        val state = scope.act.state
+        // a number named for the steps ([Step.BindValue]) is no action of theirs
+        val actions = arcanum.engine.mana.Mana.numbersInPlace(arcanum.api.Instructions(steps = steps)).steps.filterNot { it is Step.BindValue }
+        ((actions.firstOrNull() as? Step.Do)?.effect as? Effect.Mill)?.let { mill ->
+            return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > state.cardsIn(arcanum.api.Zone.Library, player).size
+        }
+        fun lookedFor(objects: Objects) =
+            objects is Objects.Each || objects is Objects.Where || objects is Objects.Except || objects is Objects.Union || objects is Objects.Random
+        fun nonePermanent(objects: Objects) = scope.affected(objects).none { state.obj(it)?.zone == arcanum.api.Zone.Battlefield }
+        return when (val effect = (actions.singleOrNull() as? Step.Do)?.effect) {
+            is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { state.obj(it) != null }
+            is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
+            is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).none { state.obj(it) != null || it in state.stackItems }
+            is Effect.Destroy -> nonePermanent(effect.objects)
+            is Effect.Sacrifice -> nonePermanent(effect.objects)
+            is Effect.Tap -> nonePermanent(effect.objects)
+            is Effect.Untap -> nonePermanent(effect.objects)
+            is Effect.DealDamage -> effect.parts.none { part -> Effects.recipients(scope, part.to).any { Actions.canBeDealtDamage(scope.act, it) } }
+            is Effect.Fight -> listOf(effect.first, effect.second).any { side -> scope.affected(side).none { Effects.creatureOnBattlefield(scope, it) } }
+            else -> false
         }
     }
 

@@ -117,7 +117,7 @@ class FrfChunk03AurasFightsAndProwessTest {
         static(pt(-1, -1), affects = enchanted),
     )
 
-    // CR 603.10a: the creature's toughness as it last existed
+    // CR 603.10a: the creature's toughness as it last existed; CR 107.3i, 608.2h: one X, found once
     @Test
     fun fruitOfTheEldestBough() {
         val x = toughness(Objects.EventObject(EventRole.Before))
@@ -131,7 +131,8 @@ class FrfChunk03AurasFightsAndProwessTest {
             """,
         ) parsesTo abilities(
             enchant(creature),
-            triggered(dies(ObjectFilter.Is(enchanted)), doing(Effect.GainLife(Players.You, x)), doing(Effect.Draw(Players.You, x))),
+            triggered(dies(ObjectFilter.Is(enchanted)), Step.BindValue(x, "X"), doing(Effect.GainLife(Players.You, Value.Bound("X"))),
+                doing(Effect.Draw(Players.You, Value.Bound("X")))),
         )
     }
 

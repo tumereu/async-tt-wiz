@@ -16,6 +16,7 @@ class GrnChunk12LifeLookPtMoveTest {
     private val instantOrSorcery = or(instant, sorcery)
 
     // CR 107.3a (X from "where X is"), 608.2h (counted as the spell resolves), 611.2c (the creatures pumped are fixed then)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun camaraderie() = card(
         name = "Guildhall Fellowship",
@@ -24,8 +25,9 @@ class GrnChunk12LifeLookPtMoveTest {
         text = "You gain X life and draw X cards, where X is the number of creatures you control. Creatures you control get +1/+1 until end of turn.",
     ) parsesTo abilities(
         spell(
-            Step.Do(Effect.GainLife(Players.You, count(creatureYouControl))),
-            Step.Do(Effect.Draw(Players.You, count(creatureYouControl))),
+            Step.BindValue(Value.Count(Objects.Each(creatureYouControl)), "X"),
+            Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
+            Step.Do(Effect.Draw(Players.You, Value.Bound("X"))),
             pump(Objects.Each(creatureYouControl), 1, 1)),
     )
 

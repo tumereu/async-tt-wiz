@@ -1589,9 +1589,9 @@ internal object Actions {
         is TargetRef.Object -> act.obj(ref.id)?.zone == Zone.Battlefield
     }
 
-    /** CR 614.9: a redirection does nothing if one of its permanents is no longer on the battlefield or no longer a
-     * battle, creature or planeswalker, or one of its players has left the game. */
-    private fun redirectable(act: Act, ref: TargetRef): Boolean = recipientExists(act, ref) && when (ref) {
+    /** CR 120.1, 120.1a: whether [ref] can be dealt damage. CR 614.9: a redirection does nothing if one of its permanents is no longer on the
+     * battlefield or no longer a battle, creature or planeswalker, or one of its players has left the game. */
+    internal fun canBeDealtDamage(act: Act, ref: TargetRef): Boolean = recipientExists(act, ref) && when (ref) {
         is TargetRef.Player -> true
         is TargetRef.Object -> act.view()[ref.id]?.characteristics.let { c ->
             c != null && (c.isType(CardType.Creature) || c.isType(CardType.Planeswalker) || c.isType(CardType.Battle))
@@ -1617,7 +1617,7 @@ internal object Actions {
                 // lci: "an amount … less than Ojer's power … deals damage equal to Ojer's power instead" (CR 614.1a)
                 is Modification.RaiseAmountTo -> damage.copy(amount = maxOf(damage.amount, e.value(mod.amount)))
                 is Modification.ChangeRecipient -> recipientsOf(e, mod.to).firstOrNull()
-                    ?.takeIf { redirectable(act, damage.recipient) && redirectable(act, it) }
+                    ?.takeIf { canBeDealtDamage(act, damage.recipient) && canBeDealtDamage(act, it) }
                     ?.let { damage.copy(recipient = it) } ?: damage
                 // msh: "instead that damage is dealt, but all other damage already dealt to him is healed" (CR 701.69a): the damage
                 // marked before this event is removed as it is dealt
@@ -1724,7 +1724,7 @@ internal object Actions {
             val shield = act.state.effects[p.effect] ?: return d
             val has = shield.amountLeft ?: return d
             val to = recipientsOf(Evaluator(act.board(), Context(r.controller, r.source, shield.names)), p.redirectTo).firstOrNull()
-                ?.takeIf { redirectable(act, d.recipient) && redirectable(act, it) } ?: return d
+                ?.takeIf { canBeDealtDamage(act, d.recipient) && canBeDealtDamage(act, it) } ?: return d
             val moved = minOf(has, d.amount)
             if (has - moved <= 0) act.record(Change.EffectRemoved(shield, listOf(Meaning.ShieldUsed)))
             else act.record(Change.EffectUpdated(shield, shield.copy(amountLeft = has - moved)))

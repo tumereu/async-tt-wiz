@@ -304,6 +304,7 @@ class DftChunk06StartYourEnginesTest {
     ) parsesTo abilities(sye, maxSpeed(triggered(yourEndStep, create(zombie))))
 
     // CR 702.179f: X is the speed as the ability resolves
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun theVelocityFiend() = card(
         name = "The Velocity Fiend",
@@ -319,7 +320,7 @@ class DftChunk06StartYourEnginesTest {
         Keyword.Flying,
         Keyword.Trample,
         sye,
-        triggered(yourEndStep, doing(Effect.Draw(Players.You, yourSpeed)), doing(Effect.LoseLife(Players.You, yourSpeed))),
+        triggered(yourEndStep, Step.BindValue(yourSpeed, "X"), doing(Effect.Draw(Players.You, Value.Bound("X"))), doing(Effect.LoseLife(Players.You, Value.Bound("X")))),
     )
 
     @Test

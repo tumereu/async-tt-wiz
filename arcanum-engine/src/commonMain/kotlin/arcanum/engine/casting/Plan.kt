@@ -1475,7 +1475,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     private fun colorQuestion(): Question? {
-        val a = ability as? Ability.Activated ?: return null
+        val a = (ability as? Ability.Activated ?: return null).let { it.copy(instructions = Mana.numbersInPlace(it.instructions)) }
         a.instructions.steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
             if (add.mana.kind !is ManaKind.Choose && add.mana.kind !is ManaKind.AsCouldProduce) return@forEachIndexed

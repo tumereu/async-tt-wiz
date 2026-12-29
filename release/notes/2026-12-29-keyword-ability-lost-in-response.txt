@@ -1,0 +1,1 @@
+3: Cards that watch for creatures evolving, training, exploiting or being targeted by backup now also work when the creature loses that ability in response.

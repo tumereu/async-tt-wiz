@@ -1,0 +1,1 @@
+3: When a card counts creatures and then does something to "those creatures", it is always the creatures it counted, even if the counting changed something, such as a card draw replaced with +1/+1 counters.

@@ -807,10 +807,10 @@ internal object Effects {
     /** Whether [id] is on the battlefield and not phased out (CR 702.26b). */
     private fun phasedIn(act: arcanum.engine.action.Act, id: ObjectId): Boolean = act.state.obj(id)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true
 
-    private fun creatureOnBattlefield(scope: Scope, id: ObjectId): Boolean =
+    internal fun creatureOnBattlefield(scope: Scope, id: ObjectId): Boolean =
         scope.act.state.obj(id)?.zone == Zone.Battlefield && scope.act.view()[id]?.characteristics?.isType(CardType.Creature) == true
 
-    private fun recipients(scope: Scope, r: arcanum.api.Recipients): List<TargetRef> =
+    internal fun recipients(scope: Scope, r: arcanum.api.Recipients): List<TargetRef> =
         Actions.recipientsOf(scope.eval(), r).filter { it !is TargetRef.Object || scope.act.state.obj(it.id)?.phasedOut != true }
 
     private fun moveOrBatch(scope: Scope, moves: List<PlannedMove>, postBind: String?) {
@@ -2080,6 +2080,8 @@ internal object Effects {
     /** cr 31: [step] with the numbers of its power and toughness changes worked out now, for a loop whose repetitions are one action on several
      * objects (CR 608.2f): "Double the power and toughness of each creature you control" reads each before any is doubled (CR 701.10b). */
     fun asResolvesNow(scope: Scope, step: arcanum.api.Step): arcanum.api.Step {
+        // dtk fixes 5: and a number each of them names
+        if (step is arcanum.api.Step.BindValue) return step.copy(value = Value.Fixed(scope.value(step.value)))
         val effect = (step as? arcanum.api.Step.Do)?.effect as? Effect.ApplyMechanics ?: return step
         if (effect.mechanics.none { it is Mechanic.ModifyPowerToughness || it is Mechanic.SetPowerToughness }) return step
         val e = scope.eval()

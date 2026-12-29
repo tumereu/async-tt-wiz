@@ -382,10 +382,30 @@ internal object Mana {
 
     /** What [ability] of [id] adds when [player] activates it, as its instructions say, before anything replaces it ([yields]). */
     fun produced(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY): List<Yield> {
+        val steps = numbersInPlace(ability.instructions).steps
         val eval = snap.evaluator(player, self = id, names = names)
         // a snow source that has left (sacrificed for the mana): as it last existed (CR 107.4h, 608.2h)
         val snow = (snap.view[id]?.characteristics ?: snap.board.snapshot(id)?.characteristics)?.supertypes?.contains(Supertype.Snow) == true
-        return ability.instructions.steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.flatMap { add -> yieldsOf(snap, eval, add.mana, snow) }
+        return steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.flatMap { add -> yieldsOf(snap, eval, add.mana, snow) }
+    }
+
+    // dtk fixes 5
+    /** [instructions] with each number a step names ([Step.BindValue]) also written where the steps after it read it: what a mana ability would
+     * do is read step by step, without running it. The steps keep their places. */
+    fun numbersInPlace(instructions: arcanum.api.Instructions): arcanum.api.Instructions {
+        if (instructions.steps.none { it is Step.BindValue }) return instructions
+        val json = kotlinx.serialization.json.Json
+        val numbers = mutableMapOf<kotlinx.serialization.json.JsonElement, kotlinx.serialization.json.JsonElement>()
+        fun written(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = numbers[e] ?: when (e) {
+            is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { written(it.value) })
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map(::written))
+            else -> e
+        }
+        return instructions.copy(steps = instructions.steps.map { step ->
+            val now = json.decodeFromJsonElement(Step.serializer(), written(json.encodeToJsonElement(Step.serializer(), step)))
+            if (now is Step.BindValue) numbers[json.encodeToJsonElement(Value.serializer(), Value.Bound(now.bind))] = json.encodeToJsonElement(Value.serializer(), now.value)
+            now
+        })
     }
 
     /** What [ability] of [id] adds when [player] activates it: [produced], with what replaces it as the permanent is tapped for mana (CR 106.12b); where the order of the replacements
@@ -728,7 +748,7 @@ internal object Mana {
      * one using those sets (the payer's own choice, one per part that chooses objects, in order), none when they don't fit. */
     private fun sourcesOf(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, triggers: List<ManaTrigger>, reserved: Reserved,
         given: List<List<ObjectId>>? = null): List<Source> {
-        val ability = inst.ability as Ability.Activated
+        val ability = (inst.ability as Ability.Activated).let { it.copy(instructions = numbersInPlace(it.instructions)) }
         // m21 fixes: a granted mana ability reads its granter's choices (CR 607.1a, 607.2d)
         val granted = arcanum.engine.query.GrantedMemory.names(snap.state, id, inst.origin)
         val eval = snap.evaluator(player, self = id, names = granted)
@@ -877,7 +897,7 @@ internal object Mana {
                 // ogw fix 10: "If you control a Forest, you gain 1 life", its condition as it is now: not where what the cost takes away may change it
                 else -> if (step is Step.If && leaves.isEmpty() && chosen.isEmpty() && (step.then + step.otherwise).all { ((it as? Step.Do)?.effect).let { e -> e is Effect.GainLife || e is Effect.LoseLife } })
                     (if (eval.holds(step.condition)) step.then else step.otherwise).forEach(::read)
-                else if (step !is Step.Choose) unknown = true
+                else if (step !is Step.Choose && step !is Step.BindValue) unknown = true
             }
         }
         ability.instructions.steps.forEach(::read)
@@ -1036,7 +1056,7 @@ internal object Mana {
                 val ability = each.ability as Ability.Activated
                 ability.cost.parts.forEach { costFills(other, it) }
                 val plain = ability.instructions.steps.all { step ->
-                    step is Step.Choose || when ((step as? Step.Do)?.effect) {
+                    step is Step.Choose || step is Step.BindValue || when ((step as? Step.Do)?.effect) {
                         is Effect.AddMana, is Effect.DealDamage, is Effect.LoseLife, is Effect.GainLife, is Effect.PutCounters -> true
                         else -> false
                     }
@@ -1065,7 +1085,7 @@ internal object Mana {
         }
         val on = ability.trigger as arcanum.api.Trigger.On
         val tap = on.events.first() as arcanum.api.EventPattern.Tap
-        val effects = ability.instructions.steps.map { (it as? Step.Do)?.effect }
+        val effects = ability.instructions.steps.filterNot { it is Step.BindValue }.map { (it as? Step.Do)?.effect }
         val read = effects.all { it is Effect.AddMana && fixed(it.mana.kind) || it is Effect.GainLife || it is Effect.LoseLife || it is Effect.DealDamage } && ability.instructions.replacements.isEmpty() &&
             on == arcanum.api.Trigger.On(on.events) && on.events.size == 1 && tap.by == null
         val limited = ability.perTurn != null || ability.once || ability.actionOncePerTurn || ability.interveningIf != null || ability.triggersOnlyIf != null
@@ -1080,8 +1100,9 @@ internal object Mana {
     private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> {
         // CR 603.2d
         val moreOften by lazy { snap.view.game.rules.any { it.mechanic is Mechanic.TriggersAdditionalTime } }
-        fun read(ability: Ability.Triggered, controller: PlayerId, eval: () -> Evaluator): ManaTrigger? {
-            if (!arcanum.engine.trigger.Triggers.isManaTrigger(ability)) return null
+        fun read(printed: Ability.Triggered, controller: PlayerId, eval: () -> Evaluator): ManaTrigger? {
+            if (!arcanum.engine.trigger.Triggers.isManaTrigger(printed)) return null
+            val ability = printed.copy(instructions = numbersInPlace(printed.instructions))
             val pattern = (ability.trigger as arcanum.api.Trigger.On).events.firstOrNull() as? arcanum.api.EventPattern.Tap ?: return null
             val productions = ability.instructions.steps.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana) }
                 .filter { add -> add.players != arcanum.api.Players.You || controller == player }.map { it.mana }

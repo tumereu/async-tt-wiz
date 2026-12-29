@@ -35,10 +35,11 @@ internal object KeepOpen {
         // The cards in their hand: each face it can be cast as, its alternative costs, its abilities that work in the hand
         state.player(player).hand.forEach { id ->
             val o = state.obj(id) ?: return@forEach
-            val faces = Legality.castableFaces(o).mapNotNull { o.definition.faces.getOrNull(it) }.filter { CardType.Land !in it.types }
+            val castable = Legality.castableFaces(o).filter { i -> o.definition.faces.getOrNull(i)?.let { CardType.Land !in it.types } == true }
+            val faces = castable.map { o.definition.faces[it] }
             val instantOrSorcery = faces.firstOrNull()?.types.orEmpty().any { it == CardType.Instant || it == CardType.Sorcery }
             val costs = faces.mapNotNull { it.manaCost } +
-                Legality.alternativeCosts(snap, id, player).filter { it.second.from == null || it.second.from == Zone.Hand }.mapNotNull { manaOf(it.second.cost) } +
+                castable.flatMap { Legality.alternativeCosts(snap, id, player, face = it) }.distinct().filter { it.second.from == null || it.second.from == Zone.Hand }.mapNotNull { manaOf(it.second.cost) } +
                 Legality.activatable(snap, id).filter { Zone.Hand in Functioning.zones(it.ability, instantOrSorcery) && !Legality.isManaAbility(it.ability) }
                     .mapNotNull { manaOf(costOf(it.ability)) }
             add(result, id, costs, null)

@@ -59,6 +59,14 @@ internal class Snapshot(
 ) {
     val view: View by lazy { viewOf() }
     val board: ViewBoard by lazy { ViewBoard(state, view) }
+    // cr 45
+    /** Whether an effect or an object's ability gives spells an alternative cost (CR 118.9), so which spell a card makes matters to what it may be cast for. */
+    val givesAlternativeCosts: Boolean by lazy {
+        val self = arcanum.api.Affected.Objects(arcanum.api.Objects.Self)
+        fun gives(m: arcanum.api.Mechanic) = m is arcanum.api.Mechanic.AlternativeCost
+        view.game.rules.any { gives(it.mechanic) } || view.objects.values.any { o -> o.characteristics?.abilities.orEmpty().any { a ->
+            (a.ability as? arcanum.api.Ability.Static)?.let { s -> s.affects != self && s.mechanics.any(::gives) } == true } }
+    }
     /** The abilities face-down permanent [id] would have if it were face up now (CR 702.37e, 708.8). */
     fun faceUpAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = board.faceUpAbilities(id)
 

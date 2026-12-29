@@ -102,13 +102,37 @@ internal class Retargeting(
         val changes = targeted.flatMap { of ->
             val refs = current.targets.getValue(of.key)
             if (fixed in refs) emptyList() else refs.mapIndexedNotNull { i, ref ->
-                forPlayers(of, listOf(i), current).map { p -> current.with(of.key, listOf(i), listOf(fixed to p)) }.firstOrNull { !refused(it) }?.let { ref to it }
+                forPlayers(of, listOf(i), current).map { p -> current.with(of.key, listOf(i), listOf(fixed to p)) }.firstOrNull { !refused(it) }?.let { Triple(ref, of, it) }
             }
         }
         val refs = changes.map { it.first }.distinct()
         val ref = act.chooseOne(chooser, asking, Decision.Targets.CHANGED_TARGET, refs) ?: return current
-        // The same object targeted in several places: the first of them (one change either way)
-        return changes.first { it.first == ref }.second
+        // cr 45, CR 115.3, 115.7b: the same object chosen for several instances of the word "target": which of those targets changes, by what the text does to each
+        val places = changes.filter { it.first == ref }
+        if (places.size == 1) return places.single().third
+        val texts = places.map { (_, of) -> of.sentence() }
+        val named = texts.mapIndexed { i, text -> if (text != null && texts.count { it == text } == 1) text else listOfNotNull("Target ${i + 1}", text).joinToString(": ") }
+        val chosen = act.chooseOption(chooser, asking, named, text = Decision.Targets.WHICH_PLACE)
+        return places[named.indexOf(chosen).coerceAtLeast(0)].third
+    }
+
+    // cr 45
+    /** The sentence of the text of [item], or of its mode, that this slot's target is in; null when it isn't known where it is. */
+    private fun SlotOf.sentence(): String? {
+        val span = slot.span ?: return null
+        val instructions = arcanum.engine.action.Replacements.instructionsOf(item.ability) ?: return null
+        val text = when {
+            modePosition != null -> item.modes.getOrNull(modePosition)?.let { instructions.modes?.options?.getOrNull(it)?.text }
+            else -> when (val a = item.ability) {
+                is arcanum.api.Ability.Spell -> a.text
+                is arcanum.api.Ability.Activated -> a.text
+                is arcanum.api.Ability.Triggered -> a.text
+                else -> null
+            }
+        }?.takeIf { span.end <= it.length } ?: return null
+        val from = maxOf(text.lastIndexOf(". ", span.start).let { if (it < 0) 0 else it + 2 }, text.lastIndexOf('\n', span.start) + 1)
+        val to = listOf(text.indexOf(". ", span.end).let { if (it < 0) text.length else it + 1 }, text.indexOf('\n', span.end).let { if (it < 0) text.length else it }).min()
+        return text.substring(from, to).trim().takeIf { it.isNotEmpty() }
     }
 
     /** mh2: "reselect the targets at random" (CR 115.7d): the host picks each, a die with a side for each legal target; with too few of those an illegal
@@ -117,12 +141,13 @@ internal class Retargeting(
         var now = current
         for (of in targeted) for (places in parts(of)) {
             val legal = legal(of, places, now)
-            val stay = places.map { current.targets.getValue(of.key)[it] to current.player(of.key, it) }.filter { it.first !in legal }
+            // cr 45, CR 115.7f: one that stays keeps its place, and with it its share of a divided amount
+            val stay = places.filter { current.targets.getValue(of.key)[it] !in legal }.takeLast((places.size - legal.size).coerceAtLeast(0))
             val options = legal.toList().toMutableList()
-            val picked = List(minOf(places.size, options.size)) {
+            val picked = List(places.size - stay.size) {
                 options.removeAt((act.random(chooser, asking, RandomKind.Die(options.size, 1)) as Answer.DieRolls).results.single() - 1)
             }
-            now = now.with(of.key, places, picked + stay)
+            now = now.with(of.key, places - stay.toSet(), picked)
         }
         return now
     }
@@ -192,9 +217,15 @@ internal class Retargeting(
     private fun choose(chooser: PlayerId, asking: ObjectId, of: SlotOf, places: List<Int>, options: Map<TargetRef, PlayerId?>, now: Chosen): Chosen {
         val player = options.values.distinct().singleOrNull()
         val picked = Targeting.choose(act, chooser, asking, of.slot, options.keys.toList(), places.size, places.size, evaluator(of, now, player),
-            key = of.key + (player?.let { ":$it" } ?: ""))
+            key = of.key + (player?.let { ":$it" } ?: ""), amounts = shares(of, places))
         return now.with(of.key, places, picked.map { it to options[it] })
     }
+
+    // cr 45
+    /** The amounts the targets at [places] of [of] have of a divided one, in that order, when it matters which gets which (CR 115.7f); else none. */
+    private fun shares(of: SlotOf, places: List<Int>): List<Int> =
+        places.mapNotNull { at -> item.divided.firstOrNull { it.slot == of.key && it.target == current.targets.getValue(of.key)[at] }?.amount }
+            .takeIf { it.size == places.size && it.distinct().size > 1 }.orEmpty()
 
     // ---- The final set (CR 115.7e)
 

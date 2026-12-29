@@ -527,13 +527,13 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
 @Composable
 private fun payOnMain(questions: FlowQuestions, decision: Decision, payment: Decision.ManaPayment): Boolean =
     MainButtonAction(MainAction("Pay", Icons.Outlined.Check, refusal = notPaying(payment).takeIf { !questions.paid },
-        tooltip = "Pay ${payment.cost}") {
+        tooltip = "Pay ${org.asyncttwiz.automatum.ManaWays.costText(payment)}") {
         AppLog.info("decision", "Pay on the main button for ${decision.id.value}: ${questions.mana.size} sources")
         questions.payMana()
     })
 
 /** TRN-063: why Pay on the main button is greyed. */
-fun notPaying(payment: Decision.ManaPayment) = "Not paid yet: produce the mana for ${payment.cost} on the board."
+fun notPaying(payment: Decision.ManaPayment) = "Not paid yet: produce the mana for ${org.asyncttwiz.automatum.ManaWays.costText(payment)} on the board."
 
 /**
  * STK-049 (owner playtest 2026-11-09): a mana payment while something resolves ("unless its controller pays {1}", "you may pay {1}",
@@ -693,7 +693,7 @@ private fun prompt(flows: SharedFlowController, flow: SharedShown, play: TableBo
     is Decision.OrderTriggers -> "the order of their triggers."
     is Decision.LegendRule -> "which ${decision.name} to keep."
     is Decision.ChooseReplacement -> "which replacement applies first."
-    is Decision.ManaPayment -> "whether to pay ${decision.cost}."
+    is Decision.ManaPayment -> "whether to pay ${org.asyncttwiz.automatum.ManaWays.costText(decision)}."
     is Decision.Modes -> "the modes of ${sourceName(flows, flow, play, decision)}."
     is Decision.Divide -> "how to divide ${decision.amount}."
     else -> "a choice for ${sourceName(flows, flow, play, decision)}."

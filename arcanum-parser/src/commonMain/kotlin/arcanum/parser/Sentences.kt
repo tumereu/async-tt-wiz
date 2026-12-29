@@ -13072,7 +13072,7 @@ internal class Sentences(
         rvrModify(sentence, steps, context)?.let { return it } // rvr
         oneModify(sentence, steps, context)?.let { return it } // one: after hob's and fra's own "mana value was" wordings
         isdModify(sentence, steps, context)?.let { return it } // isd
-        broModify(sentence, steps)?.let { return it } // bro
+        broModify(sentence, steps, context)?.let { return it } // bro
         vowModify(sentence, steps, context)?.let { return it } // vow
         midModify(sentence, steps, context)?.let { return it } // mid
         znrModify(sentence, steps, context)?.let { return it } // znr
@@ -14999,6 +14999,24 @@ internal class Sentences(
     }
 
     /** The one zone [filter] names ("card in your graveyard"), alone or among the parts of an "and"; null: none or several. */
+    // cr 45
+    /** What "each card exiled this way" is after an exile of [moved], named [bound]: of permanents only the cards, each card of a melded or merged one (CR 713.8e,
+     * 731.3) and no token (CR 111.6); objects of other zones are cards. */
+    private fun cardsExiled(bound: String, moved: Objects, context: Context): Objects {
+        val filter = when (moved) {
+            is Objects.Each -> moved.filter
+            is Objects.Target -> (context.targets.firstOrNull { it.name == moved.slot }?.what as? arcanum.api.TargetKind.Objects)?.filter
+            else -> null
+        } ?: return Objects.Bound(bound)
+        fun elsewhere(f: ObjectFilter): Boolean = when (f) {
+            is ObjectFilter.InZone -> f.zone != Zone.Battlefield
+            is ObjectFilter.And -> f.all.any(::elsewhere)
+            is ObjectFilter.Or -> f.any.all(::elsewhere)
+            else -> false
+        }
+        return if (elsewhere(filter)) Objects.Bound(bound) else Objects.Where(Objects.Bound(bound), ObjectFilter.Category(arcanum.api.ObjectCategory.Card))
+    }
+
     private fun zoneNamed(filter: ObjectFilter): Zone? = when (filter) {
         is ObjectFilter.InZone -> filter.zone
         is ObjectFilter.And -> filter.all.mapNotNull { (it as? ObjectFilter.InZone)?.zone }.singleOrNull()
@@ -20409,7 +20427,7 @@ internal class Sentences(
         }
         val (it, thisWay, lastKnown) = Triple(context.it, context.thisWay, context.lastKnown)
         context.it = Objects.Bound(bound)
-        context.thisWay = Objects.Bound(bound)
+        context.thisWay = if (last is Effect.Move && last.to.zone == Zone.Exile && "each card exiled this way" in sentence) cardsExiled(bound, last.objects, context) else Objects.Bound(bound)
         // lci fixes: "its toughness" afterwards is the target as it last existed where it was (CR 608.2h)
         val moved = when (last) { is Effect.Move -> last.objects; is Effect.Destroy -> last.objects; else -> null }
         context.lastKnown = (moved as? Objects.Target)?.let { Objects.Bound(bound) to it }
@@ -30556,7 +30574,7 @@ internal class Sentences(
     }
 
     /** bro: sentences that change the steps before them. */
-    private fun broModify(sentence: String, steps: List<Step>): List<Step>? {
+    private fun broModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         val last = steps.lastOrNull()
         // bro chunk 09: "That player shuffles, then draws a card for each card exiled from their hand this way." after searching their zones and
         // exiling what was found: the cards that were in the hand are named before they move (CR 400.7)
@@ -30580,7 +30598,7 @@ internal class Sentences(
             val move = (last as? Step.Do)?.effect as? Effect.Move ?: return@let
             if (move.to.zone != Zone.Exile || move.postBind != null) return@let
             return steps.dropLast(1) + Step.Do(move.copy(postBind = "exiled")) +
-                Step.Do(Effect.GainLife(Players.You, Value.Times(Value.Count(Objects.Bound("exiled")), m.groupValues[1].toInt())))
+                Step.Do(Effect.GainLife(Players.You, Value.Times(Value.Count(cardsExiled("exiled", move.objects, context)), m.groupValues[1].toInt())))
         }
         // bro chunk 08: "You gain life equal to the damage dealt this way." after a damage effect: the damage actually dealt (after prevention,
         // CR 120.3, 615)

@@ -33,6 +33,7 @@ import org.asyncttwiz.protocol.game.PerObjectRow as AnsweredRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * STK-254, STK-256, STK-257 (owner, 2026-12-15, problem report 6QKG9L): the panels of a question asked once per object. Alice's Tide of
@@ -127,6 +128,26 @@ class PerObjectPanelsTest {
         assertEquals("You and Bob chose · Tide of Culling", PerObjectReveal.of(answers, alice, names, "Tide of Culling", item, s).title)
         val one = PerObjectAnswers(answers.rows.take(2))
         assertEquals("Alice chose · Tide of Culling", PerObjectReveal.of(one, bob, names, "Tide of Culling", item, s).title)
+    }
+
+    // STK-257, LOB-090 (fault report T2RDKG: "PerObjectReveal: player without a name"): the app log's line of the panel names its players by
+    // their account ids, as its other lines do, and reports no placeholder; an answer naming a player likewise
+    @Test
+    fun theLogsLineOfTheRevealHasNoPlaceholder() {
+        val s = state(pending(0, sage, alice))
+        val choose = Decision.ChoosePlayer(DecisionId("wave/0.2"), bob, wave, listOf(alice, bob))
+        val answers = PerObjectAnswers(listOf(
+            AnsweredRow(listOf(sage), listOf(sage.card), may(0, alice), Answer.YesNo(true)),
+            AnsweredRow(listOf(cub), listOf(cub.card), choose, Answer.Player(alice))))
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            val line = GameLog("game", bob).reveal(s, org.asyncttwiz.protocol.game.GameDevice.Reveal("event", alice, listOf(sage.card, cub.card),
+                wave.card, "Tide of Culling", item = item, answers = answers))
+            assertEquals(emptyList(), faults.map { it.key })
+            assertTrue("per-object answers panel by [alice, bob]" in line && "paid 4 life" in line, line)
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
     }
 
     // STK-257, TBL-193: a secret answer reads "a secret choice" to all but its chooser

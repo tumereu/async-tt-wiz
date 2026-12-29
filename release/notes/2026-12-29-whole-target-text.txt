@@ -1,0 +1,1 @@
+2: While you pick targets, the bar shows the whole text of the card, never cut off.

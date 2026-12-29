@@ -181,8 +181,8 @@ class PlayShowTest {
     }
 
     // HIS-112, HIS-134, HIS-141: two Wardens' triggers going on the Stack at once (Bob orders them, STK-030) are open in the order they went
-    // on the Stack, holding the view until both are done; put on the Stack in one go they show top first (owner
-    // 2026-11-12), so the later one may end before the earlier
+    // on the Stack, holding the view until both are done; put on the Stack in one go the first put there shows
+    // and ends first (owner, 2026-12-29, problem report SW4863), so each lands on top of the Stack
     @Test
     fun severalShowOneAfterAnother() {
         val sim = sim()
@@ -213,11 +213,11 @@ class PlayShowTest {
         assertEquals(shows[0].event, shows[1].event, "put on the Stack in one go")
         assertEquals(shows[0], alices.show)
         assertNull(alices.step())
-        assertTrue(alices.dismissShow(shows[1]), "the top one first")
-        assertEquals(shows[0], alices.show, "the other still holds the view")
+        assertTrue(alices.dismissShow(shows[0]), "the first put on the Stack first")
+        assertEquals(shows[1], alices.show, "the other still holds the view")
         assertNull(alices.step())
-        assertTrue(!alices.dismissShow(shows[1]), "the top one is done already")
-        assertTrue(alices.dismissShow(shows[0]))
+        assertTrue(!alices.dismissShow(shows[0]), "the first is done already")
+        assertTrue(alices.dismissShow(shows[1]))
         assertNull(alices.show)
     }
 

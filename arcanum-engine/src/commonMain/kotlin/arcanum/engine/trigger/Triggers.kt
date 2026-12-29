@@ -127,8 +127,11 @@ internal object Triggers {
                 val holding = instances.filter { instance ->
                     dt.interveningIf?.let { Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names, event = instance)).holds(it) } ?: true
                 }
+                // CR 603.7d, 608.2h: its source as it is now, or as it last existed; what was kept as the ability was created only when
+                // the host has dropped the events it left in
+                val sourceSeen = dt.source?.let { snapshot(ViewBoard(state, now), it) ?: dt.snapshots.firstOrNull { s -> s.id == it } }
                 (if (dt.repeats) holding else holding.take(1)).forEach { instance ->
-                    found += WaitingTrigger(dt.controller, ability, null, dt.source, dt.snapshots.firstOrNull { it.id == dt.source },
+                    found += WaitingTrigger(dt.controller, ability, null, dt.source, sourceSeen,
                         instance, delayedTrigger = dt.id, names = dt.names, snapshots = dt.snapshots, oneShot = dt.oneShot, delayedSince = dt.timestamp)
                 }
                 if (!dt.repeats) delayedFired += dt

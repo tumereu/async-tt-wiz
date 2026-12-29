@@ -738,6 +738,13 @@ object TestCards {
     val twinning = card("Ember Twinning", "Sorcery", "{0}", "Choose two —\n• You gain life equal to the number of cards in your hand.\n" +
         "• Draw two cards.")
 
+    /** STK-142 (problem report 883YZA, Prismari Command's wording): a free instant whose third mode comes late in its text. */
+    val directive = card("Cinder Directive", "Instant", "{0}", "Choose two —\n• Cinder Directive deals 2 damage to any target.\n" +
+        "• Target player draws two cards, then discards two cards.\n• Target player creates a Treasure token.\n• Destroy target artifact.")
+    /** HIS-248, HIS-254 (fault reports XHRUM5, 2CYVZ5; Mana Drain's delayed trigger): a free sorcery whose ability adds {C}{C} in the
+     * next main phase, after the spell has left. */
+    val prelude = card("Ember Prelude", "Sorcery", "{0}", "You gain 1 life. Add {C}{C} at the beginning of your next main phase this turn.")
+
     /** TBL-123 (problem report S9FE4U, Reckoner Bankbuster): a free artifact whose draw ability removes a charge counter it never gets. */
     val coffer = card("Ember Coffer", "Artifact", "{0}", "{T}: You gain 1 life.\n{2}, {T}, Remove a charge counter from this artifact: Draw a card.")
 

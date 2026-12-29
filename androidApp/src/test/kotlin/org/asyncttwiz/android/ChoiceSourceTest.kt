@@ -119,6 +119,36 @@ class ChoiceSourceTest {
         holdingTheSourceInspects(Choices.CHARM)
     }
 
+    // STK-142, STK-047 (owner, 2026-12-29, problem report 883YZA: "never cut the text"): on a 360 dp phone a text as long as the longest supported
+    // modal spell's shows whole, its last mode's "Target player" shining on it, the bar under half the screen and the battlefield above it
+    @Config(qualifiers = "w360dp-h800dp-port-mdpi")
+    @Test fun theLongestModalTextShowsWholeOnANarrowPhone() {
+        val kit = kit(Choices.ORDINANCE, "Mountain")
+        kit.opening()
+        kit.playLand()
+        assertTrue(kit.toolkit.cast.start(kit.atw(kit.hand(Choices.ORDINANCE).first())))
+        assertTrue(kit.toolkit.cast.answer(arcanum.engine.decision.Answer.Modes(listOf(0, 3))), "its first and last modes: ${kit.toolkit.error}")
+        render(kit)
+        compose.onNode(hasText("Choose any target") and isHeading()).assertExists()
+        compose.onNodeWithContentDescription("Bob, life", substring = true).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("Choose target player") and isHeading()).assertExists()
+        val text = compose.onNodeWithContentDescription("Question: ", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        text.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        val layout = layouts.single()
+        assertTrue(layout.layoutInput.text.length > 340 && !layout.hasVisualOverflow, "whole: ${layout.layoutInput.text}")
+        assertEquals(layout.size.height.toFloat(), text.boundsInRoot.height, 1f, "all of it in the bar, nothing scrolled away")
+        val bar = bounds(compose.onNodeWithContentDescription("Choose targets"))
+        println("Bar with ${layout.layoutInput.text.length} characters at 360 dp: ${layout.lineCount} lines, $bar")
+        assertTrue(bar.height < 400f, "under half the screen: $bar")
+        val table = compose.onNodeWithContentDescription("Alice Battlefield", substring = true).fetchSemanticsNode().boundsInRoot
+        println("Alice's battlefield at 360 dp: $table")
+        assertTrue(bar.top - table.top > 50f, "her battlefield shows above it: $table, $bar")
+        compose.onRoot().captureShot("$SCREENSHOTS/choice-source/target-bar-longest-modal.png",
+            "On a 360 dp wide phone Alice cast Cinder Ordinance, its text as long as the longest supported modal card's, choosing its first and last modes, and picked Bob for the first: the target bar above her hand shows the whole text, the last mode's \"Target player\" shining, with the battlefield still in view above it.")
+    }
+
     // STK-047, STK-142, STK-044, STK-177, STK-178, STK-226: choosing the Charm's damage mode turns the panel into the target bar: "Choose any target", with
     // the Charm at its right
     @Test fun theTargetBarShowsTheSpellAtItsRight() {

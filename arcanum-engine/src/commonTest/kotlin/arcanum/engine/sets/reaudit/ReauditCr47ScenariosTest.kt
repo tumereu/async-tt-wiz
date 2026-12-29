@@ -254,6 +254,22 @@ class ReauditCr47ScenariosTest {
         expect { hydra.power shouldBe 1 }
     }
 
+    private val surge = Cards.invent("Patient Surge C47", "{X}{R}", "Sorcery",
+        "You may cast this spell as though it had flash if X is 4 or more.\nPatient Surge C47 deals X damage to any target.")
+
+    // CR 601.3b, 601.2e: its own words about X count the same way: begun as X = 4 makes them true, X = 3 is refused
+    @Test
+    fun aSpellsOwnFlashForSomeXIsJudgedByTheXAnnounced() = scenario(players = 3) {
+        lands(alice, "Mountain", 6)
+        alice.hand(surge)
+        turn(number = 2, active = bob, step = TurnStep.PrecombatMain, priority = alice)
+        perform(Input.Cast(alice.id, card(surge), castsOf(surge).single()))
+        assertFailsWith<IllegalArgumentException> { alice.answers(Answer.Number(3)) }
+        alice.answers(Answer.Number(4))
+        playOut("bob")
+        expect { bob.life shouldBe 16 }
+    }
+
     // CR 601.3b: with too few lands for an X that helps she can't begin to cast it
     @Test
     fun withoutManaForSuchAnXItIsNotOffered() = scenario(players = 3) {

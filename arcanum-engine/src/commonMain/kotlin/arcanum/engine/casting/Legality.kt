@@ -623,11 +623,11 @@ internal object Legality {
     /** "You may cast this spell as though it had flash if you control a Wizard": whether [card]'s own ability says so of [player] casting it: "you" is
      * the player casting it, whoever owns it (CR 109.5, 601.3d); with its X as [x] when given. */
     private fun ownAsThoughFlash(snap: Snapshot, player: PlayerId, card: ObjectId, x: Int? = null): Boolean {
-        val names = if (x == null) arcanum.engine.state.Bindings.EMPTY else arcanum.engine.state.Bindings.EMPTY.with("X", arcanum.engine.state.NamedValue.Number(x))
+        val eval = snap.evaluator(player, self = card).let { e -> if (x == null) e else e.with(e.ctx.copy(tested = card, prospectiveX = x)) }
         return snap.view[card]?.characteristics?.abilities.orEmpty().any { inst ->
             val static = inst.ability as? Ability.Static ?: return@any false
             Mechanic.InstantSpeed in static.mechanics && static.affects == arcanum.api.Affected.Objects(arcanum.api.Objects.Self) &&
-                static.condition?.let { snap.evaluator(player, self = card, names = names).holds(it) } ?: true
+                static.condition?.let { eval.holds(it) } ?: true
         }
     }
 

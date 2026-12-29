@@ -132,6 +132,9 @@ internal object Steps {
         val outer = recorder.by
         recorder.by = causedBy(scope, outer)
         try {
+            // cr 46, CR 603.2, 603.10d: control of a permanent changed as an earlier instruction was followed, whatever this one does to it (after
+            // the last instruction the state-based actions' check notices it)
+            if (scope.batch == null && scope.entering == null) arcanum.engine.sba.ControlChanges.notice(recorder)
             if (sacrificing && step is Step.Choose) choose(scope, step, sacrificing = true) else runStep(scope, step)
         } finally {
             recorder.by = outer

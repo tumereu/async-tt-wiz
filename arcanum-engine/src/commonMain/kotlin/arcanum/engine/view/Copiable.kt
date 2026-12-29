@@ -676,6 +676,10 @@ internal class PrintedBoard(override val state: GameState, private val copiable:
     override fun controller(id: ObjectId): PlayerId? = state.obj(id)?.let { it.controller ?: it.owner }
         ?: state.stackItems[id]?.controller
 
+    override fun readingEntered() {
+        copiable.reads.entered = true
+    }
+
     override fun readingLog() {
         copiable.reads.log = true
     }

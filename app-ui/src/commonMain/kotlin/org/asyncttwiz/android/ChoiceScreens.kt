@@ -277,7 +277,7 @@ fun choiceHint(decision: Decision, desktop: Boolean = PointerWords.desktop, arra
     is Decision.ChooseSubtype -> if (decision.among == null) "Find a type and ${PointerWords.tap(desktop, lower = true)} it." else "${PointerWords.tap(desktop)} one."
     is Decision.ChooseCardName -> "Find the card and ${PointerWords.tap(desktop, lower = true)} its name, then OK."
     is Decision.ChooseNumber -> "Set the number, then OK."
-    is Decision.Divide -> "Give each its share; all ${decision.amount} must be divided."
+    is Decision.Divide -> decision.prompt ?: "Give each its share; all ${decision.amount} must be divided."
     is Decision.OrderTriggers -> "Drag them by their handles into the order they resolve, the top one first, then OK."
     is Decision.ChooseReplacement -> "Drag them by their handles into the order they apply, the top one first, then OK."
     is Decision.LegendRule -> "${PointerWords.tap(desktop)} the ${decision.name} to keep; the others go to the graveyard."

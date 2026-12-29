@@ -653,8 +653,8 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // STK-139: OK divides as written in the shares' numeric inputs, their checks pressed or not
             val texts = rememberNumberTexts(asked.value)
             fun key(target: TargetRef) = "${decision.among.indexOf(target)}"
-            val division = shares.mapValues { (target, share) -> texts.number(key(target), share, decision.minEach, decision.amount) }
-            val problem = decision.among.firstNotNullOfOrNull { texts.problem(key(it), decision.minEach, decision.amount) }
+            val division = shares.mapValues { (target, share) -> texts.number(key(target), share, decision.minEach, decision.most(target)) }
+            val problem = decision.among.firstNotNullOfOrNull { texts.problem(key(it), decision.minEach, decision.most(it)) }
             KeptInput("division of ${decision.id.value}", if (decision.among.all { texts[key(it)] == null }) shares
                 else "$shares, being written ${decision.among.mapNotNull { t -> texts[key(t)]?.let { "$t \"$it\"" } }}")
             val lethal = decision.lethal.associate { it.target to it.amount }
@@ -663,7 +663,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
                     if (target is TargetRef.Player) Icon(Icons.Outlined.Person, null, Modifier.size(24.dp), tint = MenuInk)
                     Text(targetName(flow, play, names, target) + (lethal[target]?.let { " (lethal $it)" } ?: ""),
                         Modifier.weight(1f), fontSize = 12.sp)
-                    Stepper(shares[target] ?: decision.minEach, decision.minEach, decision.amount, texts, key(target)) {
+                    Stepper(shares[target] ?: decision.minEach, decision.minEach, decision.most(target), texts, key(target)) {
                         amounts = decision.among.map { t -> if (t == target) it else shares[t] ?: decision.minEach } }
                 }
                 OkRow(decision, problem == null && division.values.sum() == decision.amount, refusal = problem) {

@@ -142,7 +142,13 @@ sealed interface Change {
 
     /** A Stack item's record goes: it resolved, was countered, or its ability or copy left the Stack. */
     @Serializable @SerialName("stack-item-removed")
-    data class StackItemRemoved(val item: StackItem, val index: Int?, val meanings: List<Meaning> = emptyList(), val by: CausedBy? = null) : Change {
+    data class StackItemRemoved(
+        val item: StackItem, val index: Int?, val meanings: List<Meaning> = emptyList(), val by: CausedBy? = null,
+        // cr 48
+        /** A copy of a spell as it last was on the Stack, when that isn't what [item] says: another player had gained control of it, or an effect had changed
+         * its characteristics (CR 112.2, 608.2h). */
+        val seen: arcanum.engine.state.ObjectSnapshot? = null,
+    ) : Change {
         override fun inverse() = StackItemAdded(item, index, meanings)
     }
 

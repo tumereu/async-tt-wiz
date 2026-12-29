@@ -768,7 +768,7 @@ internal object Costs {
         return when (zone) {
             Zone.Battlefield -> state.phasedIn.filter { scope.eval().controllerOf(it) == payer } // cr 11: CR 702.26b
             // emn sweep: the spells the payer controls, copies of spells among them (CR 109.1, 112.2, 707.10), not those they own
-            Zone.Stack -> state.stack.filter { id -> state.stackItems[id]?.let { it.controller == payer &&
+            Zone.Stack -> state.stack.filter { id -> state.stackItems[id]?.let { scope.eval().controllerOf(id) == payer &&
                 (it.kind == arcanum.engine.state.StackItemKind.Spell || it.kind is arcanum.engine.state.StackItemKind.SpellCopy) } == true }
             Zone.Exile, Zone.Command -> state.cardsIn(zone, null).filter { state.obj(it)?.owner == payer }
             else -> state.cardsIn(zone, payer)

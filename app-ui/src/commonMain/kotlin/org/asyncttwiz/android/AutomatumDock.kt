@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +17,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -393,23 +393,28 @@ data class PickPiece(val text: String, val controller: String? = null, val now: 
 /** The violet the phrase picked now shines in, softly and slowly (owner 2026-11-11: gentle, calm, readable). */
 private val PickNowViolet = Color(0xff5b3fb0)
 
-/** STK-047: the sentence in up to 4 lines. Only when they cut it, a tap on it shows it whole, scrolling past half the
- * table's height, and another goes back; otherwise it takes no taps. [pieces]: the text as picks name it, the phrase picked
- * now in violet on a softly pulsing light violet, chosen names in their controllers' colours. */
+/** STK-047, STK-142 (owner, 2026-12-29, problem report 883YZA: "never cut the text"): the whole sentence, never cut; it takes no taps.
+ * Only a text taller than half the table (none of the supported cards' at 360 dp) scrolls there (STK-144). [pieces]: the text as picks name it, the phrase
+ * picked now in violet on a softly pulsing light violet, chosen names in their controllers' colours. */
 @Composable
 private fun TargetBarLine(line: String, pieces: List<PickPiece>?) {
-    var cut by remember(line) { mutableStateOf(false) }
-    var whole by remember(line) { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val viewer = LocalChoiceFrame.current.viewer
     val now = pieces?.firstOrNull { it.now }?.text
     val glow = pickNowGlow(now != null)
-    Box((if (cut) Modifier.clickable(onClickLabel = if (whole) "Show less" else "Show the whole sentence") { whole = !whole } else Modifier)
-        .heightIn(max = screenHeightDp().dp / 2).verticalScroll(scroll, enabled = whole)) {
+    val limit = screenHeightDp()
+    // What the bar's text takes, for a report of it: logged once per text and phrase
+    var lines by remember(line) { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(line, now, lines) {
+        val (count, height) = lines ?: return@LaunchedEffect
+        AppLog.info("decision", "Bar text whole: $count lines, $height px of a table $limit dp high (it scrolls past half), ${line.length} characters, " +
+            "phrase now ${now?.let { "\"${it.take(60)}\"" } ?: "none"}")
+    }
+    val measured = { it: androidx.compose.ui.text.TextLayoutResult -> lines = it.lineCount to it.size.height }
+    Box(Modifier.heightIn(max = limit.dp / 2).verticalScroll(scroll)) {
         val style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, lineHeight = 13.sp)
         val textModifier = Modifier.semantics { contentDescription = "Question: $line" }
-        if (pieces == null) CardText(line, textModifier, color = Color(0xff4b5a5f), style = style, maxLines = if (whole) Int.MAX_VALUE else 4,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, onTextLayout = { if (!whole) cut = it.hasVisualOverflow })
+        if (pieces == null) CardText(line, textModifier, color = Color(0xff4b5a5f), style = style, onTextLayout = measured)
         else CardTextStyled(pieces.map { piece ->
             piece.text to when {
                 piece.now -> pickNowStyle(glow)
@@ -417,8 +422,7 @@ private fun TargetBarLine(line: String, pieces: List<PickPiece>?) {
                     color = if (piece.controller == viewer) OwnTableColor else OpponentTableColor)
                 else -> null
             }
-        }, textModifier, color = Color(0xff4b5a5f), style = style, maxLines = if (whole) Int.MAX_VALUE else 4,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, onTextLayout = { if (!whole) cut = it.hasVisualOverflow })
+        }, textModifier, color = Color(0xff4b5a5f), style = style, onTextLayout = measured)
         if (now != null) Box(Modifier.size(0.dp).semantics { contentDescription = "Choosing now: $now" })
     }
 }

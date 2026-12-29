@@ -110,18 +110,14 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * resolving steps take them after the effect that made the replaced event (CR 614.15). */
     val ownInsteadBinds: MutableMap<String, arcanum.engine.state.NamedValue> = mutableMapOf()
     // cr 05
-    /** Draws begun so far, each one a card was drawn for, a replacement replaced, or an empty library left undone: the player drew
-     * as far as "if you do" asks (CR 118.11, 118.12, 121.3). */
-    var drawsBegun: Int = 0
+    /** The actions begun so far that count as done for "if you do" and "if they don't" whatever replacements made of them (CR 118.11, 118.12): draws, each
+     * one a card was drawn for, a replacement replaced, or an empty library left undone (CR 121.3); grn fixes: damage proposed to a player or permanent
+     * still there, prevented or replaced too, and 0 damage; cr 47: counters put, life gained or lost and tokens created, replaced by fewer or none too. */
+    var actionsBegun: Int = 0
     // emn
     /** While a spell's total cost is paid (CR 601.2g, h), who is casting it and the spell: what that player sacrifices, for a cost of it or of a mana
      * ability, is marked [arcanum.engine.change.Meaning.WhileCasting]. */
     var casting: Pair<arcanum.engine.state.PlayerId, ObjectId>? = null
-    // grn fixes
-    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too, and 0 damage: the source
-     * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",
-     * CR 118.11, 118.12). */
-    var damageBegun: Int = 0
 
     // reaudit7 cr 23
     /** The searches of libraries that go on: those the instructions made since that library was last shuffled. More of them of the same
@@ -190,7 +186,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return ObjectSnapshot(
             id = id, owner = o.owner, controller = v?.controller ?: o.controller, zone = o.zone,
             characteristics = v?.characteristics, counters = o.counters, damage = o.damage, tapped = o.tapped,
-            token = o.token, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
+            token = o.isToken, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
             marks = o.marks,
             copiable = v?.copiable?.takeIf { it != arcanum.engine.view.Copiable.plain(o) },
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
@@ -487,16 +483,26 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * the engine's suggestion, §7.8), then it is paid. [xCost]: the cost contains {X} (mh3 fixes, CR 106.6). [reserved]: what the rest of the
      * cost could be paid with, which the suggestion leaves for it (aer sweep). */
     fun payMana(player: PlayerId, source: ObjectId?, cost: arcanum.api.ManaCost, xCost: Boolean = false,
-                reserved: arcanum.engine.mana.Mana.Reserved = arcanum.engine.mana.Mana.Reserved.NONE) {
-        if (arcanum.engine.mana.Mana.needs(cost).isEmpty()) return
+                reserved: arcanum.engine.mana.Mana.Reserved = arcanum.engine.mana.Mana.Reserved.NONE, or: List<arcanum.api.ManaCost> = emptyList()) {
+        val ways = listOf(cost) + or
+        if (ways.any { arcanum.engine.mana.Mana.needs(it).isEmpty() }) return
         val snap = arcanum.engine.casting.Snapshot(state, trial = recorder.trial)
         val uses = (ask {
             val options = arcanum.engine.mana.Mana.options(snap, player, cost, null, xCost = xCost)
-            val suggested = arcanum.engine.mana.Mana.suggestion(snap, player, cost, null, reserved = reserved, xCost = xCost)
+            val suggested = arcanum.engine.casting.Costs.suggested(ways, emptyList()) { way, _ -> arcanum.engine.mana.Mana.suggestion(snap, player, way, null, reserved = reserved, xCost = xCost) }
             Decision.ManaPayment(it, player, source, cost, options, suggested.uses,
-                xCost = xCost, costChoices = arcanum.engine.mana.Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
+                xCost = xCost, costChoices = arcanum.engine.mana.Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen, orCosts = or)
         } as Answer.ManaPayment).uses
-        arcanum.engine.casting.Payment.payOnResolution(this, player, cost, uses, xCost = xCost, life = reserved.life)
+        fun pay(act: Act, way: arcanum.api.ManaCost, with: List<arcanum.engine.decision.ManaUse>) =
+            arcanum.engine.casting.Payment.payOnResolution(act, player, way, with, xCost = xCost, life = reserved.life)
+        // cr 47: the first of the costs they pay, tried on a copy of the game; when they pay none, the first is refused as it is paid
+        val (way, with) = (if (ways.size == 1) null else ways.firstNotNullOfOrNull { way ->
+            val with = arcanum.engine.casting.Costs.movedLife(uses, cost, way) ?: return@firstNotNullOfOrNull null
+            try { pay(Act(Recorder(state.deepCopy()), Asker.NONE), way, with); way to with }
+            catch (_: NeedDecision) { way to with }
+            catch (_: IllegalArgumentException) { null }
+        }) ?: (cost to uses)
+        pay(this, way, with)
     }
 
     /** [player] looks at [ids], or everyone sees them when [public]: a [Change.Shown] of those not public already (a

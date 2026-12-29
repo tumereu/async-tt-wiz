@@ -715,6 +715,11 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
             error = bottomFirst(owed)
             return false
         }
+        if (AutomatumOpening.companionOwed(play, viewer) != null) {
+            AppLog.info("opening", "${intent::class.simpleName} refused: the companion is still to be chosen")
+            error = "Choose your companion first."
+            return false
+        }
         // I-D56 step C: the opening is the engine's setup (simultaneous mulligans, I-D54 §8)
         engine?.let { e ->
             return when (intent) {
@@ -731,6 +736,12 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         current()?.takeIf { enabled() && AutomatumDrags.opening(it.board, viewer) } ?: return false
         val e = engine ?: return false
         return e.bottom(bottom)
+    }
+
+    /** LOB-297: the viewer's companion ([card], or none), chosen first of their opening ([GameCompanionHost]). */
+    fun chooseCompanion(card: String?): Boolean {
+        current()?.takeIf { enabled() && AutomatumDrags.opening(it.board, viewer) } ?: return false
+        return engine?.companion(card) == true
     }
 
     override fun automatumStep(intent: TableActionIntent): Boolean {

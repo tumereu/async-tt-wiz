@@ -86,8 +86,12 @@ internal object EventMatcher {
                 // read as it entered (CR 603.4, 708.2a: a creature that entered face down and was turned face up later still
                 // entered face down)
                 // reaudit cr 07, CR 700.11: or the card as it was put there ("a permanent card put into your graveyard")
-                val tested = if (pattern.asPut || cardWise && m.before.merged) m.after.id else if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
-                val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after))
+                // cr 46: so is what is put into a graveyard or exile "from anywhere" (CR 603.6c, 603.10): the card there, not the permanent it was
+                val put = !proposed && fromAnywhere(pattern)
+                val tested = if (pattern.asPut || put || cardWise && m.before.merged) m.after.id else if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
+                // cr 46: with what it was then ([Entered]), whatever it has become since
+                val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) (m.entered ?: Entered.printed(m.after).also { e.board.readingEntered() }).let { was ->
+                    Evaluator(if (was == null) back.board else CharacteristicsThenBoard(back.board, tested, was), back.ctx.copy(asOf = m.after)) }
                     else if (left.isNotEmpty() && m.from == Zone.Battlefield) back.with(back.ctx.copy(lookedBack = left)) else back
                 // vcube chunk 04: a card moved within its library (scry, "put that card on the bottom") changes no zone (CR 400.7, 401.2); vcube
                 // sweep: nor does a card in exile that is exiled (CR 400.8)
@@ -106,7 +110,7 @@ internal object EventMatcher {
                     // rvr: a card leaving the library is a new object where it went, and a move out of a hidden zone doesn't look back
                     // ("when this card is put into your graveyard from your library": the card in the graveyard, CR 400.7, 603.10)
                     (pattern.objects is ObjectFilter.Is && !proposed && m.from == Zone.Library && back.matches(pattern.objects, m.after.id)))
-            }.map { moveEvent(e, it, proposed, pattern.from, EventRole.After.takeIf { _ -> pattern.asPut || cardWise && it.before.merged }) }
+            }.map { moveEvent(e, it, proposed, pattern.from, EventRole.After.takeIf { _ -> pattern.asPut || !proposed && fromAnywhere(pattern) || cardWise && it.before.merged }) }
         }
         is EventPattern.Cast -> if (isCast(change)) {
             val item = (change as Change.StackItemAdded).item
@@ -211,7 +215,7 @@ internal object EventMatcher {
         // which would trigger again); by a spell or ability matching causedBy (CR 701.6a)
         is EventPattern.Countered -> (change as? Change.StackItemRemoved)?.takeIf { Meaning.Countered in it.meanings && e.matches(pattern.objects, it.item.id) &&
             causedBy(e, change, pattern.causedBy) }
-            ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.item.id))), listOf(it.item.controller))) }.orEmpty()
+            ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.item.id))), listOf(e.controllerOf(it.item.id) ?: it.item.controller))) }.orEmpty()
         // vow chunk 01: a named object ("a card exiled with this creature") is the card before it moved (CR 400.7)
         is EventPattern.PlayLand -> moves(change).filter { Meaning.PlayedLand in it.meanings &&
             (e.matches(pattern.lands, it.after.id) || pattern.lands is ObjectFilter.Is && e.matches(pattern.lands, it.before.id)) &&
@@ -452,7 +456,7 @@ internal object EventMatcher {
             listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(change.id))), listOfNotNull(e.controllerOf(change.id)),
                 x = change.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) else emptyList()
         is Change.ZoneChange -> change.moves.filter { mark in it.after.marks && mark !in it.before.marks && e.matches(objects, it.after.id) }
-            .map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.after.id))), listOf(it.after.controller ?: it.after.owner)) }
+            .map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.after.id))), listOf(it.after.heldBy)) }
         else -> emptyList()
     }
 
@@ -468,7 +472,7 @@ internal object EventMatcher {
         is Change.ZoneChange -> if (change.moves.none(::phasedOutLeaving)) change.moves else change.moves.filterNot(::phasedOutLeaving)
         is Change.Created -> change.objects.map { p ->
             // A created token comes from nowhere; its "before" is itself, never matched as a leaving object.
-            Move(p.obj.copy(zone = Zone.Outside), p.obj, -1, p.index, change.meanings + Meaning.Entered, countersBy = p.countersBy)
+            Move(p.obj.copy(zone = Zone.Outside), p.obj, -1, p.index, change.meanings + Meaning.Entered, countersBy = p.countersBy, entered = p.entered)
         }
         else -> emptyList()
     }
@@ -479,6 +483,11 @@ internal object EventMatcher {
     /** Whether [pattern] is about a card being put into a zone from anywhere, which each card of a merged or melded permanent is (CR 713.8,
      * 731.3; never a leaves-the-battlefield ability, CR 603.6c); one about a permanent leaving the battlefield ("dies") happens once. */
     fun eachCard(pattern: EventPattern.ZoneChange): Boolean = pattern.from == null && pattern.to != null && pattern.to != Zone.Battlefield && aCard(pattern.objects)
+
+    // cr 46
+    /** Whether [pattern] is about something put into a graveyard or exile "from anywhere", which never looks back in time (CR 603.6c, 603.10); an
+     * object put into a hand or library that all players could see does (CR 603.10a). */
+    fun fromAnywhere(pattern: EventPattern.ZoneChange): Boolean = pattern.from == null && (pattern.to == Zone.Graveyard || pattern.to == Zone.Exile)
 
     private fun aCard(filter: ObjectFilter): Boolean = when (filter) {
         is ObjectFilter.Category -> filter.category == arcanum.api.ObjectCategory.Card
@@ -509,8 +518,8 @@ internal object EventMatcher {
     private fun moveEvent(e: Evaluator, m: Move, proposed: Boolean, from: Zone?, objectRole: EventRole? = null): TriggerEvent {
         val tested = tested(m, from, proposed)
         // isd sweep: a permanent entering is the player's it enters under the control of (CR 110.2), who may not be the card's owner
-        // or the controller it had in its previous zone
-        val player = (if (m.to == Zone.Battlefield) m.after.controller else null) ?: m.seen?.controller ?: m.before.controller ?: m.before.owner
+        // or the controller it had in its previous zone; cr 48, CR 608.3a: nor the player who cast a spell another gained control of
+        val player = (if (m.to == Zone.Battlefield) m.after.heldBy else null) ?: m.seen?.controller ?: m.before.controller ?: m.before.owner
         return TriggerEvent(
             objects = listOf(
                 RoleObjects(EventRole.Object, listOf(when (objectRole) { EventRole.Before -> m.before.id; EventRole.After -> m.after.id; else -> tested })),
@@ -557,7 +566,7 @@ internal object EventMatcher {
      */
     private fun enteredWithCounters(e: Evaluator, change: Change, pattern: EventPattern.CountersPut): List<TriggerEvent> =
         moves(change).filter { it.after.zone == Zone.Battlefield && it.before.zone != Zone.Battlefield && it.after.counters.isNotEmpty() }.flatMap { m ->
-            val controller = m.after.controller ?: m.after.owner
+            val controller = m.after.heldBy
             // cr 44: how many of a kind the players that filter names put: the controller all but what an effect had others put
             val putters = (pattern.causedBy as? arcanum.api.ObjectFilter.ControlledBy)?.players
             fun put(kind: arcanum.api.CounterKind, count: Int): Int {

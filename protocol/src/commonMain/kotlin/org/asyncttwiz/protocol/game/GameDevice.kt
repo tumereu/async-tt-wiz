@@ -431,9 +431,6 @@ class GameDevice(
             val actions: List<GameEvent> = emptyList()) : Note
         /** [by] took the main line back past what you were shown ([takenBack]). */
         data class TakenBack(val by: PlayerId, val takenBack: List<GameEvent>) : Note
-        /** HIS-115: [by]'s opening move (a mulligan when [mulligan]) re-applied your line, and it all came out the same: your
-         * turn stands. */
-        data class Stands(val by: PlayerId, val mulligan: Boolean) : Note
         /** Taking back to [target] needs the other player's approval (an undo request). */
         data class RequestNeeded(val target: String) : Note
         /** The server refused something for [reason]; [on] is the object the refused action was made on (the card cast or
@@ -907,9 +904,14 @@ class GameDevice(
         val answers: PerObjectAnswers? = null,
         /** STK-291 (owner, 2026-12-25): not a reveal but the votes of a finished vote (CR 701.38; [cards]: those voted for, [by]: the
          * first voter), shown to each player but the one who voted last; null otherwise. */
-        val votes: VoteResult? = null) {
+        val votes: VoteResult? = null,
+        /** Owner, 2026-12-29: [by]'s companion revealed as the game started (CR 103.2b), shown to the other player only. */
+        val companion: Boolean = false) {
         /** HIS-110 (E9UCDK): what tells this panel apart from every other: its [event] and [index] in it. */
         val key: String get() = "$event#$index"
+
+        /** Owner, 2026-12-29: whether this is a companion's panel [viewer] is shown: the other player's (their own they chose with their Ready). */
+        fun companionNews(viewer: PlayerId): Boolean = companion && by != viewer
     }
 
     /**
@@ -1189,6 +1191,10 @@ class GameDevice(
                 if (r.by == me) remember("own pile move, nothing shown: $what")
                 else if (r.left.to == arcanum.api.Zone.Hand && r.left.owner == me) remember("pile move into this player's own hand, nothing shown: $what")
                 else { openPanel(r); remember("pile move open (left a public pile for a hidden zone): $what") }
+            } else if (r.companion) {
+                val what = "${r.by.value.take(8)}'s companion ${r.cards.map { it.value }} in ${e.id}"
+                if (r.companionNews(me)) { openPanel(r); remember("companion panel open: $what") }
+                else remember("companion, no panel for this player: $what")
             } else {
                 val seenIn = if (r.by != me) null else ownRevealSeen(line, e, r)
                 if (seenIn == null) {
@@ -1696,7 +1702,7 @@ class GameDevice(
     /**
      * HIS-112: a play shown is done (its time is up, or the player tapped it): the next one shows, or the view goes on.
      * [which]: that play, while it is still open among the plays shown first, those put on the Stack in the same event as
-     * the oldest (owner 2026-11-12: they fly in together and show top first, so they end in any order; a play taken back
+     * the oldest (owner 2026-11-12: they fly in together and show the first put on the Stack first, HIS-134, though one may end in any order; a play taken back
      * meanwhile is gone already); null: the oldest. True when one ended.
      */
     fun dismissShow(which: PlayShow? = null): Boolean {
@@ -2513,7 +2519,7 @@ class GameDevice(
             // SYS-063 (owner 2026-11-19): their one-answer question while they are on Quick
             if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
                 ?.let { return Point.Automatic(it) }
-            // TRN-027, HIS-096 (owner, 2026-11-15): the other player's opening keep is assumed only by a press of Assume keep
+            // TRN-027, HIS-096 (owner, 2026-11-15): the other player's opening keep is assumed only by a press of Premove turn 1
             // (never by the phone itself), once this player's own opening is done
             Reapply.assumedKeep(s, me)?.let { keep -> return Point.Wait(Wait.Keep, Offer.AssumeKeep.takeIf { assumable(keep, m) }, keep) }
             if (Engine.options(s, d.player, m.keptView(), EnginePreferences.of(s)).any { keep(it) }) return Point.Wait(Wait.Keep)
@@ -3108,7 +3114,7 @@ class GameDevice(
     }
 
     /**
-     * HIS-096, TRN-070: a press of Assume keep: the other player's opening keep assumed, with the stand-in choice of the
+     * HIS-096, TRN-070: a press of Premove turn 1: the other player's opening keep assumed, with the stand-in choice of the
      * cards their last mulligan owes to the bottom first when one is owed ([Reapply.assumedKeep]: each its own event). Never
      * made by the device itself; after a re-apply the server makes it again with the line (HIS-115).
      */
@@ -3964,7 +3970,7 @@ class GameDevice(
      * HIS-115, HIS-116: whether [events] are the server's re-apply of this player's line on the other player's opening move
      * (its first event, made on an earlier event of the line, without a new line, where this player's assumption followed),
      * and if so follows it: the shown state goes to the event made from the one it was on, without a take-back of what
-     * stands ("<name> took a mulligan · your turn stands", [Note.Stands]); what was taken back goes back as a branch
+     * stands and without a note (HIS-193; owner, 2026-12-29); what was taken back goes back as a branch
      * ([Note.Branched]). This player's moves on their way meanwhile are made again on the re-made events when they still
      * apply there (the same decision), else dropped with the usual note. Logged in full.
      */
@@ -4023,14 +4029,10 @@ class GameDevice(
         opponentInputs++
         endChain("their input ${first?.id ?: "rewind to $parent"}")
         // Their own opening events a rewind took back aren't this player's to be told about as taken back
-        val takenBack = r.takenBack.filter { first != null || it.author != by.value }
+        // (nor, with the event this player was on made again, an assumption of theirs the other player's own answer took the place of: a stand-in
+        // bottom choice, no companion)
+        val takenBack = if (r.carried) emptyList() else r.takenBack.filter { first != null || it.author != by.value }
         if (takenBack.isNotEmpty()) note(Note.Branched(by, r.discarded.first(), takenBack, takenBack.filter(::realInput)))
-        else if (r.carried) {
-            val input = first?.engine?.steps?.firstNotNullOfOrNull { it.input }
-            val mulligan = (input as? Input.Answer)?.answer == arcanum.engine.decision.Answer.Option("Mulligan") ||
-                (input as? Input.SetupAnswer)?.answer == arcanum.engine.decision.Answer.Option("Mulligan")
-            note(Note.Stands(by, mulligan))
-        }
         endTurnTakenBack(parent)
         // §3.5: the player's moves on their way, made again on the board now when the same decision waits there, by place
         if (madeOn != null) {
@@ -4545,7 +4547,6 @@ class GameDevice(
             is Note.RequestNeeded -> " ${note.target}"
             is Note.TakenBack -> " by ${note.by.value}: ${note.takenBack.size} events"
             is Note.Branched -> " by ${note.by.value}: ${note.takenBack.size} events"
-            is Note.Stands -> " by ${note.by.value}, mulligan ${note.mulligan}"
         })
         notes += note
     }
@@ -6254,13 +6255,20 @@ class GameDevice(
             return ids.isNotEmpty() && carried.containsAll(ids)
         }
 
+        /** Owner, 2026-12-29: whether the event [start] a game starts with tells [viewer] of a companion ([Reveal.companionNews]): their view
+         * then begins before it, so their device shows it to them as any event they haven't seen. */
+        fun startsWithNews(start: GameEvent, viewer: PlayerId): Boolean = revealsIn(start).any { it.companionNews(viewer) }
+
         /** HIS-110: the reveal [change] of [step] in [event] is, or null. */
         private fun revealOf(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change, items: (ObjectId) -> arcanum.engine.state.StackItem?): Reveal? {
             val happened = change as? arcanum.engine.change.Change.Happened ?: return null
             val revealed = happened.event as? arcanum.engine.change.GameEvent.Revealed ?: return null
             val cards = revealed.ids.mapNotNull { (it as? ObjectId.Card)?.card }.distinct()
             if (cards.isEmpty()) return null
-            return Reveal(event.id, revealed.player, cards, sourceOf(step, happened.by), happened.by?.name, item = happened.by?.item?.let(items))
+            // CR 103.2b: the step that reveals a companion marks it so
+            val companion = step.changes.any { c -> c is arcanum.engine.change.Change.ObjectStatusChanged &&
+                c.after == arcanum.engine.state.ObjectStatus.RevealedCompanion && c.id in revealed.ids }
+            return Reveal(event.id, revealed.player, cards, sourceOf(step, happened.by), happened.by?.name, item = happened.by?.item?.let(items), companion = companion)
         }
 
         /** STK-181: the Stack item [id] as [event]'s changes have it (put on the Stack, changed or removed there), or null. */
@@ -6424,7 +6432,7 @@ class GameDevice(
                 Engine.options(s, me, EnginePreferences.of(s)).any { it is Input.SetupAnswer && it.player == me }
             if (!open) return null
             val player = s.player(me).let { it.copy(library = it.library.sortedBy(ObjectId::toString)) }
-            return Triple(player, m.taken[me] ?: 0, me in m.taking)
+            return listOf(player, m.taken[me] ?: 0, me in m.taking, me in m.companions)
         }
 
         /** A device for [me] from the server's [snapshot] (and the codec of the game's definitions), at their local head

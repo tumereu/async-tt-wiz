@@ -77,6 +77,8 @@ interface EngineRoutes {
     fun keep(): Boolean
     /** TRN-062: the cards a mulligan puts on the bottom, right after it. */
     fun bottom(cards: List<String>): Boolean
+    /** LOB-297: the companion ([card]'s id, or none) the player chooses first of their own opening. */
+    fun companion(card: String?): Boolean
     /** STK-025, HIS-099 (problem report RC3J4K): how many times a board already shown was taken back, and the last one's words. */
     fun takeBacks(): Long = 0L
     fun lastTakeBack(): String = ""
@@ -183,7 +185,7 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     var skipRounds by mutableStateOf<Pair<String, Int>?>(null)
     /** The rewind dialog (hold Undo, or an undo that needs the other player's approval): its chosen target. */
     var rewind by mutableStateOf<RewindChoice?>(null)
-    /** The note shown now (SYS-012's refusal note, HIS-115's "<name> took a mulligan · your turn stands", …), each told once. */
+    /** The note shown now (such as SYS-012's refusal note), each told once. */
     var note by mutableStateOf<String?>(null)
         private set
     /** SYS-078 (owner, 2026-11-05): the notes told while another one shows, in order: each shows when the one before is
@@ -316,6 +318,7 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     override fun endTurn(): Boolean { val g = game() ?: return false; return own(true, "endTurn", { g.endTurn(it) }) { sent(); true } }
     override fun mulligan(): Boolean { val g = game() ?: return done(null); return own(true, "mulligan", { g.mulligan(it) }, ::done) }
     override fun keep(): Boolean { val g = game() ?: return done(null); return own(true, "keep", { g.keep(it) }, ::done) }
+    override fun companion(card: String?): Boolean { val g = game() ?: return done(null); return own(true, "companion", { g.companion(card, it) }, ::done) }
     override fun bottom(cards: List<String>): Boolean { val g = game() ?: return done(null); return own(true, "bottom", { g.bottom(cards, it) }, ::done) }
     /** TRN-046, TRN-064: an ending tool's action [what] ([ask]: its callback form), then what it sends goes out; true when it
      * sent an event (a page whose engine side answers later: asked). */
@@ -540,10 +543,10 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
                 else WaitAction("Assume pass", AssumeIcon,
                     "Assume $name lets the game go on; if they act here when they come back, the game goes back there",
                     hold = { g.assume { pump() } }, holdName = "Assume pass") { g.assume { pump() } }
-            // TRN-070, HIS-096 (owner, 2026-11-15): their opening keep, assumed only by this button
-            GameDevice.Offer.AssumeKeep -> WaitAction("Assume keep", AssumeIcon,
-                "Assume $name keeps and play your first turn; if they take a mulligan, your turn stays as far as it doesn't depend on their hand",
-                hold = { g.assume { pump() } }, holdName = "Assume keep") { g.assume { pump() } }
+            // TRN-161, HIS-096, HIS-183 (owner, 2026-11-15; its name: 2026-12-29): their opening keep, assumed only by this button
+            GameDevice.Offer.AssumeKeep -> WaitAction("Premove turn 1", AssumeIcon,
+                "Play your first turn now; $name's mulligans are applied under it, and your turn stays as far as it doesn't depend on their hand",
+                hold = { g.assume { pump() } }, holdName = "Premove turn 1") { g.assume { pump() } }
             // CMB-040 (owner, 2026-11-05): the blocks placed on the lanes, assumed only by this button
             GameDevice.Offer.AssumeBlockers -> assuming()?.let { placed ->
                 if (placed.blocks.isEmpty()) WaitAction("Assume no blockers", AssumeIcon,
@@ -1067,8 +1070,11 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
     // dismissal of that one is back from the engine thread: the plays this table ended are passed over until the device's
     // list drops them (the Stack animation keeps them: their entries show on the board from their landing on)
     val stackAnimation = routes.stackAnimation
-    // HIS-112 (owner 2026-11-12): the plays put on the Stack in one go show together: they fly in, then show top first
-    val shows = playShowGroup(shown.moments, stackAnimation.ended)
+    // HIS-112 (owner 2026-11-12): the plays put on the Stack in one go show together: they fly in, then show from the pile's top,
+    // the first put on the Stack first (HIS-134, owner, 2026-12-29); the pile stays the same one until its last has landed
+    val open = playShowGroup(shown.moments, stackAnimation.ended)
+    val pile = remember(game) { PlayShowPile() }
+    val shows = pile.of(open)
     val show = shows.firstOrNull()
     val showPace = remember(game) { PlayShowPace() }
     if ((show != null || shown.combatHold != null) && reviewing) LaunchedEffect(show, shown.combatHold) { game.dismissShows(); routes.pump() }
@@ -1079,7 +1085,7 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
         val unhiddenPlay = LocalUnhiddenPlay.current ?: play
         val livePlay = LocalLivePlay.current ?: unhiddenPlay
         PlayShowOverlay(unhiddenPlay, scene, routes.viewer, shows, names, showMillis, routes.viewPause,
-            pace = showPace, ready = { routes.showReady() }, after = { livePlay },
+            pace = showPace, open = { it in open }, ready = { routes.showReady() }, after = { livePlay },
             // TBL-104, TBL-131: holding it inspects it as holding the Stack's entry does: scrolled and pinned by the same finger;
             // a special action its card (HIS-112, owner 2026-11-20: it has no Stack entry)
             inspect = { held, holding ->
@@ -1156,8 +1162,6 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
                 // HIS-099, HIS-168 (owner, 2026-11-22): the other player's undo of events you had seen: your board goes back
                 // the way it came, with no text at the top (logged by the transition, EngineTableScreen)
                 is GameDevice.Note.TakenBack -> {}
-                // HIS-115 (owner, 2026-11-15): the other player's mulligan re-applied your turn, and it all stands
-                is GameDevice.Note.Stands -> if (note.mulligan) routes.tell("${names[note.by.value] ?: opponent} took a mulligan · your turn stands")
                 is GameDevice.Note.RequestNeeded -> {
                     AppLog.info("undo", "Undo to ${note.target.take(8)} isn't free (the server refused it, or it waited for an action and " +
                         "isn't free by now): the Undo dialog opens there, asking $opponent (HIS-107)")

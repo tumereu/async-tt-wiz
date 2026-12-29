@@ -12,11 +12,11 @@ import kotlin.test.assertTrue
 /**
  * Found by the e2e framework (owner, 2026-11-05): a phone that opened the game before the other player arrived assumed
  * their opening keep at once, and went on to turn 1 without them, even after they came. The starting player's phone
- * never assumes the other player's keep by itself (owner, 2026-11-15: only a press of Assume keep does, HIS-096, HIS-183).
+ * never assumes the other player's keep by itself (owner, 2026-11-15: only a press of Premove turn 1 does, HIS-096, HIS-183).
  */
 class OpeningKeepTest : E2e() {
     // TRN-027, TRN-124, TRN-070, TRN-161, HIS-096, HIS-183: Alice (the starting player) opens the game first and keeps while Bob hasn't
-    // opened it; long past any grace her phone still waits for his keep with Assume keep on the main button, assumes
+    // opened it; long past any grace her phone still waits for his keep with Premove turn 1 on the main button, assumes
     // nothing by itself, and her turn 1 begins on his own keep
     @Test fun theStartingPlayerWaitsForTheOtherPlayersKeepWhenOpeningFirst() {
         startGame()
@@ -27,8 +27,8 @@ class OpeningKeepTest : E2e() {
         repeat(3) { run(skip = Duration.ofSeconds(90)) }
         val waiting = assertIs<GameDevice.Status.Waiting>(alice.status, "Alice waits for Bob's keep")
         assertEquals(GameDevice.Wait.Keep, waiting.reason)
-        assertEquals(GameDevice.Offer.AssumeKeep, waiting.offer, "Assume keep offered")
-        assertTrue(alice.showsControl("Assume keep"))
+        assertEquals(GameDevice.Offer.AssumeKeep, waiting.offer, "Premove turn 1 offered")
+        assertTrue(alice.showsControl("Premove turn 1"))
         assertEquals(0, alice.state.turn.number, "turn 1 hasn't begun")
         assertTrue(alice.engine { device.session.events + device.session.pending }.none { e -> e.engine?.steps.orEmpty().any { it.assumedBy != null } },
             "nothing assumed for Bob")

@@ -31,7 +31,7 @@ number	item	screenshot	catalog	decisions	sequence
 30	Assume resolves quick action: Always	engine/assume-always.png	TRN-059 HIS-096
 31	Quick actions row, the main button without the unconfirmed mark	engine/assumed-main.png	TRN-016 TRN-059 TRN-163
 32	Opening: Mulligan and Keep	engine/opening.png	TRN-062
-33	Wait band under the other player's hand while they decide on their opening, Assume keep on the main button	engine/waiting-bar.png	TRN-066 TRN-070 TRN-004 HIS-096
+33	Wait band under the other player's hand while they decide on their opening, Premove turn 1 on the main button	engine/waiting-bar.png	TRN-066 TRN-070 TRN-161 TRN-004 HIS-096
 34	Event text while the other player chooses	engine/event-text-choosing.png	HIS-075 STK-032 TRN-066 ZON-137
 35	Assume resolves on the main button	engine/stack-assume.png	STK-028 TRN-070 HIS-096
 36	Catch-up: has made moves, Assume resolves greyed	engine/catch-up.png	HIS-094 TRN-059
@@ -163,7 +163,7 @@ number	item	screenshot	catalog	decisions	sequence
 162	A stack with its tapped members on top	battlefield/pile-tapped-on-top.png	TBL-053 TBL-054
 163	Turn banner: your turn	turn-banner/your-turn.png	TRN-074
 164	Turn banner in landscape: the other player's turn	turn-banner/their-turn-landscape.png	TRN-074
-165	Target bar with its whole sentence, after a tap on it	choice-source/target-bar-whole-sentence.png	STK-047	Targets
+165	Target bar with a long sentence, always whole	choice-source/target-bar-whole-sentence.png	STK-047 STK-142	Targets
 166	The raised card's smallest cost, + {?}, and its sources	castability/smallest-cost.png	ZON-080 ZON-079
 167	A target you can't pay for doesn't glow	castability/target-unaffordable.png	TBL-118 STK-047
 168	Enough mana for both targets: both glow	castability/target-both.png	STK-047 TBL-117
@@ -220,7 +220,7 @@ number	item	screenshot	catalog	decisions	sequence
 229	Effects marker: a violet sparkle on a card an effect changes	states/effects-marker.png	TBL-136 TBL-104	
 230	Saved cube view: warning sign on cards Automatum can't play yet	non-gameplay/cube-detail-unsupported-portrait.png	DRF-161 LOB-144		
 231	A graveyard holding a target glows and pulses while it is picked	table-pick/pile-choice-glow.png	STK-047		
-232	Plays put on the Stack in one go fly in and pile up large in the middle	engine/play-show-pile.png	HIS-112 HIS-021		
+232	Plays put on the Stack in one go fly in and pile up large in the middle	engine/play-show-pile.png	HIS-112 HIS-021
 233	Hand row: a flashback card from the graveyard after a divider, with its zone badge at its top right and its sorcery icon	hand/hand-row-flashback.png	ZON-079 ZON-106 TBL-239		
 234	Hand row: a graveyard card raised with a greyed Flashback chip and a live ability chip	hand/hand-row-ability-chips.png	ZON-079 ZON-080 TBL-128		
 235	Desktop table at its default sizes (1440 × 900): top row with the phase track, seat headers (Bob's hand a small fan of backs), the Stack on the field beside the docked chat, your seat header, hand fan and action area floating over the battlefields' bottom	desktop/table.png	WEB-015 WEB-016 WEB-017 WEB-018 WEB-020 WEB-022 TBL-117 ZON-001		Desktop table
@@ -317,7 +317,7 @@ number	item	screenshot	catalog	decisions	sequence
 358	Clip: your own spell flies to the Stack and resolves	clips/own-cast.webp	STK-006 TBL-125
 359	Clip: the other player's spell shown in the middle, then on the Stack with its arrow	clips/play-shown.webp	HIS-112 HIS-133 HIS-136 HIS-137 STK-058
 360	Clip: a spell resolving after its arrow, its damage killing the target	clips/spell-resolves.webp	TBL-150 STK-058 STK-006
-361	Clip: an ability and its trigger fly in and pile up, the trigger shown first	clips/trigger-appears.webp	HIS-134 HIS-135 HIS-136
+361	Clip: an ability and its trigger fly in and pile up, the ability goes to the Stack first and the trigger lands on top of it	clips/trigger-appears.webp	HIS-134 HIS-135 HIS-136
 362	Clip: staging the first attacker opens the combat band	clips/combat-band-opens.webp	CMB-001 CMB-053 CMB-054
 363	Clip: combat damage on the band, then the band closing	clips/combat-damage.webp	CMB-050 CMB-090 HIS-113
 364	Clip: the turn banner shows and fades	clips/turn-banner.webp	TRN-074
@@ -736,5 +736,16 @@ number	item	screenshot	catalog	decisions	sequence
 1149	Inspect of a permanent with the added colour	every-card-colored/inspect-permanent.png	TBL-254 TBL-104		Every card coloured
 1150	Surveil where the order of a graveyard matters: the Graveyard area is numbered too	questions/surveil-graveyard-order.png	STK-289 STK-054 STK-043	ChooseObjects
 1151	A source behind the cast panel's overlay on the desktop table: the panel's edges glow over the dimming; a creature that can be tapped for convoke stays bright	desktop/covered-source-glow.png	WEB-144 TBL-250 WEB-080
-1152	A look at a face-down creature ("Look at target face-down creature.") shows its front in a panel, to its looker alone	engine/face-down-look.png	ZON-145 ZON-144		Face-down creatures looked at
-1153	Inspect of the other player's face-down creature that a card lets you look at any time: its front, marked "Face down"	engine/face-down-inspect.png	TBL-255 TBL-109		Face-down creatures looked at
+1152	Question: divide what a prevention shield prevents among several sources	questions/divide-shield.png	STK-295 STK-030	Divide
+1153	Two put on the Stack together: they fly in, the first put there over the other	engine/play-show-pile-first.png	HIS-134		Plays put on the Stack in one go
+1154	Two put on the Stack together: the first has landed, the next shows	engine/play-show-pile-second.png	HIS-134		Plays put on the Stack in one go
+1155	Two put on the Stack together: both landed, the last one on top	engine/play-show-pile-landed.png	HIS-134 HIS-137		Plays put on the Stack in one go
+1156	Target bar on a narrow phone with a text as long as the longest supported modal card's	choice-source/target-bar-longest-modal.png	STK-142 STK-047	Targets
+1157	The companion dialog of Ready: each companion outside the main deck with its condition, one that can't be chosen greyed, "No companion"	companion/dialog.png	LOB-293 LOB-294 LOB-295		Companion
+1158	The other player is shown the companion revealed as the game starts	companion/revealed.png	HIS-301 LOB-296		Companion
+1159	Your companion at the end of your hand row, raised without the mana for it: its chip greyed	companion/hand-row-greyed.png	ZON-146 ZON-147		Companion
+1160	The same with three mana: "Put into hand {3}" can be used	companion/hand-row.png	ZON-146 ZON-147		Companion
+1161	The other player's companion in the list of their cards playable from other zones	companion/other-player.png	ZON-148 ZON-136		Companion
+1162	A Random game's companion dialog on the table: the same rows, no Cancel, the dealt hand behind it	companion/dealt.png	LOB-297		Companion
+1163	A look at a face-down creature ("Look at target face-down creature.") shows its front in a panel, to its looker alone	engine/face-down-look.png	ZON-145 ZON-144		Face-down creatures looked at
+1164	Inspect of the other player's face-down creature that a card lets you look at any time: its front, marked "Face down"	engine/face-down-inspect.png	TBL-255 TBL-109		Face-down creatures looked at

@@ -2074,7 +2074,7 @@ internal object Effects {
             })
         // "Protection from the color of your choice": the colour chosen now (CR 608.2h), not looked up later
         is Mechanic.GainAbilities -> Mechanic.GainAbilities(mechanic.abilities.map { a ->
-            if (a is arcanum.api.Keyword.Protection) arcanum.api.Keyword.Protection(fixColors(e, a.from)) else a
+            if (a is arcanum.api.Keyword.Protection) a.copy(from = fixColors(e, a.from)) else a
         })
         else -> mechanic
     }
@@ -2174,14 +2174,15 @@ internal object Effects {
             }
         }.distinct()
         val ts = act.state.nextTimestamp()
+        // eoe: created as a permanent enters (CR 608.3g, warp): its source is the permanent, the object the entering one becomes
+        val source = scope.entering?.let { (it.id as? ObjectId.Card)?.next() } ?: scope.self
         act.record(Change.DelayedTriggerAdded(DelayedTrigger(
             id = EffectId("D$ts"), trigger = trigger, instructions = instructions, duration = duration, repeats = repeats,
-            // eoe: created as a permanent enters (CR 608.3g, warp): its source is the permanent, the object the entering one becomes
-            source = scope.entering?.let { (it.id as? ObjectId.Card)?.next() } ?: scope.self, controller = scope.you, timestamp = ts,
+            source = source, controller = scope.you, timestamp = ts,
             createdTurn = act.state.turn.number, names = names,
             // An object that already left (a countered spell) is kept as it last existed (CR 608.2h), not read later from
-            // a log the host may have trimmed
-            snapshots = refs.mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
+            // a log the host may have trimmed; its source too (CR 603.7d: a spell leaves the Stack right after creating it)
+            snapshots = (refs + listOfNotNull(source)).distinct().mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
             oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn, inPhase = inPhase, interveningIf = interveningIf,
             text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.item?.ability, trigger),
         )))
@@ -2584,10 +2585,10 @@ internal object Effects {
                     kinds.forEach { Actions.putCounters(act, putter, ref, it, 1) }
                 }
             }
-            // CR 701.36a: choose a creature token you control and create a copy of it
+            // CR 701.36a: choose a creature token you control and create a copy of it; cr 48, CR 731.2d: a merged permanent is one if its topmost component is
             KeywordAction.Populate -> {
                 val e = scope.eval()
-                val tokens = act.state.phasedIn.filter { act.state.obj(it)!!.token && e.controllerOf(it) == scope.actor &&
+                val tokens = act.state.phasedIn.filter { act.state.obj(it)!!.isToken && e.controllerOf(it) == scope.actor &&
                     e.characteristics(it)?.isType(CardType.Creature) == true }
                 val chosen = act.chooseObjects(scope.actor, scope.self, tokens, 1, 1, "Populate").firstOrNull() ?: return
                 scope.bind(POPULATED, NamedValue.Objects(listOf(chosen)))

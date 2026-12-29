@@ -142,7 +142,13 @@ sealed interface Change {
 
     /** A Stack item's record goes: it resolved, was countered, or its ability or copy left the Stack. */
     @Serializable @SerialName("stack-item-removed")
-    data class StackItemRemoved(val item: StackItem, val index: Int?, val meanings: List<Meaning> = emptyList(), val by: CausedBy? = null) : Change {
+    data class StackItemRemoved(
+        val item: StackItem, val index: Int?, val meanings: List<Meaning> = emptyList(), val by: CausedBy? = null,
+        // cr 48
+        /** A copy of a spell as it last was on the Stack, when that isn't what [item] says: another player had gained control of it, or an effect had changed
+         * its characteristics (CR 112.2, 608.2h). */
+        val seen: arcanum.engine.state.ObjectSnapshot? = null,
+    ) : Change {
         override fun inverse() = StackItemAdded(item, index, meanings)
     }
 
@@ -445,8 +451,12 @@ data class Move(
     // cr 44
     /** Of the counters [after] enters the battlefield with, those a player other than its controller put on it (CR 122.6a). */
     val countersBy: List<CountersPutBy> = emptyList(),
+    // cr 46
+    /** What [after] is on the battlefield as it entered, when that isn't what is printed on it: "a creature that entered this turn" is one that
+     * was a creature then (CR 603.6b), whatever it has become since. */
+    val entered: arcanum.engine.view.Characteristics? = null,
 ) {
-    fun inverse() = Move(after, before, toIndex, fromIndex, meanings, seen, parts, countersBy)
+    fun inverse() = Move(after, before, toIndex, fromIndex, meanings, seen, parts, countersBy, entered)
     val from: Zone get() = before.zone
     val to: Zone get() = after.zone
 }
@@ -457,9 +467,9 @@ data class Move(
 @Serializable
 data class CountersPutBy(val kind: arcanum.api.CounterKind, val count: Int, val player: PlayerId)
 
-/** An object and its position in its zone. cr 44: [countersBy]: as [Move.countersBy], of a token created. */
+/** An object and its position in its zone. cr 44: [countersBy], cr 46: [entered]: as [Move.countersBy] and [Move.entered], of a token created. */
 @Serializable
-data class Placed(val obj: GameObject, val index: Int, val countersBy: List<CountersPutBy> = emptyList())
+data class Placed(val obj: GameObject, val index: Int, val countersBy: List<CountersPutBy> = emptyList(), val entered: arcanum.engine.view.Characteristics? = null)
 
 /** [amount] damage from [source] to [recipient] (CR 120); [combat] for combat damage (CR 510). */
 @Serializable

@@ -20,7 +20,7 @@ import org.asyncttwiz.protocol.game.GameEvent
  */
 class Departed private constructor(private val entries: Map<ObjectId, Entry>,
     private val items: Map<ObjectId, StackItem> = emptyMap(), private val events: List<GameEvent> = emptyList(),
-    private val taken: Map<ObjectId, List<Taken>> = emptyMap()) {
+    private val taken: Map<ObjectId, List<Taken>> = emptyMap(), private val seenBefore: Map<ObjectId, ObjectSnapshot> = emptyMap()) {
     /** [obj] as it left (or as it was created, when no later event saw it leave), [seen] what everyone could see of it then
      * (D33), [event] the event it left in. */
     class Entry(val obj: GameObject, val seen: ObjectSnapshot?, val event: String) {
@@ -37,6 +37,10 @@ class Departed private constructor(private val entries: Map<ObjectId, Entry>,
     /** HIS-244 (fault PHKN2U): the spell or ability [id] on the Stack as it was when it last left it (else as it was put there),
      * or null: a log line names an ability targeted long ago by its source. */
     fun item(id: ObjectId): StackItem? = items[id]
+
+    /** HIS-246, HIS-254 (faults XHRUM5, 2CYVZ5): [id] as a spell or ability of the loaded events kept it (its source, what it refers to), or
+     * null: for an object that left before those events (a delayed trigger's spell, CR 603.7d). */
+    fun snapshot(id: ObjectId): ObjectSnapshot? = seenBefore[id]
 
     /** In the loaded event number [at] another player gained control of an object that was [from]'s until then. */
     private class Taken(val at: Int, val from: PlayerId)
@@ -61,12 +65,14 @@ class Departed private constructor(private val entries: Map<ObjectId, Entry>,
             val items = HashMap<ObjectId, StackItem>()
             val taken = HashMap<ObjectId, MutableList<Taken>>()
             val gained = HashMap<ObjectId, PlayerId>()
+            val snapshots = HashMap<ObjectId, ObjectSnapshot>()
+            fun keep(item: StackItem) { items[item.id] = item; item.snapshots.forEach { snapshots[it.id] = it } }
             for ((at, e) in events.withIndex()) for (c in e.engine?.changes.orEmpty()) when (c) {
                 is Change.ZoneChange -> c.moves.forEach { m -> left[m.before.id] = Entry(m.before, m.seen, e.id) }
                 is Change.Removed -> c.objects.forEach { p -> left[p.obj.id] = Entry(p.obj, null, e.id) }
                 is Change.Created -> c.objects.forEach { p -> created[p.obj.id] = Entry(p.obj, null, e.id) }
-                is Change.StackItemAdded -> items[c.item.id] = c.item
-                is Change.StackItemRemoved -> items[c.item.id] = c.item
+                is Change.StackItemAdded -> keep(c.item)
+                is Change.StackItemRemoved -> keep(c.item)
                 is Change.ControlStart -> c.before?.player?.let { from -> if (from != c.after?.player) taken.getOrPut(c.id) { ArrayList() } += Taken(at, from) }
                 // A spell's controller changes with the effect itself (CR 112.2); a permanent's is noticed after it (ControlStart)
                 is Change.EffectAdded -> if (c.effect.mechanics.any { it is Mechanic.ControlledBy }) for (id in c.effect.locked.orEmpty()) {
@@ -76,7 +82,7 @@ class Departed private constructor(private val entries: Map<ObjectId, Entry>,
                 else -> {}
             }
             for ((id, entry) in created) left.getOrPut(id) { entry }
-            return Departed(left, items, events, taken)
+            return Departed(left, items, events, taken, snapshots)
         }
     }
 }

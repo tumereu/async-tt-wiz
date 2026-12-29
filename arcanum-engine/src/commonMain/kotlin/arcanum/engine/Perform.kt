@@ -183,6 +183,10 @@ internal object Perform {
                 arcanum.engine.view.StaticCopies.keep(recorder)
             }
             val checked = recorder.changes.size
+            // cr 47, CR 802.4, 509.2a, 603.3b, 704.3: nobody gets priority until every defending player has declared blockers: what triggered on the earlier
+            // declarations, and state-based actions, wait until then (only an "until" return happens at once, CR 610.3)
+            if (recorder.state.turn.step == arcanum.api.TurnStep.DeclareBlockers && recorder.state.triggered.none { it.oneShot } &&
+                Combat.waitingForDeclaration(recorder.state)) return Progress.Done
             (StateBasedActions.check(recorder) as? Progress.Waiting)?.let { return it }
             // CR 104.2a: one player left wins at once; CR 800.4a: in a game that goes on, players who lost leave it
             if (GameEnd.over(recorder.state)) return Progress.Done

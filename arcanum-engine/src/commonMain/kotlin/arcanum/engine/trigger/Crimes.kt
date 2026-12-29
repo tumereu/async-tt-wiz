@@ -31,7 +31,7 @@ internal object Crimes {
         is TargetRef.Object -> {
             val o = state.obj(ref.id)
             when {
-                o == null -> state.stackItems[ref.id]?.controller
+                o == null -> viewController(ref.id) ?: state.stackItems[ref.id]?.controller
                 o.zone == Zone.Battlefield || o.zone == Zone.Stack -> viewController(o.id) ?: o.controller ?: o.owner
                 o.zone == Zone.Graveyard -> o.owner
                 else -> null

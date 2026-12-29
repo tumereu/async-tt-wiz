@@ -30,13 +30,17 @@ class ReapplyTest {
         "Ember Echo deals damage to target player equal to the number of cards in that player's hand.")
     private val augury = Cards.invent("Ember Augury", "{0}", "Sorcery", "Target player reveals the top two cards of their library.")
 
+    private val stowaway = Cards.invent("Ember Stowaway", "{2}{R}", "Creature — Elemental Rogue",
+        "Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into " +
+            "your hand from outside the game for {3} as a sorcery.)", "3/2")
+
     private fun game(alice: List<String>, bob: List<String> = List(40) { "Island" }, seed: Long = 7): AsyncServer =
         AsyncServer(EngineGames(seed, alice to bob)).also { it.start(freeFirstMulligan = true); it.reveals = org.asyncttwiz.protocol.AssumeReveals() }
 
     private fun hand(model: GameModel, p: PlayerId, name: String): ObjectId =
         model.engine.player(p).hand.first { model.engine.obj(it)?.definition?.faces?.first()?.name == name }
 
-    /** Alice keeps, then assumes Bob's keep (HIS-096, HIS-183: a press of Assume keep) and passes to her first main phase. */
+    /** Alice keeps, then assumes Bob's keep (HIS-096, HIS-183: a press of Premove turn 1) and passes to her first main phase. */
     private fun AsyncServer.keepAndPlay() {
         act(alice, Input.Answer(pending()!!.id, Answer.Option("Keep"))).getOrThrow()
         assumeKeep()
@@ -190,9 +194,78 @@ class ReapplyTest {
         assertTrue(server.state().engine.battlefield.any { server.state().engine.obj(it)?.owner == server.alice }, "the land stands")
     }
 
-    // HIS-115, HIS-193, HIS-117, TRN-070: on the devices: Alice presses Assume keep and casts an Ember Cub; Bob's playback stops before
+    // LOB-297, TRN-027, CR 103.2b: Bob still chooses his companion while Alice keeps, assumes his opening (no companion, then his keep) and casts an
+    // Ember Cub: his playback stops at his own question, his companion there re-applies her line, which stands, and she is shown the reveal; his Keep
+    // then confirms the rest
+    @Test
+    fun aCompanionChosenDuringTheOtherPlayersFirstTurnLeavesItStanding() {
+        val sim = DeviceSim(EngineGames(7, List(40) { cub } to List(40) { "Island" }, bobOutside = listOf(stowaway)))
+        sim.start(sim.alice, mode = ResponseMode.Normal, alwaysAssume = true)
+        val alice = sim.alice; val bob = sim.bob
+        val a = sim.device(alice); val b = sim.device(bob)
+        // Neither waits for the other: both hands are dealt, Alice's keep is open and Bob may choose his companion ahead of it
+        assertEquals(listOf(7, 7), listOf(alice, bob).map { a.model.engine.player(it).hand.size })
+        assertEquals(alice, a.model.engine.pending!!.decision.player)
+        assertNotNull(b.openingInput(Answer.Objects(emptyList())), "Bob's companion question is his to answer now")
+        assertIs<GameDevice.Acted.Sent>(a.act(sim.keep(alice)))
+        sim.settle(only = listOf(alice))
+        assertIs<GameDevice.Acted.Sent>(a.assume())
+        sim.settle(only = listOf(alice))
+        assertIs<GameDevice.Acted.Sent>(a.act(Input.Cast(alice, hand(a.model, alice, cub)), follow = sim.server.flow(alice)))
+        sim.settle(only = listOf(alice))
+        val cubs = a.model.engine.battlefield.size
+        assertTrue(cubs > 0)
+        a.notes()
+        sim.deliver(bob)
+        b.playToStop()
+        assertEquals(0, b.model.engine.turn.number, "Bob sees nothing of her turn")
+        val question = assertIs<Decision.ChooseObjects>(b.model.engine.pending!!.decision)
+        assertTrue(question.revealsCompanion)
+        assertIs<GameDevice.Acted.Sent>(b.act(assertNotNull(b.openingInput(Answer.Objects(question.options)))))
+        sim.flush(bob)
+        assertEquals(1, sim.reapplies)
+        sim.deliver(alice)
+        val notes = a.notes()
+        assertTrue(notes.none { it is GameDevice.Note.Branched }, "no take-back: $notes")
+        assertEquals(cubs, a.model.engine.battlefield.size, "her Cub stays")
+        assertEquals(listOf(true), a.openReveals.map { it.companion }, "she is shown his companion")
+        sim.deliver(bob)
+        b.playToStop()
+        assertIs<GameDevice.Acted.Confirmed>(b.act(assertNotNull(b.openingInput(Answer.Option("Keep")))))
+        sim.flush(bob)
+        assertEquals(1, sim.reapplies, "his Keep is as assumed")
+        assertEquals(cubs, sim.server.state().engine.battlefield.size)
+    }
+
+    // LOB-297, CR 103.2b: a revealed companion makes the turn again as it was, and his mulligan after it does too
+    @Test
+    fun aTurnStandsThroughACompanionAndAMulligan() {
+        val server = AsyncServer(EngineGames(7, List(40) { cub } to List(40) { "Island" }, bobOutside = listOf(stowaway)))
+        server.start(freeFirstMulligan = true)
+        server.keepAndPlay()
+        server.casts(cub)
+        val companion = assertIs<Acceptance.Reapplied>(server.bob { d, _ -> Answer.Objects((d as Decision.ChooseObjects).options) })
+        assertNull(companion.reapply.stoppedAt, "stands: ${companion.reapply.why}")
+        assertTrue(arcanum.engine.state.ObjectStatus.RevealedCompanion in server.state().engine.let { it.obj(it.player(server.bob).outside.single()) }!!.statuses)
+        val mulligan = assertIs<Acceptance.Reapplied>(server.bob(::mulligan))
+        assertNull(mulligan.reapply.stoppedAt, "stands: ${mulligan.reapply.why}")
+    }
+
+    // LOB-297: choosing no companion is as assumed: nothing is made again
+    @Test
+    fun choosingNoCompanionConfirmsTheAssumption() {
+        val server = AsyncServer(EngineGames(7, List(40) { cub } to List(40) { "Island" }, bobOutside = listOf(stowaway)))
+        server.start(freeFirstMulligan = true)
+        server.keepAndPlay()
+        server.casts(cub)
+        assertIs<Acceptance.Confirmed>(server.bob { d, _ -> assertTrue((d as Decision.ChooseObjects).revealsCompanion); Answer.Objects(emptyList()) })
+        assertIs<Acceptance.Confirmed>(server.bob { _, _ -> Answer.Option("Keep") })
+        assertEquals(1, server.state().engine.battlefield.size)
+    }
+
+    // HIS-115, HIS-193, HIS-117, TRN-070: on the devices: Alice presses Premove turn 1 and casts an Ember Cub; Bob's playback stops before
     // the assumed keep (nothing of her turn shown), and his Mulligan there re-applies her line: her table doesn't go back
-    // ("Bob took a mulligan · your turn stands"), her local head moves to the event made from hers, and his playback stops
+    // and she is told nothing (HIS-193; owner, 2026-12-29), her local head moves to the event made from hers, and his playback stops
     // before the assumption made again (his mulligan owes a card: its stand-in bottom choice first)
     @Test
     fun theDevicesFollowAReapply() {
@@ -222,8 +295,7 @@ class ReapplyTest {
         assertEquals(1, sim.reapplies)
         sim.deliver(alice)
         val notes = a.notes()
-        assertTrue(notes.any { it is GameDevice.Note.Stands && it.mulligan }, "her turn stands: $notes")
-        assertTrue(notes.none { it is GameDevice.Note.Branched }, "no take-back: $notes")
+        assertTrue(notes.isEmpty(), "no note, no take-back: $notes")
         assertEquals(cubs, a.model.engine.battlefield.size, "her Cub stays")
         assertEquals(sim.server.head, a.session.localHead)
         assertTrue(a.session.events.last().carriedFrom != null)
@@ -234,7 +306,7 @@ class ReapplyTest {
         assertTrue(sim.equivalence().isEmpty(), sim.equivalence().toString())
     }
 
-    // HIS-096, HIS-183, HIS-184, I-D56 §3: Assume keep only by the starting player once their own opening is done, and only as the keep (or
+    // HIS-096, HIS-183, HIS-184, I-D56 §3: Premove turn 1 only by the starting player once their own opening is done, and only as the keep (or
     // the stand-in bottom) of Bob's open decision
     @Test
     fun assumeKeepIsRefusedWhereItIsntAllowed() {
@@ -440,7 +512,7 @@ class ReapplyTest {
         assertEquals(arcanum.engine.setup.GameResult.Won(aliceConcedes.bob), Engine.result(aliceConcedes.state().engine))
     }
 
-    /** On the devices: Alice keeps and presses Assume keep, her phone playing on to her Main 1; Bob's device delivered. */
+    /** On the devices: Alice keeps and presses Premove turn 1, her phone playing on to her Main 1; Bob's device delivered. */
     private fun DeviceSim.aliceOnAssumedKeep(): Pair<GameDevice, GameDevice> {
         start(alice, mode = ResponseMode.Normal, alwaysAssume = true)
         val a = device(alice); val b = device(bob)
@@ -695,7 +767,7 @@ class ReapplyTest {
         assertTrue(sim.equivalence().isEmpty(), sim.equivalence().toString())
     }
 
-    // HIS-115: Bob's declaration and Alice's Assume keep cross: whichever the server takes first stands
+    // HIS-115: Bob's declaration and Alice's Premove turn 1 cross: whichever the server takes first stands
     @Test
     fun assumeKeepCrossingBobsMulliganIsStale() {
         val server = game(List(40) { "Mountain" })

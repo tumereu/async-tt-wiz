@@ -86,6 +86,8 @@ sealed interface DeviceRequest {
     @Serializable @SerialName("mulligan") data class Mulligan(override val id: Long, override val seen: Long?) : Own
     @Serializable @SerialName("keep") data class Keep(override val id: Long, override val seen: Long?) : Own
     @Serializable @SerialName("bottom") data class Bottom(override val id: Long, override val seen: Long?, val cards: List<String>) : Own
+    /** LOB-297: the companion chosen in the player's own opening ([card]), or none. */
+    @Serializable @SerialName("companion") data class ChooseCompanion(override val id: Long, override val seen: Long?, val card: String?) : Own
     /** [DeviceResult.Undo]. */
     @Serializable @SerialName("undo") data class Undo(override val id: Long, override val seen: Long?, val target: String? = null) : Own
     @Serializable @SerialName("request-undo") data class RequestUndo(override val id: Long, val target: String, val message: String) : DeviceRequest

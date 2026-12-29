@@ -58,12 +58,15 @@ class KtkFixesUntapChoiceScenariosTest {
         assertEquals(listOf<Any>(false, 1, 1, 0), left())
     }
 
-    // CR 616.1e: without any it stays tapped whichever is first
+    // CR 616.1e: without any it is its controller's choice all the same, and it stays tapped whichever is first
     @Test
-    fun withoutCountersNothingIsAsked() = scenario(players = 3) {
-        untapping(listOf(spell))
-        assertNull(pending)
-        assertEquals(listOf<Any>(true, 0, 0, 0), left())
+    fun withoutCountersItStaysTappedWhicheverIsFirst() = listOf("+1/+1", "charge").forEach { kind ->
+        scenario(players = 3) {
+            untapping(listOf(spell))
+            first(kind)
+            assertNull(pending)
+            assertEquals(listOf<Any>(true, 0, 0, 0), left())
+        }
     }
 
     // CR 616.1f, 614.5: two alike each apply once, unasked: one counter isn't enough for both

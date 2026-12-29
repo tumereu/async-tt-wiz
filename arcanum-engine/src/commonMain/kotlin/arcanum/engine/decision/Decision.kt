@@ -167,7 +167,8 @@ sealed interface Decision {
         val cost: CostPartAt? = null,
         /** For a choice "from among" a group of cards (those just revealed, looked at or exiled: "Reveal the top four cards of
          * your library. You may put a creature card from among them into your hand."): the group's cards it can't choose,
-         * shown to the chooser with [options] (a host draws them beside the options, not to be chosen). Empty otherwise. */
+         * shown to the chooser with [options] (a host draws them beside the options, not to be chosen); for [revealsCompanion], the player's
+         * companions whose condition their deck fails. Empty otherwise. */
         val others: List<ObjectId> = emptyList(),
         /** A choice "from among" a group of cards (as [others] says): [options] and [others] together are the whole group. When
          * exactly one combination of them is legal the engine chooses it without asking (CR 609.3) and records
@@ -182,6 +183,9 @@ sealed interface Decision {
          * though every one of them names the same objects. */
         val orders: Boolean get() = options.size > 1 && min == options.size && max == options.size && text.startsWith(ORDER)
 
+        /** Whether it asks which companion to reveal as the game starts, or none (CR 103.2b), [revealCompanion]'s words. */
+        val revealsCompanion: Boolean get() = source == null && text.startsWith(REVEAL_COMPANION) && text.endsWith(AS_COMPANION)
+
         /** [text] with [name]'s name for each of [they] in brackets after its first "they" ("… they (Bob) control."), the card's words
          * kept; as [text] when [they] is empty or it has no "they". */
         fun named(name: (PlayerId) -> String): String {
@@ -191,6 +195,12 @@ sealed interface Decision {
         }
 
         companion object {
+            private const val REVEAL_COMPANION = "Reveal "
+            private const val AS_COMPANION = " as your companion?"
+
+            /** The [text] of revealing one of the companions [names], or none, as the game starts (CR 103.2b). */
+            fun revealCompanion(names: List<String>): String = REVEAL_COMPANION + (names.distinct().singleOrNull() ?: "one of these") + AS_COMPANION
+
             /** What the [text] of every choice of an order ([orders]) begins with. */
             const val ORDER = "Order"
 
@@ -290,13 +300,18 @@ sealed interface Decision {
     /** Divide [amount] among [among], at least [minEach] each (CR 601.2d); also assigning an attacker's combat damage
      * among its blockers (CR 510.1c–d), where [lethal] says what each needs before the next can get damage beyond it
      * and the defending player or planeswalker may be among [among] for trample; [suggested] is a legal division to
-     * offer first (combat: lethal damage to each in turn, the rest to the defender with trample, else to the first). */
+     * offer first (combat: lethal damage to each in turn, the rest to the defender with trample, else to the first). [most]: the most each may
+     * get (none listed: any amount); [prompt]: what is divided, when it isn't what the source's text says it divides: a prevention shield's
+     * [amount] among the sources of simultaneous damage, no more than each deals (CR 615.7). */
     @Serializable @SerialName("divide")
     data class Divide(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val amount: Int, val among: List<TargetRef>, val minEach: Int, val lethal: List<Share> = emptyList(),
-        val suggested: List<Share> = emptyList(),
-    ) : Decision
+        val suggested: List<Share> = emptyList(), val most: List<Share> = emptyList(), val prompt: String? = null,
+    ) : Decision {
+        /** The most [target] may get. */
+        fun most(target: TargetRef): Int = most.firstOrNull { it.target == target }?.amount ?: amount
+    }
 
     /** Order triggered abilities that triggered at once (CR 603.3b): the first in [Answer.Order] goes on the Stack first. */
     @Serializable @SerialName("order-triggers")

@@ -83,6 +83,10 @@ internal data class PlannedMove(
     val copiesUnder: List<Triple<ObjectId, List<CopyException>, Duration?>> = emptyList(),
     /** Those of [counters] that [copyOf]'s effect gives: they aren't put if another copy effect applies after it (CR 707.9e). */
     val copyCounters: List<Pair<CounterKind, Int>> = emptyList(),
+    // cr 48
+    /** The ability linked to [copyOf]'s effect ("When you do, exile that card", CR 603.11): it triggers as the permanent enters, unless another copy
+     * effect applies after that one (CR 707.9g). */
+    val copyTrigger: WaitingTrigger? = null,
     val abilities: List<arcanum.api.Ability> = emptyList(),
     /** Put into a library in a random order together with the other moves so marked: their places are known as a group
      * only ([LibraryPlaces.group]). */
@@ -295,6 +299,7 @@ internal object Actions {
         // cr 03, CR 701.3d, 702.103f: a bestowed Aura attached to a permanent that leaves the battlefield becomes unattached as it leaves and
         // ceases to be bestowed at once, not at the next check of state-based actions
         val leaving = final.filter { it.to != Zone.Battlefield && act.state.obj(it.id)?.zone == Zone.Battlefield }.map { it.id }.toSet()
+        linked += final.filter { it.to == Zone.Battlefield }.mapNotNull { it.copyTrigger }
         val result = commitMoves(act, cause, final, linked, arrangeInGraveyards(act, cause, final))
         // emn, CR 701.20a, 701.9c: a card put into a hidden zone revealed ("you may reveal that card and put it on top of your library"); as they were
         // moved, not as their owner arranged them there (CR 401.4)
@@ -730,6 +735,7 @@ internal object Actions {
             meanings = m.meanings, counters = (m.counters + m.countersBy.map { it.first to it.second }).filter { it.second > 0 })
         val moved = zc.moves.single().let { mv ->
             var after = mv.after.copy(timestamp = stamp)
+            if (m.defaultController != null && m.controller != null) after = after.copy(controlSince = act.state.turn.controlStarts(m.controller))
             if (m.memory.values.isNotEmpty()) after = after.copy(linked = m.memory)
             if (m.faceDown) m.faceDownAs?.let { face -> after = arcanum.engine.state.ObjectStatus.FaceDownAs(face).let { after.withStatus(it.key, it) } }
             if (backUp(o, m)) after = after.copy(face = 1)
@@ -863,10 +869,10 @@ internal object Actions {
                         // spm: "When you do, exile that card": the linked trigger knows the object copied (CR 603.12)
                         val bind = mod.bind
                         val then = r.mechanic.whenApplied
-                        if (bind != null && then != null) linked += WaitingTrigger(controller = r.controller,
+                        val trigger = if (bind == null || then == null) null else WaitingTrigger(controller = r.controller,
                             ability = arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), then), origin = null, source = r.source,
                             names = r.names.with(bind, NamedValue.Objects(listOf(of))))
-                        asCopy(act, move, of, mod, e, r.controller)
+                        asCopy(act, move, of, mod, e, r.controller).copy(copyTrigger = trigger)
                     } ?: move
                 }
                 is Modification.AsEnters -> Steps.asEnters(act, r, move, mod.steps, seen) ?: return null
@@ -1024,6 +1030,8 @@ internal object Actions {
             )
             val moved = zc.moves.single().let { mv ->
                 var after = mv.after
+                // cr 48, CR 608.3a, 110.2b: a spell another player gained control of enters under that player's control, whoever controls it by default
+                if (toBattlefield && m.defaultController != null && m.controller != null) after = after.copy(controlSince = act.state.turn.controlStarts(m.controller))
                 if (m.memory.values.isNotEmpty()) after = after.copy(linked = m.memory)
                 protectors[m.id]?.let { if (toBattlefield) after = after.withStatus(arcanum.engine.state.ObjectStatus.Protector(it).key, arcanum.engine.state.ObjectStatus.Protector(it)) }
                 // m19: face down with the characteristics the instruction listed, as it enters (CR 708.2)
@@ -1234,7 +1242,7 @@ internal object Actions {
         // cr 12: another copy effect after one: the counters the earlier one's exception gives aren't put (CR 707.9e); one that lasts only for a
         // while leaves the earlier copy under it
         val copy = m.copy(copyOf = of to except, copyDuration = mod.duration, tapped = m.tapped || mod.tapped,
-            counters = m.copyCounters.fold(m.counters) { left, c -> left - c }, copyCounters = emptyList(),
+            counters = m.copyCounters.fold(m.counters) { left, c -> left - c }, copyCounters = emptyList(), copyTrigger = null,
             copiesUnder = m.copyOf?.takeIf { mod.duration != null }?.let { (was, how) -> m.copiesUnder + Triple(was, how, m.copyDuration) }.orEmpty())
         val counters = mod.withCounters.filter { copy.to == Zone.Battlefield && entersAs(act, copy, it.ifEntersAs, controller) &&
                 // snc chunk 08: "if you control that creature": the object copied (CR 614.1c)
@@ -1361,7 +1369,7 @@ internal object Actions {
         val proposedParts = parts.filter { it.amount > 0 }
         // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced; aer fixes: 0 damage
         // too, which deals none (CR 120.8) but was chosen as much as a cost of 0 is paid (CR 118.5)
-        if (parts.any { recipientExists(act, it.recipient) }) act.damageBegun++
+        if (parts.any { recipientExists(act, it.recipient) }) act.actionsBegun++
         // cr 41, CR 122.1c, 615.13: a shield counter's prevention effect prevents all the damage dealt to its permanent at once, though the counter goes
         // with the first of it
         val counters = shieldCounters(act)
@@ -1546,9 +1554,8 @@ internal object Actions {
 
     /**
      * reaudit cr 07, CR 615.7: a shield ("Prevent the next 3 damage that would be dealt to you this turn") that two or more sources would deal
-     * damage to at once, more than it can prevent, prevents the damage its player (the shielded permanent's controller) chooses: asked a source
-     * at a time while the choice matters, the shield prevents as much of that source's damage as it can. Returns how much of each of [hit] [shield]
-     * prevents. cr 41: that is what the effects applied before the shield leave of the damage (CR 616.1f), and nothing is asked when the shields whose
+     * damage to at once, more than it can prevent, prevents the damage its player (the shielded permanent's controller) chooses, cr 46: any amount
+     * of each source's: what it prevents is divided among them when the choice matters. Returns how much of each of [hit] [shield] prevents. cr 41: that is what the effects applied before the shield leave of the damage (CR 616.1f), and nothing is asked when the shields whose
      * turn comes next prevent the rest of it, whichever this one prevents; [others] is the damage waiting for another shield.
      */
     private fun shieldShares(act: Act, shield: Replacement, hit: List<DamagePart>, others: List<DamagePart>): List<Int> {
@@ -1560,18 +1567,20 @@ internal object Actions {
         val ask = parts.map { it.source }.distinct().size > 1 && total > left(shield) && !covered
         val chooser = affectedBy(act, parts.first().recipient)
         val source = shield.source?.takeIf { act.state.obj(it) != null || it in act.state.stackItems }
-        val shares = MutableList(parts.size) { 0 }
-        var left = left(shield)
-        var open = parts.indices.toList()
-        while (left > 0 && open.isNotEmpty()) {
-            val sources = open.map { parts[it].source }.distinct()
-            val next = if (!ask || sources.size < 2 || open.sumOf { parts[it].amount } <= left) open.first() else {
-                val chosen = act.chooseObjects(chooser, source, sources, 1, 1, "Prevent the damage from which source first? The shield prevents $left more.").single()
-                open.first { parts[it].source == chosen }
+        // as much as it can of one after another: of the damage each source deals, what the player chose
+        fun inTurn(most: List<Int>, amount: Int): List<Int> { var left = amount; return most.map { minOf(left, it).also { share -> left -= share } } }
+        val sources = parts.groupBy { it.source }.mapValues { (_, dealt) -> dealt.sumOf { it.amount } }
+        val shares = if (!ask) inTurn(parts.map { it.amount }, left(shield)) else {
+            val refs = sources.keys.map { TargetRef.Object(it) }
+            fun shares(amounts: List<Int>) = refs.zip(amounts) { ref, n -> arcanum.engine.decision.Share(ref, n) }
+            val chosen = (act.ask { id ->
+                arcanum.engine.decision.Decision.Divide(id, chooser, source, left(shield), refs, minEach = 0, suggested = shares(inTurn(sources.values.toList(), left(shield))),
+                    most = shares(sources.values.toList()), prompt = "How much of the damage from each source is prevented? ${left(shield)} in all.")
+            } as arcanum.engine.decision.Answer.Division).shares.associate { it.target to it.amount }.toMutableMap()
+            parts.map { p ->
+                val ref = TargetRef.Object(p.source)
+                minOf(chosen[ref] ?: 0, p.amount).also { chosen[ref] = (chosen[ref] ?: 0) - it }
             }
-            shares[next] = minOf(left, parts[next].amount)
-            left -= shares[next]
-            open = open - next
         }
         if (parts.size > 1) act.recorder.notes += "Shield ${shield.key} of $chooser divided among simultaneous damage (CR 615.7${if (ask) "" else ", nothing to choose"}): " +
             parts.indices.joinToString { i -> "${shares[i]} of ${parts[i].amount} from ${parts[i].source}" }
@@ -1798,6 +1807,7 @@ internal object Actions {
     private fun lifeGain(act: Act, cause: Cause?, player: PlayerId, amount: Int): LifeGain? {
         if (amount <= 0 || act.state.player(player).lost) return null
         if (act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGainLife }) return null
+        act.actionsBegun++
         val linked = mutableListOf<WaitingTrigger>()
         val final = Replacements.apply(act, cause, amount, player, null,
             proposed = { n -> Changes.life(act.state, player, n, listOf(Meaning.LifeGained)) },
@@ -1819,6 +1829,7 @@ internal object Actions {
         if (amount <= 0 || act.state.player(player).lost) return null
         // mh3: CR 119.8
         if (cantLoseLife(act, player)) return null
+        act.actionsBegun++
         val linked = mutableListOf<WaitingTrigger>()
         val final = Replacements.apply(act, cause, amount, player, null,
             proposed = { n -> Changes.life(act.state, player, -n, meanings) },
@@ -1911,6 +1922,8 @@ internal object Actions {
         if (holder is TargetRef.Object && act.obj(holder.id) == null) return 0
         // one: "you can't get additional poison counters this turn" (CR 101.2: a "can't" wins)
         if (holder is TargetRef.Player && act.view().players[holder.id]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGetCounters(kind) }) return 0
+        // cr 47, CR 118.11, 118.12: put as far as "if you do" asks, though replacements leave none of them; not where an effect says they can't be put
+        if (canPutCounters(act, cause, holder, kind)) act.actionsBegun++
         val affected = when (holder) {
             is TargetRef.Player -> holder.id
             is TargetRef.Object -> act.controllerOf(holder.id) ?: act.state.turn.active
@@ -2047,7 +2060,12 @@ internal object Actions {
         val entersAttacking: List<ObjectId> = emptyList(),
         /** cr 44: the counters other players put on them ([Placed.countersBy]). */
         val countersBy: Map<ObjectId, List<arcanum.engine.change.CountersPutBy>> = emptyMap(),
+        /** cr 46: the copy effects they enter with that last only for a while. */
+        val copying: Map<ObjectId, List<LastingCopy>> = emptyMap(),
     )
+
+    /** cr 46: a token entering as a copy of [of] with [except], for [duration] only ("become a copy … until end of turn", CR 707.5, 614.12). */
+    private class LastingCopy(val of: ObjectId, val except: List<CopyException>, val duration: Duration)
 
     /**
      * Creates the tokens of every one of [requests] as one event (CR 608.2f: "for each of them, create a token", "each player
@@ -2069,29 +2087,36 @@ internal object Actions {
         val start = act.state.battlefield.size
         // reaudit cr 10, CR 613.2a: what an "as ~ enters" ability made one is there as it enters, as for a card
         var stamp = all.maxOf { it.timestamp }
+        // cr 46: so is what it is a copy of for a while
+        prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.copying[t.id].orEmpty().forEach { copy -> stamp += 1
+            act.record(Change.EffectAdded(lockedEffect("E$stamp", listOf(Mechanic.CopyOf(Objects.Bound(COPIED), copy.except)), t.id, t.controller ?: t.owner, stamp, act,
+                Bindings.EMPTY.with(COPIED, NamedValue.Objects(listOf(copy.of))), copied = arcanum.engine.view.Copiable(act.state).forCopyEffect(copy.of), duration = copy.duration))) } } }
         prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.forms[t.id]?.let { form -> stamp += 1
             act.record(Change.EffectAdded(formEffect("E$stamp", form, t.id, t.controller ?: t.owner, stamp, act))) } } }
+        // cr 46, cr 47, CR 603.6a, 603.6b, 614.12: and what a replacement effect has it enter as (riot's haste, "enters as a Mutant in addition to its
+        // other types"): what triggers on its entering sees it
+        prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.entersAs[t.id]?.let { mechanics -> stamp += 1
+            act.record(Change.EffectAdded(lockedEffect("E$stamp", mechanics, t.id, t.controller ?: t.owner, stamp, act))) } } }
         // reaudit cr 13, CR 111.13, 400.7a, 110.2b: a copy of a permanent spell becoming a token: what effects of resolved spells and abilities
         // changed of the copy, or the control they gave of it, goes on applying to the token, as it enters
         if (fromSpellCopy != null) cause.item?.id?.takeIf { it is ObjectId.StackItem }?.let { copy ->
             val token = all.singleOrNull()?.id ?: return@let
-            act.state.effects.values.filter { it.locked?.contains(copy) == true }.forEach { e ->
-                act.record(Change.EffectUpdated(e, e.copy(locked = e.locked.orEmpty() + token)))
+            followingCopy(act, copy, token).forEach { act.record(it) }
+            // cr 47, CR 400.7c, 609.7a: what prevents or replaces damage from the copy goes on applying to the token's
+            act.state.effects.values.filter { e -> e.mechanics.any { it is Mechanic.Prevention || it is Mechanic.Replacement } }.forEach { e ->
+                val names = e.names.values.mapValues { (_, v) -> if (v is NamedValue.Objects && copy in v.ids) v.copy(ids = v.ids + token) else v }
+                if (names != e.names.values) act.record(Change.EffectUpdated(e, e.copy(names = e.names.copy(values = names))))
             }
         }
         // cr 42, CR 110.2b: a copy another player gained control of entered under that player by the effect that goes on applying to it; by default it is
-        // under who put it on the Stack
+        // under who put it on the Stack; cr 48, CR 608.3a: who never controlled the token (its controlSince stays the other player's)
         val byDefault = requests.singleOrNull()?.let { r -> r.defaultController?.let { p -> all.map { t ->
-            if (t.controller == r.controller) t.copy(controller = p, controlSince = act.state.turn.controlStarts(p)) else t } } } ?: all
+            if (t.controller == r.controller) t.copy(controller = p) else t } } } ?: all
         val countersBy = prepared.flatMap { it?.countersBy.orEmpty().entries }.associate { it.key to it.value }
         act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i, countersBy[o.id].orEmpty()) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
         prepared.forEach { p ->
             p ?: return@forEach
-            p.tokens.forEach { t ->
-                val mechanics = p.entersAs[t.id] ?: return@forEach
-                act.record(Changes.effect(act.state) { ts -> lockedEffect("E$ts", mechanics, t.id, t.controller ?: t.owner, ts, act) })
-            }
             Replacements.addLinked(act, p.linked)
         }
         // trk: tokens entering attacking by a replacement ("instead it enters tapped and attacking"): each one's controller chooses what it
@@ -2107,6 +2132,11 @@ internal object Actions {
         sagasEnter(act, cause, all.map { it.id })
         return prepared.map { p -> p?.tokens.orEmpty().map { it.id } }
     }
+
+    // cr 48
+    /** What has the effects on [copy], a copy of a permanent spell, apply to [token], what it becomes, too (CR 111.13, 400.7a). */
+    private fun followingCopy(act: Act, copy: ObjectId, token: ObjectId): List<Change.EffectUpdated> =
+        act.state.effects.values.filter { it.locked?.contains(copy) == true }.map { e -> Change.EffectUpdated(e, e.copy(locked = e.locked.orEmpty() + token)) }
 
     /** reaudit cr 10, CR 613.7m: [tokens] created together with their timestamps in APNAP order of their controllers, one player's as created. */
     private fun stampedInTurnOrder(act: Act, tokens: List<GameObject>): List<GameObject> {
@@ -2196,6 +2226,7 @@ internal object Actions {
         marks: List<arcanum.api.ObjectMark> = emptyList(),
     ): PreparedTokens? {
         if (count <= 0) return null
+        act.actionsBegun++
         val linked = mutableListOf<WaitingTrigger>()
         // D35: from the timestamp, not the cause's key
         val creator = TokenIds.created("token", act.state.nextTimestamp() + skip)
@@ -2292,7 +2323,11 @@ internal object Actions {
         val putByOthers = mutableMapOf<ObjectId, List<arcanum.engine.change.CountersPutBy>>()
         // reaudit cr 10, CR 614.12: a token is checked as it will exist, with what other permanents' abilities give it ("Other Goblins you control have
         // riot") and without what they take from it: worked out once for tokens alike
-        val granting = grantsEntering(act.view())
+        // cr 48, CR 614.12, 111.13, 112.4: and with the effects on the copy of a spell it was, which go on applying to it
+        val copy = if (fromSpellCopy == null) null else cause.item?.id?.takeIf { it is ObjectId.StackItem }
+        val onCopy = if (copy == null) emptyList() else act.state.effects.values.filter { it.locked?.contains(copy) == true }
+        val granting = grantsEntering(act.view()) || onCopy.any { givenEntering(it.mechanics) }
+        fun strips(definition: arcanum.api.CardDefinition) = onCopy.isNotEmpty() || stripsEntering(act, definition)
         val willExist = HashMap<List<Any?>, Pair<arcanum.engine.view.View, ObjectId>>()
         fun existing(s: TokenEntering): Pair<arcanum.engine.view.View, ObjectId> {
             val t = s.there()
@@ -2301,11 +2336,14 @@ internal object Actions {
                 var stamp = t.timestamp
                 if (s.form.isNotEmpty()) scratch.apply(Change.EffectAdded(formEffect("enters:form", s.form, t.id, t.controller, ++stamp, act)))
                 if (s.entersAs.isNotEmpty()) scratch.apply(Change.EffectAdded(lockedEffect("enters:as", s.entersAs, t.id, t.controller, ++stamp, act)))
+                copy?.let { c -> followingCopy(act, c, t.id).forEach { scratch.apply(it) } }
                 scratch.apply(Change.Created(listOf(Placed(t, scratch.battlefield.size))))
                 arcanum.engine.Engine.view(scratch) to t.id
             }
         }
         val entersAttacking = LinkedHashSet<ObjectId>()
+        val underneath = HashMap<ObjectId, GameObject>()
+        val lasting = HashMap<ObjectId, List<LastingCopy>>()
         val prohibitions = enteringProhibitions(act)
         val eventUses = mutableSetOf<arcanum.engine.state.EffectId>()
         tokens = tokens.mapNotNull { unshaped ->
@@ -2336,16 +2374,21 @@ internal object Actions {
             }
             // cr 12: and its own "enter as a copy of", as created or as the copy it enters as by now (a token that's a copy of a Clone, CR 707.5),
             // each copied object's once (CR 614.5); a later copy effect replaces the counters an earlier one's exception gives (CR 707.9e)
+            // cr 46: with a copy effect that lasts only for a while, what the token is after it ([shaped] is what it enters as)
             var copying: ObjectId? = null
             var copyCounters = emptyList<Pair<CounterKind, Int>>()
+            // cr 48, CR 707.9g: the ability linked to the last copy effect only
+            var copyTrigger: WaitingTrigger? = null
+            var afterwards: GameObject? = null
+            var forNow = emptyList<LastingCopy>()
             while (true) {
-                val r = firstOf { it is Modification.EntersAsCopy && it.duration == null }
+                val r = firstOf { it is Modification.EntersAsCopy }
                     ?: shaped.definition.faces.getOrNull(shaped.face)?.let { ownEnteringAsCopy(it) }.orEmpty().withIndex().firstNotNullOfOrNull { (i, ruled) ->
                         val own = ruled.first
                         Replacement(own, shaped.controller ?: controller, shaped.id, Bindings.EMPTY, null, own = true, key = "token:${shaped.id}:$copying:$i")
-                            .takeIf { it.key !in early && own.modify.any { m -> m is Modification.EntersAsCopy && m.duration == null } && holds(it, shaped) &&
+                            .takeIf { it.key !in early && holds(it, shaped) &&
                                 // not one it won't have on the battlefield ("Creatures lose all abilities", CR 614.12)
-                                (!stripsEntering(act, shaped.definition) || existing(TokenEntering(shaped)).let { (view, id) -> hasThere(view, id, it) }) }
+                                (!strips(shaped.definition) || existing(TokenEntering(shaped)).let { (view, id) -> hasThere(view, id, it) }) }
                     } ?: break
                 early += r.key
                 Replacements.useUp(act, r, eventUses)
@@ -2361,6 +2404,9 @@ internal object Actions {
                     e.characteristics(shaped.id))
                 val copied = of?.let { copiedForToken(act, it) }?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
                 if (copied != null) {
+                    val duration = mod.duration
+                    if (duration == null) { afterwards = null; forNow = emptyList() }
+                    else { afterwards = afterwards ?: shaped; forNow = forNow + LastingCopy(of, except, duration) }
                     shaped = made(copied, shaped.id, shaped.timestamp)
                         .copy(controller = shaped.controller, controlSince = shaped.controlSince, tapped = shaped.tapped || mod.tapped)
                     copying = of
@@ -2371,7 +2417,7 @@ internal object Actions {
                     // "When you do, exile that card": the linked trigger knows the object copied (CR 603.12)
                     val bind = mod.bind
                     val then = r.mechanic.whenApplied
-                    if (bind != null && then != null) linked += WaitingTrigger(controller = r.controller,
+                    copyTrigger = if (bind == null || then == null) null else WaitingTrigger(controller = r.controller,
                         ability = arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), then), origin = null, source = r.source,
                         names = r.names.with(bind, NamedValue.Objects(listOf(of))))
                 }
@@ -2391,7 +2437,7 @@ internal object Actions {
             // two +1/+1 counters on it", CR 614.12, 111.10)
             val own = t.definition.faces.getOrNull(t.face)?.let { ownEntering(it) }.orEmpty().mapIndexed { i, (r, text) ->
                 Replacement(r, t.controller ?: controller, t.id, arcanum.engine.state.Bindings.EMPTY, null, own = false, key = "token:${t.id}:$i/${r.hashCode()}", text = text)
-            }.let { own -> if (own.isEmpty() || !stripsEntering(act, t.definition)) own else existing(TokenEntering(t)).let { (view, id) -> own.filter { hasThere(view, id, it) } } }
+            }.let { own -> if (own.isEmpty() || !strips(t.definition)) own else existing(TokenEntering(t)).let { (view, id) -> own.filter { hasThere(view, id, it) } } }
             // cr 41, CR 616.1e, f, 701.7b: they and other objects' apply one at a time as for a card entering, in the order its controller chooses where
             // it matters ("Lands you control enter untapped." and the token's own "This land enters tapped."), each judged on the token as those before it
             // and the continuous effects there make it. neo fixes: a shield ("the next time …") is used by each token it applies to, a per-event one
@@ -2412,9 +2458,11 @@ internal object Actions {
                 eventUses = eventUses, used = early,
                 token = t.id,
             )?.takeUnless { barred(it) } ?: return@mapNotNull null
+            copyTrigger?.let { linked += it }
             if (entering.entersAs.isNotEmpty()) entersAs[t.id] = entering.entersAs
             if (entering.form.isNotEmpty()) forms[t.id] = entering.form
             if (entering.attacking) entersAttacking += t.id
+            afterwards?.let { underneath[t.id] = it; lasting[t.id] = forNow }
             val o = entering.o
             val countersBy = entering.countersBy
             // CR 122.6: the counters it enters with are put on it (several of one kind add up); cr 03, CR 122.6a: those another player puts
@@ -2435,6 +2483,8 @@ internal object Actions {
             val printed = t.definition.faces.getOrNull(t.face) ?: return@mapNotNull t
             // cr 03, CR 702.103c, 608.3f: the token a copy of a bestowed Aura spell becomes is a bestowed Aura, attached as one
             val face = if (t.bestowed) arcanum.engine.view.Copiable.bestowed(printed) else printed
+            // cr 48, CR 608.3f: a copy of an Aura spell becomes attached to what it was just found to target legally, as the spell itself does ([auraEntering])
+            if (copy != null && t.attachedTo != null && face.subtypes.any { it.name == "Aura" }) return@mapNotNull t
             val r = entering(act, t.id, t.controller ?: t.owner, face, t.attachedTo, proposedBoard())
             if (!r.enters) null else if (r.host == t.attachedTo) t else t.copy(attachedTo = r.host)
         }
@@ -2445,7 +2495,16 @@ internal object Actions {
                 ?.let { p -> arcanum.engine.state.ObjectStatus.Protector(p).let { t.withStatus(it.key, it) } } ?: t
         }
         if (tokens.isEmpty()) return null
-        return PreparedTokens(tokens, entersAs, forms, linked, entersAttacking.filter { id -> tokens.any { it.id == id } }, putByOthers)
+        // cr 46: a token that is a copy only for a while has its own copiable values under that effect (CR 613.2a, 707.2)
+        tokens = tokens.map { t -> underneath[t.id]?.let { was -> withValuesOf(t, was) } ?: t }
+        return PreparedTokens(tokens, entersAs, forms, linked, entersAttacking.filter { id -> tokens.any { it.id == id } }, putByOthers, lasting)
+    }
+
+    /** cr 46: [t] with the copiable values [was] was created with. */
+    private fun withValuesOf(t: GameObject, was: GameObject): GameObject {
+        fun copied(s: arcanum.engine.state.ObjectStatus) = s is arcanum.engine.state.ObjectStatus.GainedInCopying || s is arcanum.engine.state.ObjectStatus.CreatedBy ||
+            s is arcanum.engine.state.ObjectStatus.FaceParts
+        return t.copy(definition = was.definition, face = was.face, statuses = (t.statuses.filterNot(::copied) + was.statuses.filter(::copied)).sortedBy { it.key })
     }
 
     /** The values a token that's a copy of [id] gets (CR 707.2): as it is, or as it last existed if it has left its zone or the
@@ -2510,7 +2569,7 @@ internal object Actions {
             if (act.state.player(player).lost || arcanum.engine.setup.GameEnd.over(act.state)) return drawn
             val max = act.view().players[player]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.MaxDrawsPerTurn)?.count }.minOrNull()
             if (max != null && drawsThisTurn(act, player) >= max) return drawn
-            act.drawsBegun++
+            act.actionsBegun++
             val top = act.state.cardsIn(Zone.Library, player).firstOrNull()
             // CR 614.11: an "instead" replacement of the draw applies with no card to draw ("you win the game instead")
             if (top == null && Replacements.replaceEmptyDraw(act, cause, player) { r, instance -> runInstead(act, r, instance) }) return@repeat

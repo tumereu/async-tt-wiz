@@ -173,13 +173,15 @@ object PlayShows {
         val who = if (own) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, show.by.value, "The other player", "PlayShows")
         val cardId = show.card?.value
         val card = cardId?.let { id -> play.board.cards.firstOrNull { it.id == id } }
-        val visible = card != null && CardVisibility.isVisibleFaceUp(play.board, card, viewer)
+        val rules = cardId?.let { id -> play.engine?.state?.objects?.values?.lastOrNull { it.card.value == id }?.definition }
+        val origin = show.ability
+        // A companion put into its player's hand (CR 702.139a) was revealed: both know the card
+        val visible = card != null && (CardVisibility.isVisibleFaceUp(play.board, card, viewer) ||
+            origin?.let { org.asyncttwiz.automatum.CastFlow.companionAction(rules, it) } == true)
         val definition = card?.let { c -> play.definitions.firstOrNull { it.digest == c.definition }?.definition }
         val name = definition?.faces?.let { faces -> faces.firstOrNull { it.faceId == card.faceId } ?: faces.firstOrNull() }
             ?.shownName?.takeIf { visible && it.isNotBlank() }
-        val rules = cardId?.let { id -> play.engine?.state?.objects?.values?.lastOrNull { it.card.value == id }?.definition }
-        val origin = show.ability
-        val done = origin?.let { org.asyncttwiz.automatum.CastFlow.specialActionDone(rules, it, name) }
+        val done = origin?.let { org.asyncttwiz.automatum.CastFlow.specialActionDone(rules, it, name, own) }
         val words = origin?.let { org.asyncttwiz.automatum.CastFlow.specialActionText(rules, it) }.orEmpty()
         val line = if (done != null) "$who $done" else Faults.placeholder("PlayShows", "special action without its words",
             "$who used ${name ?: "a card"}", mapOf("entry" to show.entry.toString(), "card" to cardId.toString(), "ability" to origin.toString()))
@@ -379,8 +381,9 @@ private class PlayShowLooks(val shown: List<PlayShown>, val sources: List<TableB
  * ([StackSchedule]). Once the table is [ready] for them (the board drawn where they went on the Stack, nothing else of the
  * Stack animation playing), the plays [shows] put on the Stack in one go ([playShowGroup]) fly in from their sources on the
  * table ([playShowSource]; one out of sight from the board's edge in its direction), growing from small to large in the
- * middle, one after another [PLAY_SHOW_STAGGER_MILLIS] apart in Stack order, so they pile up there, the last on top. Then one
- * at a time, top first: it stays large for [millis] (shorter for a repeat of the same ability in its chain, [pace]:
+ * middle, one after another [PLAY_SHOW_STAGGER_MILLIS] apart in Stack order, and pile up there in the reverse of the Stack's order: the
+ * first on top, the later ones sliding in under it (HIS-134, owner, 2026-12-29: "a pile of cards you deal into the stack"). Then one
+ * at a time from the pile's top, the first put on the Stack first, so each lands on top of the Stack: it stays large for [millis] (shorter for a repeat of the same ability in its chain, [pace]:
  * [playShowMillis]) with its line under it, then shrink-flies into its entry's place ([playShowTarget]: the Stack's top, on
  * the phone and the desktop table alike), with an accelerating curve ([playShowFlightMillis]), its line
  * gone as the flight starts and the card fading out over the flight's second half; the next is already waiting large under
@@ -398,6 +401,8 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
     moved: (dx: Float, dy: Float, step: Float) -> Unit = { _, _, _ -> },
     /** Outlives these plays: the chain they are part of, for their pace. */
     pace: PlayShowPace = remember { PlayShowPace() },
+    /** Whether a play of [shows] is still to show (one the device ended meanwhile is passed over). */
+    open: (GameDevice.PlayShow) -> Boolean = { true },
     /** Whether the table is ready for these plays (read as snapshot state). */
     ready: () -> Boolean = { true },
     /** The board once these plays are done (a special action's card as it then shows), or null. */
@@ -409,6 +414,7 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
     val group = remember(first) { shows.toList() }
     val currentPlay by rememberUpdatedState(play)
     val currentScene by rememberUpdatedState(scene)
+    val stillOpen by rememberUpdatedState(open)
     // Whether the table is ready for them as it is composed with [currentPlay]: read in the effect instead, it turned true as the
     // board's steps went on to the board with their entries before the table was composed with that board, and they were made
     // from the step before it, named without their text (an own action whose triggers Quick put on itself, STK-185)
@@ -468,7 +474,16 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
         pause.lifted()
         val shown = looks?.shown ?: return@LaunchedEffect
         val sources = looks?.sources ?: return@LaunchedEffect
-        for (i in group.indices.reversed()) {
+        // HIS-134 (problem report SW4863): the pile and the order it leaves in, against the Stack's
+        if (group.size > 1) AppLog.info("game", "Plays shown in ${group.first().event.take(8)}: a pile of ${group.size}, from its top " +
+            "${group.joinToString { "${it.entry}" }}; they go to the Stack in that order, the last one to its top")
+        for (i in group.indices) {
+            if (!stillOpen(group[i])) {
+                AppLog.info("game", "Play shown ${group[i].entry} passed over: the device ended it before its turn")
+                ended[i] = true
+                gone += i
+                continue
+            }
             current = i
             flying = false
             val start = withFrameMillis { it }
@@ -503,8 +518,8 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
             // fly-in with the others of its event), step 2 (its middle hold against the setting), step 3 (its flight to the
             // Stack), each from the group's start
             AppLog.info("game", "Play shown ${group[i].kind::class.simpleName} ${group[i].entry} in ${group[i].event.take(8)} " +
-                "(${group.size - i} of ${group.size} put on the Stack together, from ${if (sources[i] == null) "nowhere on the table" else "its source"}" +
-"): " +
+                "(${i + 1} of ${group.size} put on the Stack together, from ${if (sources[i] == null) "nowhere on the table" else "its source"}" +
+", on top of ${stackTopEntry(currentPlay, group.drop(i).mapTo(HashSet()) { "entry:${it.entry}" }) ?: "an empty Stack"}): " +
                 (if (gap == null) "first of its chain" else "$gap ms after the one before landed") +
                 "; step 1 (fly-in) at 0 ms for ${arrived - began} ms (${group.size} from $PLAY_SHOW_STAGGER_MILLIS ms apart, $arrival ms each)" +
                 "; step 2 (middle hold) at ${start - began} ms for ${flown - start} ms (setting $millis ms, repeat $repeats: $showFor ms)" +
@@ -518,14 +533,14 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
     // WEB-025 (§5: no press-and-hold Inspect on desktop): on the desktop table the left button held on a play only pauses it
     val holdInspects = LocalAppLayout.current != AppLayout.Desktop
     val step = if (group.size <= 1) 0f else minOf(PLAY_SHOW_PILE_STEP, PLAY_SHOW_PILE_SPREAD / (group.size - 1))
-    // The pile's middle stays the board's: each play's place in it, from the board's centre (dp)
-    fun pile(i: Int): Float = (i - (group.size - 1) / 2f) * step
+    // The pile's middle stays the board's: each play's place in it, from the board's centre (dp); the first lies on top (HIS-134)
+    fun pile(i: Int): Float = ((group.size - 1) / 2f - i) * step
     Box(Modifier.offset(board.x.dp, board.y.dp).size(board.width.dp, board.height.dp)
         .onGloballyPositioned { c -> c.positionInRoot().let { boxOrigin[0] = it.x / density.density; boxOrigin[1] = it.y / density.density } },
         contentAlignment = Alignment.Center) {
         val shown = looks?.shown ?: return@Box
         val sources = looks?.sources ?: return@Box
-        for (i in group.indices) if (i !in gone) key(i) {
+        for (i in group.indices.reversed()) if (i !in gone) key(i) {
             val entry = group[i]
             val look = shown[i]
             val now = i == current
@@ -614,6 +629,24 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
                     overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+/** The top Stack entry of [play] but for [not] (a pile's plays that haven't landed), or null: what a play lands on (the log). */
+private fun stackTopEntry(play: TableBoard, not: Set<String>): String? =
+    org.asyncttwiz.protocol.CombatStackRules.stack(play.board).cards.firstOrNull { it !in not }
+
+/**
+ * HIS-134: the plays put on the Stack in one go stay one pile from their fly-in until the last has landed, though the open ones
+ * ([playShowGroup]) get fewer from the first on (the overlay would start over with each).
+ */
+class PlayShowPile {
+    private var plays: List<GameDevice.PlayShow> = emptyList()
+
+    /** The pile showing while [open] are the plays still to land; a new one once none of the one before is open. */
+    fun of(open: List<GameDevice.PlayShow>): List<GameDevice.PlayShow> {
+        if (open.none { it in plays }) plays = open
+        return plays
     }
 }
 

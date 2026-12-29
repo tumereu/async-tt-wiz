@@ -265,7 +265,7 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     /** [justBefore]: the game just before a change that looks back (CR 603.10) and is noticed only after it took effect
      * ([arcanum.engine.sba.ControlChanges]). */
     fun record(made: Change, justBefore: GameState? = null) {
-        val change = (by?.let { made.causedBy(it) } ?: made).let { c ->
+        val applied = (by?.let { made.causedBy(it) } ?: made).let { c ->
             // the holder's controller then (CR 608.2h), for "a counter was removed from a permanent you controlled this turn"
             val counters = c as? Change.Counters
             val holder = counters?.holder as? TargetRef.Object
@@ -276,12 +276,17 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         }.let { c ->
             // CR 700.13: whether it is a crime, decided now ("you've committed a crime this turn" reads it later in the turn)
             if (c is Change.StackItemAdded && Meaning.Crime !in c.meanings && arcanum.engine.trigger.Crimes.committed(state, c)) c.copy(meanings = c.meanings + Meaning.Crime)
+            // cr 48, CR 112.2, 608.2h: who controls a copy of a spell that leaves the Stack, and what it is there
+            else if (c is Change.StackItemRemoved && c.seen == null && c.item.kind is arcanum.engine.state.StackItemKind.SpellCopy) c.copy(seen = arcanum.engine.query.Lki.copyLeaving(state, c.item))
             else c
         }
-        val lookBack = change.isEvent && arcanum.engine.trigger.Triggers.looksBack(change)
+        val lookBack = applied.isEvent && arcanum.engine.trigger.Triggers.looksBack(applied)
         val before = justBefore ?: if (lookBack) state.deepCopy() else null
         val viewBefore = if (lookBack) state.viewCache?.view else null
-        state.apply(change)
+        state.apply(applied)
+        // cr 46: what the permanents it put onto the battlefield are there, for questions about it later
+        val change = arcanum.engine.trigger.Entered.told(state, applied)
+        if (change !== applied) state.retell(applied, change)
         changes += change
         // Library places some player knows (CR 401.2), kept with the change that made them known
         arcanum.engine.action.LibraryPlaces.follow(this, change)

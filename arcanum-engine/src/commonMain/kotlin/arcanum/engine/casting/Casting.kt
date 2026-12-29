@@ -458,7 +458,7 @@ internal object Casting {
                 .forEach { (inst, m) -> offer(CastWay(face, alternative = inst.origin, prototyped = true), m) }
         }
         if (fused && o.zone == Zone.Hand && o.owner == player && Legality.fusable(o) &&
-            Legality.cantCastFusedByEffect(snap, player, o.id)?.also { act.recorder.notes += "${fusedName(o)} isn't offered to cast: $it" } == null) {
+            Legality.cantCastFusedByEffect(snap, player, o.id, terms)?.also { act.recorder.notes += "${fusedName(o)} isn't offered to cast: $it" } == null) {
             offer(CastWay(fused = true))
             // cr 03: a fused spell is both halves as they are: not for a cost that makes it something else
             Legality.alternativesByEffect(snap, player, o.id, 0, terms, fused = true).filter { (_, m) -> m.keyword != bestow }

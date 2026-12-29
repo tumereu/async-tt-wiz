@@ -107,7 +107,9 @@ internal object Interchangeable {
                 (!combat || combatPart(x) == combatPart(y)) && history.all { evaluator.matches(it, x) == evaluator.matches(it, y) }
         }
 
-        private fun seen(id: ObjectId): ObjectSnapshot? = (act.snapshot(id) ?: Lki.find(act.state, id))?.takeIf { it.token }
+        // cr 48: a merged permanent is of the cards in it too, whichever component makes it a token (CR 731.2d, 731.3)
+        private fun seen(id: ObjectId): ObjectSnapshot? = (act.snapshot(id) ?: Lki.find(act.state, id))
+            ?.takeIf { it.token && (act.state.obj(id) ?: Lki.move(act.state, id)?.before)?.merged != true }
             // soi fixes: whether it blocked or was blocked tells two tokens apart only for a text that reads it
             ?.let { if (combat) it else it.withoutBlocks() }
 

@@ -49,6 +49,22 @@ class StackAnimationCancelTest {
         assertTrue(pending == entry, "step 4 pending")
     }
 
+    // HIS-134, HIS-137, STK-127 (problem report SW4863): a spell shown lands before its own trigger, whose board step comes after its own: its
+    // arrows wait while the trigger is still to land on it, and grow once nothing is
+    @Test fun aLandedSpellsArrowsWaitForTheRestOfItsPile() {
+        val animation = StackAnimation("a") { 0L }
+        val spell = org.asyncttwiz.protocol.game.GameDevice.PlayShow("e1", arcanum.engine.state.PlayerId("b"), arcanum.engine.state.ObjectId.StackItem("a1"),
+            org.asyncttwiz.protocol.game.GameDevice.PlayKind.Cast, null)
+        val trigger = "entry:stack:a2"
+        animation.drawn(empty, instant = false, unhidden = targeted, hidden = setOf(entry, trigger))
+        animation.land(spell)
+        assertTrue(entry in animation.landed, "${animation.landed}")
+        animation.drawn(targeted, instant = false, hidden = setOf(trigger))
+        assertEquals(null, animation.pending, "its trigger is still to land on it")
+        animation.drawn(targeted.copy(board = targeted.board.copy()), instant = false)
+        assertEquals(entry, animation.pending, "nothing is still to land")
+    }
+
     // TBL-204, TBL-200: the arrows' settle cancelled right after it took the pending step, before its first frame (the fallback's
     // effect removed by that very step): the step is done and holds the table no longer
     @Test fun arrowsCancelledBeforeTheirFirstFrameEnd() = runTest {

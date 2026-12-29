@@ -38,7 +38,11 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     /** Alice's opening hand: these cards (by name: [Choices], up to seven), placed where the start's shuffle deals them to her. */
     aliceHand: List<String> = emptyList(),
     /** How many cards each deck has. */
-    deckSize: Int = 30) {
+    deckSize: Int = 30,
+    /** Alice's chosen companion is an Ember Stowaway (CR 702.139a), revealed as the game starts. */
+    companion: Boolean = false,
+    /** False: she hasn't chosen it yet; the game asks her (LOB-297, a deck dealt at random as the game started). */
+    companionChosen: Boolean = true) {
     private val f = TableStatesFixture
     private class Invented(face: DefinitionFace, oracle: OracleCard) {
         val submitted = CardDefinition(face.name, listOf(face)).let { SubmittedDefinition(DeckJson.digest(it), it) }
@@ -67,6 +71,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     object Choices {
         const val DIVINATION = "Ember Divination"
         const val CHARM = "Cinder Charm"
+        /** Its text as long as the longest supported modal spell's (about 350 characters; STK-142). */
+        const val ORDINANCE = "Cinder Ordinance"
         const val SEER = "Spark Seer"
         const val QUENCH = "Quench Spark"
         const val TOTEM = "Spark Totem"
@@ -345,6 +351,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     private val choiceCards = listOf(
         free("divination", Choices.DIVINATION, "Sorcery", "Scry 2."),
         free("charm", Choices.CHARM, "Instant", "Choose one —\n• Cinder Charm deals 1 damage to any target.\n• You gain 2 life."),
+        free("ordinance", Choices.ORDINANCE, "Instant", "Choose two —\n• Cinder Ordinance deals 4 damage to any target. You gain 2 life. Each opponent loses 1 life.\n" +
+            "• Target player draws two cards, then discards two cards. You gain 1 life. Each opponent loses 1 life.\n" +
+            "• Destroy target artifact. You gain 2 life. Each opponent discards a card. Draw a card.\n" +
+            "• Target player creates a Treasure token. You gain 1 life. Each opponent loses 1 life."),
         free("seer", Choices.SEER, "Creature — Elemental", "When this creature enters, it deals 1 damage to any target.", "1", "1"),
         free("quench", Choices.QUENCH, "Instant", "Counter target spell."),
         free("totem", Choices.TOTEM, "Artifact", "{T}: This artifact deals 1 damage to any target."),
@@ -524,7 +534,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     private val map = Invented(DefinitionFace("map", "Torch Map", typeLine = "Sorcery", manaCost = "{0}",
         rulesText = "Venture into the dungeon."), OracleCard("Torch Map", "{0}", "Sorcery", "Venture into the dungeon."))
     /** The dungeons as Alice's device brings them (OutsideCards), parsed as the server parses them. */
-    val outside: List<SubmittedDefinition> = if (!dungeons) emptyList() else listOf(
+    val outside: List<SubmittedDefinition> = if (companion) listOf(CardDefinition("Ember Stowaway", listOf(DefinitionFace("stowaway", "Ember Stowaway",
+        typeLine = "Legendary Creature — Cat Nightmare", manaCost = "{1}{R}", rulesText = "Companion — Each permanent card in your starting deck has " +
+            "mana value 2 or less. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nHaste",
+        power = "3", toughness = "2")), provider = "test").let { SubmittedDefinition(DeckJson.digest(it), it) }) else if (!dungeons) emptyList() else listOf(
         CardDefinition("Lantern Crypt", listOf(DefinitionFace("00000000-0000-5000-8000-0000000000d1", "Lantern Crypt", typeLine = "Dungeon",
             rulesText = """
                 Crypt Door — You gain 1 life. (Leads to: Bone Hall, Dark Well)
@@ -609,7 +622,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
 
     /** The server's first event: the game started (Alice first), simultaneous mulligans. */
     val start: GameEvent = EventBuilder(model, f.id("start"), f.id("root"), "server").run {
-        perform(Input.StartGame(StartOptions(startingPlayer = PlayerId(startingPlayer), simultaneousMulligans = true, freeFirstMulligan = true)))
+        perform(Input.StartGame(StartOptions(startingPlayer = PlayerId(startingPlayer), simultaneousMulligans = true, freeFirstMulligan = true,
+            companions = if (companion && companionChosen) mapOf(PlayerId(a) to CardId(f.id("$a/outside/0"))) else emptyMap())))
         answerRandoms()
         build()
     }

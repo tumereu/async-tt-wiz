@@ -39,19 +39,18 @@ internal object Lki {
             when (val change = state.log[i].change) {
                 is Change.ZoneChange -> change.moves.firstOrNull { it.before.id == id }?.let { m ->
                     return m.seen ?: ObjectSnapshot(m.before.id, m.before.owner, m.before.controller, m.before.zone, printed(m.before),
-                        m.before.counters, m.before.damage, m.before.tapped, m.before.token, m.before.attachedTo, m.before.cast, m.before.linked,
+                        m.before.counters, m.before.damage, m.before.tapped, m.before.isToken, m.before.attachedTo, m.before.cast, m.before.linked,
                         arcanum.engine.state.snapshotStatuses(m.before), marks = m.before.marks, frontFaceCost = FrontFaces.cost(state, m.before))
                 }
                 is Change.Removed -> change.objects.firstOrNull { it.obj.id == id }?.let { p ->
                     val o = p.obj
-                    return ObjectSnapshot(o.id, o.owner, o.controller, o.zone, printed(o), o.counters, o.damage, o.tapped, o.token,
+                    return ObjectSnapshot(o.id, o.owner, o.controller, o.zone, printed(o), o.counters, o.damage, o.tapped, o.isToken,
                         o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o), marks = o.marks, frontFaceCost = FrontFaces.cost(state, o))
                 }
                 // khm sweep: a copy of a spell that has ceased to exist, as it last was on the Stack ("if a spell you controlled dealt damage
                 // to it this turn", CR 707.10a, 608.2h)
                 is Change.StackItemRemoved -> change.item.takeIf { it.id == id && it.kind is arcanum.engine.state.StackItemKind.SpellCopy }?.let { item ->
-                    return ObjectSnapshot(id, item.controller, item.controller, arcanum.api.Zone.Stack,
-                        arcanum.engine.view.Copiable.ofCopyThatLeft(item), cast = item.cast)
+                    return change.seen ?: copyAsPut(item)
                 }
                 else -> Unit
             }
@@ -59,6 +58,19 @@ internal object Lki {
         state.stackItems.values.forEach { item -> item.snapshots.firstOrNull { it.id == id }?.let { return it } }
         state.delayedTriggers.values.forEach { d -> d.snapshots.firstOrNull { it.id == id }?.let { return it } }
         return null
+    }
+
+    // cr 48
+    /** [item], a copy of a spell, as it was put on the Stack: under who put it there, with its copiable values. */
+    private fun copyAsPut(item: arcanum.engine.state.StackItem) = ObjectSnapshot(item.id, item.controller, item.controller, arcanum.api.Zone.Stack,
+        arcanum.engine.view.Copiable.ofCopyThatLeft(item), cast = item.cast)
+
+    /** [item], a copy of a spell about to leave the Stack in [state], as it is there after continuous effects (CR 608.2h); null when that is what
+     * [item] itself says. */
+    fun copyLeaving(state: GameState, item: arcanum.engine.state.StackItem): ObjectSnapshot? {
+        val now = arcanum.engine.view.Layers.view(state)[item.id] ?: return null
+        val put = copyAsPut(item)
+        return put.copy(controller = now.controller ?: item.controller, characteristics = now.characteristics).takeIf { it != put }
     }
 
     /** frf chunk 02: the card [id] was as it left its zone to pay for a spell on the Stack, or for the permanent that spell became

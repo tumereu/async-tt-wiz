@@ -1018,8 +1018,9 @@ sealed interface Keyword : Ability {
             const val SLOT: String = "enchant"
         }
     }
-    /** Protection from [quality]; [from] matches the sources it protects from ("everything" = Any). (CR 702.16) */
-    @Serializable @SerialName("protection") data class Protection(val from: ObjectFilter) : Keyword {
+    /** Protection from [quality]; [from] matches the sources it protects from ("everything" = Any). [sparing]: the Auras this protection doesn't put into the graveyard
+     * ("This effect doesn't remove Auras", CR 702.16n; see [Mechanic.Protection]). (CR 702.16) */
+    @Serializable @SerialName("protection") data class Protection(val from: ObjectFilter, val sparing: ObjectFilter? = null) : Keyword {
         override val kind: KeywordKind get() = Kind
         companion object Kind : KeywordKind { override val id: String get() = "protection"; override val text: String get() = "Protection"; override val rule: String get() = "702.16" }
     }

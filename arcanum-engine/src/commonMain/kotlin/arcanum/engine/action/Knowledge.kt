@@ -33,6 +33,8 @@ internal object Knowledge {
      * now, after control-changing effects (cr 04, CR 708.5), when a view says; else as last noticed. */
     fun mayKnow(o: GameObject, player: PlayerId, controller: PlayerId = o.heldBy): Boolean = when {
         public(o) -> true
+        // CR 103.2b, 702.139a: a companion revealed as the game began, still outside the game
+        o.zone == Zone.Outside && arcanum.engine.state.ObjectStatus.RevealedCompanion in o.statuses -> true
         o.zone == Zone.Hand || o.zone == Zone.Outside -> o.owner == player
         o.faceDown && (o.zone == Zone.Battlefield || o.zone == Zone.Stack) -> controller == player
         // CR 702.106b: a face-down conspiracy in the command zone, its owner's

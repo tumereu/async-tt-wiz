@@ -161,8 +161,8 @@ internal object Costs {
         is CostPart.Mana -> part.timesChosenAs != null ||
             mayPay(scope, payer, manaCost(scope, part, unknownX(part.cost, part.x).associateWith { 0 })!!, hasX(part.cost), reserved)
         CostPart.ItsManaCost -> itsManaCost(scope)?.let { mayPay(scope, payer, it, reserved = reserved) } ?: false
-        is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { mayPay(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less), reserved = reserved) } ?: false
-        is CostPart.ManaCostOf -> manaCostOf(scope, part)?.let { mayPay(scope, payer, it, reserved = reserved) } ?: false
+        is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { less(it, part.less).any { way -> mayPay(scope, payer, way, reserved = reserved) } } ?: false
+        is CostPart.ManaCostOf -> manaCostOf(scope, part)?.any { mayPay(scope, payer, it, reserved = reserved) } ?: false
         // tla: CR 701.67a: tapping artifacts and creatures for its generic mana, the rest paid with mana
         is CostPart.Waterbend -> leastTaps(scope, payer, withX(scope, part.cost, part.x, unknownX(part.cost, part.x).associateWith { 0 })!!, reserved) != null
         else -> true
@@ -361,12 +361,18 @@ internal object Costs {
     /** How many ways the rest of a cost could be paid are tried for its mana. */
     private const val MAX_TRIED = 40
 
-    /** Pays mana of [cost] with [later] still to pay: a payment that leaves too little for it is refused (CR 118.3, 601.2h), and none such is suggested. */
-    private fun payMana(scope: Scope, payer: PlayerId, cost: ManaCost, later: List<CostPart>, xCost: Boolean = false) {
-        if (Mana.needs(cost).isEmpty()) return
-        val could = later.isNotEmpty() && (canPay(scope, payer, Cost(later)) || canPay(scope, payer, Cost(listOf(CostPart.Mana(cost)) + later)))
-        val reserved = if (could) manaWith(scope, payer, later) { mayPay(scope, payer, cost, xCost, it) } else null
-        scope.act.payMana(payer, scope.self, cost, xCost, reserved ?: Mana.Reserved.NONE)
+    // cr 47
+    /** What [cost] reduced by [less] may be, the payer's choice: how its hybrid and Phyrexian symbols are paid is chosen before the reduction applies (CR 118.13b, 118.7a). */
+    private fun less(cost: ManaCost, less: ManaCost): List<ManaCost> = arcanum.engine.casting.Costs.readings(cost, listOf(less to 0))
+
+    /** Pays mana of [cost] with [later] still to pay: a payment that leaves too little for it is refused (CR 118.3, 601.2h), and none such is suggested.
+     * [or]: what may be paid instead of it ([less]). */
+    private fun payMana(scope: Scope, payer: PlayerId, cost: ManaCost, later: List<CostPart>, xCost: Boolean = false, or: List<ManaCost> = emptyList()) {
+        val ways = listOf(cost) + or
+        if (ways.any { Mana.needs(it).isEmpty() }) return
+        val could = later.isNotEmpty() && (canPay(scope, payer, Cost(later)) || ways.any { canPay(scope, payer, Cost(listOf(CostPart.Mana(it)) + later)) })
+        val reserved = if (could) manaWith(scope, payer, later) { ways.any { way -> mayPay(scope, payer, way, xCost, it) } } else null
+        scope.act.payMana(payer, scope.self, cost, xCost, reserved ?: Mana.Reserved.NONE, or)
         if (could) require(canPay(scope, payer, Cost(later))) { NOTHING_LEFT }
     }
 
@@ -450,12 +456,12 @@ internal object Costs {
     }
 
     /** vcube chunk 03: the mana costs of what [part] names, as they are now or last were (CR 608.2h), an {X} in them 0 (CR 107.3h), its reduction
-     * taken off (CR 118.7); null (it can't be paid) when one has no mana cost (CR 118.6) or there is nothing named. */
-    private fun manaCostOf(scope: Scope, part: CostPart.ManaCostOf): ManaCost? {
+     * taken off (CR 118.7), each way that may be paid ([less]); null (it can't be paid) when one has no mana cost (CR 118.6) or there is nothing named. */
+    private fun manaCostOf(scope: Scope, part: CostPart.ManaCostOf): List<ManaCost>? {
         val e = scope.eval()
         val costs = scope.objects(part.objects).ifEmpty { return null }.map { e.characteristics(it)?.manaCost ?: return null }
         val cost = Mana.withX(ManaCost(costs.flatMap { it.symbols }), emptyMap())
-        return part.less?.let { arcanum.engine.casting.Costs.reduce(cost, it) } ?: cost
+        return part.less?.let { less(cost, it) } ?: listOf(cost)
     }
 
     /** tla: untapped artifacts and creatures [payer] could tap for a waterbend cost (CR 701.67a). */
@@ -526,8 +532,8 @@ internal object Costs {
                 payMana(scope, payer, manaCost(scope, part, chosen)!!, later, xCost = hasX(part.cost))
             }
             CostPart.ItsManaCost -> itsManaCost(scope)?.let { payMana(scope, payer, it, later) }
-            is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { payMana(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less), later) }
-            is CostPart.ManaCostOf -> manaCostOf(scope, part)?.let { payMana(scope, payer, it, later) }
+            is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { less(it, part.less) }?.let { payMana(scope, payer, it.first(), later, or = it.drop(1)) }
+            is CostPart.ManaCostOf -> manaCostOf(scope, part)?.let { payMana(scope, payer, it.first(), later, or = it.drop(1)) }
             // Can't be paid (canPay), so never chosen
             is CostPart.Manual, is CostPart.Repeated -> Unit
             CostPart.TapSelf -> scope.self?.let { Actions.tap(act, listOf(it), true, listOf(Meaning.Paid), cause) }
@@ -762,7 +768,7 @@ internal object Costs {
         return when (zone) {
             Zone.Battlefield -> state.phasedIn.filter { scope.eval().controllerOf(it) == payer } // cr 11: CR 702.26b
             // emn sweep: the spells the payer controls, copies of spells among them (CR 109.1, 112.2, 707.10), not those they own
-            Zone.Stack -> state.stack.filter { id -> state.stackItems[id]?.let { it.controller == payer &&
+            Zone.Stack -> state.stack.filter { id -> state.stackItems[id]?.let { scope.eval().controllerOf(id) == payer &&
                 (it.kind == arcanum.engine.state.StackItemKind.Spell || it.kind is arcanum.engine.state.StackItemKind.SpellCopy) } == true }
             Zone.Exile, Zone.Command -> state.cardsIn(zone, null).filter { state.obj(it)?.owner == payer }
             else -> state.cardsIn(zone, payer)

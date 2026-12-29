@@ -7,6 +7,7 @@ import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
+import arcanum.engine.setup.CompanionQuestion
 import arcanum.engine.setup.SetupStage
 import arcanum.engine.state.GameState
 import arcanum.engine.state.PlayerId
@@ -39,6 +40,15 @@ object AutomatumOpening {
             ((input as? Input.SetupAnswer)?.takeIf { it.player == me }?.answer as? Answer.Objects)?.chosen?.size
         } ?: 0
     }
+
+    /** LOB-297, CR 103.2b: the companion [viewer] still chooses on [s], first of their own opening (a deck dealt at random as the game started), whether
+     * it is the open decision or theirs to answer ahead of the other player's; null otherwise. */
+    fun companionOwed(s: GameState, viewer: String): CompanionQuestion? {
+        if (s.turn.number != 0) return null
+        val stage = (s.pending?.continuation as? Continuation.Setup)?.stage as? SetupStage.Declare ?: return null
+        return stage.mulligans.companions[PlayerId(viewer)]
+    }
+    fun companionOwed(play: TableBoard, viewer: String): CompanionQuestion? = play.engine?.state?.let { companionOwed(it, viewer) }
 
     /** TRN-062: the cards [play]'s viewer puts on the bottom now ([bottomOwed], worked out with the board). */
     fun bottomOwed(play: TableBoard): Int = play.values?.openingBottom ?: 0

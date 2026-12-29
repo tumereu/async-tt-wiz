@@ -94,6 +94,11 @@ internal interface Board {
      * stays the same while only events are added ([arcanum.engine.view.ViewCache]). */
     fun readingLog() {}
 
+    // cr 46
+    /** What a permanent entered the battlefield as is read from an event that doesn't say it isn't what is printed on it
+     * ([arcanum.engine.change.Move.entered]), as an event just made doesn't yet. */
+    fun readingEntered() {}
+
     /** eoe: whether a rule matching [mechanic] applies to [id] in the finished view (false part-way through the layers). */
     fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = false
 
@@ -148,8 +153,8 @@ internal data class Context(
     /** reaudit cr 09: the X [tested] is judged with, as a value its caster could announce for it (CR 601.3a, 202.3e), wherever it is. */
     val prospectiveX: Int? = null,
     /** mkm fix: the object an event of the history is read as, as it was at that event (CR 603.4: "if a face-down creature entered
-     * … this turn" is about the creature as it entered, not as it is now): its controller, its statuses and, when it was face down then and isn't
-     * now, its face-down characteristics (CR 708.2a). */
+     * … this turn" is about the creature as it entered, not as it is now): its controller and its statuses; its characteristics then are the
+     * board's ([arcanum.engine.trigger.Entered]). */
     val asOf: GameObject? = null,
     // reaudit2 fixes 05
     /** The permanents that left the battlefield in the event a leaves-the-battlefield trigger is being matched against: still on
@@ -291,7 +296,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // The source's new object after a zone change: bound by a flow that knows the move, else found in the log
         // (only a source that has left has one: the log isn't read for one still there, so a view of "another creature" stays cached)
         Objects.SelfAfter -> ctx.names[SELF_AFTER]?.let { boundObjects(it) }
-            ?: ctx.self?.takeIf { state.obj(it) == null }?.let { board.readingLog(); Lki.newObjects(state, it) }.orEmpty()
+            // cr 46: an ability that triggered on this card itself put into a graveyard or exile "from anywhere", where it is, already is
+            // the new object's (CR 603.6c, 603.10)
+            ?: ctx.self?.let { self ->
+                when {
+                    state.obj(self) == null -> { board.readingLog(); Lki.newObjects(state, self) }
+                    zoneOf(self) != Zone.Battlefield && ctx.event?.objects.orEmpty().any { it.role == arcanum.api.EventRole.After && self in it.ids } -> listOf(self)
+                    else -> emptyList()
+                }
+            }.orEmpty()
         Objects.Tested -> listOfNotNull(ctx.tested)
         // snc: the resolving activated ability, for what was spent to activate it (CR 602.2b)
         Objects.ThisAbility -> listOfNotNull(ctx.stackItem?.id)
@@ -591,15 +604,6 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     fun characteristics(id: ObjectId): Characteristics? = board.characteristics(id)
 
-    /** [then]'s characteristics as of an event when its face-down status has changed since: face down then, the face-down
-     * values (CR 708.2a); null to read them as they are now. */
-    private fun asOfCharacteristics(then: GameObject): Characteristics? {
-        val now = state.obj(then.id) ?: return null
-        if (now.faceDown == then.faceDown || !then.faceDown) return null
-        val face = arcanum.engine.view.Copiable.faceDown(then)
-        return arcanum.engine.view.Copiable.initial(then, listOf(arcanum.engine.view.IndexedFace(0, face)), null)
-    }
-
     /** snc fixes: whether [id] matched [filter] when its characteristics were [then] (a mana's source as it produced the mana,
      * CR 106.3); null: [matches] as it is. */
     fun matchesAsThen(filter: ObjectFilter, id: ObjectId, then: Characteristics?): Boolean =
@@ -608,7 +612,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     fun matches(filter: ObjectFilter, id: ObjectId): Boolean {
         val then = ctx.asOf?.takeIf { it.id == id }
         val o = then ?: state.obj(id)
-        val c = then?.let { asOfCharacteristics(it) } ?: characteristics(id)
+        val c = characteristics(id)
         return when (filter) {
             ObjectFilter.Any -> true
             is ObjectFilter.And -> filter.all.all { matches(it, id) }
@@ -675,8 +679,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 if (filter.each) others.isNotEmpty() && others.all { shares(filter.quality, id, it) } else others.any { shares(filter.quality, id, it) } }
             // msh: a card tested as the spell it would be is controlled by the player who would cast it (CR 601.2a)
             // emn chunk 12: an object of the history read as of its entering is its controller's then ("if a planeswalker entered the battlefield
-            // under your control this turn": not that of a player who took it since, CR 110.2, 603.4)
-            is ObjectFilter.ControlledBy -> (then?.controller ?: controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
+            // under your control this turn": not that of a player who took it since, CR 110.2, 603.4); cr 48: whoever it entered under, not its
+            // controller by default (CR 608.3a)
+            is ObjectFilter.ControlledBy -> (then?.heldBy ?: controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
             is ObjectFilter.OwnedBy -> ownerOf(id)?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
             // emn chunk 01: "a creature card put into a graveyard this way" is never a token put there with it (CR 108.2b, 109.2a)
@@ -1183,7 +1188,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.AsResolved -> value(value.value)
         // While it is being cast, the spell's X is the one announced so far (CR 601.2b, 601.2f)
         is Value.CastX -> objects(value.of).firstNotNullOfOrNull { id ->
-            facts(id)?.x ?: ctx.stackItem?.takeIf { it.id == id }?.announced?.get("X")
+            ctx.prospectiveX?.takeIf { id == ctx.tested } ?: facts(id)?.x ?: ctx.stackItem?.takeIf { it.id == id }?.announced?.get("X")
         } ?: 0
         is Value.SpellsCastBefore -> History.spellsCastBefore(this, objects(value.of), value.spells, value.caster)
         Value.ModesChosen -> ctx.stackItem?.modes?.size ?: 0

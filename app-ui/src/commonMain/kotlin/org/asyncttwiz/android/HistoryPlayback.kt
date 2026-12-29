@@ -44,7 +44,7 @@ fun TableItem.faceTransform(bounds: TableBounds = this.bounds) = cardTransform ?
 /** Receipts, count labels, ownership and disclosure metadata are not motion targets. A dock pile's members are:
  * they have no drawing of their own, so a move between two piles changes nothing else in the scene. */
 // ZON-079: a card of the hand row from another zone animates as itself, apart from its pile's or panel's drawing
-val TableItem.animationId get() = if (kind == TableItemKind.CARD && handZone == null) "card/$cardId" else id
+val TableItem.animationId get() = if (kind == TableItemKind.CARD && !fromElsewhere) "card/$cardId" else id
 val TableScene.animationTargets get() = (items + stackProjections).associate { it.animationId to
     listOf(it.bounds, it.tapped, it.covered, it.faceId, it.cards.takeIf { _ -> it.dockPile }) }
 private val TableItem.dockPile get() = kind == TableItemKind.PILE && zone in DOCK_PILE_ZONES
@@ -299,6 +299,10 @@ class HistorySceneAnimation(initial: TableScene) {
                 // HIS-112 (owner playtest 2026-11-14): a play shown landed here: its entry takes the flying card's place, with
                 // no move or fade of its own
                 start = start + (item.animationId to arrival.copy(alpha = 1f))
+                // HIS-134 (problem report SW4863; owner, 2026-12-29: "they land on top"): the entry it lands on is covered at once; it faded
+                // out over the landed one, which looked as if that one had gone under it
+                if (arrival.alpha == 1f) start = start.filterValues { s -> !(s.item.zone == PlayZone.STACK && s.item.projection &&
+                    s.item.kind == TableItemKind.CARD && s.item.cardId != item.cardId && s.item.animationId !in end && target.stackContains(s.item.cardId)) }
                 continue
             }
             if (item.zone == org.asyncttwiz.protocol.PlayZone.STACK && item.projection &&

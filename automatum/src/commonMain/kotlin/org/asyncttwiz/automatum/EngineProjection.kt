@@ -130,6 +130,13 @@ object EngineProjection {
             cards += PlayCard(id = obj.card.value, definition = digest, owner = obj.owner.value, containerId = stackContainer.id,
                 faceId = faceIdOf(obj, digest), covered = obj.id !in visible, timestamp = obj.timestamp)
         }
+        // A revealed companion (CR 702.139a), outside the game: a card of the board in no zone's list, as a dungeon is, for its player's hand
+        // row and the other player's list of cards they may use from outside their hand
+        for (obj in state.objects.values) if (OffZoneCards.companion(obj)) {
+            val digest = digestOf(obj)
+            cards += PlayCard(id = obj.card.value, definition = digest, owner = obj.owner.value, containerId = stackContainer.id,
+                faceId = faceIdOf(obj, digest), covered = obj.id !in visible, zoneChanges = obj.id.zoneChanges, timestamp = obj.timestamp)
+        }
         for (obj in state.objects.values) {
             val zone = if (obj.zone == Zone.Stack) castFrom[obj.id] ?: Zone.Hand else obj.zone
             val playZone = when (zone) {

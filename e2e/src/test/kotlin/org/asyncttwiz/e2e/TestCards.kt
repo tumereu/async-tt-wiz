@@ -744,6 +744,13 @@ object TestCards {
     val twinning = card("Ember Twinning", "Sorcery", "{0}", "Choose two —\n• You gain life equal to the number of cards in your hand.\n" +
         "• Draw two cards.")
 
+    /** STK-142 (problem report 883YZA, Prismari Command's wording): a free instant whose third mode comes late in its text. */
+    val directive = card("Cinder Directive", "Instant", "{0}", "Choose two —\n• Cinder Directive deals 2 damage to any target.\n" +
+        "• Target player draws two cards, then discards two cards.\n• Target player creates a Treasure token.\n• Destroy target artifact.")
+    /** HIS-248, HIS-254 (fault reports XHRUM5, 2CYVZ5; Mana Drain's delayed trigger): a free sorcery whose ability adds {C}{C} in the
+     * next main phase, after the spell has left. */
+    val prelude = card("Ember Prelude", "Sorcery", "{0}", "You gain 1 life. Add {C}{C} at the beginning of your next main phase this turn.")
+
     /** TBL-123 (problem report S9FE4U, Reckoner Bankbuster): a free artifact whose draw ability removes a charge counter it never gets. */
     val coffer = card("Ember Coffer", "Artifact", "{0}", "{T}: You gain 1 life.\n{2}, {T}, Remove a charge counter from this artifact: Draw a card.")
 
@@ -805,6 +812,11 @@ object TestCards {
         "Vehicle becomes an artifact creature until end of turn.)\nYou may remove a loyalty counter from a planeswalker you control rather than pay this " +
         "Vehicle's crew cost.", "4", "4")
 
+    /** TRN-170 (CR 702.139a): a companion whose condition a deck of Mountains and cheap cards meets, castable from hand for {1}{R}. */
+    val stowaway = card("Ember Stowaway", "Legendary Creature — Cat Nightmare", "{1}{R}",
+        "Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into " +
+            "your hand from outside the game for {3} as a sorcery.)\nHaste", "3", "2")
+
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }
             .onEach { it.isAccessible = true }.map { it.get(this) as TestCard }.sortedBy { it.name }
@@ -812,9 +824,9 @@ object TestCards {
 }
 
 /** A deck: [entries] of cards, in this order (the library's order before the opening shuffle); [side] and [maybe] its Side
- * and Maybe, the cards outside the game (LOB-141). */
+ * and Maybe, the cards outside the game (LOB-141); [companion] the one of them its player chooses as their companion (LOB-293). */
 data class TestDeck(val name: String, val entries: List<Pair<TestCard, Int>>,
-    val side: List<Pair<TestCard, Int>> = emptyList(), val maybe: List<Pair<TestCard, Int>> = emptyList()) {
+    val side: List<Pair<TestCard, Int>> = emptyList(), val maybe: List<Pair<TestCard, Int>> = emptyList(), val companion: TestCard? = null) {
     val size get() = entries.sumOf { it.second }
 
     companion object {

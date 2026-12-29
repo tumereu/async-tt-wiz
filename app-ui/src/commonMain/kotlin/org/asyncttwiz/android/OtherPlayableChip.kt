@@ -51,9 +51,9 @@ import org.asyncttwiz.storage.ArtworkReference
 object OtherPlayableChip {
     /** One listed card: its [name] (or where a hidden one is), its [zone] word (read aloud), its picture ([artwork], none when
      * hidden), the ATW card ([cardId], null when hidden), for Inspect, and its [pile] (whose badge shows in its top-right corner;
-     * none for a zone without a pile, whose word shows under it instead). */
+     * none for a zone without a pile, whose word shows under it instead); [companion]: their revealed companion, badged as such. */
     data class Shown(val name: String, val zone: String, val artwork: ArtworkReference?, val cardId: String? = null,
-        val pile: PlayZone? = null)
+        val pile: PlayZone? = null, val companion: Boolean = false)
 
     /** The chip for [player]'s [count] cards. */
     fun chip(player: String, count: Int) = StateChip(label(player, count), null, StateGlyph.Letters("▶$count"))
@@ -86,6 +86,7 @@ object OtherPlayableChip {
         "exile" -> "Exile"
         "library" -> "Library"
         "command" -> "Command zone"
+        org.asyncttwiz.automatum.OtherPlayable.COMPANION -> "Companion"
         else -> zone.replaceFirstChar { it.uppercase() }
     }
 
@@ -156,8 +157,10 @@ fun OtherPlayableList(cards: List<OtherPlayableChip.Shown>, play: TableBoard?, v
                                 ZoneBadge(pile, r, Modifier.align(Alignment.TopEnd).offset(2.dp, (-2).dp)
                                     .testTag("$ZONE_BADGE_TAG/${pile.name.lowercase()}"))
                             }
+                            if (card.companion) CompanionBadge(zoneBadgeRadius(cardWidth.value),
+                                Modifier.align(Alignment.TopEnd).offset(2.dp, (-2).dp).testTag("$ZONE_BADGE_TAG/companion"))
                         }
-                        if (card.pile == null) Text(card.zone, fontSize = 11.sp, lineHeight = 13.sp, color = Color(0xff5f6368), maxLines = 1)
+                        if (card.pile == null && !card.companion) Text(card.zone, fontSize = 11.sp, lineHeight = 13.sp, color = Color(0xff5f6368), maxLines = 1)
                     }
                 }
             }
@@ -176,6 +179,12 @@ fun ZoneBadge(zone: PlayZone, radius: Float, modifier: Modifier = Modifier) {
     androidx.compose.foundation.Canvas(modifier.size((2 * radius).dp)) {
         drawZoneBadge(zone, radius, radius, radius, density)
     }
+}
+
+/** Owner, 2026-12-29: a revealed companion's badge on its own ([drawCompanionBadge]) of radius [radius] (dp). */
+@Composable
+fun CompanionBadge(radius: Float, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier.size((2 * radius).dp)) { drawCompanionBadge(radius, radius, radius, density) }
 }
 
 /** ZON-136: the chip's ink, a dark shade of the playable cyan. */

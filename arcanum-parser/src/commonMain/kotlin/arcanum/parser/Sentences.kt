@@ -7319,6 +7319,29 @@ internal class Sentences(
                     text = "Choose which go on top of your library (the rest go on the bottom)"),
                 Step.Simultaneously(listOf(put(top, 0), put(Objects.Except(Objects.Each(theirs), top), -1))))))
         }
+        // chunk 04: Phytotitan: a delayed trigger, once, at the next upkeep of the card's owner, whoever controls it (CR 603.7b, 603.7c, 603.7d)
+        M15.RETURN_AT_OWNERS_NEXT_UPKEEP.matchEntire(sentence)?.let { m ->
+            val died = (context.event as? EventPattern.ZoneChange)?.to == Zone.Graveyard && context.it is Objects.EventObject
+            if (!died) return@let
+            val card = Objects.Bound("sacrificed")
+            return listOf(Step.Bind(Objects.EventObject(EventRole.After), card.name), Step.Do(Effect.CreateDelayedTrigger(
+                arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.Upkeep, whose = PlayerFilter.Is(Players.OwnerOf(card)))),
+                Instructions(steps = listOf(Step.Do(Effect.Move(card, Destination(Zone.Battlefield, tapped = m.groupValues[2].isNotEmpty(),
+                    controller = Players.OwnerOf(card)))))))))
+        }
+        return null
+    }
+
+    /** m15: a sentence about what the steps before it did; regexes in [M15]. */
+    private fun m15Modify(sentence: String, steps: List<Step>): List<Step>? {
+        // chunk 04: Nissa, Worldwaker: the lands the search put onto the battlefield (CR 400.7j), with no duration for good (CR 611.2a)
+        M15.THOSE_LANDS_BECOME.matchEntire(sentence)?.let { m ->
+            val effects = steps.mapNotNull { (it as? Step.Do)?.effect }
+            val found = effects.filterIsInstance<Effect.Search>().lastOrNull()?.bind ?: return@let
+            if (effects.none { it is Effect.Move && it.objects == Objects.Bound(found) && it.to.zone == Zone.Battlefield }) return@let
+            val mechanics = dmrBecomePtCreatures(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4]) ?: return@let
+            return steps + Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Bound(found)), arcanum.api.Duration.Indefinitely))
+        }
         return null
     }
 
@@ -13397,6 +13420,7 @@ internal class Sentences(
         rnaModify(sentence, steps, context)?.let { return it } // rna
         xlnModify(sentence, steps, context)?.let { return it } // xln
         domModify(sentence, steps, context)?.let { return it } // dom
+        m15Modify(sentence, steps)?.let { return it } // m15
         rixModify(sentence, steps, context)?.let { return it } // rix
         akhModify(sentence, steps, context)?.let { return it } // akh
         houModify(sentence, steps, context)?.let { return it } // hou
@@ -16031,7 +16055,9 @@ internal class Sentences(
                     ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Value.Of(arcanum.api.NumericProperty.ManaValue, that, arcanum.api.Combine.Single)))
             } else if (sameName != null) Filters.all(Filters.searchedCard(sameName.groupValues[1].removeArticle()) ?: return null,
                     ObjectFilter.SameNameAs(context.it ?: return null))
-                else m.groupValues[1].let { if (it == "any card") "a card" else it }.removeArticle().let { Filters.searchedCard(it) ?: mh2SelfNumberNoun(it.removeSuffix(" card")) }
+                else m.groupValues[1].let { if (it == "any card") "a card" else it }.removeArticle().let { Filters.searchedCard(it) ?: mh2SelfNumberNoun(it.removeSuffix(" card")) ?:
+                        // m15 chunk 04: Yisan: "a creature card with mana value equal to the number of verse counters on Yisan" (as it resolves, CR 608.2h)
+                        counterNoun(it) }
                     ?: return null
             // chunks 32, 42: "reveal it, ", "into your graveyard", "onto the battlefield tapped"
             val to = when (m.groupValues[3]) {
@@ -16167,11 +16193,12 @@ internal class Sentences(
         }
         EACH_PLAYER_SHUFFLES_HAND_AND_GRAVEYARD.matchEntire(sentence)?.let { m ->
             val each = Players.Each(PlayerFilter.Any)
-            return listOf(
+            // m15 chunk 04: Jace, the Living Guildpact: without the draw
+            val draw = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Step.Do(Effect.Draw(each, Value.Fixed(Numbers.count(it) ?: return null))) }
+            return listOfNotNull(
                 Step.Do(Effect.Move(Objects.Each(ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard)))),
                     Destination(Zone.Library))),
-                Step.Do(Effect.Shuffle(each)),
-                Step.Do(Effect.Draw(each, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
+                Step.Do(Effect.Shuffle(each)), draw)
         }
         EXILE_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile))))
@@ -25245,7 +25272,7 @@ internal class Sentences(
         // mkm chunk 01: also "Target opponent creates two 1/1 white Dog creature tokens."
         val TARGET_PLAYER_CREATES = Regex("""(Target player|Target opponent|Another target player) creates (.+ tokens?(?: with .+)?)\.""")
         val RETURN_FROM_GRAVEYARD_TO_HAND = Regex("""Return (another )?target (.+) from your graveyard to your hand\.""")
-        val EACH_PLAYER_SHUFFLES_HAND_AND_GRAVEYARD = Regex("""Each player shuffles their hand and graveyard into their library, then draws (\w+) cards\.""")
+        val EACH_PLAYER_SHUFFLES_HAND_AND_GRAVEYARD = Regex("""Each player shuffles their hand and graveyard into their library(?:, then draws (\w+) cards)?\.""")
         val EXILE_SELF = Regex("""Exile (.+)\.""")
         val LOOK_PUT_N_INTO_HAND_REST_BOTTOM = Regex("""Look at the top (\w+) cards of your library\. Put (\w+) of them into your hand and the rest on the bottom of your library in any order\.""")
         // mom chunk 13: also "Put one of those cards into your hand, one into your graveyard, and one on the bottom of your library."

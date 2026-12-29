@@ -1086,7 +1086,9 @@ internal object Effects {
             PlannedMove(
                 id, dest.zone, deep[id] ?: position, mover,
                 tapped = dest.tapped, faceDown = dest.faceDown, counters = counters, meanings = meaningsOf(from, dest.zone),
-                attachTo = attachTo, transformed = dest.transformed, attacking = attacks, blocking = blocking,
+                // m15 chunk 04, CR 303.4i: attached to nothing there is (phased out, gone): what can never be a host, so an Aura stays where it is and
+                // its controller chooses nothing else for it
+                attachTo = attachTo ?: TargetRef.Object(id).takeIf { dest.attachedTo != null }, transformed = dest.transformed, attacking = attacks, blocking = blocking,
                 randomOrder = dest.randomOrder && dest.zone == Zone.Library && ids.size > 1,
                 entersAs = if (dest.zone == Zone.Battlefield) dest.entersAs else emptyList(),
                 faceDownAs = dest.faceDownAs?.takeIf { dest.faceDown && dest.zone == Zone.Battlefield },

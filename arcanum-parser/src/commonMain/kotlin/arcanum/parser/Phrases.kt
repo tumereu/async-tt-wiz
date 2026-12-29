@@ -1153,6 +1153,10 @@ internal object Events {
             val first = if (m.groupValues[2] == "attacks") EventPattern.Attack(subject) else EventPattern.ZoneChange(subject, to = Zone.Battlefield)
             return listOf(first, second)
         }
+        // m15 chunk 04: Staff of the Death Magus: "you cast a black spell or a Swamp you control enters" (one ability, two events, CR 603.2)
+        M15.CAST_OR_ENTERS.matchEntire(text)?.let { m ->
+            return m.groupValues.drop(1).map { event(it, self) ?: return null }
+        }
         // mid chunk 08: "a creature dies or a creature card is put into a graveyard from a library" (one ability, two events of their own
         // subjects, CR 603.2, 700.4)
         DIES_OR_OTHER_EVENT.matchEntire(text)?.let { m ->
@@ -1261,7 +1265,9 @@ internal object Events {
             if (m.groupValues[1] == "enchanted player")
                 return EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(players = PlayerFilter.Is(Players.AttachedTo(Objects.Self))), per = arcanum.api.DamageOccurrence.Recipient)
             return EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(objects = subject(m.groupValues[1], self) ?: return null),
-                excess = m.groupValues[2].isNotEmpty(), per = arcanum.api.DamageOccurrence.Recipient)
+                excess = m.groupValues[2] == "excess ",
+                // m15 chunk 04: Wall of Essence: "this creature is dealt combat damage" (CR 510.2)
+                combat = when (m.groupValues[2]) { "combat " -> true; "noncombat " -> false; else -> null }, per = arcanum.api.DamageOccurrence.Recipient)
         }
         // dsk chunk 08: "you cast an instant or sorcery spell that targets only a single creature you control", "you gain life",
         // "you lose life"
@@ -1328,7 +1334,9 @@ internal object Events {
         }
         // otj chunk 08, one chunk 04: "this Equipment becomes attached to a creature" (CR 701.3a; the attachment is the event's object)
         BECOMES_ATTACHED.matchEntire(text)?.let { m ->
-            val to = Filters.noun(m.groupValues[2]) ?: return null
+            // m15 chunk 04: Brood Keeper: "an Aura becomes attached to this creature"
+            val to = if (m.groupValues[2].isNotEmpty()) Filters.noun(m.groupValues[3]) ?: return null
+                else subject(m.groupValues[3], self)?.takeIf { it == ObjectFilter.Is(Objects.Self) } ?: return null
             return EventPattern.Attach(subject(m.groupValues[1], self) ?: return null, to = to)
         }
         BECOMES_UNATTACHED.matchEntire(text)?.let { m ->
@@ -1757,7 +1765,7 @@ internal object Events {
     // mid chunk 08: also "a creature card is put into a graveyard from a library" (anyone's)
     private val PUT_INTO_YOUR_GRAVEYARD_FROM_LIBRARY = Regex("""(.+) (?:is|are) put into (your|an opponent's|a) graveyard from (?:your|their|a) library""")
     // dsk chunk 10
-    private val IS_DEALT_DAMAGE = Regex("""(.+) is dealt (excess )?damage""") // khm chunk 11: Aegar, "is dealt excess damage" (CR 120.4a)
+    private val IS_DEALT_DAMAGE = Regex("""(.+) is dealt (excess |combat |noncombat )?damage""") // khm chunk 11: Aegar, "is dealt excess damage" (CR 120.4a)
     private val A_SOURCE_DEALS_DAMAGE_TO = Regex("""a source deals damage to (.+)""")
     // dsk chunk 08
     private val YOU_CAST_SPELL_THAT = Regex("""you cast (an?|another) ((?:.+ )?spell that(?: |'s ).+)""") // mom chunk 01: also "a spell that's exactly two colors"; woe chunk 10: "spell that's white, blue, black, or red"
@@ -1807,7 +1815,7 @@ internal object Events {
     private val PLAYER_TAPS_FOR_MANA = Regex("""a player taps (.+) for mana""")
     // chunk 20
     private val BECOMES_UNATTACHED = Regex("""(.+) becomes unattached from an? (.+)""")
-    private val BECOMES_ATTACHED = Regex("""(.+) becomes attached to an? (.+)""")
+    private val BECOMES_ATTACHED = Regex("""(.+) becomes attached to (an? )?(.+)""")
     // chunk 21
     private val ENTERS_OR_LEAVES = Regex("""(.+) enters or (leaves the battlefield|is put into a graveyard from the battlefield)""")
     private val ATTACKS_OR_BLOCKS = Regex("""(.+) attacks or blocks""")

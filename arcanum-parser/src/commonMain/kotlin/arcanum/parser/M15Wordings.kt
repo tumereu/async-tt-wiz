@@ -43,4 +43,13 @@ internal object M15 {
 
     // m15 chunk 04: Aetherspouts: "For each attacking creature, its owner puts it on their choice of the top or bottom of their library."
     val EACH_OWNER_PUTS_TOP_OR_BOTTOM = Regex("""For each (.+), its owner puts it on their choice of the top or bottom of their library\.""")
+
+    // m15 chunk 04: Staff of the Death Magus: "you cast a black spell or a Swamp you control enters"
+    val CAST_OR_ENTERS = Regex("""(you cast an? \S+ spell) or (an? .+ you control enters)""")
+
+    // m15 chunk 04: Phytotitan: "return it to the battlefield tapped under its owner's control at the beginning of their next upkeep."
+    val RETURN_AT_OWNERS_NEXT_UPKEEP = Regex("""[Rr]eturn (it|that card) to the battlefield( tapped)? under its owner's control at the beginning of their next upkeep\.""")
+
+    // m15 chunk 04: Nissa, Worldwaker: "Those lands become 4/4 Elemental creatures with trample." after a search that put them onto the battlefield
+    val THOSE_LANDS_BECOME = Regex("""Those lands become (\d+)/(\d+) ((?:[A-Z]\w+ )*)creatures(?: with ([a-z ,]+?))?\.""")
 }

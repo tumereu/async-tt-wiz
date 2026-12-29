@@ -480,7 +480,12 @@ internal object Options {
         is Decision.ChooseNumber -> (if (pending.continuation is Continuation.Announcing && d.max != null) (d.min..d.max).toList()
             else listOfNotNull(d.min, d.max)).map { Answer.Number(it) }
         is Decision.ManaPayment -> if (d.suggestion.isNotEmpty()) listOf(Answer.ManaPayment(d.suggestion)) else emptyList()
-        is Decision.Divide -> if (d.among.isNotEmpty()) {
+        // cr 46: with a most for each: as much as may be to one after another, from each of them first
+        is Decision.Divide -> if (d.most.isNotEmpty()) d.among.indices.map { i ->
+            var left = d.amount
+            val shares = (d.among.drop(i) + d.among.take(i)).associateWith { t -> minOf(left, d.most(t)).also { left -= it } }
+            Answer.Division(d.among.map { Share(it, shares.getValue(it)) })
+        } else if (d.among.isNotEmpty()) {
             listOfNotNull(d.suggested.takeIf { it.isNotEmpty() }?.let { Answer.Division(it) },
                 Answer.Division(evenly(d.amount, d)), Answer.Division(toFirst(d)))
         } else emptyList()

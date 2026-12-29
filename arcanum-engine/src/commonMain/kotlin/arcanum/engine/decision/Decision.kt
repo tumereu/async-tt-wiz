@@ -300,13 +300,18 @@ sealed interface Decision {
     /** Divide [amount] among [among], at least [minEach] each (CR 601.2d); also assigning an attacker's combat damage
      * among its blockers (CR 510.1c–d), where [lethal] says what each needs before the next can get damage beyond it
      * and the defending player or planeswalker may be among [among] for trample; [suggested] is a legal division to
-     * offer first (combat: lethal damage to each in turn, the rest to the defender with trample, else to the first). */
+     * offer first (combat: lethal damage to each in turn, the rest to the defender with trample, else to the first). [most]: the most each may
+     * get (none listed: any amount); [prompt]: what is divided, when it isn't what the source's text says it divides: a prevention shield's
+     * [amount] among the sources of simultaneous damage, no more than each deals (CR 615.7). */
     @Serializable @SerialName("divide")
     data class Divide(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val amount: Int, val among: List<TargetRef>, val minEach: Int, val lethal: List<Share> = emptyList(),
-        val suggested: List<Share> = emptyList(),
-    ) : Decision
+        val suggested: List<Share> = emptyList(), val most: List<Share> = emptyList(), val prompt: String? = null,
+    ) : Decision {
+        /** The most [target] may get. */
+        fun most(target: TargetRef): Int = most.firstOrNull { it.target == target }?.amount ?: amount
+    }
 
     /** Order triggered abilities that triggered at once (CR 603.3b): the first in [Answer.Order] goes on the Stack first. */
     @Serializable @SerialName("order-triggers")

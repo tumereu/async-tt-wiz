@@ -58,6 +58,41 @@ class CastLogTextTest {
         } finally { org.asyncttwiz.protocol.Faults.sink = sink }
     }
 
+    // HIS-246, HIS-248, HIS-254, HIS-062, CR 603.7d, 106.3 (fault reports XHRUM5 "trigger source without a name", 2CYVZ5 "mana source without
+    // a name"): a delayed trigger's spell, gone before the events read (Departed.NONE, the engine's last known information dropped), is named
+    // in the trigger's line and as the source of its mana, for both players; and by a Stack item's snapshot in the loaded events
+    @Test fun aDelayedTriggersSpellGoneBeforeTheLoadedEventsIsNamed() {
+        val f = CastLogFixture(prelude = true)
+        val spell = f.prelude!!
+        f.cast(spell, sources = listOf(f.mountain))
+        f.pass(); f.pass()
+        assertEquals(21, f.state.player(f.alice).life, "the Prelude resolved")
+        f.toMainTwo()
+        val triggered = f.events.last { e -> e.engine!!.changes.any { it is arcanum.engine.change.Change.StackItemAdded } }
+        f.pass(); f.pass()
+        assertEquals(2, f.state.player(f.alice).manaPool.size, "its mana")
+        val toll = f.cast(f.toll, sources = listOf(f.forest)) { d -> when (d) {
+            is Decision.ChooseObjects -> Answer.Objects(listOf(f.spare))
+            is Decision.ManaPayment -> Answer.ManaPayment(listOf(d.options.filterIsInstance<arcanum.engine.decision.ManaUse.Pool>().first(),
+                d.options.filterIsInstance<arcanum.engine.decision.ManaUse.Ability>().first { it.source == f.treasure && it.color == arcanum.api.Color.Red }))
+            else -> null
+        } }
+        val s = f.state
+        val later = arcanum.engine.state.GameState.of(players = s.players, objects = s.objects, battlefield = s.battlefield,
+            exile = s.exile, turn = s.turn)
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            for (viewer in listOf("alice", "bob")) for (departed in listOf(Departed.NONE, Departed.of(listOf(triggered, toll)))) {
+                fun under(e: org.asyncttwiz.protocol.game.GameEvent) = EngineConsequences.of(e, later, viewer, f.names, departed).map { it.text }
+                assertTrue("Ember Prelude's ability triggered" in under(triggered), "$viewer: ${under(triggered)}")
+                assertTrue("Paid with Ember Prelude and a Treasure" in under(toll) || "Paid with Ember Prelude and Treasure" in under(toll), "$viewer: ${under(toll)}")
+            }
+            assertEquals(emptyList(), faults.map { it.key })
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
     // HIS-246 (owner 2026-11-29): what the costs didn't say stays: the sacrificed Pup's dies trigger, though not "Ash Pup died"
     @Test fun aSacrificedCreaturesTriggerStaysUnderTheLine() {
         val f = CastLogFixture(pupDies = true)

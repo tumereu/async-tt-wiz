@@ -299,6 +299,10 @@ class HistorySceneAnimation(initial: TableScene) {
                 // HIS-112 (owner playtest 2026-11-14): a play shown landed here: its entry takes the flying card's place, with
                 // no move or fade of its own
                 start = start + (item.animationId to arrival.copy(alpha = 1f))
+                // HIS-134 (problem report SW4863; owner, 2026-12-29: "they land on top"): the entry it lands on is covered at once; it faded
+                // out over the landed one, which looked as if that one had gone under it
+                if (arrival.alpha == 1f) start = start.filterValues { s -> !(s.item.zone == PlayZone.STACK && s.item.projection &&
+                    s.item.kind == TableItemKind.CARD && s.item.cardId != item.cardId && s.item.animationId !in end && target.stackContains(s.item.cardId)) }
                 continue
             }
             if (item.zone == org.asyncttwiz.protocol.PlayZone.STACK && item.projection &&

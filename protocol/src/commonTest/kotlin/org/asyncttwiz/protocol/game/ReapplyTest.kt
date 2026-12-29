@@ -40,7 +40,7 @@ class ReapplyTest {
     private fun hand(model: GameModel, p: PlayerId, name: String): ObjectId =
         model.engine.player(p).hand.first { model.engine.obj(it)?.definition?.faces?.first()?.name == name }
 
-    /** Alice keeps, then assumes Bob's keep (HIS-096, HIS-183: a press of Assume keep) and passes to her first main phase. */
+    /** Alice keeps, then assumes Bob's keep (HIS-096, HIS-183: a press of Premove turn 1) and passes to her first main phase. */
     private fun AsyncServer.keepAndPlay() {
         act(alice, Input.Answer(pending()!!.id, Answer.Option("Keep"))).getOrThrow()
         assumeKeep()
@@ -263,9 +263,9 @@ class ReapplyTest {
         assertEquals(1, server.state().engine.battlefield.size)
     }
 
-    // HIS-115, HIS-193, HIS-117, TRN-070: on the devices: Alice presses Assume keep and casts an Ember Cub; Bob's playback stops before
+    // HIS-115, HIS-193, HIS-117, TRN-070: on the devices: Alice presses Premove turn 1 and casts an Ember Cub; Bob's playback stops before
     // the assumed keep (nothing of her turn shown), and his Mulligan there re-applies her line: her table doesn't go back
-    // ("Bob took a mulligan · your turn stands"), her local head moves to the event made from hers, and his playback stops
+    // and she is told nothing (HIS-193; owner, 2026-12-29), her local head moves to the event made from hers, and his playback stops
     // before the assumption made again (his mulligan owes a card: its stand-in bottom choice first)
     @Test
     fun theDevicesFollowAReapply() {
@@ -295,8 +295,7 @@ class ReapplyTest {
         assertEquals(1, sim.reapplies)
         sim.deliver(alice)
         val notes = a.notes()
-        assertTrue(notes.any { it is GameDevice.Note.Stands && it.mulligan }, "her turn stands: $notes")
-        assertTrue(notes.none { it is GameDevice.Note.Branched }, "no take-back: $notes")
+        assertTrue(notes.isEmpty(), "no note, no take-back: $notes")
         assertEquals(cubs, a.model.engine.battlefield.size, "her Cub stays")
         assertEquals(sim.server.head, a.session.localHead)
         assertTrue(a.session.events.last().carriedFrom != null)
@@ -307,7 +306,7 @@ class ReapplyTest {
         assertTrue(sim.equivalence().isEmpty(), sim.equivalence().toString())
     }
 
-    // HIS-096, HIS-183, HIS-184, I-D56 §3: Assume keep only by the starting player once their own opening is done, and only as the keep (or
+    // HIS-096, HIS-183, HIS-184, I-D56 §3: Premove turn 1 only by the starting player once their own opening is done, and only as the keep (or
     // the stand-in bottom) of Bob's open decision
     @Test
     fun assumeKeepIsRefusedWhereItIsntAllowed() {
@@ -513,7 +512,7 @@ class ReapplyTest {
         assertEquals(arcanum.engine.setup.GameResult.Won(aliceConcedes.bob), Engine.result(aliceConcedes.state().engine))
     }
 
-    /** On the devices: Alice keeps and presses Assume keep, her phone playing on to her Main 1; Bob's device delivered. */
+    /** On the devices: Alice keeps and presses Premove turn 1, her phone playing on to her Main 1; Bob's device delivered. */
     private fun DeviceSim.aliceOnAssumedKeep(): Pair<GameDevice, GameDevice> {
         start(alice, mode = ResponseMode.Normal, alwaysAssume = true)
         val a = device(alice); val b = device(bob)
@@ -768,7 +767,7 @@ class ReapplyTest {
         assertTrue(sim.equivalence().isEmpty(), sim.equivalence().toString())
     }
 
-    // HIS-115: Bob's declaration and Alice's Assume keep cross: whichever the server takes first stands
+    // HIS-115: Bob's declaration and Alice's Premove turn 1 cross: whichever the server takes first stands
     @Test
     fun assumeKeepCrossingBobsMulliganIsStale() {
         val server = game(List(40) { "Mountain" })

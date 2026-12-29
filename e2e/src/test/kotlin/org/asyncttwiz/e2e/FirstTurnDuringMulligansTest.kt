@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 /**
  * The first turn during the other player's mulligans (owner, 2026-11-15; TRN-027, TRN-124, HIS-115, HIS-193, HIS-194, HIS-116, HIS-117, HIS-197): Alice keeps
- * while Bob hasn't opened the game, presses Assume keep and plays her turn 1. Bob's game stays in his opening, showing
+ * while Bob hasn't opened the game, presses Premove turn 1 and plays her turn 1. Bob's game stays in his opening, showing
  * nothing of her turn, until he keeps; his Keep confirms her turn, his Mulligan makes it again on top of his new hand,
  * standing as far as it comes out the same for her and taken back from her first action that doesn't.
  */
@@ -36,17 +36,17 @@ class FirstTurnDuringMulligansTest : E2e() {
         }
     }
 
-    /** Alice opens the game alone, keeps, presses Assume keep (her phone never assumes it by itself, even with "Always
+    /** Alice opens the game alone, keeps, presses Premove turn 1 (her phone never assumes it by itself, even with "Always
      * assume resolves") and is in her Main 1; Bob's app is up, the game not opened. */
     private fun aliceAssumesBobsKeep(aliceDeck: TestDeck, bobDeck: TestDeck = TestDeck.thirds(), deal: Deal.(TestAccount, TestAccount) -> Boolean) {
         startGame(aliceDeck, bobDeck, aliceSettings = PlaySettings(assume = AssumeResolves.Always), deal = deal)
         watchBobsLag()
         alice.openGame(game, this)
         alice.tap("Keep")
-        waitUntil("Assume keep on Alice's main button") { alice.showsControl("Assume keep") }
+        waitUntil("Premove turn 1 on Alice's main button") { alice.showsControl("Premove turn 1") }
         assertEquals(0, alice.state.turn.number, "nothing assumed by itself")
-        alice.tap("Assume keep")
-        waitUntil("Alice's Main 1 on her Assume keep") { alice.inOwnMain() }
+        alice.tap("Premove turn 1")
+        waitUntil("Alice's Main 1 on her Premove turn 1") { alice.inOwnMain() }
     }
 
     private fun alicePlaysMountainAndCub() {
@@ -65,6 +65,12 @@ class FirstTurnDuringMulligansTest : E2e() {
         assertEquals(0, bob.state.turn.number)
         assertTrue(bob.state.player(alice.me).hand.size == 7 && bob.state.battlefield.isEmpty(), "Bob sees nothing of her turn")
     }
+
+    /** HIS-115: the other player's opening move made Alice's turn again on her phone, and what she shows is on it. */
+    private fun madeAgain() = alice.engine { device.session.events.any { it.carriedFrom != null } && device.session.pending.isEmpty() }
+
+    /** HIS-193 (owner, 2026-12-29): a turn that stands after Bob's mulligan shows no note, then or later. */
+    private fun assertNoStandsNote() = assertTrue(!alice.told("took a mulligan") && !alice.told("turn stands"), "HIS-193: no note: ${alice.shownTexts}")
 
     private fun handNames(player: E2ePlayer): List<String> = player.state.let { s -> s.player(player.me).hand.map { cardName(s, it) ?: "?" } }.sorted()
 
@@ -157,7 +163,7 @@ class FirstTurnDuringMulligansTest : E2e() {
         alicePlaysMountainAndCub()
         bobOpens()
         bob.tap("Mulligan")
-        waitUntil("Alice told her turn stands") { alice.told("${bob.name} took a mulligan · your turn stands") }
+        waitUntil("her turn made again on her phone") { madeAgain() }
         alice.tap("Undo")
         waitUntil("the Cub back in Alice's hand, on the server too") {
             alice.field("Ember Cub").isEmpty() && alice.hand("Ember Cub").isNotEmpty() && alice.engine { device.session.pending.isEmpty() } &&
@@ -174,11 +180,12 @@ class FirstTurnDuringMulligansTest : E2e() {
         }
         assertTrue(bob.state.battlefield.none { cardName(bob.state, it) == "Ember Cub" }, "no Cub")
         assertTrue(bob.leaks.shown.none { e -> e.engine?.steps.orEmpty().any { it.input is Input.Cast } }, "Bob never saw the Cub cast")
+        assertNoStandsNote()
         assertNothingLeaked()
     }
 
     // HIS-115, HIS-193, HIS-194, HIS-116 (spec §8 scenario 9): Alice plays a Mountain and casts Ember Echo at Bob (seven cards in his hand: seven
-    // damage). His free mulligan keeps seven cards: her turn stands ("your turn stands"), his life still 13 on her table. His
+    // damage). His free mulligan keeps seven cards: her turn stands (with no note), his life still 13 on her table. His
     // mulligan to six: the Echo is taken back from its cast (with no note, HIS-185), the Mountain stays, his life is 20
     // again; Bob, still deciding, sees none of it
     @Test fun aCountOfTheOpponentsHandStandsOnlyWhileItIsTheSame() {
@@ -190,8 +197,9 @@ class FirstTurnDuringMulligansTest : E2e() {
         assertEquals(13, alice.state.player(bob.me).life, "seven damage")
         bobOpens()
         bob.tap("Mulligan")
-        waitUntil("Alice told her turn stands") { alice.told("${bob.name} took a mulligan · your turn stands") }
+        waitUntil("her turn made again on her phone") { madeAgain() }
         assertEquals(13, alice.state.player(bob.me).life, "seven cards either way")
+        assertNoStandsNote()
         waitUntil("Bob in his opening with his second hand") { mulligans(bob).size == 1 && bob.engine { device.session.pending.isEmpty() } && bob.showsEnabledControl("Mulligan") }
         bob.tap("Mulligan")
         waitUntil("her Echo taken back on Alice's device") { alice.branchLogged() }
@@ -234,7 +242,7 @@ class FirstTurnDuringMulligansTest : E2e() {
         assertNothingLeaked()
     }
 
-    // HIS-115, HIS-196, HIS-087, HIS-204 (spec §3.6): Bob mulligans twice (the second owes a card to the bottom); Alice presses Assume keep and
+    // HIS-115, HIS-196, HIS-087, HIS-204 (spec §3.6): Bob mulligans twice (the second owes a card to the bottom); Alice presses Premove turn 1 and
     // plays a Mountain and an Ember Cub; Bob puts a card on the bottom (her turn made again on it) and then taps Undo: free
     // (it showed him nothing new; her turn after it isn't taken back), he is at his bottom choice again, and her turn is made
     // again on that point and stands, her table not going back; he still sees nothing of it until he keeps
@@ -252,9 +260,9 @@ class FirstTurnDuringMulligansTest : E2e() {
             bob.tap("Mulligan")
         }
         waitUntil("the bottom of Bob's second mulligan asked") { mulligans(bob).size == 2 && bob.shows(panels) }
-        waitUntil("Assume keep on Alice's main button") { mulligans(alice).size == 2 && alice.showsControl("Assume keep") }
-        alice.tap("Assume keep")
-        waitUntil("Alice's Main 1 on her Assume keep") { alice.inOwnMain() }
+        waitUntil("Premove turn 1 on Alice's main button") { mulligans(alice).size == 2 && alice.showsControl("Premove turn 1") }
+        alice.tap("Premove turn 1")
+        waitUntil("Alice's Main 1 on her Premove turn 1") { alice.inOwnMain() }
         alicePlaysMountainAndCub()
         fun bottomOne() {
             val hand = bob.state.player(bob.me).hand.toList()
@@ -310,7 +318,7 @@ class FirstTurnDuringMulligansTest : E2e() {
     }
 
     // HIS-115, HIS-193, HIS-116, HIS-117: Bob mulligans (the first is free): Alice's turn comes out the same and stands: her table
-    // doesn't go back, "Bob took a mulligan · your turn stands"; Bob is in his opening again with a new hand and sees
+    // doesn't go back and no note shows (owner, 2026-12-29); Bob is in his opening again with a new hand and sees
     // nothing until he keeps
     @Test fun bobsMulliganLeavesTheTurnStanding() {
         aliceAssumesBobsKeep(TestDeck.thirds()) { a, _ -> "Mountain" in hand(a) && "Ember Cub" in hand(a) }
@@ -318,9 +326,8 @@ class FirstTurnDuringMulligansTest : E2e() {
         val bobsHand = alice.state.player(bob.me).hand.toList()
         bobOpens()
         bob.tap("Mulligan")
-        waitUntil("Alice told her turn stands") { alice.told("${bob.name} took a mulligan · your turn stands") }
+        waitUntil("her turn made again on her phone") { madeAgain() }
         assertTrue(alice.field("Mountain").isNotEmpty() && alice.field("Ember Cub").isNotEmpty(), "her turn stays on her table")
-        assertTrue(alice.engine { device.session.events }.any { it.carriedFrom != null }, "made again")
         assertTrue(!alice.refusalSeen, "nothing refused: ${alice.shownTexts}")
         waitUntil("Bob in his opening with a new hand") {
             bob.showsControl("Keep") && bob.state.player(bob.me).hand.toList() != bobsHand && bob.state.turn.number == 0
@@ -331,13 +338,14 @@ class FirstTurnDuringMulligansTest : E2e() {
             if (bob.showsWatch()) bob.tapToWatch()
             bob.state.battlefield.any { cardName(bob.state, it) == "Ember Cub" }
         }
+        assertNoStandsNote()
         assertTrue(lag.isEmpty(), "Bob saw her turn before keeping: $lag")
     }
 
     // HIS-115, HIS-116, TRN-124 (problem report QJL33K): Alice plays a Mountain, casts Ember Communion (a look at her top four
     // cards), picks the Mountain among them on its panel and holds End turn. Bob mulligans twice and bottoms a card: each makes
     // her turn again and it stands (nothing of it depended on his hand or library): the Mountain she took stays in her hand,
-    // the choice never opens again, "Bob took a mulligan · your turn stands", and it is still Bob's turn
+    // the choice never opens again, no note shows, and it is still Bob's turn
     @Test fun aLookAtTopChoiceStandsThroughTwoMulligans() {
         aliceAssumesBobsKeep(TestDeck("Communions", listOf(TestCards.mountain to 20, TestCards.communion to 20))) { a, _ ->
             "Mountain" in hand(a) && "Ember Communion" in hand(a) && "Mountain" in library(a).take(4) }
@@ -368,7 +376,7 @@ class FirstTurnDuringMulligansTest : E2e() {
         assertTrue(before >= 5, "her actions: ${actions()}")
         bobOpens()
         bob.tap("Mulligan")
-        waitUntil("Alice told her turn stands") { alice.told("${bob.name} took a mulligan · your turn stands") }
+        waitUntil("her turn made again on her phone") { madeAgain() }
         waitUntil("Bob in his opening with his second hand") {
             mulligans(bob).size == 1 && bob.engine { device.session.pending.isEmpty() } && bob.showsEnabledControl("Mulligan")
         }
@@ -393,6 +401,7 @@ class FirstTurnDuringMulligansTest : E2e() {
         assertEquals(hand, handNames(alice), "the Mountain she took still in her hand")
         assertTrue(alice.state.pending == null && !alice.shows(inChoice), "no choice open again: ${alice.screen()}")
         assertEquals(bob.me, alice.state.turn.active, "still Bob's turn")
+        assertNoStandsNote()
         assertTrue(!alice.refusalSeen, "nothing refused: ${alice.shownTexts}")
         assertNothingLeaked()
     }

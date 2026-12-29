@@ -160,7 +160,7 @@ class GameDeviceTest {
     }
 
     // TRN-027, TRN-124, TRN-070, TRN-161, HIS-096, HIS-183 (owner, 2026-11-15): the starting player's device never assumes the other player's opening
-    // keep by itself, with "Always assume resolves" on or off: it waits for it with Assume keep on the main button, and turn
+    // keep by itself, with "Always assume resolves" on or off: it waits for it with Premove turn 1 on the main button, and turn
     // 1 begins on their own keep
     @Test
     fun theOpeningKeepIsAssumedOnlyByAPress() {
@@ -183,7 +183,7 @@ class GameDeviceTest {
         }
     }
 
-    // TRN-070, HIS-096, HIS-183, HIS-117, HIS-197: a press of Assume keep makes the assumed keep and the starting player's turn-1 controls
+    // TRN-070, HIS-096, HIS-183, HIS-117, HIS-197: a press of Premove turn 1 makes the assumed keep and the starting player's turn-1 controls
     // follow at once; the other player's playback stops before it, and their Keep confirms it
     @Test
     fun assumeKeepIsAPressAndTheOtherPlayerStopsBeforeIt() {

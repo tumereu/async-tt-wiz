@@ -13,8 +13,10 @@ import androidx.compose.ui.test.performScrollTo
 import org.asyncttwiz.android.COMPANION_OK_TAG
 import org.asyncttwiz.android.COMPANION_OPTION_TAG
 import org.asyncttwiz.android.ZONE_BADGE_TAG
+import arcanum.engine.state.PlayerId
 import org.asyncttwiz.protocol.GameAction
 import org.asyncttwiz.protocol.GameLifecycle
+import org.asyncttwiz.protocol.game.EngineJson
 import org.asyncttwiz.protocol.game.GameDevice
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -136,9 +138,9 @@ class CompanionTest : E2e() {
         assertFalse(alice.shows(hasContentDescription("your companion", substring = true)), "none in her hand row: ${alice.screen()}")
     }
 
-    /** A Random game with Alice's lent [decks], Alice starting, dealt so that [wanted] is Bob's deck when given (whose it is comes out at random);
+    /** A Random game with Alice's lent [decks], Alice starting, dealt until Bob has the one with a Side when [bobsHasSide] (whose it is comes out at random);
      * both at its table. */
-    private fun randomGame(decks: List<TestDeck>, sameDeck: Boolean, wanted: String? = null) {
+    private fun randomGame(decks: List<TestDeck>, sameDeck: Boolean, bobsHasSide: Boolean = false) {
         launchPlayers()
         val (a, b) = alice.account to bob.account
         val box = ServerSetup.category(a, "Battle box")
@@ -151,12 +153,13 @@ class CompanionTest : E2e() {
             game = ServerSetup.invite(a, b, "E2E random companions $n ${java.util.UUID.randomUUID().toString().take(6)}")
             accepted(a, GameAction.SetDeckSettings(settings), GameAction.SetStarter(org.asyncttwiz.protocol.StarterChoice(a.id)), GameAction.Ready)
             accepted(b, GameAction.AcceptInvitation, GameAction.Ready)
-            // As Bob sees it: his deck is his to see
             val head = ServerSetup.head(b, game.id)
             game = head.summary
             assertEquals(GameLifecycle.ACTIVE, game.lifecycle)
-            if (wanted == null || head.preparation?.players?.single { it.accountId == b.id }?.deck?.name == wanted) break
-            check(n < 30) { "Bob was never dealt $wanted" }
+            // The one deck with cards outside the game tells whose is whose
+            val engine = checkNotNull(head.engine).let { EngineJson(EngineJson.decodeDefinitions(it.definitions)).decodeModel(it.state).engine }
+            if (!bobsHasSide || engine.player(PlayerId(b.id)).outside.isNotEmpty()) break
+            check(n < 30) { "Bob was never dealt the deck with a Side" }
         }
         alice.openGame(game, this)
         bob.openGame(game, this)
@@ -187,7 +190,7 @@ class CompanionTest : E2e() {
     // while his question is open Alice has her hand and her Keep and Mulligan, keeps, assumes his opening and plays a Mountain in turn 1; the
     // companion he takes then is shown to her and her turn stands
     @Test fun aCompanionToChooseHoldsBackNobody() {
-        randomGame(listOf(stowaways(), TestDeck("Mountains", listOf(TestCards.mountain to 40))), sameDeck = false, wanted = "Stowaways")
+        randomGame(listOf(stowaways(), TestDeck("Mountains", listOf(TestCards.mountain to 40))), sameDeck = false, bobsHasSide = true)
         waitUntil("Alice's hand and her Keep and Mulligan while Bob chooses: ${alice.screen()}", along = listOf(bob)) {
             alice.showsControl("Keep") && alice.showsControl("Mulligan") && alice.state.player(alice.me).hand.size == 7
         }

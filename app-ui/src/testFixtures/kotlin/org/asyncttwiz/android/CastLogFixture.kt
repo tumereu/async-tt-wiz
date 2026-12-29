@@ -35,9 +35,10 @@ import org.asyncttwiz.protocol.game.GameEvent
  * Blaze ({X}{R}, kicker {1}, a creature sacrificed as it is cast: X damage to any target), Ember Charm (choose one: 2 damage to
  * any target, or you gain 3 life), Ember Toll ({1}{R}, discard a card and pay 2 life as it is cast: draw two cards) and Vahor's
  * Ember Defiler's granted cost (red permanent spells may cost 2 life and {R} less, the Defilers' wording); Bob has an Ember Cub.
- * Alice's Ash Pup may have a dies trigger ([pupDies]).
+ * Alice's Ash Pup may have a dies trigger ([pupDies]). With [prelude] Alice has an Ember Prelude, whose delayed trigger adds {C}{C} in her
+ * Main 2 ([pass], [toMainTwo]).
  */
-class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boolean = false, freeCasts: Boolean = false) {
+class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boolean = false, freeCasts: Boolean = false, prelude: Boolean = false) {
     val alice = PlayerId("alice")
     val bob = PlayerId("bob")
     val names = mapOf("alice" to "Alice", "bob" to "Bob")
@@ -84,6 +85,10 @@ class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boo
     val mind = if (freeCasts) add(alice, Zone.Battlefield, card("Ember Mind", "{7}{U}", "Enchantment",
         "You may cast spells from your hand without paying their mana costs.")) else null
 
+    /** With [prelude]: a sorcery whose delayed trigger, once it has left, adds mana (CR 603.7d). */
+    val prelude = if (prelude) add(alice, Zone.Hand, card("Ember Prelude", "{R}", "Sorcery",
+        "You gain 1 life. Add {C}{C} at the beginning of your next main phase this turn.")) else null
+
     /** The board as it now is. */
     val state: GameState = GameState.of(
         players = listOf(PlayerState(alice, aliceLife, hand = hands[alice].orEmpty(), library = List(5) { lib(it) },
@@ -118,6 +123,18 @@ class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boo
     fun activate(source: ObjectId): GameEvent {
         val input = Engine.options(state, alice, EnginePreferences.of(state)).filterIsInstance<Input.Activate>().first { it.source == source }
         return record(input, null, null) { null }
+    }
+
+    /** The player with priority passes it; the event. */
+    fun pass(): GameEvent = record(Input.PassPriority(requireNotNull(state.priority.holder)), null, null) { null }
+
+    /** Both pass, attacking and blocking with nothing, until Alice's Main 2. */
+    fun toMainTwo() {
+        while (state.turn.step != TurnStep.PostcombatMain) {
+            if (state.priority.holder != null) pass()
+            else record(listOf(alice, bob).flatMap { Engine.options(state, it, EnginePreferences.of(state)) }.first {
+                (it is Input.DeclareAttackers && it.attacks.isEmpty()) || (it is Input.DeclareBlockers && it.blocks.isEmpty()) }, null, null) { null }
+        }
     }
 
     private fun record(input: Input, target: TargetRef?, sources: List<ObjectId>?, choose: (Decision) -> Answer?): GameEvent {

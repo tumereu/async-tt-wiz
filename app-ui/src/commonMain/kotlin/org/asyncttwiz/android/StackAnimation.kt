@@ -126,7 +126,7 @@ object StackSchedule {
  * The spec's step 1 rule ("until it lands its Stack entry isn't shown"): [this] board without the Stack entries [entries]
  * (ids "entry:…"), as it looks while their plays are shown and before they land: no entry in the Stack (the HUD, the count), and a spell's card gone from where it was cast from (it flies in from there). The same board when none
  * of them is on it. A held spell's card stays among the board's cards while an entry left on the Stack comes from it (fault report N9V6GN:
- * the spell's own trigger, a storm, lands before it and is drawn with that card).
+ * the spell's own trigger, a storm, on the Stack without it is drawn with that card).
  */
 fun TableBoard.withoutEntries(entries: Collection<String>): TableBoard {
     if (entries.isEmpty()) return this
@@ -383,9 +383,11 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
         }
         waitingSince.keys.retainAll(stack.toSet())
         val gameTop = stack.firstOrNull()
-        val top = gameTop?.takeIf { it !in hidden }
+        // HIS-134, HIS-137: nor while more of its pile is to land on it (its triggers, whose board step comes after its own)
+        val coming = hidden - stack.toSet()
+        val top = gameTop?.takeIf { it !in hidden && (coming.isEmpty() || it !in landed) }
         if (gameTop != top && gameTop != lastTop) AppLog.info("game", "Stack entry ${gameTop?.take(24)} is the top entry, kept off the " +
-            "Stack until its play shown lands: no entry's arrows meanwhile")
+            "Stack until its play shown lands, or its pile is still to land on it (${coming.joinToString { it.take(24) }}): no entry's arrows meanwhile")
         if (top == lastTop) return
         lastTop = top
         targeting?.takeIf { it.entry != top && !it.done }?.let {

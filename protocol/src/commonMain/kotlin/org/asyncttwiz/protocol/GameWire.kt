@@ -70,6 +70,8 @@ const val GAME_PROTOCOL_MINOR = 15
     /** Lobby toggle for the actor's own deck: show its name and cover to the opponent (this game only). */
     @Serializable @SerialName("showDeck") data class ShowDeck(val shown: Boolean) : GameAction
     @Serializable @SerialName("ready") data object Ready : GameAction
+    /** Owner, 2026-12-29: the Ready of a deck whose Side or Maybe holds cards with companion, with its player's [choice] among them or none. Such a deck's plain [Ready] is refused, and this one for any other deck. */
+    @Serializable @SerialName("readyCompanion") data class ReadyCompanion(val choice: CompanionChoice) : GameAction
     @Serializable @SerialName("withdrawReady") data object WithdrawReady : GameAction
     @Serializable @SerialName("deleteGame") data object DeleteGame : GameAction
     @Serializable @SerialName("selectDeck") data class SelectDeck(val deckId: String, val sourceRevision: String) : GameAction
@@ -77,6 +79,8 @@ const val GAME_PROTOCOL_MINOR = 15
         val cardId: String, val cardIndex: String, val source: SavedDeckSection) : GameAction
     @Serializable @SerialName("sendChat") data class SendChat(val text: String) : GameAction
 }
+/** Whether this is a player's Ready, with or without a companion chosen. */
+val GameAction.readies: Boolean get() = this == GameAction.Ready || this is GameAction.ReadyCompanion
 @Serializable sealed interface GameClientMessage
 @Serializable @SerialName("hello") data class GameHello(val processId: String, val installationId: String,
     val protocolMajor: Int = 1, val minMinor: Int = 0, val maxMinor: Int = GAME_PROTOCOL_MINOR,
@@ -312,6 +316,7 @@ object GameWire {
                     require(command.scope.invitationId == null && DeckValidation.uuid(action.deckId) && DeckValidation.uuid(action.cardId))
                     ordinal(action.cardIndex)
                 }
+                is GameAction.ReadyCompanion -> require(command.scope.invitationId == null && (action.choice.definition?.length ?: 1) in 1..128)
                 is GameAction.SetStarter -> {
                     require(command.scope.invitationId == null)
                     require(action.choice.accountId == null || DeckValidation.uuid(action.choice.accountId))

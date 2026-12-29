@@ -7,6 +7,8 @@ import kotlinx.serialization.Serializable
 /** A compact consecutive set of concrete command-derived identities, not fungible quantities. */
 @Serializable data class PreparedEntry(val definition: String, val section: SavedDeckSection,
     val firstIndex: String, val quantity: Int, val suppliedBasic: BasicLand? = null)
+/** A player's choice of companion: [definition] (digest) of a card of their deck's Side or Maybe, or null for "No companion". */
+@Serializable data class CompanionChoice(val definition: String? = null)
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable data class PreparedDeck(val id: String, val sourceId: String, val sourceRevision: String,
     val name: String, val cover: String?, val selectionRequestId: String, val entries: List<PreparedEntry>,
@@ -16,7 +18,13 @@ import kotlinx.serialization.Serializable
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val outside: List<String> = emptyList(),
     /** LOB-256: a deck borrowed from the game's creator: the lender's account id (the saved deck [sourceId] is theirs).
      * Omitted for the player's own deck. */
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val lender: String? = null) {
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val lender: String? = null,
+    /** Owner, 2026-12-29: what its player chose as their companion with their last Ready ([GameAction.ReadyCompanion]); omitted while a deck
+     * without companions outside Main has had nothing to choose. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val companion: CompanionChoice? = null) {
+    /** The copy that is the deck's chosen companion: the first in Side, else in Maybe (outside the game, LOB-141); null without one. */
+    fun companionCard(): PreparedCard? = companion?.definition?.let { chosen ->
+        entries.filter { it.definition == chosen && it.section != SavedDeckSection.MAINBOARD && it.quantity > 0 }.minByOrNull { it.section }?.let { card(it, 0) } }
     fun count(section: SavedDeckSection) = entries.filter { it.section == section }.sumOf { it.quantity.toLong() }
     fun card(entry: PreparedEntry, offset: Int): PreparedCard {
         require(entry in entries && offset in 0 until entry.quantity)

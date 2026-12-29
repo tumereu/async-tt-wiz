@@ -99,9 +99,9 @@ internal fun startOptions(starter: PlayerId?, limited: Boolean): StartOptions =
         minimumDeckSize = if (limited) LIMITED_MINIMUM_DECK else CONSTRUCTED_MINIMUM_DECK)
 
 /** CR 100.2b: limited play's minimum deck size. */
-internal const val LIMITED_MINIMUM_DECK = 40
+internal const val LIMITED_MINIMUM_DECK = org.asyncttwiz.protocol.game.CompanionChoices.LIMITED_MINIMUM_DECK
 /** CR 100.2a: constructed play's minimum deck size. */
-internal const val CONSTRUCTED_MINIMUM_DECK = 60
+internal const val CONSTRUCTED_MINIMUM_DECK = org.asyncttwiz.protocol.game.CompanionChoices.CONSTRUCTED_MINIMUM_DECK
 
 internal class EngineGames(private val capacity: Int = warmCapacity()) {
     private val warm = object : LinkedHashMap<UUID, LiveState>(16, 0.75f, true) {
@@ -276,7 +276,8 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
      * any order and line 0's random answers). Both players' local heads are at it. [limited]: a pod game's decks, counted from
      * limited play's minimum deck size ([startOptions]).
      */
-    fun start(sql: DSLContext, play: UUID, seats: List<Seat>, starter: PlayerId?, author: UUID, limited: Boolean, live: (UUID) -> Boolean): Outcome {
+    fun start(sql: DSLContext, play: UUID, seats: List<Seat>, starter: PlayerId?, author: UUID, limited: Boolean,
+        companions: Map<PlayerId, arcanum.engine.state.CardId?> = emptyMap(), live: (UUID) -> Boolean): Outcome {
         any = true
         // STK-289: whether the players arrange their graveyards, once from the decks (CR 404.3)
         val graveyards = org.asyncttwiz.protocol.game.GraveyardOrder.judge(seats)
@@ -287,7 +288,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val history = GameHistory(store, store.codec)
         val builder = EventBuilder(initial, UUID.randomUUID().toString(), rootId.toString(), author.toString())
         // TRN-062: the game's rules give the first mulligan free (GameRules.STANDARD); TRN-170: the format's minimum deck size
-        val options = startOptions(starter, limited)
+        val options = startOptions(starter, limited).copy(companions = companions)
         org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Engine game {} starts: {} game, minimum deck size {} (companions), starter {}, graveyards {}",
             play, if (limited) "pod (limited)" else "constructed", options.minimumDeckSize, starter,
             if (graveyards.arranged) "arranged by their owners (${graveyards.because.joinToString()})" else "not arranged")
@@ -295,11 +296,22 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         builder.answerRandoms()
         val event = builder.build()
         store.append(history, event, author, initial)
+        val log = org.slf4j.LoggerFactory.getLogger(EngineGames::class.java)
         // LOB-113: each player's seat starts with their account's defaults for new games
         for (seat in seats) {
             val account = UUID.fromString(seat.player.value)
+            // Owner, 2026-12-29: the other player's companion revealed as the game starts is news: this player's view begins before it
+            val news = GameDevice.startsWithNews(event, seat.player)
+            val chosen = companions[seat.player]
+            val revealed = initial.engine.objects.values.firstOrNull { it.owner == seat.player && arcanum.engine.state.ObjectStatus.RevealedCompanion in it.statuses }?.card
+            log.info("Engine game {}: {}'s companion chosen {}, revealed {}, outside the game {}; their view starts {}", play, account,
+                if (seat.player in companions) chosen?.value ?: "none" else "not asked", revealed?.value ?: "none",
+                seat.sideboard.filter { arcanum.engine.setup.Companions.ability(it.definition) != null }.map { "${it.definition.faces.first().name} (${it.card.value})" },
+                if (news) "before the start, for the other player's companion" else "at the start")
+            if (chosen != null && revealed != chosen) log.error("Engine game {}: {}'s companion {} was chosen with their Ready but not revealed: its condition fails for the engine",
+                play, account, chosen.value)
             sql.insertInto(ENGINE_SEAT).set(ENGINE_SEAT.PLAY_ID, play).set(ENGINE_SEAT.ACCOUNT_ID, account)
-                .set(ENGINE_SEAT.LOCAL_HEAD, UUID.fromString(event.id))
+                .set(ENGINE_SEAT.LOCAL_HEAD, if (news) rootId else UUID.fromString(event.id))
                 .set(ENGINE_SEAT.SETTINGS, GameWire.json.encodeToString(PlaySettings.serializer(),
                     // Autoplay and macros (owner 2026-12-06): every game, a rematch too, starts with nothing remembered and no macros
                     org.asyncttwiz.server.accounts.PlayDefaultsStore.read(sql, account).copy(autoplay = org.asyncttwiz.protocol.game.Autoplay(),

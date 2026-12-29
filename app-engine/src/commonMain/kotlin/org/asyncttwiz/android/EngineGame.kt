@@ -1461,7 +1461,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     fun mulligan(result: (GameDevice.Acted?) -> Unit) = remote?.run { request("mulligan", { org.asyncttwiz.automatum.boundary.DeviceRequest.Mulligan(it, seen()) }, actedFailed) { result(actedOrNull(it)) } } ?:
         acting(STALE, after = false, same = ::sameOpening, named = "mulligan", result = result) {
         val hand = openingHand()
-        val input = setupInput(arcanum.engine.decision.Answer.Option("Mulligan"))
+        val input = setupInput(arcanum.engine.decision.Answer.Option("Mulligan")).takeIf { AutomatumOpening.companionOwed(device.model.engine, me) == null }
         // TRN-062 (problem report 5DDSKK): the opening logged fully, with the cards
         AppLog.info("opening", "Mulligan pressed (${mulligansTaken()} taken before) on $hand: ${if (input == null) "not open" else "sending"}")
         input?.let(::act)?.also { AppLog.info("opening", "Mulligan: ${openingActed(it)}") }
@@ -1474,9 +1474,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         acting(STALE, after = false, same = ::sameOpening, named = "keep", result = result) {
         val hand = openingHand()
         val owed = AutomatumOpening.bottomOwed(device.model.engine, me)
-        val keep = setupInput(arcanum.engine.decision.Answer.Option("Keep")).takeIf { owed == 0 }
+        val companion = AutomatumOpening.companionOwed(device.model.engine, me) != null
+        val keep = setupInput(arcanum.engine.decision.Answer.Option("Keep")).takeIf { owed == 0 && !companion }
         AppLog.info("opening", "Keep pressed (${mulligansTaken()} mulligans) on $hand: " +
-            if (owed > 0) "refused, $owed still to put on the bottom" else if (keep == null) "not open" else "sending")
+            if (owed > 0) "refused, $owed still to put on the bottom" else if (companion) "refused, the companion is still to be chosen" else if (keep == null) "not open" else "sending")
         keep?.let(::act)?.also { AppLog.info("opening", "Keep: ${openingActed(it)}") }
     }
 
@@ -1492,6 +1493,19 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val input = setupInput(arcanum.engine.decision.Answer.Objects(objects)).takeIf { owed > 0 && objects.size == owed }
         AppLog.info("opening", "Bottom OK on ${openingHand()}: ${objects.map(::cardName)} of $owed owed: ${if (input == null) "not open" else "sending"}")
         input?.let(::act)?.also { AppLog.info("opening", "Bottom: ${openingActed(it)}") }
+    }
+
+    /** LOB-297, CR 103.2b: the player's companion [card] (its id), or none, chosen first of their own opening; null when they have none to choose. */
+    fun companion(card: String?): GameDevice.Acted? = answered { companion(card, it) }
+    fun companion(card: String?, result: (GameDevice.Acted?) -> Unit) = remote?.run {
+        request("companion", { org.asyncttwiz.automatum.boundary.DeviceRequest.ChooseCompanion(it, seen(), card) }, actedFailed) { result(actedOrNull(it)) } } ?:
+        acting(STALE, after = false, same = ::sameOpening, named = "companion", result = result) {
+        val question = AutomatumOpening.companionOwed(device.model.engine, me)
+        val chosen = question?.options.orEmpty().filter { (it as? arcanum.engine.state.ObjectId.Card)?.card?.value == card }
+        val input = setupInput(arcanum.engine.decision.Answer.Objects(chosen)).takeIf { question != null && (card == null || chosen.isNotEmpty()) }
+        AppLog.info("opening", "Companion chosen: ${if (card == null) "none" else "${chosen.map(::cardName)} ($card)"} of ${question?.options?.map(::cardName)}, " +
+            "failing ${question?.others?.map(::cardName)}: ${if (input == null) "not open" else "sending"}")
+        input?.let(::act)?.also { AppLog.info("opening", "Companion: ${openingActed(it)}") }
     }
 
     /** TRN-027, SYS-135: an opening declaration tapped on a board the device has moved on from is made there while the

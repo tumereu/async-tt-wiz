@@ -317,7 +317,7 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
             is GameAction.SelectDeck -> applySelection(sql, game, inbox.accountId, command)
             is GameAction.SetDeckSettings -> applyDeckSettings(sql, game, inbox.accountId, command)
             is GameAction.TransferPreparedCard -> applyTransfer(sql, game, inbox.accountId, command)
-            is GameAction.SetStarter, is GameAction.SetAlternateStarter, is GameAction.ShowDeck, GameAction.Ready, GameAction.WithdrawReady ->
+            is GameAction.SetStarter, is GameAction.SetAlternateStarter, is GameAction.ShowDeck, GameAction.Ready, is GameAction.ReadyCompanion, GameAction.WithdrawReady ->
                 applyReadiness(sql, game, inbox.accountId, command)
             else -> applyInvitation(sql, game, inbox.accountId, command)
         }
@@ -653,7 +653,7 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
         val log = org.slf4j.LoggerFactory.getLogger(GameService::class.java)
         val mine = preparation.players.singleOrNull { it.accountId == actor.toString() }?.ready == true
         val theirs = preparation.players.singleOrNull { it.accountId == opponent.toString() }?.ready == true
-        if (command.action == GameAction.Ready && mine && !theirs) {
+        if (command.action.readies && mine && !theirs) {
             if (summary.invitationState != InvitationState.ACCEPTED) {
                 log.info("Lobby wait game={} account={}: Ready, but {} hasn't joined the game (invitation {}): no notice",
                     game, actor, opponent, summary.invitationState)
@@ -712,7 +712,7 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
         game.resultNotice != null && when (action) {
             is GameAction.SelectDeck, is GameAction.TransferPreparedCard, is GameAction.SetStarter,
             is GameAction.SetAlternateStarter, is GameAction.ShowDeck, is GameAction.SetAssumeReveals, is GameAction.SetDeckSettings,
-            GameAction.Ready, GameAction.WithdrawReady, GameAction.CancelSetup -> true
+            GameAction.Ready, is GameAction.ReadyCompanion, GameAction.WithdrawReady, GameAction.CancelSetup -> true
             else -> false
         }
 
@@ -873,15 +873,24 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
     private fun applyReadiness(sql: DSLContext, game: GameRecord, account: UUID, command: GameCommand): String? {
         val summary = lobby.summary(sql, game.id)
         val ruled = StartRules.change(summary, PreparationStore.read(sql, summary), account.toString(), command.scope, command.action)
+        // Owner, 2026-12-29: the companion chosen with the Ready is one the main deck may have (CR 702.139a)
+        (command.action as? GameAction.ReadyCompanion)?.let { ready ->
+            val deck = ruled.state?.players?.single { it.accountId == account.toString() }?.deck
+            val card = ruled.state?.definitions?.find { it.digest == ready.choice.definition }?.definition
+            val met = deck == null || card == null || org.asyncttwiz.protocol.game.CompanionChoices.met(ruled.state!!, deck, listOf(card)).single()
+            org.slf4j.LoggerFactory.getLogger(GameService::class.java).info("Ready with companion game={} account={} card={}: {}", game.id, account,
+                card?.name ?: ready.choice.definition ?: "none", ruled.reason ?: if (met) "taken" else "refused, the main deck doesn't meet its condition")
+            if (!met) return "companionConditionFails"
+        }
         // LOB-250: with Random a Ready waits for decks to deal, and the Ready that starts the game deals them
-        val dealing = ruled.state?.takeIf { command.action == GameAction.Ready && summary.deckSettings.dealt }
+        val dealing = ruled.state?.takeIf { command.action.readies && summary.deckSettings.dealt }
         val deal = dealing?.let { deal(sql, game, summary, it, command.requestId, apply = StartRules.canStart(summary, it)) }
         if (deal?.reason != null) return deal.reason
         val changed = deal?.state?.let { ruled.copy(state = it) } ?: ruled
         // CR 309.2, LOB-117: the Ready of a deck that ventures or takes the initiative brings the dungeons of the server's
         // catalog outside the game; it needs the ones its cards ask for (a deck dealt now, its player's Ready's)
         var change = changed
-        if (command.action == GameAction.Ready) for (player in (listOf(account.toString()) + deal?.players.orEmpty()).distinct()) {
+        if (command.action.readies) for (player in (listOf(account.toString()) + deal?.players.orEmpty()).distinct()) {
             val state = change.state ?: break
             if (state.players.single { it.accountId == player }.deck == null) continue
             val outside = state.takeIf { EngineDecks.ventures(it, player) }
@@ -894,14 +903,14 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
             change = change.copy(state = StartRules.withOutside(state, player, outside))
         }
         // TRN-065: a player gets Ready only after tapping OK on the last match's result
-        if (command.action == GameAction.Ready && summary.resultNotice?.unseen?.contains(account.toString()) == true) return "resultNotSeen"
+        if (command.action.readies && summary.resultNotice?.unseen?.contains(account.toString()) == true) return "resultNotSeen"
         if (change.state?.let { preparation -> StartRules.canStart(summary, preparation) &&
             preparation.players.any { !DeckValidation.quantities(it.deck!!.entries.map { entry -> entry.quantity }) } } == true)
             return "invalidDeck"
         // I-D51/I-D52 (LOB-118, LOB-124): a player is Ready, and a game starts, only with decks Automatum can play fully: the
         // cards each player prepared, by the card catalog's marks (also in a lobby kept from before the block); a pod
         // game's decks come from the pod's source
-        if (change.state?.let { preparation -> (command.action == GameAction.Ready || StartRules.canStart(summary, preparation)) &&
+        if (change.state?.let { preparation -> (command.action.readies || StartRules.canStart(summary, preparation)) &&
             unsupported(sql, summary, preparation, account.toString().takeUnless { StartRules.canStart(summary, preparation) }) } == true)
             return "automatumUnsupported"
         // I-D54: the play's state is the engine's, its decks parsed on the server. Switchreview #9 (I-D51/I-D52): the
@@ -913,7 +922,7 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
         change.state?.let { preparation ->
             PreparationStore.saveReadiness(sql, account, preparation)
             // The prepared deck with its outside cards, and their definitions
-            if (command.action == GameAction.Ready && preparation.players.single { it.accountId == account.toString() }.deck != null)
+            if (command.action.readies && preparation.players.single { it.accountId == account.toString() }.deck != null)
                 PreparationStore.saveSelection(sql, account, preparation)
             // LOB-250: each deck dealt now is its player's chosen deck: a borrowed one shows, the creator's own by their default
             for (player in deal?.players.orEmpty()) {
@@ -931,7 +940,7 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                     val now = java.time.OffsetDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC)
                     // TRN-170: a pod game's decks are limited decks (draft, sealed, a cube)
                     engineGames.start(sql, UUID.fromString(play.id), seats, arcanum.engine.state.PlayerId(play.starter.accountId), account,
-                        limited = summary.podId != null) { player ->
+                        limited = summary.podId != null, companions = EngineDecks.companions(preparation, deal?.players.orEmpty())) { player ->
                         OpponentPresences.read(sql, game.id, player, now).state == PresenceState.ONLINE }
                 }
             }

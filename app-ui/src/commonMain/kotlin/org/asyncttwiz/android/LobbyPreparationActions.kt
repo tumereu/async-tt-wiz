@@ -17,6 +17,8 @@ class LobbyPreparationActions(private val scope: LobbyScope, private val account
     fun showDeck(shown: Boolean) = readiness(GameAction.ShowDeck(shown))
     /** Ready; the server brings the dungeons of a deck that ventures into the dungeon or takes the initiative (LOB-117). */
     fun ready() = readiness(GameAction.Ready)
+    /** Owner, 2026-12-29: Ready with the companion chosen in its dialog. */
+    fun ready(companion: CompanionChoice) = readiness(GameAction.ReadyCompanion(companion))
     fun withdrawReady() = readiness(GameAction.WithdrawReady)
     /** Personal, last 50 transfers of the shown preparation round; each undo is an ordinary request. */
     var preparationUndo by mutableStateOf(PreparationUndo())

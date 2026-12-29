@@ -35,6 +35,12 @@ internal object EngineDecks {
         }
     }
 
+    /** The companion each player chose with their Ready (owner, 2026-12-29), by its game-local card id, null for none; not [dealt] players:
+     * their deck was dealt as the game started (LOB-250), so the game asks them. */
+    fun companions(preparation: LobbyPreparation, dealt: Collection<String>): Map<PlayerId, CardId?> =
+        preparation.players.filter { it.accountId !in dealt }.associate { player ->
+            PlayerId(player.accountId) to player.deck?.companionCard()?.let { CardId(it.id) } }
+
     /** [actor]'s prepared deck's cards whose text ventures or takes the initiative (a quick look at the text, no parse):
      * every card of the deck may be played, Maybe too, from outside the game (LOB-141). */
     private fun venturing(preparation: LobbyPreparation, actor: String): List<SubmittedDefinition> {

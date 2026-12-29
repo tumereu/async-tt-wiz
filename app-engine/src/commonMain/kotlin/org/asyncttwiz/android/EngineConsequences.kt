@@ -529,7 +529,7 @@ object EngineConsequences {
         fun missing(what: String, standIn: String, id: Any?) =
             org.asyncttwiz.protocol.Faults.placeholder("EngineConsequences", what, standIn, mapOf("id" to id.toString()))
 
-        fun objectName(o: GameObject): String? = o.definition?.faces?.getOrNull(o.face)?.name?.takeIf { it.isNotEmpty() }
+        fun objectName(o: GameObject): String? = o.shownFace?.name?.takeIf { it.isNotEmpty() }
         private fun seenName(m: Move): String? = m.seen?.characteristics?.name?.takeIf { it.isNotEmpty() } ?: objectName(m.before)
 
         /** A triggered ability put on the Stack, by its source ("Ember Herald's ability", "Shattered Reason's cycling trigger"). */

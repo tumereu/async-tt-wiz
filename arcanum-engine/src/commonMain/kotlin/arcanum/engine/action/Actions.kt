@@ -1070,8 +1070,11 @@ internal object Actions {
         act.record(Change.ZoneChange(placedAsArranged(all, arranged)))
         // cr 04, CR 708.9: a face-down permanent leaving the battlefield, or a face-down spell leaving the Stack other than onto the battlefield, is
         // revealed by its owner as it moves; face up in a public zone everyone sees it anyway
-        all.filter { it.before.faceDown && (it.before.zone == Zone.Battlefield || it.before.zone == Zone.Stack) && it.after.zone != Zone.Battlefield &&
-            it.after.zone != Zone.Stack && !Knowledge.public(it.after) }.flatMap { mv -> listOf(mv.after) + mv.parts.map { it.obj } }.filterNot { it.isToken }
+        // ktk fixes 3: and so is a face-down component of a merged permanent, face up or down; a face-up one was seen all along (CR 731.2e)
+        all.filter { (it.before.zone == Zone.Battlefield || it.before.zone == Zone.Stack) && it.after.zone != Zone.Battlefield && it.after.zone != Zone.Stack }
+            .flatMap { mv -> val hidden = mv.before.faceDownCards.map { it.next() }
+                if (hidden.isEmpty()) emptyList() else (listOf(mv.after) + mv.parts.map { it.obj }).filter { it.id in hidden && !Knowledge.public(it) } }
+            .filterNot { it.isToken }
             .groupBy({ it.owner }, { it.id }).forEach { (owner, ids) -> act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(owner, ids))) }
         // rvr: put onto the battlefield blocking an attacking creature (CR 509.4): blocking only if that creature still attacks and its
         // controller is the defending player for it (CR 509.4a); the attacker is blocked (CR 509.1h). Recorded once it is on the

@@ -333,10 +333,11 @@ object EngineEventText {
             if (parts.isEmpty()) continue
             val holder = whole.heldBy.value
             val whose = if (holder == viewer) "your" else org.asyncttwiz.automatum.PlayerNames.of(names, holder, "the other player", "EngineEventText") + "'s"
-            fun named(card: arcanum.api.CardDefinition): Named =
-                if (whole.faceDown && holder != viewer) Named("a card", null) else Named("$whose ${card.faces.first().name}", holder)
-            cards[id] = named(whole.definition)
-            parts.forEach { cards[it.id] = named(it.definition) }
+            // CR 731.2e: each card of it face up or down by itself
+            fun named(card: arcanum.api.CardDefinition, faceDown: Boolean): Named =
+                if (faceDown && holder != viewer) Named("a card", null) else Named("$whose ${card.faces.first().name}", holder)
+            cards[id] = named(whole.definition, whole.ownCardFaceDown)
+            parts.forEach { cards[it.id] = named(it.definition, whole.faceDown(it)) }
         }
         return cards
     }
@@ -403,7 +404,7 @@ object EngineEventText {
         val before = move.before
         val open = !before.faceDown && (before.zone in setOf(arcanum.api.Zone.Battlefield, arcanum.api.Zone.Graveyard, arcanum.api.Zone.Stack,
             arcanum.api.Zone.Exile) || before.owner.value == viewer)
-        val card = (move.seen?.characteristics?.name ?: before.definition?.faces?.getOrNull(before.face)?.name)?.takeIf { open } ?: "a card"
+        val card = (move.seen?.characteristics?.name ?: before.shownFace?.name)?.takeIf { open } ?: "a card"
         val owner = move.after.owner
         val whose = when {
             owner.value == viewer -> "your"
@@ -705,7 +706,7 @@ object EngineEventText {
         fun whoseThere(zone: arcanum.api.Zone, owner: PlayerId, controller: PlayerId?) =
             if (zone == arcanum.api.Zone.Battlefield || zone == arcanum.api.Zone.Stack) departed.controllerAt(id, event) ?: controller ?: owner else owner
         s.objects[id]?.let { obj ->
-            val name = obj.definition?.faces?.getOrNull(obj.face)?.name?.takeIf { obj.id in seen.value }
+            val name = obj.shownFace?.name?.takeIf { obj.id in seen.value }
             val controller = if (obj.zone == arcanum.api.Zone.Stack) StackControl.of(s, id) else obj.heldBy
             return placed(obj.zone, whoseThere(obj.zone, obj.owner, controller), name, obj.faceDown)
         }
@@ -1105,7 +1106,7 @@ object EngineEventText {
         if (obj.faceDown) return null
         val seen = sight?.takeIf { it.state === s && it.viewer == viewer }?.ids ?: Host.visible(s, PlayerId(viewer))
         if (obj.id !in seen) return null
-        return obj.definition?.faces?.getOrNull(obj.face)?.name
+        return obj.shownFace?.name
     }
 
     /**

@@ -38,6 +38,8 @@ sealed interface ObjectStatus {
     @Serializable @SerialName("merged") data class Merged(
         val above: List<MergedPart> = emptyList(),
         val below: List<MergedPart> = emptyList(),
+        /** ktk fixes 3, CR 731.2e: whether its own card lies face down; null: as the permanent does, as [MergedPart.faceDown]. */
+        val ownFaceDown: Boolean? = null,
     ) : ObjectStatus { override val key: String get() = "merged" }
 
     /** A battle's protector (CR 310.9): chosen as it enters (310.9a, 310.12a) or by the state-based action of 310.11; it stays
@@ -259,6 +261,11 @@ internal val GameObject.deathtouchDamage: Boolean get() = statuses.status<Object
 internal val GameObject.goadedBy: List<PlayerId> get() = statuses.status<ObjectStatus.Goaded>()?.by.orEmpty()
 internal val GameObject.mergedAbove: List<MergedPart> get() = statuses.status<ObjectStatus.Merged>()?.above.orEmpty()
 internal val GameObject.mergedBelow: List<MergedPart> get() = statuses.status<ObjectStatus.Merged>()?.below.orEmpty()
+/** CR 731.2f: a merged permanent's status once it has been turned face up or down, each component with it; null when nothing about it changes. */
+internal fun ObjectStatus.Merged.turned(): ObjectStatus.Merged? {
+    fun List<MergedPart>.along() = map { if (it.faceDown == null) it else it.copy(faceDown = null) }
+    return ObjectStatus.Merged(above.along(), below.along()).takeIf { it != this }
+}
 // cr 45
 /** The other card of a melded permanent's pair (CR 713.6), first under its own as it was melded; null for any other object. */
 internal val GameObject.meldedWith: MergedPart? get() =

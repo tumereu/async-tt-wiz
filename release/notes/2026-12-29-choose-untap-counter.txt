@@ -1,0 +1,1 @@
+3: When several effects would each remove a counter from your permanent instead of untapping it, you choose which applies first, and all of them count.

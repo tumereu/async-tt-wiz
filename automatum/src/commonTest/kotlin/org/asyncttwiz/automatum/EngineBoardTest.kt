@@ -160,6 +160,28 @@ class EngineBoardTest {
         assertTrue(merging.id !in arcanum.engine.Host.visible(start, arcanum.engine.state.PlayerId(bob)), "its opponent may not")
     }
 
+    // TBL-256, SYS-074, CR 731.2e, 708.5: each card of a merged permanent lies as it does by itself: the Bear face down under the Ogre merged on top of it (its card
+    // behind the one in front, which shows the Ogre), and the Ogre face up under the face-down Bear
+    @Test fun aMergedPermanentsCardsLieFaceUpOrDownByThemselves() = listOf(true, false).forEach { onTop ->
+        val table = EngineTable()
+        val (bear, ogre) = table.put(alice, Zone.Battlefield, "Stout Bear", "Hill Ogre")
+        val start = table.state()
+        val digests = table.board(start).cards.associate { it.id to it.definition }
+        val host = start.objects.getValue(table.obj(bear))
+        val merging = start.objects.getValue(table.obj(ogre))
+        val part = arcanum.engine.state.MergedPart(merging.id as arcanum.engine.state.ObjectId.Card, merging.owner, merging.definition, timestamp = 99)
+        start.setup.objects[host.id] = host.copy(faceDown = !onTop, statuses = listOf(if (onTop) arcanum.engine.state.ObjectStatus.Merged(above = listOf(part), ownFaceDown = true)
+            else arcanum.engine.state.ObjectStatus.Merged(below = listOf(part.copy(faceDown = false)))))
+        start.setup.objects.remove(merging.id)
+        start.setup.battlefield.remove(merging.id)
+        for (viewer in listOf(alice, bob)) {
+            val cards = table.board(start, viewer = viewer).cards.associateBy { it.id }
+            val (up, down) = if (onTop) cards.getValue(bear) to cards.getValue(ogre) else cards.getValue(ogre) to cards.getValue(bear)
+            assertEquals(digests.getValue(ogre) to false, up.definition to up.covered, "the Ogre for $viewer (on top: $onTop)")
+            assertEquals(digests.getValue(bear) to true, down.definition to down.isFaceDown, "the Bear for $viewer (on top: $onTop)")
+        }
+    }
+
     // TBL-095: damage on a creature clears when the turn passes
     @Test fun damageClearsWhenTheTurnPasses() {
         val (ogre) = table.put(bob, Zone.Battlefield, "Hill Ogre")

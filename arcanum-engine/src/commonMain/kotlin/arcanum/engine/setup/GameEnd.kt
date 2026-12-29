@@ -1,5 +1,7 @@
 package arcanum.engine.setup
 
+import arcanum.engine.state.mergedAbove
+import arcanum.engine.state.mergedBelow
 import arcanum.api.Mechanic
 import arcanum.api.TurnStep
 import arcanum.api.Zone
@@ -271,8 +273,11 @@ internal object GameEnd {
     /** [owner]'s face-down permanents, spells and conspiracies, and foretold cards still face down in exile, are revealed to all players (CR 708.9,
      * 702.106e, 702.143f). */
     private fun revealFaceDown(recorder: Recorder, owner: PlayerId) {
-        val faceDown = recorder.state.objects.values.filter { it.owner == owner && it.faceDown && (it.zone == Zone.Battlefield ||
-            it.zone == Zone.Stack || it.zone == Zone.Command || it.zone == Zone.Exile && arcanum.api.ObjectMark.Foretold in it.marks) }.map { it.id }
+        // ktk fixes 3, CR 708.9: the face-down components of merged permanents too, under a face-up card as well
+        val faceDown = recorder.state.objects.values.filter { (it.zone == Zone.Battlefield ||
+            it.zone == Zone.Stack || it.zone == Zone.Command || it.zone == Zone.Exile && arcanum.api.ObjectMark.Foretold in it.marks) }
+            .flatMap { o -> val theirs = (o.mergedAbove + o.mergedBelow).associate { it.id to it.owner }
+                o.faceDownCards.filter { (theirs[it] ?: o.owner) == owner } }
         if (faceDown.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(owner, faceDown)))
     }
 

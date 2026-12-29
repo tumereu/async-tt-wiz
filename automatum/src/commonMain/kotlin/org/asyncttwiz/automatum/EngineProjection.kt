@@ -176,8 +176,10 @@ object EngineProjection {
             add(target.id, obj, top?.let { partShown(it).let { (d, f) -> card.copy(definition = d, faceId = f) } } ?: card)
             for (part in parts) {
                 val (partDigest, partFace) = if (part == top) card.definition to card.faceId else partShown(part)
+                // CR 731.2e: each card lies face up or down by itself, under the one in front (the top part's carries the permanent's own card)
+                val down = if (part == top) obj.ownCardFaceDown else obj.faceDown(part)
                 add(target.id, obj, PlayCard(id = part.id.card.value, definition = partDigest, owner = part.owner.value,
-                    containerId = target.id, faceId = partFace, covered = card.covered, explicitlyCovered = card.explicitlyCovered, tapped = obj.tapped,
+                    containerId = target.id, faceId = partFace, covered = down, explicitlyCovered = down, tapped = obj.tapped,
                     token = part.token || part.copyOfCard, zoneChanges = part.id.zoneChanges, timestamp = part.timestamp,
                     attachedTo = ref(obj.id)))
             }

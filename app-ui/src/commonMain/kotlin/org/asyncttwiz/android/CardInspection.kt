@@ -136,12 +136,12 @@ private fun reminders(state: TableBoard, viewer: String, card: PlayCard, inspect
 /**
  * The faces of [card] on this board an ordinary Inspect shows [viewer]. TBL-255, TBL-109 (CR 708.5): a face-down card's to each player the rules
  * let look at it as the board stands ([org.asyncttwiz.protocol.game.EngineView.visible]: its controller, one an effect lets look at any
- * time, a card exiled face down only where an effect lets, CR 406.3), and to nobody else; without engine state (a table alone) to its zone's holder.
+ * time, a card exiled face down only where an effect lets, CR 406.3), and to nobody else, a merged creature's cards each by itself (CR 731.2e); without engine state (a table alone) to its zone's holder.
  */
 fun TableBoard.inspectableFaces(card: PlayCard, viewer: String): List<DefinitionFace> {
     if (ManualDisclosure.faceDownOutsideHiddenZones(board, card)) {
         val mayLook = engine?.takeIf { it.viewer.value == viewer }
-            ?.visible(arcanum.engine.state.ObjectId.Card(arcanum.engine.state.CardId(card.id), card.zoneChanges))
+            ?.pictureVisible(arcanum.engine.state.ObjectId.Card(arcanum.engine.state.CardId(card.id), card.zoneChanges))
             ?: !ManualDisclosure.faceDownFrontHidden(board, card, viewer)
         return if (mayLook) definitions.singleOrNull { it.digest == card.definition }?.definition?.faces.orEmpty() else emptyList()
     }

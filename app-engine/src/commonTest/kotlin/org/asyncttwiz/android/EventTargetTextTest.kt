@@ -30,6 +30,7 @@ import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TurnState
 import arcanum.engine.state.of
+import arcanum.engine.state.setup
 import arcanum.engine.view.AbilityOrigin
 import org.asyncttwiz.protocol.game.EnginePart
 import org.asyncttwiz.protocol.game.EngineStep
@@ -86,6 +87,20 @@ class EventTargetTextTest {
     private fun pieces(event: GameEvent, viewer: String) =
         EngineEventText.pieces(text(event, viewer), EngineEventText.marks(event, state, viewer, names, Departed.NONE))
     private fun card(of: ObjectId) = TargetRef.Object(of)
+
+    // HIS-091, HIS-062, TBL-256 (CR 731.2a, e): a creature merged on top of another is named by the card it shows; the card face down under it isn't named to
+    // anyone here
+    @Test fun aMergedTargetIsNamedByTheCardItShows() {
+        val whole = state.deepCopy()
+        val lurker = whole.obj(hidden)!!
+        whole.setup.objects[hidden] = lurker.copy(faceDown = false, statuses = listOf(arcanum.engine.state.ObjectStatus.Merged(ownFaceDown = true,
+            above = listOf(arcanum.engine.state.MergedPart(id("alice.drake"), alice, CardDefinition(Layout.Normal, listOf(FaceDefinition("Ember Drake"))))))))
+        val event = cast(card(hidden))
+        for (viewer in listOf("alice", "bob")) {
+            val said = EngineEventText.of(event, whole, viewer, names, Departed.NONE)
+            assertTrue("Ember Drake" in said && "Ember Lurker" !in said, said)
+        }
+    }
 
     // HIS-244, HIS-062 (problem report CEAT8F: an old cast read "targeting a card" with a "target that is nowhere" fault): a target
     // older than the turns the engine keeps (no object, no last known information) reads as it left in a later loaded event:

@@ -104,7 +104,7 @@ internal object CardStates {
      * permanent's chosen values are its controller's to see. [statuses]: its statuses as its view has them.
      */
     fun lines(state: GameState, o: GameObject, statuses: List<ObjectStatus>, viewer: String, names: Map<String, String>,
-        objectName: (arcanum.engine.state.ObjectId) -> String? = { id -> state.obj(id)?.let { it.definition.faces.getOrNull(it.face)?.name } }): List<EffectChange> = buildList {
+        objectName: (arcanum.engine.state.ObjectId) -> String? = { id -> state.obj(id)?.shownFace?.name }): List<EffectChange> = buildList {
         fun who(id: String) = if (id == viewer) "you" else PlayerNames.of(names, id, "the opponent", "CardStates")
         val shown = Shown(statuses)
         for (word in words(o, shown, voted(state, o.id))) when (word) {

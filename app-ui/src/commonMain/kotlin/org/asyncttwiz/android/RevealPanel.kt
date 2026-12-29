@@ -137,7 +137,7 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
     val source = reveal.source?.let { choiceCard(play, viewer, "reveal-source/${it.value}", it.value, true, reveal.sourceName ?: "") }
     val sourceName = reveal.sourceName ?: source?.name?.takeIf { source.cardId != null }
     // ZON-145: a looked-at face-down creature shows what its front prints, not the 2/2 it is on the table
-    val cards = reveal.cards.mapIndexed { i, card -> choiceCard(play, viewer, "reveal/$i/${card.value}", card.value, true, "A card",
+    val cards = reveal.cards.mapIndexed { i, card -> choiceCard(play, viewer, "reveal/$i/${card.value}", (play.engine?.pictured(card) ?: card).value, true, "A card",
         printed = reveal.looked?.zone == arcanum.api.Zone.Battlefield) }
     val title = revealTitle(viewer, reveal, name, ownerName, cards.map { it.name }, sourceName)
     // HIS-252, STK-230 (owner 2026-11-25): the source's whole text under the title, the sentence that did it highlighted when exactly one

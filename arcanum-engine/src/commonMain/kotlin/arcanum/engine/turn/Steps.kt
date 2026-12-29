@@ -28,6 +28,7 @@ import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.ReplacementOption
 import arcanum.engine.decision.TurnAction
+import arcanum.engine.view.AppliedMechanic
 import arcanum.engine.state.DelayedTrigger
 import arcanum.engine.state.EffectObject
 import arcanum.engine.state.GameState
@@ -586,49 +587,71 @@ internal object Steps {
         // reaudit cr 01: CR 502.3: the active player determines which of the permanents they control untap; the choices and limits of
         // their untap step are about those
         val own = untapping.filter { after.board.controller(it) == active }
-        // cr 08: the permanents whose stun counter's effect is applied before the one that removes another counter
-        val stunFirst = mutableSetOf<arcanum.engine.state.ObjectId>()
         val allowed = try {
             // mkm: CR 502.3: the active player determines which permanents untap: "you may choose not to untap this creature"
             val optional = own.filter { id -> after.view[id]?.has { it == Mechanic.MayChooseNotToUntap } == true }
             val kept = if (optional.isEmpty()) emptyList()
                 else act.chooseObjects(active, null, optional, 0, optional.size, "Choose the permanents not to untap (CR 502.3)")
             val ownAllowed = untapLimits(act, after, active, own.filter { it !in kept }).toSet()
-            untapping.filter { it !in own || it in ownAllowed }.onEach { id ->
-                // cr 08: with a stun counter too, two effects would replace its untapping (CR 122.1d): its controller chooses which applies
-                // first (CR 616.1e); the stun counter's first leaves nothing for the other to replace
-                val instead = if (id in own) untapReplacement(after, id) else null
-                if (instead != null && (recorder.state.obj(id)?.counters(CounterKind.Stun) ?: 0) > 0) {
-                    val options = listOf(ReplacementOption(0, id, "Remove a stun counter from it instead"),
-                        ReplacementOption(1, instead.source ?: id, arcanum.engine.decision.Texts.of(null, instead.origin, after.view[instead.source ?: id]?.characteristics)
-                            ?: "Remove another counter from it instead"))
-                    if ((act.ask { Decision.ChooseReplacement(it, active, id, options) } as Answer.Replacement).index == 0) stunFirst += id
-                }
-            }
+            untapping.filter { it !in own || it in ownAllowed }.map { it to untapped(act, after, active, it, it in own) }
         } catch (n: arcanum.engine.action.NeedDecision) {
             return waiting(n)
         }
-        allowed.forEach { id ->
-            val o = recorder.state.obj(id) ?: return@forEach
-            // ltr chunk 03: "remove a +1/+1 counter from it instead. If you do, untap it." (CR 614.1a; without one it stays tapped);
-            // reaudit cr 01: only "during your untap step"
-            val instead = if (id !in own || id in stunFirst) null else untapReplacement(after, id)?.mechanic as? Mechanic.UntapReplacedByRemovingCounter
-            if (instead != null) {
-                if (o.counters(instead.kind) == 0) return@forEach
-                recorder.record(Changes.counters(recorder.state, TargetRef.Object(id), instead.kind, -1))
-            }
-            if (o.counters(CounterKind.Stun) > 0) {
-                recorder.record(Changes.counters(recorder.state, TargetRef.Object(id), CounterKind.Stun, -1))
-            } else {
-                recorder.record(Changes.tap(recorder.state, id, tapped = false))
-            }
+        allowed.forEach { (id, how) ->
+            how.removed.forEach { kind -> recorder.record(Changes.counters(recorder.state, TargetRef.Object(id), kind, -1)) }
+            if (how.untaps) recorder.record(Changes.tap(recorder.state, id, tapped = false))
         }
         return Progress.Done
     }
 
-    /** cr 08: the ability of [id] that removes a counter from it instead of untapping it during its controller's untap step. */
-    private fun untapReplacement(snap: Snapshot, id: arcanum.engine.state.ObjectId) =
-        snap.view[id]?.mechanics.orEmpty().firstOrNull { it.mechanic is Mechanic.UntapReplacedByRemovingCounter }
+    /** What untapping a permanent in the untap step comes to once every effect that replaces it has applied: the counters [removed] from it, in order,
+     * and whether it [untaps]. */
+    private data class Untapped(val removed: List<CounterKind>, val untaps: Boolean) {
+        /** The same whichever order the counters went in. */
+        val result: Pair<Map<CounterKind, Int>, Boolean> get() = removed.groupingBy { it }.eachCount() to untaps
+    }
+
+    /**
+     * ktk fixes 3, CR 614.1a, 616.1: how [id] untaps for [active] in the untap step. A stun counter is removed instead of untapping it (CR 122.1d); an ability
+     * of it that says "If this creature would untap during your untap step, remove a +1/+1 counter from it instead. If you do, untap it." (reaudit cr 01: only
+     * in its controller's, [own]) leaves it tapped without such a counter, and else the untapping it goes on with is replaced by those that haven't
+     * applied yet (CR 616.1f, 614.5). Where several apply and what comes of it depends on which is first, its controller chooses (CR 616.1e).
+     */
+    private fun untapped(act: arcanum.engine.action.Act, snap: Snapshot, active: PlayerId, id: arcanum.engine.state.ObjectId, own: Boolean): Untapped {
+        val counters = act.state.objOrThrow(id).let { o -> { kind: CounterKind -> o.counters(kind) } }
+        fun left(kind: CounterKind, removed: List<CounterKind>) = counters(kind) - removed.count { it == kind }
+        // An effect is one of [replacing], or null for the stun counter's: how it ends once [effect] has applied, null when the untapping goes on
+        fun after(removed: List<CounterKind>, effect: AppliedMechanic?): Untapped? {
+            val kind = if (effect == null) CounterKind.Stun else (effect.mechanic as Mechanic.UntapReplacedByRemovingCounter).kind
+            return if (effect == null) Untapped(removed + kind, untaps = false) else if (left(kind, removed) <= 0) Untapped(removed, untaps = false) else null
+        }
+        fun applying(removed: List<CounterKind>, replacing: List<AppliedMechanic>): List<AppliedMechanic?> =
+            (if (left(CounterKind.Stun, removed) > 0) listOf(null) else emptyList<AppliedMechanic?>()) + replacing.distinctBy { it.mechanic }
+        fun results(removed: List<CounterKind>, replacing: List<AppliedMechanic>, effect: AppliedMechanic?): Set<Pair<Map<CounterKind, Int>, Boolean>> {
+            after(removed, effect)?.let { return setOf(it.result) }
+            val then = removed + (effect!!.mechanic as Mechanic.UntapReplacedByRemovingCounter).kind
+            val rest = replacing - effect
+            return applying(then, rest).ifEmpty { return setOf(Untapped(then, untaps = true).result) }.flatMap { results(then, rest, it) }.toSet()
+        }
+        var removed = emptyList<CounterKind>()
+        var replacing = if (own) snap.view[id]?.mechanics.orEmpty().filter { it.mechanic is Mechanic.UntapReplacedByRemovingCounter } else emptyList()
+        while (true) {
+            val applying = applying(removed, replacing)
+            val first = when {
+                applying.isEmpty() -> return Untapped(removed, untaps = true)
+                applying.size == 1 || applying.map { results(removed, replacing, it) }.distinct().size == 1 -> applying.first()
+                else -> {
+                    val options = applying.mapIndexed { i, effect -> if (effect == null) ReplacementOption(i, id, "Remove a stun counter from it instead")
+                        else ReplacementOption(i, effect.source ?: id, arcanum.engine.decision.Texts.of(null, effect.origin, snap.view[effect.source ?: id]?.characteristics)
+                            ?: "Remove another counter from it instead") }
+                    applying[(act.ask { Decision.ChooseReplacement(it, active, id, options) } as Answer.Replacement).index]
+                }
+            }
+            after(removed, first)?.let { return it }
+            removed = removed + (first!!.mechanic as Mechanic.UntapReplacedByRemovingCounter).kind
+            replacing = replacing - first
+        }
+    }
 
     // mh3 fixes
     /** CR 502.3: of [untapping], those the active player may untap under each untap limit affecting them ("Players can't untap more than one

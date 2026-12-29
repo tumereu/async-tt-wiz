@@ -43,6 +43,42 @@ class FaceDownSightTest {
         assertEquals("Ember Lurker", linkedCard(scene.board(EngineScene.ALICE), EngineScene.ALICE, his.card.value)!!.name)
     }
 
+    // TBL-256, TBL-255 (CR 731.2e, 708.5, 708.9): a creature mutated onto Alice's face-down Lurker: the Lurker lies face down behind it, its front for her alone, and
+    // nothing names it to Bob; as the creature goes to her hand he is shown the Lurker
+    @Test fun aFaceDownCardUnderAMergedCreatureShowsToItsControllerAlone() {
+        val (hers) = scene.put(EngineScene.ALICE, Zone.Battlefield, lurker) { it.copy(faceDown = true) }
+        val (drake, lift) = scene.put(EngineScene.ALICE, Zone.Hand, EngineScene.Card("Ember Drake", type = "Creature — Drake", text = "Mutate {0}", power = "3", toughness = "3"),
+            EngineScene.Card("Ember Lift", type = "Sorcery", text = "Return target creature to its owner's hand."))
+        scene.perform(Engine.options(scene.state, arcanum.engine.state.PlayerId(EngineScene.ALICE), EnginePreferences.of(scene.state)).filterIsInstance<Input.Cast>()
+            .first { it.card == drake && it.way.alternative != null })
+        while (true) {
+            scene.resolve()
+            scene.answer(when (val d = scene.state.pending?.decision) {
+                is Decision.Targets -> Answer.Targets(listOf(d.options.first()))
+                is Decision.ChooseOption -> Answer.Option("on top")
+                else -> break
+            })
+        }
+        // The two cards carry each other's picture: the Drake's lies behind with the Lurker's
+        val behind = scene.board(EngineScene.ALICE).board.cards.single { it.attachedTo != null }
+        assertEquals(drake.card.value, behind.id)
+        val merged = scene.state.obj(hers)!!.statuses.filterIsInstance<arcanum.engine.state.ObjectStatus.Merged>().single().above.single().id
+        for ((viewer, sees) in listOf(EngineScene.ALICE to "Ember Lurker", EngineScene.BOB to null)) {
+            val play = scene.board(viewer)
+            fun fronts(id: ObjectId.Card) = play.inspectableFaces(play.board.cards.single { it.id == id.card.value }, viewer).map { it.name }
+            assertEquals(listOf("Ember Drake"), fronts(hers), "the creature for $viewer")
+            assertEquals(listOfNotNull(sees), fronts(merged), "the card behind it for $viewer")
+            assertEquals("Ember Drake", objectName(scene.flows(viewer, play), play, hers))
+        }
+        scene.cast(EngineScene.ALICE, lift)
+        (scene.state.pending?.decision as? Decision.Targets)?.let { scene.answer(Answer.Targets(listOf(it.options.first()))) }
+        val before = scene.state.deepCopy()
+        val shown = Engine.perform(before, Input.PassPriority(before.priority.holder!!), EnginePreferences.of(before)).changes.let { first ->
+            first.forEach(before::apply)
+            first + Engine.perform(before, Input.PassPriority(before.priority.holder!!), EnginePreferences.of(before)).changes }
+        assertEquals(setOf(hers.card), arcanum.engine.Host.revealed(scene.state, shown, arcanum.engine.state.PlayerId(EngineScene.BOB)))
+    }
+
     // TBL-109: without such an ability the other player's face-down creature stays covered
     @Test fun withoutSuchAnAbilityItStaysCovered() {
         val (his) = scene.put(EngineScene.BOB, Zone.Battlefield, lurker) { it.copy(faceDown = true) }

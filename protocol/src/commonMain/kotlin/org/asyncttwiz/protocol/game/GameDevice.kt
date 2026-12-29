@@ -11,6 +11,7 @@ import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.StackItemKind
+import arcanum.engine.state.cardsSeen
 import arcanum.engine.turn.LoopKey
 import org.asyncttwiz.protocol.EngineRewindRequest
 import org.asyncttwiz.protocol.EngineSnapshot
@@ -1275,7 +1276,7 @@ class GameDevice(
         for (i in line.lastIndex downTo at) before.revert(line[i])
         if (before.stale) return null
         fun cards(ids: Collection<ObjectId>) = ids.mapNotNullTo(HashSet()) { (it as? ObjectId.Card)?.card }
-        val seen = cards(Host.visible(before.engine, me))
+        val seen = before.engine.cardsSeen(Host.visible(before.engine, me)).toHashSet()
         val state = before.engine
         val choices = ArrayList<String>()
         fun offered() {
@@ -1400,7 +1401,7 @@ class GameDevice(
         for (i in line.lastIndex downTo at) before.revert(line[i])
         val stale = before.stale
         val seen = if (stale) emptySet() else
-            cardsOf(Host.visible(before.engine, me)).toSet() + Host.revealed(before.engine, event.engine?.changes.orEmpty(), me)
+            before.engine.cardsSeen(Host.visible(before.engine, me)) + Host.revealed(before.engine, event.engine?.changes.orEmpty(), me)
         val state = before.engine
         val randoms = steps.mapIndexedNotNull { i, step -> randomPicked(step).takeIf { it.isNotEmpty() }?.let { i to it } }
         fun randomAfter(i: Int, group: List<arcanum.engine.state.CardId>) = randoms.filter { it.first > i }.flatMap { it.second }.filter { it in group }.distinct()

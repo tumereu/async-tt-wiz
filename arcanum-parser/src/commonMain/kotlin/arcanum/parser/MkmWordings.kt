@@ -105,7 +105,8 @@ internal object Mkm {
     // mkm chunk 07: "Look at the top five cards of your library, cloak two of them, and put the rest on the bottom of your library in a random order."
     val LOOK_CLOAK_REST_BOTTOM = Regex("""Look at the top (\w+) cards of your library, cloak (\w+) of them, and put the rest on the bottom of your library in (any|a random) order\.""")
     // mkm chunk 07: "cloak the top card of your library, then attach this Equipment to it."
-    val THEN_ATTACH_TO_IT = Regex("""(.+?), then attach (.+?) to it\.""")
+    // frf chunk 01: "Manifest the top card of your library, then put two +1/+1 counters on it.", "… and attach this enchantment to it."
+    val FACE_DOWN_THEN_ABOUT_IT = Regex("""((?:[Mm]anifest|[Cc]loak) the top card of [^,.]+? library)(?:, then| and) (.*\bit\b.*)\.""")
     // mkm chunk 07: "Turn target face-down creature face up." (CR 708.8)
     val TURN_TARGET_FACE_UP = Regex("""Turn target (.+?) face up\.""")
     // mkm chunk 08: "Destroy up to one target artifact, up to one target creature, up to one target enchantment, and up to one target planeswalker."
@@ -138,7 +139,8 @@ internal object Mkm {
     // mkm chunk 07: "you may cast the exiled card without paying its mana cost" (cast as this resolves, CR 608.2g)
     val MAY_CAST_IT_FREE = Regex("""[Yy]ou may cast (the exiled card|that card|it) without paying its mana cost\.""")
     // mkm chunk 07: "Exile any number of face-up creatures you control with disguise in a face-down pile, shuffle that pile, then cloak them."
-    val EXILE_FACE_DOWN_PILE_CLOAK = Regex("""Exile any number of (.+?) in a face-down pile, shuffle that pile, then cloak them\.""")
+    // frf chunk 01: "Exile all creature cards from target player's graveyard in a face-down pile, …, then manifest those cards."
+    val EXILE_FACE_DOWN_PILE_THEN = Regex("""[Ee]xile (.+) in a face-down pile, shuffle that pile, then (cloak|manifest) (?:them|those cards)\.""")
     // mkm chunk 07: "you mill two cards" (CR 701.17a)
     val YOU_MILL = Regex("""[Yy]ou mill (.+)""")
     // mkm chunk 07: "Then sacrifice it if it has five or more bloodstain counters on it. When you do, return target creature card …" (CR 603.12)

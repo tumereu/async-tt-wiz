@@ -1097,13 +1097,13 @@ internal object Effects {
         if (batch != null) {
             // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile
             // a creature card they revealed this way until Valki leaves the battlefield", CR 101.4)
-            batch += Batched(scope, moves, effect.postBind, then = { result -> arrived(scope, effect, ids, spellCopies, result); moved(scope, effect, from, moves.flatMap { result.all(it.id) }, arranged) })
+            batch += Batched(scope, moves, effect.postBind, then = { result -> arrived(scope, effect, ordered, spellCopies, result); moved(scope, effect, from, moves.flatMap { result.all(it.id) }, arranged) })
             return
         }
         val moved = act.keepingOnTop(effect.keptOnTop?.let { scope.objects(it) }.orEmpty()) { Actions.move(act, scope.cause, moves) }
         val after = moves.flatMap { moved.all(it.id) }
         scope.bind(effect.postBind, moved.named(moves.map { it.id }))
-        arrived(scope, effect, ids, spellCopies, moved)
+        arrived(scope, effect, ordered, spellCopies, moved)
         moved(scope, effect, from, after, arranged)
     }
 
@@ -1761,6 +1761,7 @@ internal object Effects {
     private fun copiedFacts(of: arcanum.engine.state.CastFacts?) = arcanum.engine.state.CastFacts(
         x = of?.x, paid = of?.paid.orEmpty(), alternative = of?.alternative, prototypedAsWell = of?.prototypedAsWell == true, modesChosen = of?.modesChosen.orEmpty(),
         paidWith = of?.paidWith ?: arcanum.engine.state.Bindings.EMPTY,
+        paidWithThen = of?.paidWithThen.orEmpty(),
         // snc sweep: also the opponent chosen for a gift (an additional cost, CR 702.174a) and casting both halves (fuse, CR 702.102a): decisions
         // made for the original (CR 707.10)
         chosenPlayer = of?.chosenPlayer,

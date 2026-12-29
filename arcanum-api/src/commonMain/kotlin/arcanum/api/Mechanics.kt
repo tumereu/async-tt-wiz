@@ -550,7 +550,13 @@ sealed interface Mechanic {
     // rvr chunk 05
     /** The affected players can't play lands matching [lands] ("Your opponents can't play land cards from graveyards", CR 305.1, 101.2);
      * casting is [CantCast]. */
-    @Serializable @SerialName("cant-play-lands") data class CantPlayLands(val lands: ObjectFilter) : Mechanic
+    @Serializable @SerialName("cant-play-lands") data class CantPlayLands(
+        val lands: ObjectFilter,
+        // bfz sweep
+        /** "Can't play lands": the land played is judged, with the face it is played with up, so the land face of a modal double-faced card counts
+         * whatever its front face is (CR 712.9). False for "land cards": the card as it is where it is, its front face only. */
+        val asPlayed: Boolean = false,
+    ) : Mechanic
     /** The affected permanents can't be sacrificed. */
     @Serializable @SerialName("cant-be-sacrificed") data object CantBeSacrificed : Mechanic
     // trk

@@ -34,6 +34,7 @@ internal class ViewBoard(override val state: GameState, val view: View, override
 internal object Lki {
     fun find(state: GameState, id: ObjectId): ObjectSnapshot? {
         if (state.obj(id) != null) return null
+        paidCard(state, id)?.let { return it }
         for (i in state.log.indices.reversed()) {
             when (val change = state.log[i].change) {
                 is Change.ZoneChange -> change.moves.firstOrNull { it.before.id == id }?.let { m ->
@@ -58,6 +59,14 @@ internal object Lki {
         state.stackItems.values.forEach { item -> item.snapshots.firstOrNull { it.id == id }?.let { return it } }
         state.delayedTriggers.values.forEach { d -> d.snapshots.firstOrNull { it.id == id }?.let { return it } }
         return null
+    }
+
+    /** frf chunk 02: the card [id] was as it left its zone to pay for a spell on the Stack, or for the permanent that spell became
+     * ([arcanum.engine.state.CastFacts.paidWithThen]); null for anything else. It never reads the log. */
+    fun paidCard(state: GameState, id: ObjectId): ObjectSnapshot? {
+        fun of(facts: arcanum.engine.state.CastFacts?) = facts?.paidWithThen?.firstOrNull { it.id == id }
+        return state.battlefield.firstNotNullOfOrNull { of(state.obj(it)?.cast) }
+            ?: state.stack.firstNotNullOfOrNull { of(state.obj(it)?.cast) ?: of(state.stackItems[it]?.cast) }
     }
 
     /** khm sweep: the Stack item [id] was as it left the Stack, once it has (a spell countered before a "copy that spell" trigger

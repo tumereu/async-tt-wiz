@@ -920,6 +920,7 @@ internal object Payment {
             withoutPayingManaCost = plan.permission?.first?.withoutPaying == true || plan.alternative?.second?.withoutPaying == true,
             modesChosen = (o.castOrNone.modesChosen + plan.choices.modes).distinct(),
             paidWith = Bindings(paidWith.map { (way, ids) -> way.toString() to NamedValue.Objects(ids) as NamedValue }.toMap()),
+            paidWithThen = paidWith[ManaPaymentWay.ExileFromGraveyard].orEmpty().mapNotNull { arcanum.engine.query.Lki.find(s, it) },
             // blb: the opponent chosen for a gift (CR 702.174a)
             chosenPlayer = plan.total.parts.firstNotNullOfOrNull { kp ->
                 (plan.choices.names[Plan.PLAYER + kp.key] as? NamedValue.Players)?.ids?.firstOrNull()?.takeIf { kp.part is CostPart.ChoosePlayer }

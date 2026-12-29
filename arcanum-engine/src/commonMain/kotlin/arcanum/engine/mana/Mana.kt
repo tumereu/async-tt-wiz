@@ -67,6 +67,9 @@ internal object Mana {
         val exclusive: Boolean,
         /** The mana its own cost asks ("{1}, {T}: Add {W}{U}"), paid from the mana the payment has by then. */
         val ownCost: ManaCost? = null,
+        // cr 49
+        /** [ownCost] is another way to pay its own cost than the first ([activationCosts]): the same use for the payer ([ManaUse.Ability]), what pays it showing which it was. */
+        val otherWay: Boolean = false,
         /** Life its own cost pays (CR 119.4: only with that much life). */
         val life: Int = 0,
         // ogw fix 9
@@ -857,13 +860,16 @@ internal object Mana {
         if (id in leaves && reserved.keeps(id)) return emptyList()
         if (limit <= 0) return emptyList()
         // ogw fixes: what changes activation costs changes this one's too (CR 601.2f, 602.2b)
-        if (!unknown) own = activationMana(snap, player, id, inst, own)
+        val owns = if (unknown) listOf(own) else activationCosts(snap, player, id, inst, own)
+        own = owns.first()
         // ogw fix 9: one that isn't searched can still be picked by hand, life paying what it may of what its cost surely has
         val lifeWays = ownLifeWays(snap, player, when {
             !ownTold -> ManaCost(fixed)
             unknown && ability.instructions.announced.isEmpty() -> activationMana(snap, player, id, inst, own)
             else -> own
         })
+        // cr 49: each of the costs it may pay with the symbols life pays, which are said as the first one has them ([Costs.movedLife])
+        val costWays = lifeWays.map { own to it } + owns.drop(1).flatMap { o -> ownLifeWays(snap, player, o).filter { own != null && placesOf(own!!, ManaCost(it)) != null }.map { o to it } }
         // Each combination of the objects its cost could use
         var combos: List<List<Pair<CostPart, List<ObjectId>>>> = listOf(emptyList())
         chosen.forEach { (part, options, _) -> combos = combos.flatMap { c -> options.map { o -> c + (part to o) } }.take(MAX_OBJECTS) }
@@ -935,10 +941,10 @@ internal object Mana {
             val named = snap.evaluator(player, self = id, names = names)
             val itself = does.map { it(named) }
             val bonus = if (tapsSelf) triggeredMana(snap, id, ys, triggers) else emptyList()
-            lifeWays.map { paid ->
+            costWays.map { (asked, paid) ->
             // ogw fix 9: what life pays of its own cost, apart from what is left for mana (null: nothing)
-            val left = own?.let { o -> placesOf(o, ManaCost(paid))?.let { without(o, it) } ?: o }?.takeIf { paid.isEmpty() || it.symbols.isNotEmpty() }
-            val made = Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = left, life = pays.sumOf { it.now } + 2 * paid.size, lifeFor = paid.takeIf { it.isNotEmpty() }?.let { ManaCost(it) },
+            val left = asked?.let { o -> placesOf(o, ManaCost(paid))?.let { without(o, it) } ?: o }?.takeIf { paid.isEmpty() || it.symbols.isNotEmpty() }
+            val made = Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = left, otherWay = asked != own, life = pays.sumOf { it.now } + 2 * paid.size, lifeFor = paid.takeIf { it.isNotEmpty() }?.let { ManaCost(it) },
                 taps = taps, leaves = away,
                 answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, order = order, limit = if (exclusive) 1 else limit,
                 bonus = bonus, played = played, unknown = cantRead || ys.isEmpty(), partial = partial,
@@ -961,15 +967,21 @@ internal object Mana {
      * "Activated abilities of creatures you control cost {2} less to activate", "… of sources with the chosen name cost {2} more"), a cost with no mana in it raised too. Worked out as
      * the activation's own total ([Plan.total]) where one of them is or may be about it.
      */
-    fun activationMana(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, printed: ManaCost?): ManaCost? {
+    fun activationMana(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, printed: ManaCost?): ManaCost? =
+        activationCosts(snap, player, id, inst, printed).first()
+
+    // cr 49
+    /** [activationMana], then what may be paid instead of it: how its hybrid and Phyrexian symbols are paid is announced before the cost is reduced (CR 601.2b, 601.2f, 602.2b,
+     * 118.7e: {W/U}{W/B} less {W} is {W/B}, or {U}; [arcanum.engine.casting.TotalCost.orMana]). */
+    fun activationCosts(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, printed: ManaCost?): List<ManaCost?> {
         val ability = inst.ability as Ability.Activated
         fun counts(change: arcanum.api.CostChange) = printed != null || change is arcanum.api.CostChange.More
         val changed = ability.rules.costChange?.let(::counts) == true || printed != null && ability.label == arcanum.api.AbilityLabel.PowerUp || snap.view.game.rules.any { applied ->
             val m = applied.mechanic as? Mechanic.CostChange ?: return@any false
             counts(m.change) && isAbout(snap.evaluator(applied.controller, self = applied.source, names = applied.names), m.what, ability, id) != false
         }
-        if (!changed) return printed
-        return announcing(snap, player, id, inst.origin, ability).total.let { total -> total.mana.takeIf { total.hasMana } }
+        if (!changed) return listOf(printed)
+        return announcing(snap, player, id, inst.origin, ability).total.let { total -> if (total.hasMana) listOf(total.mana) + total.orMana else listOf(null) }
     }
 
     /** The activation of mana ability [origin] of [source] begun on [snap]'s state: on the Stack, provisionally (CR 602.2a, b). */
@@ -1563,7 +1575,7 @@ internal object Mana {
             val spendings = Spendings(snap, player, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost),
                 limited = pool.any { isLimited(it) } || listed.any { makesLimited(it) })
             pool.forEachIndexed { i, u -> if (spendings.cost.takes(u) || listed.any { it.ownCost != null && spendings.own(it).takes(u) }) add(ManaUse.Pool(i)) }
-            listed.forEach { s ->
+            listed.filter { !it.otherWay }.forEach { s ->
                 if (s.ability.instructions.announced.isNotEmpty()) {
                     // An amount it announces: the amounts a payment can use (what its cost then asks is checked as it is paid)
                     (1..MAX_ANNOUNCED).forEach { n -> picks(s).forEach { p -> add(use(p).let { u -> u.copy(answers = listOf<Answer>(Answer.Number(n)) + u.answers) }) } }
@@ -2175,7 +2187,7 @@ internal object Mana {
             val uses = payment()
             if (uses != null) {
                 val key = uses.filter { it !is ManaUse.Ability }.map { it as Any } +
-                    chosen.map { listOf(it.source.id, it.source.origin, it.source.answers, it.source.lifeFor) }.sortedBy { it.toString() }
+                    chosen.map { listOf(it.source.id, it.source.origin, it.source.answers, it.source.lifeFor, it.source.ownCost) }.sortedBy { it.toString() }
                 if (seen.add(key)) into += Candidate(uses, chosen.map { it.source })
                 if (into.size > MAX_CANDIDATES) { overflow = true; budget = 0 }
             }

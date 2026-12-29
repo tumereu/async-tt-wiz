@@ -221,7 +221,7 @@ class LciChunk08TreasureWardTest {
                     replaceTypes = true, replaceSubtypes = true),
                 Mechanic.LoseAbilities(),
                 Mechanic.GainAbilities(listOf(activated(cost(tap, sacrificeSelf), Step.Do(Effect.AddMana(ManaProduction(anyOneColor(1)), Players.You))))),
-            ), Affected.Objects(target("permanent")), Duration.UntilLeaves(Objects.Self))),
+            ), Affected.Objects(target("permanent")), Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))),
             targets = listOf(TargetSlot("permanent", TargetKind.Objects(and(another, or(artifact, creature), ObjectFilter.ControlledBy(PlayerFilter.Is(Players.SlotPlayer)))),
                 min = n(0), max = n(1), perPlayer = PlayerFilter.Any))),
     )

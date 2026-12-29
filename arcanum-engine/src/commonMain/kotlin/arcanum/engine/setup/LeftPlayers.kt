@@ -49,6 +49,23 @@ internal object LeftPlayers {
         return if (options.size == 1) Redirect.To(options.single()) else Redirect.ChosenBy(controller, options)
     }
 
+    // cr 49
+    /** Whether what [given] answered is the question [now], asked again as its flow is redone without a player who left the game, and the answer
+     * is one it still allows. The same question may offer less than before (what that player owned is gone, CR 800.4a), but not something else
+     * under the same number or word. */
+    fun answers(s: GameState, given: arcanum.engine.decision.Answer.Given, now: Decision): Boolean {
+        val before = given.question
+        if (before.kind != now.kind || before.player != now.player || before.source != now.source) return false
+        val was = reassigned(before, now.id, now.player)
+        val same = when (now) {
+            is Decision.Targets -> (was as Decision.Targets).copy(options = now.options) == now
+            is Decision.ChooseObjects -> (was as Decision.ChooseObjects).copy(options = now.options, others = now.others) == now
+            is Decision.ChoosePlayer -> (was as Decision.ChoosePlayer).copy(options = now.options) == now
+            else -> was == now
+        }
+        return same && runCatching { arcanum.engine.decision.AnswerCheck.check(s, now, given.answer) }.isSuccess
+    }
+
     /** [d] asked of [player] under [id]. */
     fun reassigned(d: Decision, id: DecisionId, player: PlayerId): Decision = when (d) {
         is Decision.Targets -> d.copy(id = id, player = player)

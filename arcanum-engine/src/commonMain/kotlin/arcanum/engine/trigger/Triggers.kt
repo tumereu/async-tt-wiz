@@ -669,8 +669,8 @@ internal object Triggers {
      * were none. */
     fun place(recorder: Recorder): Progress = place(recorder, emptyList())
 
-    fun resume(recorder: Recorder, continuation: Continuation.PlacingTriggers, answer: Answer): Progress =
-        place(recorder, continuation.answers + answer)
+    fun resume(recorder: Recorder, continuation: Continuation.PlacingTriggers, answer: Answer?): Progress =
+        place(recorder, continuation.answers + listOfNotNull(answer))
 
     private fun place(recorder: Recorder, answers: List<Answer>): Progress {
         Engine.view(recorder.state).let { stateTriggers(recorder, it, sources(recorder.state, it)) }

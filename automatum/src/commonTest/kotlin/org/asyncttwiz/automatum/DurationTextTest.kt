@@ -142,6 +142,9 @@ class DurationTextTest {
     @Test fun asLongAsNamesTheConditionsObject() {
         assertEquals("Haste as long as you control Ember Herald",
             line(Duration.AsLongAs(Condition.ObjectMatches(Objects.Self, ObjectFilter.ControlledBy(PlayerFilter.You)))))
+        // CR 702.26f: "for as long as this creature remains on the battlefield"
+        assertEquals("Haste as long as Ember Herald remains on the battlefield",
+            line(Duration.AsLongAs(Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Battlefield)))))
         assertEquals("Haste as long as it has a stun counter on it", line(
             Duration.AsLongAs(Condition.ObjectMatches(Objects.Bound("t"), ObjectFilter.HasCounter(CounterKind.Stun, atLeast = 1))),
             bound = mapOf("t" to NamedValue.Objects(listOf(table.obj(ogre))))) { s ->

@@ -680,9 +680,8 @@ internal object Triggers {
             if (recorder.state.turn.endingTurn) return Progress.Done
             // cr 46: a state trigger waits until it is on the Stack, so that it doesn't trigger again as another is put there (CR 603.8)
             recorder.record(Change.TriggersWaiting(waiting, waiting.filter(::isStateTrigger)))
-            // CR 603.2, 603.3d: each has triggered, whether or not it finds a legal target: it counts for "only once each turn", also for an
-            // event of putting another on the Stack (cr 46)
-            waiting.forEach { t -> t.source?.let { recordTriggerCount(act, it, t.origin) } }
+            // cr 46, CR 603.2: each has triggered: it counts for "only once each turn" for an event of putting another on the Stack
+            waiting.filter(::limited).forEach { t -> t.source?.let { recordTriggerCount(act, it, t.origin) } }
             // CR 603.3b: APNAP order: the active player's go on the Stack first, so they resolve last
             fun put(triggers: List<WaitingTrigger>) = act.state.apnap().forEach { player ->
                 order(act, player, triggers.filter { it.controller == player }).forEach { push(act, it, placing) }
@@ -764,6 +763,8 @@ internal object Triggers {
             chosen?.let { (modes, targets) -> placing.current = announcing(arcanum.engine.decision.AnnounceStage.Targets, modes, targets.toMap()) }
             throw n
         }
+        // CR 603.2, 603.3d: an ability removed for want of a legal choice did trigger: it is counted too
+        if (!limited(t)) t.source?.let { recordTriggerCount(act, it, t.origin) }
         if (choices == null) { placing.current = null; return stateTriggerPlaced(act, t) }
         placing.current = announcing(arcanum.engine.decision.AnnounceStage.Divide, choices.first, choices.second)
         val item = StackItem(
@@ -778,6 +779,9 @@ internal object Triggers {
         stateTriggerPlaced(act, t)
         act.record(Change.StackItemAdded(item, act.state.stack.size, listOf(Meaning.Triggered)))
     }
+
+    /** Whether [t] triggers only so many times each turn or once, so that its count matters at once ([place]). */
+    private fun limited(t: WaitingTrigger): Boolean = (t.ability as? Ability.Triggered)?.let { it.perTurn != null || it.once } == true
 
     private fun isStateTrigger(t: WaitingTrigger): Boolean = (t.ability as? Ability.Triggered)?.trigger is Trigger.State
 

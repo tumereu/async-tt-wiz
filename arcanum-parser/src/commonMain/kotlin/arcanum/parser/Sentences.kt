@@ -1339,8 +1339,10 @@ internal class Sentences(
             val to = if (m.groupValues[3] == "your hand") Destination(Zone.Hand) else Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty())
             if (to.zone == Zone.Hand && m.groupValues[4].isNotEmpty()) return null
             // isd chunk 05: "a creature card at random": no player chooses (CR 701.20c, the host picks)
-            val pick = if (m.groupValues[2].isNotEmpty()) Step.Bind(Objects.Random(Objects.Each(filter), Value.Fixed(1)), "chosen")
-                else Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(1), max = Value.Fixed(1)), bind = "chosen", chooser = Players.You)
+            // frf chunk 02: Tasigur, the Golden Fang: "a nonland card of an opponent's choice" (not targeted, CR 115.10a; you pick which opponent, CR 608.2d)
+            val chooser = if (m.groupValues[2] == " of an opponent's choice") Players.Each(PlayerFilter.Opponent) else Players.You
+            val pick = if (m.groupValues[2] == " at random") Step.Bind(Objects.Random(Objects.Each(filter), Value.Fixed(1)), "chosen")
+                else Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(1), max = Value.Fixed(1)), bind = "chosen", chooser = chooser)
             return listOf(pick, Step.Do(Effect.Move(Objects.Bound("chosen"), to)))
         }
         // dft chunk 01: "Return up to one target artifact card from your graveyard to the battlefield."
@@ -3039,12 +3041,15 @@ internal class Sentences(
      * from white", trample over planeswalkers: variants of hexproof and trample, CR 702.11d, 702.19c), kept until end of turn whatever later
      * happens to [from] (CR 608.2h, 611.2c). Null when a name isn't a keyword. */
     private fun sameIsTrueFor(names: List<String>, from: ObjectFilter, affected: Objects): Step? {
-        val kinds = names.flatMap { name ->
-            val kind = (OracleParser.keyword(name) as? arcanum.api.Keyword)?.kind ?: return null
-            if (kind == arcanum.api.Keyword.Trample) listOf(kind, arcanum.api.Keyword.TrampleOverPlaneswalkers) else listOf(kind)
-        }
+        val kinds = keywordKinds(names) ?: return null
         return Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilitiesOf(Objects.Each(from), onlyKeywords = kinds, asResolved = true)),
             Affected.Objects(affected), arcanum.api.Duration.EndOfTurn))
+    }
+
+    /** The kinds of the keywords [names], trample with its variant (CR 702.19c); null when one isn't a keyword. */
+    private fun keywordKinds(names: List<String>): List<arcanum.api.KeywordKind>? = names.flatMap { name ->
+        val kind = (OracleParser.keyword(name) as? arcanum.api.Keyword)?.kind ?: return null
+        if (kind == arcanum.api.Keyword.Trample) listOf(kind, arcanum.api.Keyword.TrampleOverPlaneswalkers) else listOf(kind)
     }
 
     private fun scaledByCount(times: Value, steps: List<Step>): List<Step> {
@@ -6992,6 +6997,17 @@ internal class Sentences(
             val looks = m.groupValues.drop(1).map { static("You may look at $it any time.") as? Ability.Static ?: return@let }
             if (looks.any { it != Ability.Static(it.mechanics, affects = Affected.Players(Players.You)) || it.mechanics.any { m -> m !is Mechanic.MayLookAt } }) return@let
             return Ability.Static(looks.flatMap { it.mechanics }, affects = Affected.Players(Players.You))
+        }
+        return frfStatic(line)
+    }
+
+    /** frf: static lines; regexes in [Frf]. */
+    private fun frfStatic(line: String): Ability? {
+        // chunk 02: Soulflayer: each such keyword ability of the cards exiled to pay for the spell it was (CR 607.2q), as they were then
+        Frf.EXILED_WITH_DELVE_HAS_SAME_FOR.matchEntire(line)?.takeIf { isSelf(it.groupValues[3]) && isSelf(it.groupValues[4]) }?.let { m ->
+            val cards = Objects.Where(Objects.PaidWith(arcanum.api.ManaPaymentWay.ExileFromGraveyard, Objects.Self), Filters.noun(m.groupValues[1]) ?: return@let)
+            val kinds = keywordKinds(listOf(m.groupValues[2]) + m.groupValues[5].split(LazyRegexes.AND_LIST)) ?: return@let
+            return Ability.Static(listOf(Mechanic.GainAbilitiesOf(cards, onlyKeywords = kinds)), affects = Affected.Objects(Objects.Self))
         }
         return null
     }
@@ -19970,8 +19986,9 @@ internal class Sentences(
             val filter = Filters.noun(noun) ?: return null
             val chosen = if (m.groupValues[2].isEmpty()) filter else Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), filter)
             // dsk chunk 01: ", except it's a Reflection in addition to its other creature types" (CR 707.9b)
-            val except = m.groupValues[4].takeIf { it.isNotEmpty() }?.let { copyExceptions(it) ?: return null }.orEmpty()
-            val attacking = m.groupValues[1].isNotEmpty()
+            val except = m.groupValues[5].takeIf { it.isNotEmpty() }?.let { copyExceptions(it) ?: return null }.orEmpty()
+            // frf chunk 02: Flamerush Rider: the same said last, "… another target attacking creature and that's tapped and attacking."
+            val attacking = m.groupValues[1].isNotEmpty() || m.groupValues[4].isNotEmpty()
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(context.target(Filters.slotName(noun), chosen), except), count = Value.Fixed(1), controller = Players.You,
                 tapped = attacking, attacking = arcanum.api.AttackTarget.Chosen.takeIf { attacking })))
         }
@@ -20450,6 +20467,15 @@ internal class Sentences(
 
     /** The Bloomburrow sentences that change the steps before them; null when none reads [sentence]. */
     private fun blbModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // frf chunk 02: Flamerush Rider: "Exile the token at end of combat." after creating it (CR 511.2, 603.7b); a token already named (context.it)
+        // is Aer.THAT_TOKEN_AT_END_OF_COMBAT's
+        Frf.THE_TOKEN_AT_END_OF_COMBAT.matchEntire(sentence)?.takeIf { context.it !is Objects.Bound }?.let { m ->
+            val bound = bindTokens(steps) ?: return@let
+            val tokens = Objects.Bound(TOKENS)
+            val end = if (m.groupValues[1] == "Exile") Effect.Move(tokens, Destination(Zone.Exile)) else Effect.Sacrifice(tokens, by = Players.You)
+            return bound + Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.EndOfCombat, PlayerFilter.Any)),
+                Instructions(steps = listOf(Step.Do(end)))))
+        }
         // blb chunk 12: "Then if you control four or more lands, untap that land." after searching for a land and putting it
         // onto the battlefield
         Blb.THEN_IF_UNTAP_THAT_LAND.matchEntire(sentence)?.let { m ->
@@ -25308,7 +25334,7 @@ internal class Sentences(
         val TARGET_DEALS_DAMAGE_TO_ITSELF = Regex("""Target (.+) deals (\d+) damage to itself\.""")
         val UNTAP_ANOTHER_TARGET = Regex("""Untap (another )?target (.+)\.""")
         val GAIN_AND_GET = Regex("""(.+?) gains? (.+?) and gets? ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn\.""")
-        val CREATE_COPY_OF_TARGET = Regex("""Create a (tapped and attacking )?token that's a copy of (another )?target (.+?)(?:, except (.+))?\.""")
+        val CREATE_COPY_OF_TARGET = Regex("""Create a (tapped and attacking )?token that's a copy of (another )?target (.+?)( and that's tapped and attacking)?(?:, except (.+))?\.""")
         // chunk 33
         val EACH_SACRIFICES = Regex("""Each (player|opponent|other player) sacrifices (an?|X|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty) (.+?)(?: of their choice)?\.""")
         // neo chunk 03: also "that player" (the player a trigger's event names: "deals combat damage to a player, … When you do, that player reveals …")

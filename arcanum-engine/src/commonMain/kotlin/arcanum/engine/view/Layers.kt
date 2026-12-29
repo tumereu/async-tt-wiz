@@ -207,7 +207,10 @@ internal class WorkBoard(
     // blb gaps: an object that has left its zone reads as it last existed (CR 608.2h), as in the finished view: "if you
     // cast an instant or sorcery spell this turn" tests the spell after it resolved
     override fun characteristics(id: ObjectId): Characteristics? = work[id]?.chars
-        ?: if (state.obj(id) == null && id !in state.stackItems) { readingLog(); snapshot(id)?.characteristics } else null
+        ?: if (state.obj(id) == null && id !in state.stackItems) {
+            // frf chunk 02: a card exiled for delve is kept with the permanent it paid for: no log read
+            (arcanum.engine.query.Lki.paidCard(state, id) ?: run { readingLog(); snapshot(id) })?.characteristics
+        } else null
 
     override fun controller(id: ObjectId): PlayerId? {
         val o = state.obj(id) ?: return work[id]?.controller ?: state.stackItems[id]?.controller
@@ -710,7 +713,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 AbilityInstance(ability, grantOrigin(e, index, i), e.timestamp)
             }))
             is Mechanic.GainAbilitiesOf -> Op.Gain(ev.objects(mechanic.objects).flatMap { from ->
-                board.work[from]?.chars?.abilities.orEmpty()
+                // frf chunk 02: a card exiled to pay for the spell this was, as it last existed (CR 607.2q)
+                (board.work[from]?.chars ?: arcanum.engine.query.Lki.paidCard(state, from)?.characteristics)?.abilities.orEmpty()
                     // tla: triggered abilities too when the mechanic says so; neo: only keyword abilities of the kinds it names (CR 702.16a, 702.11e)
                     .filter { mechanic.onlyKeywords?.let { kinds -> (it.ability as? arcanum.api.Keyword)?.kind in kinds }
                         ?: (it.ability is Ability.Activated || (mechanic.triggered && it.ability is Ability.Triggered)) }
@@ -725,7 +729,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                         ev.with(ev.ctx.copy(self = from, you = board.controller(from) ?: state.obj(from)?.owner ?: ev.ctx.you)).holds(grant) } ?: true }
                     // lci: "You may activate each of those abilities only once each turn" (CR 602.5b)
                     .map { AbilityInstance(limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn), AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
-            })
+                // frf chunk 02: a keyword gained this way does all it means, as one of GainAbilities (haste attacks at once, CR 702.10b; flying evades, 702.9b)
+            }.let { if (mechanic.onlyKeywords == null) it else Copiable.expand(it) })
             is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana)
             is Mechanic.CantHaveAbility -> Op.CantHave(mechanic.keyword)
             is Mechanic.SetPowerToughness -> Op.SetPT(mechanic.power?.let { ev.value(it) }, mechanic.toughness?.let { ev.value(it) })

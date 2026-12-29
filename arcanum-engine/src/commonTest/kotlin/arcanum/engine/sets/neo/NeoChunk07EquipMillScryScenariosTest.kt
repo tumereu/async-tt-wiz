@@ -153,6 +153,25 @@ class NeoChunk07EquipMillScryScenariosTest {
         }
     }
 
+    // CR 702.9b (frf chunk 02): the flying the exiled card lends evades a creature without flying or reach
+    @Test
+    fun devourersLentFlyingEvades() = scenario {
+        alice.battlefield(devourer, hawk, bear, "Plains")
+        bob.battlefield(giant, sorai)
+        attach(devourer, hawk)
+        bob.hand(doom)
+        turn(priority = bob)
+        bob.casts(doom, target = hawk)
+        resolveAll()
+        alice.activates(devourer, target = bear)
+        resolveAll()
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(bear)
+        advanceTo(TurnStep.DeclareBlockers)
+        kotlin.test.assertFailsWith<IllegalArgumentException> { bob.blocks(giant to bear) }
+        bob.blocks(sorai to bear)
+    }
+
     // CR 701.3a: equipping the Bear taps it
     @Test
     fun plasmaEdgeTapsTheCreatureItIsAttachedTo() = scenario {

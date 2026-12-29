@@ -430,9 +430,6 @@ class GameDevice(
             val actions: List<GameEvent> = emptyList()) : Note
         /** [by] took the main line back past what you were shown ([takenBack]). */
         data class TakenBack(val by: PlayerId, val takenBack: List<GameEvent>) : Note
-        /** HIS-115: [by]'s opening move (a mulligan when [mulligan]) re-applied your line, and it all came out the same: your
-         * turn stands. */
-        data class Stands(val by: PlayerId, val mulligan: Boolean) : Note
         /** Taking back to [target] needs the other player's approval (an undo request). */
         data class RequestNeeded(val target: String) : Note
         /** The server refused something for [reason]; [on] is the object the refused action was made on (the card cast or
@@ -2499,7 +2496,7 @@ class GameDevice(
             // SYS-063 (owner 2026-11-19): their one-answer question while they are on Quick
             if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
                 ?.let { return Point.Automatic(it) }
-            // TRN-027, HIS-096 (owner, 2026-11-15): the other player's opening keep is assumed only by a press of Assume keep
+            // TRN-027, HIS-096 (owner, 2026-11-15): the other player's opening keep is assumed only by a press of Premove turn 1
             // (never by the phone itself), once this player's own opening is done
             Reapply.assumedKeep(s, me)?.let { keep -> return Point.Wait(Wait.Keep, Offer.AssumeKeep.takeIf { assumable(keep, m) }, keep) }
             if (Engine.options(s, d.player, m.keptView(), EnginePreferences.of(s)).any { keep(it) }) return Point.Wait(Wait.Keep)
@@ -3094,7 +3091,7 @@ class GameDevice(
     }
 
     /**
-     * HIS-096, TRN-070: a press of Assume keep: the other player's opening keep assumed, with the stand-in choice of the
+     * HIS-096, TRN-070: a press of Premove turn 1: the other player's opening keep assumed, with the stand-in choice of the
      * cards their last mulligan owes to the bottom first when one is owed ([Reapply.assumedKeep]: each its own event). Never
      * made by the device itself; after a re-apply the server makes it again with the line (HIS-115).
      */
@@ -3950,7 +3947,7 @@ class GameDevice(
      * HIS-115, HIS-116: whether [events] are the server's re-apply of this player's line on the other player's opening move
      * (its first event, made on an earlier event of the line, without a new line, where this player's assumption followed),
      * and if so follows it: the shown state goes to the event made from the one it was on, without a take-back of what
-     * stands ("<name> took a mulligan · your turn stands", [Note.Stands]); what was taken back goes back as a branch
+     * stands and without a note (HIS-193; owner, 2026-12-29); what was taken back goes back as a branch
      * ([Note.Branched]). This player's moves on their way meanwhile are made again on the re-made events when they still
      * apply there (the same decision), else dropped with the usual note. Logged in full.
      */
@@ -4011,12 +4008,6 @@ class GameDevice(
         // Their own opening events a rewind took back aren't this player's to be told about as taken back
         val takenBack = r.takenBack.filter { first != null || it.author != by.value }
         if (takenBack.isNotEmpty()) note(Note.Branched(by, r.discarded.first(), takenBack, takenBack.filter(::realInput)))
-        else if (r.carried) {
-            val input = first?.engine?.steps?.firstNotNullOfOrNull { it.input }
-            val mulligan = (input as? Input.Answer)?.answer == arcanum.engine.decision.Answer.Option("Mulligan") ||
-                (input as? Input.SetupAnswer)?.answer == arcanum.engine.decision.Answer.Option("Mulligan")
-            note(Note.Stands(by, mulligan))
-        }
         endTurnTakenBack(parent)
         // §3.5: the player's moves on their way, made again on the board now when the same decision waits there, by place
         if (madeOn != null) {
@@ -4531,7 +4522,6 @@ class GameDevice(
             is Note.RequestNeeded -> " ${note.target}"
             is Note.TakenBack -> " by ${note.by.value}: ${note.takenBack.size} events"
             is Note.Branched -> " by ${note.by.value}: ${note.takenBack.size} events"
-            is Note.Stands -> " by ${note.by.value}, mulligan ${note.mulligan}"
         })
         notes += note
     }

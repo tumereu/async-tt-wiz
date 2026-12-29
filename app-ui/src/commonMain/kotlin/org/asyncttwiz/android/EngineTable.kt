@@ -542,7 +542,7 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
                     hold = { g.assume { pump() } }, holdName = "Assume pass") { g.assume { pump() } }
             // TRN-161, HIS-096, HIS-183 (owner, 2026-11-15; its name: 2026-12-29): their opening keep, assumed only by this button
             GameDevice.Offer.AssumeKeep -> WaitAction("Premove turn 1", AssumeIcon,
-                "Assume $name keeps and play your first turn; if they take a mulligan, your turn stays as far as it doesn't depend on their hand",
+                "Play your first turn now; $name's mulligans are applied under it, and your turn stays as far as it doesn't depend on their hand",
                 hold = { g.assume { pump() } }, holdName = "Premove turn 1") { g.assume { pump() } }
             // CMB-040 (owner, 2026-11-05): the blocks placed on the lanes, assumed only by this button
             GameDevice.Offer.AssumeBlockers -> assuming()?.let { placed ->

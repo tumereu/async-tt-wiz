@@ -185,7 +185,7 @@ internal object SosPhrases {
             return Condition.Compare(Value.HandSize(Players.You), Comparison.AtLeast, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))
         }
         // sos chunk 06: "there is an instant card and a sorcery card in your graveyard"
-        THERE_IS_A_AND_B_IN_GRAVEYARD.matchEntire(text)?.let { m ->
+        (THERE_IS_A_AND_B_IN_GRAVEYARD.matchEntire(text) ?: A_AND_B_ARE_IN_GRAVEYARD.matchEntire(text))?.let { m ->
             fun exists(noun: String) = Filters.noun(noun)?.let { Condition.Exists(Filters.all(it, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1) }
             return Condition.And(listOf(exists(m.groupValues[1]) ?: return null, exists(m.groupValues[2]) ?: return null))
         }
@@ -271,7 +271,9 @@ internal object SosPhrases {
     private val TOTAL_TOUGHNESS = Regex("""(.+) have total toughness (\d+) or greater""")
     private val CAST_THIS_TURN = Regex("""you've cast an? (.+?) spell this turn""")
     private val CARDS_IN_YOUR_HAND = Regex("""you have (\w+) or more cards in (?:your )?hand""") // mom chunk 02: "in hand"
+    // frf chunk 04a: Bloodfire Enforcers: "an instant card and a sorcery card are in your graveyard"
     private val THERE_IS_A_AND_B_IN_GRAVEYARD = Regex("""there is an? (.+?) and an? (.+?) in your graveyard""")
+    private val A_AND_B_ARE_IN_GRAVEYARD = Regex("""an? ([^,]+? card) and an? ([^,]+? card) are in your graveyard""")
     private val DIED_UNDER_YOUR_CONTROL = Regex("""an? (.+?) died under your control this turn""")
     private val YOU_PUT_COUNTER_ON_THIS_TURN = Regex("""you put a counter on (.+) this turn""")
     private val ISNT_A_CREATURE = Regex("""(.+) isn't a creature""")

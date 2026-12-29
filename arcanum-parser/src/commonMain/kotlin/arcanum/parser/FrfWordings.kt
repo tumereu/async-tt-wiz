@@ -19,6 +19,14 @@ internal object Frf {
     const val EACH_OF_YOUR_MAIN_PHASES = "the beginning of each of your main phases"
     // frf chunk 03: Sudden Reclamation: "return a creature card and a land card from your graveyard to your hand."
     val RETURN_ONE_OF_EACH_FROM_YOUR_GRAVEYARD = Regex("""[Rr]eturn an? ([^,.]+?) card and an? ([^,.]+?) card from your graveyard to (your hand|the battlefield)( tapped)?\.""")
+    // frf chunk 04a: Wardscale Dragon: "defending player can't cast spells."
+    val DEFENDING_PLAYER_CANT_CAST = Regex("""[Dd]efending player can't cast ((?:[^".]+ )?spells)\.""")
+    // frf chunk 04a: Arcbond: "it deals that much damage to each other creature and each player."
+    val IT_DEALS_THAT_MUCH_TO_EACH_AND_EACH_PLAYER = Regex("""[Ii]t deals that much damage to each (other )?([^,.]+?) and each (opponent|player)\.""")
+    // frf chunk 04a: Soulfire Grand Master: "The next time you cast an instant or sorcery spell from your hand this turn, put that card into your hand
+    // instead of into your graveyard as it resolves."
+    val NEXT_TIME_YOU_CAST_PUT_INTO_HAND =
+        Regex("""[Tt]he next time you cast an? ([^,.]*spell) from your hand this turn, put that card into your hand instead of into your graveyard as it resolves\.""")
 }
 
 internal object FrfPhrases {

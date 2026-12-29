@@ -109,7 +109,8 @@ internal object Tla {
     val CANT_BLOCK_OR_BE_BLOCKED_BY = Regex("""(.+) can't block or be blocked by (.+)\.""")
     val OWNER_PUTS_SECOND_OR_BOTTOM = Regex("""The owner of target (.+?) puts it into their library second from the top or on the bottom\.""")
     val YOU_CONTROL_NEXT_COMBAT = Regex("""You control target opponent during their next combat phase\. If this spell's additional cost was paid, you control that player during their next turn instead\.""")
-    val CAST_AS_THOUGH_FLASH_IF = Regex("""If (.+), you may cast this spell as though it had flash\.""")
+    // frf chunk 04a: Hungering Yeti: "As long as you control a green or blue permanent, you may cast this spell as though it had flash."
+    val CAST_AS_THOUGH_FLASH_IF = Regex("""(?:If|As long as) (.+), you may cast this spell as though it had flash\.""")
     val DRAW_IF_PAID_INSTEAD_REVIVAL = Regex("""Draw two cards\. If this spell's additional cost was paid, instead shuffle your graveyard into your library, draw seven cards, and you have no maximum hand size for the rest of the game\.""")
     // lci chunk 04, woe chunk 10: also "When you discard a card this way" (any card)
     // stx chunk 05r: also "Discard a card, then draw a card. When you discard an instant or sorcery card this way, …"

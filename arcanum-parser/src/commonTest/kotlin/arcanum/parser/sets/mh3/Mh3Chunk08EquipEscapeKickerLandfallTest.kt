@@ -395,5 +395,5 @@ class Mh3Chunk08EquipEscapeKickerLandfallTest {
             otherwise = listOf(create(creatureToken("Plant", listOf(Color.Green), 0, 1)))), abilityWord = "Landfall"),
         static(has(Keyword.Dredge(2)), affects = Objects.Each(inYourGraveyard(land))),
     )
-    private val sevenDifferentLands = Condition.Compare(Value.CountDistinct(Objects.Each(and(land, you)), arcanum.api.SharedQuality.Name), Comparison.AtLeast, n(7))
+    private val sevenDifferentLands = Condition.Compare(Value.CountDiffering(Objects.Each(and(land, you)), arcanum.api.SharedQuality.Name), Comparison.AtLeast, n(7))
 }

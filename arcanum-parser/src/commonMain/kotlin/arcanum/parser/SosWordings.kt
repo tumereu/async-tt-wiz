@@ -242,7 +242,7 @@ internal object SosPhrases {
             return Value.EventsThisTurn(EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(players = PlayerFilter.Opponent), combat = false), Measure.Amount)
         // sos chunk 09: "the number of differently named lands you control"
         DIFFERENTLY_NAMED.matchEntire(text)?.let { m ->
-            return Value.CountDistinct(Filters.objects(m.groupValues[1]) ?: return null, SharedQuality.Name)
+            return Value.CountDiffering(Filters.objects(m.groupValues[1]) ?: return null, SharedQuality.Name)
         }
         return null
     }

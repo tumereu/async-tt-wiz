@@ -158,7 +158,7 @@ class EoeChunk13GreenTest {
                 what = isSelf,
                 change = CostChange.Less(
                     mana = ManaCost.parse("{1}")!!,
-                    times = Value.CountDistinct(objects = Objects.Each(filter = and(land, you)), quality = SharedQuality.Name),
+                    times = Value.CountDiffering(objects = Objects.Each(filter = and(land, you)), quality = SharedQuality.Name),
                 ),
             ),
         ),

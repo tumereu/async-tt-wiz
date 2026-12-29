@@ -27,6 +27,7 @@ and nobody goes back to the lobby until both have tapped its OK.
 - **TRN-052** A turn change Automatum makes names whose turn begins, so an extra turn goes to the same player again (turn number up by one, at Untap); the event that begins it reads "Turn N → <name>" ("Turn N → you" for that player, HIS-091). (r53)
 - **TRN-060** When the game comes back to the same position with only passes nobody could avoid in between (CR 104.4b; holding only cards that can't be played then, such as lands while something is on the Stack, doesn't count as being able to act), the player holding priority is asked "The game is in a loop of actions nobody can stop, which makes it a draw (CR 104.4b). End it as a draw, or continue?" with Continue and Draw; Draw makes the game a draw (TRN-065). (r48)
 - **TRN-101** Abilities that keep triggering with nobody getting priority stop after 200 rounds with the same choice as the loop draw (Continue and Draw), worded "Possible loop: …". (r48)
+- **TRN-171** When two effects would skip the same turn or step of a player, that player chooses which one does, as with other replacements (STK-030, CR 616.1); a "skip your next turn" or step that isn't chosen waits for a later one. (KTK fixes)
 
 ## Top bar
 

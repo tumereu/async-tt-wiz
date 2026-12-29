@@ -71,9 +71,8 @@ internal object Steps {
         var again = afterPriority && recorder.state.turn.step == TurnStep.Cleanup
         while (true) {
             leave(recorder)
-            val next = if (again) TurnStep.Cleanup else following(recorder)
+            if (again) begin(recorder, TurnStep.Cleanup) else moveOn(recorder)?.let { return it }
             again = false
-            if (next == null) beginTurn(recorder) else begin(recorder, next)
             when (val n = turnBasedActions(recorder)) {
                 Next.Priority -> return Progress.Done
                 is Next.Wait -> return n.progress
@@ -82,49 +81,144 @@ internal object Steps {
         }
     }
 
+    // ktk fixes
+    /**
+     * The next step or turn begins, now that the step under way is over ([leave]). Where effects with different outcomes would skip the same
+     * step or turn ([Skips]) a player chooses: the game waits as the step ended, and this is redone from its start with the [action]'s answers
+     * so far (D29). Skips of the steps a new turn begins without are settled once it has begun, when what holds during that turn holds (control
+     * of its player, CR 724.1): [TurnAction.Skip.passed]. Null: it has begun, its turn-based actions still to do.
+     */
+    private fun moveOn(recorder: Recorder, action: TurnAction.Skip = TurnAction.Skip()): Progress.Waiting? {
+        val mark = recorder.changes.size
+        val s = recorder.state
+        val skips = Skips(arcanum.engine.action.Act(recorder, arcanum.engine.action.Asker(action.answers, decisionId(s, s.turn.active, "skip").value)))
+        val passed = try {
+            if (action.passed.isNotEmpty()) {
+                action.passed.forEach { skips.step(s.turn.active, it) }
+                emptyList()
+            } else when (val next = following(recorder, skips)) {
+                null -> beginTurn(recorder, skips)
+                else -> { begin(recorder, next); emptyList() }
+            }
+        } catch (n: arcanum.engine.action.NeedDecision) {
+            recorder.rollback(mark)
+            return Progress.Waiting(Pending(n.decision, Continuation.TurnBased(action)))
+        }
+        return if (passed.isEmpty()) null else moveOn(recorder, TurnAction.Skip(passed = passed))
+    }
+
+    /** An [answer] to which effect skips a turn or step (CR 616.1): moving on is redone with it, then the turn goes on. Null: a player left the
+     * game with the question open, so it is asked anew, if it still is one (CR 800.4a: their effects are gone, and they take no turns). */
+    fun resumeSkip(recorder: Recorder, action: TurnAction.Skip, answer: Answer?): Progress =
+        moveOn(recorder, action.copy(answers = if (answer == null) emptyList() else action.answers + answer)) ?: goOn(recorder)
+
+    /** A step has begun: its turn-based actions, then the game goes on to where players get priority or a decision is needed. */
+    private fun goOn(recorder: Recorder): Progress = when (val n = turnBasedActions(recorder)) {
+        Next.Priority -> Progress.Done
+        is Next.Wait -> n.progress
+        Next.GoOn -> endStep(recorder, afterPriority = false)
+    }
+
+    /**
+     * What is used up as turns and steps are skipped while the game moves on (CR 614.10). An effect that skips each of a player's turns or steps
+     * and one that skips only their next one can't both be satisfied by the same occurrence: the player whose turn or step it is chooses which
+     * applies (CR 616.1, 616.1e), and a skip of the next one that isn't chosen waits for a later one (614.10a). Effects with the same outcome are one
+     * option, and a question with one option isn't asked. A player who chose to keep theirs isn't asked again about the next occurrence skipped
+     * without anything between them: applying it to the first gave the same.
+     */
+    private class Skips(private val act: arcanum.engine.action.Act) {
+        private val keepsSteps = mutableSetOf<TurnStep>()
+        private val keepsTurns = mutableSetOf<PlayerId>()
+
+        /** [player] skips [step] now. rna chunk 07b: one effect that skips only their next such step ("That player skips their next untap step", an
+         * effect with uses) is used up by it, the oldest of those alike, unless the player has a skip of every such step applied. */
+        fun step(player: PlayerId, step: TurnStep) {
+            val s = act.state
+            if (s.player(player).lost) return
+            val skipping = act.view().players[player]?.mechanics.orEmpty().filter { (it.mechanic as? Mechanic.SkipStep)?.step == step }
+            val each = skipping.filter { m -> m.effect?.let { s.effects[it] }?.usesLeft == null }.minByOrNull { it.timestamp }
+            if (each != null && step in keepsSteps) return
+            // Skips of the next one that last alike are the same: whichever is used up, as many are left
+            val next = skipping.mapNotNull { m -> m.effect?.let { s.effects[it] } }.distinctBy { it.id }.filter { it.usesLeft != null }.sortedBy { it.timestamp }
+                .groupBy { e -> listOf(e.mechanics, e.lockedPlayers, e.duration) +
+                    if (e.duration == Duration.Indefinitely) emptyList() else listOf(e.controller, e.source, e.names, e.createdTurn) }.values.toList()
+            if (next.isEmpty()) return
+            val options = listOfNotNull(each?.let { option(it, "Skip your ${words(step)}") }) + next.map { alike ->
+                val many = alike.sumOf { it.usesLeft ?: 0 }
+                alike.first().source to if (many == 1) "Skip your next ${words(step)}" else "Skip your next $many ${words(step)}s"
+            }
+            val chosen = choose(player, options) - if (each == null) 0 else 1
+            if (chosen < 0) { keepsSteps += step; return }
+            val used = next[chosen].first()
+            val left = used.usesLeft ?: return
+            act.record(if (left <= 1) Change.EffectRemoved(used, listOf(Meaning.ShieldUsed)) else Change.EffectUpdated(used, used.copy(usesLeft = left - 1)))
+        }
+
+        /** Whether the extra turn [player] would begin, skipped by [each] ("If a player would begin an extra turn, that player skips that turn
+         * instead."), is skipped by one of the skips of only their next turn waiting instead: [waiting], what each of them came from. */
+        fun turnUsesNext(player: PlayerId, each: arcanum.engine.view.AppliedMechanic, waiting: List<arcanum.engine.state.ObjectId?>): Boolean {
+            if (waiting.isEmpty() || player in keepsTurns) return false
+            val next = waiting.first() to if (waiting.size == 1) "Skip your next turn" else "Skip your next ${waiting.size} turns"
+            return (choose(player, listOf(option(each, "Skip each extra turn"), next)) == 1).also { if (!it) keepsTurns += player }
+        }
+
+        /** The source and words of a skip of every occurrence: its printed text, or [plain] words where there is none. */
+        private fun option(m: arcanum.engine.view.AppliedMechanic, plain: String): Pair<arcanum.engine.state.ObjectId?, String> {
+            val source = m.source ?: m.effect?.let { act.state.effects[it] }?.source
+            return source to (arcanum.engine.decision.Texts.of(null, m.origin, m.source?.let { act.view()[it]?.characteristics }) ?: plain)
+        }
+
+        /** CR 616.1e: the index of the one of [options] (source and words) that [player] has applied. */
+        private fun choose(player: PlayerId, options: List<Pair<arcanum.engine.state.ObjectId?, String>>): Int = if (options.size < 2) 0 else
+            (act.ask { id -> Decision.ChooseReplacement(id, player, null, options.mapIndexed { i, (source, text) -> ReplacementOption(i, source, text) }) }
+                as Answer.Replacement).index
+
+        private fun words(step: TurnStep): String = when (step) {
+            TurnStep.PrecombatMain -> "precombat main phase"
+            TurnStep.PostcombatMain -> "postcombat main phase"
+            TurnStep.BeginningOfCombat -> "beginning of combat step"
+            TurnStep.DeclareAttackers -> "declare attackers step"
+            TurnStep.DeclareBlockers -> "declare blockers step"
+            TurnStep.CombatDamage -> "combat damage step"
+            TurnStep.EndOfCombat -> "end of combat step"
+            TurnStep.Untap -> "untap step"
+            TurnStep.Upkeep -> "upkeep step"
+            TurnStep.Draw -> "draw step"
+            TurnStep.End -> "end step"
+            TurnStep.Cleanup -> "cleanup step"
+        }
+    }
+
     // reaudit cr 01
     /** The step to begin after the one that just ended (null: the next turn): an additional step (CR 500.9) or phase (CR 500.8), else
      * the turn's own order. A step the active player skips is passed over as though it didn't exist (CR 500.11, 614.10), an additional
      * one too; an additional phase that is only a skipped step passes with it (CR 500.10). */
-    private fun following(recorder: Recorder): TurnStep? {
+    private fun following(recorder: Recorder, skips: Skips): TurnStep? {
         var guard = 64
         while (guard-- > 0) {
             val step = afterStep(recorder)
             if (step != null) {
                 if (step !in skippedSteps(recorder.state, recorder.state.turn.active)) return step
-                skip(recorder, recorder.state.turn.active, step)
+                skips.step(recorder.state.turn.active, step)
                 continue
             }
-            val phase = afterPhase(recorder) ?: return passTo(recorder)
+            val phase = afterPhase(recorder, skips) ?: return passTo(recorder, skips)
             if (phase !in skippedSteps(recorder.state, recorder.state.turn.active)) return phase
-            skip(recorder, recorder.state.turn.active, phase)
+            skips.step(recorder.state.turn.active, phase)
             // An additional beginning phase whose untap step is skipped goes on with its next step that isn't
-            if (!recorder.state.turn.lonePhase) passTo(recorder, from = phase)?.takeIf { it in BEGINNING }?.let { return it }
+            if (!recorder.state.turn.lonePhase) passTo(recorder, skips, from = phase)?.takeIf { it in BEGINNING }?.let { return it }
         }
-        return passTo(recorder)
+        return passTo(recorder, skips)
     }
 
     /** The steps [player] skips ("Skip your untap step.", CR 500.11, 614.10; rna chunk 07b: "That player skips their next untap step."). */
     private fun skippedSteps(s: GameState, player: PlayerId): Set<TurnStep> =
         Snapshot(s).view.players[player]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.SkipStep)?.step }.toSet()
 
-    /** rna chunk 07b: [nextStep] as the game moves on to it: each step passed over is skipped ([skip]). */
-    private fun passTo(recorder: Recorder, from: TurnStep = recorder.state.turn.step, player: PlayerId = recorder.state.turn.active): TurnStep? {
+    /** rna chunk 07b: [nextStep] as the game moves on to it: each step passed over is skipped ([Skips.step]). */
+    private fun passTo(recorder: Recorder, skips: Skips, from: TurnStep = recorder.state.turn.step, player: PlayerId = recorder.state.turn.active): TurnStep? {
         val passed = mutableListOf<TurnStep>()
-        return nextStep(recorder.state, from, player, passed).also { passed.forEach { step -> skip(recorder, player, step) } }
-    }
-
-    /** rna chunk 07b: [player] skips [step] now: one effect that skips only their next such step ("That player skips their next untap step", an
-     * effect with uses) is used up by it, the oldest first, also while a skip of every such step ("Skip your untap step.") applies: each effect
-     * that skips a next occurrence waits for an occurrence it skips, so two of them skip two (CR 614.10a; using one up is never worse for that
-     * player, CR 616.1). */
-    private fun skip(recorder: Recorder, player: PlayerId, step: TurnStep) {
-        val used = Snapshot(recorder.state).view.players[player]?.mechanics.orEmpty()
-            .filter { (it.mechanic as? Mechanic.SkipStep)?.step == step }
-            .mapNotNull { m -> m.effect?.let { recorder.state.effects[it] } }
-            .filter { it.usesLeft != null }.minByOrNull { it.timestamp } ?: return
-        val left = used.usesLeft ?: return
-        recorder.record(if (left <= 1) Change.EffectRemoved(used, listOf(Meaning.ShieldUsed)) else Change.EffectUpdated(used, used.copy(usesLeft = left - 1)))
+        return nextStep(recorder.state, from, player, passed).also { passed.forEach { step -> skips.step(player, step) } }
     }
 
     // fin
@@ -149,11 +243,7 @@ internal object Steps {
         // reaudit cr 09, CR 725.1d, 511.2: ended during combat, the combat phase ends with its step
         leave(recorder, combatEnds = s.turn.step in COMBAT)
         begin(recorder, TurnStep.Cleanup)
-        return when (val n = turnBasedActions(recorder)) {
-            Next.Priority -> Progress.Done
-            is Next.Wait -> n.progress
-            Next.GoOn -> endStep(recorder, afterPriority = false)
-        }
+        return goOn(recorder)
     }
 
     // gtc
@@ -161,7 +251,7 @@ internal object Steps {
      * CR 500.8: as a phase ends (the end of combat step, a main phase, the beginning phase's last step), an additional phase begins: the
      * first still to come; once they are all over, the turn's own order goes on where it was left. Null: no additional phase now.
      */
-    private fun afterPhase(recorder: Recorder): TurnStep? {
+    private fun afterPhase(recorder: Recorder, skips: Skips): TurnStep? {
         val s = recorder.state
         val step = s.turn.step
         // mh3: the beginning phase ends after its draw step, or after its last step when the next is skipped (CR 501.1); otj: CR 500.10,
@@ -171,7 +261,7 @@ internal object Steps {
         val extra = s.turn.extraPhases.firstOrNull()
         if (extra != null) {
             // rna chunk 07b: the steps the turn's order passes over until it resumes are skipped now
-            val resume = s.turn.resumeAt ?: passTo(recorder)
+            val resume = s.turn.resumeAt ?: passTo(recorder, skips)
             val lone = extra == TurnStep.Upkeep || extra == TurnStep.Draw
             // znr: the phase beginning takes its name, if it has one (a delayed trigger "at the beginning of that combat" waits for it)
             recorder.record(Changes.step(s, s.turn.copy(extraPhases = s.turn.extraPhases.drop(1), extraPhaseKeys = s.turn.extraPhaseKeys.drop(1),
@@ -268,31 +358,38 @@ internal object Steps {
         Snapshot(s).evaluator(you).matches(d.whose, s.turn.active)
 
     /** A new turn: the first extra turn, or the next player in turn order (CR 500.1, 500.7), from its untap step unless its player
-     * skips that (CR 500.11). */
-    private fun beginTurn(recorder: Recorder) {
+     * skips that (CR 500.11). Returns the steps passed over before the one it begins with, for [Skips.step]. */
+    private fun beginTurn(recorder: Recorder, skips: Skips): List<TurnStep> {
         val s = recorder.state
         // reaudit cr 01: CR 500.7: extra turns come directly after the turn they were added after; once they are over, the turn order
         // goes on from the last turn that wasn't an extra turn
         val orderFrom = s.turn.orderFrom ?: s.turn.active
         // sos: skipped turns are passed over (CR 614.10); each skip is used up by the turn it replaces, reaudit cr 01: an extra turn
         // included, the first that player would take (614.10a)
-        var skipped = s.turn.skippedTurns
+        // ktk fixes: with what each skip came from
+        var skipped = s.turn.skippedTurns.mapIndexed { i, p -> p to s.turn.skippedTurnSources.getOrNull(i) }
+        fun waiting(p: PlayerId) = skipped.filter { it.first == p }.map { it.second }
+        fun useUp(p: PlayerId) { skipped = skipped - skipped.first { it.first == p } }
         var extraAt = 0
-        // ktk: players who skip every extra turn ("If a player would begin an extra turn, that player skips that turn instead."); a skip of
-        // only their next turn waiting too is used up by the same turn, as with steps ([skip], CR 614.10a)
-        val skipExtra = if (s.turn.extraTurns.isEmpty()) emptySet() else Snapshot(s).view.players.values
-            .filter { p -> p.mechanics.any { it.mechanic == Mechanic.SkipExtraTurns } }.map { it.id }.toSet()
+        // ktk: players who skip every extra turn ("If a player would begin an extra turn, that player skips that turn instead."); where a skip
+        // of only their next turn waits too, that player chooses which of them skips it (CR 616.1, 614.10a)
+        val skipExtra = if (s.turn.extraTurns.isEmpty()) emptyMap() else Snapshot(s).view.players.values
+            .mapNotNull { p -> p.mechanics.filter { it.mechanic == Mechanic.SkipExtraTurns }.minByOrNull { it.timestamp }?.let { p.id to it } }.toMap()
         while (extraAt < s.turn.extraTurns.size) {
             val p = s.turn.extraTurns[extraAt]
-            if (!s.player(p).lost && p !in skipped && p !in skipExtra) break
-            if (!s.player(p).lost) skipped = skipped - p
+            if (!s.player(p).lost) {
+                val each = skipExtra[p]
+                val next = waiting(p)
+                if (each == null && next.isEmpty()) break
+                if (each == null || skips.turnUsesNext(p, each, next)) useUp(p)
+            }
             extraAt++
         }
         val extra = s.turn.extraTurns.getOrNull(extraAt)
         var next = extra ?: Priority.nextPlayer(s, orderFrom)
         var guard = s.players.size * (skipped.size + 1)
-        while (next in skipped && extra == null && guard-- > 0) {
-            skipped = skipped - next
+        while (extra == null && waiting(next).isNotEmpty() && guard-- > 0) {
+            useUp(next)
             next = Priority.nextPlayer(s, next)
         }
         val number = s.turn.number + 1
@@ -316,7 +413,7 @@ internal object Steps {
             extraTurnKeys = if (s.turn.extraTurnKeys.isEmpty()) emptyList() else taken.filter { it.thenExtraTurn }.map { null } +
                 s.turn.extraTurns.indices.map { s.turn.extraTurnKeys.getOrNull(it) }.drop(extraAt + 1),
             extraTurnKey = if (extra != null) s.turn.extraTurnKeys.getOrNull(extraAt) else null,
-            skippedTurns = skipped,
+            skippedTurns = skipped.map { it.first }, skippedTurnSources = skipped.map { it.second },
             controlNext = waiting, controlled = taken.lastOrNull(), controlledBefore = taken.dropLast(1),
             orderFrom = if (extra != null) orderFrom else null,
             upkeeps = s.turn.upkeeps,
@@ -324,7 +421,6 @@ internal object Steps {
         // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order)
         val passedOver = if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()
         recorder.record(Changes.step(s, turn, listOf(Meaning.TurnBegan, Meaning.StepBegan)))
-        passed.forEach { skip(recorder, next, it) }
         // trk: "haven't begun an extra turn this game" (CR 500.7): the extra turn counts as begun with its untap step
         if (extra != null) {
             val before = s.ledgers[next]?.get(arcanum.engine.query.Evaluator.EXTRA_TURN_BEGUN) ?: 0
@@ -348,6 +444,7 @@ internal object Steps {
             }
         }
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == first && untilStepMatches(recorder.state, d, you) }
+        return passed
     }
 
     /** cr 32, CR 701.43a: whether [applied], a "doesn't untap" of one of the active player's permanents, is about this untap step: one lasting through a

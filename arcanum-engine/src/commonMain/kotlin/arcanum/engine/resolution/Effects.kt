@@ -558,7 +558,7 @@ internal object Effects {
             is Effect.BecomeDayOrNight -> arcanum.engine.turn.DayNight.set(act, if (effect.night) Evaluator.NIGHT else Evaluator.DAY)
             // sos: each skip passes over one more of that player's turns (CR 614.10)
             is Effect.SkipNextTurn -> scope.players(effect.players).forEach { p ->
-                act.record(Changes.step(act.state, act.state.turn.copy(skippedTurns = act.state.turn.skippedTurns + p)))
+                act.record(Changes.step(act.state, act.state.turn.withSkippedTurn(p, scope.self)))
             }
             // CR 701.10f… exchanging life totals: each gains or loses the difference (CR 119.5)
             is Effect.ExchangeLife -> {

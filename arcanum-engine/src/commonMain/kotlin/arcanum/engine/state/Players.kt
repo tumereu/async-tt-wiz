@@ -117,6 +117,9 @@ data class TurnState(
     // sos
     /** One entry for each turn a player will skip: their next turns that don't happen (CR 614.10, "skips their next X turns"). */
     val skippedTurns: List<PlayerId> = emptyList(),
+    // ktk fixes
+    /** What said each of the [skippedTurns], at the same positions (null or missing: unknown), for the question which effect skips a turn (CR 616.1). */
+    val skippedTurnSources: List<ObjectId?> = emptyList(),
     /** Control of players waiting for their next turn (or combat phase), oldest first (CR 724.1, 724.1a, b): each waits until
      * that player actually takes a turn. */
     val controlNext: List<PlayerControl> = emptyList(),
@@ -151,6 +154,11 @@ data class TurnState(
     // cr 20
     /** Every control of a player during this turn, oldest first: [controlledBefore], then [controlled]. */
     val controls: List<PlayerControl> get() = controlledBefore + listOfNotNull(controlled)
+
+    // ktk fixes
+    /** [player] will skip their next turn, or one more of them (CR 614.10a), as [source] says. */
+    internal fun withSkippedTurn(player: PlayerId, source: ObjectId?): TurnState =
+        copy(skippedTurns = skippedTurns + player, skippedTurnSources = skippedTurns.indices.map { skippedTurnSources.getOrNull(it) } + source)
 
     fun withControls(controls: List<PlayerControl>): TurnState = copy(controlled = controls.lastOrNull(), controlledBefore = controls.dropLast(1))
 

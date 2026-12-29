@@ -102,12 +102,15 @@ internal object GameEnd {
         }
         leave(recorder, player)
         val setup = keep?.continuation as? Continuation.Setup
+        val skip = (keep?.continuation as? Continuation.TurnBased)?.action as? arcanum.engine.decision.TurnAction.Skip
         val progress: Progress = when {
             setup != null -> Setup.run(recorder, setup.stage, setup.options, emptyList())
             // CR 800.4f: another player's cast asked them to pay part of it (assist): their part isn't paid; the cast goes on with
             // its next question (the caster paying the rest), asked anew, so a payment is never handed to another player
             keep != null && keep.continuation is Continuation.Announcing && keep.decision.player == player ->
                 Casting.advance(recorder, keep.continuation as Continuation.Announcing, recorder.changes.size)
+            // ktk fixes: which effect skips a turn or step: the player who left takes none, and their effects are gone (CR 800.4a), so asked anew
+            skip != null -> arcanum.engine.turn.Steps.resumeSkip(recorder, skip, null)
             keep != null && stillOpen(s, keep.continuation) -> {
                 // CR 800.4g, h: their open decision goes to whoever decides it now, as the flow will ask it again (a cost
                 // they were choosing whether to pay stays open for "no", 800.4f)

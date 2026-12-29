@@ -129,4 +129,31 @@ class EngineSharedFlowTest {
         assertTrue(card !in flow.visible(bob), "not to the other player")
         assertTrue(card !in table.flow(cast).visible(alice), "nor to anyone before the look")
     }
+
+    // TRN-171, STK-030 (CR 616.1, 614.10a): Bob's untap step would be skipped by his enchantment and by a skip of his next one only: as his turn
+    // begins he is asked which does, each with its card and words; the turn goes on to his upkeep, and the one he put last waits for a later step
+    @Test fun thePlayerWhoseStepIsSkippedChoosesWhatSkipsIt() {
+        val stupor = arcanum.engine.cards.Cards.invent("Endless Stupor", "{0}", "Enchantment", "Skip your untap step.")
+        val nap = arcanum.engine.cards.Cards.invent("Passing Stupor", "{0}", "Instant", "Each opponent skips their next untap step.")
+        val (every) = table.put(bob, Zone.Battlefield, stupor)
+        table.put(alice, Zone.Library, "Island", "Island")
+        table.put(bob, Zone.Library, "Island", "Island")
+        val (spell) = table.put(alice, Zone.Hand, nap)
+        table.step = arcanum.api.TurnStep.End
+        val state = table.state()
+        val cast = CastFlow.start(table.source(state), alice, HandPlays.of(state, alice, null).of(spell).first(), CastFlow.Seeds(table::seed)).sending(null).cast.working
+        val resolved = table.flow(table.flow(cast).pass(alice).working).pass(bob).working
+        assertTrue(resolved.stack.isEmpty())
+        val asking = table.flow(table.flow(table.flow(resolved).pass(alice).working).pass(bob).working)
+        val question = assertIs<Decision.ChooseReplacement>(asking.decision)
+        assertEquals(PlayerId(bob), question.player)
+        assertEquals(PlayerId(bob), asking.state.turn.active)
+        assertEquals(listOf("Skip your untap step.", "Skip your next untap step"), question.options.map { it.text })
+        assertEquals(listOf(every, spell), question.options.map { o -> asking.atwCard(assertNotNull(o.source)) })
+        val answered = asking.answerReplacements(question.options).working
+        assertNull(answered.pending)
+        assertEquals(arcanum.api.TurnStep.Upkeep, answered.turn.step)
+        assertEquals(PlayerId(bob), answered.priority.holder)
+        assertEquals(1, answered.effects.size, "the skip of his next untap step waits")
+    }
 }

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 392
+    const val VERSION: Int = 394
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -1066,9 +1066,11 @@ object OracleParser {
             return Keyword.Kicker(m.groupValues.drop(1).map { Cost.mana(ManaCost.parse(it) ?: return null) })
         }
         // chunk 40: "Forestwalk", "Islandwalk" (CR 702.14a): a land type, then "walk"
+        // m15 chunk 04: also inside a sentence, "with islandwalk"
         LANDWALK.matchEntire(part)?.let { m ->
-            if (m.groupValues[1] !in RulesWords.subtypes) return null
-            return Keyword.Landwalk(arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype(m.groupValues[1])), part)
+            val type = m.groupValues[1].replaceFirstChar { it.uppercase() }
+            if (type !in RulesWords.subtypes) return null
+            return Keyword.Landwalk(arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype(type)), type + "walk")
         }
         // chunk 50: "protection from blue", "protection from multicolored" (CR 702.16a)
         PROTECTION.matchEntire(part)?.let { m ->
@@ -1196,7 +1198,7 @@ object OracleParser {
     private val EQUIP_QUALITY_CREATURE = Regex("""Equip ([a-z]+ creature|creature token) (\{.+\})""")
     private val EQUIP_EITHER = Regex("""Equip ((?:\{[^}]+\})+) or ((?:\{[^}]+\})+)""")
     // chunk 40
-    private val LANDWALK = Regex("""([A-Z][a-z]+)walk""")
+    private val LANDWALK = Regex("""([A-Za-z][a-z]+)walk""")
     // chunk 45
     private val BESTOW_LINE = Regex("""(?m)^Bestow\b""")
     private val PROTOTYPE = Regex("""Prototype ((?:\{[^}]+\})+) — (\d+)/(\d+)""")

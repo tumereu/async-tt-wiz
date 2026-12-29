@@ -59,7 +59,7 @@ internal object Khm {
     val MAY_ATTACH_TARGET_ATTACHMENT_TO_TARGET = Regex("""[Yy]ou may attach target Aura or Equipment attached to (an? .+?) to target (.+?)\.""")
     // khm chunk 04: "you may search your library, hand, and/or graveyard for a Rune card and put it onto the battlefield attached to this Equipment.
     // If you search your library this way, shuffle." (CR 701.23, 303.4, 301.5)
-    val MAY_SEARCH_PUT_ATTACHED_SHUFFLE = Regex("""[Yy]ou may search your library, hand, and/or graveyard for (an? .+?) and put it onto the battlefield attached to (.+?)\. If you search your library this way, shuffle\.""")
+    val MAY_SEARCH_PUT_ATTACHED_SHUFFLE = Regex("""[Yy]ou may search your (?:library, hand, and/or graveyard|graveyard, hand, and/or library) for (an? .+?) and put it onto the battlefield attached to (.+?)\. If you search your library this way, shuffle\.""")
     // khm chunk 04: "Toralf deals damage equal to the excess to any target other than that permanent." (the excess is the trigger's amount, CR 120.4a)
     val DEALS_EXCESS_TO_ANY_OTHER_THAN_THAT = Regex("""(.+?) deals damage equal to the excess to any target other than that (?:permanent|creature)\.""")
     // khm chunk 04: "Equipped creature gets +3/+0 as long as it's legendary." (a bonus while the attached creature has a quality, CR 613.4c, 301.5)

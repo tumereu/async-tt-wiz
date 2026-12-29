@@ -180,7 +180,7 @@ internal object Mh3 {
     /** "You gain 1 life for each of its colors." (each colour counted once, CR 105.2; a destroyed target by last known information, 608.2h) */
     val GAIN_LIFE_FOR_EACH_OF_ITS_COLORS = Regex("""You gain (\d+) life for each of its colors\.""")
     /** "Nonbasic lands are Islands." (layer 4: they lose their other land types and their rules-text abilities, CR 305.7) */
-    val ARE_BASIC_LAND_TYPE = Regex("""(.+?) are (Plains|Islands|Swamps|Mountains|Forests)\.""")
+    val ARE_BASIC_LAND_TYPE = Regex("""(?:All )?(.+?) are (Plains|Islands|Swamps|Mountains|Forests)( in addition to their other (?:land )?types)?\.""") // m15 chunk 04: "in addition"
     /** "Create a Spellgorger Weird token." (a token named only here, defined by the card's reminder text) */
     val CREATE_NAMED_TOKEN = Regex("""Create an? ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*) token\.""")
     /** The reminder that defines it: "Create a Spellgorger Weird token. (It's a {2}{R} 2/2 Weird creature with "…")" */

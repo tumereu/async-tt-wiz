@@ -39,6 +39,11 @@ sealed interface Value {
     @Serializable @SerialName("count-players") data class CountPlayers(val players: Players) : Value
     /** How many distinct values of [quality] [objects] have ("the number of colours among permanents you control"). */
     @Serializable @SerialName("count-distinct") data class CountDistinct(val objects: Objects, val quality: SharedQuality) : Value
+    // cr 40
+    /** How many of [objects] there are that all differ in [quality], the most possible ("ten or more Gates with different names", "the number of
+     * differently named lands you control"): objects, where [CountDistinct] counts values. One object with two names is one of them, and one without a
+     * name none (CR 201.2b). */
+    @Serializable @SerialName("count-differing") data class CountDiffering(val objects: Objects, val quality: SharedQuality) : Value
     /** A number read from [objects]: [property] of one object ("its power"), or of a group combined as [how] says
      * ("the greatest power among creatures you control", "their total power"). An empty group gives 0;
      * a [Condition.Compare] with a number of one object ([Combine.Single]) that doesn't exist is false. */

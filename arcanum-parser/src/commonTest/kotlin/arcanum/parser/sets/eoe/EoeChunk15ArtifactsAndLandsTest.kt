@@ -27,7 +27,7 @@ class EoeChunk15ArtifactsAndLandsTest {
             doing(
                 Effect.Draw(
                     players = Players.You,
-                    count = Value.CountDistinct(objects = Objects.Each(filter = and(land, you)), quality = SharedQuality.Name),
+                    count = Value.CountDiffering(objects = Objects.Each(filter = and(land, you)), quality = SharedQuality.Name),
                 ),
             ),
         ),
@@ -276,7 +276,7 @@ class EoeChunk15ArtifactsAndLandsTest {
                 activatedBy = PlayerFilter.You,
                 costChange = CostChange.Less(
                     mana = ManaCost.parse("{1}")!!,
-                    times = Value.CountDistinct(objects = Objects.Each(filter = and(land, you)), quality = SharedQuality.Name),
+                    times = Value.CountDiffering(objects = Objects.Each(filter = and(land, you)), quality = SharedQuality.Name),
                 ),
             ),
         ),

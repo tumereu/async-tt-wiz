@@ -172,6 +172,9 @@ data class ObjectSnapshot(
     // cr 36
     /** It stationed permanents using its toughness rather than its power ([arcanum.api.Mechanic.StationsWithToughness], CR 702.184c, 608.2h). */
     val stationsWithToughness: Boolean = false,
+    // ori sweep
+    /** A spell that couldn't be copied ([arcanum.api.Mechanic.CantBeCopied], CR 707.10, 608.2h). */
+    val cantBeCopied: Boolean = false,
 ) {
     /** This with its part in the combat of [state], the one it was seen in (CR 506.4): whether it was attacking (alone), blocking, blocked or unblocked. */
     internal fun inCombatOf(state: GameState): ObjectSnapshot {
@@ -184,7 +187,8 @@ data class ObjectSnapshot(
     }
 
     /** Whether a rule that applied to it as it last existed and is kept here matches [mechanic] (CR 608.2h). */
-    internal fun ruledBy(mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = stationsWithToughness && mechanic(arcanum.api.Mechanic.StationsWithToughness)
+    internal fun ruledBy(mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = stationsWithToughness && mechanic(arcanum.api.Mechanic.StationsWithToughness) ||
+        cantBeCopied && mechanic(arcanum.api.Mechanic.CantBeCopied)
 
     /** This without what blocks did to it, for comparing what doesn't read that. */
     internal fun withoutBlocks(): ObjectSnapshot =

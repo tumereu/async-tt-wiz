@@ -161,6 +161,7 @@ The definition model (overview in `Definitions.kt`):
   among permanents you control, add one mana of that color"), `Mechanic.XAtMost` ("X can't be greater than …"),
   `Mechanic.LoseAllCreatureTypes` and `TargetSlot.sharing` ("two target creature cards that share a creature type"). Vivid is an
   ability word; "the number of colors among permanents you control" is `Value.CountDistinct` by colour.
+  "Ten or more Gates with different names" counts objects, not names: `Value.CountDiffering` (CR 201.2b).
 - Marvel's Spider-Man (set `spm`): web-slinging and mayhem as `KeywordExpansions` entries (CR 702.188a, 702.187b; `Keyword.Mayhem.cost`
   null is mayhem without a cost, CR 702.187c; `KeywordExpansions.webSlinging` and `WEB_SLINGING_RETURNED`, kept with `COST_NAMES` for the
   permanent: "the returned creature"), `ObjectFilter.Modified` (CR 700.9), `Effect.CopySpell.except` ("except the copy isn't

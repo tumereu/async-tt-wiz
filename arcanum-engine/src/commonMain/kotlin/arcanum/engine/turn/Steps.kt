@@ -282,10 +282,13 @@ internal object Steps {
         // only their next turn waiting too is used up by the same turn, as with steps ([skip], CR 614.10a)
         val skipExtra = if (s.turn.extraTurns.isEmpty()) emptySet() else Snapshot(s).view.players.values
             .filter { p -> p.mechanics.any { it.mechanic == Mechanic.SkipExtraTurns } }.map { it.id }.toSet()
+        val leftExtra = mutableListOf<PlayerId>()
         while (extraAt < s.turn.extraTurns.size) {
             val p = s.turn.extraTurns[extraAt]
             if (!s.player(p).lost && p !in skipped && p !in skipExtra) break
-            if (!s.player(p).lost) skipped = skipped - p
+            // cr 44, CR 800.4m, 500.7: the extra turn of a player who left would have begun now, unless a skip waited for it (CR 614.10a)
+            if (s.player(p).lost && p !in skipped) leftExtra += p
+            skipped = skipped - p
             extraAt++
         }
         val extra = s.turn.extraTurns.getOrNull(extraAt)
@@ -321,8 +324,8 @@ internal object Steps {
             orderFrom = if (extra != null) orderFrom else null,
             upkeeps = s.turn.upkeeps,
         ).begun(first)
-        // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order)
-        val passedOver = if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()
+        // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order, or an extra turn of theirs)
+        val passedOver = (leftExtra + if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()).distinct()
         recorder.record(Changes.step(s, turn, listOf(Meaning.TurnBegan, Meaning.StepBegan)))
         passed.forEach { skip(recorder, next, it) }
         // trk: "haven't begun an extra turn this game" (CR 500.7): the extra turn counts as begun with its untap step
@@ -427,34 +430,37 @@ internal object Steps {
         val cantPhaseIn = snap.view.game.rules.any { it.mechanic == arcanum.api.Mechanic.PermanentsCantPhaseIn }
         val phasedIn = mutableListOf<arcanum.engine.state.ObjectId>()
         val phasedOut = mutableListOf<arcanum.engine.state.ObjectId>()
-        s.battlefield.toList().forEach { id ->
-            val o = s.obj(id) ?: return@forEach
-            // reaudit cr 01: the player who controlled it as it phased out (CR 502.1, 702.26a), not the one it entered under
-            val under = o.phasedOutUnder
-            val due = under?.turnPassed == true || (under?.player ?: o.controller ?: o.owner) == active
-            // dmu: held out while a player controls an object (CR 611.2b, 702.26b)
-            val heldWhile = o.heldPhasedOutWhile?.takeIf { h -> s.obj(h.source)?.let { it.zone == Zone.Battlefield && !it.phasedOut && snap.board.controller(h.source) == h.player } == true }
-            // m21: one that phased out indirectly phases in with its permanent, not by itself (CR 702.26g)
-            if (o.phasedOut && due && !o.heldPhasedOut /* mh2 */ && heldWhile == null && !o.phasedOutIndirectly &&
-                !arcanum.engine.resolution.Effects.cantPhaseIn(s, id) /* m21 */) {
-                if (cantPhaseIn) return@forEach
-                arcanum.engine.action.Phasing.unattachFromGone(recorder, id)
-                recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
-                phasedIn += id
-                if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, "held-phased-out-while", null)?.let(recorder::record)
-                Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(recorder::record)
-            } else if (!o.phasedOut && snap.board.controller(id) == active && hasPhasing(snap, id)) {
-                phasedOut += id
+        // cr 45, CR 502.1, 603.8: all of it at the same time
+        recorder.atOnce {
+            s.battlefield.toList().forEach { id ->
+                val o = s.obj(id) ?: return@forEach
+                // reaudit cr 01: the player who controlled it as it phased out (CR 502.1, 702.26a), not the one it entered under
+                val under = o.phasedOutUnder
+                val due = under?.turnPassed == true || (under?.player ?: o.controller ?: o.owner) == active
+                // dmu: held out while a player controls an object (CR 611.2b, 702.26b)
+                val heldWhile = o.heldPhasedOutWhile?.takeIf { h -> s.obj(h.source)?.let { it.zone == Zone.Battlefield && !it.phasedOut && snap.board.controller(h.source) == h.player } == true }
+                // m21: one that phased out indirectly phases in with its permanent, not by itself (CR 702.26g)
+                if (o.phasedOut && due && !o.heldPhasedOut /* mh2 */ && heldWhile == null && !o.phasedOutIndirectly &&
+                    !arcanum.engine.resolution.Effects.cantPhaseIn(s, id) /* m21 */) {
+                    if (cantPhaseIn) return@forEach
+                    arcanum.engine.action.Phasing.unattachFromGone(recorder, id)
+                    recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
+                    phasedIn += id
+                    if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, "held-phased-out-while", null)?.let(recorder::record)
+                    Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(recorder::record)
+                } else if (!o.phasedOut && snap.board.controller(id) == active && hasPhasing(snap, id)) {
+                    phasedOut += id
+                }
             }
+            // CR 702.26a: those with phasing phase out at the same time; m21: what is attached to them with them, indirectly (CR 702.26g-h)
+            val indirect = arcanum.engine.action.Phasing.attachedTo(recorder.state, phasedOut)
+            (phasedOut - indirect).forEach {
+                recorder.record(Change.Status(it, StatusFlag.PhasedOut, false, true, listOf(Meaning.PhasedOut)))
+                arcanum.engine.action.Phasing.phasedOutUnder(recorder, it, active)
+            }
+            arcanum.engine.action.Phasing.phaseOutIndirectly(recorder, indirect)
+            arcanum.engine.action.Phasing.phaseInAttached(recorder, phasedIn)
         }
-        // CR 702.26a: those with phasing phase out at the same time; m21: what is attached to them with them, indirectly (CR 702.26g-h)
-        val indirect = arcanum.engine.action.Phasing.attachedTo(recorder.state, phasedOut)
-        (phasedOut - indirect).forEach {
-            recorder.record(Change.Status(it, StatusFlag.PhasedOut, false, true, listOf(Meaning.PhasedOut)))
-            arcanum.engine.action.Phasing.phasedOutUnder(recorder, it, active)
-        }
-        arcanum.engine.action.Phasing.phaseOutIndirectly(recorder, indirect)
-        arcanum.engine.action.Phasing.phaseInAttached(recorder, phasedIn)
         // reaudit cr 01: CR 502.2, 732.2: second, after phasing, whether day becomes night or night becomes day, in every untap step (an
         // additional one too): by the spells the previous turn's active player cast during that turn
         val act = arcanum.engine.action.Act(recorder, arcanum.engine.action.Asker(answers, decisionId(s, active, "untap-choice").value))

@@ -132,6 +132,9 @@ internal object Steps {
         val outer = recorder.by
         recorder.by = causedBy(scope, outer)
         try {
+            // cr 46, CR 603.2, 603.10d: control of a permanent changed as an earlier instruction was followed, whatever this one does to it (after
+            // the last instruction the state-based actions' check notices it)
+            if (scope.batch == null && scope.entering == null) arcanum.engine.sba.ControlChanges.notice(recorder)
             if (sacrificing && step is Step.Choose) choose(scope, step, sacrificing = true) else runStep(scope, step)
         } finally {
             recorder.by = outer
@@ -160,8 +163,8 @@ internal object Steps {
                 }
             }
             // CR 608.2c: the steps' zone changes happen at once
-            is Step.Simultaneously -> act.recorder.countersTogether { together(scope) { run(scope, step.steps) } }
-            is Step.Bind -> scope.bind(step.bind, NamedValue.Objects(scope.objects(step.objects)))
+            is Step.Simultaneously -> act.recorder.atOnce { act.recorder.countersTogether { together(scope) { run(scope, step.steps) } } }
+            is Step.Bind -> scope.bind(step.bind, NamedValue.Objects(scope.objects(step.objects), merged = scope.eval().mergedMoved(step.objects)))
             // CR 107.3i, 608.2h
             is Step.BindValue -> scope.bind(step.bind, NamedValue.Number(scope.value(step.value)))
             is Step.Pay -> pay(scope, step)
@@ -204,7 +207,7 @@ internal object Steps {
 
     /** [group] with each object and player once. */
     private fun distinct(group: NamedValue): NamedValue = when (group) {
-        is NamedValue.Objects -> NamedValue.Objects(group.ids.distinct())
+        is NamedValue.Objects -> group.copy(ids = group.ids.distinct())
         is NamedValue.Targets -> NamedValue.Targets(group.refs.distinct())
         else -> group
     }
@@ -248,6 +251,8 @@ internal object Steps {
 
     /** The prompt of an optional step (API review 3): its sentence of the resolving ability's printed text. */
     private fun mayText(scope: Scope, step: Step): String {
+        // frf chunk 04b: asked after the spell that says it has resolved (a prevention effect's "you may", CR 615.5): the step has its words
+        (step as? Step.May)?.text?.let { return it }
         val ability = scope.cause.item?.ability
         // A printed "you may cast" of an ability without text of its own (an overloaded spell's "each" version) names the card too, never
         // the stand-in "You may: cast"
@@ -264,13 +269,6 @@ internal object Steps {
         val e = scope.eval()
         val names = scope.objects(cast.objects).mapNotNull { e.characteristics(it)?.name }.ifEmpty { return null }
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
-    }
-
-    /** war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill three cards"
-     * with two there): not asked, the choice is no. */
-    private fun cantMill(scope: Scope, player: PlayerId, steps: List<Step>): Boolean {
-        val mill = (steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return false
-        return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > scope.act.state.cardsIn(arcanum.api.Zone.Library, player).size
     }
 
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
@@ -306,7 +304,7 @@ internal object Steps {
         val moved = Actions.move(act, cause, moving.flatMap { it.moves }, noRegeneration = moving.any { it.noRegeneration })
         moving.forEach { b ->
             b.destroyed?.let { name -> b.scope.bind(name, NamedValue.Objects(b.moves.map { it.id }.filter { it in moved })) }
-            b.scope.bind(b.postBind, NamedValue.Objects(b.moves.flatMap { moved.all(it.id) }))
+            b.scope.bind(b.postBind, moved.named(b.moves.map { it.id }))
         }
         moving.forEach { b -> b.then?.invoke(moved) }
     }
@@ -327,8 +325,8 @@ internal object Steps {
                 }
             }.let { ids ->
                 // cr 04, CR 713.8c, e: the cards one merged or melded permanent became are one object that moved, the same done to each of them
-                if (each.objects is arcanum.api.Objects.Bound && step.steps.none(::casts)) arcanum.engine.query.Merges.units(scope.act.state, ids) else ids.map { listOf(it) }
-            }.map { NamedValue.Objects(it) }
+                if (scope.eval().mergedMoved(each.objects) && step.steps.none(::casts)) arcanum.engine.query.Merges.units(scope.act.state, ids) else ids.map { listOf(it) }
+            }.map { NamedValue.Objects(it, merged = it.size > 1) }
             is Each.Players -> {
                 val players = scope.players(each.players)
                 val start = step.startingWith?.let { scope.players(it).firstOrNull() } ?: scope.act.state.turn.active
@@ -472,7 +470,7 @@ internal object Steps {
     fun group(parts: List<NamedValue>): NamedValue? {
         if (parts.isEmpty()) return null
         return when (val first = parts.firstOrNull { it is NamedValue.Targets } ?: parts.first()) {
-            is NamedValue.Objects -> NamedValue.Objects(parts.filterIsInstance<NamedValue.Objects>().flatMap { it.ids })
+            is NamedValue.Objects -> parts.filterIsInstance<NamedValue.Objects>().let { all -> NamedValue.Objects(all.flatMap { it.ids }, merged = all.any { it.merged }) }
             is NamedValue.Players -> NamedValue.Players(parts.filterIsInstance<NamedValue.Players>().flatMap { it.ids }.distinct())
             // soi chunk 06: what damage was dealt to can be objects in one repetition, players too in another ([Effect.DealDamage.postBind])
             is NamedValue.Targets -> NamedValue.Targets(parts.flatMap { p ->
@@ -704,35 +702,36 @@ internal object Steps {
         }
     }
 
-    /** aer fixes: whether [steps] only cast a card the text names ("You may cast that card without paying its mana cost.") and there is none: nothing was
-     * revealed or chosen before, or it has gone (CR 400.7). There is no choice then, so none is asked (CR 608.2d). A card that is there is asked about
-     * even when it can't be cast, and so are cards looked for in a zone ("a spell from your hand"): skipping those would tell what a hidden card is. */
-    private fun nothingToCast(scope: Scope, steps: List<Step>): Boolean {
-        val cast = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.Cast ?: return false
-        return when (cast.objects) {
-            is Objects.Each, is Objects.Where, is Objects.Except, is Objects.Union, is Objects.Random -> false
-            else -> scope.objects(cast.objects).none { scope.act.state.obj(it) != null }
+    /**
+     * CR 608.2d: whether the optional [steps] can't be chosen by [player], being impossible: not asked then and the choice is no, whichever step asks ("you
+     * may …", "you may …. If you do, …", "each player may …"). One place for every such case:
+     * - war fixes 3, CR 701.17b: a mill of more cards than their library holds, whatever is done after it.
+     * - dtk sweep: one action when nothing it acts on is there: a cast, a look ("You may look at each face-down creature …" with none), a move, a
+     *   destruction, a sacrifice, a tap or untap of what has left or never was (CR 400.7), damage when nothing would be dealt any (frf chunk 04b; what has
+     *   left, has phased out or is no longer a creature, planeswalker or battle, CR 120.1a, 702.26b), a fight without both creatures (CR 701.14b).
+     *
+     * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
+     * your hand"): skipping those would tell what a hidden card is.
+     */
+    private fun cantChoose(scope: Scope, player: PlayerId, steps: List<Step>): Boolean {
+        val state = scope.act.state
+        // a number named for the steps ([Step.BindValue]) is no action of theirs
+        val actions = arcanum.engine.mana.Mana.numbersInPlace(arcanum.api.Instructions(steps = steps)).steps.filterNot { it is Step.BindValue }
+        ((actions.firstOrNull() as? Step.Do)?.effect as? Effect.Mill)?.let { mill ->
+            return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > state.cardsIn(arcanum.api.Zone.Library, player).size
         }
-    }
-
-    /** dtk sweep, CR 608.2d: whether the optional [steps] can't be chosen, being impossible: a mill of more cards than there are, a cast of nothing, or one
-     * action whose object is gone. Not asked then, whichever step asks ("you may …", "you may …. If you do, …", "each player may …"). */
-    private fun cantChoose(scope: Scope, player: PlayerId, steps: List<Step>): Boolean =
-        cantMill(scope, player, steps) || nothingToCast(scope, steps) || nothingToActOn(scope, steps)
-
-    /** Whether [steps] is one action on objects the text names of which none is there: looking at nothing ("You may look at each face-down creature …" with
-     * none), moving, destroying, sacrificing, tapping or untapping what has left (CR 400.7), a fight without both creatures (CR 701.14b). What is looked for
-     * in a hidden zone is asked about even so, as in [nothingToCast]. */
-    private fun nothingToActOn(scope: Scope, steps: List<Step>): Boolean {
-        fun none(objects: Objects, zone: arcanum.api.Zone? = null) =
-            scope.affected(objects).none { id -> scope.act.state.obj(id)?.let { zone == null || it.zone == zone } ?: (id in scope.act.state.stackItems) }
-        return when (val effect = (steps.singleOrNull() as? Step.Do)?.effect) {
+        fun lookedFor(objects: Objects) =
+            objects is Objects.Each || objects is Objects.Where || objects is Objects.Except || objects is Objects.Union || objects is Objects.Random
+        fun nonePermanent(objects: Objects) = scope.affected(objects).none { state.obj(it)?.zone == arcanum.api.Zone.Battlefield }
+        return when (val effect = (actions.singleOrNull() as? Step.Do)?.effect) {
+            is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { state.obj(it) != null }
             is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
-            is Effect.Move -> effect.objects.let { it !is Objects.Each && it !is Objects.Where && it !is Objects.Except && it !is Objects.Union && it !is Objects.Random } && none(effect.objects)
-            is Effect.Destroy -> none(effect.objects, arcanum.api.Zone.Battlefield)
-            is Effect.Sacrifice -> none(effect.objects, arcanum.api.Zone.Battlefield)
-            is Effect.Tap -> none(effect.objects, arcanum.api.Zone.Battlefield)
-            is Effect.Untap -> none(effect.objects, arcanum.api.Zone.Battlefield)
+            is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).none { state.obj(it) != null || it in state.stackItems }
+            is Effect.Destroy -> nonePermanent(effect.objects)
+            is Effect.Sacrifice -> nonePermanent(effect.objects)
+            is Effect.Tap -> nonePermanent(effect.objects)
+            is Effect.Untap -> nonePermanent(effect.objects)
+            is Effect.DealDamage -> effect.parts.none { part -> Effects.recipients(scope, part.to).any { Actions.canBeDealtDamage(scope.act, it) } }
             is Effect.Fight -> listOf(effect.first, effect.second).any { side -> scope.affected(side).none { Effects.creatureOnBattlefield(scope, it) } }
             else -> false
         }
@@ -768,7 +767,9 @@ internal object Steps {
                     m.copy(countersBy = m.countersBy + Triple(modification.kind, e.value(modification.amount), scope.actor))
                 else m.copy(counters = m.counters + (modification.kind to e.value(modification.amount)))
             // cr 03: the marks it enters with ("tribute paid", CR 702.104b)
-            is Modification.EntersMarked -> if (m.to in arcanum.api.MarkRules.of(modification.mark).zones) m.copy(marks = m.marks + modification.mark) else m
+            // cr 44: with counters it asks for, only once those are known to be put
+            is Modification.EntersMarked -> if (m.to !in arcanum.api.MarkRules.of(modification.mark).zones) m
+                else modification.ifPut?.let { m.copy(marksIfPut = m.marksIfPut + Triple(modification.mark, it, scope.actor)) } ?: m.copy(marks = m.marks + modification.mark)
             is Modification.EntersUnderControlOf -> e.players(modification.players).firstOrNull()?.let { m.under(it) } ?: m
             is Modification.EntersWithAbilities -> m.copy(abilities = m.abilities + modification.abilities)
             // mh3: what it enters as, chosen as it enters ("it becomes your choice of a 3/3 creature with flying, …", CR 614.12)

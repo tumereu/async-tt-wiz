@@ -121,7 +121,7 @@ class OneChunk09EffectsTest {
             Mechanic.SetPowerToughness(n(9), n(9)),
             Mechanic.LoseAbilities(),
             Mechanic.GainAbilities(listOf(Keyword.Indestructible, Keyword.Toxic(9)))), Affected.Objects(Objects.Self), Duration.Indefinitely)),
-            rules = anyTime.copy(condition = Condition.Compare(Value.CountDistinct(Objects.Each(or(
+            rules = anyTime.copy(condition = Condition.Compare(Value.CountDiffering(Objects.Each(or(
                 and(ObjectFilter.Super(Supertype.Basic), land, you), and(sub("Sphere"), land, you), and(sub("Locus"), land, you))), SharedQuality.Name),
                 Comparison.AtLeast, n(9)))),
     )
@@ -252,7 +252,7 @@ class OneChunk09EffectsTest {
         Keyword.BattleCry,
         triggered(beginningOfCombatOnYourTurn,
             doing(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(target("creature")), RecipientFilter(players = PlayerFilter.Any), combat = true),
-                additional = Instructions(steps = listOf(doing(Effect.CreateToken(mite, Value.EventAmount, Players.You)))))), null, Duration.EndOfCombat, uses = 1)),
+                additional = Instructions(steps = listOf(doing(Effect.CreateToken(mite, Value.Bound("prevented"), Players.You)))), bind = "prevented")), null, Duration.EndOfCombat, uses = 1)),
             targets = listOf(slot("creature", creature))),
     )
 

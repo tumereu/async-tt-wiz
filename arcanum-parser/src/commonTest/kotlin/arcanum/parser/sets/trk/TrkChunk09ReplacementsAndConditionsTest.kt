@@ -14,7 +14,7 @@ import kotlin.test.Test
 class TrkChunk09ReplacementsAndConditionsTest {
     private val isSelf = ObjectFilter.Is(Objects.Self)
     private val permanentYouControl = and(permanentFilter, you)
-    private val differentlyNamedLands = Value.CountDistinct(Objects.Each(and(land, you)), SharedQuality.Name)
+    private val differentlyNamedLands = Value.CountDiffering(Objects.Each(and(land, you)), SharedQuality.Name)
 
     // CR 603.7 (a delayed trigger made by a triggered ability), 614.1a; "If you do": a card was put onto the battlefield
     @Test

@@ -1163,15 +1163,47 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     val assistPaid: Int get() = if (assistingLeft) 0 else choices.assist?.amount ?: 0
 
     /** The total mana cost the caster pays: less the generic mana an assisting player pays (CR 702.132a). */
-    val manaToPay: ManaCost get() {
+    val manaToPay: ManaCost get() = notAssisted(total.mana)
+
+    private fun notAssisted(cost: ManaCost): ManaCost {
         var left = assistPaid
-        if (left == 0) return total.mana
-        return ManaCost(total.mana.symbols.mapNotNull { s ->
+        if (left == 0) return cost
+        return ManaCost(cost.symbols.mapNotNull { s ->
             if (s !is ManaSymbol.Generic || left == 0) return@mapNotNull s
             val taken = minOf(left, s.amount)
             left -= taken
             if (s.amount - taken > 0) ManaSymbol.Generic(s.amount - taken) else null
         })
+    }
+
+    // cr 45
+    /** [manaToPay], then what the caster may pay instead of it ([TotalCost.orMana]). */
+    val waysToPay: List<ManaCost> by lazy {
+        listOf(manaToPay) + total.orMana.filter { c -> c.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } >= assistPaid }.map(::notAssisted)
+    }
+
+    /** [uses] with each symbol of [from] paid with life as the same one of [to]; null when [to] hasn't got it. */
+    private fun movedLife(uses: List<ManaUse>, from: ManaCost, to: ManaCost): List<ManaUse>? {
+        if (from == to) return uses
+        val taken = mutableSetOf<Int>()
+        return uses.map { use ->
+            if (use !is ManaUse.Life) return@map use
+            val symbol = from.symbols.getOrNull(use.symbol) ?: return null
+            ManaUse.Life(to.symbols.indices.firstOrNull { it !in taken && to.symbols[it] == symbol }?.also { taken += it } ?: return null)
+        }
+    }
+
+    /** [uses], an answer to the payment of [manaToPay], as they pay [way] of [waysToPay]; null when they can't. */
+    fun usesFor(way: ManaCost, uses: List<ManaUse>): List<ManaUse>? = movedLife(uses, manaToPay, way)
+
+    /** The payment to suggest among those [of] suggests for each of [waysToPay] (with the player's [picks]): one without life, then the one that uses the fewest, then the first. */
+    fun suggested(vararg picks: List<ManaUse>, of: (ManaCost, List<List<ManaUse>>) -> Mana.Suggestion): Mana.Suggestion {
+        if (waysToPay.size == 1) return of(manaToPay, picks.toList())
+        return waysToPay.mapNotNull { way ->
+            val on = picks.map { usesFor(way, it) ?: return@mapNotNull null }
+            val found = of(way, on)
+            movedLife(found.uses, way, manaToPay)?.takeIf { it.isNotEmpty() }?.let { found.copy(uses = it) }
+        }.minWithOrNull(compareBy({ s -> s.uses.count { it is ManaUse.Life } }, { it.uses.size })) ?: Mana.Suggestion(emptyList())
     }
 
     /**
@@ -1265,13 +1297,18 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     fun owedTaps(ids: List<ObjectId> = toTap, picked: List<ManaUse> = emptyList(), removed: List<ManaUse> = emptyList()): List<ManaUse>? {
         if (ids.isEmpty()) return emptyList()
         if (!paysMana) return null
+        return waysToPay.firstNotNullOfOrNull { way -> usesFor(way, picked)?.let { owedTaps(way, ids, it, usesFor(way, removed).orEmpty()) } }
+    }
+
+    /** [owedTaps] as [cost] is paid. */
+    private fun owedTaps(cost: ManaCost, ids: List<ObjectId>, picked: List<ManaUse>, removed: List<ManaUse>): List<ManaUse>? {
         val kept = reserved.let { it.copy(leaving = it.leaving + ids) }
-        val all = Mana.options(snap, player, manaToPay, itemId, manaWays, manaAsAnyColor, kept, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom,
+        val all = Mana.options(snap, player, cost, itemId, manaWays, manaAsAnyColor, kept, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom,
             colorlessCost = total.hasColorless).filter { it !in removed && (!cantSpendMana || it is ManaUse.Special) }
         val pins = mutableListOf<ManaUse>()
         ids.forEach { id ->
             if (picked.any { taps(it, id) }) return@forEach
-            pins += all.firstOrNull { use -> taps(use, id) && Mana.suggest(snap, player, manaToPay, itemId, manaWays, !cantSpendMana, manaAsAnyColor, kept, picked + pins + use, removed,
+            pins += all.firstOrNull { use -> taps(use, id) && Mana.suggest(snap, player, cost, itemId, manaWays, !cantSpendMana, manaAsAnyColor, kept, picked + pins + use, removed,
                 xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, colorlessCost = total.hasColorless).isNotEmpty() } ?: return null
         }
         return pins
@@ -1574,11 +1611,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         } ?: Decision.ChooseSubtype(id, player, sourceId, (q.part.choice as? arcanum.api.Choice.CreatureTypeAmong)?.among)
         is Question.Pay -> if (cantSpendMana) {
             Decision.ManaPayment(id, player, sourceId, q.cost, Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom)
-                .filter { it is ManaUse.Special || it is ManaUse.Life }, Mana.suggest(snap, player, q.cost, itemId, manaWays, canSpendMana = false, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast))
+                .filter { it is ManaUse.Special || it is ManaUse.Life }, suggested { cost, _ -> Mana.suggestion(snap, player, cost, itemId, manaWays, canSpendMana = false, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast) }.uses,
+                orCosts = waysToPay.drop(1))
         } else Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom).let { options ->
-            val suggested = Mana.suggestion(snap, player, q.cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast)
+            val suggested = suggested { cost, _ -> Mana.suggestion(snap, player, cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast) }
             Decision.ManaPayment(id, player, sourceId, q.cost, options, suggested.uses,
-                costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen)
+                costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen, orCosts = waysToPay.drop(1))
         }
     }
 

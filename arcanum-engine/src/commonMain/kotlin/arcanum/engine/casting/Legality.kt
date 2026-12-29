@@ -51,7 +51,7 @@ internal object Legality {
             if (permissions(snap, player, card, PlayKind.Play).isEmpty()) return "no permission to play it from ${o.zone}"
         }
         // rvr: "Your opponents can't play land cards from graveyards" (CR 101.2)
-        if (cantPlayLandBy(snap, player, card)) return "an effect says this player can't play that land (CR 101.2)"
+        if (cantPlayLandBy(snap, player, card, face)) return "an effect says this player can't play that land (CR 101.2)"
         // cr 25, CR 702.8a: with flash, any time its player could cast an instant, on their own turn only (CR 305.3)
         if (!sorceryTiming(snap, player) && !(snap.state.turn.active == player && hasPriority(snap, player) && landHasFlash(snap, player, card, face)))
             return "lands are played in your main phase with an empty Stack (CR 305.1)"
@@ -80,8 +80,8 @@ internal object Legality {
     fun landFacesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): List<Int> {
         val o = snap.state.obj(card) ?: return emptyList()
         val turn = snap.state.turn
-        if (turn.active != player || (turn.landsPlayed[player] ?: 0) >= landPlays(snap, player) || cantPlayLandBy(snap, player, card)) return emptyList()
-        return playableFaces(o).filter { isLandAsPlayed(snap, o, it) }
+        if (turn.active != player || (turn.landsPlayed[player] ?: 0) >= landPlays(snap, player)) return emptyList()
+        return playableFaces(o).filter { isLandAsPlayed(snap, o, it) && !cantPlayLandBy(snap, player, card, it) }
     }
 
     /** Whether the land [card], played with its [face] up, has flash there (CR 702.8a, 712.8c). */
@@ -191,6 +191,11 @@ internal object Legality {
         return null
     }
 
+    /** The face [o] has as the spell cast [way] with [permission]. cr 04, CR 712.8a, 712.8c: a permission to cast it transformed (disturb) has its back
+     * face judged. */
+    private fun faceCast(o: GameObject, way: CastWay, permission: Mechanic.MayPlay?): Int =
+        if (permission?.transformed == true && o.definition.layout == Layout.Transform && o.definition.faces.size > 1) 1 else way.face
+
     /** Why [player] can't begin to cast [card] [way] now, or null when they can (CR 601.3, 117.1a). Costs and targets
      * are checked as the cast goes on. */
     fun cantCast(snap: Snapshot, player: PlayerId, card: ObjectId, way: CastWay): String? {
@@ -198,12 +203,11 @@ internal object Legality {
         if (way.face !in castableFaces(o)) return "face ${way.face} can't be cast"
         val fromHand = o.zone == Zone.Hand && o.owner == player
         val permission = if (fromHand && way.permission == null) null else permission(snap, player, card, way, PlayKind.Cast)
-        // cr 04, CR 712.8a, 712.8c: a permission to cast it transformed (disturb) has its back face judged
-        val up = if ((permission?.second?.mechanic as? Mechanic.MayPlay)?.transformed == true && o.definition.layout == Layout.Transform &&
-            o.definition.faces.size > 1) 1 else way.face
+        val up = faceCast(o, way, permission?.second?.mechanic as? Mechanic.MayPlay)
         val face = o.definition.faces.getOrNull(up) ?: return "no face $up"
         val chars = snap.view[card]?.characteristics
-        val faceDown = alternative(snap, card, way, player)?.second?.faceDown == true
+        val alternative = alternative(snap, card, way, player)
+        val faceDown = alternative?.second?.faceDown == true
         val types = if (faceDown) listOf(CardType.Creature)
             else if (way.fused) o.definition.faces.flatMap { it.types }.distinct().let { t -> if (CardType.Sorcery in t) t - CardType.Instant else t }
             else face.types
@@ -218,39 +222,42 @@ internal object Legality {
         if (byAftermath && !aftermathHalf) return "only the aftermath half is cast from a graveyard (CR 702.127a)"
         // cr 15, CR 719.3, 118.9a: prototyped for another alternative cost than its prototype's mana cost
         if (way.prototyped && (way.alternative == null || way.fused || way.face != 0 || !prototype(o))) return "it can't be cast prototyped that way"
-        if (way.alternative != null && alternative(snap, card, way, player) == null) return "no such alternative cost, or its condition isn't met"
-        if (way.prototyped && (faceDown || alternative(snap, card, way, player)?.second?.keyword == Keyword.Prototype.Kind)) return "it can't be cast prototyped that way"
-        alternative(snap, card, way, player)?.let { (inst, alt) ->
+        if (way.alternative != null && alternative == null) return "no such alternative cost, or its condition isn't met"
+        if (way.prototyped && (faceDown || alternative?.second?.keyword == Keyword.Prototype.Kind)) return "it can't be cast prototyped that way"
+        alternative?.let { (inst, alt) ->
             notItsCost(o, up, inst, alt, permission?.second?.mechanic as? Mechanic.MayPlay)?.let { return it }
         }
         // tmt: a permission to cast only by an alternative cost ("using their sneak abilities", "using its bestow ability")
         (permission?.second?.mechanic as? Mechanic.MayPlay)?.viaAlternative?.let { via ->
-            if (alternative(snap, card, way, player)?.second?.keyword != via) return "only by its ${via.text.lowercase()} cost"
+            if (alternative?.second?.keyword != via) return "only by its ${via.text.lowercase()} cost"
         }
-        if (twoAlternativeCosts(permission?.second?.mechanic as? Mechanic.MayPlay, alternative(snap, card, way, player)?.second))
+        if (twoAlternativeCosts(permission?.second?.mechanic as? Mechanic.MayPlay, alternative?.second))
             return "only one alternative cost can be applied to a spell (CR 118.9a)"
         // msh: sneak (CR 702.190a): only during the caster's declare blockers step, then as though it had flash
-        val during = alternative(snap, card, way, player)?.second?.duringYour
+        val during = alternative?.second?.duringYour
         if (during != null && (snap.state.turn.active != player || snap.state.turn.step != during)) return "only during your $during step (CR 702.190a)"
-        if (way.fused) cantFuse(o, way, fromHand, alternative(snap, card, way, player)?.second)?.let { return it }
+        if (way.fused) cantFuse(o, way, fromHand, alternative?.second)?.let { return it }
         // CR 307.1, 702.8a: sorcery timing unless it's an instant or has flash
         // A permission a mark gives may hold it to sorcery timing (a plotted card, CR 702.170d)
         val asSorcery = arcanum.engine.foretell.MarkCasts.asSorcery(permission?.second?.origin)
         // cr 02, CR 702.37c, 708.4: what applies to casting a card face down applies to the face-down spell, not to the face-up card: rules
         // and effects are tested on that spell, and the card's own text (its flash, "cast this spell only …") doesn't count
-        val asFaceDown by lazy { asCast(snap.state, player, card, way.face, faceDown = true, alternative(snap, card, way, player)?.second?.keyword)
+        val asFaceDown by lazy { asCast(snap.state, player, card, way.face, faceDown = true, alternative?.second?.keyword)
             ?.let { (state, spell) -> Snapshot(state) to spell } ?: (snap to card) }
         // cr 03, CR 702.103d, 601.3e: cast bestowed or prototyped, only the spell as proposed is judged whether it may be cast now ("you may
         // cast Aura spells as though they had flash", the CR 601.3b example), its own flash among its abilities, and what prohibits it
-        val changed = alternative(snap, card, way, player)?.second?.takeIf { way.prototyped || changesCharacteristics(it.keyword) }
+        val changed = alternative?.second?.takeIf { way.prototyped || changesCharacteristics(it.keyword) }
         val asChanged by lazy { changed?.let { alt -> asCast(snap.state, player, card, up, false, alt.keyword, prototyped = way.prototyped)
             ?.let { (state, spell) -> Snapshot(state) to spell } } }
         // cr 04, CR 709.3a, 712.8c, 601.3e: and only the half or face being cast is judged, not the card as it is where it is
         val asFace by lazy { if (way.fused) null else asFace(snap, player, card, up) }
-        val instant by lazy { !asSorcery && (during != null || if (faceDown) faceDownAtInstantSpeed(snap, player, card, asFaceDown) else
+        // cr 44, CR 601.3b: "without paying their mana costs and as though they had flash" is about what is cast with that permission only
+        val instant by lazy { !asSorcery && (during != null || (permission?.second?.mechanic as? Mechanic.MayPlay)?.asThoughFlash == true || if (faceDown) faceDownAtInstantSpeed(snap, player, card, asFaceDown) else
             asChanged?.let { (board, spell) -> board.view[spell]?.characteristics.let { c ->
-                instantSpeed(board, player, spell, c?.types.orEmpty(), c?.hasKeyword(Keyword.Flash) == true || ownConditionalFlash(snap, player, card), changed) } }
-                ?: faceAtInstantSpeed(snap, player, card, up, types, alternative(snap, card, way, player)?.second) { asFace }) }
+                instantSpeed(board, player, spell, c?.types.orEmpty(), c?.hasKeyword(Keyword.Flash) == true || ownConditionalFlash(snap, player, card), changed) } ||
+                // cr 44: an effect that names the card, whatever spell is made of it
+                cardAsThoughFlash(snap, card) }
+                ?: faceAtInstantSpeed(snap, player, card, up, types, alternative?.second) { asFace }) }
         if (!sorceryTiming(snap, player)) {
             if (!instant) return "only as a sorcery: your main phase, empty Stack (CR 307.1)"
             if (hasRule(snap, player) { it is Mechanic.CastOnlyAsSorcery } &&
@@ -268,13 +275,13 @@ internal object Legality {
                 return "$player can't cast it"
         } else if (hasRule(snap, player) { it is Mechanic.CantCast } &&
             (asFace ?: (snap to card)).let { (board, spell) -> cantCastBy(board, player, spell) &&
-                !(xChosen(permission?.second?.mechanic as? Mechanic.MayPlay, alternative(snap, card, way, player)?.second) &&
+                !(xChosen(permission?.second?.mechanic as? Mechanic.MayPlay, alternative?.second) &&
                     someXEscapes(board, player, spell, face)) })
             return "$player can't cast it"
         // A permission for some spells only ("it may not be cast as an Adventure this way", CR 716.4; "creature spells", "a permanent spell
         // with mana value 2 or less"): the spell this way of casting it makes (reaudit fixes 02, 22: CR 601.3e); last, as the dearest check
         permission?.second?.let { applied ->
-            if (!permitsSpell(snap, player, card, way.face, alternative(snap, card, way, player)?.second, applied, precise = true, fused = way.fused,
+            if (!permitsSpell(snap, player, card, way.face, alternative?.second, applied, precise = true, fused = way.fused,
                     prototyped = way.prototyped))
                 return "that permission doesn't let it be cast as ${if (faceDown) "a face-down spell" else face.name}"
         }
@@ -331,6 +338,14 @@ internal object Legality {
     fun cantCastByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, terms: Mechanic.MayPlay,
                          alternative: Mechanic.AlternativeCost? = null, prototyped: Boolean = false): String? {
         val o = snap.state.obj(card) ?: return "no such card"
+        // cr 44, CR 702.37c, 702.168b: cast face down, only the face-down creature spell is judged, not the card (a land with morph too)
+        if (alternative?.faceDown == true) {
+            if (!hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) return null
+            val (state, spell) = asCast(snap.state, player, card, face, faceDown = true, alternative.keyword) ?: return "no such card"
+            val board = Snapshot(state)
+            if (cantCastBy(board, player, spell)) return "$player can't cast it face down"
+            return if (onlyAsSorcery(board, player, spell)) "$player can cast it only as a sorcery (CR 307.5)" else null
+        }
         val f = o.definition.faces.getOrNull(face) ?: return "no face $face"
         if (CardType.Land in f.types) return "lands are played, not cast (CR 305.9)"
         if (o.zone != Zone.Graveyard && f.abilities.any { it == Keyword.Aftermath }) return "that half is cast only from a graveyard (CR 702.127a)"
@@ -367,15 +382,15 @@ internal object Legality {
      * cr 41: the alternative costs [player] may announce for [card] cast as its [face] by an effect on its [terms] (CR 601.2b, 608.2g): those of
      * [alternativeCosts] for the spell it is there ([notItsCost]) that no rule keeps it from being cast for ([cantCastByEffect]). None when the
      * terms are an alternative cost already (CR 118.9a), and none for a step "you could cast an instant" in (sneak, CR 702.190a): nobody has
-     * priority while something resolves (CR 304.5). A card cast by an effect is cast face up; prototype is no cost but other characteristics (CR 719.3).
+     * priority while something resolves (CR 304.5). cr 44: morph's and disguise's {3} among them (CR 702.37c, 702.168b); prototype is no cost but other characteristics (CR 719.3).
      * [fused]: for a split card with both halves, judged as the one spell it is already ([cantCastFusedByEffect]).
      */
     fun alternativesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, terms: Mechanic.MayPlay,
                              prototyped: Boolean = false, fused: Boolean = false): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
         val o = snap.state.obj(card) ?: return emptyList()
         if (terms.withoutPaying || terms.cost != null) return emptyList()
-        return alternativeCosts(snap, card, player, prototyped).filter { (inst, m) ->
-            !m.faceDown && m.duringYour == null && m.keyword != Keyword.Prototype.Kind && notItsCost(o, face, inst, m, terms) == null &&
+        return alternativeCosts(snap, card, player, prototyped, face.takeIf { !fused }).filter { (inst, m) ->
+            !(m.faceDown && (prototyped || fused)) && m.duringYour == null && m.keyword != Keyword.Prototype.Kind && notItsCost(o, face, inst, m, terms) == null &&
                 (fused || cantCastByEffect(snap, player, card, face, terms, m, prototyped) == null)
         }
     }
@@ -384,12 +399,15 @@ internal object Legality {
     private fun hasRule(snap: Snapshot, player: PlayerId, of: (Mechanic) -> Boolean): Boolean =
         snap.view.players[player]?.mechanics.orEmpty().any { of(it.mechanic) }
 
+    /** Whether [o] cast as its [face] isn't what it is where it is ([asFace]). */
+    private fun judgedAsFace(o: GameObject, face: Int): Boolean = castableFaces(o).size > 1 || o.faceDown || face != o.face
+
     /** cr 04, CR 709.3a, 712.8c, 716.3a, 601.3e: [card] as the spell its [face] would be, on a provisional board ([asCast]), when that isn't the
      * card as it is where it is: a card with several faces to cast (in a hand a split card is both halves combined, CR 709.4, a double-faced
      * one its front, CR 712.6a), one cast transformed, or one face down in exile; null when the card itself is judged. */
     private fun asFace(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int): Pair<Snapshot, ObjectId>? {
         val o = snap.state.obj(card) ?: return null
-        if (castableFaces(o).size == 1 && !o.faceDown && face == o.face) return null
+        if (!judgedAsFace(o, face)) return null
         return asCast(snap.state, player, card, face, faceDown = false, alternative = null)?.let { (state, spell) -> Snapshot(state) to spell }
     }
 
@@ -509,8 +527,19 @@ internal object Legality {
     private fun faceDownAtInstantSpeed(snap: Snapshot, player: PlayerId, card: ObjectId, spell: Pair<Snapshot, ObjectId>): Boolean {
         val (board, id) = spell
         return board.view[id]?.characteristics?.hasKeyword(Keyword.Flash) == true || castsAsThoughFlash(board, player, id) || nextSpellFlash(board, player, id) ||
-            snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
+            cardAsThoughFlash(snap, card)
     }
+
+    // cr 44
+    /** Whether an effect lets [card] itself be cast as though it had flash ("cards exiled with ~ … you may cast them as though they had flash",
+     * CR 601.3b), however it is cast; not what the card says of itself. */
+    fun cardAsThoughFlash(snap: Snapshot, card: ObjectId): Boolean =
+        snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
+
+    /** Whether the spell [plan] proposes was begun with an effect that lets it be cast as though it had flash whatever is announced for it: the
+     * permission it is cast with, or one about the card itself. */
+    private fun begunAsThoughFlash(plan: Plan): Boolean =
+        plan.permission?.first?.asThoughFlash == true || (plan.c.what as? arcanum.engine.decision.Announced.Spell)?.cardAsThoughFlash == true
 
     // vcube sweep
     /** Whether an effect gives card [o], seen as [seen], other types, subtypes, supertypes or colors than any of its faces, or all of them
@@ -618,14 +647,26 @@ internal object Legality {
         return null
     }
 
-    /** rvr: [Mechanic.CantPlayLands] on [player] for this land (CR 101.2). */
-    internal fun cantPlayLandBy(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean =
-        snap.view.players[player]?.mechanics.orEmpty().any { applied ->
+    /** rvr: [Mechanic.CantPlayLands] on [player] for this land (CR 101.2). bfz fixes: one exiled face down is turned face up just before it's
+     * played, so it is judged face up (CR 406.3a: face down it would be no land card). bfz sweep: played as its [face], which "can't play lands"
+     * judges ([Mechanic.CantPlayLands.asPlayed], CR 712.9). */
+    internal fun cantPlayLandBy(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int): Boolean {
+        if (!hasRule(snap, player) { it is Mechanic.CantPlayLands }) return false
+        val o = snap.state.obj(card)
+        val turnUp = o != null && o.faceDown && o.zone == Zone.Exile
+        fun board(up: Int?) = if (o == null || !turnUp && (up == null || up == o.face)) snap else Snapshot(snap.state.deepCopy().also {
+            if (turnUp) it.apply(arcanum.engine.change.Change.Status(card, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false))
+            if (up != null && up != o.face) it.apply(arcanum.engine.change.Change.Face(card, o.face, up)) })
+        val asCard by lazy { board(null) }
+        val asPlayed by lazy { board(face) }
+        return snap.view.players[player]?.mechanics.orEmpty().any { applied ->
             val m = applied.mechanic as? Mechanic.CantPlayLands ?: return@any false
-            snap.evaluator(applied.controller, self = applied.source, names = applied.names).let { e ->
+            val board = if (m.asPlayed) asPlayed else asCard
+            board.evaluator(applied.controller, self = applied.source, names = applied.names).let { e ->
                 e.with(e.ctx.copy(tested = card, affectedPlayer = player)).matches(m.lands, card)
             }
         }
+    }
 
     /** rvr fixes, CR 601.2e: whether [Mechanic.CantCast] prohibits the player from casting the spell [plan] proposes, with what has been
      * chosen for it so far (its announced X counting in its mana value, CR 202.3e), on the board with its provisional item. */
@@ -646,7 +687,7 @@ internal object Legality {
                 (st.turn.step == TurnStep.PrecombatMain || st.turn.step == TurnStep.PostcombatMain)
             val c = proposed.view[plan.itemId]?.characteristics
             // cr 41, CR 719.3, 702.190a: a cost for a step it could cast an instant in (sneak) lets any spell be cast then, prototyped too
-            if (plan.byEffect || plan.alternative?.second?.duringYour != null) return false
+            if (plan.byEffect || plan.alternative?.second?.duringYour != null || begunAsThoughFlash(plan)) return false
             return !sorceryTime && c != null && !instantSpeed(proposed, plan.player, plan.itemId, c.types, c.hasKeyword(Keyword.Flash), plan.alternative?.second)
         }
         if (flashLostAsProposed(plan)) return true
@@ -673,7 +714,7 @@ internal object Legality {
      * be cast because its own conditional flash held, that condition must still hold with what has been announced (its X, CR 601.2b);
      * other ways to cast it any time it could cast an instant still count. */
     private fun flashLostAsProposed(plan: Plan): Boolean {
-        if (plan.byEffect || plan.alternative?.second?.duringYour != null) return false
+        if (plan.byEffect || plan.alternative?.second?.duringYour != null || begunAsThoughFlash(plan)) return false
         val o = plan.snap.state.obj(plan.itemId) ?: return false
         // CR 702.37c: a face-down spell wasn't begun by its card's own flash
         if (o.faceDown) return false
@@ -762,7 +803,9 @@ internal object Legality {
     /** The alternative cost [way] names: its static ability and mechanic, when it exists and its condition holds (CR 118.9). */
     fun alternative(snap: Snapshot, card: ObjectId, way: CastWay, player: PlayerId): Pair<AbilityInstance, Mechanic.AlternativeCost>? {
         val origin = way.alternative ?: return null
-        return alternativeCosts(snap, card, player, way.prototyped).firstOrNull { it.first.origin == origin }
+        val o = snap.state.obj(card) ?: return null
+        val face = if (way.fused) null else faceCast(o, way, way.permission?.let { permission(snap, player, card, way, PlayKind.Cast) }?.second?.mechanic as? Mechanic.MayPlay)
+        return alternativeCosts(snap, card, player, way.prototyped, face).firstOrNull { it.first.origin == origin }
     }
 
     /** The alternative costs [player] may cast a card for, whose conditions hold: [Mechanic.AlternativeCost] in its
@@ -770,8 +813,9 @@ internal object Legality {
      * may pay {0} rather than pay the mana cost for a spell you cast from exile", tested on the card as the spell cast
      * from where it is, CR 601.2a; their origin is [AbilityOrigin.FromAbility] of that ability), each
      * [Mechanic.AlternativeCost.perTurn] times each turn. cr 15: cast [prototyped], those the prototyped spell gets are judged on that spell
-     * (CR 719.3a, 601.3e: "spells with mana value 3 or less"). */
-    fun alternativeCosts(snap: Snapshot, card: ObjectId, player: PlayerId, prototyped: Boolean = false): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
+     * (CR 719.3a, 601.3e: "spells with mana value 3 or less"); cr 45: cast as its [face], those that spell gets on it (CR 709.3a, 712.8c, 716.3a:
+     * a sorcery Adventure of a creature card is no creature spell); null: both halves of a split card, or a card on the Stack, as it is. */
+    fun alternativeCosts(snap: Snapshot, card: ObjectId, player: PlayerId, prototyped: Boolean = false, face: Int? = null): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
         if (snap.state.obj(card) == null) return emptyList()
         // reaudit cr 10, CR 109.5: "you" of its own condition ("if an opponent lost life this turn") is the player casting it, not its owner
         val you = snap.board.controller(card)?.takeIf { snap.state.obj(card)?.zone == Zone.Stack } ?: player
@@ -781,7 +825,8 @@ internal object Legality {
             static.mechanics.filterIsInstance<Mechanic.AlternativeCost>().map { inst to it }
         }
         return own + spellAlternatives(if (prototyped) asCast(snap.state, player, card, 0, faceDown = false, Keyword.Prototype.Kind)
-            ?.let { (state, spell) -> Snapshot(state) to spell } ?: return own else snap to card, player)
+            ?.let { (state, spell) -> Snapshot(state) to spell } ?: return own
+            else face?.takeIf { judgedAsFace(snap.state.objOrThrow(card), it) && snap.givesAlternativeCosts }?.let { asFace(snap, player, card, it) } ?: (snap to card), player)
     }
 
     /** The alternative costs other objects and effects give the spell [cast] on its board ([alternativeCosts]). */

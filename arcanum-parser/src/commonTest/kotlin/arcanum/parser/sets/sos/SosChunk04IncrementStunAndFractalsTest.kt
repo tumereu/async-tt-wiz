@@ -354,7 +354,7 @@ class SosChunk04IncrementStunAndFractalsTest {
         """,
     ) parsesTo abilities(
         static(has(Keyword.Trample), affects = Objects.Each(and(creature, you, ObjectFilter.HasCounter(p1p1, atLeast = 1)))),
-        activated(cost(mana("{4}{G}"), tap), *tokenWithCounters(Value.CountDistinct(Objects.Each(and(land, you)), SharedQuality.Name)).toTypedArray()),
+        activated(cost(mana("{4}{G}"), tap), *tokenWithCounters(Value.CountDiffering(Objects.Each(and(land, you)), SharedQuality.Name)).toTypedArray()),
     )
 
     // CR 107.3m: the X it was cast with

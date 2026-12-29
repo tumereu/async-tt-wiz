@@ -13,7 +13,9 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface NamedValue {
-    @Serializable @SerialName("objects") data class Objects(val ids: List<ObjectId>) : NamedValue
+    /** cr 44: [merged]: named by the event that moved them, in which a merged or melded permanent became several of [ids]: one object that moved
+     * (CR 713.8e, 731.3). Named any other way later (chosen, revealed), they are separate cards. */
+    @Serializable @SerialName("objects") data class Objects(val ids: List<ObjectId>, val merged: Boolean = false) : NamedValue
     @Serializable @SerialName("players") data class Players(val ids: List<PlayerId>) : NamedValue
     /** Objects and players together ("any target"). */
     @Serializable @SerialName("targets") data class Targets(val refs: List<TargetRef>) : NamedValue

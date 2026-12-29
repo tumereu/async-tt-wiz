@@ -442,15 +442,28 @@ data class Move(
     /** A merged permanent's other components (CR 731.3): put into the new zone as their own objects as it leaves the
      * battlefield ([before] is merged), taken out of it again when the move is taken back ([after] is merged). */
     val parts: List<Placed> = emptyList(),
+    // cr 44
+    /** Of the counters [after] enters the battlefield with, those a player other than its controller put on it (CR 122.6a). */
+    val countersBy: List<CountersPutBy> = emptyList(),
+    // cr 46
+    /** What [after] is on the battlefield as it entered, when that isn't what is printed on it: "a creature that entered this turn" is one that
+     * was a creature then (CR 603.6b), whatever it has become since. */
+    val entered: arcanum.engine.view.Characteristics? = null,
 ) {
-    fun inverse() = Move(after, before, toIndex, fromIndex, meanings, seen, parts)
+    fun inverse() = Move(after, before, toIndex, fromIndex, meanings, seen, parts, countersBy, entered)
     val from: Zone get() = before.zone
     val to: Zone get() = after.zone
 }
 
-/** An object and its position in its zone. */
+// cr 44
+/** [count] counters of [kind] [player] put on a permanent as it entered the battlefield, when an effect says they put them (CR 122.6a, tribute's
+ * opponent, 702.104a). */
 @Serializable
-data class Placed(val obj: GameObject, val index: Int)
+data class CountersPutBy(val kind: arcanum.api.CounterKind, val count: Int, val player: PlayerId)
+
+/** An object and its position in its zone. cr 44: [countersBy], cr 46: [entered]: as [Move.countersBy] and [Move.entered], of a token created. */
+@Serializable
+data class Placed(val obj: GameObject, val index: Int, val countersBy: List<CountersPutBy> = emptyList(), val entered: arcanum.engine.view.Characteristics? = null)
 
 /** [amount] damage from [source] to [recipient] (CR 120); [combat] for combat damage (CR 510). */
 @Serializable

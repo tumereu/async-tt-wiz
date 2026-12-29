@@ -24,12 +24,12 @@ internal object Targeting {
     // cr 42
     /** The target slots of [item], a spell or ability on the Stack, each with the key its targets are kept under: its instructions' and its chosen modes'
      * ([arcanum.engine.casting.Targets.slots], CR 700.2d), and the one a keyword gives a spell: an Aura spell's enchant (CR 303.4a), a mutating
-     * creature spell's (CR 702.140a). [newCopy]: those of a copy of it about to be put there. */
-    fun slotsOf(act: Act, item: arcanum.engine.state.StackItem, newCopy: Boolean = false): List<SlotOf> {
+     * creature spell's (CR 702.140a). */
+    fun slotsOf(act: Act, item: arcanum.engine.state.StackItem): List<SlotOf> {
         val own = arcanum.engine.casting.Targets.slots(Replacements.instructionsOf(item.ability) ?: arcanum.api.Instructions(), item.modes)
         return own + item.targets.keys.filter { key -> own.none { it.key == key } }.mapNotNull { key ->
             val slot = arcanum.engine.resolution.Effects.enchantSlotOf(act, item.id, key)
-                ?: (if (newCopy) Mutate.slotOfNewCopy else Mutate.slot).takeIf { it.name == key }
+                ?: Mutate.slot.takeIf { it.name == key }
             slot?.let { SlotOf(key, it, null) }
         }
     }
@@ -114,8 +114,8 @@ internal object Targeting {
      * group refused when it breaks the slot's limits on each other ([groupRefusal]). [key]: where the Stack item keeps them, by which
      * the question names the slot (a mode chosen twice has one for each time, CR 700.2d). */
     fun choose(act: Act, chooser: PlayerId, source: ObjectId?, slot: TargetSlot, options: List<TargetRef>, min: Int, max: Int?, e: Evaluator,
-               key: String = slot.name): List<TargetRef> =
-        act.chooseTargets(chooser, source, key, options, min, max).also { chosen -> groupRefusal(slot, chosen, e)?.let { throw IllegalArgumentException(it) } }
+               key: String = slot.name, amounts: List<Int> = emptyList()): List<TargetRef> =
+        act.chooseTargets(chooser, source, key, options, min, max, amounts).also { chosen -> groupRefusal(slot, chosen, e)?.let { throw IllegalArgumentException(it) } }
 
     private const val SEARCH = 10_000
 

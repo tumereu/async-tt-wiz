@@ -252,6 +252,47 @@ class DtkSweepScenariosTest {
         assertFalse(pending is Decision.May)
     }
 
+    private val stinger = Cards.invent("DtkSweep Stinger", "{0}", "Creature — Scorpion",
+        "Whenever a permanent an opponent controls enters, you may have this creature deal 1 damage to it. If you do, you gain 1 life.", "1/1")
+    private val idol = Cards.invent("DtkSweep Idol", "{0}", "Artifact", "")
+    private val fade = Cards.invent("DtkSweep Fading", "{0}", "Instant", "Target creature phases out.")
+
+    // CR 608.2d, 120.1a: an artifact that is no creature can't be dealt damage; a creature: asked
+    @Test
+    fun damageToWhatCantBeDealtAnyIsntAskedAbout() = scenario {
+        alice.battlefield(stinger)
+        bob.hand(idol, ox)
+        turn(2, active = bob)
+        bob.casts(idol)
+        resolve()
+        assertEquals(1, state.stack.size)
+        resolve()
+        assertFalse(pending is Decision.May)
+        expect { alice.life shouldBe 20 }
+        bob.casts(ox)
+        playOut(may = true)
+        expect {
+            ox.view.obj?.damage shouldBe 1
+            alice.life shouldBe 21
+        }
+    }
+
+    // CR 608.2d, 702.26b: a phased-out creature is treated as though it didn't exist
+    @Test
+    fun damageToAPhasedOutCreatureIsntAskedAbout() = scenario {
+        alice.battlefield(stinger)
+        bob.hand(ox, fade)
+        turn(2, active = bob)
+        bob.casts(ox)
+        resolve()
+        assertEquals(1, state.stack.size)
+        bob.casts(fade, target = ox)
+        resolve()
+        resolve()
+        assertFalse(pending is Decision.May)
+        expect { alice.life shouldBe 20 }
+    }
+
     // ---- f. Attached only to some creatures
 
     private val ram = Cards.invent("DtkSweep Ram", "{3}", "Artifact — Equipment", """

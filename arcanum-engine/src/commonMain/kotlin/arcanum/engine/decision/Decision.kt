@@ -77,6 +77,10 @@ sealed interface Decision {
     data class Targets(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val slot: String, val options: List<TargetRef>, val min: Int, val max: Int?,
+        // cr 45
+        /** What each target gets of an amount divided already, in the order they are chosen, when other targets are chosen for a spell or ability on the Stack
+         * (the division stays, CR 115.7f, 707.10c) and it matters which gets which; else empty. A host says so. */
+        val amounts: List<Int> = emptyList(),
     ) : Decision {
         companion object {
             /**
@@ -85,6 +89,11 @@ sealed interface Decision {
              * that may change, and the new target the source of the ability resolving.
              */
             const val CHANGED_TARGET = "to change"
+
+            // cr 45
+            /** The [ChooseOption.text] of the choice that follows when the target chosen there was chosen for several instances of the word "target": which of those
+             * targets changes (CR 115.3, 115.7b). The options are the sentences of the text they are in. */
+            const val WHICH_PLACE = "Which of its targets changes?"
         }
     }
 
@@ -125,6 +134,11 @@ sealed interface Decision {
         /** How [suggestion] keeps the payer's other spells and abilities payable, when it differs from the plain order or the
          * candidates were too many to compare ([KeptOpen]); null otherwise. For a host's logs: it changes nothing. */
         val keptOpen: KeptOpen? = null,
+        // cr 45
+        /** What may be paid instead of [cost], the payer's choice: the costs other announcements of its hybrid and Phyrexian symbols, made before the
+         * cost was reduced, leave (CR 601.2b, 601.2f, 118.7e, 118.13a: {W/U}{W/B} less {W} is {W/B}, or {U}). A payment that pays one of them
+         * pays; the [ManaUse.Life.symbol] of [options], [suggestion] and an answer is a place in [cost] all the same. */
+        val orCosts: List<ManaCost> = emptyList(),
     ) : Decision
 
     /** Yes or no: "you may …" (CR 608.2d), or pay [cost] on resolution (CR 118.12, D40) when given. Not [payable]: the
@@ -276,13 +290,18 @@ sealed interface Decision {
     /** Divide [amount] among [among], at least [minEach] each (CR 601.2d); also assigning an attacker's combat damage
      * among its blockers (CR 510.1c–d), where [lethal] says what each needs before the next can get damage beyond it
      * and the defending player or planeswalker may be among [among] for trample; [suggested] is a legal division to
-     * offer first (combat: lethal damage to each in turn, the rest to the defender with trample, else to the first). */
+     * offer first (combat: lethal damage to each in turn, the rest to the defender with trample, else to the first). [most]: the most each may
+     * get (none listed: any amount); [prompt]: what is divided, when it isn't what the source's text says it divides: a prevention shield's
+     * [amount] among the sources of simultaneous damage, no more than each deals (CR 615.7). */
     @Serializable @SerialName("divide")
     data class Divide(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val amount: Int, val among: List<TargetRef>, val minEach: Int, val lethal: List<Share> = emptyList(),
-        val suggested: List<Share> = emptyList(),
-    ) : Decision
+        val suggested: List<Share> = emptyList(), val most: List<Share> = emptyList(), val prompt: String? = null,
+    ) : Decision {
+        /** The most [target] may get. */
+        fun most(target: TargetRef): Int = most.firstOrNull { it.target == target }?.amount ?: amount
+    }
 
     /** Order triggered abilities that triggered at once (CR 603.3b): the first in [Answer.Order] goes on the Stack first. */
     @Serializable @SerialName("order-triggers")

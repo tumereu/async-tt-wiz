@@ -151,6 +151,10 @@ sealed interface Announced {
         /** The keyword whose permission it is cast with (escape, flashback), as the card had it where it was cast from (CR 601.2a, 702.138b):
          * granted only to cards in a graveyard, the spell no longer has it. */
         @Serializable(with = arcanum.api.KeywordKindSerializer::class) val permissionKeyword: arcanum.api.KeywordKind? = null,
+        // cr 44
+        /** An effect let its player cast the card itself as though it had flash ("you may cast them as though they had flash", CR 601.3b): whatever
+         * spell is made of it, bestowed or prototyped too, though the spell is another object than the card the effect names. */
+        val cardAsThoughFlash: Boolean = false,
     ) : Announced
     /** Ability [origin] of [source] (CR 602.2a), with a copy of the [ability] (D23). */
     @Serializable @SerialName("ability") data class Ability(
@@ -209,7 +213,8 @@ data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList
  * "until" (CR 610.3), done right after the event without the Stack. [enteringCaused]: a permanent entering caused it to trigger (CR 603.2:
  * "a permanent entering causes a triggered ability to trigger"). [delayedSince]: when the delayed or reflexive triggered ability was created
  * (CR 701.27g, 603.12). [keyword]: for an ability that is a keyword's expansion, that keyword as its source had it when it triggered, whatever
- * the source loses before or after the ability is put on the Stack (CR 113.7a). */
+ * the source loses before or after the ability is put on the Stack (CR 113.7a). [stackId]: the id its object gets on the Stack, when other abilities can trigger
+ * on it triggering. */
 @Serializable
 data class WaitingTrigger(
     val controller: PlayerId,
@@ -225,6 +230,7 @@ data class WaitingTrigger(
     val enteringCaused: Boolean = false,
     val delayedSince: Long? = null,
     val keyword: arcanum.api.Keyword? = null,
+    val stackId: ObjectId? = null,
 )
 
 /** reaudit7 cr 23: [searcher] is searching [library]'s library and has [found] these cards so far: until it is shuffled, further

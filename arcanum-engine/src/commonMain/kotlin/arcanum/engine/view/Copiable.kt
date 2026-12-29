@@ -6,7 +6,7 @@ import arcanum.engine.state.gainedInCopying
 import arcanum.engine.state.createdBy
 import arcanum.engine.state.faceParts
 import arcanum.engine.state.mergedAbove
-import arcanum.engine.state.mergedBelow
+import arcanum.engine.state.mutations
 import arcanum.engine.state.status
 import arcanum.engine.state.turnedFaceUp
 import arcanum.api.Ability
@@ -173,9 +173,10 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
             worked = worked.map(::prototyped)
         // CR 731.2a, 702.140e: a merged permanent has the characteristics of its topmost component and the abilities of all, a
         // copy effect timestamped as the objects merged (the latest merge)
-        // fin: a melded permanent has only the combined back face's characteristics (CR 713.5c)
-        var mergeDue = o.merged && !(definition.layout is arcanum.api.Layout.Meld && o.face == 1)
-        val mergedAt = (o.mergedAbove + o.mergedBelow).maxOfOrNull { it.timestamp } ?: 0
+        // fin: a melded permanent has only the combined back face's characteristics (CR 713.5c); cr 45: and those of what has merged with it since
+        val merges = o.mutations
+        var mergeDue = merges.isNotEmpty()
+        val mergedAt = merges.maxOfOrNull { it.timestamp } ?: 0
         // CR 613.2a, 613.7, 707.2: copy effects (the merge among them) in timestamp order: a later copy effect overrides the merge
         var unformed: Worked? = null
         copyEffectsOn(id).forEach { (effect, copy) ->
@@ -219,7 +220,8 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         fun part(p: arcanum.engine.state.MergedPart): IndexedFace? =
             p.definition.faces.getOrNull(p.face)?.let { IndexedFace(p.face, it, card = p.id.card) }
         val top = o.mergedAbove.firstOrNull()?.let { listOfNotNull(part(it)) } ?: own.faces
-        val others = (o.mergedAbove.drop(1) + o.mergedBelow).mapNotNull(::part) +
+        // cr 45: a melded permanent's other meld card gives nothing of its own (CR 713.5c)
+        val others = o.mutations.drop(if (o.mergedAbove.isEmpty()) 0 else 1).mapNotNull(::part) +
             (if (o.mergedAbove.isEmpty()) emptyList() else own.faces)
         val all = top + others.map { it.copy(abilitiesOnly = true) }
         if (o.mergedAbove.isEmpty() && !doubleFaced(own.values.layout))
@@ -558,7 +560,9 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
                 is CopyException.Colors -> ((if (e.add) colorsOf(f) else emptyList<Color>()) + e.colors.mapNotNull { (it as? arcanum.api.ColorRef.Literal)?.color })
                     .distinct().let { colors -> f.copy(colorIndicator = colors, colors = colors) }
                 is CopyException.PowerToughness -> f.copy(power = PrintedNumber.Fixed(e.power), toughness = PrintedNumber.Fixed(e.toughness))
-                is CopyException.AddAbilities -> f.copy(abilities = f.abilities + e.abilities)
+                // cr 40, CR 702.165c: above a backup ability, which grants only what is printed below it: not what the copy effect gives
+                is CopyException.AddAbilities -> f.copy(abilities = if (f.abilities.any { (it as? Keyword)?.kind in KeywordMeanings.faceDependent })
+                    e.abilities + f.abilities else f.abilities + e.abilities)
                 is CopyException.WithoutKeyword -> f.copy(abilities = f.abilities.filterNot { it is Keyword && it.kind == e.keyword })
                 is CopyException.ManaCostOf -> f.copy(manaCost = e.cost)
                 // gtc chunk 12: replaced by the ability itself as the copy effect is created (CR 707.9b)
@@ -638,9 +642,11 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
             val ability = KeywordExpansions.withLabelRules(inst.ability)
             val head = if (ability == inst.ability) inst else inst.copy(ability = ability)
             if (ability is Keyword && depth < 3) {
-                // CR 702.165a: the abilities printed below it (backup)
+                // CR 702.165a, c: the abilities printed below it (backup), on the same face of the same card
+                val on = inst.origin as? AbilityOrigin.Printed
                 val below = if (ability.kind in KeywordMeanings.faceDependent)
-                    instances.drop(i + 1).filter { it.origin is AbilityOrigin.Printed }.map { it.ability } else emptyList()
+                    instances.drop(i + 1).filter { x -> (x.origin as? AbilityOrigin.Printed)?.let { on == null || it.face == on.face && it.card == on.card } == true }
+                        .map { it.ability } else emptyList()
                 val expansion = KeywordMeanings.expand(ability, below)
                     .mapIndexed { i, a -> AbilityInstance(a, AbilityOrigin.Expansion(inst.origin, i), inst.timestamp) }
                 listOf(head) + expand(expansion, depth + 1)
@@ -669,6 +675,10 @@ internal class PrintedBoard(override val state: GameState, private val copiable:
 
     override fun controller(id: ObjectId): PlayerId? = state.obj(id)?.let { it.controller ?: it.owner }
         ?: state.stackItems[id]?.controller
+
+    override fun readingEntered() {
+        copiable.reads.entered = true
+    }
 
     override fun readingLog() {
         copiable.reads.log = true

@@ -34,6 +34,10 @@ internal data class TotalCost(
     val unpayable: Boolean = false,
     /** mh3 fixes: a part had an {X} before X got its value: "costs that contain {X}" (CR 106.6, 107.3a). */
     val hasX: Boolean = false,
+    // cr 45
+    /** What the mana may be instead, the payer's choice: where its hybrid and Phyrexian symbols, announced before reductions apply (CR 601.2b, 601.2f, 118.13a),
+     * and the halves of hybrid reductions (CR 118.7e) leave costs [mana] doesn't cover ({W/U}{W/B} less {W} is {W/B}, or {U}). */
+    val orMana: List<ManaCost> = emptyList(),
 ) {
     val manaValue: Int get() = mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 1 }
     val hasMana: Boolean get() = mana.symbols.any { !(it is ManaSymbol.Generic && it.amount == 0) }
@@ -143,12 +147,80 @@ internal object Costs {
         // reaudit cr 09, CR 601.2f: "the player may apply them in any order": those that can't reduce the mana below a floor first, the
         // highest floor first, while the most is left for them to take off: no order leaves less to pay. cr 41: then all the others together, so
         // that their coloured mana comes off as many of the cost's symbols as it can
+        val ways = readings(mana, reductions, coloredOnly)
+        mana = ways.first()
+        val generic = ways.maxOf { w -> w.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } }
+        return TotalCost(mana, parts, waterbend = minOf(waterbend, generic), waterbends = waterbends, unpayable = unpayable, hasX = hasX, orMana = ways.drop(1))
+    }
+
+    /** [mana] less [reductions] (each with the least mana it leaves) and [coloredOnly] ([reduce]), whatever is chosen for the hybrid symbols. */
+    private fun reduced(mana: ManaCost, reductions: List<Pair<ManaCost, Int>>, coloredOnly: List<ManaCost>): ManaCost {
         val (floored, others) = reductions.partition { it.second > 0 }
-        floored.sortedByDescending { it.second }.forEach { (r, minimum) -> mana = reduce(mana, r, minimum) }
-        if (others.isNotEmpty() || coloredOnly.isNotEmpty())
-            mana = reduce(mana, ManaCost(others.flatMap { it.first.symbols }), coloredOnly = coloredOnly.flatMap { it.symbols })
-        val generic = mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
-        return TotalCost(mana, parts, waterbend = minOf(waterbend, generic), waterbends = waterbends, unpayable = unpayable, hasX = hasX)
+        val left = floored.sortedByDescending { it.second }.fold(mana) { m, (r, minimum) -> reduce(m, r, minimum) }
+        return if (others.isEmpty() && coloredOnly.isEmpty()) left
+            else reduce(left, ManaCost(others.flatMap { it.first.symbols }), coloredOnly = coloredOnly.flatMap { it.symbols })
+    }
+
+    // cr 45
+    /**
+     * The costs [mana] may be less [reductions] and [coloredOnly], the payer's choice among them: how each hybrid and Phyrexian symbol in it will be
+     * paid is announced before the reductions apply (CR 601.2b, 601.2f, 118.13a), and one half of each hybrid symbol of a reduction is chosen (CR
+     * 118.7e). First what [reduce] leaves with those symbols kept open; then, without any that asks more than another, those it doesn't cover.
+     */
+    fun readings(mana: ManaCost, reductions: List<Pair<ManaCost, Int>>, coloredOnly: List<ManaCost> = emptyList()): List<ManaCost> {
+        val open = reduced(mana, reductions, coloredOnly)
+        val off = reductions.flatMap { it.first.symbols } + coloredOnly.flatMap { it.symbols }
+        fun generic(s: ManaSymbol) = s is ManaSymbol.Generic || s == ManaSymbol.Snow || s is ManaSymbol.Variable
+        // Nothing to announce, or generic mana that every announcement leaves as much of
+        if (off.isEmpty() || mana.symbols.none { announced(it).size > 1 } || off.all(::generic) && reductions.none { it.second > 0 } && mana.symbols.none { it is ManaSymbol.GenericHybrid })
+            return listOf(open)
+        val halves = reductions.fold(setOf(emptyList<Pair<ManaCost, Int>>())) { ways, (r, minimum) ->
+            val of = announcements(r.symbols.map { if (it is ManaSymbol.Phyrexian) ManaSymbol.Colored(it.color) else it }) { s -> announced(s).filter { it != s } }
+            ways.flatMap { w -> of.map { w + (ManaCost(it) to minimum) } }.toSet()
+        }
+        val exact = least(announcements(mana.symbols, ::announced).flatMap { announcement ->
+            // A symbol paid with life asks no mana (CR 107.4f)
+            val (life, asked) = announcement.partition(::isPhyrexian)
+            halves.map { normalize(reduced(normalize(asked), it, coloredOnly).symbols + life) }
+        }.distinct())
+        exact.firstOrNull { it.symbols.isEmpty() }?.let { return listOf(it) }
+        val covered = announcements(open.symbols, ::announced).map(::normalize)
+        // What is left open may only be what an announcement leaves ({1}{W/P} less {1}, not below one mana: {W}, or {1} and 2 life)
+        if (covered.any { c -> exact.none { asksNoMore(it, c) } }) return exact
+        return listOf(open) + exact.filter { e -> covered.none { asksNoMore(it, e) } }
+    }
+
+    private fun isPhyrexian(s: ManaSymbol) = s is ManaSymbol.Phyrexian || s is ManaSymbol.PhyrexianHybrid
+
+    /** The ways to pay for [s] a player may announce (CR 601.2b): a hybrid symbol's halves, a Phyrexian one's colour or, as the symbol itself, 2 life. */
+    private fun announced(s: ManaSymbol): List<ManaSymbol> = when (s) {
+        is ManaSymbol.Hybrid -> listOf(ManaSymbol.Colored(s.first), ManaSymbol.Colored(s.second))
+        is ManaSymbol.GenericHybrid -> listOf(ManaSymbol.Generic(s.amount), ManaSymbol.Colored(s.color))
+        is ManaSymbol.ColorlessHybrid -> listOf(ManaSymbol.Colorless, ManaSymbol.Colored(s.color))
+        is ManaSymbol.Phyrexian -> listOf(ManaSymbol.Colored(s.color), s)
+        is ManaSymbol.PhyrexianHybrid -> listOf(ManaSymbol.Colored(s.first), ManaSymbol.Colored(s.second), s)
+        is ManaSymbol.Generic, is ManaSymbol.Colored, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> listOf(s)
+    }
+
+    /** Every combination of one of [ways] of each of [symbols], whatever their order. */
+    private fun announcements(symbols: List<ManaSymbol>, ways: (ManaSymbol) -> List<ManaSymbol>): List<List<ManaSymbol>> =
+        symbols.fold(listOf(emptyList())) { all, s ->
+            val of = ways(s).ifEmpty { listOf(s) }
+            if (of.size == 1) all.map { it + of } else all.flatMap { a -> of.map { a + it } }.distinctBy { a -> a.groupingBy { it }.eachCount() }
+        }
+
+    /** [costs] without those that ask no less than another of them. */
+    private fun least(costs: List<ManaCost>): List<ManaCost> =
+        costs.filterIndexed { i, c -> costs.withIndex().none { (j, d) -> i != j && asksNoMore(d, c) && (j < i || !asksNoMore(c, d)) } }
+
+    /** Whether whatever pays [b] pays [a] too; both without hybrid symbols, their Phyrexian ones paid with life. */
+    private fun asksNoMore(a: ManaCost, b: ManaCost): Boolean {
+        if (a.symbols.count(::isPhyrexian) > b.symbols.count(::isPhyrexian)) return false
+        fun generic(c: ManaCost) = c.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
+        fun others(c: ManaCost) = c.symbols.filterNot { it is ManaSymbol.Generic || isPhyrexian(it) }.groupingBy { it }.eachCount()
+        val of = others(b)
+        val needs = others(a)
+        return needs.all { (s, n) -> n <= (of[s] ?: 0) } && generic(a) <= generic(b) + of.values.sum() - needs.values.sum()
     }
 
     /** A keyword action as a cost, as the cost part it is: collecting evidence N is exiling any number of cards from

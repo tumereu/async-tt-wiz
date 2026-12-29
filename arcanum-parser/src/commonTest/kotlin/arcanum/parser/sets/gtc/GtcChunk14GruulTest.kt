@@ -232,7 +232,7 @@ class GtcChunk14GruulTest {
     ) parsesTo abilities(
         spell(
             Step.Do(Effect.Search(Players.You, creature, max = n(3), reveal = true, zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
-            Step.If(Condition.Compare(Value.CountDistinct(Objects.Bound("found"), SharedQuality.Name), Comparison.AtLeast, n(3)), then = listOf(
+            Step.If(Condition.Compare(Value.CountDiffering(Objects.Bound("found"), SharedQuality.Name), Comparison.AtLeast, n(3)), then = listOf(
                 Step.Bind(Objects.Random(Objects.Bound("found"), n(1)), "picked"),
                 Step.Do(Effect.Move(Objects.Bound("picked"), Destination(Zone.Hand))),
             )),

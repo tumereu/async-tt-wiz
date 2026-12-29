@@ -1,12 +1,11 @@
 package arcanum.engine.query
 
+import arcanum.engine.state.mutations
 import arcanum.engine.state.copyOfCard
 import arcanum.engine.state.dealtCombatDamage
 import arcanum.engine.state.dealtDamage
 import arcanum.engine.state.goadedBy
 import arcanum.engine.state.faceParts
-import arcanum.engine.state.mergedAbove
-import arcanum.engine.state.mergedBelow
 import arcanum.engine.state.prepareSpellOf
 import arcanum.engine.state.protector
 import arcanum.engine.state.status
@@ -95,6 +94,11 @@ internal interface Board {
      * stays the same while only events are added ([arcanum.engine.view.ViewCache]). */
     fun readingLog() {}
 
+    // cr 46
+    /** What a permanent entered the battlefield as is read from an event that doesn't say it isn't what is printed on it
+     * ([arcanum.engine.change.Move.entered]), as an event just made doesn't yet. */
+    fun readingEntered() {}
+
     /** eoe: whether a rule matching [mechanic] applies to [id] in the finished view (false part-way through the layers). */
     fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = false
 
@@ -149,8 +153,8 @@ internal data class Context(
     /** reaudit cr 09: the X [tested] is judged with, as a value its caster could announce for it (CR 601.3a, 202.3e), wherever it is. */
     val prospectiveX: Int? = null,
     /** mkm fix: the object an event of the history is read as, as it was at that event (CR 603.4: "if a face-down creature entered
-     * … this turn" is about the creature as it entered, not as it is now): its controller, its statuses and, when it was face down then and isn't
-     * now, its face-down characteristics (CR 708.2a). */
+     * … this turn" is about the creature as it entered, not as it is now): its controller and its statuses; its characteristics then are the
+     * board's ([arcanum.engine.trigger.Entered]). */
     val asOf: GameObject? = null,
     // reaudit2 fixes 05
     /** The permanents that left the battlefield in the event a leaves-the-battlefield trigger is being matched against: still on
@@ -180,7 +184,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** rvr fixes: whether [attachment] could legally be attached to the permanent [host] as both are (CR 701.3b): an Aura as its enchant
      * abilities allow (CR 303.4d), an Equipment to a creature or as its abilities allow (CR 301.5c), a Fortification to a land (CR 301.6),
-     * not to itself or to a permanent with protection from it (CR 702.16c, d). Anything else may be attached wherever an effect puts it. */
+     * not to itself or to a permanent with protection from it (CR 702.16c, d); cr 40: nothing else, nor a battle or a creature but an Equipment with
+     * reconfigure (CR 303.4d, 301.5c, 301.6, 310.10, 701.3b). */
     private fun attachable(attachment: ObjectId, host: ObjectId): Boolean {
         if (attachment == host || state.obj(host)?.zone != Zone.Battlefield) return false
         val a = board.characteristics(attachment) ?: return false
@@ -189,18 +194,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val e = Evaluator(board, Context(owner, attachment))
         val mechanics = board.mechanicsOf(attachment)
         val legal = when {
-            a.isType(CardType.Creature) -> true
-            a.hasSubtype(Subtype("Aura")) -> mechanics.filterIsInstance<arcanum.api.Mechanic.CanEnchant>().all { m ->
+            a.isType(CardType.Battle) -> false
+            a.hasSubtype(Subtype("Aura")) -> !a.isType(CardType.Creature) && mechanics.filterIsInstance<arcanum.api.Mechanic.CanEnchant>().all { m ->
                 when (val what = m.what) {
                     is arcanum.api.TargetKind.Objects -> e.matches(what.filter, host)
                     is arcanum.api.TargetKind.Either -> e.matches(what.objects, host)
                     is arcanum.api.TargetKind.Players -> false
                 }
             }
-            a.hasSubtype(Subtype("Equipment")) -> h.isType(CardType.Creature) ||
+            else -> arcanum.engine.sba.StateBasedActions.equipsOrFortifies(a.subtypes, a.isType(CardType.Creature), a.hasKeyword(arcanum.api.Keyword.Reconfigure), h) {
                 mechanics.filterIsInstance<arcanum.api.Mechanic.CanAttachTo>().any { e.matches(it.what, host) }
-            a.hasSubtype(Subtype("Fortification")) -> h.isType(CardType.Land)
-            else -> true
+            }
         }
         // m21 fixes: each protection judged as its own ability sees it (its controller, source and names: a granted keyword reads its
         // granter's choice, CR 607.2d), as targeting and state-based actions do
@@ -251,9 +255,14 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** cr 04, CR 713.8e, 731.3: how many [ids] are among [what] moved ("for each creature exiled this way"): the cards one merged or melded
      * permanent became count as the one object that moved, unless it is cards that are counted. */
-    private fun counted(ids: List<ObjectId>, what: Objects): Int {
-        fun moved(o: Objects): Boolean = o is Objects.Bound || o is Objects.Where && moved(o.objects) && !asksForCards(o.filter)
-        return if (ids.size < 2 || !moved(what)) ids.size else Merges.units(state, ids).size
+    private fun counted(ids: List<ObjectId>, what: Objects): Int = if (ids.size < 2 || !mergedMoved(what)) ids.size else Merges.units(state, ids).size
+
+    /** cr 44, CR 713.8e: whether [what] was named by the event in which a merged or melded permanent among them moved ([arcanum.engine.state.NamedValue.Objects.merged]),
+     * and not as cards. Cards named later, revealed or chosen where they lie, are separate cards though they left the battlefield together. */
+    fun mergedMoved(what: Objects): Boolean = when (what) {
+        is Objects.Bound -> (ctx.names[what.name] as? arcanum.engine.state.NamedValue.Objects)?.merged == true
+        is Objects.Where -> mergedMoved(what.objects) && !asksForCards(what.filter)
+        else -> false
     }
 
     private fun asksForCards(filter: ObjectFilter): Boolean = when (filter) {
@@ -287,7 +296,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // The source's new object after a zone change: bound by a flow that knows the move, else found in the log
         // (only a source that has left has one: the log isn't read for one still there, so a view of "another creature" stays cached)
         Objects.SelfAfter -> ctx.names[SELF_AFTER]?.let { boundObjects(it) }
-            ?: ctx.self?.takeIf { state.obj(it) == null }?.let { board.readingLog(); Lki.newObjects(state, it) }.orEmpty()
+            // cr 46: an ability that triggered on this card itself put into a graveyard or exile "from anywhere", where it is, already is
+            // the new object's (CR 603.6c, 603.10)
+            ?: ctx.self?.let { self ->
+                when {
+                    state.obj(self) == null -> { board.readingLog(); Lki.newObjects(state, self) }
+                    zoneOf(self) != Zone.Battlefield && ctx.event?.objects.orEmpty().any { it.role == arcanum.api.EventRole.After && self in it.ids } -> listOf(self)
+                    else -> emptyList()
+                }
+            }.orEmpty()
         Objects.Tested -> listOfNotNull(ctx.tested)
         // snc: the resolving activated ability, for what was spent to activate it (CR 602.2b)
         Objects.ThisAbility -> listOfNotNull(ctx.stackItem?.id)
@@ -587,15 +604,6 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     fun characteristics(id: ObjectId): Characteristics? = board.characteristics(id)
 
-    /** [then]'s characteristics as of an event when its face-down status has changed since: face down then, the face-down
-     * values (CR 708.2a); null to read them as they are now. */
-    private fun asOfCharacteristics(then: GameObject): Characteristics? {
-        val now = state.obj(then.id) ?: return null
-        if (now.faceDown == then.faceDown || !then.faceDown) return null
-        val face = arcanum.engine.view.Copiable.faceDown(then)
-        return arcanum.engine.view.Copiable.initial(then, listOf(arcanum.engine.view.IndexedFace(0, face)), null)
-    }
-
     /** snc fixes: whether [id] matched [filter] when its characteristics were [then] (a mana's source as it produced the mana,
      * CR 106.3); null: [matches] as it is. */
     fun matchesAsThen(filter: ObjectFilter, id: ObjectId, then: Characteristics?): Boolean =
@@ -604,7 +612,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     fun matches(filter: ObjectFilter, id: ObjectId): Boolean {
         val then = ctx.asOf?.takeIf { it.id == id }
         val o = then ?: state.obj(id)
-        val c = then?.let { asOfCharacteristics(it) } ?: characteristics(id)
+        val c = characteristics(id)
         return when (filter) {
             ObjectFilter.Any -> true
             is ObjectFilter.And -> filter.all.all { matches(it, id) }
@@ -996,6 +1004,23 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     fun allDiffer(quality: SharedQuality, ids: List<ObjectId>): Boolean =
         ids.all { canDiffer(quality, it) } && ids.indices.none { i -> (0 until i).any { j -> shares(quality, ids[i], ids[j]) } }
 
+    // cr 40
+    /** The most of [ids] that all differ in [quality] ([allDiffer]): one with both names of a fully unlocked Room is one object, and can't be counted
+     * together with one that has either of them (CR 201.2b). */
+    private fun mostDiffering(quality: SharedQuality, ids: List<ObjectId>): Int {
+        val able = ids.distinct().filter { canDiffer(quality, it) }.let { all -> if (quality == SharedQuality.Name) all.distinctBy { namesOf(it).toSet() } else all }
+        val sharing = able.associateWith { id -> able.filter { it != id && shares(quality, id, it) }.toSet() }
+        fun most(left: Set<ObjectId>): Int {
+            if (left.isEmpty()) return 0
+            // One whose sharers all share with each other too can always be the one of them that counts
+            val sure = left.firstOrNull { id -> (sharing.getValue(id) intersect left).let { with -> with.all { a -> with.all { b -> a == b || b in sharing.getValue(a) } } } }
+            if (sure != null) return 1 + most(left - sharing.getValue(sure) - sure)
+            val id = left.maxBy { (sharing.getValue(it) intersect left).size }
+            return maxOf(1 + most(left - sharing.getValue(id) - id), most(left - id))
+        }
+        return most(able.toSet())
+    }
+
     /** Its names: one, or each half's (CR 709.4a), or none (face down, CR 708.2a). */
     /** blb gaps: whether each of [ids] can stand for a different value of [quality] that it has ("for each card type, … a
      * card of that type": an artifact creature card is the artifact or the creature), found by matching each object to a
@@ -1185,6 +1210,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.Count -> counted(objects(value.objects), value.objects)
         is Value.CountPlayers -> players(value.players).size
         is Value.CountDistinct -> distinct(value.quality, objects(value.objects))
+        is Value.CountDiffering -> mostDiffering(value.quality, objects(value.objects)) // cr 40
         // tla: unspent mana (CR 106.4)
         is Value.ManaInPool -> players(value.players).sumOf { state.player(it).manaPool.size }
         // tla: the most objects sharing one value of the quality (a changeling shares every creature type, CR 702.73a)
@@ -1320,7 +1346,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // CR 709.5c
             NumericProperty.UnlockedDoors -> o?.marks.orEmpty().count { it is arcanum.api.ObjectMark.Unlocked }
             // iko: each mutating spell that merged with it is one component above or below its own card (CR 702.140c-d, 731.2)
-            NumericProperty.TimesMutated -> o?.let { it.mergedAbove.size + it.mergedBelow.size } ?: 0
+            NumericProperty.TimesMutated -> o?.mutations?.size ?: 0
             // mom: coloured mana symbols in its mana cost, each counted once (CR 107.4, 202.1)
             NumericProperty.ColoredManaSymbols -> c?.manaCost?.symbols.orEmpty().count { s ->
                 s is arcanum.api.ManaSymbol.Colored || s is arcanum.api.ManaSymbol.Hybrid || s is arcanum.api.ManaSymbol.GenericHybrid ||

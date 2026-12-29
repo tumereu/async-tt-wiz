@@ -131,6 +131,7 @@ internal object Filters {
         KhmPhrases.noun(phrase)?.let { return it } // khm
         IkoPhrases.noun(phrase)?.let { return it } // iko
         HouPhrases.noun(phrase)?.let { return it } // hou
+        FrfPhrases.noun(phrase)?.let { return it } // frf
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))
@@ -1107,6 +1108,12 @@ internal object Events {
             val subject = subject(m.groupValues[1], self) ?: return null
             return listOf(EventPattern.Block(subject, attacker = ObjectFilter.Any), EventPattern.BecomesBlocked(subject, ObjectFilter.Any))
         }
+        // bfz sweep: "this creature blocks or becomes blocked by one or more red creatures" (once each combat either way, CR 509.3a, 509.3e)
+        BLOCKS_OR_BECOMES_BLOCKED_BY_ONE_OR_MORE.matchEntire(text)?.let { m ->
+            val subject = subject(m.groupValues[1], self) ?: return null
+            val others = Filters.noun(m.groupValues[2]) ?: return null
+            return listOf(EventPattern.Block(subject, attacker = others), EventPattern.BecomesBlocked(subject, others))
+        }
         // mkm chunk 01: "this creature enters or is turned face up" (CR 702.168d: turning it face up isn't entering)
         Mkm.ENTERS_OR_TURNED_FACE_UP.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
@@ -1525,9 +1532,10 @@ internal object Events {
         EXILED_FROM_THE_BATTLEFIELD.matchEntire(text)?.let { m ->
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Exile)
         }
-        // stx chunk 01: "this creature is put into exile" (from anywhere, CR 603.6, 406.1)
+        // stx chunk 01: "this creature is put into exile" (CR 406.1); cr 46: a permanent is put there from the battlefield, so it is a
+        // leaves-the-battlefield ability (CR 109.2, 603.6c); a card from anywhere
         STX_PUT_INTO_EXILE.matchEntire(text)?.let { m ->
-            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, to = Zone.Exile)
+            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield.takeIf { "card" !in m.groupValues[1] }, to = Zone.Exile)
         }
         // chunk 56: "this creature transforms into [its back face's name]": it transforms and then has that name (CR 701.27f)
         TRANSFORMS_INTO.matchEntire(text)?.let { m ->
@@ -1550,6 +1558,10 @@ internal object Events {
         // dtk chunk 07: "a creature you control fights" (CR 701.14a)
         Dtk.FIGHTS.matchEntire(text)?.let { m -> return EventPattern.Fights(subject(m.groupValues[1], self) ?: return null) }
         // gtc chunk 06: "this creature blocks" (once per combat, CR 509.3a); "a creature blocks"
+        // bfz sweep: "this creature blocks one or more colorless creatures" (once, however many it blocks, CR 509.3a, 509.3f)
+        BLOCKS_ONE_OR_MORE.matchEntire(text)?.let { m ->
+            return EventPattern.Block(subject(m.groupValues[1], self) ?: return null, attacker = Filters.noun(m.groupValues[2]) ?: return null)
+        }
         GTC_BLOCKS.matchEntire(text)?.let { m -> return EventPattern.Block(subject(m.groupValues[1], self) ?: return null, attacker = ObjectFilter.Any) }
         // gtc chunk 04: "a +1/+1 counter is put on this creature" (one event per counter put, CR 122.6); "this creature evolves"
         // (CR 702.100b: +1/+1 counters put on it by its evolve ability resolving)
@@ -1795,6 +1807,8 @@ internal object Events {
     private val ENTERS_OR_LEAVES = Regex("""(.+) enters or (leaves the battlefield|is put into a graveyard from the battlefield)""")
     private val ATTACKS_OR_BLOCKS = Regex("""(.+) attacks or blocks""")
     private val BLOCKS_OR_BECOMES_BLOCKED = Regex("""(.+) blocks or becomes blocked""")
+    private val BLOCKS_OR_BECOMES_BLOCKED_BY_ONE_OR_MORE = Regex("""(.+) blocks or becomes blocked by one or more (.+)""")
+    private val BLOCKS_ONE_OR_MORE = Regex("""(.+) blocks one or more (.+)""")
     private val YOU_DISCARD = Regex("""(you discard|an opponent discards) an? (.+)""")
     // chunk 30
     private val ANOTHER = Regex("""another (.+)""")
@@ -1957,7 +1971,7 @@ internal object Conditions {
         Trk.CONTROL_N_DIFFERENTLY_NAMED.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val among = Filters.noun(m.groupValues[2].removeSuffix("s") + " you control") ?: return null
-            return Condition.Compare(Value.CountDistinct(Objects.Each(among), arcanum.api.SharedQuality.Name), arcanum.api.Comparison.AtLeast, Value.Fixed(n))
+            return Condition.Compare(Value.CountDiffering(Objects.Each(among), arcanum.api.SharedQuality.Name), arcanum.api.Comparison.AtLeast, Value.Fixed(n))
         }
         IsdPhrases.condition(text, self)?.let { return it } // isd
         BroPhrases.condition(text, self)?.let { return it } // bro
@@ -2222,8 +2236,10 @@ internal object Conditions {
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val filter = Filters.noun(m.groupValues[2] + " you control") ?: return null
             // chunk 45: "with different powers" (coven)
-            val quality = if (m.groupValues[3] == "powers") SharedQuality.Number(arcanum.api.NumericProperty.Power) else SharedQuality.Name
-            return Condition.Compare(Value.CountDistinct(Objects.Each(filter), quality), Comparison.AtLeast, Value.Fixed(n))
+            // cr 40, CR 201.2b: as many objects, not names
+            val differing = if (m.groupValues[3] == "powers") Value.CountDistinct(Objects.Each(filter), SharedQuality.Number(arcanum.api.NumericProperty.Power))
+                else Value.CountDiffering(Objects.Each(filter), SharedQuality.Name)
+            return Condition.Compare(differing, Comparison.AtLeast, Value.Fixed(n))
         }
         // chunk 56: "you control five or more Blood tokens"
         // vow chunk 09: "you control exactly thirteen permanents" (counted as it is checked)

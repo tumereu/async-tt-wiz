@@ -10,7 +10,7 @@ import kotlin.test.Test
 
 /** TRK chunk 04: "Strange new worlds" (the number of differently named lands you control, CR 201.2) and the cards around it. */
 class TrkChunk04StrangeNewWorldsTest {
-    private val named = Value.CountDistinct(Objects.Each(and(land, you)), SharedQuality.Name)
+    private val named = Value.CountDiffering(Objects.Each(and(land, you)), SharedQuality.Name)
     private val counted = Value.Bound("X")
     private val isSelf = ObjectFilter.Is(Objects.Self)
     private fun dies(filter: ObjectFilter) = Trigger.On(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard))
@@ -192,7 +192,7 @@ class TrkChunk04StrangeNewWorldsTest {
         text = "Strange new worlds — All creatures get -X/-X until end of turn, where X is the number of differently named lands you control. If X is 6 or more, create two 2/1 red Klingon Warrior creature tokens with haste.",
     ) parsesTo abilities(
         spell(
-            Step.BindValue(Value.CountDistinct(Objects.Each(and(land, you)), SharedQuality.Name), "X"),
+            Step.BindValue(named, "X"),
             untilEndOfTurn(Objects.Each(creature), Mechanic.ModifyPowerToughness(Value.Times(counted, -1), Value.Times(counted, -1))),
             Step.If(Condition.Compare(counted, Comparison.AtLeast, n(6)),
                 then = listOf(create(creatureToken("Klingon Warrior", listOf(Color.Red), 2, 1, listOf(Keyword.Haste)), n(2)))),

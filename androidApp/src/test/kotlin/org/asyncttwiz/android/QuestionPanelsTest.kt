@@ -486,6 +486,32 @@ class QuestionPanelsTest {
             "Dividing a spell's damage: the panel is titled \"Divide 3\" with the sentence under it, a row for Bob with 2 and one for Alice with 1, each with − and +, and OK.")
     }
 
+    // STK-295, CR 615.7: a prevention shield several sources hit at once: a row per source, no more prevented of one than it deals
+    @Test fun aShieldsDivision() {
+        kit.opening()
+        val library = kit.state().player(kit.me).library
+        val (spark, cub) = listOf("Storm Spark", "Ember Cub").map { TargetRef.Object(kit.scenario.cards(kit.state(), kit.me, library, it).first()) }
+        val slot = MainSlot()
+        val q = show(Decision.Divide(id("divide"), kit.me, null, 4, listOf(spark, cub), 0, suggested = listOf(Share(spark, 3), Share(cub, 1)),
+            most = listOf(Share(spark, 3), Share(cub, 2)), prompt = "How much of the damage from each source is prevented? 4 in all."), null,
+            withSource = false, slot = slot)
+        compose.onNodeWithText("How much of the damage from each source is prevented? 4 in all.").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/divide-shield.png",
+            "Dividing what a shield prevents: the panel is titled \"Divide 4\", asks how much of the damage from each source is prevented, and has a row for Storm Spark with 3 and one for Ember Cub with 1, each with − and +.")
+        compose.onNodeWithContentDescription("Value 1").performClick()
+        compose.onNodeWithContentDescription("Number").performTextReplacement("3")
+        compose.waitForIdle()
+        assertEquals("At most 2.", slot.action!!.refusal)
+        compose.onNodeWithContentDescription("Number").performTextReplacement("2")
+        compose.waitForIdle()
+        assertEquals(CHOICE_INCOMPLETE, slot.action!!.refusal, "3 and 2 of 4")
+        compose.onNodeWithContentDescription("Value 3").performClick()
+        compose.onAllNodesWithContentDescription("Number")[0].performTextReplacement("2")
+        compose.waitForIdle()
+        compose.runOnIdle { slot.action!!.run() }
+        assertEquals(listOf<Answer>(Answer.Division(listOf(Share(spark, 2), Share(cub, 2)))), q.answers)
+    }
+
     // STK-030, STK-183, STK-184, CR 616.1 (owner gallery review, 2026-11-06): which replacement effects apply first is a drag-to-reorder
     // preference list, each row its card and whole text with a handle, in the engine's order at first; dragging the second
     // above the first and OK gives that order

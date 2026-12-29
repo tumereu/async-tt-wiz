@@ -86,7 +86,7 @@ internal object Rvr {
     // rvr chunk 05: Tomik, Distinguished Advokist
     val CANT_BE_TARGETS_OF_OPPONENTS = Regex("""(.+?) can't be the targets of spells or abilities( your opponents control)?\.""")
     val ON_BATTLEFIELD_OR_IN_GRAVEYARDS = Regex("""(.+?) (on the battlefield|in graveyards)""")
-    val OPPONENTS_CANT_PLAY_LANDS_FROM = Regex("""(Your opponents|Each opponent|Each player) can't play (.+?) from (graveyards|exile)\.""")
+    val OPPONENTS_CANT_PLAY_LANDS_FROM = Regex("""(You|Players|Your opponents|Each opponent|Each player) can't play ((?:[a-z]+ )?lands?(?: cards)?)(?: from (graveyards|exile))?\.""") // bfz sweep: "You can't play lands."
     // rvr chunk 05: Mindleech Mass
     val MAY_LOOK_AT_HAND_IF_YOU_DO_CAST_FREE = Regex("""You may look at that player's hand\. If you do, you may cast a spell from among those cards without paying its mana cost\.""")
     // rvr chunk 05: Nicol Bolas, Dragon-God

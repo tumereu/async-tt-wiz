@@ -1,0 +1,1 @@
+2: Eater of Virtue: the keywords it gives the equipped creature from the cards it exiled now really work (a creature with flying from it can only be blocked by flying or reach, for example), instead of only being shown.

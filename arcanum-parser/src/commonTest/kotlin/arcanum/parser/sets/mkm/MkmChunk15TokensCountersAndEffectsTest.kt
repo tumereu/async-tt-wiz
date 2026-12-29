@@ -33,7 +33,7 @@ class MkmChunk15TokensCountersAndEffectsTest {
         type = "Sorcery",
         text = "Create a 0/1 green Plant creature token, then draw cards equal to the number of differently named creature tokens you control.",
     ) parsesTo abilities(
-        spell(create(plant), doing(Effect.Draw(Players.You, Value.CountDistinct(Objects.Each(and(creature, token, you)), SharedQuality.Name)))),
+        spell(create(plant), doing(Effect.Draw(Players.You, Value.CountDiffering(Objects.Each(and(creature, token, you)), SharedQuality.Name)))),
     )
 
     @Test

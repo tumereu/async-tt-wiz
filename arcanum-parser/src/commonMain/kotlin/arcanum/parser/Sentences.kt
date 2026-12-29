@@ -3785,8 +3785,8 @@ internal class Sentences(
         // chunk 33: X in this permanent's enters trigger is the X chosen for the spell it was (CR 107.3m)
         // rix chunk 01: not in "you may pay {X}": nothing chose an X for the spell (Squealing Devil, Stark's Ingenuity), so it is chosen as it is
         // paid on resolution (CR 107.3f, 118.12), as in the cycling trigger below
-        if (trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && !rest.contains("where X is") &&
-            !choosesX(rest, castWithX))
+        // m15 chunk 11: and X in its "when you cast this spell" trigger is the X chosen for that spell (CR 107.3i)
+        if (readsTheSpellsX(trigger) && !rest.contains("where X is") && !choosesX(rest, castWithX))
             instructions = instructions?.withX(Value.CastX(of = Objects.Self))
         // dft chunk 10: X in "when you cycle this card" is the X paid for that cycling (CR 107.3a, 702.29c)
         // mh3 chunk 03: not in "you may pay {X}", whose X nothing defines: it is chosen as it is paid on resolution (CR 107.3f, 118.12)
@@ -3893,7 +3893,7 @@ internal class Sentences(
         val choose = CHOOSE_MODES.matchEntire(if (upTo) "choose " + chooseText.removePrefix("choose up to ") else chooseText) ?: return null
         val n = Numbers.count(choose.groupValues[1]) ?: return null
         // afr chunk 02: X in this permanent's enters trigger is the X chosen for the spell it was, in its modes too (CR 107.3m)
-        val castX = trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && modeLines.none { "where X is" in it }
+        val castX = readsTheSpellsX(trigger) && modeLines.none { "where X is" in it }
         val options = modeLines.map { arcanum.api.Mode(instructions(thatSubtypeIsTheAttacker(m.groupValues[2], trigger, modeBody(it)), that = that(trigger))
             ?.let { i -> if (castX && !choosesX(it, castWithX)) i.withX(Value.CastX(of = Objects.Self)) else i } ?: return null, text = it) }
         if (options.isEmpty()) return null
@@ -18102,6 +18102,12 @@ internal class Sentences(
         }
     }
 
+    /** Whether X in an ability with [trigger] is the X chosen for this spell: it triggers on this spell being cast (CR 107.3i) or on the permanent it
+     * became entering (CR 107.3m). */
+    private fun readsTheSpellsX(trigger: arcanum.api.Trigger.On): Boolean =
+        trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) ||
+            trigger.events == listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Self), PlayerFilter.You))
+
     /** gtc: the Gatecrash and Dragon's Maze sentence rules, tried near the end of [effect]: null when none reads [sentence]. */
     private fun gtcEffect(sentence: String, context: Context): List<Step>? {
         // the specific wordings first, then the general "gains … until end of turn and … this turn"
@@ -18914,18 +18920,21 @@ internal class Sentences(
         // names, choose one of them at random and put that card into your hand. Shuffle the rest into your library."
         Gtc.SEARCH_N_AND_REVEAL.matchEntire(sentence)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
+            context.seen = "found"
             return listOf(Step.Do(Effect.Search(Players.You, Filters.noun(m.groupValues[2]) ?: return null, max = Value.Fixed(n), reveal = true,
                 zones = listOf(Zone.Library), bind = "found", searcher = Players.You)))
         }
         Gtc.IF_DIFFERENT_NAMES_RANDOM_INTO_HAND.matchEntire(sentence)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
+            context.picked = "picked"
             return listOf(Step.If(arcanum.api.Condition.Compare(Value.CountDiffering(Objects.Bound("found"), arcanum.api.SharedQuality.Name),
                 arcanum.api.Comparison.AtLeast, Value.Fixed(n)), then = listOf(
                 Step.Bind(Objects.Random(Objects.Bound("found"), Value.Fixed(1)), "picked"),
                 Step.Do(Effect.Move(Objects.Bound("picked"), Destination(Zone.Hand))))))
         }
-        if (sentence == "Shuffle the rest into your library.") return listOf(
-            Step.Do(Effect.Move(Objects.Except(Objects.Bound("found"), Objects.Bound("picked")), Destination(Zone.Library))),
+        // m15 chunk 11: the rest of the cards the sentences before it found or revealed, but the one they picked (CR 608.2c)
+        if (sentence == "Shuffle the rest into your library." && context.seen != null && context.picked != null) return listOf(
+            Step.Do(Effect.Move(Objects.Except(Objects.Bound(context.seen!!), Objects.Bound(context.picked!!)), Destination(Zone.Library))),
             Step.Do(Effect.Shuffle(Players.You)))
         // gtc chunk 11: "This Aura's controller sacrifices it, then draws two cards." (the activating opponent isn't "you")
         // snc fixes: in an ability the Aura grants, "<Aura>'s controller sacrifices it" sacrifices the Aura itself, the nearest object the

@@ -276,6 +276,8 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         }.let { c ->
             // CR 700.13: whether it is a crime, decided now ("you've committed a crime this turn" reads it later in the turn)
             if (c is Change.StackItemAdded && Meaning.Crime !in c.meanings && arcanum.engine.trigger.Crimes.committed(state, c)) c.copy(meanings = c.meanings + Meaning.Crime)
+            // cr 48, CR 112.2, 608.2h: who controls a copy of a spell that leaves the Stack, and what it is there
+            else if (c is Change.StackItemRemoved && c.seen == null && c.item.kind is arcanum.engine.state.StackItemKind.SpellCopy) c.copy(seen = arcanum.engine.query.Lki.copyLeaving(state, c.item))
             else c
         }
         val lookBack = applied.isEvent && arcanum.engine.trigger.Triggers.looksBack(applied)

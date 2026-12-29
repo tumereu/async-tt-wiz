@@ -414,7 +414,7 @@ internal object Triggers {
         val o = board.state.obj(id) ?: return board.snapshot(id)
         val v = board.view[id]
         return ObjectSnapshot(id, o.owner, v?.controller ?: o.controller, o.zone, v?.characteristics, o.counters, o.damage,
-            o.tapped, o.token, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o),
+            o.tapped, o.isToken, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o),
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(board.state, o),
             stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
             cantBeCopied = v?.has { it == arcanum.api.Mechanic.CantBeCopied } == true).inCombatOf(board.state)

@@ -582,13 +582,13 @@ internal object Steps {
                 if (from != null) act.show(chooser, from)
                 // I-D18: whether cards only the chooser sees decide what is offered (filled in first when unknown)
                 // cr 33, CR 614.13a, 702.38a: as a permanent enters, not another object entering (or leaving a zone) with it
-                val pool = (from ?: e.inZonesOf(choice.filter).filter { scope.entering == null || it !in act.changingZones }).filter { act.state.obj(it) != null }
+                val pool = (from ?: e.inZonesOf(choice.filter).filter { scope.entering == null || it !in act.changingZones }).filter { isThere(act, it) }
                 // cr 08: "a source of your choice": also what something waiting refers to, gone or not (CR 609.7a)
                 val referred = if (choice.orReferredTo) Referred.objects(act.state).filter { it !in pool } else emptyList()
                 // owner, 2026-12-27: a wish doesn't offer a conspiracy or dungeon card, which it can't bring into the game; that it is one only the chooser may see
                 val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) || arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) }
                 val e2 = scope.eval()
-                val options = pool.filter { act.state.obj(it) != null && e2.matches(choice.filter, it) &&
+                val options = pool.filter { isThere(act, it) && e2.matches(choice.filter, it) &&
                     !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.causedBy)) &&
                     (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) &&
@@ -664,6 +664,11 @@ internal object Steps {
         return filters.indices.count { place(it, mutableSetOf()) }
     }
 
+    // cr 47
+    /** Whether [id] is an object of the game now: also a copy of a spell on the Stack, which has no card (CR 707.10). */
+    private fun isThere(act: Act, id: ObjectId): Boolean =
+        act.state.obj(id) != null || act.state.stackItems[id]?.kind is arcanum.engine.state.StackItemKind.SpellCopy
+
     private val ALL_TYPES = listOf<CardType>(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment, CardType.Instant,
         CardType.Kindred, CardType.Land, CardType.Planeswalker, CardType.Sorcery)
 
@@ -704,15 +709,14 @@ internal object Steps {
             else if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
-                val draws = act.drawsBegun
-                val damage = act.damageBegun
+                val begun = act.actionsBegun
                 val chosenBefore = step.steps.filterIsInstance<Step.Choose>().associate { it.bind to scope.names[it.bind] }
                 withActor(scope, payer) { run(scope, step.steps) }
                 // CR 608.2c: "if you do" asks whether the action was performed, not whether it was chosen: steps that made no
                 // event (what they move or sacrifice is gone) and chose nothing weren't done. cr 05: a draw is done once begun, from an
                 // empty library or replaced too (CR 121.3, 118.11, 118.12); grn fixes: so is damage the player had the source deal, prevented
                 // or replaced too ("Target opponent may have this deal 4 damage to them. If they don't, …", CR 118.12, 615.1)
-                if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.drawsBegun > draws || act.damageBegun > damage) PayOutcome.Paid
+                if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.actionsBegun > begun) PayOutcome.Paid
                 else PayOutcome.CouldNotPay
             }
         }

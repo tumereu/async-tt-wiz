@@ -88,6 +88,9 @@ internal object Costs {
     ): TotalCost {
         var unpayable = false
         val symbols = mutableListOf<ManaSymbol>()
+        // cr 47: each way the mana costs that are part of it and themselves reduced may be paid ([readings]); one where none is
+        var bases = listOf(emptyList<ManaSymbol>())
+        fun addLess(cost: ManaCost, less: ManaCost) { readings(cost, listOf(less to 0)).let { ways -> bases = bases.flatMap { b -> ways.map { b + it.symbols } } } }
         val parts = mutableListOf<KeyedPart>()
         var waterbend = 0
         var waterbends = false
@@ -119,10 +122,10 @@ internal object Costs {
                 is CostPart.ManaCostOf -> manaCostOf(part.objects)?.let { costs ->
                     if (costs.any { it == null }) unpayable = true
                     val cost = ManaCost(costs.filterNotNull().flatMap { withX(it, emptyMap()).symbols })
-                    symbols += (part.less?.let { reduce(cost, it) } ?: cost).symbols
+                    part.less?.let { addLess(cost, it) } ?: run { symbols += cost.symbols }
                 }
-                // CR 702.143d, 118.7: "its mana cost reduced by {2}"
-                is CostPart.ItsManaCostLess -> if (itsManaCost == null) unpayable = true else symbols += reduce(withX(itsManaCost, x), part.less).symbols
+                // CR 702.143d, 118.7: "its mana cost reduced by {2}"; cr 47: as its hybrid symbols are announced (CR 601.2b, f, 118.13a)
+                is CostPart.ItsManaCostLess -> if (itsManaCost == null) unpayable = true else addLess(withX(itsManaCost, x), part.less)
                 is CostPart.OneOf -> {
                     val chosen = oneOf(key)
                     if (chosen == null) parts += KeyedPart(key, part, at = at)
@@ -143,12 +146,11 @@ internal object Costs {
             add("${c.key}.$t.$j", p)
         } } }
         increases.forEach { symbols += it.symbols }
-        var mana = normalize(symbols)
         // reaudit cr 09, CR 601.2f: "the player may apply them in any order": those that can't reduce the mana below a floor first, the
         // highest floor first, while the most is left for them to take off: no order leaves less to pay. cr 41: then all the others together, so
         // that their coloured mana comes off as many of the cost's symbols as it can
-        val ways = readings(mana, reductions, coloredOnly)
-        mana = ways.first()
+        val ways = bases.flatMap { readings(normalize(symbols + it), reductions, coloredOnly) }.distinct()
+        val mana = ways.first()
         val generic = ways.maxOf { w -> w.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } }
         return TotalCost(mana, parts, waterbend = minOf(waterbend, generic), waterbends = waterbends, unpayable = unpayable, hasX = hasX, orMana = ways.drop(1))
     }
@@ -188,6 +190,30 @@ internal object Costs {
         // What is left open may only be what an announcement leaves ({1}{W/P} less {1}, not below one mana: {W}, or {1} and 2 life)
         if (covered.any { c -> exact.none { asksNoMore(it, c) } }) return exact
         return listOf(open) + exact.filter { e -> covered.none { asksNoMore(it, e) } }
+    }
+
+    // cr 45
+    /** [uses] with each symbol of [from] paid with life as the same one of [to]; null when [to] hasn't got it. */
+    fun movedLife(uses: List<arcanum.engine.decision.ManaUse>, from: ManaCost, to: ManaCost): List<arcanum.engine.decision.ManaUse>? {
+        if (from == to) return uses
+        val taken = mutableSetOf<Int>()
+        return uses.map { use ->
+            if (use !is arcanum.engine.decision.ManaUse.Life) return@map use
+            val symbol = from.symbols.getOrNull(use.symbol) ?: return null
+            arcanum.engine.decision.ManaUse.Life(to.symbols.indices.firstOrNull { it !in taken && to.symbols[it] == symbol }?.also { taken += it } ?: return null)
+        }
+    }
+
+    /** The payment to suggest among those [of] suggests for each of [ways], a cost and what may be paid instead of it, with the player's [picks]: one
+     * without life, then the one that uses the fewest, then the first. */
+    fun suggested(ways: List<ManaCost>, picks: List<List<arcanum.engine.decision.ManaUse>>,
+                  of: (ManaCost, List<List<arcanum.engine.decision.ManaUse>>) -> arcanum.engine.mana.Mana.Suggestion): arcanum.engine.mana.Mana.Suggestion {
+        if (ways.size == 1) return of(ways.first(), picks)
+        return ways.mapNotNull { way ->
+            val on = picks.map { movedLife(it, ways.first(), way) ?: return@mapNotNull null }
+            val found = of(way, on)
+            movedLife(found.uses, way, ways.first())?.takeIf { it.isNotEmpty() }?.let { found.copy(uses = it) }
+        }.minWithOrNull(compareBy({ s -> s.uses.count { it is arcanum.engine.decision.ManaUse.Life } }, { it.uses.size })) ?: arcanum.engine.mana.Mana.Suggestion(emptyList())
     }
 
     private fun isPhyrexian(s: ManaSymbol) = s is ManaSymbol.Phyrexian || s is ManaSymbol.PhyrexianHybrid

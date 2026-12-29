@@ -1358,7 +1358,7 @@ internal object Actions {
         val proposedParts = parts.filter { it.amount > 0 }
         // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced; aer fixes: 0 damage
         // too, which deals none (CR 120.8) but was chosen as much as a cost of 0 is paid (CR 118.5)
-        if (parts.any { recipientExists(act, it.recipient) }) act.damageBegun++
+        if (parts.any { recipientExists(act, it.recipient) }) act.actionsBegun++
         // cr 41, CR 122.1c, 615.13: a shield counter's prevention effect prevents all the damage dealt to its permanent at once, though the counter goes
         // with the first of it
         val counters = shieldCounters(act)
@@ -1794,6 +1794,7 @@ internal object Actions {
     private fun lifeGain(act: Act, cause: Cause?, player: PlayerId, amount: Int): LifeGain? {
         if (amount <= 0 || act.state.player(player).lost) return null
         if (act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGainLife }) return null
+        act.actionsBegun++
         val linked = mutableListOf<WaitingTrigger>()
         val final = Replacements.apply(act, cause, amount, player, null,
             proposed = { n -> Changes.life(act.state, player, n, listOf(Meaning.LifeGained)) },
@@ -1815,6 +1816,7 @@ internal object Actions {
         if (amount <= 0 || act.state.player(player).lost) return null
         // mh3: CR 119.8
         if (cantLoseLife(act, player)) return null
+        act.actionsBegun++
         val linked = mutableListOf<WaitingTrigger>()
         val final = Replacements.apply(act, cause, amount, player, null,
             proposed = { n -> Changes.life(act.state, player, -n, meanings) },
@@ -1907,6 +1909,8 @@ internal object Actions {
         if (holder is TargetRef.Object && act.obj(holder.id) == null) return 0
         // one: "you can't get additional poison counters this turn" (CR 101.2: a "can't" wins)
         if (holder is TargetRef.Player && act.view().players[holder.id]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGetCounters(kind) }) return 0
+        // cr 47, CR 118.11, 118.12: put as far as "if you do" asks, though replacements leave none of them; not where an effect says they can't be put
+        if (canPutCounters(act, cause, holder, kind)) act.actionsBegun++
         val affected = when (holder) {
             is TargetRef.Player -> holder.id
             is TargetRef.Object -> act.controllerOf(holder.id) ?: act.state.turn.active
@@ -2076,7 +2080,8 @@ internal object Actions {
                 Bindings.EMPTY.with(COPIED, NamedValue.Objects(listOf(copy.of))), copied = arcanum.engine.view.Copiable(act.state).forCopyEffect(copy.of), duration = copy.duration))) } } }
         prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.forms[t.id]?.let { form -> stamp += 1
             act.record(Change.EffectAdded(formEffect("E$stamp", form, t.id, t.controller ?: t.owner, stamp, act))) } } }
-        // cr 46, CR 603.6b: and what a replacement effect has it enter as
+        // cr 46, cr 47, CR 603.6a, 603.6b, 614.12: and what a replacement effect has it enter as (riot's haste, "enters as a Mutant in addition to its
+        // other types"): what triggers on its entering sees it
         prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.entersAs[t.id]?.let { mechanics -> stamp += 1
             act.record(Change.EffectAdded(lockedEffect("E$stamp", mechanics, t.id, t.controller ?: t.owner, stamp, act))) } } }
         // reaudit cr 13, CR 111.13, 400.7a, 110.2b: a copy of a permanent spell becoming a token: what effects of resolved spells and abilities
@@ -2085,6 +2090,11 @@ internal object Actions {
             val token = all.singleOrNull()?.id ?: return@let
             act.state.effects.values.filter { it.locked?.contains(copy) == true }.forEach { e ->
                 act.record(Change.EffectUpdated(e, e.copy(locked = e.locked.orEmpty() + token)))
+            }
+            // cr 47, CR 400.7c, 609.7a: what prevents or replaces damage from the copy goes on applying to the token's
+            act.state.effects.values.filter { e -> e.mechanics.any { it is Mechanic.Prevention || it is Mechanic.Replacement } }.forEach { e ->
+                val names = e.names.values.mapValues { (_, v) -> if (v is NamedValue.Objects && copy in v.ids) v.copy(ids = v.ids + token) else v }
+                if (names != e.names.values) act.record(Change.EffectUpdated(e, e.copy(names = e.names.copy(values = names))))
             }
         }
         // cr 42, CR 110.2b: a copy another player gained control of entered under that player by the effect that goes on applying to it; by default it is
@@ -2200,6 +2210,7 @@ internal object Actions {
         marks: List<arcanum.api.ObjectMark> = emptyList(),
     ): PreparedTokens? {
         if (count <= 0) return null
+        act.actionsBegun++
         val linked = mutableListOf<WaitingTrigger>()
         // D35: from the timestamp, not the cause's key
         val creator = TokenIds.created("token", act.state.nextTimestamp() + skip)
@@ -2532,7 +2543,7 @@ internal object Actions {
             if (act.state.player(player).lost || arcanum.engine.setup.GameEnd.over(act.state)) return drawn
             val max = act.view().players[player]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.MaxDrawsPerTurn)?.count }.minOrNull()
             if (max != null && drawsThisTurn(act, player) >= max) return drawn
-            act.drawsBegun++
+            act.actionsBegun++
             val top = act.state.cardsIn(Zone.Library, player).firstOrNull()
             // CR 614.11: an "instead" replacement of the draw applies with no card to draw ("you win the game instead")
             if (top == null && Replacements.replaceEmptyDraw(act, cause, player) { r, instance -> runInstead(act, r, instance) }) return@repeat

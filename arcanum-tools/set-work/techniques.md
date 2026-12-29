@@ -512,6 +512,15 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   CR 406.4), and none has a type for a choice, even for a player who may look (CR 406.3a). Judge a play of one face up.
 - What "becomes blocked by one or more X" sees is per attacker: with several defending players, blockers declared earlier
   against other attackers or by another player must not count (CR 509.3e, 802.4). Play such triggers with 3 players.
+- A trigger of "the next turn's upkeep" or "your next turn" has `laterTurn = true` and also a duration ending with that turn
+  (`UntilEndOfNextTurnOf`), or it waits for a later turn when that one has no such step (CR 603.7b, 614.10a). Play it with
+  the step skipped, and with an extra one in the same turn.
+- Where several replacements or preventions could apply and one is used up, the affected player chooses (CR 616.1e:
+  `Replacements.pick`; `interchangeable` ones aren't asked about); declining an optional one leaves the others (CR 616.1f).
+- Who may look at a hidden card is `Host.visible`: the app draws from it, never from who holds or owns the card. Once a
+  player may look at a card exiled face down, they may keep looking (CR 406.3). Each card of a merged permanent has its own side.
+- With no legal attacker the engine declares none itself: give a creature that must fail to block a second legal attacker, so
+  the declaration is still asked for. An unpaid cast just stays open and looks like a missing effect: count its mana.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

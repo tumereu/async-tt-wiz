@@ -130,7 +130,7 @@ internal object IsdPhrases {
         // isd chunk 06: "it has defender", "this creature has flying" (CR 702.3); iko chunk 06a: "it doesn't have first strike"
         Isd.HAS_KEYWORD.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let { m ->
             val keyword = OracleParser.keyword(m.groupValues[3]) ?: return null
-            val has = arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, arcanum.api.ObjectFilter.HasKeyword(keyword.kind))
+            val has = arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, Filters.hasKeyword(keyword))
             return if (m.groupValues[2] == "has") has else arcanum.api.Condition.Not(has)
         }
         return null

@@ -602,8 +602,10 @@ internal object Actions {
     private fun auraEntering(act: Act, m: PlannedMove): PlannedMove? {
         if (m.to != Zone.Battlefield) return m
         val o = act.state.obj(m.id) ?: return m
-        if (o.zone == Zone.Stack && m.attachTo != null) return m
-        val face = enteringFace(act, o, m) ?: return m
+        // m15 chunk 04, CR 303.4i: named as its own host: what the effect attaches it to isn't there
+        val undefined = m.attachTo == TargetRef.Object(m.id)
+        if (o.zone == Zone.Stack && m.attachTo != null && !undefined) return m
+        val face = enteringFace(act, o, m) ?: return if (undefined) m.copy(attachTo = null) else m
         val r = entering(act, m.id, m.controller ?: o.owner, face, m.attachTo)
         if (r.enters) return if (r.host == m.attachTo) m else m.copy(attachTo = r.host)
         return if (o.zone == Zone.Stack) m.copy(to = Zone.Graveyard, attachTo = null, controller = null) else null

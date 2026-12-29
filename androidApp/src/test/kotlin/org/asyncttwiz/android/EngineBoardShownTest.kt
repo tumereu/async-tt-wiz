@@ -155,7 +155,7 @@ class EngineBoardShownTest {
     }
 
     // TRN-027, TRN-124, TRN-062, TRN-066, TRN-070, TRN-161: Alice's turn-1 controls wait while Bob (online) is still deciding on a mulligan:
-    // no step arrow, Assume keep in its place (her phone never assumes his keep by itself, HIS-096, HIS-183); once he keeps she
+    // no step arrow, Premove turn 1 in its place (her phone never assumes his keep by itself, HIS-096, HIS-183); once he keeps she
     // plays her first turn
     // TRN-004: the step arrow shows only while the viewer may act
     @Test fun theStartingPlayersControlsWaitForTheOtherKeep() {
@@ -167,7 +167,7 @@ class EngineBoardShownTest {
         assertEquals(GameDevice.Wait.Keep, waiting.reason)
         assertEquals(GameDevice.Offer.AssumeKeep, waiting.offer)
         assertFalse(kit.routes.arrowShown(), "no step arrow")
-        assertEquals("Assume keep", kit.routes.waitAction()?.label, "Assume keep on the main button")
+        assertEquals("Premove turn 1", kit.routes.waitAction()?.label, "Premove turn 1 on the main button")
         // Long after Bob left: still his keep to make, nothing assumed by itself
         kit.alice.tick(2_000 + 600_000)
         assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Keep, GameDevice.Offer.AssumeKeep), kit.alice.device.status)

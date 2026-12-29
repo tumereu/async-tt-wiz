@@ -373,7 +373,7 @@ class EngineGameServiceTest {
             submit(f.recipient, bob.act(id(), Input.Answer(bob.model.engine.pending!!.decision.id, Answer.Option("Mulligan"))))
             bob.pending.single().also { bob.receivedShown(it); alice.receivedShown(it) }
         }
-        // Alice, shown his mulligans, presses Assume keep: the stand-in bottom choice, then the keep
+        // Alice, shown his mulligans, presses Premove turn 1: the stand-in bottom choice, then the keep
         assertEquals("accepted", f.owner.execute(GameAction.EngineSeen(mulligans.last().id)).outcome)
         repeat(2) {
             val keep = org.asyncttwiz.protocol.game.Reapply.assumedKeep(alice.model.engine, f.alice)!!

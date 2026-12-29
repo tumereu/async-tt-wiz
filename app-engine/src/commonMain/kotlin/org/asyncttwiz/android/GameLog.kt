@@ -134,7 +134,9 @@ class GameLog(gameId: String, private val me: PlayerId) {
         val cards = reveal.cards.map { c -> state.current(c)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }
         // STK-257 (6QKG9L): every object's answer to a question asked once per object, as the panel words it
         reveal.answers?.let { answers ->
-            val shown = PerObjectReveal.of(answers, me, emptyMap(), null, reveal.item, state)
+            // LOB-090 (fault report T2RDKG): every player it may name, by their account id as the log's other lines name them
+            val ids = state.players.associate { it.id.value to it.id.value.take(8) }
+            val shown = PerObjectReveal.of(answers, me, ids, null, reveal.item, state)
             return "$game ${at(state)}: per-object answers panel by ${answers.choosers.map { it.value.take(8) }} in ${reveal.event.take(8)}: " +
                 answers.rows.zip(shown.rows).joinToString("; ") { (r, s) -> "${r.cards.map { c -> state.current(c)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }} " +
                     "(${r.decision.player.value.take(8)}${if (r.secret) ", secret" else ""}): ${s.words}" }

@@ -12,9 +12,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The target bar's sentence (STK-047, STK-142, STK-144): 4 lines, then whole on a tap, scrolling past half the table's height. */
+/** The target bar's sentence (STK-047, STK-142, STK-144): always whole (owner, 2026-12-29, problem report 883YZA). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-port-mdpi")
@@ -36,21 +37,18 @@ class TargetBarSentenceTest {
         compose.onNode(hasClickAction() and hasAnyDescendant(hasContentDescription("Question: $short")), useUnmergedTree = true).assertDoesNotExist()
     }
 
-    // STK-047, STK-144, STK-142: cut at 4 lines, a tap shows it whole and another goes back
-    @Test fun aLongSentenceStopsAtFourLinesAndOpensOnATap() {
+    // STK-047, STK-142, STK-144 (owner, 2026-12-29, problem report 883YZA: "never cut the text"): a long sentence shows whole at once, with
+    // nothing to tap
+    @Test fun aLongSentenceShowsWhole() {
         bar(long)
-        val fourLines = sentence(long).fetchSemanticsNode().boundsInRoot.height
+        val shown = sentence(long).fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        shown.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertTrue(layouts.single().lineCount > 4 && !layouts.single().hasVisualOverflow, "whole: ${layouts.single().lineCount} lines")
         // 13 sp a line at 1 px a dp
-        assertTrue(fourLines in 50f..54f, "four lines: $fourLines")
-        sentence(long).performClick()
-        compose.waitForIdle()
-        val whole = sentence(long).fetchSemanticsNode().boundsInRoot.height
-        assertTrue(whole > fourLines, "whole: $whole, four lines: $fourLines")
-        captureShot("$SCREENSHOTS/choice-source/target-bar-whole-sentence.png", "A spell whose sentence doesn't fit the target " +
-            "bar's four lines, after a tap on it: the bar above the hand has grown to show the whole sentence under Choose any target, " +
-            "with the eye at its left.")
-        sentence(long).performClick()
-        compose.waitForIdle()
-        assertTrue(sentence(long).fetchSemanticsNode().boundsInRoot.height == fourLines, "back at four lines")
+        assertEquals(layouts.single().lineCount * 13f, shown.boundsInRoot.height, 2f, "every line in the bar")
+        compose.onNode(hasClickAction() and hasAnyDescendant(hasContentDescription("Question: $long")), useUnmergedTree = true).assertDoesNotExist()
+        captureShot("$SCREENSHOTS/choice-source/target-bar-whole-sentence.png", "A spell with a long sentence: the target bar above the hand " +
+            "shows all of it at once under Choose any target, with the eye at its left.")
     }
 }

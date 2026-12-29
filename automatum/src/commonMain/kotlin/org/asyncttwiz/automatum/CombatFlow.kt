@@ -903,7 +903,7 @@ object CombatFlow {
         if ("<player " !in text) text else players.fold(text) { t, p -> t.replace(playerMark(p), name(p)) }
 
     private fun division(s: GameState, ids: CardIds): DamageDivision? {
-        val d = s.pending?.decision as? Decision.Divide ?: return null
+        val d = (s.pending?.decision as? Decision.Divide)?.takeIf { it.prompt == null } ?: return null
         val source = d.source as? ObjectId.Card ?: return null
         val lethal = d.lethal.associate { ids.ref(it.target) to it.amount }
         val trample = d.among.firstOrNull { t -> d.lethal.none { it.target == t } }

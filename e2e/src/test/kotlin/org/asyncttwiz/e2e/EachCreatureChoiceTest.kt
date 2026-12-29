@@ -3,7 +3,13 @@ package org.asyncttwiz.e2e
 import androidx.compose.ui.test.performClick
 import arcanum.engine.decision.Decision
 import org.asyncttwiz.android.PER_OBJECT_LATER
+import org.asyncttwiz.protocol.Fault
+import org.asyncttwiz.protocol.Faults
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
+import java.util.Collections
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -13,6 +19,11 @@ import kotlin.test.assertTrue
  * only "AngryPickle chose" for each answer, never which creature or what was chosen.
  */
 class EachCreatureChoiceTest : E2e() {
+    private val faults = Collections.synchronizedList(mutableListOf<Fault>())
+    private var sink: ((Fault) -> Unit)? = null
+    @Before fun watchFaults() { sink = Faults.sink; Faults.sink = { faults += it; sink?.invoke(it) } }
+    @After fun stopWatching() { Faults.sink = sink }
+
     // HIS-289, HIS-288: Alice casts her two free creatures, then her free Ember Culling; she pays 2 life for the first creature asked
     // about and not for the other. The answer that ends it names both creatures with how each came out, in both players' game logs
     @Test fun theLogNamesEachCreatureWithItsAnswer() {
@@ -110,9 +121,10 @@ class EachCreatureChoiceTest : E2e() {
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 
-    // STK-254, STK-256, STK-257 (owner, 2026-12-15): Alice's panel lists her two creatures, answered one at a time: the first asked now (no
+    // STK-254, STK-256, STK-257, LOB-090 (owner, 2026-12-15): Alice's panel lists her two creatures, answered one at a time: the first asked now (no
     // Remember), the second "Later"; once paid, the first row says "pay 2 life" while the second is asked. Bob's phone then shows one panel
-    // "Alice chose · Ember Culling" with both creatures and their answers, until his own OK
+    // "Alice chose · Ember Culling" with both creatures and their answers, until his own OK; no fault as it opens (fault report T2RDKG:
+    // "PerObjectReveal: player without a name", from the app log's line of the panel)
     @Test fun theChooserAnswersOneAtATimeAndTheOtherSeesEveryAnswer() {
         startGame(TestDeck("Cullings", listOf(TestCards.mountain to 14, TestCards.oneType to 9, TestCards.twoTypes to 9, TestCards.culling to 8)),
             TestDeck.glimmers(), deal = { a, _ -> listOf("Lone Goat", "Elf Bear", "Ember Culling").all { it in hand(a) } })
@@ -155,6 +167,8 @@ class EachCreatureChoiceTest : E2e() {
             bob.showsText(title) && bob.showsText("paid 2 life") && bob.showsText("sacrificed") && bob.showsRevealOk()
         }
         assertTrue(bob.showsText(asked[0]) && bob.showsText(asked[1]), "both creatures in his panel: ${bob.screen()}")
+        assertTrue(org.asyncttwiz.android.AppLog.text().lines().any { "per-object answers panel by [${alice.id.take(8)}]" in it }, "the panel in the app log")
+        assertEquals(emptyList(), faults.filter { "without a name" in it.toString() }.map { it.toString() }, "every player named, in the log too")
         bob.revealOk()
         waitUntil("Bob's panel closed") { !bob.showsText(title) }
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")

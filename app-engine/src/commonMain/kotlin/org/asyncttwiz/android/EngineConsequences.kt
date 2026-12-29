@@ -260,11 +260,14 @@ object EngineConsequences {
      */
     private fun paidWith(event: GameEvent, ids: List<ObjectId>, reader: Reader): Line? {
         if (ids.isEmpty()) return null
+        // HIS-254 (fault 2CYVZ5): each source as it produced its mana (CR 106.3), for one gone before the loaded events
+        val then = acting(event)?.let { castFacts(it.item, reader.changes, reader.state) }?.let { it.manaSources.zip(it.manaSourcesThen).toMap() }.orEmpty()
         // Each source once, counted: a card by its name ("Forest", "2 Forests"), a token as a token ("a Treasure", "2 Treasures")
         val counted = LinkedHashMap<Pair<String, Boolean>, Pair<Int, String?>>()
         for (id in ids.distinct()) {
             val obj = reader.objectOf(id)
             val name = reader.name(id) ?: obj?.takeIf { !it.faceDown }?.let(reader::objectName)
+                ?: then[id]?.name?.takeIf { obj == null && it.isNotEmpty() }?.also { EngineEventText.noteSnapshot(event.id, id, it, "as it produced its mana") }
                 ?: reader.missing("mana source without a name", "a source", id)
             val token = obj?.token == true
             // A token by its kind, as "You created a Treasure token" says it ("Treasure Token" → "a Treasure")
@@ -620,13 +623,21 @@ object EngineConsequences {
                 if (o.zone == Zone.Hand && o.owner.value == viewer) return objectName(o)
                 return null
             }
-            val known = s?.let { arcanum.engine.Inspect.lastKnown(it, id) } ?: return departedName(id)
+            val known = s?.let { arcanum.engine.Inspect.lastKnown(it, id) } ?: return if (departed[id] != null) departedName(id) else snapshotName(id)
             val n = known.characteristics?.name?.takeIf { it.isNotEmpty() } ?: return null
             return when (known.zone) {
                 Zone.Hand -> n.takeIf { known.owner.value == viewer }
                 Zone.Library -> null
                 else -> n
             }
+        }
+
+        /** HIS-246, HIS-062 (faults XHRUM5, 2CYVZ5): [id], gone before the loaded events, as a spell or ability of theirs kept it, named only
+         * from a zone everyone sees (a face-down object has no name there). */
+        private fun snapshotName(id: ObjectId): String? {
+            val snap = departed.snapshot(id)?.takeIf { it.zone in setOf(Zone.Battlefield, Zone.Stack, Zone.Graveyard) } ?: return null
+            return snap.characteristics?.name?.takeIf { it.isNotEmpty() }
+                ?.also { EngineEventText.noteSnapshot(event, id, it, "as a Stack item kept it, zone ${snap.zone}") }
         }
 
         /** [id] as it left in a later loaded event, where it was then, named only where the viewer could see it (HIS-062). */

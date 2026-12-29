@@ -67,6 +67,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     object Choices {
         const val DIVINATION = "Ember Divination"
         const val CHARM = "Cinder Charm"
+        /** Its text as long as the longest supported modal spell's (about 350 characters; STK-142). */
+        const val ORDINANCE = "Cinder Ordinance"
         const val SEER = "Spark Seer"
         const val QUENCH = "Quench Spark"
         const val TOTEM = "Spark Totem"
@@ -341,6 +343,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     private val choiceCards = listOf(
         free("divination", Choices.DIVINATION, "Sorcery", "Scry 2."),
         free("charm", Choices.CHARM, "Instant", "Choose one —\n• Cinder Charm deals 1 damage to any target.\n• You gain 2 life."),
+        free("ordinance", Choices.ORDINANCE, "Instant", "Choose two —\n• Cinder Ordinance deals 4 damage to any target. You gain 2 life. Each opponent loses 1 life.\n" +
+            "• Target player draws two cards, then discards two cards. You gain 1 life. Each opponent loses 1 life.\n" +
+            "• Destroy target artifact. You gain 2 life. Each opponent discards a card. Draw a card.\n" +
+            "• Target player creates a Treasure token. You gain 1 life. Each opponent loses 1 life."),
         free("seer", Choices.SEER, "Creature — Elemental", "When this creature enters, it deals 1 damage to any target.", "1", "1"),
         free("quench", Choices.QUENCH, "Instant", "Counter target spell."),
         free("totem", Choices.TOTEM, "Artifact", "{T}: This artifact deals 1 damage to any target."),

@@ -2061,7 +2061,7 @@ internal object Effects {
             })
         // "Protection from the color of your choice": the colour chosen now (CR 608.2h), not looked up later
         is Mechanic.GainAbilities -> Mechanic.GainAbilities(mechanic.abilities.map { a ->
-            if (a is arcanum.api.Keyword.Protection) arcanum.api.Keyword.Protection(fixColors(e, a.from)) else a
+            if (a is arcanum.api.Keyword.Protection) a.copy(from = fixColors(e, a.from)) else a
         })
         else -> mechanic
     }
@@ -2161,14 +2161,15 @@ internal object Effects {
             }
         }.distinct()
         val ts = act.state.nextTimestamp()
+        // eoe: created as a permanent enters (CR 608.3g, warp): its source is the permanent, the object the entering one becomes
+        val source = scope.entering?.let { (it.id as? ObjectId.Card)?.next() } ?: scope.self
         act.record(Change.DelayedTriggerAdded(DelayedTrigger(
             id = EffectId("D$ts"), trigger = trigger, instructions = instructions, duration = duration, repeats = repeats,
-            // eoe: created as a permanent enters (CR 608.3g, warp): its source is the permanent, the object the entering one becomes
-            source = scope.entering?.let { (it.id as? ObjectId.Card)?.next() } ?: scope.self, controller = scope.you, timestamp = ts,
+            source = source, controller = scope.you, timestamp = ts,
             createdTurn = act.state.turn.number, names = names,
             // An object that already left (a countered spell) is kept as it last existed (CR 608.2h), not read later from
-            // a log the host may have trimmed
-            snapshots = refs.mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
+            // a log the host may have trimmed; its source too (CR 603.7d: a spell leaves the Stack right after creating it)
+            snapshots = (refs + listOfNotNull(source)).distinct().mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
             oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn, inPhase = inPhase, interveningIf = interveningIf,
             text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.item?.ability, trigger),
         )))

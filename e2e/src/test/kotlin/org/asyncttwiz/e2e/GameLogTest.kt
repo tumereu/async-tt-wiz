@@ -168,6 +168,57 @@ class GameLogTest : E2e() {
         assertEquals(faultsBefore, org.asyncttwiz.android.AppLog.text().lines().count { faultLine in it }, "no fault reported")
     }
 
+    // HIS-246, HIS-248, HIS-254, HIS-062, CR 603.7d, 106.3 (fault reports XHRUM5 "trigger source without a name" and 2CYVZ5 "mana source
+    // without a name"): Alice casts Ember Prelude in her Main 1; its delayed trigger adds {C}{C} in her Main 2, after the spell has
+    // left, and she spends that mana on a Two Pence. Turns later, opened again (its texts made anew), her log names the Prelude in
+    // both lines, and no fault is reported
+    @Test fun aDelayedTriggersSpellKeepsItsNameAfterTurns() {
+        startGame(TestDeck("Preludes", listOf(TestCards.mountain to 10, TestCards.prelude to 15, TestCards.twoPence to 15)), TestDeck.thirds(),
+            deal = { a, b -> "Ember Prelude" in hand(a) && "Two Pence" in hand(a) && "Mountain" in hand(b) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        fun faults() = org.asyncttwiz.android.AppLog.text().lines().count { "source without a name" in it }
+        val faultsBefore = faults()
+        waitUntil("Alice's Main 1", along = listOf(bob)) { alice.inOwnMain() }
+        alice.playFromHand("Ember Prelude", this)
+        aliceResolves("the Prelude resolved") { alice.state.player(alice.me).life == 21 }
+        fun mainTwo() = alice.state.turn.active == alice.me && alice.state.turn.step == arcanum.api.TurnStep.PostcombatMain
+        waitUntil("Alice's Main 2, the Prelude's mana in her pool", timeoutSeconds = 120, along = listOf(bob)) {
+            if (!(mainTwo() && alice.state.player(alice.me).manaPool.isNotEmpty()) && alice.status == GameDevice.Status.YourMove &&
+                alice.engine { device.session.pending.isEmpty() })
+                alice.stepArrow()?.takeIf { it != "End turn" }?.let { arrow -> alice.once { alice.tap(arrow) } }
+            mainTwo() && alice.state.player(alice.me).manaPool.size == 2 && alice.state.stack.isEmpty()
+        }
+        alice.playFromHand("Two Pence", this)
+        waitUntil("the Two Pence resolved", along = listOf(bob)) {
+            if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
+            alice.state.stack.isEmpty() && alice.state.player(alice.me).manaPool.isEmpty() && alice.state.player(alice.me).graveyard.any { cardName(alice.state, it) == "Two Pence" }
+        }
+        val cast = alice.state.turn.number
+        waitUntil("Alice's game settled", along = listOf(bob)) { alice.settled(this) }
+        alice.hold(requireNotNull(alice.stepArrow()))
+        bobPlaysToHisMain("Bob's Main 1") { bob.state.turn.number > cast }
+        // A land, or he would have a card to discard as his turn ends
+        bob.playFromHand("Mountain", this)
+        waitUntil("Bob's Mountain", along = listOf(alice)) { bob.field("Mountain").isNotEmpty() && bob.inOwnMain() }
+        waitUntil("Bob's game settled", along = listOf(alice)) { bob.settled(this) }
+        bob.hold(requireNotNull(bob.stepArrow()))
+        waitUntil("Alice's next Main 1", timeoutSeconds = 120, along = listOf(bob)) {
+            if (alice.status == GameDevice.Status.CatchUp) alice.once { alice.tapToWatch() }
+            alice.inOwnMain() && alice.state.turn.number >= cast + 2
+        }
+        waitUntil("Alice's game settled", along = listOf(bob)) { alice.settled(this) }
+        alice = restart(alice)
+        alice.openGame(game, this)
+        waitUntil("Alice's game settled after opening it again", along = listOf(bob)) { alice.settled(this) }
+        alice.openGameLog(this)
+        waitUntil("the Prelude named in Alice's log: ${alice.gameLogRows()}") {
+            val rows = alice.gameLogRows()
+            rows.any { "Ember Prelude's ability triggered" in it } && rows.any { "Paid with Ember Prelude" in it }
+        }
+        assertEquals(faultsBefore, faults(), "no fault reported")
+    }
+
     // HIS-244 (fault PHKN2U: "Stack target without a name", the line reading "targeting a spell or ability"): as the CEAT8F case,
     // with a target on the Stack: Alice (Control mode, STK-036) copies her Ember Herald's trigger with Ember Kindler, its target
     // that trigger; turns later, opened again (its texts made anew, the engine having forgotten the trigger), Bob's log still

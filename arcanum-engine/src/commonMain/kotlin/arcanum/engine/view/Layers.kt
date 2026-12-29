@@ -71,7 +71,7 @@ internal object Layers {
             return kept
         }
         val run = LayerRun(state)
-        return run.run().also { cache.set(it, readsLog = run.reads.log) }
+        return run.run().also { cache.set(it, readsLog = run.reads.log, readsEntered = run.reads.entered) }
     }
 
     /** [Explanation] of object [id] (spec §7.1): the layers worked out afresh, recording each effect that changed it. */
@@ -223,6 +223,10 @@ internal class WorkBoard(
 
     override fun readingPowerToughness() {
         powerToughnessRead = true
+    }
+
+    override fun readingEntered() {
+        reads.entered = true
     }
 
     override fun readingLog() {
@@ -905,7 +909,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                     val list = playerMechanics.getOrPut(p) { mutableListOf() }
                     // fin: "You have protection from …": the player has the keyword's protection (CR 702.16b, e)
                     if (mechanic is Mechanic.GainAbilities) mechanic.abilities.filterIsInstance<arcanum.api.Keyword.Protection>()
-                        .forEach { k -> list += applied.copy(mechanic = Mechanic.Protection(k.from)) }
+                        .forEach { k -> list += applied.copy(mechanic = Mechanic.Protection(k.from, k.sparing)) }
                     else list += applied
                 }
                 affects is Affected.Objects -> placedOn(board, e, mechanic, affects.objects)
@@ -995,13 +999,13 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             }
         }
         if (held.isEmpty() && sources.values.all { it.isEmpty() }) return view
-        if (held.any { o -> o.mechanics.any { (it.mechanic as? arcanum.api.Mechanic.MayPlay)?.condition != null } }) reads.log = true
+        if (held.any { o -> o.mechanics.any { (it.mechanic as? arcanum.api.Mechanic.MayPlay)?.condition != null } }) reads.all()
         val snap = arcanum.engine.casting.Snapshot(state) { view }
         val uses = HashMap<ObjectId, MutableMap<arcanum.engine.state.PlayerId, List<AbilityOrigin>>>()
         for ((player, ids) in sources) for (id in ids) {
             val usable = arcanum.engine.casting.Legality.activatable(snap, id).filter { instance ->
                 val ability = instance.ability
-                if ((ability as? arcanum.api.Ability.Activated)?.rules?.condition != null || (ability as? arcanum.api.Ability.SpecialAction)?.condition != null) reads.log = true
+                if ((ability as? arcanum.api.Ability.Activated)?.rules?.condition != null || (ability as? arcanum.api.Ability.SpecialAction)?.condition != null) reads.all()
                 arcanum.engine.casting.Legality.cantUse(snap, player, id, instance) == null
             }
             if (usable.isNotEmpty()) uses.getOrPut(id) { HashMap() }[player] = usable.map { it.origin }

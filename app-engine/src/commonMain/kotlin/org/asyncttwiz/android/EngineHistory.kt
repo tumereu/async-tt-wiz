@@ -756,6 +756,12 @@ object EngineEventText {
             "(${gone.name}${if (gone.obj.faceDown) ", face down" else ""})"
     }
 
+    /** HIS-246, HIS-254 (faults XHRUM5, 2CYVZ5): one `D/game` line per event text naming [id], gone before the loaded events, as [name]
+     * from a snapshot ([how]). */
+    internal fun noteSnapshot(event: String, id: ObjectId, name: String, how: String) = noteOnce("$event/$id") {
+        "${event.take(8)}: $id, gone before the loaded events, named $how ($name)"
+    }
+
     /** One `D/game` line ([message]) per [key] lately ([departedLogged]). */
     @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
     private fun noteOnce(key: String, message: () -> String) {

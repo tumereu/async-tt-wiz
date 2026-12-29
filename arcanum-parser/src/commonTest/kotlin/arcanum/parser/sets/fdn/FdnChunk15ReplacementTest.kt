@@ -98,7 +98,7 @@ class FdnChunk15ReplacementTest {
             doing(Effect.Search(Players.You, sub("Gate"), max = n(1), zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
             doing(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield))),
             doing(Effect.Shuffle(Players.You)),
-            Step.If(Condition.Compare(Value.CountDistinct(Objects.Each(and(sub("Gate"), you)), SharedQuality.Name), Comparison.AtLeast, n(10)),
+            Step.If(Condition.Compare(Value.CountDiffering(Objects.Each(and(sub("Gate"), you)), SharedQuality.Name), Comparison.AtLeast, n(10)),
                 then = listOf(doing(Effect.WinGame(Players.You))))),
     )
 

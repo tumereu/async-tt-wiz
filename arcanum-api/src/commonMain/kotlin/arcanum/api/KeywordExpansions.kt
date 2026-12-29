@@ -348,9 +348,10 @@ object KeywordExpansions {
             Value.Count(Objects.Each(ObjectFilter.And(listOf(keyword.forWhat, ObjectFilter.ControlledBy(PlayerFilter.You))))))))
         // CR 702.74a: alternative cost, and "When this permanent enters, if its evoke cost was paid, its controller
         // sacrifices it."
+        // cr 40, CR 702.74a: "its controller sacrifices it": whoever controls it as the trigger resolves
         is Keyword.Evoke -> listOf(
             Ability.Static(listOf(Mechanic.AlternativeCost(Keyword.Evoke.Kind, keyword.cost)), affects = Affected.Objects(Objects.Self)),
-            Ability.Triggered(entersSelf, steps(Effect.Sacrifice(Objects.Self, by = Players.You)), interveningIf = Condition.Paid(Keyword.Evoke.Kind, times = 1, of = Objects.Self)))
+            Ability.Triggered(entersSelf, steps(Effect.Sacrifice(Objects.Self, by = Players.ControllerOf(Objects.Self))), interveningIf = Condition.Paid(Keyword.Evoke.Kind, times = 1, of = Objects.Self)))
         // CR 702.35a: discarded into exile instead of the graveyard; "When this card is exiled this way, its owner may
         // cast it by paying [cost] rather than paying its mana cost. If that player doesn't, they put this card into
         // their graveyard."
@@ -453,7 +454,8 @@ object KeywordExpansions {
                 Step.Do(Effect.Move(Objects.Bound("hidden"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
                 Step.Do(Effect.Remember(Keyword.Hideaway.Kind.id, Objects.Bound("exiled"))),
                 // The exiled card gains "the player who controls the permanent that exiled it may look at it"
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Affected)), Affected.Objects(Objects.Bound("exiled")),
+                // (cr 40, CR 702.75a: whoever controls it at the time)
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Affected, by = Players.ControllerOf(Objects.Self))), Affected.Objects(Objects.Bound("exiled")),
                     Duration.Indefinitely)),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("hidden")),
                     Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))))))

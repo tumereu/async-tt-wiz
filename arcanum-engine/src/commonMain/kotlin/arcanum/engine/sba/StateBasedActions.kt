@@ -165,13 +165,8 @@ internal object StateBasedActions {
                 // CR 704.5n, p: Equipment or Fortification attached illegally, or anything else attached, becomes unattached
                 val host = (o.attachedTo as? TargetRef.Object)?.id
                 val hostChars = host?.let { view[it]?.characteristics }
-                val equipment = c.subtypes.any { it.name == "Equipment" } && !unattachable
-                val fortification = c.subtypes.any { it.name == "Fortification" } && !unattachable
-                val legal = host != null && state.obj(host)?.zone == Zone.Battlefield && when {
-                    equipment -> hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, host)
-                    fortification -> hostChars?.isType(CardType.Land) == true
-                    else -> false
-                } && allowedOnto(act, id, host) && !protectedFrom(act, TargetRef.Object(host), id)
+                val legal = host != null && state.obj(host)?.zone == Zone.Battlefield && !unattachable &&
+                    equipsOrFortifies(c.subtypes, creature = false, reconfigure = false, hostChars) { canAttachTo(act, id, host) } && allowedOnto(act, id, host) && !protectedFrom(act, TargetRef.Object(host), id)
                 if (!legal) unattach += id
             }
             // CR 704.5q: +1/+1 and -1/-1 counters annihilate
@@ -320,13 +315,22 @@ internal object StateBasedActions {
         val creature = c.isType(CardType.Creature)
         if (c.subtypes.any { it.name == "Aura" }) return !creature && canEnchant(act, id, view[id]?.controller ?: act.state.objOrThrow(id).owner,
             view[id]?.mechanics.orEmpty().mapNotNull { a -> (a.mechanic as? Mechanic.CanEnchant)?.what }, host)
-        val equipment = c.subtypes.any { it.name == "Equipment" } && (!creature || c.hasKeyword(arcanum.api.Keyword.Reconfigure))
-        val fortification = c.subtypes.any { it.name == "Fortification" } && !creature
         val hostId = (host as? TargetRef.Object)?.id ?: return false
         val hostChars = view[hostId]?.characteristics
         return hostId != id && act.state.obj(hostId)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true &&
-            (equipment && (hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, hostId)) ||
-                fortification && hostChars?.isType(CardType.Land) == true) && allowedOnto(act, id, hostId) && !protectedFrom(act, host, id)
+            equipsOrFortifies(c.subtypes, creature, c.hasKeyword(arcanum.api.Keyword.Reconfigure), hostChars) { canAttachTo(act, id, hostId) } && allowedOnto(act, id, hostId) && !protectedFrom(act, host, id)
+    }
+
+    // cr 40
+    /** Whether an artifact with [subtypes], no Aura and no battle, can be attached to a permanent with the characteristics [host]: an Equipment only
+     * to a creature or what its abilities allow ([otherHost], CR 301.5), a Fortification only to a land (CR 301.6), so one that is both only to what
+     * is both; also being a [creature] only an Equipment with [reconfigure] (CR 301.5c, 301.6); what is neither to nothing (CR 701.3b). */
+    internal fun equipsOrFortifies(subtypes: List<arcanum.api.Subtype>, creature: Boolean, reconfigure: Boolean, host: arcanum.engine.view.Characteristics?,
+                                   otherHost: () -> Boolean): Boolean {
+        val equipment = subtypes.any { it.name == "Equipment" }
+        val fortification = subtypes.any { it.name == "Fortification" }
+        return (equipment || fortification) && !(creature && (fortification || !reconfigure)) &&
+            (!equipment || host?.isType(CardType.Creature) == true || otherHost()) && (!fortification || host?.isType(CardType.Land) == true)
     }
 
     /**

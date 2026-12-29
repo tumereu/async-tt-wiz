@@ -285,7 +285,7 @@ class RixChunk09CombatCountersSearchLandsTest {
     // CR 604.3 (characteristic-defining), 201.2b (different names)
     @Test
     fun rousedAmalgam() {
-        val named = Value.CountDistinct(Objects.Each(and(land, you)), SharedQuality.Name)
+        val named = Value.CountDiffering(Objects.Each(and(land, you)), SharedQuality.Name)
         card(
             name = "Roused Amalgam",
             cost = "{4}",

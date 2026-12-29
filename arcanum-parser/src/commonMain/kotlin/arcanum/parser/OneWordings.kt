@@ -161,7 +161,7 @@ internal object OnePhrases {
             val noun = m.groupValues[2].removeSuffix("s")
             val kinds = m.groupValues[3].split(LazyRegexes.AND_LIST).map { Filters.noun("$it $noun you control") ?: return null }
             val among = if (kinds.size == 1) kinds.single() else ObjectFilter.Or(kinds)
-            return Condition.Compare(Value.CountDistinct(Objects.Each(among), SharedQuality.Name), Comparison.AtLeast, Value.Fixed(n))
+            return Condition.Compare(Value.CountDiffering(Objects.Each(among), SharedQuality.Name), Comparison.AtLeast, Value.Fixed(n))
         }
         IS_ON_THE_BATTLEFIELD.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Battlefield))

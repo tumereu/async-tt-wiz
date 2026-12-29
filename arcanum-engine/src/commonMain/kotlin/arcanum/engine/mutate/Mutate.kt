@@ -48,14 +48,9 @@ internal object Mutate {
     const val UNDER: String = "under"
 
     /** CR 702.140a: "targets a non-Human creature with the same owner as this spell". */
-    val slot: TargetSlot = slotFor(Players.OwnerOf(Objects.Self))
-
-    /** The [slot] of a copy not on the Stack yet: its owner will be who puts it there, "you" (CR 707.10). */
-    val slotOfNewCopy: TargetSlot = slotFor(Players.You)
-
-    private fun slotFor(owner: Players): TargetSlot = TargetSlot(SLOT, TargetKind.Objects(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature),
+    val slot: TargetSlot = TargetSlot(SLOT, TargetKind.Objects(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature),
         ObjectFilter.Not(ObjectFilter.Sub(SubtypeRef.Literal(Subtype("Human")))),
-        ObjectFilter.OwnedBy(PlayerFilter.Is(owner))))), min = Value.Fixed(1), max = Value.Fixed(1))
+        ObjectFilter.OwnedBy(PlayerFilter.Is(Players.OwnerOf(Objects.Self)))))), min = Value.Fixed(1), max = Value.Fixed(1))
 
     /** A mutating creature spell (CR 702.140a): cast for its mutate cost, on the Stack. */
     fun mutating(o: GameObject): Boolean = o.zone == Zone.Stack && o.castOrNone.alternative?.keyword == Keyword.Mutate.Kind

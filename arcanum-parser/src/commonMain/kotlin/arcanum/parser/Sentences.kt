@@ -18529,7 +18529,7 @@ internal class Sentences(
         }
         Gtc.IF_DIFFERENT_NAMES_RANDOM_INTO_HAND.matchEntire(sentence)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
-            return listOf(Step.If(arcanum.api.Condition.Compare(Value.CountDistinct(Objects.Bound("found"), arcanum.api.SharedQuality.Name),
+            return listOf(Step.If(arcanum.api.Condition.Compare(Value.CountDiffering(Objects.Bound("found"), arcanum.api.SharedQuality.Name),
                 arcanum.api.Comparison.AtLeast, Value.Fixed(n)), then = listOf(
                 Step.Bind(Objects.Random(Objects.Bound("found"), Value.Fixed(1)), "picked"),
                 Step.Do(Effect.Move(Objects.Bound("picked"), Destination(Zone.Hand))))))
@@ -18998,7 +18998,7 @@ internal class Sentences(
         // different names, you win the game."
         Gtc.WIN_IF_DIFFERENT_NAMES.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[2] + " you control") ?: return null
-            return listOf(Step.If(arcanum.api.Condition.Compare(Value.CountDistinct(Objects.Each(filter), arcanum.api.SharedQuality.Name), arcanum.api.Comparison.AtLeast,
+            return listOf(Step.If(arcanum.api.Condition.Compare(Value.CountDiffering(Objects.Each(filter), arcanum.api.SharedQuality.Name), arcanum.api.Comparison.AtLeast,
                 Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)), then = listOf(Step.Do(Effect.WinGame(Players.You)))))
         }
         // dgm: "Whenever a player casts a spell from their hand, that player exiles it, then exiles cards from the top of their library

@@ -16,7 +16,7 @@ import arcanum.engine.casting.Snapshot
 
 /**
  * fin: control of a permanent changing hands (CR 613.1b). Continuous effects change control without an event of their own, so the
- * change is noticed when the game is next checked (with the state-based actions, and as effects end in the cleanup step): the permanent's
+ * change is noticed when the game is next checked (as each instruction of a resolution begins, with the state-based actions, and as effects end in the cleanup step): the permanent's
  * [arcanum.engine.state.GameObject.controlSince] moves to its new controller (CR 302.6: they haven't controlled it continuously) and a
  * [GameEvent.ControlChanged] is recorded for "whenever … comes under an opponent's control" and "when you lose control of …".
  */

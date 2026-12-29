@@ -15,6 +15,7 @@ import arcanum.engine.cards.face
 import arcanum.engine.casting.Costs
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.decision.Share
 import arcanum.engine.input.CastWay
 import arcanum.engine.input.Input
 import arcanum.engine.review.yes
@@ -89,6 +90,16 @@ class Reaudit3CrFixes41ScenariosTest {
         toCombatDamage()
     }
 
+    /** Every shield asked about prevents as much as it can of [first]'s damage, and the rest of the others' (CR 615.7). */
+    private fun Scenario.shieldsPreventFirst(first: String) {
+        while (pending is Decision.Divide) {
+            val d = decision<Decision.Divide>()
+            assertEquals(alice.id, d.player)
+            var left = d.amount
+            answer(Answer.Division(d.among.sortedBy { it != TargetRef.Object(card(first)) }.map { ref -> Share(ref, minOf(left, d.most(ref)).also { left -= it }) }))
+        }
+    }
+
     // CR 615.7, 616.1f: two shields of 3 against 3 and 3 dealt at once: whatever each prevents first, the other prevents the rest; nothing is asked
     @Test
     fun twoShieldsThatCoverAllTheDamagePreventIt() = scenario(players = 3) {
@@ -99,7 +110,7 @@ class Reaudit3CrFixes41ScenariosTest {
         expect { alice.life shouldBe 20 }
     }
 
-    // CR 615.7, 616.1f: 1 of each source's damage is prevented first; of the 2 and 2 left the shield prevents 3, whichever source Alice names; CR 614.5:
+    // CR 615.7, 616.1f: 1 of each source's damage is prevented first; of the 2 and 2 left the shield prevents 3, however Alice divides it; CR 614.5:
     // the Runes don't apply again to what the shield leaves, also when they came after it
     @Test
     fun aShieldPreventsWhatOtherEffectsLeave() {
@@ -111,7 +122,8 @@ class Reaudit3CrFixes41ScenariosTest {
                 }
                 bob.battlefield(brute, boar)
                 attackedBy(brute, boar, shields = if (runesLast) listOf(moment, runes) else listOf(moment))
-                alice.chooses(first)
+                assertTrue(pending is Decision.Divide)
+                shieldsPreventFirst(first)
                 assertNull(pending)
                 expect { alice.life shouldBe 19 }
             }
@@ -141,15 +153,15 @@ class Reaudit3CrFixes41ScenariosTest {
         }
     }
 
-    // CR 615.7: shields of 3 and 2 against 3 and 3: 1 is dealt, by the source Alice doesn't name first: the Cutpurse deals none, so Bob draws nothing
+    // CR 615.7: shields of 3 and 2 against 3 and 3: 1 is dealt, by the Boar when Alice has all the Cutpurse's prevented: the Cutpurse deals none, so Bob draws nothing
     @Test
     fun damageBeyondTheShieldsIsDealtByTheSourceNotNamed() = scenario(players = 3) {
         bob.battlefield(cutpurse, boar)
         bob.library("Island")
         alice.hand(moment, respite)
         attackedBy(cutpurse, boar, shields = listOf(moment, respite))
-        assertEquals(alice.id, pending?.player)
-        alice.chooses(cutpurse)
+        assertTrue(pending is Decision.Divide)
+        shieldsPreventFirst(cutpurse)
         assertNull(pending)
         playOut()
         expect {

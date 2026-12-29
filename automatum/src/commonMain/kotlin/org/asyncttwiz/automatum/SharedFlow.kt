@@ -199,7 +199,8 @@ class SharedFlow private constructor(
 
     /** The open division of combat damage in ATW's terms, or null (also null for a division of a spell's damage). */
     val division: DamageDivision? get() {
-        val d = decision as? Decision.Divide ?: return null
+        // cr 46: nor of what a shield prevents (CR 615.7), whatever its source does in combat
+        val d = (decision as? Decision.Divide)?.takeIf { it.prompt == null } ?: return null
         val combat = state.combat ?: return null
         if (state.turn.step != TurnStep.CombatDamage || (combat.attackers.none { it.id == d.source } && combat.blockers.none { it.id == d.source }))
             return null

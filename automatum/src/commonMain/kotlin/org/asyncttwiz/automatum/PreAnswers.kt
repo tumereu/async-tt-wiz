@@ -125,7 +125,7 @@ object PreAnswers {
         val given = of(board).ifEmpty { return null }
         return when (decision) {
             is Decision.Divide -> {
-                val source = decision.source as? ObjectId.Card ?: return null
+                val source = decision.source.takeIf { decision.prompt == null } as? ObjectId.Card ?: return null
                 val ref = ids.ref(source) as? MtgRef.Card ?: return null
                 // CR 510.4: the first-strike step's division and the regular step's are different decisions
                 val key = PreAnswer.divisionKey(ref, state.combat?.firstStrikeStep == true)

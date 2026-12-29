@@ -96,9 +96,9 @@ class ReauditCr45ScenariosTest {
     }
 
     private val sweep = Cards.invent("Quiet Unmaking C45", "{3}{W}{W}", "Sorcery", "Exile all creatures. You gain 1 life for each card exiled this way.")
-    private val hatch = Cards.invent("Sudden Pack C45", "{2}{G}", "Sorcery", "Create a 2/2 green Wolf creature token.")
+    private val hatch = Cards.invent("Sudden Pack C45", "{2}{G}", "Sorcery", "Create two 2/2 green Wolf creature tokens.")
 
-    // CR 713.8e, 111.6: the melded creature's two cards count, the Bear is one, and a token is no card
+    // CR 713.8e, 111.6: the melded creature's two cards count, the Bear is one, and the two tokens are no cards
     @Test
     fun eachCardExiledCountsBothMeldCardsAndNoToken() = scenario(players = 3) {
         libraries()

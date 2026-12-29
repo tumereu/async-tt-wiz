@@ -57,7 +57,7 @@ class MainButtonLabelsTest {
 
     /** Every name the main button shows: the step arrow's, a combat division's OK, the waits' (TRN-063, TRN-113, TRN-070, TRN-153, TRN-161). */
     private val labels = steps.map { it.second }.distinct() + listOf("OK", "Assume resolves", "Assume pass", "Assume no blockers",
-        "Assume blockers", "Assume keep", "Cancel request")
+        "Assume blockers", "Premove turn 1", "Cancel request")
 
     @OptIn(ExperimentalLayoutApi::class)
     private fun render(width: Int, fontScale: Float) {
@@ -71,7 +71,7 @@ class MainButtonLabelsTest {
                             AutomatumStepFace(step, words, true, Modifier.width(width.dp))
                         }
                         for (label in labels.drop(steps.map { it.second }.distinct().size)) Column(Modifier.width(width.dp)) {
-                            if (label.startsWith("Assume")) EngineWaitArrow(EngineTableRoutes.WaitAction(label, AssumeIcon) {}, Modifier.width(width.dp))
+                            if (label.startsWith("Assume") || label == "Premove turn 1") EngineWaitArrow(EngineTableRoutes.WaitAction(label, AssumeIcon) {}, Modifier.width(width.dp))
                             else if (label == "Cancel request")
                                 EngineWaitArrow(EngineTableRoutes.WaitAction(label, Icons.Outlined.Close, assumption = false) {}, Modifier.width(width.dp))
                             // A choice's OK (a combat division's): the tick

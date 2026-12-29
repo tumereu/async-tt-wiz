@@ -1,0 +1,1 @@
+3: With several players attacked at once, abilities that trigger on blocking wait until everyone has blocked. A copy of a spell can be chosen as the source whose damage you prevent, and creature tokens that get haste from riot trigger abilities that look for haste.

@@ -1,0 +1,1 @@
+3: Spells and abilities that go on the Stack together now fly there one by one from the bottom up, so each lands on top of the one before.

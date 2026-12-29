@@ -229,7 +229,7 @@ class EngineTableScreenshotTest {
     }
 
     // TRN-066, TRN-151, TRN-070, TRN-161, TRN-062, TRN-027, TRN-124, I-D56 §4, §14: after Alice's keep the game waits for Bob's; the band under his hand
-    // says so and the main button holds Assume keep (TRN-004, TRN-161; her phone never assumes his keep by itself, HIS-096, HIS-183)
+    // says so and the main button holds Premove turn 1 (TRN-004, TRN-161; her phone never assumes his keep by itself, HIS-096, HIS-183)
     @Test fun waitingBarWaitsForTheOtherKeep() {
         val game = EngineGame(f.game.id, f.a, f.base, f.snapshot())
         game.tick(1_000)
@@ -240,9 +240,9 @@ class EngineTableScreenshotTest {
         compose.onNodeWithText("Bob is deciding on a mulligan").assertExists()
         compose.onNodeWithTag("wait-band").assertExists()
         compose.onNodeWithTag("engine-bar").assertDoesNotExist()
-        compose.onNode(hasTestTag("engine-wait-action") and hasContentDescription("Assume keep")).assertExists()
+        compose.onNode(hasTestTag("engine-wait-action") and hasContentDescription("Premove turn 1")).assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/engine/waiting-bar.png",
-            "Alice kept while Bob is online: a dark band under his hand, edge to edge and fading out toward both sides, says Bob is deciding on a mulligan, nothing covers her hand, and the main button holds Assume keep in the Assume violet (pressed, she plays her first turn while he decides; her phone never assumes it by itself).")
+            "Alice kept while Bob is online: a dark band under his hand, edge to edge and fading out toward both sides, says Bob is deciding on a mulligan, nothing covers her hand, and the main button holds Premove turn 1 in the Assume violet (pressed, she plays her first turn while he decides; her phone never assumes it by itself).")
     }
 
     // TRN-066 (owner, 2026-11-09): in landscape the band lies under the other player's hand as well, and takes no touch: a tap

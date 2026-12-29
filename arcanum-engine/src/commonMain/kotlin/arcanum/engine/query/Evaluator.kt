@@ -1188,7 +1188,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.AsResolved -> value(value.value)
         // While it is being cast, the spell's X is the one announced so far (CR 601.2b, 601.2f)
         is Value.CastX -> objects(value.of).firstNotNullOfOrNull { id ->
-            facts(id)?.x ?: ctx.stackItem?.takeIf { it.id == id }?.announced?.get("X")
+            ctx.prospectiveX?.takeIf { id == ctx.tested } ?: facts(id)?.x ?: ctx.stackItem?.takeIf { it.id == id }?.announced?.get("X")
         } ?: 0
         is Value.SpellsCastBefore -> History.spellsCastBefore(this, objects(value.of), value.spells, value.caster)
         Value.ModesChosen -> ctx.stackItem?.modes?.size ?: 0

@@ -213,10 +213,10 @@ class PlayShowTest {
             "Bob cycled Shattered Reason: after its cycling ability, Alice's table shows his cycling trigger as its ability token enlarged in the middle of the board (the card's art, the \"T\" chip), with \"Shattered Reason's cycling trigger · each opponent mills 4 cards\" under it.")
     }
 
-    // HIS-112, HIS-134, HIS-021 (owner 2026-11-12): Bob's cycling ability and its cycling trigger go on the Stack in one go: on Alice's
-    // table both fly in and pile up large in the middle, the trigger (the last on the Stack) on top and shown with its line,
-    // the cycling ability waiting large under it; once the trigger is done the ability shows
-    @Test fun playsPutOnTheStackTogetherPileUpAndShowTopFirst() {
+    // HIS-112, HIS-134, HIS-021 (owner 2026-11-12, 2026-12-29, problem report SW4863): Bob's cycling ability and its cycling trigger go on the
+    // Stack in one go: on Alice's table both fly in and pile up large in the middle, the ability (the first on the Stack) on top and shown with
+    // its line, the trigger waiting large under it; the ability lands on the empty Stack, then the trigger shows and lands on top of it
+    @Test fun playsPutOnTheStackTogetherPileUpAndLandOnTopOfTheStack() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(bobCards = listOf(Choices.REASON, "Mountain"))))
         kit.opening()
         kit.playLand()
@@ -228,24 +228,50 @@ class PlayShowTest {
         val (activation, trigger) = kit.alice.device.openShows.take(2)
         assertEquals(activation.event, trigger.event, "put on the Stack in one go")
         compose.mainClock.autoAdvance = false
-        render(kit)
+        render(kit, flyIn = false)
+        compose.mainClock.advanceTimeBy(PLAY_SHOW_FLIGHT_MILLIS * 2L / 3)
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/engine/play-show-pile-first.png",
+            "Two put on the Stack together, step 1 of 3: Bob's cycling ability and then its cycling trigger fly from his graveyard to the middle of Alice's board, the ability, first on the Stack, over the trigger coming in under it.")
+        compose.mainClock.advanceTimeBy(PLAY_SHOW_FLIGHT_MILLIS + 100L)
+        compose.waitForIdle()
+        val isTrigger = hasContentDescription("${Choices.REASON}'s cycling trigger · each opponent mills 4 cards")
         compose.onNodeWithTag(PLAY_SHOW_TAG).assertIsDisplayed()
-            .assert(hasContentDescription("${Choices.REASON}'s cycling trigger · each opponent mills 4 cards"))
-        compose.onNodeWithTag(PLAY_SHOW_WAITING_TAG).assertIsDisplayed()
-            .assert(hasContentDescription("cycling", substring = true))
+            .assert(hasContentDescription("cycling", substring = true)).assert(isTrigger.not())
+        compose.onNodeWithTag(PLAY_SHOW_WAITING_TAG).assertIsDisplayed().assert(isTrigger)
         captureShot("$SCREENSHOTS/engine/play-show-pile.png",
-            "Bob cycled Shattered Reason, which put its cycling ability and its cycling trigger on the Stack in one go: both flew in from his graveyard to the middle of Alice's board and lie there large, a little offset, the trigger on top with its line under it and the cycling ability waiting under it.")
+            "Bob cycled Shattered Reason, which put its cycling ability and then its cycling trigger on the Stack in one go: both flew in from his graveyard to the middle of Alice's board and lie there large, a little offset, the ability on top with its line under it and the trigger waiting under it.")
         compose.mainClock.advanceTimeBy(HistoryPlaybackPreferences.DEFAULT_SHOW_PLAYS_MILLIS + PLAY_SHOW_FLIGHT_MILLIS + 100L)
         compose.waitForIdle()
         compose.onNodeWithTag(PLAY_SHOW_WAITING_TAG).assertDoesNotExist()
-        compose.onNodeWithTag(PLAY_SHOW_TAG).assert(hasContentDescription("cycling", substring = true))
-            .assert(hasContentDescription("trigger", substring = true).not())
+        compose.onNodeWithTag(PLAY_SHOW_TAG).assert(isTrigger)
         kit.settle()
-        compose.runOnIdle { assertEquals(activation, kit.alice.shown?.show, "the trigger done, the ability still shown") }
+        compose.runOnIdle { assertEquals(trigger, kit.alice.shown?.show, "the ability done, the trigger still shown") }
+        captureShot("$SCREENSHOTS/engine/play-show-pile-second.png",
+            "Bob cycled Shattered Reason: the cycling ability, on top of the pile in the middle, has gone to the Stack first, and its cycling trigger is now the one shown large with its line under it; it will land on top of the ability.")
+        compose.mainClock.advanceTimeBy(HistoryPlaybackPreferences.DEFAULT_SHOW_PLAYS_MILLIS + PLAY_SHOW_FLIGHT_MILLIS + 100L)
+        compose.waitForIdle()
+        kit.settle()
+        compose.onNodeWithTag(PLAY_SHOW_TAG).assertDoesNotExist()
+        captureShot("$SCREENSHOTS/engine/play-show-pile-landed.png",
+            "Bob cycled Shattered Reason: both have gone from the middle to the Stack, the cycling ability first and its cycling trigger on top of it.")
+    }
+
+    // HIS-134: a pile stays the same one until its last play has landed, and a new one begins with the next plays
+    @Test fun aPileStaysUntilItsLastPlayHasLanded() {
+        fun play(event: String, entry: String) = GameDevice.PlayShow(event, arcanum.engine.state.PlayerId("bob"), arcanum.engine.state.ObjectId.StackItem(entry), GameDevice.PlayKind.Triggered, null)
+        val (a1, a2) = listOf(play("e1", "S1"), play("e1", "S2"))
+        val b1 = play("e2", "S3")
+        val pile = PlayShowPile()
+        assertEquals(listOf(a1, a2), pile.of(listOf(a1, a2)))
+        assertEquals(listOf(a1, a2), pile.of(listOf(a2)), "the first landed")
+        assertEquals(listOf(b1), pile.of(listOf(b1)))
+        assertEquals(emptyList(), pile.of(emptyList()))
+        assertEquals(listOf(a1, a2), pile.of(listOf(a1, a2)), "shown again")
     }
 
     // HIS-134, HIS-135, HIS-136: the gallery clip of a trigger appearing: Bob's cycling ability and its trigger fly in together
-    // and pile up, the trigger shows on top with its line and flies to the Stack, then the ability shows; from Alice's table before
+    // and pile up, the ability shows on top with its line and flies to the Stack, then the trigger shows; from Alice's table before
     // the cycling (owner, 2026-11-21: a clip starts one step before its animation)
     @Test fun clipOfATriggerAppearing() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(bobCards = listOf(Choices.REASON, "Mountain"))))
@@ -272,7 +298,7 @@ class PlayShowTest {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.captureClip("$SCREENSHOTS/clips/trigger-appears.webp",
-            "Bob, his Mountain out, cycles Shattered Reason: on Alice's table his cycling ability and its cycling trigger fly in from his graveyard together and pile up in the middle, the trigger on top with its line; it flies to the Stack and the cycling ability under it shows next.",
+            "Bob, his Mountain out, cycles Shattered Reason: on Alice's table his cycling ability and its cycling trigger fly in from his graveyard together and pile up in the middle, the ability on top with its line; it flies to the Stack and the cycling trigger under it shows next, to land on top of it.",
             millis = CLIP_LEAD_MILLIS + PLAY_SHOW_FLIGHT_MILLIS + 50L + HistoryPlaybackPreferences.DEFAULT_SHOW_PLAYS_MILLIS + PLAY_SHOW_FLIGHT_MILLIS + 900L) { at ->
             if (at == CLIP_LEAD_MILLIS) {
                 cycle = true

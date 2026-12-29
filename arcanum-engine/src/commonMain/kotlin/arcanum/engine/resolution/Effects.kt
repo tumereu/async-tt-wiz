@@ -2052,7 +2052,7 @@ internal object Effects {
             })
         // "Protection from the color of your choice": the colour chosen now (CR 608.2h), not looked up later
         is Mechanic.GainAbilities -> Mechanic.GainAbilities(mechanic.abilities.map { a ->
-            if (a is arcanum.api.Keyword.Protection) arcanum.api.Keyword.Protection(fixColors(e, a.from)) else a
+            if (a is arcanum.api.Keyword.Protection) a.copy(from = fixColors(e, a.from)) else a
         })
         else -> mechanic
     }

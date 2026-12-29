@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 389
+    const val VERSION: Int = 390
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -1069,6 +1069,8 @@ object OracleParser {
                 "multicolored" -> arcanum.api.ObjectFilter.Multicolored
                 "monocolored" -> arcanum.api.ObjectFilter.Monocolored
                 "everything" -> arcanum.api.ObjectFilter.Any
+                // m15 chunk 02: from every object that has a colour (CR 702.16h, 105.2)
+                "each color" -> arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Colorless)
                 // dmr chunk 06: "protection from the chosen color" (the color chosen as this permanent entered, CR 607.2a)
                 "the chosen color" -> arcanum.api.ObjectFilter.OfColor(arcanum.api.ColorRef.Remembered("color"))
                 // thb chunk 07b: Haktos: "protection from each mana value other than the chosen number" (the number chosen as it entered, CR 607.2d;
@@ -1203,7 +1205,7 @@ object OracleParser {
     // mh3 chunk 11: "protection from spells and from permanents that were cast this turn": one ability of either quality
     // khm chunk 10: also "protection from God creatures" (a creature type and a card type, CR 702.16a)
     // vcube chunk 05: Emrakul, "protection from spells that are one or more colors" (only spells, not permanents, CR 702.16a)
-    private val PROTECTION = Regex("""[Pp]rotection from ([A-Za-z]+(?: and from [a-z ]+)?|(?:non-)?[A-Z][a-z]+ [a-z]+|the chosen color|each mana value other than the chosen number|each mana value of the chosen quality|[a-z]+ that are one or more colors)""") // thb chunk 07b, iko chunk 06a, vcube chunk 05
+    private val PROTECTION = Regex("""[Pp]rotection from ([A-Za-z]+(?: and from [a-z ]+)?|(?:non-)?[A-Z][a-z]+ [a-z]+|the chosen color|each color|each mana value other than the chosen number|each mana value of the chosen quality|[a-z]+ that are one or more colors)""") // thb chunk 07b, iko chunk 06a, vcube chunk 05
     private val PROTECTION_LIST_ITEM = Regex("""(?:and )?from ([A-Za-z]+)""")
     // chunk 55
     private val LEVEL_PT = Regex("""(\d+)/(\d+)""")

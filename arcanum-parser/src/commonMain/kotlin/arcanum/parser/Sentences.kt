@@ -7060,6 +7060,23 @@ internal class Sentences(
             val kinds = keywordKinds(listOf(m.groupValues[2]) + m.groupValues[5].split(LazyRegexes.AND_LIST)) ?: return@let
             return Ability.Static(listOf(Mechanic.GainAbilitiesOf(cards, onlyKeywords = kinds)), affects = Affected.Objects(Objects.Self))
         }
+        return m15Static(line)
+    }
+
+    /** m15: static lines; regexes in [M15]. */
+    private fun m15Static(line: String): Ability? {
+        // chunk 02: Spectra Ward: the protection the first sentence gives, not putting Auras into the graveyard (CR 702.16n)
+        M15.EFFECT_DOESNT_REMOVE_AURAS.matchEntire(line)?.let { m ->
+            val static = static(m.groupValues[1]) as? Ability.Static ?: return@let
+            var found = false
+            val mechanics = static.mechanics.map { mechanic ->
+                if (mechanic !is Mechanic.GainAbilities) mechanic
+                else mechanic.copy(abilities = mechanic.abilities.map { a ->
+                    if (a is arcanum.api.Keyword.Protection) a.copy(sparing = ObjectFilter.Sub(arcanum.api.Subtype("Aura"))).also { found = true } else a
+                })
+            }
+            if (found) return static.copy(mechanics = mechanics)
+        }
         return null
     }
 
@@ -28308,7 +28325,8 @@ internal class Sentences(
         // mkm chunk 02: "… This effect can't reduce the mana in that cost to less than one mana."
         Tmt.ACTIVATED_ABILITIES_COST_LESS.matchEntire(line)?.let { m ->
             // m19 sweep: "of creatures you control" are creature permanents', not a creature card's cycling in the hand (CR 109.2)
-            val sources = Filters.abilitySource(m.groupValues[1]) ?: return null
+            // m15 chunk 02: "of enchanted creature": the permanent this is attached to (CR 303.4m)
+            val sources = Filters.abilitySource(m.groupValues[1]) ?: Events.subjectOf(m.groupValues[1], self) ?: return null
             val abilities = ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = sources)
             val what = when {
                 m.groupValues[2].isEmpty() -> abilities
@@ -28316,10 +28334,10 @@ internal class Sentences(
                 else -> return null
             }
             // woe chunk 08: "{X} less …, where X is Agatha's power" (one generic mana X times, CR 601.2f), with a floor of one mana
-            val change = if (m.groupValues[3] == "{X}") arcanum.api.CostChange.Less(ManaCost.parse("{1}")!!,
-                Values.value(m.groupValues[4]) ?: selfNumber(m.groupValues[4]) ?: return null)
-                else arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[3]) ?: return null, Value.Fixed(1))
-            return Ability.Static(listOf(Mechanic.CostChange(what, change, minimum = if (m.groupValues[5].isNotEmpty()) 1 else 0)),
+            val (amount, times) = if (m.groupValues[3] == "{X}") ManaCost.parse("{1}")!! to (Values.value(m.groupValues[5]) ?: selfNumber(m.groupValues[5]) ?: return null)
+                else (ManaCost.parse(m.groupValues[3]) ?: return null) to Value.Fixed(1)
+            val change = if (m.groupValues[4] == "more") arcanum.api.CostChange.More(amount, times) else arcanum.api.CostChange.Less(amount, times)
+            return Ability.Static(listOf(Mechanic.CostChange(what, change, minimum = if (m.groupValues[6].isNotEmpty()) 1 else 0)),
                 affects = Affected.Objects(Objects.Self))
         }
         return null

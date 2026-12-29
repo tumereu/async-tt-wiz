@@ -164,8 +164,9 @@ sealed interface Mechanic {
     /** Protection from objects matching [from] (CR 702.16: can't be damaged, enchanted/equipped, blocked or targeted
      * by them). For an ability, [from] is matched against its source (CR 702.16b); a card type means permanents of
      * that type, and sources not on the battlefield of that type (702.16a). "Protection from red and from blue" is two
-     * keywords (702.16g). */
-    @Serializable @SerialName("protection") data class Protection(val from: ObjectFilter) : KeywordOnly
+     * keywords (702.16g). Auras matching [sparing] that are attached to what this protects aren't put into their owners' graveyards
+     * by this instance as a state-based action (CR 702.16n, 704.5m); in everything else, attaching them included, it protects from them too. */
+    @Serializable @SerialName("protection") data class Protection(val from: ObjectFilter, val sparing: ObjectFilter? = null) : KeywordOnly
     /** Can't be the target of spells or abilities matching [by], matched against the spell or ability itself (its
      * controller is the ability's controller), whose source matches [fromSource] when given (the spell itself, or the
      * object an ability came from). Hexproof: by = controlled by an opponent (CR 702.11b); hexproof from a quality adds

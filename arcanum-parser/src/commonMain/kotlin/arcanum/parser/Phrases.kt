@@ -131,6 +131,7 @@ internal object Filters {
         KhmPhrases.noun(phrase)?.let { return it } // khm
         IkoPhrases.noun(phrase)?.let { return it } // iko
         HouPhrases.noun(phrase)?.let { return it } // hou
+        FrfPhrases.noun(phrase)?.let { return it } // frf
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))

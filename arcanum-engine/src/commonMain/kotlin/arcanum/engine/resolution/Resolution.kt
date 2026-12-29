@@ -449,6 +449,8 @@ internal object Resolution {
             val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = cause.controller, defaultController = item.controller,
                 meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memory)))[item.id]
             if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), entered)) }
+            // ori sweep, CR 608.3e: one that can't be put onto the battlefield goes to its owner's graveyard
+            if (act.state.obj(item.id)?.zone == Zone.Stack) Actions.move(act, cause, listOf(PlannedMove(item.id, Zone.Graveyard, meanings = listOf(meaning))))
             return
         }
         // cr 37, CR 702.192a: "Exile this spell", an instruction of its own: nothing replaces a move to the graveyard, as it never goes there

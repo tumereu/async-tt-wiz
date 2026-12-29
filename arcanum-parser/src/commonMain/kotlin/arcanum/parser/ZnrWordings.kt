@@ -54,7 +54,8 @@ internal object Znr {
     // znr chunk 05: Malakir Rebirth: 'Until end of turn, that creature gains "When this creature dies, …"'
     val UNTIL_EOT_THAT_CREATURE_GAINS_QUOTED = Regex("""Until end of turn, (?:that creature|it) gains ("[^"]+"(?: and "[^"]+")*)\.?""")
     // znr chunk 05: Zareth San: "Put this card from your hand onto the battlefield tapped and attacking."
-    val PUT_THIS_CARD_FROM_YOUR_HAND = Regex("""Put this card from your hand onto the battlefield( tapped)?( and attacking)?\.""")
+    // frf chunk 04b: Torrent Elemental: "Put this card from exile onto the battlefield tapped."
+    val PUT_THIS_CARD_FROM_YOUR_HAND = Regex("""Put this card from (your hand|exile) onto the battlefield( tapped)?( and attacking)?\.""")
     // znr chunk 05: Zareth San: "put target permanent card from that player's graveyard onto the battlefield under your control."
     val PUT_TARGET_FROM_THAT_PLAYERS_GRAVEYARD = Regex("""[Pp]ut (up to one )?target (.+?) from that player's graveyard onto the battlefield under your control\.""")
     // znr chunk 05: Drana, the Last Bloodchief: "defending player chooses a nonlegendary creature card in your graveyard." and "The creature is a Vampire

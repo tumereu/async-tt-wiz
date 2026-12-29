@@ -197,6 +197,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
                 else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
             stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
+            cantBeCopied = v?.has { it == arcanum.api.Mechanic.CantBeCopied } == true,
         ).inCombatOf(state)
     }
 
@@ -468,9 +469,9 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         (ask { Decision.ChooseCardName(it, player, source, filter) } as Answer.CardName).name
 
     /** [min] to [max] of the legal targets [options] (CR 601.2c); not asked when there is none or none can be chosen ("up to X", X = 0). */
-    fun chooseTargets(player: PlayerId, source: ObjectId?, slot: String, options: List<TargetRef>, min: Int, max: Int?): List<TargetRef> {
+    fun chooseTargets(player: PlayerId, source: ObjectId?, slot: String, options: List<TargetRef>, min: Int, max: Int?, amounts: List<Int> = emptyList()): List<TargetRef> {
         if (options.isEmpty() || max != null && max <= 0) return emptyList()
-        val chosen = (ask { Decision.Targets(it, player, source, slot, options, min, max) } as Answer.Targets).chosen
+        val chosen = (ask { Decision.Targets(it, player, source, slot, options, min, max, amounts) } as Answer.Targets).chosen
         require(chosen.all { it in options }) { "Not a legal target: $chosen" }
         return chosen
     }

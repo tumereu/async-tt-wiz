@@ -19,6 +19,24 @@ internal object Frf {
     const val EACH_OF_YOUR_MAIN_PHASES = "the beginning of each of your main phases"
     // frf chunk 03: Sudden Reclamation: "return a creature card and a land card from your graveyard to your hand."
     val RETURN_ONE_OF_EACH_FROM_YOUR_GRAVEYARD = Regex("""[Rr]eturn an? ([^,.]+?) card and an? ([^,.]+?) card from your graveyard to (your hand|the battlefield)( tapped)?\.""")
+    // frf chunk 04a: Wardscale Dragon: "defending player can't cast spells."
+    val DEFENDING_PLAYER_CANT_CAST = Regex("""[Dd]efending player can't cast ((?:[^".]+ )?spells)\.""")
+    // frf chunk 04a: Arcbond: "it deals that much damage to each other creature and each player."
+    val IT_DEALS_THAT_MUCH_TO_EACH_AND_EACH_PLAYER = Regex("""[Ii]t deals that much damage to each (other )?([^,.]+?) and each (opponent|player)\.""")
+    // frf chunk 04a: Soulfire Grand Master: "The next time you cast an instant or sorcery spell from your hand this turn, put that card into your hand
+    // instead of into your graveyard as it resolves."
+    val NEXT_TIME_YOU_CAST_PUT_INTO_HAND =
+        Regex("""[Tt]he next time you cast an? ([^,.]*spell) from your hand this turn, put that card into your hand instead of into your graveyard as it resolves\.""")
+    // frf chunk 04b: Grim Contest, after "Choose target creature you control and target creature an opponent controls."
+    val EACH_OF_THOSE_DEALS_TO_THE_OTHER = Regex("""Each of those (?:creatures|permanents) deals damage equal to its (power|toughness) to the other\.""")
+    // frf chunk 04b: Humble Defector: "Target opponent gains control of this creature."
+    val TARGET_PLAYER_GAINS_CONTROL_OF_SELF = Regex("""(Target opponent|Target player) gains control of ([^.]+)\.""")
+    // frf chunk 04b: Friendly Fire: "Target creature's controller reveals a card at random from their hand."
+    val TARGETS_CONTROLLER_REVEALS_AT_RANDOM = Regex("""Target ([^.]+?)'s controller reveals a card at random from their hand\.""")
+    // frf chunk 04b: Channel Harm: "Prevent all damage that would be dealt to … . If damage is prevented this way, you may have Channel Harm deal
+    // that much damage to target creature."
+    val PREVENT_THEN_DEALS_THAT_MUCH =
+        Regex("""(Prevent all [^.]+\.) (If damage is prevented this way, (?:(you may have) (.+?) deal|(.+?) deals) that much damage to (any target|target [^.]+)\.)""")
 }
 
 internal object FrfPhrases {

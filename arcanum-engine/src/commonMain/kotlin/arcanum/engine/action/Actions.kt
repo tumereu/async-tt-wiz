@@ -757,13 +757,16 @@ internal object Actions {
     /** cr 24, CR 614.17d: whether one of [prohibitions] keeps the object [m] moves from entering the battlefield: the card where it is, with the
      * characteristics it would have there ([entering]). */
     private fun prohibited(m: PlannedMove, prohibitions: List<EnteringProhibition>, entering: (PlannedMove) -> arcanum.engine.query.Board): Boolean =
-        prohibitions.isNotEmpty() && entering(m).let { board -> prohibitions.any { p ->
-            val e = Evaluator(board, p.context)
-            when (val cards = p.cards) {
-                is Objects.Each -> e.matches(cards.filter, m.id)
-                else -> m.id in e.objects(cards)
-            }
-        } }
+        prohibitions.isNotEmpty() && prohibited(m.id, prohibitions, entering(m))
+
+    /** The same of [id], a card or a token ([prepareTokens]), as [board] shows it entering. */
+    private fun prohibited(id: ObjectId, prohibitions: List<EnteringProhibition>, board: arcanum.engine.query.Board): Boolean = prohibitions.any { p ->
+        val e = Evaluator(board, p.context)
+        when (val cards = p.cards) {
+            is Objects.Each -> e.matches(cards.filter, id)
+            else -> id in e.objects(cards)
+        }
+    }
 
     /** cr 41: what of [m] decides what the object will be on the battlefield ([entered]), what has modified how it enters so far included (CR 614.12). */
     private fun shape(m: PlannedMove): List<Any?> = listOf(m.controller, m.tapped, m.counters, m.countersBy, m.faceDown, m.faceDownAs, m.transformed, m.meldingWith,
@@ -832,7 +835,8 @@ internal object Actions {
                     tapped = move.tapped || mod.to.tapped, faceDown = mod.to.faceDown, transformed = mod.to.transformed,
                     reveal = mod.reveal,
                     // ecl: "exile that card with a dream counter on it" (CR 122.1)
-                    counters = move.counters + mod.to.counters.map { it.kind to e.value(it.amount) },
+                    // ori sweep: not those it would have entered the battlefield with, which it doesn't (CR 614.1c, 614.6)
+                    counters = move.counters.takeIf { move.to != Zone.Battlefield || mod.to.zone == Zone.Battlefield }.orEmpty() + mod.to.counters.map { it.kind to e.value(it.amount) },
                     // mid chunk 10: "exile it instead" linked to "cards exiled with Gisa" (CR 607.2a)
                     rememberedBy = move.rememberedBy + listOfNotNull(mod.remember?.let { key -> r.source?.let { it to arcanum.engine.query.GrantedMemory.ownKey(r.names, key) } }),
                 ).let { there -> mod.to.controller?.let { e.players(it).firstOrNull() }?.let { there.under(it) } ?: there }
@@ -1287,7 +1291,7 @@ internal object Actions {
 
     /** Sacrifices [ids] (CR 701.21): only permanents, and not those that can't be sacrificed; [by] is the controller of the spell or ability
      * causing it, a cost it contains included (CR 118.1); null: none. */
-    fun sacrifice(act: Act, cause: Cause?, ids: List<ObjectId>, by: PlayerId? = cause?.controller): Map<ObjectId, ObjectId> {
+    fun sacrifice(act: Act, cause: Cause?, ids: List<ObjectId>, by: PlayerId? = cause?.controller): Moved {
         val ok = ids.distinct().filter { act.obj(it)?.zone == Zone.Battlefield && !cantBeSacrificed(act, it, by) }
         return moveTo(act, cause, ok, Zone.Graveyard, listOf(Meaning.Sacrificed))
     }
@@ -1318,7 +1322,7 @@ internal object Actions {
     fun moveTo(
         act: Act, cause: Cause?, ids: List<ObjectId>, to: Zone, meanings: List<Meaning> = emptyList(),
         controller: PlayerId? = null, position: Changes.Position? = null,
-    ): Map<ObjectId, ObjectId> = move(act, cause, ids.map { PlannedMove(it, to, position, controller, meanings = meanings) })
+    ): Moved = move(act, cause, ids.map { PlannedMove(it, to, position, controller, meanings = meanings) })
 
     // ---- Damage (CR 120)
 
@@ -2297,6 +2301,7 @@ internal object Actions {
             }
         }
         val entersAttacking = LinkedHashSet<ObjectId>()
+        val prohibitions = enteringProhibitions(act)
         val eventUses = mutableSetOf<arcanum.engine.state.EffectId>()
         tokens = tokens.mapNotNull { unshaped ->
             // reaudit cr 07, CR 616.1b, c, 614.1c, 614.12: first under whose control it enters and what it enters as a copy of ("Creatures you
@@ -2387,11 +2392,13 @@ internal object Actions {
             // and the continuous effects there make it. neo fixes: a shield ("the next time …") is used by each token it applies to, a per-event one
             // once for all of them (CR 614.1, 616.1). cr 18: asked for by what creates the token, as it doesn't exist yet
             val seenAs = { s: TokenEntering -> EnteringBoard(asCreated(s.there()), t.id, s.o.controller ?: controller) { existing(s).let { (view, id) -> view[id] } } }
+            // ori sweep, CR 614.17d: a token, or a copy of a permanent spell, can't enter where a card like it couldn't: none is made
+            fun barred(s: TokenEntering) = prohibitions.isNotEmpty() && prohibited(t.id, prohibitions, seenAs(s))
             val entering = Replacements.apply(act, cause, TokenEntering(initial), t.controller ?: controller, cause.source,
                 proposed = { s -> Change.Created(listOf(Placed(s.there(), 0))) },
                 modify = { s, r, _ -> modifyTokenEntering(act, s, r, seenAs(s)) },
                 instead = { _, _ -> }, linked = linked, board = seenAs,
-                skip = { r, _ -> !Replacements.changesTokenEntering(r.mechanic) &&
+                skip = { r, s -> barred(s) || !Replacements.changesTokenEntering(r.mechanic) &&
                     !(r.source == t.id && r.effect == null && r.mechanic.modify.any { it is Modification.EntersUnderControlOf }) },
                 // cr 22, CR 110.2: its own replacements are applied by the player it enters under by now
                 adjust = { r, s -> if (r.source == t.id && r.effect == null) r.copy(controller = s.o.controller ?: controller) else r },
@@ -2399,7 +2406,7 @@ internal object Actions {
                 more = { s -> if (granting || givenEntering(s.entersAs)) existing(s).let { (view, id) -> grantedThere(view, id, t.id) } else emptyList() },
                 eventUses = eventUses, used = early,
                 token = t.id,
-            ) ?: return@mapNotNull null
+            )?.takeUnless { barred(it) } ?: return@mapNotNull null
             if (entering.entersAs.isNotEmpty()) entersAs[t.id] = entering.entersAs
             if (entering.form.isNotEmpty()) forms[t.id] = entering.form
             if (entering.attacking) entersAttacking += t.id

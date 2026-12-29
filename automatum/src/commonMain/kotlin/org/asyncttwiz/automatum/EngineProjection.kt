@@ -177,7 +177,7 @@ object EngineProjection {
             for (part in parts) {
                 val (partDigest, partFace) = if (part == top) card.definition to card.faceId else partShown(part)
                 add(target.id, obj, PlayCard(id = part.id.card.value, definition = partDigest, owner = part.owner.value,
-                    containerId = target.id, faceId = partFace, covered = card.covered, tapped = obj.tapped,
+                    containerId = target.id, faceId = partFace, covered = card.covered, explicitlyCovered = card.explicitlyCovered, tapped = obj.tapped,
                     token = part.token || part.copyOfCard, zoneChanges = part.id.zoneChanges, timestamp = part.timestamp,
                     attachedTo = ref(obj.id)))
             }

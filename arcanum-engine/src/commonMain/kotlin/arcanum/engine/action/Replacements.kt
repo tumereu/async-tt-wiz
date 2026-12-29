@@ -276,12 +276,29 @@ internal object Replacements {
                 arcanum.engine.trigger.EventMatcher.causedBy(e, drawCause, pattern.causedBy) &&
                 (r.mechanic.condition?.let { c -> e.with(e.ctx.copy(event = drawEvent)).holds(c) } ?: true)
         }.map { it to drawEvent }
-        if (matching.isEmpty()) return false
-        val (r, instance) = pick(act, matching, player, null)
-        if (r.mechanic.optional && !act.yesNo(r.controller, r.source, question(act, r, null))) return false
-        useUp(act, r)
-        if (r.mechanic.instead != null) instead(r, instance)
-        return true
+        // ktk sweep, CR 616.1f: one declined leaves the others to apply
+        var left = matching
+        while (left.isNotEmpty()) {
+            val (r, instance) = pick(act, left, player, null)
+            left = left.filter { it.first.key != r.key }
+            if (r.mechanic.optional && !act.yesNo(r.controller, r.source, question(act, r, null))) continue
+            useUp(act, r)
+            if (r.mechanic.instead != null) instead(r, instance)
+            return true
+        }
+        return false
+    }
+
+    /** ktk sweep: whether applying prevention [r] costs something that would otherwise be left for later damage: a shield counter, an amount, a use. */
+    private fun usedUp(act: Act, r: Replacement): Boolean = r.prevention is Prevention.ShieldCounter || r.prevention is Prevention.Shield ||
+        r.effect?.let { act.state.effects[it] }?.usesLeft != null
+
+    /** ktk sweep: whether it is all one which of two preventions that are used up applies first: the same shield but for how much is left on it. */
+    private fun interchangeable(act: Act, a: Replacement, b: Replacement): Boolean {
+        fun effect(r: Replacement) = ((r.prevention as? Prevention.Shield)?.effect ?: r.effect)?.let { act.state.effects[it] }
+        val ea = effect(a) ?: return false
+        val eb = effect(b) ?: return false
+        return a.controller == b.controller && ea.copy(id = eb.id, source = eb.source, timestamp = eb.timestamp, amountLeft = eb.amountLeft, createdTurn = eb.createdTurn) == eb
     }
 
     private fun pick(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?,
@@ -299,13 +316,18 @@ internal object Replacements {
         if (commute(matching.map { it.first })) return matching.firstOrNull { (r, _) -> Modification.EntersUntapped !in r.mechanic.modify } ?: matching.first()
         // CR 616.1e with prevention effects: the order can't matter when one prevents all of the damage and the others
         // only prevent or change the amount (none is left either way); among prevention effects only, those that aren't
-        // used up go first, then shields oldest first, so no shield is used up for nothing (P5)
+        // used up go first, so no shield is used up for nothing (P5). ktk sweep: which of those that are used up applies is the affected
+        // player's choice (a shield counter, "prevent the next 3 damage"), unless they are the same but for the amount left (oldest first)
         val preventions = matching.filter { it.first.prevention != null }
         // dsk gaps: an additional effect depends on how much is left to prevent (CR 615.5), so its order matters
         if (preventions.isNotEmpty() && preventions.none { it.first.prevention!!.hasAdditional }) {
-            val all = preventions.firstOrNull { it.first.prevention!!.all }
+            val (once, kept) = preventions.partition { usedUp(act, it.first) }
+            val all = kept.firstOrNull { it.first.prevention!!.all } ?: preventions.singleOrNull()?.takeIf { it.first.prevention!!.all }
             if (all != null && matching.all { (r, _) -> r.prevention != null || onlyAmount(r) }) return all
-            if (preventions.size == matching.size) return preventions.sortedBy { if (it.first.prevention is Prevention.Shield) 1 else 0 }.first()
+            if (preventions.size == matching.size) {
+                kept.firstOrNull()?.let { return it }
+                if (once.all { interchangeable(act, once.first().first, it.first) }) return once.first()
+            }
         }
         return choose(act, matching, affected, about, token)
     }

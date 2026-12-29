@@ -141,6 +141,25 @@ class EngineBoardTest {
         assertEquals(digests.getValue(bear), part.definition)
     }
 
+    // SYS-074, TBL-255, CR 731.2f, 708.5: a merged permanent turned face down: every card of it lies face down, its controller may look at each of them,
+    // its opponent at none
+    @Test fun aFaceDownMergedPermanentsOtherCardsLieFaceDown() = listOf(true, false).forEach { onTop ->
+        val table = EngineTable()
+        val (bear, ogre) = table.put(alice, Zone.Battlefield, "Stout Bear", "Hill Ogre")
+        val start = table.state()
+        val host = start.objects.getValue(table.obj(bear))
+        val merging = start.objects.getValue(table.obj(ogre))
+        val part = listOf(arcanum.engine.state.MergedPart(merging.id as arcanum.engine.state.ObjectId.Card, merging.owner, merging.definition, timestamp = 99))
+        start.setup.objects[host.id] = host.copy(faceDown = true,
+            statuses = listOf(arcanum.engine.state.ObjectStatus.Merged(above = part.takeIf { onTop }.orEmpty(), below = part.takeIf { !onTop }.orEmpty())))
+        start.setup.objects.remove(merging.id)
+        start.setup.battlefield.remove(merging.id)
+        val board = table.board(start)
+        listOf(bear, ogre).forEach { id -> assertTrue(board.cards.single { it.id == id }.isFaceDown, "$id lies face down (merged on top: $onTop)") }
+        assertTrue(merging.id in arcanum.engine.Host.visible(start, arcanum.engine.state.PlayerId(alice)), "its controller may look at it")
+        assertTrue(merging.id !in arcanum.engine.Host.visible(start, arcanum.engine.state.PlayerId(bob)), "its opponent may not")
+    }
+
     // TBL-095: damage on a creature clears when the turn passes
     @Test fun damageClearsWhenTheTurnPasses() {
         val (ogre) = table.put(bob, Zone.Battlefield, "Hill Ogre")

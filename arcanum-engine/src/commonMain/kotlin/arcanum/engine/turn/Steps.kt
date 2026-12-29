@@ -758,6 +758,11 @@ internal object Steps {
             })
             if (s.turn.active in players) recorder.record(Change.EffectRemoved(e))
         }
+        // ktk sweep: and what waits only until then ("at the beginning of the next turn's upkeep", CR 603.7b, 614.10a)
+        recorder.state.delayedTriggers.values.toList().filter { it.createdTurn < s.turn.number }.forEach { t ->
+            val players = Snapshot(recorder.state).evaluator(t.controller, t.source, t.names).players((t.duration as? Duration.UntilEndOfNextTurnOf ?: return@forEach).players)
+            if (s.turn.active in players) recorder.record(Change.DelayedTriggerRemoved(t, listOf(Meaning.EffectEnded)))
+        }
         // vow: "during that turn" ends as that extra turn does (CR 500.7)
         recorder.state.effects.values.toList().filter { e -> (e.duration as? Duration.DuringTurn)?.let { d ->
             (e.names[d.turn] as? arcanum.engine.state.NamedValue.Name)?.name == s.turn.extraTurnKey } == true && s.turn.extraTurnKey != null }

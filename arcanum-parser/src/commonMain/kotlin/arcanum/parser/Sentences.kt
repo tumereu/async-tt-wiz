@@ -2291,7 +2291,9 @@ internal class Sentences(
                 Cost(option.split(" and ").map { costPart(it.replaceFirstChar { c -> c.uppercase() }) ?: return null }.flatten())
             }
             val cost = options.singleOrNull() ?: Cost(listOf(CostPart.OneOf(options)))
-            return Ability.Static(listOf(Mechanic.AdditionalCost(cost = cost)), affects = Affected.Objects(Objects.Self))
+            // ktk sweep: "remove one or more … counters": X can't be 0 (CR 107.3), as in an activation cost
+            val none = "remove one or more " in m.groupValues[1]
+            return Ability.Static(listOfNotNull(Mechanic.AdditionalCost(cost = cost), Mechanic.XAtLeast(1).takeIf { none }), affects = Affected.Objects(Objects.Self))
         }
         OTHERS_GET.matchEntire(line)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
@@ -16593,7 +16595,8 @@ internal class Sentences(
             val inner = Context()
             val steps = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", inner)?.takeIf { inner.targets.isEmpty() } ?: return null
             return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.Upkeep, whose = PlayerFilter.Any)),
-                Instructions(steps = steps))))
+                // ktk sweep: that turn's only: not another upkeep of this turn, nor a later turn's when the next has none (CR 603.7b, 614.10a)
+                Instructions(steps = steps), duration = arcanum.api.Duration.UntilEndOfNextTurnOf(Players.Each(PlayerFilter.Any)), laterTurn = true)))
         }
         // chunk 20: "Put this artifact on top of its owner's library."
         PUT_SELF_ON_TOP.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {

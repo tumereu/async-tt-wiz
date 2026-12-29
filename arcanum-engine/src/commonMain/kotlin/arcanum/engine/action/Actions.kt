@@ -1651,7 +1651,7 @@ internal object Actions {
         act.view().objects.values.filter { o -> act.obj(o.id)?.counters.orEmpty().any { it.kind == CounterKind.Shield } }.map { o ->
             Replacement(Mechanic.Replacement(arcanum.api.EventPattern.Damage(arcanum.api.ObjectFilter.Any, arcanum.api.RecipientFilter())),
                 o.controller ?: act.obj(o.id)!!.owner, o.id, Bindings.EMPTY, null, own = false, key = "shield-counter:${o.id}",
-                prevention = Prevention.ShieldCounter(TargetRef.Object(o.id)))
+                prevention = Prevention.ShieldCounter(TargetRef.Object(o.id)), text = "Prevent that damage and remove a shield counter")
         }
 
     /** The prevention effects in force (CR 615), as candidates among the replacements of a damage event (CR 616.1):
@@ -1685,7 +1685,9 @@ internal object Actions {
         val shields = act.state.effects.values.filter { it.amountLeft != null }.sortedBy { it.timestamp }.mapNotNull { shield ->
             val m = shield.mechanics.filterIsInstance<Mechanic.Prevention>().firstOrNull() ?: return@mapNotNull null
             Replacement(Mechanic.Replacement(m.event), shield.controller, shield.source, shield.names, null, own = false,
-                key = "shield:${shield.id.value}", prevention = Prevention.Shield(shield.id, m.redirectTo))
+                key = "shield:${shield.id.value}", prevention = Prevention.Shield(shield.id, m.redirectTo),
+                // ktk sweep: what a choice among them says (CR 616.1e)
+                text = "${if (m.redirectTo == null) "Prevent" else "Redirect"} the next ${shield.amountLeft} damage")
         }
         return protection + effects + shields
     }

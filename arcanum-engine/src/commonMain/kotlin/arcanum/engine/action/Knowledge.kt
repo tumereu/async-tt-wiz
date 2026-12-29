@@ -81,9 +81,13 @@ internal object Knowledge {
     private fun components(state: GameState): List<ObjectId> = state.battlefield.mapNotNull { state.obj(it) }.filter { it.merged && public(it) }
         .flatMap { o -> (o.mergedAbove + o.mergedBelow).map { it.id } }
 
-    private fun ownVisible(state: GameState, view: View, player: PlayerId): Set<ObjectId> =
-        state.objects.values.filter { o -> mayKnow(o, player, view[o.id]?.controller?.takeIf { !o.phasedOut } ?: o.heldBy) }.map { it.id }.toSet() +
+    private fun ownVisible(state: GameState, view: View, player: PlayerId): Set<ObjectId> {
+        val seen = state.objects.values.filter { o -> mayKnow(o, player, view[o.id]?.controller?.takeIf { !o.phasedOut } ?: o.heldBy) }.map { it.id }.toSet() +
             lookable(state, view).filter { (_, looker) -> looker == null || looker == player }.map { it.first }
+        // ktk sweep, CR 708.5: whoever may look at a face-down merged permanent may look at every card of it
+        val hidden = state.battlefield.mapNotNull { state.obj(it) }.filter { it.merged && it.faceDown && it.id in seen }
+        return if (hidden.isEmpty()) seen else seen + hidden.flatMap { o -> (o.mergedAbove + o.mergedBelow).map { it.id } }
+    }
 
     /** Objects only [player] may see (I-D18): visible to them and not to some other player still in the game (their
      * hand and cards outside the game, face-down cards they control, cards only they may look at). Library cards nobody

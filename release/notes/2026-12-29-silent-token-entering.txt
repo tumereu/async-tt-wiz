@@ -1,0 +1,1 @@
+3: Rules fix: where creatures entering don't cause abilities to trigger, creature tokens now enter without triggering abilities too.

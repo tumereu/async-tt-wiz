@@ -17,7 +17,6 @@ import arcanum.engine.state.PlayerId
 import org.asyncttwiz.protocol.GameAction
 import org.asyncttwiz.protocol.GameLifecycle
 import org.asyncttwiz.protocol.game.EngineJson
-import org.asyncttwiz.protocol.game.GameDevice
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -197,10 +196,8 @@ class CompanionTest : E2e() {
         waitUntil("Bob's dialog: ${bob.screen()}") { bob.shows(option("Ember Stowaway") and isSelected()) }
         assertEquals(7, bob.state.player(bob.me).hand.size, "Bob's hand is dealt too")
         alice.tap("Keep")
-        val main = hasTestTag("main-button") and isEnabled()
-        waitUntil("the main button goes on without Bob's opening: ${alice.screen()}") {
-            (alice.status as? GameDevice.Status.Waiting)?.offer == GameDevice.Offer.AssumeKeep && alice.shows(main) }
-        alice.node(main).performClick()
+        waitUntil("Premove turn 1: ${alice.screen()}") { alice.showsControl("Premove turn 1") }
+        alice.tap("Premove turn 1")
         waitUntil("Alice's main phase: ${alice.screen()}") { alice.inOwnMain() && alice.settled(this) }
         alice.playFromHand("Mountain", this)
         waitUntil("her land played, on the server") { alice.field("Mountain").size == 1 && alice.engine { device.session.pending.isEmpty() } }

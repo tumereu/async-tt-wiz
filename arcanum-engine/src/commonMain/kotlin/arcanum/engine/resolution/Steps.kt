@@ -167,7 +167,7 @@ internal object Steps {
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
                 if (cantMill(scope, player, step)) return
-                if (nothingToCast(scope, step.steps)) return
+                if (nothingToCast(scope, step.steps) || nothingToDamage(scope, step.steps)) return
                 // dtk chunk 09: nor whether to look at nothing ("You may look at each face-down creature …" with none)
                 val look = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.LookAt
                 if (look != null && scope.objects(look.objects).isEmpty()) return
@@ -250,6 +250,8 @@ internal object Steps {
 
     /** The prompt of an optional step (API review 3): its sentence of the resolving ability's printed text. */
     private fun mayText(scope: Scope, step: Step): String {
+        // frf chunk 04b: asked after the spell that says it has resolved (a prevention effect's "you may", CR 615.5): the step has its words
+        (step as? Step.May)?.text?.let { return it }
         val ability = scope.cause.item?.ability
         // A printed "you may cast" of an ability without text of its own (an overloaded spell's "each" version) names the card too, never
         // the stand-in "You may: cast"
@@ -273,6 +275,14 @@ internal object Steps {
     private fun cantMill(scope: Scope, player: PlayerId, may: Step.May): Boolean {
         val mill = (may.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return false
         return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > scope.act.state.cardsIn(arcanum.api.Zone.Library, player).size
+    }
+
+    /** frf chunk 04b: "you may have ~ deal that much damage to target creature" with that creature gone: nothing would be dealt damage, so it isn't
+     * asked (CR 608.2d: an impossible option can't be chosen; 120.1). */
+    private fun nothingToDamage(scope: Scope, steps: List<Step>): Boolean {
+        val damage = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return false
+        return damage.parts.flatMap { Actions.recipientsOf(scope.eval(), it.to) }
+            .none { it !is TargetRef.Object || scope.act.obj(it.id)?.zone == arcanum.api.Zone.Battlefield }
     }
 
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
@@ -403,7 +413,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (cantMill(sc, player, s) || nothingToCast(sc, s.steps)) return@filter false
+                if (cantMill(sc, player, s) || nothingToCast(sc, s.steps) || nothingToDamage(sc, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }

@@ -358,7 +358,7 @@ internal object Filters {
             val keywords = m.groupValues[2].split(WITHOUT_KEYWORD_LIST).map { OracleParser.keyword(it.replaceFirstChar { c -> c.uppercase() }) }
             if (keywords.all { it != null }) {
                 val base = noun(m.groupValues[1]) ?: return null
-                return all(base, *keywords.map { ObjectFilter.Not(ObjectFilter.HasKeyword(it!!.kind)) }.toTypedArray())
+                return all(base, *keywords.map { ObjectFilter.Not(hasKeyword(it!!)) }.toTypedArray())
             }
         }
         ENTERED_THIS_TURN.matchEntire(phrase)?.let { m ->
@@ -413,7 +413,7 @@ internal object Filters {
         // chunk 47: "creatures with decayed": a keyword ability (CR 702)
         // fdn chunk 22: not "an instant card or a card with flash": the alternative after " or a" has its own noun, the " or " split owns it
         WITH_KEYWORD.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
-            OracleParser.keyword(m.groupValues[2])?.let { keyword -> return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasKeyword(keyword.kind)) }
+            OracleParser.keyword(m.groupValues[2])?.let { keyword -> return and(noun(m.groupValues[1]) ?: return null, hasKeyword(keyword)) }
             // mkm chunk 07: "creatures you control with disguise": a keyword that has a cost, named without it (CR 702.168a)
             KEYWORDS_NAMED_WITHOUT_COST[m.groupValues[2]]?.let { kind -> return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasKeyword(kind)) }
             // one chunk 02: "creature you control with toxic": a keyword that takes a number, named alone (any toxic value, CR 702.164)
@@ -551,7 +551,7 @@ internal object Filters {
         WITH_KEYWORDS.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             val keywords = m.groupValues[2].split(LazyRegexes.OR_LIST).map { OracleParser.keyword(it) }
             if (keywords.all { it != null }) {
-                val has = keywords.map { ObjectFilter.HasKeyword(it!!.kind) }
+                val has = keywords.map { hasKeyword(it!!) }
                 return all(noun(m.groupValues[1]) ?: return null, has.singleOrNull() ?: ObjectFilter.Or(has))
             }
         }
@@ -766,6 +766,9 @@ internal object Filters {
     private val ABILITY_SOURCE_ANY_ZONE = Regex("""\b(?:cards?|spells?|sources?|permanents?)\b""")
 
     /** All of [filters], nested "and"s flattened into one (one canonical form). */
+    /** "with flying", "without islandwalk": a landwalk counts by the kind of land it names (m15 chunk 04, CR 702.14a). */
+    fun hasKeyword(keyword: arcanum.api.Keyword): ObjectFilter = ObjectFilter.HasKeyword(keyword.kind, landwalk = (keyword as? arcanum.api.Keyword.Landwalk)?.land)
+
     fun all(vararg filters: ObjectFilter): ObjectFilter =
         permanentOutsideBattlefield(ObjectFilter.And(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) }))
 
@@ -1334,7 +1337,8 @@ internal object Events {
         }
         // chunk 21
         // lci chunk 05: also "an opponent discards a land card"
-        YOU_DISCARD.matchEntire(text)?.let { m ->
+        // m15 chunk 04: Waste Not: "an opponent discards a noncreature, nonland card": not read before its noun is there ("a noncreature")
+        YOU_DISCARD.matchEntire(text)?.takeIf { WORD_CARD.containsMatchIn(it.groupValues[2]) }?.let { m ->
             val cards = if (m.groupValues[2] == "card") ObjectFilter.Any else Filters.noun(m.groupValues[2]) ?: return null
             return EventPattern.Discard(cards, players = if (m.groupValues[1] == "you discard") PlayerFilter.You else PlayerFilter.Opponent)
         }
@@ -1809,6 +1813,7 @@ internal object Events {
     private val BLOCKS_OR_BECOMES_BLOCKED = Regex("""(.+) blocks or becomes blocked""")
     private val BLOCKS_OR_BECOMES_BLOCKED_BY_ONE_OR_MORE = Regex("""(.+) blocks or becomes blocked by one or more (.+)""")
     private val BLOCKS_ONE_OR_MORE = Regex("""(.+) blocks one or more (.+)""")
+    private val WORD_CARD = Regex("""\bcards?\b""")
     private val YOU_DISCARD = Regex("""(you discard|an opponent discards) an? (.+)""")
     // chunk 30
     private val ANOTHER = Regex("""another (.+)""")
@@ -2422,6 +2427,9 @@ internal object Conditions {
         // fdn chunk 05: "your life total is greater than your starting life total" (CR 103.4)
         if (text == "your life total is greater than your starting life total")
             return Condition.Compare(Value.LifeOf(Players.You), Comparison.Greater, Value.StartingLife(Players.You))
+        // m15 chunk 04: Resolute Archangel: "your life total is less than your starting life total" (CR 103.4)
+        if (text == "your life total is less than your starting life total")
+            return Condition.Compare(Value.LifeOf(Players.You), Comparison.Less, Value.StartingLife(Players.You))
         // eld chunk 06b: "your life total is greater than or equal to your starting life total" (CR 103.4)
         if (text == "your life total is greater than or equal to your starting life total")
             return Condition.Compare(Value.LifeOf(Players.You), Comparison.AtLeast, Value.StartingLife(Players.You))

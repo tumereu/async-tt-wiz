@@ -30,6 +30,10 @@ import arcanum.engine.resolution.Effects
  * an asker then names the way as it names a cost elsewhere.
  */
 internal object CostWords {
+    /** "flying", "islandwalk": the keyword [filter] asks for. */
+    fun keywordWord(filter: ObjectFilter.HasKeyword): String =
+        (((filter.landwalk as? ObjectFilter.Sub)?.subtype as? SubtypeRef.Literal)?.subtype?.name?.lowercase()?.plus("walk")) ?: filter.keyword.id.replace('-', ' ')
+
     /** [cost] in words; [value] is an amount's value where it is paid. */
     fun of(cost: Cost, value: (Value) -> Int): String? {
         val parts = cost.parts.map { of(it, value) ?: return null }.ifEmpty { return null }
@@ -228,7 +232,7 @@ internal object CostWords {
             ObjectCategory.Token -> if (zone == Zone.Battlefield) Words(kinds = listOf(TOKEN to "token")) else null
             else -> null
         }
-        is ObjectFilter.HasKeyword -> Words(after = listOf("with ${filter.keyword.id.replace('-', ' ')}"))
+        is ObjectFilter.HasKeyword -> Words(after = listOf("with ${keywordWord(filter)}"))
         is ObjectFilter.Power -> compared("power", filter.comparison, filter.value)
         is ObjectFilter.Toughness -> compared("toughness", filter.comparison, filter.value)
         is ObjectFilter.ManaValue -> compared("mana value", filter.comparison, filter.value)
@@ -247,7 +251,7 @@ internal object CostWords {
         is ObjectFilter.OfColor -> color(filter)?.let { Words(before = listOf(COLOR to "non$it")) }
         is ObjectFilter.Category -> if (filter.category == ObjectCategory.Token) Words(before = listOf(TOKEN to "nontoken")) else null
         is ObjectFilter.HasStatus -> if (filter.status == Status.Tapped) Words(before = listOf(STATE to "untapped")) else null
-        is ObjectFilter.HasKeyword -> Words(after = listOf("without ${filter.keyword.id.replace('-', ' ')}"))
+        is ObjectFilter.HasKeyword -> Words(after = listOf("without ${keywordWord(filter)}"))
         else -> null
     }
 

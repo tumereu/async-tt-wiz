@@ -1044,7 +1044,9 @@ internal object Effects {
         } else if (dest.zone == Zone.Library && place != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
             // CR 401.4: cards put into one position of a library at once are arranged by their owner (first: topmost);
             // each move goes to the bottom below the last, or to the top above it
-            ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
+            // m15 chunk 04, CR 101.4: several owners arrange theirs in turn order
+            val turnOrder = act.state.playersFrom(act.state.turn.active)
+            ordered = ids.groupBy { act.state.obj(it)!!.owner }.entries.sortedBy { turnOrder.indexOf(it.key) }.flatMap { (owner, objects) ->
                 val cards = objects.flatMap { listOf(it) + components(it) }
                 // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
                 // (vcube fixes: counted without the cards moved, some of which may lie in that library)

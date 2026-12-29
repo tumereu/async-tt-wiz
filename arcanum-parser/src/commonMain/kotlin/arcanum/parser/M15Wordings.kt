@@ -27,4 +27,20 @@ internal object M15 {
     // player guessed wrong, you may cast the card without paying its mana cost."
     val CHOOSE_CARD_GUESS_MANA_VALUE = Regex("""[Cc]hoose an? ((?:.+ )?card) in your hand\. That player guesses whether the card's mana value is """ +
         """(greater|less) than (\d+)\. If the player guessed wrong, you may cast the card without paying its mana cost\.""")
+
+    // m15 chunk 04: Kurkesh, Onakke Ancient: "Whenever you activate an ability of an artifact, if it isn't a mana ability, ..."
+    val IF_NOT_A_MANA_ABILITY = Regex("""if it isn't a mana ability, (.+)""")
+
+    // m15 chunk 04: In Garruk's Wake: "Destroy all creatures you don't control and all planeswalkers you don't control."
+    val DESTROY_ALL_AND_ALL = Regex("""Destroy all (.+?) and all (.+)\.""")
+
+    // m15 chunk 04: The Chain Veil: "if you didn't activate a loyalty ability of a planeswalker this turn"
+    val DIDNT_ACTIVATE_LOYALTY_ABILITY = Regex("""you didn't activate a loyalty ability(?: of an? (.+))? this turn""")
+
+    // m15 chunk 04: The Chain Veil
+    val ACTIVATE_LOYALTY_ONCE_MORE = Regex("""For each (.+), you may activate one of its loyalty abilities once this turn as though none of its loyalty """ +
+        """abilities have been activated this turn\.""")
+
+    // m15 chunk 04: Aetherspouts: "For each attacking creature, its owner puts it on their choice of the top or bottom of their library."
+    val EACH_OWNER_PUTS_TOP_OR_BOTTOM = Regex("""For each (.+), its owner puts it on their choice of the top or bottom of their library\.""")
 }

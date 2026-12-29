@@ -575,7 +575,7 @@ internal object Legality {
         is ObjectFilter.Toughness -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
             (face.toughness as? arcanum.api.PrintedNumber.Fixed)?.let { arcanum.engine.query.Evaluator.compare(it.value, filter.comparison, v.value) } }
         is ObjectFilter.Colorless -> if (altered) null else arcanum.engine.view.Copiable.colorsOf(face).isEmpty()
-        is ObjectFilter.HasKeyword -> face.abilities.any { it is Keyword && it.kind == filter.keyword }
+        is ObjectFilter.HasKeyword -> face.abilities.any { it is Keyword && it.kind == filter.keyword && (filter.landwalk == null || (it as? Keyword.Landwalk)?.land == filter.landwalk) }
         else -> null
     }
 
@@ -882,7 +882,10 @@ internal object Legality {
         // fra: "you may activate loyalty abilities of … any time you could cast an instant" (still once each turn)
         val instantLoyalty = snap.view[source]?.has { it == arcanum.api.Mechanic.LoyaltyAtInstantSpeed } == true
         // one: "you may activate loyalty abilities of Kaito twice this turn rather than only once"
-        val loyaltyUses = snap.view[source]?.mechanics.orEmpty().maxOfOrNull { (it.mechanic as? arcanum.api.Mechanic.LoyaltyActivationsPerTurn)?.count ?: 1 } ?: 1
+        // m15: The Chain Veil's "as though none have been activated": each adds one to however many there are
+        val loyaltyRules = snap.view[source]?.mechanics.orEmpty()
+        val loyaltyUses = (loyaltyRules.maxOfOrNull { (it.mechanic as? arcanum.api.Mechanic.LoyaltyActivationsPerTurn)?.count ?: 1 } ?: 1) +
+            loyaltyRules.sumOf { (it.mechanic as? arcanum.api.Mechanic.AdditionalLoyaltyActivations)?.count ?: 0 }
         if (loyalty && (!(sorceryTiming(snap, player) || instantLoyalty) || activationsThisTurn(snap, source, LOYALTY_KEY) >= loyaltyUses)) {
             return "a loyalty ability: once each turn, as a sorcery (CR 606.3)"
         }

@@ -192,7 +192,7 @@ internal object WoePhrases {
     // woe chunk 07: "you own a card in exile that has an Adventure" (CR 716.2a; cards in exile are owned, CR 108.3)
     private val LIFE_TOTAL_OR_LESS = Regex("""your life total is (\d+) or less""")
     private val A_NOUN_IS_ATTACKING = Regex("""an? ([A-Z]\w+|creature) is attacking""")
-    private val YOU_OWN_IN_EXILE = Regex("""you own an? (\w+) in exile(?: (that .+))?""")
+    private val YOU_OWN_IN_EXILE = Regex("""(you own|an opponent owns) an? (\w+) in exile(?: (that .+))?""")
 
     private val AS_YOU_CAST_THIS_SPELL = Regex("""(.+) as you cast this spell""")
 
@@ -226,9 +226,11 @@ internal object WoePhrases {
             return arcanum.api.Condition.Exists(Filters.noun("attacking " + m.groupValues[1]) ?: return null, atLeast = 1)
         }
         YOU_OWN_IN_EXILE.matchEntire(text)?.let { m ->
-            val noun = Filters.noun(listOf(m.groupValues[1], m.groupValues[2]).filter { it.isNotEmpty() }.joinToString(" ")) ?: return null
+            val noun = Filters.noun(listOf(m.groupValues[2], m.groupValues[3]).filter { it.isNotEmpty() }.joinToString(" ")) ?: return null
+            // m15 chunk 03: Warden of the Beyond: "an opponent owns a card in exile" (CR 108.3)
+            val owner = if (m.groupValues[1] == "you own") arcanum.api.PlayerFilter.You else arcanum.api.PlayerFilter.Opponent
             return arcanum.api.Condition.Exists(Filters.all(noun, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Exile),
-                arcanum.api.ObjectFilter.OwnedBy(arcanum.api.PlayerFilter.You)), atLeast = 1)
+                arcanum.api.ObjectFilter.OwnedBy(owner)), atLeast = 1)
         }
         return null
     }

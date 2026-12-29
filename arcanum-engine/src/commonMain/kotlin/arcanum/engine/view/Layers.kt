@@ -909,7 +909,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                     val list = playerMechanics.getOrPut(p) { mutableListOf() }
                     // fin: "You have protection from …": the player has the keyword's protection (CR 702.16b, e)
                     if (mechanic is Mechanic.GainAbilities) mechanic.abilities.filterIsInstance<arcanum.api.Keyword.Protection>()
-                        .forEach { k -> list += applied.copy(mechanic = Mechanic.Protection(k.from)) }
+                        .forEach { k -> list += applied.copy(mechanic = Mechanic.Protection(k.from, k.sparing)) }
                     else list += applied
                 }
                 affects is Affected.Objects -> placedOn(board, e, mechanic, affects.objects)

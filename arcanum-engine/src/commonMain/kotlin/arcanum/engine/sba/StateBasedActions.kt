@@ -301,7 +301,7 @@ internal object StateBasedActions {
         val host = o.attachedTo ?: return false
         val view = act.view()
         val enchant = view[id]?.mechanics.orEmpty().mapNotNull { a -> (a.mechanic as? Mechanic.CanEnchant)?.what }
-        return canEnchant(act, id, view[id]?.controller ?: o.owner, enchant, host)
+        return canEnchant(act, id, view[id]?.controller ?: o.owner, enchant, host, staying = true)
     }
 
     /** rvr fixes, CR 701.3a, b: whether the permanent [id] can be attached to [host] as it is: an Aura as its enchant abilities allow, an
@@ -337,10 +337,11 @@ internal object StateBasedActions {
      * CR 303.4d, 303.4f, 704.5m: whether Aura [aura], controlled by [controller] and with enchant abilities allowing
      * [enchant], can be attached to [host]: a permanent, or a card in a zone [enchant] names (not a phased-out one, CR 702.26b) other than itself or a player still in the game, each of [enchant]
      * allowing it, without protection from the Aura (CR 702.16c). Also asked of an Aura about to enter (CR 303.4f, i).
+     * [staying]: whether the Aura attached to it may stay (see [protectedFrom]).
      */
     internal fun canEnchant(
         act: Act, aura: ObjectId, controller: PlayerId, enchant: List<TargetKind>, host: TargetRef,
-        board: arcanum.engine.query.Board = act.board(),
+        board: arcanum.engine.query.Board = act.board(), staying: Boolean = false,
     ): Boolean {
         val e = arcanum.engine.query.Evaluator(board, Context(controller, aura))
         return when (host) {
@@ -359,7 +360,7 @@ internal object StateBasedActions {
                     is TargetKind.Objects -> false
                 }
             }
-        } && !protectedFrom(act, host, aura, board)
+        } && !protectedFrom(act, host, aura, board, staying)
     }
 
     // vcube chunk 02
@@ -374,8 +375,9 @@ internal object StateBasedActions {
     }.reduceOrNull { a, b -> a intersect b } ?: setOf(Zone.Battlefield)
 
     /** CR 702.16c, d: a permanent or player with protection can't be enchanted by an Aura, or equipped or fortified by
-     * an Equipment or Fortification, with that quality. */
-    internal fun protectedFrom(act: Act, host: TargetRef, attachment: ObjectId, board: arcanum.engine.query.Board = act.board()): Boolean {
+     * an Equipment or Fortification, with that quality. [staying]: asked by the state-based action of an Aura attached to it, which
+     * a protection that doesn't remove such Auras leaves (CR 702.16n); others of its protections act as normal. */
+    internal fun protectedFrom(act: Act, host: TargetRef, attachment: ObjectId, board: arcanum.engine.query.Board = act.board(), staying: Boolean = false): Boolean {
         val mechanics = when (host) {
             is TargetRef.Object -> act.view()[host.id]?.mechanics.orEmpty()
             is TargetRef.Player -> act.view().players[host.id]?.mechanics.orEmpty()
@@ -383,7 +385,8 @@ internal object StateBasedActions {
         return mechanics.any { a ->
             val p = a.mechanic as? Mechanic.Protection ?: return@any false
             // m21 fixes: the protection's own names (a granted keyword reads its granter's choice, CR 607.2d)
-            arcanum.engine.query.Evaluator(board, Context(a.controller, a.source ?: (host as? TargetRef.Object)?.id, a.names)).matches(p.from, attachment)
+            val e = arcanum.engine.query.Evaluator(board, Context(a.controller, a.source ?: (host as? TargetRef.Object)?.id, a.names))
+            e.matches(p.from, attachment) && !(staying && p.sparing?.let { e.matches(it, attachment) } == true)
         }
     }
 

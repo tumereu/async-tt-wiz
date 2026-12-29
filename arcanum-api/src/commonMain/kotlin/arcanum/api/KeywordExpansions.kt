@@ -47,7 +47,7 @@ object KeywordExpansions {
             steps(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(Value.Fixed(1), Value.Fixed(1))),
                 Affected.Objects(Objects.Self), Duration.EndOfTurn))))
         is Keyword.Toxic -> static(Mechanic.Toxic(keyword.amount))
-        is Keyword.Protection -> static(Mechanic.Protection(keyword.from))
+        is Keyword.Protection -> static(Mechanic.Protection(keyword.from, keyword.sparing))
         // CR 702.11d: a quality of abilities themselves ("hexproof from activated and triggered abilities") is matched against the
         // ability, any other against the spell or the ability's source
         is Keyword.HexproofFrom -> static(if (ofAbilities(keyword.from)) Mechanic.CantBeTargeted(

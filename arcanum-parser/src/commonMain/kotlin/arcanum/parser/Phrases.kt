@@ -8,6 +8,7 @@ import arcanum.api.Condition
 import arcanum.api.EventPattern
 import arcanum.api.FaceDefinition
 import arcanum.api.Measure
+import arcanum.api.NumericProperty
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
@@ -2425,6 +2426,23 @@ internal object Conditions {
         // eld chunk 06b: "your life total is greater than or equal to your starting life total" (CR 103.4)
         if (text == "your life total is greater than or equal to your starting life total")
             return Condition.Compare(Value.LifeOf(Players.You), Comparison.AtLeast, Value.StartingLife(Players.You))
+        // m15 chunk 03: Glacial Crasher: "there is a Mountain on the battlefield": anyone's (CR 109.2)
+        M15.THERE_IS_ON_THE_BATTLEFIELD.matchEntire(text)?.let { m ->
+            Filters.noun(m.groupValues[1])?.let { return Condition.Exists(it, atLeast = 1) }
+        }
+        // m15 chunk 03: Might Makes Right: nobody else's creature has as much power as the greatest there is, and one of yours has it (CR 208.1)
+        M15.CONTROL_EACH_WITH_THE_GREATEST.matchEntire(text)?.let { m ->
+            val noun = Filters.noun(m.groupValues[1]) ?: return@let
+            fun greatest(p: NumericProperty) = Value.Of(p, Objects.Each(noun), Combine.Greatest)
+            val number = when (m.groupValues[2]) {
+                "power" -> ObjectFilter.Power(Comparison.AtLeast, greatest(NumericProperty.Power))
+                "toughness" -> ObjectFilter.Toughness(Comparison.AtLeast, greatest(NumericProperty.Toughness))
+                else -> ObjectFilter.ManaValue(Comparison.AtLeast, greatest(NumericProperty.ManaValue))
+            }
+            val yours = ObjectFilter.ControlledBy(PlayerFilter.You)
+            return Condition.And(listOf(Condition.Exists(Filters.all(noun, yours, number), atLeast = 1),
+                Condition.Not(Condition.Exists(Filters.all(noun, ObjectFilter.Not(yours), number), atLeast = 1))))
+        }
         // fdn chunk 05: "any player controls a black permanent": the permanent of anyone (CR 110.1)
         Fdn.ANY_PLAYER_CONTROLS.matchEntire(text)?.let { m ->
             return Condition.Exists(Filters.noun(m.groupValues[1]) ?: return null, atLeast = 1)

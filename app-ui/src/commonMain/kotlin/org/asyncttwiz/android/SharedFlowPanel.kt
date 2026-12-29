@@ -121,6 +121,8 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
     // STK-261, STK-237, HIS-095 (problem report YHQ8WZ): the viewer's own question on a board playback passes by (answered by Autoplay or
     // further along) opens nothing ([SharedFlowController.answering] says why, in the log)
     if (decision != null && decision.player.value == viewer && flows.answering == null) return
+    // LOB-297: a companion is chosen in a dialog of its own ([GameCompanionHost])
+    if (decision is Decision.ChooseObjects && decision.revealsCompanion) return
     // CMB-033: a division of combat damage has a panel of its own; one made by itself shows nothing meanwhile
     val dialog = decision is Decision.Divide && flow.division != null
     // CMB-033 (owner, 2026-11-05): divisions open attached to the combat band, never above the hand
@@ -667,6 +669,8 @@ private fun sourceName(flows: SharedFlowController, flow: SharedShown, play: Tab
  * choice is a fault, reading "Automatum" (LOB-090). */
 fun sourcelessName(decision: Decision): String = if (decision is Decision.OrderTriggers) "Triggers"
     else if ((decision as? Decision.ChooseObjects)?.text == Decision.ChooseObjects.ORDER_INTO_GRAVEYARD) "Graveyard"
+    // CR 103.2b: which card of a deck dealt at random is its player's companion, asked as the game starts
+    else if ((decision as? Decision.ChooseObjects)?.revealsCompanion == true) "Companion"
     else org.asyncttwiz.protocol.Faults.placeholder("SharedFlowPanel", "choice without a source to name", "Automatum",
         mapOf("decision" to decision.id.value, "kind" to (decision::class.simpleName ?: "")))
 

@@ -9,6 +9,7 @@ import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.ObjectStatus
 import arcanum.engine.state.PlayerId
 import arcanum.engine.turn.LoopKey
 import kotlinx.serialization.json.JsonArray
@@ -47,7 +48,7 @@ object Reapply {
     /**
      * The assumed keep (HIS-096): for the other player's open opening decision on [state], made by [assumer], the
      * assumed input: their Keep, or, where their last mulligan still owes cards to the bottom, the stand-in bottom choice
-     * (the last cards of their hand in hand order), the Keep following it as its own event. Null where no such decision of
+     * (the last cards of their hand in hand order), or, where they still choose their companion, none, the Keep following it as its own event. Null where no such decision of
      * theirs is open (their opening is done, or it is a real decision of theirs, such as an opening-hand action).
      */
     fun assumedKeep(state: GameState, assumer: PlayerId): Input? {
@@ -63,9 +64,13 @@ object Reapply {
     }
 
     /** The stand-in bottom choice for the other player's open bottom decision [d] on [state]: the last cards of their hand
-     * in hand order, as many as it asks; null when [d] isn't such a choice. Never shown to the assumer (their hand). */
+     * in hand order, as many as it asks; no companion for their open choice of one; null when [d] is neither. Never shown to the assumer
+     * (their hand). */
     fun standIn(state: GameState, d: Decision): Answer.Objects? {
-        if (d !is Decision.ChooseObjects || d.min != d.max || state.turn.number != 0) return null
+        if (d !is Decision.ChooseObjects || state.turn.number != 0) return null
+        // LOB-297: their companion, still to be chosen: none, until they choose
+        if (d.revealsCompanion) return Answer.Objects(emptyList())
+        if (d.min != d.max) return null
         val hand = state.player(d.player).hand
         if (d.options.toSet() != hand.toSet()) return null
         return Answer.Objects(hand.takeLast(d.min))
@@ -88,6 +93,15 @@ object Reapply {
         val events = mutableListOf<GameEvent>()
         var parent = baseId
         val was = oldBase.engine
+        // LOB-297: a companion the other player revealed meanwhile (or took back) changes nothing the assumer did: the old line has it as the new
+        for (o in model.engine.objects.values) if (o.zone == arcanum.api.Zone.Outside && o.owner != assumer) {
+            val before = was.obj(o.id) ?: continue
+            val (now, then) = (ObjectStatus.RevealedCompanion in o.statuses) to (ObjectStatus.RevealedCompanion in before.statuses)
+            if (now == then) continue
+            val revealed = Change.ObjectStatusChanged(o.id, null, ObjectStatus.RevealedCompanion)
+            was.apply(if (now) revealed else revealed.inverse())
+            record += "the other player's companion ${o.id} ${if (now) "revealed" else "not revealed"} on the old line too"
+        }
         var i = 0
         var keepMode: ResponseMode? = null
         val openingOld = mutableListOf<GameEvent>()

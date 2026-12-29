@@ -679,8 +679,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 if (filter.each) others.isNotEmpty() && others.all { shares(filter.quality, id, it) } else others.any { shares(filter.quality, id, it) } }
             // msh: a card tested as the spell it would be is controlled by the player who would cast it (CR 601.2a)
             // emn chunk 12: an object of the history read as of its entering is its controller's then ("if a planeswalker entered the battlefield
-            // under your control this turn": not that of a player who took it since, CR 110.2, 603.4)
-            is ObjectFilter.ControlledBy -> (then?.controller ?: controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
+            // under your control this turn": not that of a player who took it since, CR 110.2, 603.4); cr 48: whoever it entered under, not its
+            // controller by default (CR 608.3a)
+            is ObjectFilter.ControlledBy -> (then?.heldBy ?: controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
             is ObjectFilter.OwnedBy -> ownerOf(id)?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
             // emn chunk 01: "a creature card put into a graveyard this way" is never a token put there with it (CR 108.2b, 109.2a)

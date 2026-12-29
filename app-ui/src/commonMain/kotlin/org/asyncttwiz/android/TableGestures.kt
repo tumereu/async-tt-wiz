@@ -407,7 +407,7 @@ class TableGestureCoordinator(
             }
             Phase.DRAG -> {
                 if (writable && c.scope != null && targetsExist(c.scope) && c.item?.let(scene::canDrag) == true)
-                    c.destination?.let { d -> emit(TableIntent.Move(c.scope, d, c.sources, drag = true, fromHandRow = c.item.handZone != null)) }
+                    c.destination?.let { d -> emit(TableIntent.Move(c.scope, d, c.sources, drag = true, fromHandRow = c.item.fromElsewhere)) }
             }
             Phase.HOLD -> if (holdInspects && peekId(c.item) != null) emit(TableIntent.Peek(null, released = true))
             Phase.FAN_TURN -> c.viewport?.turn?.takeIf { it.turns }?.let { turn -> glideFan(c, turn, time) }

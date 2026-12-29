@@ -167,7 +167,8 @@ sealed interface Decision {
         val cost: CostPartAt? = null,
         /** For a choice "from among" a group of cards (those just revealed, looked at or exiled: "Reveal the top four cards of
          * your library. You may put a creature card from among them into your hand."): the group's cards it can't choose,
-         * shown to the chooser with [options] (a host draws them beside the options, not to be chosen). Empty otherwise. */
+         * shown to the chooser with [options] (a host draws them beside the options, not to be chosen); for [revealsCompanion], the player's
+         * companions whose condition their deck fails. Empty otherwise. */
         val others: List<ObjectId> = emptyList(),
         /** A choice "from among" a group of cards (as [others] says): [options] and [others] together are the whole group. When
          * exactly one combination of them is legal the engine chooses it without asking (CR 609.3) and records
@@ -182,6 +183,9 @@ sealed interface Decision {
          * though every one of them names the same objects. */
         val orders: Boolean get() = options.size > 1 && min == options.size && max == options.size && text.startsWith(ORDER)
 
+        /** Whether it asks which companion to reveal as the game starts, or none (CR 103.2b), [revealCompanion]'s words. */
+        val revealsCompanion: Boolean get() = source == null && text.startsWith(REVEAL_COMPANION) && text.endsWith(AS_COMPANION)
+
         /** [text] with [name]'s name for each of [they] in brackets after its first "they" ("… they (Bob) control."), the card's words
          * kept; as [text] when [they] is empty or it has no "they". */
         fun named(name: (PlayerId) -> String): String {
@@ -191,6 +195,12 @@ sealed interface Decision {
         }
 
         companion object {
+            private const val REVEAL_COMPANION = "Reveal "
+            private const val AS_COMPANION = " as your companion?"
+
+            /** The [text] of revealing one of the companions [names], or none, as the game starts (CR 103.2b). */
+            fun revealCompanion(names: List<String>): String = REVEAL_COMPANION + (names.distinct().singleOrNull() ?: "one of these") + AS_COMPANION
+
             /** What the [text] of every choice of an order ([orders]) begins with. */
             const val ORDER = "Order"
 

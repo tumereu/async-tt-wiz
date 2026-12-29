@@ -402,11 +402,12 @@ internal object Resolution {
             val c = act.view()[item.id]?.characteristics
             val values = arcanum.engine.view.Copiable(act.state).forToken(item.id)?.takeIf { it.faces.isNotEmpty() }
             if (c != null && values != null && PERMANENT_TYPES.any { c.isType(it) }) {
+                // cr 48, CR 400.7b, 702.140f: first what static abilities gave it, which the permanent it merges with keeps too
+                arcanum.engine.casting.KeptGrants.asItResolves(act.recorder, item.id, becomes = item.id, item.controller)
                 // cr 14, CR 702.140c, 707.10: a copy of a mutating creature spell with a legal target merges with it instead
                 if (arcanum.engine.mutate.Mutate.mutatingCopy(item) && arcanum.engine.mutate.Mutate.resolveCopy(act, item, values, cause.controller)) return
                 val attachTo = if (c.subtypes.any { it.name == "Aura" }) item.targets.values.flatten().firstOrNull() else null
                 val delayed = delayedAsEnters(act, item)
-                arcanum.engine.casting.KeptGrants.asItResolves(act.recorder, item.id, becomes = item.id, item.controller)
                 act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(meaning)))
                 // CR 110.2b, 111.13: under the player who put the copy on the Stack by default; an effect that gave another player control of
                 // it, or changed it, goes on applying to the token ([Actions.createTokensTogether])

@@ -20,13 +20,16 @@ import kotlin.random.Random
  */
 internal class EngineGames(seed: Long, decks: Pair<List<String>, List<String>> = CREATURES to SPELLS, life: Int = 20,
     /** Alice's cards outside the game besides a sideboard (dungeon cards, CR 309.2). */
-    outside: List<arcanum.api.CardDefinition> = emptyList()) {
+    outside: List<arcanum.api.CardDefinition> = emptyList(),
+    /** Bob's cards outside the game (his sideboard), by name. */
+    bobOutside: List<String> = emptyList()) {
     val alice = PlayerId("alice")
     val bob = PlayerId("bob")
     val rnd = Random(seed)
     private val seats = listOf(alice to decks.first, bob to decks.second).map { (p, names) ->
         Seat(p, names.mapIndexed { i, name -> DeckCard(CardId("${p.value}.$i"), Cards.definition(name)) },
-            if (p == alice) outside.mapIndexed { i, d -> DeckCard(CardId("alice.outside.$i"), d) } else emptyList())
+            if (p == alice) outside.mapIndexed { i, d -> DeckCard(CardId("alice.outside.$i"), d) }
+            else bobOutside.mapIndexed { i, name -> DeckCard(CardId("bob.outside.$i"), Cards.definition(name)) })
     }
     /** As the server starts it (STK-289: the graveyards arranged where a deck reads their order). */
     val initial: GameState = Engine.newGame(seats, startingLife = life, arrangeGraveyards = GraveyardOrder.judge(seats).arranged)

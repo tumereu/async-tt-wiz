@@ -1,0 +1,1 @@
+Alex tapped Ready with two companions outside the main deck: the dialog "Choose your companion" lists each with its small card, its name and its condition; Ember Stowaway's is met, so it is already selected; Ashen Colossus's isn't, so it is greyed; "No companion" is the last choice, and Cancel and OK stand below.

@@ -2576,10 +2576,10 @@ internal object Effects {
                     kinds.forEach { Actions.putCounters(act, putter, ref, it, 1) }
                 }
             }
-            // CR 701.36a: choose a creature token you control and create a copy of it
+            // CR 701.36a: choose a creature token you control and create a copy of it; cr 48, CR 731.2d: a merged permanent is one if its topmost component is
             KeywordAction.Populate -> {
                 val e = scope.eval()
-                val tokens = act.state.phasedIn.filter { act.state.obj(it)!!.token && e.controllerOf(it) == scope.actor &&
+                val tokens = act.state.phasedIn.filter { act.state.obj(it)!!.isToken && e.controllerOf(it) == scope.actor &&
                     e.characteristics(it)?.isType(CardType.Creature) == true }
                 val chosen = act.chooseObjects(scope.actor, scope.self, tokens, 1, 1, "Populate").firstOrNull() ?: return
                 scope.bind(POPULATED, NamedValue.Objects(listOf(chosen)))

@@ -215,7 +215,7 @@ internal object EventMatcher {
         // which would trigger again); by a spell or ability matching causedBy (CR 701.6a)
         is EventPattern.Countered -> (change as? Change.StackItemRemoved)?.takeIf { Meaning.Countered in it.meanings && e.matches(pattern.objects, it.item.id) &&
             causedBy(e, change, pattern.causedBy) }
-            ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.item.id))), listOf(it.item.controller))) }.orEmpty()
+            ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.item.id))), listOf(e.controllerOf(it.item.id) ?: it.item.controller))) }.orEmpty()
         // vow chunk 01: a named object ("a card exiled with this creature") is the card before it moved (CR 400.7)
         is EventPattern.PlayLand -> moves(change).filter { Meaning.PlayedLand in it.meanings &&
             (e.matches(pattern.lands, it.after.id) || pattern.lands is ObjectFilter.Is && e.matches(pattern.lands, it.before.id)) &&
@@ -456,7 +456,7 @@ internal object EventMatcher {
             listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(change.id))), listOfNotNull(e.controllerOf(change.id)),
                 x = change.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) else emptyList()
         is Change.ZoneChange -> change.moves.filter { mark in it.after.marks && mark !in it.before.marks && e.matches(objects, it.after.id) }
-            .map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.after.id))), listOf(it.after.controller ?: it.after.owner)) }
+            .map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.after.id))), listOf(it.after.heldBy)) }
         else -> emptyList()
     }
 
@@ -518,8 +518,8 @@ internal object EventMatcher {
     private fun moveEvent(e: Evaluator, m: Move, proposed: Boolean, from: Zone?, objectRole: EventRole? = null): TriggerEvent {
         val tested = tested(m, from, proposed)
         // isd sweep: a permanent entering is the player's it enters under the control of (CR 110.2), who may not be the card's owner
-        // or the controller it had in its previous zone
-        val player = (if (m.to == Zone.Battlefield) m.after.controller else null) ?: m.seen?.controller ?: m.before.controller ?: m.before.owner
+        // or the controller it had in its previous zone; cr 48, CR 608.3a: nor the player who cast a spell another gained control of
+        val player = (if (m.to == Zone.Battlefield) m.after.heldBy else null) ?: m.seen?.controller ?: m.before.controller ?: m.before.owner
         return TriggerEvent(
             objects = listOf(
                 RoleObjects(EventRole.Object, listOf(when (objectRole) { EventRole.Before -> m.before.id; EventRole.After -> m.after.id; else -> tested })),
@@ -566,7 +566,7 @@ internal object EventMatcher {
      */
     private fun enteredWithCounters(e: Evaluator, change: Change, pattern: EventPattern.CountersPut): List<TriggerEvent> =
         moves(change).filter { it.after.zone == Zone.Battlefield && it.before.zone != Zone.Battlefield && it.after.counters.isNotEmpty() }.flatMap { m ->
-            val controller = m.after.controller ?: m.after.owner
+            val controller = m.after.heldBy
             // cr 44: how many of a kind the players that filter names put: the controller all but what an effect had others put
             val putters = (pattern.causedBy as? arcanum.api.ObjectFilter.ControlledBy)?.players
             fun put(kind: arcanum.api.CounterKind, count: Int): Int {

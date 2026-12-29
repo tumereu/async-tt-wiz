@@ -1,8 +1,6 @@
 package arcanum.engine.setup
 
 import arcanum.api.CardDefinition
-import arcanum.api.DeckCondition
-import arcanum.api.Keyword
 import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.Pending
@@ -11,7 +9,6 @@ import arcanum.engine.action.Act
 import arcanum.engine.action.Actions
 import arcanum.engine.action.Asker
 import arcanum.engine.action.NeedDecision
-import arcanum.engine.casting.Snapshot
 import arcanum.engine.change.Change
 import arcanum.engine.change.Changes
 import arcanum.engine.change.GameEvent
@@ -19,9 +16,9 @@ import arcanum.engine.change.Meaning
 import arcanum.engine.change.Recorder
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Continuation
+import arcanum.engine.decision.Decision
 import arcanum.engine.decision.RandomKind
 import arcanum.engine.input.Input
-import arcanum.engine.query.Evaluator
 import arcanum.engine.state.CardId
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
@@ -73,12 +70,17 @@ data class StartOptions(
      * bottom choice their last mulligan owes); any other player who hasn't kept may make theirs ahead of it
      * ([Input.SetupAnswer]). Each player's hands and library come out as an order of declarations by the rules would give
      * them (each draws only from their own library); only who decides knowing what differs.
+     * No player waits for another's companion either (CR 103.2b): a player to be asked about one ([companions]) answers it first of
+     * their own opening ([Mulligans.companions]), with their opening hand drawn, before they keep or mulligan.
      */
     val simultaneousMulligans: Boolean = false,
     /** The format's minimum deck size (CR 100.2a: 60 in constructed play, 100.2b: 40 in limited play), which a companion condition
      * may count from ("at least twenty cards more than the minimum deck size", CR 702.139a); null when the host doesn't say,
      * and such a condition is then left to the player. */
     val minimumDeckSize: Int? = null,
+    /** What players chose beforehand as their companion (CR 103.2b): the card outside the game, revealed without asking when its condition is
+     * met, else not at all; null: none, and nothing is revealed. A player not in it is asked when a card of theirs outside the game could be. */
+    val companions: Map<PlayerId, CardId?> = emptyMap(),
 )
 
 /** Where starting the game is ([Continuation.Setup]): each stage is done at once or waits for a decision. */
@@ -87,7 +89,7 @@ sealed interface SetupStage {
     /** CR 103.1: who takes the first turn. */
     @Serializable @SerialName("starting-player") data object StartingPlayer : SetupStage
 
-    /** CR 103.2b: the next player in turn order not [asked] yet may reveal a companion. */
+    /** CR 103.2b: the next player in turn order not [asked] yet may reveal a companion, or has the one chosen beforehand revealed. */
     @Serializable @SerialName("companion") data class RevealCompanion(val asked: List<PlayerId> = emptyList()) : SetupStage
 
     /** CR 103.2e, 905.4: in a Conspiracy Draft game, the next player in turn order not [asked] yet puts conspiracies into the command
@@ -125,7 +127,14 @@ data class Mulligans(
     val taken: Map<PlayerId, Int> = emptyMap(),
     val kept: List<PlayerId> = emptyList(),
     val taking: List<PlayerId> = emptyList(),
+    /** With [StartOptions.simultaneousMulligans]: the players who still choose their companion, before anything else of their opening. */
+    val companions: Map<PlayerId, CompanionQuestion> = emptyMap(),
 )
+
+/** A player's choice of a companion while the others go on with their openings (CR 103.2b): one of [options], whose condition their starting deck
+ * meets, or none; [others] are their companions whose condition it fails. */
+@Serializable
+data class CompanionQuestion(val options: List<ObjectId>, val others: List<ObjectId> = emptyList())
 
 /** The game has begun: the first turn started (CR 103.8). Before that, [Input.StartGame] starts it. */
 val GameState.started: Boolean get() = turn.number > 0
@@ -138,10 +147,11 @@ val GameState.started: Boolean get() = turn.number > 0
  * 1. The starting player (CR 103.1): given, or chosen by the [StartOptions.chooser], or by a player a die roll the host
  *    answers picks (D25). Turn order is seat order from the starting player (CR 103.1, 101.4).
  * 2. Companions (CR 103.2b, 702.139a): in turn order, each player with a companion outside the game whose condition
- *    their starting deck meets may reveal one; the engine checks conditions it can read (`each … card in your starting
- *    deck`) and offers the rest on trust. Sideboards are set aside from
- *    the start (CR 103.2a). A player with no companion among their cards outside the game isn't asked, even when they
- *    don't skip choices they don't have (a companion whose condition fails is still asked about, I-D18).
+ *    their starting deck meets ([Companions]) may reveal one; one chosen beforehand ([StartOptions.companions]) is revealed
+ *    without asking, or, when its condition fails or none was chosen, not at all. The question also names the companions whose condition
+ *    fails ([Decision.ChooseObjects.others]). Sideboards are set aside from the start (CR 103.2a). A player with no companion among their cards
+ *    outside the game isn't asked, even when they don't skip choices they don't have (a companion whose condition fails is still asked about, I-D18).
+ *    With [StartOptions.simultaneousMulligans] the question comes first in that player's own opening (4), so that no hand waits for it.
  * 3. Libraries are shuffled by the host (CR 103.3, D25); each player draws their starting hand (CR 103.5).
  * 4. Mulligans (CR 103.5): the starting player, then each other player in turn order, declares keep or mulligan; then
  *    everyone who chose a mulligan takes it at once: hand shuffled back, a new hand drawn, then as many cards as
@@ -220,7 +230,14 @@ internal object Setup {
             is SetupStage.Declare -> {
                 val m = stage.mulligans
                 require(p !in m.kept) { "$p has kept already" }
-                if (p in m.taking) {
+                val companions = m.companions[p]
+                if (companions != null) {
+                    val chosen = (input.answer as? Answer.Objects)?.chosen ?: throw IllegalArgumentException("Answer with the companion, or none")
+                    require(chosen.size <= 1 && chosen.all { it in companions.options }) { "Choose one of $p's companions, or none" }
+                    recorder.record(Changes.pending(s, null))
+                    chosen.singleOrNull()?.let { reveal(Act(recorder, Asker(emptyList(), "companion")), p, it) }
+                    SetupStage.Declare(m.copy(companions = m.companions - p))
+                } else if (p in m.taking) {
                     // The cards [p]'s last mulligan puts on the bottom (CR 103.5)
                     val hand = s.player(p).hand
                     val n = bottomCount(s, m, p, c.options)
@@ -255,6 +272,9 @@ internal object Setup {
         val c = pending.continuation as? Continuation.Setup ?: return emptyList()
         if (!c.options.simultaneousMulligans || pending.decision.player == player || s.player(player).lost) return emptyList()
         val m = (c.stage as? SetupStage.Declare)?.mulligans ?: return emptyList()
+        m.companions[player]?.let { q ->
+            return (listOf(emptyList<ObjectId>()) + q.options.map { listOf(it) }).map { Input.SetupAnswer(player, Answer.Objects(it)) }
+        }
         return when (player) {
             in m.kept -> emptyList()
             in m.taking -> listOf(Input.SetupAnswer(player, Answer.Objects(s.player(player).hand.take(bottomCount(s, m, player, c.options)))))
@@ -297,7 +317,7 @@ internal object Setup {
         is SetupStage.Conspiracies -> "conspiracies:${stage.asked.size}"
         SetupStage.Shuffle -> "shuffle"
         SetupStage.Draw -> "draw"
-        is SetupStage.Declare -> stage.mulligans.let { "declare:${it.taken.values.sum()}:${it.kept.size}:${it.taking.size}" }
+        is SetupStage.Declare -> stage.mulligans.let { "declare:${it.taken.values.sum()}:${it.kept.size}:${it.taking.size}:${it.companions.size}" }
         is SetupStage.Mulligan -> "mulligan:${stage.mulligans.taken.values.sum()}${stage.player?.let { ":${it.value}" }.orEmpty()}"
         is SetupStage.Bottom -> "bottom:${stage.mulligans.taken.values.sum()}:${stage.done.size}"
         is SetupStage.OpeningHand -> "opening-hand:${stage.done.size}"
@@ -321,8 +341,10 @@ internal object Setup {
             SetupStage.Draw
         }
         SetupStage.Draw -> {
+            // Asked of the starting deck, before anything is drawn from it
+            val companions = if (options.simultaneousMulligans) companionQuestions(act, options) else emptyMap()
             order(act.state).forEach { Actions.draw(act, null, it, handSize(act, it, options)) }
-            SetupStage.Declare(Mulligans())
+            SetupStage.Declare(Mulligans(companions = companions))
         }
         is SetupStage.Declare -> declare(act, stage.mulligans, options)
         is SetupStage.Mulligan -> mulligan(act, stage.mulligans, options, stage.player)
@@ -364,53 +386,45 @@ internal object Setup {
 
     private fun companion(act: Act, asked: List<PlayerId>, options: StartOptions): SetupStage? {
         val player = order(act.state).firstOrNull { it !in asked } ?: return null
-        val candidates = companions(act, player, options)
-        // I-D18: whether a companion's condition is met is the player's to know; a player with no companion among their
-        // cards outside the game (a sideboard, dungeons) isn't asked
-        val hidden = act.hiddenDecides(player, act.state.player(player).outside) { companionAbility(act.state.obj(it)) != null }
-        val chosen = act.chooseObjects(player, null, candidates, 0, 1, "Reveal a companion (CR 103.2b)", hidden)
-        chosen.singleOrNull()?.let { id ->
-            act.show(player, listOf(id), public = true)
-            act.record(Change.ObjectStatusChanged(id, null, arcanum.engine.state.ObjectStatus.RevealedCompanion))
-            act.record(Change.Happened(GameEvent.Revealed(player, listOf(id))))
-        }
-        return SetupStage.RevealCompanion(asked + player)
-    }
-
-    /** The cards [player] owns outside the game with a companion ability whose condition their starting deck meets
-     * (CR 702.139a, b); a condition the engine can't read or tell (a minimum deck size not given) is left to the player. */
-    private fun companions(act: Act, player: PlayerId, options: StartOptions): List<ObjectId> {
-        val all = act.state.player(player).outside
-        val outside = all.filter { companionAbility(act.state.obj(it)) != null }
-        if (outside.isEmpty()) return emptyList()
-        if (outside.any { companionAbility(act.state.obj(it))?.let { c -> c.eachCard != null || c.deck != null } == true }) {
+        val next = SetupStage.RevealCompanion(asked + player)
+        val outside = act.state.player(player).outside.filter { Companions.ability(act.state.obj(it)) != null }
+        if (outside.isEmpty()) return next
+        if (outside.any { id -> Companions.ability(act.state.obj(id))?.let { it.eachCard != null || it.deck != null } == true }) {
             act.show(player, act.state.player(player).library)
         }
-        val snap = Snapshot(act.state)
-        val deck = act.state.player(player).library
-        return outside.filter { id ->
-            val companion = companionAbility(act.state.obj(id)) ?: return@filter true
-            val e = snap.evaluator(player, self = id)
-            companion.eachCard?.let { filter -> deck.all { e.matches(filter, it) } } != false &&
-                companion.deck?.let { meets(it, deck, e, options.minimumDeckSize) } != false
+        // With simultaneous mulligans one still to be asked is asked in their own opening ([companionQuestions])
+        if (options.simultaneousMulligans && player !in options.companions) return next
+        val met = Companions.met(act.state, player, outside, options.minimumDeckSize)
+        val chosen = (if (player in options.companions) met.firstOrNull { it is ObjectId.Card && it.card == options.companions[player] }
+            // I-D18: whether a companion's condition is met is the player's to know; those that fail are named with the question
+            else chooseCompanion(act, player, CompanionQuestion(met, outside - met.toSet()))) ?: return next
+        reveal(act, player, chosen)
+        return next
+    }
+
+    private fun chooseCompanion(act: Act, player: PlayerId, q: CompanionQuestion): ObjectId? {
+        val all = q.options + q.others
+        return act.chooseObjects(player, null, q.options, 0, 1,
+            Decision.ChooseObjects.revealCompanion(all.map { act.state.objOrThrow(it).definition.faces.first().name }),
+            act.hiddenDecides(player, all) { true }, others = q.others).singleOrNull()
+    }
+
+    private fun reveal(act: Act, player: PlayerId, companion: ObjectId) {
+        act.show(player, listOf(companion), public = true)
+        act.record(Change.ObjectStatusChanged(companion, null, arcanum.engine.state.ObjectStatus.RevealedCompanion))
+        act.record(Change.Happened(GameEvent.Revealed(player, listOf(companion))))
+    }
+
+    /** With [StartOptions.simultaneousMulligans]: whom to ask about a companion in their own opening, those who chose none beforehand and whom
+     * [companion] would ask, while each library is still the whole starting deck. */
+    private fun companionQuestions(act: Act, options: StartOptions): Map<PlayerId, CompanionQuestion> = buildMap {
+        for (player in order(act.state)) if (player !in options.companions) {
+            val outside = act.state.player(player).outside.filter { Companions.ability(act.state.obj(it)) != null }
+            if (outside.isEmpty()) continue
+            val met = Companions.met(act.state, player, outside, options.minimumDeckSize)
+            if (met.isNotEmpty() || act.asksAnyway(player, act.hiddenDecides(player, outside) { true })) put(player, CompanionQuestion(met, outside - met.toSet()))
         }
     }
-
-    /** Whether [deck] meets a companion condition on the starting deck as a whole (CR 702.139a); null when it can't be told (the
-     * format's minimum deck size not given). */
-    private fun meets(condition: DeckCondition, deck: List<ObjectId>, e: Evaluator, minimumDeckSize: Int?): Boolean? = when (condition) {
-        // CR 100.2a, b
-        is DeckCondition.MoreThanMinimumSize -> minimumDeckSize?.let { deck.size >= it + condition.extra }
-        // CR 201.2: cards with the same name, a split card's full name included
-        is DeckCondition.DifferentNames -> deck.filter { e.matches(condition.cards, it) }.map { e.characteristics(it)?.name }
-            .let { names -> names.distinct().size == names.size }
-        // CR 205.2a: one card type that every one of them has (none or one card: met)
-        is DeckCondition.ShareACardType -> deck.filter { e.matches(condition.cards, it) }.map { e.characteristics(it)?.types.orEmpty().toSet() }
-            .let { types -> types.isEmpty() || types.reduce { a, b -> a intersect b }.isNotEmpty() }
-    }
-
-    private fun companionAbility(o: GameObject?): Keyword.CompanionAbility? =
-        o?.definition?.faces?.flatMap { it.abilities }?.filterIsInstance<Keyword.CompanionAbility>()?.firstOrNull()
 
     // ---- CR 103.6
 
@@ -473,6 +487,11 @@ internal object Setup {
         val player = (if (own) order(s).firstOrNull { it !in m.kept } else order(s).firstOrNull { it !in m.kept && it !in m.taking })
             // CR 103.6: opening-hand actions, once nobody takes a mulligan any more
             ?: return if (order(s).none { it in m.taking }) SetupStage.OpeningHand() else SetupStage.Mulligan(m)
+        // The host variant: their companion first (CR 103.2b)
+        m.companions[player]?.let { q ->
+            chooseCompanion(act, player, q)?.let { reveal(act, player, it) }
+            return SetupStage.Declare(m.copy(companions = m.companions - player))
+        }
         // The host variant: the cards [player]'s last mulligan puts on the bottom (CR 103.5), before their next declaration
         if (own && player in m.taking) {
             bottomOf(act, m, player, options)

@@ -327,6 +327,22 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         together = mutableListOf()
     }
 
+    // cr 45
+    /** How deep [atOnce] is: state triggers wait while it isn't 0. */
+    internal var parts = 0
+        private set
+
+    /** Runs [block], whose changes are the parts of one event that happen at the same time (permanents phasing in and out, CR 502.1, 702.26; an exchange,
+     * CR 701.12): the game is never as it is between two of them, so the state triggers (CR 603.8) and the designations a condition gives (CR 702.195a) are
+     * looked for once, after the last. A block that stops for a decision looks for none: it is run again once answered (D29). */
+    fun <T> atOnce(block: () -> T): T {
+        val before = changes.size
+        parts++
+        val made = try { block() } finally { parts-- }
+        if (parts == 0 && changes.size > before) arcanum.engine.trigger.Triggers.afterAll(this)
+        return made
+    }
+
     /** Applies and keeps [change] as it is, finding no triggers: for bookkeeping that follows a change
      * ([arcanum.engine.action.LibraryPlaces.follow]). */
     fun append(change: Change) {

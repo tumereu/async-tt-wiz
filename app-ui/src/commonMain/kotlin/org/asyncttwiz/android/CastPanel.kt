@@ -837,7 +837,7 @@ private fun modeText(mode: arcanum.engine.decision.ModeOption) = mode.text
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ManaSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ManaPayment) {
-    Section("Mana · ${decision.cost}", choiceHint(decision, desktopLayout())) {
+    Section("Mana · ${org.asyncttwiz.automatum.ManaWays.costText(decision)}", choiceHint(decision, desktopLayout())) {
         // STK-024 (owner 2026-11-14): never a chip naming the cards a source's cost uses
         val groups = ManaPicks.groups(decision).filterNot { ManaPicks.usesObjects(it.first()) }
         val viewer = LocalChoiceFrame.current.viewer
@@ -887,7 +887,7 @@ fun ManaSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, deci
 @Composable
 private fun PaymentLine(cast: CastController, play: TableBoard) {
     val payment = cast.payment ?: return
-    val due = payment.cost.toString()
+    val due = org.asyncttwiz.automatum.ManaWays.costText(payment)
     if (due.isEmpty()) return
     val viewer = LocalChoiceFrame.current.viewer
     val payer = payment.player
@@ -1090,6 +1090,8 @@ fun targetTitle(d: Decision.Targets, phrase: String? = null, changeTo: String? =
 fun targetPrompt(d: Decision.Targets, phrase: String? = null, changeTo: String? = null): String {
     if (d.slot == Decision.Targets.CHANGED_TARGET) return "choose the target to change to " + (changeTo
         ?: Faults.placeholder("CastPanel", "changed target without what it changes to", "this creature", mapOf("decision" to d.id.value)))
+    // STK-047, CR 115.7f: other targets for a divided amount: which gets which goes by the order they are picked in
+    if (d.amounts.isNotEmpty()) return targetPrompt(d.copy(amounts = emptyList()), phrase, changeTo) + ", first the one for " + d.amounts.joinToString(", then for ")
     phrase?.trim()?.takeIf { it.isNotEmpty() }?.let { return "choose ${it.replaceFirstChar { c -> c.lowercase() }}" }
     if (loggedSlotPrompts.add(d.id.value)) AppLog.info("cast", "Target prompt of ${d.id.value} from its slot \"${d.slot}\": no printed phrase")
     val slot = d.slot.substringBefore(':').substringBefore('@')

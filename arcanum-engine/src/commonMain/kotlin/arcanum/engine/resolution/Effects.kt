@@ -317,13 +317,15 @@ internal object Effects {
                 val all = onBattlefield(scope, effect.objects)
                 val indirect = arcanum.engine.action.Phasing.attachedTo(act.state, all)
                 val phased = all - indirect
-                arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect)
                 // reaudit cr 01: each phases in during the untap step of the player who controls it now (CR 502.1, 702.26a)
                 val controllers = phased.associateWith { act.controllerOf(it) }
-                phased.forEach {
-                    Actions.tapStatus(act, it, StatusFlag.PhasedOut, true, listOf(Meaning.PhasedOut))
-                    controllers[it]?.let { p -> arcanum.engine.action.Phasing.phasedOutUnder(act.recorder, it, p) }
-                    if (until != null) arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, arcanum.engine.state.ObjectStatus.HeldPhasedOut)?.let(act::record)
+                act.recorder.atOnce { // cr 45, CR 603.8
+                    arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect)
+                    phased.forEach {
+                        Actions.tapStatus(act, it, StatusFlag.PhasedOut, true, listOf(Meaning.PhasedOut))
+                        controllers[it]?.let { p -> arcanum.engine.action.Phasing.phasedOutUnder(act.recorder, it, p) }
+                        if (until != null) arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, arcanum.engine.state.ObjectStatus.HeldPhasedOut)?.let(act::record)
+                    }
                 }
                 // dmu: "It can't phase in for as long as you control this Saga" (CR 611.2b: if you no longer control it, the hold does nothing)
                 effect.whileYouControl?.let { scope.objects(it).firstOrNull() }?.let { source ->
@@ -342,15 +344,17 @@ internal object Effects {
             // m21: nor while an effect says it can't phase in (CR 702.26a)
             is Effect.PhaseIn -> scope.objects(effect.objects).filter { act.state.obj(it)?.phasedOut == true && !cantPhaseIn(act.state, it) }
                 .takeIf { act.view().game.rules.none { it.mechanic == Mechanic.PermanentsCantPhaseIn } }.orEmpty().also { phasing ->
-                phasing.forEach {
-                    arcanum.engine.action.Phasing.unattachFromGone(act.recorder, it)
-                    Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
-                    arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
-                    arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
-                    arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(act::record)
+                act.recorder.atOnce { // cr 45, CR 603.8
+                    phasing.forEach {
+                        arcanum.engine.action.Phasing.unattachFromGone(act.recorder, it)
+                        Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
+                        arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
+                        arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
+                        arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(act::record)
+                    }
+                    // m21: what phased out with them phases in with them (CR 702.26g)
+                    arcanum.engine.action.Phasing.phaseInAttached(act.recorder, phasing)
                 }
-                // m21: what phased out with them phases in with them (CR 702.26g)
-                arcanum.engine.action.Phasing.phaseInAttached(act.recorder, phasing)
             }
             // A mark goes only where it can live (a warped or plotted card in exile, CR 702.185b, 702.170c; a suspected permanent, 701.60b)
             is Effect.Mark -> {
@@ -570,12 +574,14 @@ internal object Effects {
                 // mh3 sweep: a player who can't gain (or lose) life can't make an exchange that would raise (or lower) their life total: it
                 // doesn't happen for either player (CR 119.7, 119.8)
                 if (!canExchangeLife(act, a, lb - la) || !canExchangeLife(act, b, la - lb)) return
-                val before = act.recorder.changes.size
-                setLife(scope, a, lb)
-                // cr 31, CR 701.12c: what the first player really lost, after what replaced or modified their gain or loss
-                scope.bind(effect.lostBind, NamedValue.Number(act.recorder.changes.drop(before).filterIsInstance<Change.Life>()
-                    .filter { it.player == a && Meaning.LifeLost in it.meanings }.sumOf { (it.before - it.after).coerceAtLeast(0) }))
-                setLife(scope, b, la)
+                act.recorder.atOnce { // cr 45, CR 701.12, 603.8
+                    val before = act.recorder.changes.size
+                    setLife(scope, a, lb)
+                    // cr 31, CR 701.12c: what the first player really lost, after what replaced or modified their gain or loss
+                    scope.bind(effect.lostBind, NamedValue.Number(act.recorder.changes.drop(before).filterIsInstance<Change.Life>()
+                        .filter { it.player == a && Meaning.LifeLost in it.meanings }.sumOf { (it.before - it.after).coerceAtLeast(0) }))
+                    setLife(scope, b, la)
+                }
             }
             // inr chunk 08: "Exchange target opponent's life total with this creature's toughness." (CR 701.12g; nothing without both, 701.12a)
             is Effect.ExchangeLifeWithStat -> {
@@ -585,10 +591,12 @@ internal object Effects {
                 val life = act.state.player(p).life
                 val stat = scope.value(Value.Of(effect.property, effect.creature, arcanum.api.Combine.Single))
                 if (!canExchangeLife(act, p, stat - life)) return // mh3 sweep: CR 119.7, 119.8
-                setLife(scope, p, stat)
-                val set = if (effect.property == arcanum.api.NumericProperty.Power) Mechanic.SetPowerToughness(Value.Fixed(life), null)
-                    else Mechanic.SetPowerToughness(null, Value.Fixed(life))
-                applyMechanics(scope, listOf(set), Affected.Objects(effect.creature), Duration.Indefinitely, null, locked = listOf(id))
+                act.recorder.atOnce { // cr 45, CR 701.12, 603.8
+                    setLife(scope, p, stat)
+                    val set = if (effect.property == arcanum.api.NumericProperty.Power) Mechanic.SetPowerToughness(Value.Fixed(life), null)
+                        else Mechanic.SetPowerToughness(null, Value.Fixed(life))
+                    applyMechanics(scope, listOf(set), Affected.Objects(effect.creature), Duration.Indefinitely, null, locked = listOf(id))
+                }
             }
             is Effect.SpellGets -> scope.objects(effect.objects).forEach { id ->
                 // CR 400.7d: the effect follows the spell onto the battlefield
@@ -2184,10 +2192,12 @@ internal object Effects {
         val ca = scope.act.controllerOf(a) ?: return
         val cb = scope.act.controllerOf(b) ?: return
         if (ca == cb) return
-        applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(a),
-            extra = mapOf(EXCHANGE to NamedValue.Players(listOf(cb))))
-        applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(b),
-            extra = mapOf(EXCHANGE to NamedValue.Players(listOf(ca))))
+        scope.act.recorder.atOnce { // cr 45, CR 701.12, 603.8
+            applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(a),
+                extra = mapOf(EXCHANGE to NamedValue.Players(listOf(cb))))
+            applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(b),
+                extra = mapOf(EXCHANGE to NamedValue.Players(listOf(ca))))
+        }
     }
 
     private const val EXCHANGE = "\$new-controller"
@@ -2217,18 +2227,16 @@ internal object Effects {
         }
     }
 
-    /** cr 05: a divided amount after its targets changed (CR 115.7f, 707.10c): a target kept keeps its share, a new one takes the share of
-     * the one it replaced. */
+    /** cr 45: a divided amount after its targets changed (CR 115.7f, 707.10c): the division stays with the targets' places, so the target now at a place has the
+     * share of the one that was there, also when that one is now at another place (CR 115.7e: two targets swapped). */
     internal fun movedShares(divided: List<arcanum.engine.state.DividedShare>, before: Map<String, List<TargetRef>>,
                              after: Map<String, List<TargetRef>>): List<arcanum.engine.state.DividedShare> {
         if (divided.isEmpty() || before == after) return divided
         return divided.filter { it.slot !in after } + after.flatMap { (slot, refs) ->
             val shares = divided.filter { it.slot == slot }
-            val old = before[slot].orEmpty()
-            val gone = old.filter { it !in refs }.iterator()
-            refs.mapNotNull { ref ->
-                val from = if (ref in old) ref else if (gone.hasNext()) gone.next() else return@mapNotNull null
-                shares.firstOrNull { it.target == from }?.let { arcanum.engine.state.DividedShare(slot, ref, it.amount) }
+            refs.mapIndexedNotNull { place, ref ->
+                val was = before[slot].orEmpty().getOrNull(place) ?: return@mapIndexedNotNull null
+                shares.firstOrNull { it.target == was }?.let { arcanum.engine.state.DividedShare(slot, ref, it.amount) }
             }
         }
     }

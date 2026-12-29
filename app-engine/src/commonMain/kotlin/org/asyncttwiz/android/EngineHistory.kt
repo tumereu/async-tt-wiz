@@ -285,7 +285,7 @@ object EngineEventText {
                 // STK-182: a way to pay a cost by what its payer does: "Bob chose to sacrifice a creature"
                 ?: wayWords(a.chosen, who == "You")?.let { "$who chose to $it$secretly$assumed" }
                 ?: "$who chose ${chosenWords(decision, a, ::objects, ::player)}$secretly$assumed"
-            is Answer.ManaPayment -> "$who paid ${(decision as? Decision.ManaPayment)?.cost ?: "mana"}$assumed"
+            is Answer.ManaPayment -> "$who paid ${(decision as? Decision.ManaPayment)?.let(org.asyncttwiz.automatum.ManaWays::costText) ?: "mana"}$assumed"
             is Answer.Targets -> if (a.chosen.isEmpty()) "$who chose no targets$assumed"
                 else "$who targeted ${listed(a.chosen.map { t -> target(t, state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text })}$assumed"
             is Answer.Keep -> "$who kept ${obj(a.kept).text}$assumed"

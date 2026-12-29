@@ -31,6 +31,21 @@ class TargetPromptTest {
         assertEquals("Choose the target to change to Lure Mite", TablePick.Targets(change, changeTo = "Lure Mite").title)
     }
 
+    // STK-047 (CR 115.7f): new targets for a divided amount: the title says which amount each gets, in the order they are picked
+    @Test fun newTargetsForADividedAmountSayWhichGetsWhich() {
+        assertEquals("Choose one or two targets, first the one for 3, then for 1",
+            targetTitle(targets("any", 2, 2).copy(amounts = listOf(3, 1)), "one or two targets"))
+    }
+
+    // STK-024 (CR 601.2b, 118.13a): a payment says every cost that pays it
+    @Test fun aPaymentNamesTheCostsThatPayIt() {
+        fun cost(text: String) = arcanum.api.ManaCost.parse(text)!!
+        val payment = Decision.ManaPayment(DecisionId("p"), PlayerId("alice"), null, cost("{W/B}"), emptyList(), emptyList(), orCosts = listOf(cost("{U}")))
+        assertEquals("Pay {W/B} or {U}", choiceWhat(payment))
+        assertEquals("Pay {W/B}", choiceWhat(payment.copy(orCosts = emptyList())))
+        assertEquals("Not enough mana to pay {W/B} or {U}.", CastSessions.notPaid(payment))
+    }
+
     // STK-264: without the name of what it changes to, the stand-in is reported as a fault (owner rule 2026-11-11: placeholder text)
     @Test fun aChangedTargetWithoutWhatItChangesToIsAFault() {
         val reported = mutableListOf<org.asyncttwiz.protocol.Fault>()

@@ -227,7 +227,7 @@ fun choiceWhat(decision: Decision): String = when (decision) {
         else -> "Choose ${decision.min}–${decision.max}"
     }
     is Decision.Announce -> "Choose ${decision.name}"
-    is Decision.ManaPayment -> "Pay ${decision.cost}"
+    is Decision.ManaPayment -> "Pay ${org.asyncttwiz.automatum.ManaWays.costText(decision)}"
     // STK-285: "Cast it?", "Pay {2}?", a keyword's name
     is Decision.May -> MayTitles.of(decision)
     is Decision.ChooseObjects -> ObjectsShape.of(decision).title

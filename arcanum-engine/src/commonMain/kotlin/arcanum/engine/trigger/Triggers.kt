@@ -597,13 +597,17 @@ internal object Triggers {
     }
 
     private fun withoutMuted(state: GameState, view: View, change: Change, muting: List<arcanum.engine.view.AppliedMechanic>): Change? {
-        if (muting.isEmpty() || change !is Change.ZoneChange) return change
-        val kept = change.moves.filter { mv ->
-            muting.none { applied ->
-                val e = Evaluator(ViewBoard(state, view), Context(applied.controller, applied.source, applied.names))
-                EventMatcher.instances(e, (applied.mechanic as Mechanic.EventDoesntTrigger).event, Change.ZoneChange(listOf(mv))).isNotEmpty()
-            }
+        if (muting.isEmpty()) return change
+        fun muted(part: Change) = muting.any { applied ->
+            val e = Evaluator(ViewBoard(state, view), Context(applied.controller, applied.source, applied.names))
+            EventMatcher.instances(e, (applied.mechanic as Mechanic.EventDoesntTrigger).event, part).isNotEmpty()
         }
+        // m15 chunk 10: a token enters as it is created (CR 603.6a, 701.7a); only its entering is muted, not "whenever you create a token"
+        if (change is Change.Created) return change.copy(objects = change.objects.map { p ->
+            if (muted(change.copy(objects = listOf(p)))) p.copy(entersSilently = true) else p
+        })
+        if (change !is Change.ZoneChange) return change
+        val kept = change.moves.filter { mv -> !muted(Change.ZoneChange(listOf(mv))) }
         return when {
             kept.size == change.moves.size -> change
             kept.isEmpty() -> null

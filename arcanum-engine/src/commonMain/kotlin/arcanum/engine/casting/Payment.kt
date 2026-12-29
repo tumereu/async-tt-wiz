@@ -555,7 +555,7 @@ internal object Payment {
             val after = moving.map { m -> m.ids.flatMap { moved.all(it) } }
             moving.forEachIndexed { i, m ->
                 m.preBind?.let { bound[it] = NamedValue.Objects(m.ids) }
-                m.postBind?.let { bound[it] = NamedValue.Objects(after[i]) }
+                m.postBind?.let { bound[it] = moved.named(m.ids) }
             }
             return after
         }
@@ -742,9 +742,9 @@ internal object Payment {
             }
             is CostPart.Mill -> {
                 val n = eval.value(part.count).coerceAtLeast(0) // cr 30, CR 107.1b
-                val ids = s.cardsIn(Zone.Library, player).take(n)
-                if (ids.size < n) refuse("Not enough cards to mill")
-                move(ids, Zone.Graveyard, listOf(Meaning.Milled), null, null)
+                if (s.cardsIn(Zone.Library, player).size < n) refuse("Not enough cards to mill")
+                // cr 39, CR 701.17a, 614.1a: milling as any other: what replaces it applies ("they mill twice that many cards instead")
+                Actions.mill(act, cause, player, n).keys.forEach { id -> snap.snapshot(id)?.let { snapshots += it } }
             }
             // Reminder text the definition can't express: left to the players (P4)
             is CostPart.Manual, is CostPart.Repeated -> Unit

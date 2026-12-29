@@ -1,0 +1,1 @@
+2: Rules fixes: life gained from lifelink counts when the same damage would take you to 0, an evoked creature another player has taken is sacrificed, only the player who now controls a hideaway permanent may look at its card, and backup no longer passes on what a copy added.

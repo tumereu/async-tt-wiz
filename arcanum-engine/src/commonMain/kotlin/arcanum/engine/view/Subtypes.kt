@@ -98,8 +98,8 @@ object Subtypes {
         Subtype("Mountain") to Color.Red, Subtype("Forest") to Color.Green,
     )
 
-    /** tla: how many creature types a changeling counts as having (CR 205.3m lists over 250; more than any "to a maximum of"). */
-    const val creatureTypeCount: Int = 250
+    /** tla: how many creature types a changeling counts as having: all of them (CR 702.73a, 205.3m; cr 40: counted, not a round number). */
+    val creatureTypeCount: Int get() = creatureTypes.size
 
     // cr 38
     /** Whether [subtype] is an existing creature type, one a player may choose when told to choose a creature type (CR 205.3e, 205.3m). */

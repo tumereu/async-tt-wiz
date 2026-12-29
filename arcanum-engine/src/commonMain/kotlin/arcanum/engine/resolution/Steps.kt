@@ -161,16 +161,16 @@ internal object Steps {
             }
             // CR 608.2c: the steps' zone changes happen at once
             is Step.Simultaneously -> act.recorder.countersTogether { together(scope) { run(scope, step.steps) } }
-            is Step.Bind -> scope.bind(step.bind, NamedValue.Objects(scope.objects(step.objects)))
+            is Step.Bind -> scope.bind(step.bind, NamedValue.Objects(scope.objects(step.objects), merged = scope.eval().mergedMoved(step.objects)))
             is Step.Pay -> pay(scope, step)
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
-                // war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill
-                // three cards" with two there): not asked, the choice is no
-                val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
-                if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.cardsIn(arcanum.api.Zone.Library, player).size) return
+                if (cantMill(scope, player, step)) return
                 if (nothingToCast(scope, step.steps)) return
+                // dtk chunk 09: nor whether to look at nothing ("You may look at each face-down creature …" with none)
+                val look = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.LookAt
+                if (look != null && scope.objects(look.objects).isEmpty()) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -206,7 +206,7 @@ internal object Steps {
 
     /** [group] with each object and player once. */
     private fun distinct(group: NamedValue): NamedValue = when (group) {
-        is NamedValue.Objects -> NamedValue.Objects(group.ids.distinct())
+        is NamedValue.Objects -> group.copy(ids = group.ids.distinct())
         is NamedValue.Targets -> NamedValue.Targets(group.refs.distinct())
         else -> group
     }
@@ -268,6 +268,13 @@ internal object Steps {
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
     }
 
+    /** war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill three cards"
+     * with two there): not asked, the choice is no. */
+    private fun cantMill(scope: Scope, player: PlayerId, may: Step.May): Boolean {
+        val mill = (may.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return false
+        return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > scope.act.state.cardsIn(arcanum.api.Zone.Library, player).size
+    }
+
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
         val saved = scope.actor
         scope.actor = player
@@ -301,7 +308,7 @@ internal object Steps {
         val moved = Actions.move(act, cause, moving.flatMap { it.moves }, noRegeneration = moving.any { it.noRegeneration })
         moving.forEach { b ->
             b.destroyed?.let { name -> b.scope.bind(name, NamedValue.Objects(b.moves.map { it.id }.filter { it in moved })) }
-            b.scope.bind(b.postBind, NamedValue.Objects(b.moves.flatMap { moved.all(it.id) }))
+            b.scope.bind(b.postBind, moved.named(b.moves.map { it.id }))
         }
         moving.forEach { b -> b.then?.invoke(moved) }
     }
@@ -322,8 +329,8 @@ internal object Steps {
                 }
             }.let { ids ->
                 // cr 04, CR 713.8c, e: the cards one merged or melded permanent became are one object that moved, the same done to each of them
-                if (each.objects is arcanum.api.Objects.Bound && step.steps.none(::casts)) arcanum.engine.query.Merges.units(scope.act.state, ids) else ids.map { listOf(it) }
-            }.map { NamedValue.Objects(it) }
+                if (scope.eval().mergedMoved(each.objects) && step.steps.none(::casts)) arcanum.engine.query.Merges.units(scope.act.state, ids) else ids.map { listOf(it) }
+            }.map { NamedValue.Objects(it, merged = it.size > 1) }
             is Each.Players -> {
                 val players = scope.players(each.players)
                 val start = step.startingWith?.let { scope.players(it).firstOrNull() } ?: scope.act.state.turn.active
@@ -396,7 +403,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (nothingToCast(sc, s.steps)) return@filter false
+                if (cantMill(sc, player, s) || nothingToCast(sc, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
@@ -466,7 +473,7 @@ internal object Steps {
     fun group(parts: List<NamedValue>): NamedValue? {
         if (parts.isEmpty()) return null
         return when (val first = parts.firstOrNull { it is NamedValue.Targets } ?: parts.first()) {
-            is NamedValue.Objects -> NamedValue.Objects(parts.filterIsInstance<NamedValue.Objects>().flatMap { it.ids })
+            is NamedValue.Objects -> parts.filterIsInstance<NamedValue.Objects>().let { all -> NamedValue.Objects(all.flatMap { it.ids }, merged = all.any { it.merged }) }
             is NamedValue.Players -> NamedValue.Players(parts.filterIsInstance<NamedValue.Players>().flatMap { it.ids }.distinct())
             // soi chunk 06: what damage was dealt to can be objects in one repetition, players too in another ([Effect.DealDamage.postBind])
             is NamedValue.Targets -> NamedValue.Targets(parts.flatMap { p ->
@@ -739,7 +746,9 @@ internal object Steps {
                     m.copy(countersBy = m.countersBy + Triple(modification.kind, e.value(modification.amount), scope.actor))
                 else m.copy(counters = m.counters + (modification.kind to e.value(modification.amount)))
             // cr 03: the marks it enters with ("tribute paid", CR 702.104b)
-            is Modification.EntersMarked -> if (m.to in arcanum.api.MarkRules.of(modification.mark).zones) m.copy(marks = m.marks + modification.mark) else m
+            // cr 44: with counters it asks for, only once those are known to be put
+            is Modification.EntersMarked -> if (m.to !in arcanum.api.MarkRules.of(modification.mark).zones) m
+                else modification.ifPut?.let { m.copy(marksIfPut = m.marksIfPut + Triple(modification.mark, it, scope.actor)) } ?: m.copy(marks = m.marks + modification.mark)
             is Modification.EntersUnderControlOf -> e.players(modification.players).firstOrNull()?.let { m.under(it) } ?: m
             is Modification.EntersWithAbilities -> m.copy(abilities = m.abilities + modification.abilities)
             // mh3: what it enters as, chosen as it enters ("it becomes your choice of a 3/3 creature with flying, …", CR 614.12)

@@ -1,0 +1,1 @@
+2: When a card lets you cast a card with morph or disguise, you can now cast it face down for {3}, and you are asked which cost to pay.

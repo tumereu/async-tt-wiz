@@ -218,7 +218,7 @@ class DgmChunk03GatesAndTheMazeTest {
                 Step.Do(Effect.Search(Players.You, ObjectFilter.Sub(Subtype("Gate")), max = n(1), zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield))),
                 Step.Do(Effect.Shuffle(Players.You)),
-                Step.If(Condition.Compare(Value.CountDistinct(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Sub(Subtype("Gate")), you))), SharedQuality.Name),
+                Step.If(Condition.Compare(Value.CountDiffering(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Sub(Subtype("Gate")), you))), SharedQuality.Name),
                     Comparison.AtLeast, n(10)), then = listOf(Step.Do(Effect.WinGame(Players.You)))),
             ),
             rules = anyTime,

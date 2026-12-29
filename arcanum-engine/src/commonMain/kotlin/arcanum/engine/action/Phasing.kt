@@ -47,7 +47,10 @@ internal object Phasing {
             is TargetRef.Object -> s.obj(host.id) != null
             is TargetRef.Player -> !s.player(host.id).lost
         }
-        if (!there) recorder.record(Change.Attached(id, o.attachedTo, null, o.timestamp, o.timestamp))
+        if (there) return
+        recorder.record(Change.Attached(id, o.attachedTo, null, o.timestamp, o.timestamp))
+        // cr 44, CR 702.103g: a bestowed Aura that phases in unattached ceases to be bestowed
+        arcanum.engine.sba.StateBasedActions.Bestow.cease(recorder, id)
     }
 
     /** [indirect] phase out with the permanents they are attached to (CR 702.26g). */

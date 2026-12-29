@@ -50,7 +50,8 @@ internal object Casts {
             if (named) matchingFaces(scope, effect.resultingSpell, id, caster, within, play) else null,
             fusedFits(scope, effect.resultingSpell, id, caster, within), prototypeFits(scope, effect.resultingSpell, id, caster, within),
             // an alternative cost, so not on terms that are one already (CR 118.9a)
-            !effect.withoutPaying && effect.cost == null && bestowFits(scope, effect.resultingSpell, id, caster, within))
+            !effect.withoutPaying && effect.cost == null && bestowFits(scope, effect.resultingSpell, id, caster, within),
+            !effect.withoutPaying && effect.cost == null && faceDownFits(scope, effect.resultingSpell, id, caster, within))
         // cr 42: [now]: with the targets and costs it needs there too, or as a land
         fun castable(id: ObjectId, within: Pair<arcanum.api.NumericProperty, Int>?, now: Boolean): Boolean {
             val o = act.state.obj(id) ?: return false
@@ -130,14 +131,17 @@ internal object Casts {
     }
 
     /** How a card may be cast by an effect for some spells only, by the spell each way makes of it (CR 601.3e): as one of [faces] (null: any), and
-     * [fused], [prototyped] or [bestowed]. */
-    private class Ways(val faces: List<Int>?, val fused: Boolean, val prototyped: Boolean, val bestowed: Boolean) {
-        val none: Boolean get() = faces != null && faces.isEmpty() && !fused && !prototyped && !bestowed
+     * [fused], [prototyped] or [bestowed], or [faceDown] with morph or disguise. */
+    private class Ways(val faces: List<Int>?, val fused: Boolean, val prototyped: Boolean, val bestowed: Boolean, val faceDown: Boolean) {
+        val none: Boolean get() = faces != null && faces.isEmpty() && !fused && !prototyped && !bestowed && !faceDown
 
         fun has(face: Int): Boolean = faces == null || face in faces
 
         /** With [face] the only one. */
-        fun only(face: Int) = Ways(listOf(face), fused, prototyped, bestowed)
+        fun only(face: Int) = Ways(listOf(face), fused, prototyped, bestowed, faceDown = false)
+
+        /** Only face down. */
+        fun onlyFaceDown() = Ways(emptyList(), fused = false, prototyped = false, bestowed = false, faceDown = faceDown)
     }
 
     /** What [castOne] did with a card: cast it as [spell], or played it as a land (null). */
@@ -157,18 +161,22 @@ internal object Casts {
             val castable = arcanum.engine.casting.Legality.castableFaces(o).filter { face -> face !in lands && ways.has(face) &&
                 canBeCast(scope, effect, caster, id, ways.only(face)) }
             val either = (lands + castable).sorted()
-            val names = either.map { o.definition.faces[it].name }
-            // It is played either way, so everyone sees it as the player chooses
-            act.show(caster, listOf(id), public = true)
+            // cr 44, CR 702.37c: a land with morph may be cast face down instead
+            val faceDown = ways.faceDown && canBeCast(scope, effect, caster, id, ways.onlyFaceDown())
+            val names = either.map { o.definition.faces[it].name } + if (faceDown) listOf("${o.definition.faces.first().name} (cast face down)") else emptyList()
+            // It is played either way, so everyone sees it as the player chooses; cr 44: not when it could be cast face down
+            act.show(caster, listOf(id), public = !faceDown)
             // A card's only face is no choice, for a player asked every choice either (Act.asksEvery)
-            val name = if (arcanum.engine.casting.Legality.castableFaces(o).size == 1) names.single() else act.chooseOption(caster, id, names)
+            val name = if (names.size == 1 && arcanum.engine.casting.Legality.castableFaces(o).size == 1) names.single() else act.chooseOption(caster, id, names)
+            if (faceDown && name == names.last()) return castAs(act, scope, effect, caster, id, ways.onlyFaceDown())?.let(::Played)
             val face = either.getOrNull(names.indexOf(name)) ?: throw IllegalArgumentException("Not one of $names")
             if (face !in lands) return castAs(act, scope, effect, caster, id, ways.only(face))?.let(::Played)
             playLand(scope, caster, id, face)
             return Played(null)
         }
         val mark = act.recorder.changes.size
-        act.show(caster, listOf(id), public = true)
+        // cr 44, CR 708.4: one that may be cast face down is seen only by its caster until it is on the Stack face up
+        act.show(caster, listOf(id), public = !ways.faceDown)
         // A card that turns out not to be castable isn't shown: a hidden one stays hidden
         castAs(act, scope, effect, caster, id, ways)?.let { return Played(it) }
         act.recorder.rollback(mark)
@@ -186,7 +194,8 @@ internal object Casts {
             else -> p
         } }) }
         return arcanum.engine.casting.Casting.castByEffect(by, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType, effect.costChange,
-            onlyFaces = ways.faces, keyword = effect.keyword, fusedAllowed = ways.fused, prototypedAllowed = ways.prototyped, bestowedAllowed = ways.bestowed)
+            onlyFaces = ways.faces, keyword = effect.keyword, fusedAllowed = ways.fused, prototypedAllowed = ways.prototyped, bestowedAllowed = ways.bestowed,
+            faceDownAllowed = ways.faceDown)
     }
 
     /** Whether [castAs] would cast it: not without a legal target or the objects or mana for a cost it needs (CR 601.2c, 601.2h, 118.3). Tried on a copy of
@@ -246,13 +255,21 @@ internal object Casts {
         scope.act.view()[id]?.characteristics?.abilities.orEmpty().any { it.ability is arcanum.api.Keyword.Bestow } &&
             changedFits(scope, given, id, caster, within, arcanum.api.Keyword.Bestow.Kind)
 
-    /** Whether the spell [id] is when [caster] casts it by [keyword], which changes its characteristics, matches [given] and is [within] a total. */
+    /** cr 44: whether [id], a card with morph or disguise, may be cast face down by this effect, as far as the 2/2 creature spell it then is goes
+     * (CR 702.37c, 702.168b, 601.3e). */
+    private fun faceDownFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
+                             within: Pair<arcanum.api.NumericProperty, Int>? = null): Boolean =
+        arcanum.engine.casting.Legality.alternativeCosts(arcanum.engine.casting.Snapshot(scope.act.state, viewOf = { scope.act.view() }), id, caster)
+            .firstOrNull { it.second.faceDown }?.second?.keyword?.let { changedFits(scope, given, id, caster, within, it, faceDown = true) } == true
+
+    /** Whether the spell [id] is when [caster] casts it by [keyword], which changes its characteristics ([faceDown]: morph, disguise), matches [given] and
+     * is [within] a total. */
     private fun changedFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
-                            within: Pair<arcanum.api.NumericProperty, Int>?, keyword: arcanum.api.KeywordKind): Boolean {
+                            within: Pair<arcanum.api.NumericProperty, Int>?, keyword: arcanum.api.KeywordKind, faceDown: Boolean = false): Boolean {
         if (given == null && within == null) return true
         val e = scope.eval()
         val filter = given?.let { arcanum.engine.casting.Legality.asResultingSpell(it) }
-        return arcanum.engine.casting.Legality.asSpellMatches(scope.act.state, caster, id, 0, alternative = keyword) { board, spell ->
+        return arcanum.engine.casting.Legality.asSpellMatches(scope.act.state, caster, id, 0, faceDown = faceDown, alternative = keyword) { board, spell ->
             val on = arcanum.engine.query.Evaluator(board, e.ctx)
             (filter == null || on.matches(filter, spell)) && (within == null || on.property(within.first, spell) <= within.second)
         }

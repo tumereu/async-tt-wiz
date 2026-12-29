@@ -121,7 +121,7 @@ class OneChunk09EffectsTest {
             Mechanic.SetPowerToughness(n(9), n(9)),
             Mechanic.LoseAbilities(),
             Mechanic.GainAbilities(listOf(Keyword.Indestructible, Keyword.Toxic(9)))), Affected.Objects(Objects.Self), Duration.Indefinitely)),
-            rules = anyTime.copy(condition = Condition.Compare(Value.CountDistinct(Objects.Each(or(
+            rules = anyTime.copy(condition = Condition.Compare(Value.CountDiffering(Objects.Each(or(
                 and(ObjectFilter.Super(Supertype.Basic), land, you), and(sub("Sphere"), land, you), and(sub("Locus"), land, you))), SharedQuality.Name),
                 Comparison.AtLeast, n(9)))),
     )

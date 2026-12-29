@@ -48,14 +48,9 @@ internal object Mutate {
     const val UNDER: String = "under"
 
     /** CR 702.140a: "targets a non-Human creature with the same owner as this spell". */
-    val slot: TargetSlot = slotFor(Players.OwnerOf(Objects.Self))
-
-    /** The [slot] of a copy not on the Stack yet: its owner will be who puts it there, "you" (CR 707.10). */
-    val slotOfNewCopy: TargetSlot = slotFor(Players.You)
-
-    private fun slotFor(owner: Players): TargetSlot = TargetSlot(SLOT, TargetKind.Objects(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature),
+    val slot: TargetSlot = TargetSlot(SLOT, TargetKind.Objects(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature),
         ObjectFilter.Not(ObjectFilter.Sub(SubtypeRef.Literal(Subtype("Human")))),
-        ObjectFilter.OwnedBy(PlayerFilter.Is(owner))))), min = Value.Fixed(1), max = Value.Fixed(1))
+        ObjectFilter.OwnedBy(PlayerFilter.Is(Players.OwnerOf(Objects.Self)))))), min = Value.Fixed(1), max = Value.Fixed(1))
 
     /** A mutating creature spell (CR 702.140a): cast for its mutate cost, on the Stack. */
     fun mutating(o: GameObject): Boolean = o.zone == Zone.Stack && o.castOrNone.alternative?.keyword == Keyword.Mutate.Kind
@@ -126,7 +121,7 @@ internal object Mutate {
         val was = setOfNotNull(spell, (spell as? ObjectId.Card)?.next())
         fun moved(ids: List<ObjectId>): List<ObjectId> = if (ids.none { it in was }) ids else ids.map { if (it in was) permanent else it }.distinct()
         fun renamed(names: Bindings): Bindings = Bindings(names.values.mapValues { (_, v) -> when (v) {
-            is NamedValue.Objects -> NamedValue.Objects(moved(v.ids))
+            is NamedValue.Objects -> v.copy(ids = moved(v.ids))
             is NamedValue.Targets -> NamedValue.Targets(v.refs.map { r -> if (r is TargetRef.Object && r.id in was) TargetRef.Object(permanent) else r }.distinct())
             else -> v
         } })

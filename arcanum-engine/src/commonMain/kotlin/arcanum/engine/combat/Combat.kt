@@ -176,7 +176,8 @@ internal object Combat {
     /** [id] attacking [target] as it is declared or put onto the battlefield attacking (CR 508.1k, 508.4), with the player defending
      * against it when that is a planeswalker or battle ([Attacker.defender], CR 506.2, 310.9d). */
     fun attacker(state: GameState, controllerOf: (ObjectId) -> PlayerId?, id: ObjectId, target: TargetRef, band: Int? = null): Attacker =
-        Attacker(id, target, band = band, defender = (target as? TargetRef.Object)?.let { Battles.defender(state, controllerOf, it) })
+        Attacker(id, target, band = band, defender = (target as? TargetRef.Object)?.let { Battles.defender(state, controllerOf, it) },
+            targetController = (target as? TargetRef.Object)?.let { controllerOf(it.id) })
 
     /** [combat] with [added] put onto the battlefield attacking (CR 508.4): the combat had attackers (CR 508.8). */
     fun withAttackers(combat: CombatState, added: List<Attacker>): CombatState =
@@ -262,7 +263,9 @@ internal object Combat {
             val t = a.target as? TargetRef.Object ?: return true
             return onBattlefield(s, t.id) &&
                 snap.view[t.id]?.characteristics?.let { it.isType(CardType.Planeswalker) || it.isType(CardType.Battle) } == true &&
-                (a.defender == null || CombatRules.defenderOf(snap, t) == a.defender)
+                (a.defender == null || CombatRules.defenderOf(snap, t) == a.defender) &&
+                // cr 44: a battle's controller too, whoever its protector is
+                (a.targetController == null || snap.board.controller(t.id) == a.targetController)
         }
         val attackers = combat.attackers.filter { stays(it.id, s.turn.active) }
             .map { a -> if (!a.targetRemoved && !attacked(a)) a.copy(targetRemoved = true) else a }

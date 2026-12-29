@@ -272,8 +272,8 @@ class Chunk25EnchantmentEnginesTest {
     // ---- Rules for every player
 
     /**
-     * A permission held by each player for creature cards in their own hand (CR 118.9: without paying the mana cost),
-     * and player-wide flash for those spells (CR 702.8a).
+     * A permission held by each player for creature cards in their own hand (CR 118.9: without paying the mana cost); as though they had
+     * flash only cast with it (cr 44, CR 601.3b).
      */
     @Test
     fun verdantHollowmere() = card(
@@ -290,18 +290,12 @@ class Chunk25EnchantmentEnginesTest {
                 how = PlayKind.Cast,
                 // reaudit fixes 22, CR 601.3e: the spell's, judged as the face cast
                 resultingSpell = ObjectFilter.And(listOf(creature, ObjectFilter.ManaValue(Comparison.AtMost, Value.Fixed(3)))),
+                asThoughFlash = true,
             )),
             affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(
                 ObjectFilter.InZone(Zone.Hand),
                 ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Holder)),
             )))),
-        ),
-        Ability.Static(
-            mechanics = listOf(Mechanic.CastAsThoughFlash(ObjectFilter.And(listOf(
-                creature,
-                ObjectFilter.ManaValue(Comparison.AtMost, Value.Fixed(3)),
-            )))),
-            affects = Affected.Players(Players.Each(PlayerFilter.Any)),
         ),
     )
 

@@ -141,6 +141,7 @@ class Mh3Chunk10WardConditionsTest {
 
     // CR 608.2h: "that creature's power" is the sacrificed creature's as it last existed (it was read as the entering creature's); CR 712.6
     // (a modal double-faced card's back face)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun acolyteOfTheGrove() = cardFaces(
         Layout.ModalDoubleFaced,
@@ -154,8 +155,9 @@ class Mh3Chunk10WardConditionsTest {
             triggered(entersSelf,
                 Step.Pay(cost(sacrificeA(and(another, creature), preBind = "sacrificed")), payer = Players.You, bind = "paid"),
                 Step.If(Condition.Did("paid"), then = listOf(
-                    Step.Do(Effect.GainLife(Players.You, power(sacrificed))),
-                    Step.Do(Effect.Draw(Players.You, power(sacrificed)))))),
+                    Step.BindValue(power(sacrificed), "X"),
+                    Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
+                    Step.Do(Effect.Draw(Players.You, Value.Bound("X")))))),
         ),
         card(
             name = "Grove of the Acolyte",

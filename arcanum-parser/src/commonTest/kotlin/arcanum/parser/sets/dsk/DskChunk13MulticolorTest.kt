@@ -86,6 +86,7 @@ class DskChunk13MulticolorTest {
     private val landsYouControl = Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Land), youControl)))
 
     /** "Where X is …" defines both of its X's. */
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun annabelForsakenDoll() = card(
         name = "Annabel, Forsaken Doll",
@@ -95,11 +96,11 @@ class DskChunk13MulticolorTest {
         text = "Whenever Annabel attacks, it deals X damage to each opponent and you gain X life, where X is the number of creatures you control with power 2 or less.",
     ) parsesTo abilities(
         Ability.Triggered(Trigger.On(EventPattern.Attack(ObjectFilter.Is(Objects.Self))), Instructions(steps = listOf(
-            Step.Do(Effect.DealDamage(Recipients(players = Players.Each(PlayerFilter.Opponent)), smallCreatures, source = Objects.Self)),
-            Step.Do(Effect.GainLife(Players.You, smallCreatures)),
+            Step.BindValue(Value.Count(Objects.Each(ObjectFilter.And(listOf(creature, youControl, ObjectFilter.Power(Comparison.AtMost, Value.Fixed(2)))))), "X"),
+            Step.Do(Effect.DealDamage(Recipients(players = Players.Each(PlayerFilter.Opponent)), Value.Bound("X"), source = Objects.Self)),
+            Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
         ))),
     )
-    private val smallCreatures = Value.Count(Objects.Each(ObjectFilter.And(listOf(creature, youControl, ObjectFilter.Power(Comparison.AtMost, Value.Fixed(2))))))
 
     @Test
     fun cricketBat() = card(

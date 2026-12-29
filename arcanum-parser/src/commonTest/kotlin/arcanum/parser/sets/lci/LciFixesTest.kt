@@ -82,7 +82,8 @@ class LciFixesTest {
                 players = PlayerFilter.You)), atLeast = 1, measure = Measure.Events)),
     )
 
-    private fun lifeAndCards(x: Value) = arrayOf(Step.Do(Effect.GainLife(Players.You, x)), Step.Do(Effect.Draw(Players.You, x)))
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
+    private fun lifeAndCards(x: Value) = arrayOf(Step.BindValue(x, "X"), Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))), Step.Do(Effect.Draw(Players.You, Value.Bound("X"))))
     private val sacrificeAnother = CostPart.Sacrifice(CostObjects.Choose(and(another, creature), Value.Fixed(1)), preBind = "sacrificed")
     private val sacrificedPower = Value.Of(NumericProperty.Power, Objects.Bound("sacrificed"), Combine.Single)
 

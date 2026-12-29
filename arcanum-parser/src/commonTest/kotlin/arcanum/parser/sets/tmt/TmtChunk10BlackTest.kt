@@ -143,6 +143,7 @@ class TmtChunk10BlackTest {
     )
 
     // CR 107.3c: X counted as the ability resolves, after the counter is put
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun vantariTimesExile() = card(
         name = "Vantari, Time's Exile",
@@ -157,8 +158,9 @@ class TmtChunk10BlackTest {
         Keyword.Trample,
         triggered(beginningOfCombatOnYourTurn,
             counters(Objects.Self),
-            doing(Effect.Draw(Players.You, Value.Of(NumericProperty.Counters(null), Objects.Self, Combine.Single))),
-            doing(Effect.LoseLife(Players.You, Value.Of(NumericProperty.Counters(null), Objects.Self, Combine.Single)))),
+            Step.BindValue(Value.Of(NumericProperty.Counters(null), Objects.Self, Combine.Single), "X"),
+            doing(Effect.Draw(Players.You, Value.Bound("X"))),
+            doing(Effect.LoseLife(Players.You, Value.Bound("X")))),
     )
 
     @Test

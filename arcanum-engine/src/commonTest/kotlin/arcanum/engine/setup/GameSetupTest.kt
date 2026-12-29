@@ -3,6 +3,7 @@ package arcanum.engine.setup
 import arcanum.api.Ability
 import arcanum.api.TurnStep
 import arcanum.engine.Engine
+import arcanum.engine.Host
 import arcanum.engine.change.Change
 import arcanum.engine.change.GameEvent
 import arcanum.engine.decision.Answer
@@ -10,6 +11,7 @@ import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
 import arcanum.engine.query.Evaluator
 import arcanum.engine.scenario.scenario
+import arcanum.engine.state.ObjectId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -407,6 +409,60 @@ class GameSetupTest {
         val reveal = decision<Decision.ChooseObjects>()
         assertEquals(alice.id, reveal.player)
         assertTrue(reveal.options.isEmpty())
+        assertEquals(state.player(alice.id).outside, reveal.others)
+    }
+
+    // CR 103.2b: the question names the companion; its answer may be none
+    @Test
+    fun theQuestionNamesTheCompanion() = scenario(start = table(lowCurve, mountains, sideboards = velmora)) {
+        startGame(StartOptions(startingPlayer = alice.id))
+        val reveal = decision<Decision.ChooseObjects>()
+        assertEquals("Reveal Velmora of the Sleep-Den as your companion?", reveal.text)
+        assertTrue(reveal.revealsCompanion)
+    }
+
+    // CR 103.2b, 702.139a: a companion chosen beforehand whose condition holds is revealed without a question, and everyone may see it
+    // from then on where it lies outside the game
+    @Test
+    fun aCompanionChosenBeforehandIsRevealedWithoutAsking() = scenario(start = table(lowCurve, mountains, sideboards = velmora)) {
+        val companion = state.player(alice.id).outside.single() as ObjectId.Card
+        assertTrue(companion !in Host.visible(state, bob.id))
+        startGame(StartOptions(startingPlayer = alice.id, companions = mapOf(alice.id to companion.card)))
+        assertEquals(alice.id, decision<Decision.ChooseOption>().player)
+        assertTrue(arcanum.engine.state.ObjectStatus.RevealedCompanion in state.objOrThrow(companion).statuses)
+        assertEquals(GameEvent.Revealed(alice.id, listOf(companion)), events<GameEvent.Revealed>().single())
+        assertTrue(companion in Host.visible(state, bob.id))
+    }
+
+    // CR 103.2b: a player who chose none beforehand isn't asked and reveals nothing
+    @Test
+    fun choosingNoCompanionBeforehandAsksNothing() = scenario(start = table(lowCurve, mountains, sideboards = velmora)) {
+        startGame(StartOptions(startingPlayer = alice.id, companions = mapOf(alice.id to null)))
+        assertEquals(alice.id, decision<Decision.ChooseOption>().player)
+        assertTrue(events<GameEvent.Revealed>().isEmpty())
+    }
+
+    // CR 103.2b, 702.139a: one whose condition fails stays hidden outside the game
+    @Test
+    fun aCompanionChosenBeforehandWhoseConditionFailsIsNotRevealed() = scenario(
+        start = table(lowCurve.dropLast(1) + "Ranger-Marshal of Dawn", mountains, sideboards = velmora),
+    ) {
+        val companion = state.player(alice.id).outside.single() as ObjectId.Card
+        startGame(StartOptions(startingPlayer = alice.id, companions = mapOf(alice.id to companion.card)))
+        assertEquals(alice.id, decision<Decision.ChooseOption>().player)
+        assertTrue(arcanum.engine.state.ObjectStatus.RevealedCompanion !in state.objOrThrow(companion).statuses)
+        assertTrue(events<GameEvent.Revealed>().isEmpty())
+        assertTrue(companion !in Host.visible(state, bob.id))
+    }
+
+    // CR 702.139a: the same condition asked of a deck being built, before any game
+    @Test
+    fun aDeckBeingBuiltIsCheckedAgainstTheCompanionsCondition() {
+        fun card(name: String) = arcanum.engine.cards.Cards.definition(name)
+        val velmora = card("Velmora of the Sleep-Den")
+        assertTrue(Companions.met(velmora, listOf("Swamp", "Ghoulish Reveler", "Thorough Study").map(::card), 60))
+        assertTrue(!Companions.met(velmora, listOf("Swamp", "Ranger-Marshal of Dawn").map(::card), 60))
+        assertTrue(!Companions.met(card("Swamp"), listOf(card("Swamp")), 60))
     }
 
     // CR 103.2a: other sideboard cards stay outside the game and out of the library

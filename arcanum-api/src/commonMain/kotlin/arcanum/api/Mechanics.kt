@@ -780,6 +780,11 @@ sealed interface Mechanic {
     /** Loyalty abilities of the affected permanents may be activated [count] times each turn rather than only once ("you may
      * activate loyalty abilities of Kaito twice this turn rather than only once", CR 606.3). */
     @Serializable @SerialName("loyalty-activations") data class LoyaltyActivationsPerTurn(val count: Int) : Mechanic
+    // m15 chunk 04
+    /** Loyalty abilities of the affected permanents may be activated [count] more times each turn than they otherwise could be ("for each planeswalker
+     * you control, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this
+     * turn", CR 606.3): each such effect adds its own, on top of [LoyaltyActivationsPerTurn]. */
+    @Serializable @SerialName("additional-loyalty-activations") data class AdditionalLoyaltyActivations(val count: Int) : Mechanic
     /** The affected cards can't enter the battlefield ("Permanent cards in graveyards can't enter the battlefield"): an effect that would
      * put one there leaves it where it is (CR 101.2); the affected objects name the zones it applies in. */
     @Serializable @SerialName("cant-enter-battlefield") data object CantEnterBattlefield : Mechanic

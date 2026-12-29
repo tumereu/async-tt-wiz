@@ -22,6 +22,7 @@ import arcanum.api.PlayKind
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.Step
+import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
@@ -252,6 +253,7 @@ class IkoChunk02MutateTest {
     )
 
     // CR 702.140d, 119.3, 119.10: each opponent loses X life and you gain X
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun ravenousBloodfiend() = card(
         name = "Ravenous Bloodfiend",
@@ -266,7 +268,7 @@ class IkoChunk02MutateTest {
     ) parsesTo abilities(
         mutate("{2}{B}"),
         Keyword.Deathtouch,
-        triggered(wheneverThisMutates, Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), timesMutated)), Step.Do(Effect.GainLife(Players.You, timesMutated))),
+        triggered(wheneverThisMutates, Step.BindValue(timesMutated, "X"), Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))), Step.Do(Effect.GainLife(Players.You, Value.Bound("X")))),
     )
 
     // CR 702.140d, 601.2c, 115.1: any number of targets whose powers total 10 or less (in the graveyard, CR 208.1)

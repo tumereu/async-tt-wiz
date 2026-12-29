@@ -1,0 +1,1 @@
+1: Companions work: with a companion in your Side or Maybe, Ready asks which one is yours. It is shown to both players, and you can put it into your hand for {3}.

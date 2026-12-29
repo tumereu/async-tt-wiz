@@ -7,6 +7,7 @@ import arcanum.api.FaceDefinition
 import arcanum.api.Layout
 import arcanum.api.TurnStep
 import arcanum.api.Zone
+import arcanum.engine.change.Change
 import arcanum.engine.input.Input
 import arcanum.engine.state.CardId
 import arcanum.engine.state.GameObject
@@ -65,6 +66,39 @@ class SpecialActionTextTest {
         val changes = EngineChanges.between(board(), board(), emptyMap(), emptyMap(), listOf(unlock))
         assertEquals(listOf(TableChange(TableChangeKey("alice.1", TableChangeKind.UNLOCK), owner = "alice")), changes)
         assertEquals(emptyList(), EngineChanges.between(board(), board(), emptyMap(), emptyMap(), listOf(event(room, "unlock-right"))))
+    }
+
+    // HIS-091, CR 702.139a: a companion put into its player's hand is named to both, wherever it is by then
+    @Test fun aCompanionReadsAsPutIntoTheHand() {
+        val companion = arcanum.api.Keyword.CompanionAbility("Your starting deck is small.")
+        val card = ObjectId.Card(CardId("alice.3"), 0)
+        val definition = CardDefinition(Layout.Normal, listOf(FaceDefinition("Ember Stowaway", abilities = listOf(companion))))
+        val action = arcanum.engine.view.KeywordMeanings.expand(companion).indexOfFirst { it is arcanum.api.Ability.SpecialAction }
+        val held = GameState.of(players = listOf(PlayerState(alice, 20, hand = listOf(card)), PlayerState(bob, 20)),
+            objects = mapOf(card to GameObject(card, alice, alice, Zone.Hand, definition, timestamp = 3)),
+            turn = TurnState(3, alice, TurnStep.PrecombatMain), priority = PriorityState(alice))
+        val put = GameEvent("e", "p", "alice", EnginePart(0, listOf(EngineStep(Input.Activate(alice, card,
+            AbilityOrigin.Expansion(AbilityOrigin.Printed(0, 0), action)), emptyList()))))
+        assertEquals("You put Ember Stowaway into your hand ({3})", EngineEventText.of(put, held, "alice", names, Departed.NONE))
+        assertEquals("Alice put Ember Stowaway into their hand ({3})", EngineEventText.of(put, held, "bob", names, Departed.NONE))
+    }
+
+    // LOB-297, HIS-091: a companion chosen on the table ahead of the open decision; choosing none is said to its player only, and cards put on the
+    // bottom stay a choice
+    @Test fun aCompanionChosenOnTheTableReadsAsRevealed() {
+        val card = ObjectId.Card(CardId("alice.3"), 0)
+        val outside = GameState.of(players = listOf(PlayerState(alice, 20, outside = listOf(card)), PlayerState(bob, 20)),
+            objects = mapOf(card to GameObject(card, alice, alice, Zone.Outside, CardDefinition(Layout.Normal, listOf(FaceDefinition("Ember Stowaway"))),
+                timestamp = 3, statuses = listOf(arcanum.engine.state.ObjectStatus.RevealedCompanion))),
+            turn = TurnState(0, alice, TurnStep.Upkeep), priority = PriorityState(null))
+        fun answer(chosen: List<ObjectId>, vararg changes: Change) = GameEvent("e", "p", "alice", EnginePart(0, listOf(EngineStep(
+            Input.SetupAnswer(alice, arcanum.engine.decision.Answer.Objects(chosen)), changes.toList()))))
+        val revealed = answer(listOf(card), Change.ObjectStatusChanged(card, null, arcanum.engine.state.ObjectStatus.RevealedCompanion))
+        assertEquals("You revealed Ember Stowaway as your companion", EngineEventText.of(revealed, outside, "alice", names, Departed.NONE))
+        assertEquals("Alice revealed Ember Stowaway as their companion", EngineEventText.of(revealed, outside, "bob", names, Departed.NONE))
+        assertEquals("You chose no companion", EngineEventText.of(answer(emptyList()), outside, "alice", names, Departed.NONE))
+        assertEquals("Alice chose", EngineEventText.of(answer(emptyList()), outside, "bob", names, Departed.NONE))
+        assertEquals("You chose", EngineEventText.of(answer(listOf(card)), outside, "alice", names, Departed.NONE))
     }
 
     // CR 701.40b: a manifested card turned face up is named, as it now shows face up

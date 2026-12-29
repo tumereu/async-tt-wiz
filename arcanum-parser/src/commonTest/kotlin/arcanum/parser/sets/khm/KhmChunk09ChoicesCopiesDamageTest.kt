@@ -166,9 +166,10 @@ class KhmChunk09ChoicesCopiesDamageTest {
     }
 
     // CR 608.2d: the creatures chosen and the counters divided as it resolves, one or more each; CR 107.4h, 106.3: {S} spent
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun giftOfRime() {
-        val x = Value.ManaSpent(of = Objects.Self, source = ObjectFilter.Super(Supertype.Snow))
+        val x = Value.Bound("X")
         card(
             name = "Gift of Rime",
             cost = "{3}{G}",
@@ -176,6 +177,7 @@ class KhmChunk09ChoicesCopiesDamageTest {
             text = "Distribute X +1/+1 counters among any number of creatures you control, where X is the amount of {S} spent to cast this spell. Then draw a card for each creature you control with power 4 or greater.",
         ) parsesTo abilities(
             spell(
+                Step.BindValue(Value.ManaSpent(of = Objects.Self, source = ObjectFilter.Super(Supertype.Snow)), "X"),
                 Step.Choose(Choice.Objects(and(creatureYouControl, inZone(Zone.Battlefield)), Value.Min(listOf(n(1), x)), x), bind = "chosen", chooser = Players.You),
                 doing(Effect.PutCounters(chosen, p1p1, x, distributed = true)),
                 Step.Do(Effect.Draw(Players.You, count(and(creature, you, power(Comparison.AtLeast, 4)))))),

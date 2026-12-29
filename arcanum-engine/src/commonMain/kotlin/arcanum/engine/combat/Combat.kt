@@ -217,7 +217,9 @@ internal object Combat {
         val blockers = blocks.groupBy { it.blocker }.map { (b, bs) -> Banding.blocks(combat, Blocker(b, bs.map { it.attacker }, player)) }
         // CR 509.1g: they become blocking creatures; CR 509.1h: with the last declaration, attackers become blocked or
         // unblocked in the same event, so triggers on it see the final state (CR 509.3c, 509.3g)
-        record(Change.Combat(combat, decided(snap, combat.copy(blockers = combat.blockers + blockers,
+        val blocked = blockers.flatMap { it.attackers }.toSet()
+        record(Change.Combat(combat, decided(snap, combat.copy(
+            attackers = combat.attackers.map { if (it.id in blocked) it.copy(blockersDeclared = true) else it }, blockers = combat.blockers + blockers,
             blockersDeclaredBy = combat.blockersDeclaredBy + player)), listOf(Meaning.BlockersDeclared)))
     }
 
@@ -235,7 +237,8 @@ internal object Combat {
     private fun decided(snap: Snapshot, combat: CombatState): CombatState {
         if (combat.blocksDecided || CombatRules.defendingPlayers(snap).any { it !in combat.blockersDeclaredBy }) return combat
         val blocked = combat.blockers.flatMap { it.attackers }.toSet()
-        return combat.copy(attackers = combat.attackers.map { it.copy(blocked = it.blocked || it.id in blocked) }, blocksDecided = true)
+        return combat.copy(attackers = combat.attackers.map { it.copy(blocked = it.blocked || it.blockersDeclared || it.id in blocked, blockersDeclared = false) },
+            blocksDecided = true)
     }
 
     /**
@@ -483,8 +486,9 @@ internal object Combat {
 
     /** The answer to a damage assignment (CR 510.1c–d, 702.19b): it must use all the damage, only on those it may go
      * to, and with trample the defender gets damage only once each blocker has lethal damage. */
-    fun resume(recorder: Recorder, continuation: Continuation.TurnBased, answer: Answer): Progress {
+    fun resume(recorder: Recorder, continuation: Continuation.TurnBased, answer: Answer?): Progress {
         val action = continuation.action as TurnAction.CombatDamage
+        if (answer == null) return assignAgain(recorder, action)
         val source = action.attackers.first()
         val snap = Snapshot(recorder.state)
         val plan = assignmentOf(snap, source, action.assigned) as? Plan.Choice ?: throw IllegalStateException("No choice for $source")
@@ -510,6 +514,25 @@ internal object Combat {
         }
         val assignments = shares.filter { it.amount > 0 }.map { Assignment(source, it.target, it.amount) }
         return continueAssigning(recorder, action.copy(assigned = action.assigned + assignments, attackers = action.attackers.drop(1)))
+    }
+
+    // cr 49
+    /** A player left the game while combat damage was being assigned: nothing is assigned to them (CR 800.4e) or by and to what left with them
+     * (CR 800.4a); the creatures that had assigned damage to what is gone assign theirs again, as do all of them when one that had is gone (what
+     * it assigned counted as lethal damage, CR 702.19b). The other divisions stand. */
+    private fun assignAgain(recorder: Recorder, action: TurnAction.CombatDamage): Progress {
+        val s = recorder.state
+        val combat = s.combat ?: return Progress.Done
+        val fighting = (combat.attackers.map { it.id } + combat.blockers.map { it.id }).filter { onBattlefield(s, it) }.toSet()
+        fun gone(t: TargetRef) = when (t) {
+            is TargetRef.Player -> s.player(t.id).lost
+            is TargetRef.Object -> !onBattlefield(s, t.id)
+        }
+        val sources = action.assigned.map { it.source }.distinct()
+        val again = if (sources.any { it !in fighting }) sources.filter { it in fighting }
+            else sources.filter { id -> action.assigned.any { it.source == id && gone(it.target) } }
+        return continueAssigning(recorder, action.copy(assigned = action.assigned.filter { it.source in fighting && it.source !in again },
+            attackers = again + action.attackers.filter { it in fighting }))
     }
 
     /** CR 510.2, 120.3: all combat damage at once, as one damage event through the event pipeline (prevention,

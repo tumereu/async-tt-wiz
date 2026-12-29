@@ -10,7 +10,7 @@ sealed interface Value {
     /** A value announced when cast or activated ([Instructions.announced]), usually "X". */
     @Serializable @SerialName("announced") data class Announced(val name: String) : Value
     /** A number named by an earlier step of this resolution (the amount a damage or life effect actually dealt, gained
-     * or lost, the number chosen). Card memory is [Remembered]. */
+     * or lost, the number chosen, an X found once: [Step.BindValue]). Card memory is [Remembered]. */
     @Serializable @SerialName("bound") data class Bound(val name: String) : Value
     @Serializable @SerialName("remembered") data class Remembered(val key: String) : Value
     /** The value of X chosen when [of] was cast, for any of its costs (mana, kicker, flashback, …): read by the

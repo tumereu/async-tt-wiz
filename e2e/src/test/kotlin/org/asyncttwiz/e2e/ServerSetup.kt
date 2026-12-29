@@ -332,14 +332,19 @@ object ServerSetup {
         lateinit var deal: Deal
             private set
 
-        /** Both players Ready: the server starts the game, dealt as [wanted]. Returns the started game. */
-        fun ready(): GameSummary {
+        /** Chooses the deal the game will start with ([wanted]), whoever's Ready starts it. */
+        fun chooseDeal() {
             val secret = generateSequence(0) { it + 1 }.take(2_000).map { n ->
                 java.security.MessageDigest.getInstance("SHA-256").digest("e2e deal $n".encodeToByteArray())
                     .joinToString("") { "%02x".format(it) }
             }.firstOrNull { secret -> Deal.of(listOf(a, b).map { it to decks.getValue(it) }, starter, secret).also { deal = it }.let(wanted) }
                 ?: error("no deal of these decks satisfies the test's wish")
             E2eStack.secretFile.writeText(secret)
+        }
+
+        /** Both players Ready: the server starts the game, dealt as [wanted]. Returns the started game. */
+        fun ready(): GameSummary {
+            chooseDeal()
             Socket(a).use { owner -> Socket(b).use { recipient ->
                 owner.execute(invitation, owner.open(invitation), GameAction.Ready)
                 recipient.execute(invitation, recipient.open(invitation), GameAction.Ready)

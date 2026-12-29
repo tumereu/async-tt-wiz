@@ -192,7 +192,7 @@ internal object Restrictions {
             if (keyword.all { it != null }) Words(after = listOf("with " + keyword.joinToString(" or "))) else null
         }
         is ObjectFilter.Not -> when (val inner = filter.filter) {
-            is ObjectFilter.HasKeyword -> Words(after = listOf("without ${inner.keyword.id.replace('-', ' ')}"))
+            is ObjectFilter.HasKeyword -> Words(after = listOf("without ${arcanum.engine.decision.CostWords.keywordWord(inner)}"))
             else -> null
         }
         is ObjectFilter.Type -> when (val ref = filter.cardType) {
@@ -207,7 +207,7 @@ internal object Restrictions {
         }
         is ObjectFilter.Sub -> (filter.subtype as? SubtypeRef.Literal)?.let { Words(kind = it.subtype.name) }
         is ObjectFilter.OfColor -> (filter.color as? ColorRef.Literal)?.let { Words(before = listOf(colorName(it.color))) }
-        is ObjectFilter.HasKeyword -> Words(after = listOf("with ${filter.keyword.id.replace('-', ' ')}"))
+        is ObjectFilter.HasKeyword -> Words(after = listOf("with ${arcanum.engine.decision.CostWords.keywordWord(filter)}"))
         is ObjectFilter.HasStatus -> (filter.status == Status.Tapped).takeIf { it }?.let { Words(before = listOf("tapped")) }
         is ObjectFilter.Power -> comparison("power", filter.comparison, filter.value)
         is ObjectFilter.Toughness -> comparison("toughness", filter.comparison, filter.value)

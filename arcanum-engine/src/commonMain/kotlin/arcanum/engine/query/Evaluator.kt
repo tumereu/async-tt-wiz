@@ -696,7 +696,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.RememberedName -> hasChosenName(c, selfMemory(filter.key)) ||
                 (filter.key == arcanum.engine.conspiracy.Conspiracies.CHOSEN_NAME &&
                     hasChosenName(c, selfMemory(arcanum.engine.conspiracy.Conspiracies.SECOND_NAME)))
-            is ObjectFilter.HasKeyword -> c?.hasKeyword(filter.keyword) == true
+            is ObjectFilter.HasKeyword -> if (filter.landwalk == null) c?.hasKeyword(filter.keyword) == true
+                // m15 chunk 04: "without islandwalk": another landwalk isn't it (CR 702.14a)
+                else c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Keyword.Landwalk)?.land == filter.landwalk }
             is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) && filter.except?.let { e -> it.ability.isKind(e) } != true }
             // otj: a spell ability with modes (CR 700.2)
             ObjectFilter.Modal -> c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Ability.Spell)?.instructions?.modes != null }
@@ -855,9 +857,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 else -> false
             }
         } ?: true
-        val keywordOk = filter.keyword?.let { kind ->
+        val keywordOk = filter.keyword?.let ofKeyword@{ kind ->
             // CR 702.143a: foretelling is the rules' special action of the foretell keyword, not its expansion
-            if (arcanum.engine.foretell.Foretell.isForetell(item.origin)) return@let kind == Keyword.Foretell.Kind
+            if (arcanum.engine.foretell.Foretell.isForetell(item.origin)) return@ofKeyword kind == Keyword.Foretell.Kind
+            // dtk fixes: an ability on the Stack stays its keyword's whatever its source has lost or become since (CR 113.7a)
+            item.keyword?.let { return@ofKeyword it.kind == kind }
             val root = item.origin?.root
             // mh2: a source that left (modular's "when it dies") is read as it last existed (CR 608.2h)
             item.origin is AbilityOrigin.Expansion && root != null &&

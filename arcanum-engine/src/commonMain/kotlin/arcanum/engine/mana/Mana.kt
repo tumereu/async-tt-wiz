@@ -67,6 +67,9 @@ internal object Mana {
         val exclusive: Boolean,
         /** The mana its own cost asks ("{1}, {T}: Add {W}{U}"), paid from the mana the payment has by then. */
         val ownCost: ManaCost? = null,
+        // cr 49
+        /** [ownCost] is another way to pay its own cost than the first ([activationCosts]): the same use for the payer ([ManaUse.Ability]), what pays it showing which it was. */
+        val otherWay: Boolean = false,
         /** Life its own cost pays (CR 119.4: only with that much life). */
         val life: Int = 0,
         // ogw fix 9
@@ -382,10 +385,30 @@ internal object Mana {
 
     /** What [ability] of [id] adds when [player] activates it, as its instructions say, before anything replaces it ([yields]). */
     fun produced(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY): List<Yield> {
+        val steps = numbersInPlace(ability.instructions).steps
         val eval = snap.evaluator(player, self = id, names = names)
         // a snow source that has left (sacrificed for the mana): as it last existed (CR 107.4h, 608.2h)
         val snow = (snap.view[id]?.characteristics ?: snap.board.snapshot(id)?.characteristics)?.supertypes?.contains(Supertype.Snow) == true
-        return ability.instructions.steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.flatMap { add -> yieldsOf(snap, eval, add.mana, snow) }
+        return steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.flatMap { add -> yieldsOf(snap, eval, add.mana, snow) }
+    }
+
+    // dtk fixes 5
+    /** [instructions] with each number a step names ([Step.BindValue]) also written where the steps after it read it: what a mana ability would
+     * do is read step by step, without running it. The steps keep their places. */
+    fun numbersInPlace(instructions: arcanum.api.Instructions): arcanum.api.Instructions {
+        if (instructions.steps.none { it is Step.BindValue }) return instructions
+        val json = kotlinx.serialization.json.Json
+        val numbers = mutableMapOf<kotlinx.serialization.json.JsonElement, kotlinx.serialization.json.JsonElement>()
+        fun written(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = numbers[e] ?: when (e) {
+            is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { written(it.value) })
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map(::written))
+            else -> e
+        }
+        return instructions.copy(steps = instructions.steps.map { step ->
+            val now = json.decodeFromJsonElement(Step.serializer(), written(json.encodeToJsonElement(Step.serializer(), step)))
+            if (now is Step.BindValue) numbers[json.encodeToJsonElement(Value.serializer(), Value.Bound(now.bind))] = json.encodeToJsonElement(Value.serializer(), now.value)
+            now
+        })
     }
 
     /** What [ability] of [id] adds when [player] activates it: [produced], with what replaces it as the permanent is tapped for mana (CR 106.12b); where the order of the replacements
@@ -728,7 +751,7 @@ internal object Mana {
      * one using those sets (the payer's own choice, one per part that chooses objects, in order), none when they don't fit. */
     private fun sourcesOf(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, triggers: List<ManaTrigger>, reserved: Reserved,
         given: List<List<ObjectId>>? = null): List<Source> {
-        val ability = inst.ability as Ability.Activated
+        val ability = (inst.ability as Ability.Activated).let { it.copy(instructions = numbersInPlace(it.instructions)) }
         // m21 fixes: a granted mana ability reads its granter's choices (CR 607.1a, 607.2d)
         val granted = arcanum.engine.query.GrantedMemory.names(snap.state, id, inst.origin)
         val eval = snap.evaluator(player, self = id, names = granted)
@@ -837,13 +860,16 @@ internal object Mana {
         if (id in leaves && reserved.keeps(id)) return emptyList()
         if (limit <= 0) return emptyList()
         // ogw fixes: what changes activation costs changes this one's too (CR 601.2f, 602.2b)
-        if (!unknown) own = activationMana(snap, player, id, inst, own)
+        val owns = if (unknown) listOf(own) else activationCosts(snap, player, id, inst, own)
+        own = owns.first()
         // ogw fix 9: one that isn't searched can still be picked by hand, life paying what it may of what its cost surely has
         val lifeWays = ownLifeWays(snap, player, when {
             !ownTold -> ManaCost(fixed)
             unknown && ability.instructions.announced.isEmpty() -> activationMana(snap, player, id, inst, own)
             else -> own
         })
+        // cr 49: each of the costs it may pay with the symbols life pays, which are said as the first one has them ([Costs.movedLife])
+        val costWays = lifeWays.map { own to it } + owns.drop(1).flatMap { o -> ownLifeWays(snap, player, o).filter { own != null && placesOf(own!!, ManaCost(it)) != null }.map { o to it } }
         // Each combination of the objects its cost could use
         var combos: List<List<Pair<CostPart, List<ObjectId>>>> = listOf(emptyList())
         chosen.forEach { (part, options, _) -> combos = combos.flatMap { c -> options.map { o -> c + (part to o) } }.take(MAX_OBJECTS) }
@@ -877,7 +903,7 @@ internal object Mana {
                 // ogw fix 10: "If you control a Forest, you gain 1 life", its condition as it is now: not where what the cost takes away may change it
                 else -> if (step is Step.If && leaves.isEmpty() && chosen.isEmpty() && (step.then + step.otherwise).all { ((it as? Step.Do)?.effect).let { e -> e is Effect.GainLife || e is Effect.LoseLife } })
                     (if (eval.holds(step.condition)) step.then else step.otherwise).forEach(::read)
-                else if (step !is Step.Choose) unknown = true
+                else if (step !is Step.Choose && step !is Step.BindValue) unknown = true
             }
         }
         ability.instructions.steps.forEach(::read)
@@ -915,10 +941,10 @@ internal object Mana {
             val named = snap.evaluator(player, self = id, names = names)
             val itself = does.map { it(named) }
             val bonus = if (tapsSelf) triggeredMana(snap, id, ys, triggers) else emptyList()
-            lifeWays.map { paid ->
+            costWays.map { (asked, paid) ->
             // ogw fix 9: what life pays of its own cost, apart from what is left for mana (null: nothing)
-            val left = own?.let { o -> placesOf(o, ManaCost(paid))?.let { without(o, it) } ?: o }?.takeIf { paid.isEmpty() || it.symbols.isNotEmpty() }
-            val made = Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = left, life = pays.sumOf { it.now } + 2 * paid.size, lifeFor = paid.takeIf { it.isNotEmpty() }?.let { ManaCost(it) },
+            val left = asked?.let { o -> placesOf(o, ManaCost(paid))?.let { without(o, it) } ?: o }?.takeIf { paid.isEmpty() || it.symbols.isNotEmpty() }
+            val made = Source(id, inst.origin, ability, ys, 0, exclusive, ownCost = left, otherWay = asked != own, life = pays.sumOf { it.now } + 2 * paid.size, lifeFor = paid.takeIf { it.isNotEmpty() }?.let { ManaCost(it) },
                 taps = taps, leaves = away,
                 answers = combo.map { (_, ids) -> Answer.Objects(ids) } + choices.map { (_, ids) -> Answer.Objects(ids) }, order = order, limit = if (exclusive) 1 else limit,
                 bonus = bonus, played = played, unknown = cantRead || ys.isEmpty(), partial = partial,
@@ -941,15 +967,21 @@ internal object Mana {
      * "Activated abilities of creatures you control cost {2} less to activate", "… of sources with the chosen name cost {2} more"), a cost with no mana in it raised too. Worked out as
      * the activation's own total ([Plan.total]) where one of them is or may be about it.
      */
-    fun activationMana(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, printed: ManaCost?): ManaCost? {
+    fun activationMana(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, printed: ManaCost?): ManaCost? =
+        activationCosts(snap, player, id, inst, printed).first()
+
+    // cr 49
+    /** [activationMana], then what may be paid instead of it: how its hybrid and Phyrexian symbols are paid is announced before the cost is reduced (CR 601.2b, 601.2f, 602.2b,
+     * 118.7e: {W/U}{W/B} less {W} is {W/B}, or {U}; [arcanum.engine.casting.TotalCost.orMana]). */
+    fun activationCosts(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, printed: ManaCost?): List<ManaCost?> {
         val ability = inst.ability as Ability.Activated
         fun counts(change: arcanum.api.CostChange) = printed != null || change is arcanum.api.CostChange.More
         val changed = ability.rules.costChange?.let(::counts) == true || printed != null && ability.label == arcanum.api.AbilityLabel.PowerUp || snap.view.game.rules.any { applied ->
             val m = applied.mechanic as? Mechanic.CostChange ?: return@any false
             counts(m.change) && isAbout(snap.evaluator(applied.controller, self = applied.source, names = applied.names), m.what, ability, id) != false
         }
-        if (!changed) return printed
-        return announcing(snap, player, id, inst.origin, ability).total.let { total -> total.mana.takeIf { total.hasMana } }
+        if (!changed) return listOf(printed)
+        return announcing(snap, player, id, inst.origin, ability).total.let { total -> if (total.hasMana) listOf(total.mana) + total.orMana else listOf(null) }
     }
 
     /** The activation of mana ability [origin] of [source] begun on [snap]'s state: on the Stack, provisionally (CR 602.2a, b). */
@@ -1036,7 +1068,7 @@ internal object Mana {
                 val ability = each.ability as Ability.Activated
                 ability.cost.parts.forEach { costFills(other, it) }
                 val plain = ability.instructions.steps.all { step ->
-                    step is Step.Choose || when ((step as? Step.Do)?.effect) {
+                    step is Step.Choose || step is Step.BindValue || when ((step as? Step.Do)?.effect) {
                         is Effect.AddMana, is Effect.DealDamage, is Effect.LoseLife, is Effect.GainLife, is Effect.PutCounters -> true
                         else -> false
                     }
@@ -1065,7 +1097,7 @@ internal object Mana {
         }
         val on = ability.trigger as arcanum.api.Trigger.On
         val tap = on.events.first() as arcanum.api.EventPattern.Tap
-        val effects = ability.instructions.steps.map { (it as? Step.Do)?.effect }
+        val effects = ability.instructions.steps.filterNot { it is Step.BindValue }.map { (it as? Step.Do)?.effect }
         val read = effects.all { it is Effect.AddMana && fixed(it.mana.kind) || it is Effect.GainLife || it is Effect.LoseLife || it is Effect.DealDamage } && ability.instructions.replacements.isEmpty() &&
             on == arcanum.api.Trigger.On(on.events) && on.events.size == 1 && tap.by == null
         val limited = ability.perTurn != null || ability.once || ability.actionOncePerTurn || ability.interveningIf != null || ability.triggersOnlyIf != null
@@ -1080,8 +1112,9 @@ internal object Mana {
     private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> {
         // CR 603.2d
         val moreOften by lazy { snap.view.game.rules.any { it.mechanic is Mechanic.TriggersAdditionalTime } }
-        fun read(ability: Ability.Triggered, controller: PlayerId, eval: () -> Evaluator): ManaTrigger? {
-            if (!arcanum.engine.trigger.Triggers.isManaTrigger(ability)) return null
+        fun read(printed: Ability.Triggered, controller: PlayerId, eval: () -> Evaluator): ManaTrigger? {
+            if (!arcanum.engine.trigger.Triggers.isManaTrigger(printed)) return null
+            val ability = printed.copy(instructions = numbersInPlace(printed.instructions))
             val pattern = (ability.trigger as arcanum.api.Trigger.On).events.firstOrNull() as? arcanum.api.EventPattern.Tap ?: return null
             val productions = ability.instructions.steps.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana) }
                 .filter { add -> add.players != arcanum.api.Players.You || controller == player }.map { it.mana }
@@ -1542,7 +1575,7 @@ internal object Mana {
             val spendings = Spendings(snap, player, Spending(snap, player, paysFor, anyColor, xCost, manaFrom, colorlessCost),
                 limited = pool.any { isLimited(it) } || listed.any { makesLimited(it) })
             pool.forEachIndexed { i, u -> if (spendings.cost.takes(u) || listed.any { it.ownCost != null && spendings.own(it).takes(u) }) add(ManaUse.Pool(i)) }
-            listed.forEach { s ->
+            listed.filter { !it.otherWay }.forEach { s ->
                 if (s.ability.instructions.announced.isNotEmpty()) {
                     // An amount it announces: the amounts a payment can use (what its cost then asks is checked as it is paid)
                     (1..MAX_ANNOUNCED).forEach { n -> picks(s).forEach { p -> add(use(p).let { u -> u.copy(answers = listOf<Answer>(Answer.Number(n)) + u.answers) }) } }
@@ -2154,7 +2187,7 @@ internal object Mana {
             val uses = payment()
             if (uses != null) {
                 val key = uses.filter { it !is ManaUse.Ability }.map { it as Any } +
-                    chosen.map { listOf(it.source.id, it.source.origin, it.source.answers, it.source.lifeFor) }.sortedBy { it.toString() }
+                    chosen.map { listOf(it.source.id, it.source.origin, it.source.answers, it.source.lifeFor, it.source.ownCost) }.sortedBy { it.toString() }
                 if (seen.add(key)) into += Candidate(uses, chosen.map { it.source })
                 if (into.size > MAX_CANDIDATES) { overflow = true; budget = 0 }
             }

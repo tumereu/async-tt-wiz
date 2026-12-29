@@ -10,6 +10,7 @@ import arcanum.engine.state.ObjectId
 import arcanum.engine.state.ObjectStatus
 import arcanum.engine.state.StatusFlag
 import arcanum.engine.state.TargetRef
+import arcanum.engine.state.heldPhasedOutWhile
 import arcanum.engine.state.phasedOutIndirectly
 
 /** Phasing out and in of what is attached to a phasing permanent (CR 702.26g–h). */
@@ -34,6 +35,15 @@ internal object Phasing {
     fun phasedOutUnder(recorder: Recorder, id: ObjectId, player: arcanum.engine.state.PlayerId) {
         val status = ObjectStatus.PhasedOutUnder(player)
         Changes.status(recorder.state, id, status.key, status)?.let(recorder::record)
+    }
+
+    // cr 49
+    /** Whether [id] can't phase in for as long as a player controls an object (CR 611.2b, 702.26f): while that one is phased in under their control. Once it
+     * isn't, the effect has ended, and its status is taken off with the next check ([arcanum.engine.sba.StateBasedActions]). */
+    fun heldWhile(state: GameState, board: arcanum.engine.query.Board, id: ObjectId): Boolean {
+        val held = state.obj(id)?.heldPhasedOutWhile ?: return false
+        val source = state.obj(held.source) ?: return false
+        return source.zone == Zone.Battlefield && !source.phasedOut && board.controller(held.source) == held.player
     }
 
     // reaudit cr 17

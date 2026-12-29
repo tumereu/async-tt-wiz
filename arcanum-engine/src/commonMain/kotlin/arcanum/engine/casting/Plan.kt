@@ -1475,7 +1475,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     private fun colorQuestion(): Question? {
-        val a = ability as? Ability.Activated ?: return null
+        val a = (ability as? Ability.Activated ?: return null).let { it.copy(instructions = Mana.numbersInPlace(it.instructions)) }
         a.instructions.steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
             if (add.mana.kind !is ManaKind.Choose && add.mana.kind !is ManaKind.AsCouldProduce) return@forEachIndexed
@@ -1685,12 +1685,18 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 }
 
-/** The keywords whose trigger counts the payments made for its own instance of the keyword only (CR 702.56b, 702.157b, 702.153b, 702.78b, 702.175b). */
-private val COUNTED_PER_INSTANCE = setOf<arcanum.api.KeywordKind>(Keyword.Replicate.Kind, Keyword.Squad.Kind, Keyword.Casualty.Kind, Keyword.Conspire, Keyword.Offspring.Kind)
+/** The keywords whose abilities count the payments made for their own instance of the keyword only (CR 702.56b, 702.157b, 702.153b, 702.78b, 702.175b; cr 49:
+ * blitz, 702.152b). */
+private val COUNTED_PER_INSTANCE = setOf<arcanum.api.KeywordKind>(Keyword.Replicate.Kind, Keyword.Squad.Kind, Keyword.Casualty.Kind, Keyword.Conspire, Keyword.Offspring.Kind,
+    Keyword.Blitz.Kind)
+
+/** cr 49: the instance of [keyword] that the ability [inst], one of those the keyword stands for, belongs to, where payments count for their own instance only. */
+internal fun instanceOf(inst: AbilityInstance, keyword: arcanum.api.KeywordKind?): String? =
+    (inst.origin as? AbilityOrigin.Expansion)?.keyword?.key?.takeIf { keyword in COUNTED_PER_INSTANCE }
 
 /** cr 18: the additional cost [m] of ability [inst], paid [times] times, as the spell remembers it. */
 internal fun paidCost(inst: AbilityInstance, m: Mechanic.AdditionalCost, times: Int): arcanum.engine.state.PaidCost {
     val origin = inst.origin as? AbilityOrigin.Expansion
     return arcanum.engine.state.PaidCost(m.keyword, times, costIndex = origin?.index?.takeIf { m.keyword == Keyword.Kicker.Kind },
-        instance = origin?.keyword?.key?.takeIf { m.keyword in COUNTED_PER_INSTANCE })
+        instance = instanceOf(inst, m.keyword))
 }

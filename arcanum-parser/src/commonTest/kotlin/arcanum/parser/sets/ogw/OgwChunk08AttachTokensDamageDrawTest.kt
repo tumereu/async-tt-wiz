@@ -25,6 +25,7 @@ import arcanum.api.Players
 import arcanum.api.PrintedNumber
 import arcanum.api.Recipients
 import arcanum.api.Status
+import arcanum.api.Step
 import arcanum.api.Subtype
 import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
@@ -118,6 +119,7 @@ class OgwChunk08AttachTokensDamageDrawTest {
     )
 
     // CR 111.4, 122.1a, 107.3c (X is the lands you control as the ability resolves)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun sylvennaVoiceOfTheGrove() = card(
         name = "Sylvenna, Voice of the Grove",
@@ -133,8 +135,9 @@ class OgwChunk08AttachTokensDamageDrawTest {
         loyalty(1, create(creatureToken("Plant", listOf(Color.Green), 0, 1))),
         loyalty(-2, counters(Objects.Each(creatureYouControl))),
         loyalty(-7,
-            doing(Effect.GainLife(Players.You, count(and(land, you)))),
-            doing(Effect.Draw(Players.You, count(and(land, you))))),
+            Step.BindValue(Value.Count(Objects.Each(and(land, you))), "X"),
+            doing(Effect.GainLife(Players.You, Value.Bound("X"))),
+            doing(Effect.Draw(Players.You, Value.Bound("X")))),
     )
 
     // CR 111.4; CR 614.1c, 306.5b: one more loyalty counter as it enters

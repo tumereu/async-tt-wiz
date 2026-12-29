@@ -179,6 +179,7 @@ class DeviceHost(private val post: (String) -> Unit, private val now: () -> Long
                 is DeviceRequest.Mulligan -> own(r) { game.mulligan { done(r.id, it?.let(::acted) ?: DeviceResult.None) } }
                 is DeviceRequest.Keep -> own(r) { game.keep { done(r.id, it?.let(::acted) ?: DeviceResult.None) } }
                 is DeviceRequest.Bottom -> own(r) { game.bottom(r.cards) { done(r.id, it?.let(::acted) ?: DeviceResult.None) } }
+                is DeviceRequest.ChooseCompanion -> own(r) { game.companion(r.card) { done(r.id, it?.let(::acted) ?: DeviceResult.None) } }
                 is DeviceRequest.Undo -> own(r) { game.undo(r.target) { done(r.id, DeviceResult.Undo(it)) } }
                 is DeviceRequest.RequestUndo -> game.requestUndo(r.target, r.message)
                 is DeviceRequest.AnswerRequest -> game.answerRequest(r.accept)

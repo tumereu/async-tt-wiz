@@ -903,9 +903,14 @@ class GameDevice(
         val answers: PerObjectAnswers? = null,
         /** STK-291 (owner, 2026-12-25): not a reveal but the votes of a finished vote (CR 701.38; [cards]: those voted for, [by]: the
          * first voter), shown to each player but the one who voted last; null otherwise. */
-        val votes: VoteResult? = null) {
+        val votes: VoteResult? = null,
+        /** Owner, 2026-12-29: [by]'s companion revealed as the game started (CR 103.2b), shown to the other player only. */
+        val companion: Boolean = false) {
         /** HIS-110 (E9UCDK): what tells this panel apart from every other: its [event] and [index] in it. */
         val key: String get() = "$event#$index"
+
+        /** Owner, 2026-12-29: whether this is a companion's panel [viewer] is shown: the other player's (their own they chose with their Ready). */
+        fun companionNews(viewer: PlayerId): Boolean = companion && by != viewer
     }
 
     /**
@@ -1178,6 +1183,10 @@ class GameDevice(
                 if (r.by == me) remember("own pile move, nothing shown: $what")
                 else if (r.left.to == arcanum.api.Zone.Hand && r.left.owner == me) remember("pile move into this player's own hand, nothing shown: $what")
                 else { openPanel(r); remember("pile move open (left a public pile for a hidden zone): $what") }
+            } else if (r.companion) {
+                val what = "${r.by.value.take(8)}'s companion ${r.cards.map { it.value }} in ${e.id}"
+                if (r.companionNews(me)) { openPanel(r); remember("companion panel open: $what") }
+                else remember("companion, no panel for this player: $what")
             } else {
                 val seenIn = if (r.by != me) null else ownRevealSeen(line, e, r)
                 if (seenIn == null) {
@@ -4006,7 +4015,9 @@ class GameDevice(
         opponentInputs++
         endChain("their input ${first?.id ?: "rewind to $parent"}")
         // Their own opening events a rewind took back aren't this player's to be told about as taken back
-        val takenBack = r.takenBack.filter { first != null || it.author != by.value }
+        // (nor, with the event this player was on made again, an assumption of theirs the other player's own answer took the place of: a stand-in
+        // bottom choice, no companion)
+        val takenBack = if (r.carried) emptyList() else r.takenBack.filter { first != null || it.author != by.value }
         if (takenBack.isNotEmpty()) note(Note.Branched(by, r.discarded.first(), takenBack, takenBack.filter(::realInput)))
         endTurnTakenBack(parent)
         // §3.5: the player's moves on their way, made again on the board now when the same decision waits there, by place
@@ -6228,13 +6239,20 @@ class GameDevice(
             return ids.isNotEmpty() && carried.containsAll(ids)
         }
 
+        /** Owner, 2026-12-29: whether the event [start] a game starts with tells [viewer] of a companion ([Reveal.companionNews]): their view
+         * then begins before it, so their device shows it to them as any event they haven't seen. */
+        fun startsWithNews(start: GameEvent, viewer: PlayerId): Boolean = revealsIn(start).any { it.companionNews(viewer) }
+
         /** HIS-110: the reveal [change] of [step] in [event] is, or null. */
         private fun revealOf(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change, items: (ObjectId) -> arcanum.engine.state.StackItem?): Reveal? {
             val happened = change as? arcanum.engine.change.Change.Happened ?: return null
             val revealed = happened.event as? arcanum.engine.change.GameEvent.Revealed ?: return null
             val cards = revealed.ids.mapNotNull { (it as? ObjectId.Card)?.card }.distinct()
             if (cards.isEmpty()) return null
-            return Reveal(event.id, revealed.player, cards, sourceOf(step, happened.by), happened.by?.name, item = happened.by?.item?.let(items))
+            // CR 103.2b: the step that reveals a companion marks it so
+            val companion = step.changes.any { c -> c is arcanum.engine.change.Change.ObjectStatusChanged &&
+                c.after == arcanum.engine.state.ObjectStatus.RevealedCompanion && c.id in revealed.ids }
+            return Reveal(event.id, revealed.player, cards, sourceOf(step, happened.by), happened.by?.name, item = happened.by?.item?.let(items), companion = companion)
         }
 
         /** STK-181: the Stack item [id] as [event]'s changes have it (put on the Stack, changed or removed there), or null. */
@@ -6398,7 +6416,7 @@ class GameDevice(
                 Engine.options(s, me, EnginePreferences.of(s)).any { it is Input.SetupAnswer && it.player == me }
             if (!open) return null
             val player = s.player(me).let { it.copy(library = it.library.sortedBy(ObjectId::toString)) }
-            return Triple(player, m.taken[me] ?: 0, me in m.taking)
+            return listOf(player, m.taken[me] ?: 0, me in m.taking, me in m.companions)
         }
 
         /** A device for [me] from the server's [snapshot] (and the codec of the game's definitions), at their local head

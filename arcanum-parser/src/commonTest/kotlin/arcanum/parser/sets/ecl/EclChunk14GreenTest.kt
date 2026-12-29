@@ -333,6 +333,7 @@ class EclChunk14GreenTest {
     )
 
     // the greater power less the smaller
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun nimbleAndHale() = card(
         name = "Nimble and Hale",
@@ -342,8 +343,10 @@ class EclChunk14GreenTest {
     ) parsesTo abilities(
         run {
             val chosen = Objects.Bound("chosen")
-            val x = Value.Difference(Value.Of(NumericProperty.Power, chosen, arcanum.api.Combine.Greatest), Value.Of(NumericProperty.Power, chosen, arcanum.api.Combine.Least))
+            val difference = Value.Difference(Value.Of(NumericProperty.Power, chosen, arcanum.api.Combine.Greatest), Value.Of(NumericProperty.Power, chosen, arcanum.api.Combine.Least))
+            val x = Value.Bound("X")
             spell(Step.Choose(Choice.Objects(creatureYouControl, n(2), n(2)), bind = "chosen", chooser = Players.You),
+                Step.BindValue(difference, "X"),
                 doing(Effect.Draw(Players.You, x)),
                 untilEndOfTurn(chosen, Mechanic.ModifyPowerToughness(x, x), has(Keyword.Trample)))
         },

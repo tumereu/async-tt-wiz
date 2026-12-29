@@ -145,10 +145,11 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
      * disc ringed in white).
      */
     fun DrawScope.handZoneBadge(i: TableItem, x: Float, y: Float, cardWidth: Float, cardHeight: Float) {
-        val zone = i.handZone ?: return
+        if (!i.fromElsewhere) return
         val r = zoneBadgeRadius(cardWidth)
         // Inside the room its outline leaves around the card (drawing is clipped there)
-        drawZoneBadge(zone, x + cardWidth - r + 2f, y + r - 2f, r, density)
+        val cx = x + cardWidth - r + 2f; val cy = y + r - 2f
+        i.handZone?.let { drawZoneBadge(it, cx, cy, r, density) } ?: drawCompanionBadge(cx, cy, r, density)
     }
     /**
      * TBL-233 (owner, 2026-11-21): the card's types as small icons ([CardTypeIcons]) at its bottom left, from [left] up to [right]
@@ -364,7 +365,7 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         // the name clipped at it, never shortened with an ellipsis; each symbol exactly the name text's height (owner, 2026-11-30)
         val titleCost = i.manaCost
         if (titleCost != null) {
-            val right = minOf(cardWidth - titleInset, cardWidth - (if (i.handZone != null) 2 * zoneBadgeRadius(cardWidth) - 1f else 0f))
+            val right = minOf(cardWidth - titleInset, cardWidth - (if (i.fromElsewhere) 2 * zoneBadgeRadius(cardWidth) - 1f else 0f))
             val pip = paint.textSize / density
             val room = (right - titleInset) * MANA_TITLE_ROOM_SHARE
             val pips = manaPipsWidth(titleCost, room, pip)
@@ -560,4 +561,14 @@ fun DrawScope.drawZoneBadge(zone: PlayZone, cx: Float, cy: Float, r: Float, dens
     drawCircle(HandRowBadgeColor, r * density, Offset(cx * density, cy * density))
     drawCircle(Color.White, r * density, Offset(cx * density, cy * density), style = Stroke(density))
     drawZoneGlyph(zone, cx, cy + r * .06f, r / 13f, Color.White, density)
+}
+
+/** Owner, 2026-12-29: a revealed companion's badge, as [drawZoneBadge]'s, with a paw print: in its player's hand row and in the other
+ * player's list of the cards they may use from outside their hand. */
+fun DrawScope.drawCompanionBadge(cx: Float, cy: Float, r: Float, density: Float) {
+    drawCircle(HandRowBadgeColor, r * density, Offset(cx * density, cy * density))
+    drawCircle(Color.White, r * density, Offset(cx * density, cy * density), style = Stroke(density))
+    fun pad(x: Float, y: Float, w: Float, h: Float) = drawOval(Color.White, glyphXy(cx + (x - w / 2) * r, cy + (y - h / 2) * r, density), glyphSize(w * r, h * r, density))
+    pad(0f, .3f, .72f, .56f)
+    pad(-.5f, -.06f, .26f, .36f); pad(-.19f, -.4f, .26f, .4f); pad(.19f, -.4f, .26f, .4f); pad(.5f, -.06f, .26f, .36f)
 }

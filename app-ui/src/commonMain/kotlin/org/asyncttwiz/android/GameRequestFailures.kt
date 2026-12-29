@@ -10,6 +10,8 @@ fun refusalText(reason: String?): String = when (reason) {
     "sourceChanged" -> "This saved deck changed. Choose it again to use the current version."
     "sourceUnavailable" -> "This saved deck is no longer available. Choose another deck."
     "deckRequired" -> "Select your deck to get ready."
+    "companionNotChosen" -> "Choose your companion to get ready."
+    "companionConditionFails" -> "Your main deck doesn't meet that companion's condition."
     "mainTooSmall" -> "Main must contain at least 40 cards including basics."
     "sideboardLimit" -> "Side exceeds this pod's sideboard limit. Move cards to Main."
     "podDeckFixed" -> "This game's deck is fixed to your submitted pod deck."

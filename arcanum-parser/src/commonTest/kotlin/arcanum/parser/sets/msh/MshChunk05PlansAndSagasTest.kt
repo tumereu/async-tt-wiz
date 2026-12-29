@@ -277,7 +277,7 @@ class MshChunk05PlansAndSagasTest {
             III — Target creature you control fights up to one other target creature.
         """,
     ) parsesTo abilities(
-        chapter(1, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(target("creature")), Duration.UntilLeaves(Objects.Self))),
+        chapter(1, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(target("creature")), Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))),
             targets = listOf(TargetSlot("creature", TargetKind.Objects(creature), min = n(0), max = n(2),
                 totalAtMost = Choice.TotalLimit(NumericProperty.ManaValue, n(6))))),
         chapter(2, pump(Objects.Each(creatureYouControl), 1, 1, has(Keyword.Vigilance))),

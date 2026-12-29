@@ -298,6 +298,11 @@ internal object FraPhrases {
         // fra chunk 05: "you've activated a loyalty ability this turn"
         if (text == "you've activated a loyalty ability this turn")
             return Condition.HappenedThisTurn(EventPattern.Activate(ObjectFilter.Any, PlayerFilter.You, kind = AbilityKind.Loyalty), atLeast = 1, measure = Measure.Events)
+        // m15 chunk 04: The Chain Veil: "you didn't activate a loyalty ability of a planeswalker this turn" (whatever became of the planeswalker)
+        M15.DIDNT_ACTIVATE_LOYALTY_ABILITY.matchEntire(text)?.let { m ->
+            val of = if (m.groupValues[1].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[1]) ?: return null
+            return Condition.Not(Condition.HappenedThisTurn(EventPattern.Activate(of, PlayerFilter.You, kind = AbilityKind.Loyalty), atLeast = 1, measure = Measure.Events))
+        }
         // fra chunk 09: "there are twenty-five or more loyalty counters among Jaces you control"
         LOYALTY_AMONG.matchEntire(text)?.let { m ->
             val n = NUMBER_WORDS[m.groupValues[1]] ?: Numbers.count(m.groupValues[1]) ?: return null

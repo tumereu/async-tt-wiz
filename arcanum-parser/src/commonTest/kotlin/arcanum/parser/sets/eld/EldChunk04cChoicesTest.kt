@@ -99,7 +99,7 @@ class EldChunk04cChoicesTest {
     ) parsesTo abilities(
         Keyword.Flying,
         run {
-            val remains = Duration.UntilLeaves(Objects.Self)
+            val remains = Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield)))
             val it = Affected.Objects(target("permanent"))
             triggered(entersSelf,
                 doing(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), it, remains)),

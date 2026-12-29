@@ -179,7 +179,8 @@ class CardPlays private constructor(
             for (o in state.objects.values) {
                 val id = o.id
                 if (id !in visible || o.phasedOut) continue
-                if (o.zone !in ZONES) continue
+                // A revealed companion lists its special action from outside the game (CR 702.139a); nothing else there is on the table
+                if (o.zone !in ZONES && !OffZoneCards.companion(o)) continue
                 val shown = view[id] ?: continue
                 val characteristics = shown.characteristics ?: continue
                 val mine = (shown.controller ?: o.owner) == me

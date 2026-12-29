@@ -49,6 +49,9 @@ internal object Dtk {
     val NUMBER_OF_RETURNED_CARD = Regex("""the (power|toughness|mana value) of the card returned this way""")
     // dtk chunk 09: "an opponent casts a creature or planeswalker spell with the same name as a card in their graveyard" (Dragonlord Kolaghan)
     val CASTS_SAME_NAME_AS_IN_GRAVEYARD = Regex("""(?:(you) cast|(an opponent|a player) casts) an? (.+?) (?:with|that has) the same name as a card in (your|their) graveyard""")
+    // dtk fixes 3: "Those creatures gain indestructible until end of turn." / "Untap those creatures." about the objects an instruction counted (Inspiring Call)
+    val THOSE_DO = Regex("""Those ([A-Za-z]+s) ((?:get|gain|can't|don't) .+\.)""")
+    val TAP_THOSE = Regex("""(Tap|Untap) those ([A-Za-z]+s)\.""")
     /** The keywords whose cost is an alternative one a spell is cast for (CR 118.9), recorded as paid on the spell. */
     val ALTERNATIVE_COST_KEYWORDS: Map<String, KeywordKind> = listOf(Keyword.Dash.Kind, Keyword.Blitz.Kind, Keyword.Evoke.Kind, Keyword.Flashback.Kind)
         .associateBy { it.text }

@@ -411,6 +411,7 @@ class RixChunk01AscendTest {
     )
 
     // CR 603.4, 701.20a, 608.2h: the revealed card's mana value, lost by each opponent and gained once by you
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun twilightProphet() = card(
         name = "Dusk Oracle of Torrezon",
@@ -429,8 +430,9 @@ class RixChunk01AscendTest {
             yourUpkeep,
             doing(Effect.Reveal(Objects.LibraryCards(Players.You, n(1), fromTop = true), bind = "revealed")),
             move(Objects.Bound("revealed"), Zone.Hand),
-            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Of(NumericProperty.ManaValue, Objects.Bound("revealed"), Combine.Single))),
-            doing(Effect.GainLife(Players.You, Value.Of(NumericProperty.ManaValue, Objects.Bound("revealed"), Combine.Single))),
+            Step.BindValue(Value.Of(NumericProperty.ManaValue, Objects.Bound("revealed"), Combine.Single), "X"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))),
+            doing(Effect.GainLife(Players.You, Value.Bound("X"))),
             interveningIf = citysBlessing,
         ),
     )

@@ -349,7 +349,7 @@ internal object Effects {
                         arcanum.engine.action.Phasing.unattachFromGone(act.recorder, it)
                         Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
                         arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
-                        arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
+                        arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOutWhile.KEY, null)?.let(act::record)
                         arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(act::record)
                     }
                     // m21: what phased out with them phases in with them (CR 702.26g)
@@ -807,10 +807,10 @@ internal object Effects {
     /** Whether [id] is on the battlefield and not phased out (CR 702.26b). */
     private fun phasedIn(act: arcanum.engine.action.Act, id: ObjectId): Boolean = act.state.obj(id)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true
 
-    private fun creatureOnBattlefield(scope: Scope, id: ObjectId): Boolean =
+    internal fun creatureOnBattlefield(scope: Scope, id: ObjectId): Boolean =
         scope.act.state.obj(id)?.zone == Zone.Battlefield && scope.act.view()[id]?.characteristics?.isType(CardType.Creature) == true
 
-    private fun recipients(scope: Scope, r: arcanum.api.Recipients): List<TargetRef> =
+    internal fun recipients(scope: Scope, r: arcanum.api.Recipients): List<TargetRef> =
         Actions.recipientsOf(scope.eval(), r).filter { it !is TargetRef.Object || scope.act.state.obj(it.id)?.phasedOut != true }
 
     private fun moveOrBatch(scope: Scope, moves: List<PlannedMove>, postBind: String?) {
@@ -1044,7 +1044,9 @@ internal object Effects {
         } else if (dest.zone == Zone.Library && place != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
             // CR 401.4: cards put into one position of a library at once are arranged by their owner (first: topmost);
             // each move goes to the bottom below the last, or to the top above it
-            ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
+            // m15 chunk 04, CR 101.4: several owners arrange theirs in turn order
+            val turnOrder = act.state.playersFrom(act.state.turn.active)
+            ordered = ids.groupBy { act.state.obj(it)!!.owner }.entries.sortedBy { turnOrder.indexOf(it.key) }.flatMap { (owner, objects) ->
                 val cards = objects.flatMap { listOf(it) + components(it) }
                 // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
                 // (vcube fixes: counted without the cards moved, some of which may lie in that library)
@@ -1084,7 +1086,9 @@ internal object Effects {
             PlannedMove(
                 id, dest.zone, deep[id] ?: position, mover,
                 tapped = dest.tapped, faceDown = dest.faceDown, counters = counters, meanings = meaningsOf(from, dest.zone),
-                attachTo = attachTo, transformed = dest.transformed, attacking = attacks, blocking = blocking,
+                // m15 chunk 04, CR 303.4i: attached to nothing there is (phased out, gone): what can never be a host, so an Aura stays where it is and
+                // its controller chooses nothing else for it
+                attachTo = attachTo ?: TargetRef.Object(id).takeIf { dest.attachedTo != null }, transformed = dest.transformed, attacking = attacks, blocking = blocking,
                 randomOrder = dest.randomOrder && dest.zone == Zone.Library && ids.size > 1,
                 entersAs = if (dest.zone == Zone.Battlefield) dest.entersAs else emptyList(),
                 faceDownAs = dest.faceDownAs?.takeIf { dest.faceDown && dest.zone == Zone.Battlefield },
@@ -2080,6 +2084,8 @@ internal object Effects {
     /** cr 31: [step] with the numbers of its power and toughness changes worked out now, for a loop whose repetitions are one action on several
      * objects (CR 608.2f): "Double the power and toughness of each creature you control" reads each before any is doubled (CR 701.10b). */
     fun asResolvesNow(scope: Scope, step: arcanum.api.Step): arcanum.api.Step {
+        // dtk fixes 5: and a number each of them names
+        if (step is arcanum.api.Step.BindValue) return step.copy(value = Value.Fixed(scope.value(step.value)))
         val effect = (step as? arcanum.api.Step.Do)?.effect as? Effect.ApplyMechanics ?: return step
         if (effect.mechanics.none { it is Mechanic.ModifyPowerToughness || it is Mechanic.SetPowerToughness }) return step
         val e = scope.eval()

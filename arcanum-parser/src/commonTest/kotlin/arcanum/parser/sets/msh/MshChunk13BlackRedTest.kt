@@ -159,6 +159,7 @@ class MshChunk13BlackRedTest {
     )
 
     // CR 603.4: "if he's equipped"; X counts the Equipment attached to him
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun lashVengefulEngineer() = card(
         name = "Lash, Vengeful Engineer",
@@ -171,7 +172,8 @@ class MshChunk13BlackRedTest {
         pt = "2/2",
     ) parsesTo abilities(
         static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(Modification.EntersTapped))),
-        triggered(attacksSelf, Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), attachedEquipment)), Step.Do(Effect.GainLife(Players.You, attachedEquipment)),
+        triggered(attacksSelf, Step.BindValue(Value.Count(Objects.Each(and(equipment, ObjectFilter.Attached(to = Objects.Self)))), "X"),
+            Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))), Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
             interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.Attached(attachments = equipment))),
     )
 
@@ -308,7 +310,6 @@ class MshChunk13BlackRedTest {
         Keyword.Equip(manaCost("{1}")),
     )
 
-    private val attachedEquipment = count(and(equipment, ObjectFilter.Attached(to = Objects.Self)))
     private val exileTopPlayable = move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled")
     private val playable = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
         arcanum.api.Affected.Objects(Objects.Bound("exiled")), Duration.UntilEndOfYourNextTurn))

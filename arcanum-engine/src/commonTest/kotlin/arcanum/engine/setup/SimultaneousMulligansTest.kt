@@ -44,6 +44,72 @@ class SimultaneousMulligansTest {
         assertEquals(TurnStep.Upkeep, state.turn.step)
     }
 
+    private val lowCurve = cards(listOf("Plains", "Swamp", "Ghoulish Reveler", "Plains", "Swamp", "Thorough Study", "Plains"),
+        "Swamp", "Ghoulish Reveler")
+    private val velmora = listOf("Velmora of the Sleep-Den")
+
+    // CR 103.2b, 103.5 (host variant): a companion to choose holds back nobody else: both hands are drawn, the other player mulligans and keeps
+    // while Alice's question is open, and it is hers before her own declaration
+    @Test
+    fun aCompanionQuestionHoldsBackNobodyElse() = scenario(start = table(lowCurve, mountains, sideboards = mapOf(0 to velmora))) {
+        startGame(StartOptions(startingPlayer = alice.id, simultaneousMulligans = true))
+        assertEquals(listOf(7, 7), listOf(alice, bob).map { handNames(it).size })
+        val question = decision<Decision.ChooseObjects>()
+        assertEquals(alice.id, question.player)
+        assertTrue(question.revealsCompanion)
+        assertTrue(Input.SetupAnswer(bob.id, Answer.Option(Setup.MULLIGAN)) in Engine.options(state, bob.id))
+        early(bob, Answer.Option(Setup.KEEP))
+        answer(Answer.Objects(decision<Decision.ChooseObjects>().options))
+        assertEquals(state.player(alice.id).outside, events<GameEvent.Revealed>().single().ids)
+        assertEquals(alice.id, decision<Decision.ChooseOption>().player)
+        keep(alice)
+        assertEquals(TurnStep.Upkeep, state.turn.step)
+    }
+
+    // CR 103.2b (host variant): the second player's companion may be chosen ahead of the first player's keep; until it is, they can't declare
+    @Test
+    fun aCompanionIsChosenAheadOfTheStartingPlayersKeep() = scenario(start = table(mountains, lowCurve, sideboards = mapOf(1 to velmora))) {
+        startGame(StartOptions(startingPlayer = alice.id, simultaneousMulligans = true))
+        assertEquals(alice.id, decision<Decision.ChooseOption>().player)
+        val companion = state.player(bob.id).outside.single()
+        assertEquals(setOf(Input.SetupAnswer(bob.id, Answer.Objects(emptyList())), Input.SetupAnswer(bob.id, Answer.Objects(listOf(companion)))),
+            Engine.options(state, bob.id).filterIsInstance<Input.SetupAnswer>().toSet())
+        assertFails { early(bob, Answer.Option(Setup.KEEP)) }
+        assertFails { early(bob, Answer.Objects(state.player(bob.id).hand.take(1))) }
+        early(bob, Answer.Objects(listOf(companion)))
+        assertTrue(arcanum.engine.state.ObjectStatus.RevealedCompanion in state.objOrThrow(companion).statuses)
+        assertEquals(alice.id, decision<Decision.ChooseOption>().player)
+        early(bob, Answer.Option(Setup.KEEP))
+        keep(alice)
+        assertEquals(TurnStep.Upkeep, state.turn.step)
+    }
+
+    // CR 103.2b (host variant): each player with a companion has a question of their own, and the starting player keeping doesn't answer the other's
+    @Test
+    fun eachPlayerChoosesTheirOwnCompanion() = scenario(start = table(lowCurve, lowCurve, sideboards = mapOf(0 to velmora, 1 to velmora))) {
+        startGame(StartOptions(startingPlayer = alice.id, simultaneousMulligans = true))
+        answer(Answer.Objects(emptyList()))
+        keep(alice)
+        val question = decision<Decision.ChooseObjects>()
+        assertEquals(bob.id, question.player)
+        assertTrue(question.revealsCompanion)
+        answer(Answer.Objects(question.options))
+        assertEquals(listOf(bob.id), events<GameEvent.Revealed>().map { it.player })
+        assertEquals(bob.id, decision<Decision.ChooseOption>().player)
+        keep(bob)
+        assertEquals(TurnStep.Upkeep, state.turn.step)
+    }
+
+    // CR 103.2b (host variant): companions chosen beforehand leave nothing to ask: the first decision is a mulligan declaration
+    @Test
+    fun companionsChosenBeforehandAskNothing() = scenario(start = table(lowCurve, lowCurve, sideboards = mapOf(0 to velmora, 1 to velmora))) {
+        val companion = state.player(alice.id).outside.single() as arcanum.engine.state.ObjectId.Card
+        startGame(StartOptions(startingPlayer = alice.id, simultaneousMulligans = true, companions = mapOf(alice.id to companion.card, bob.id to null)))
+        assertEquals(alice.id, decision<Decision.ChooseOption>().player)
+        assertTrue(Input.SetupAnswer(bob.id, Answer.Option(Setup.KEEP)) in Engine.options(state, bob.id))
+        assertEquals(listOf(alice.id), events<GameEvent.Revealed>().map { it.player })
+    }
+
     // CR 103.5 (host variant): a mulligan is taken as soon as it is declared, without waiting for the other player's
     // declaration; its bottom choice follows at once, and the next declaration after it
     @Test

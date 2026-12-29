@@ -203,6 +203,7 @@ class LciChunk01DiscoverTest {
     )
 
     // CR 701.57a: the owner discovers, from their own library; X is the target's mana value as it last existed (CR 608.2h)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun matriarchsVerdict() = card(
         name = "Matriarch's Verdict",
@@ -213,7 +214,8 @@ class LciChunk01DiscoverTest {
         spell(
             move(target("permanent"), Zone.Library),
             doing(Effect.Shuffle(Players.OwnerOf(target("permanent")))),
-            Step.ForEach(arcanum.api.Each.Players(Players.OwnerOf(target("permanent"))), "player", listOf(discover(manaValueOf(target("permanent")))),
+            Step.BindValue(manaValueOf(target("permanent")), "X"),
+            Step.ForEach(arcanum.api.Each.Players(Players.OwnerOf(target("permanent"))), "player", listOf(discover(Value.Bound("X"))),
                 together = true),
             targets = listOf(slot("permanent", and(or(artifact, creature), manaValue(Comparison.AtLeast, 1))))),
     )

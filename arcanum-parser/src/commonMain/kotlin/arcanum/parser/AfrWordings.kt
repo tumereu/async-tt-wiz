@@ -126,7 +126,7 @@ internal object Afr {
     val REDUCES_ONLY_COLORED = Regex("""(.+? cost (?:\{[WUBRG]\})+ less to cast\.) This effect reduces only the amount of colored mana you pay\.""")
     val ROOM_ABILITIES_ADDITIONAL_TIME = Regex("""Room abilities of (.+?) trigger an additional time\.""")
     val IF_N_OR_MORE_RETURNED_THIS_WAY = Regex("""If (\w+) or more (.+?) were returned to your hand this way, (.+)""")
-    val LIFE_TOTAL_BECOMES_EQUAL_TO = Regex("""[Yy]our life total becomes equal to (.+)\.""")
+    val LIFE_TOTAL_BECOMES_EQUAL_TO = Regex("""([Yy]our life total|[Ii]t) becomes equal to (.+)\.""") // m15 chunk 04: "it"
     val GETS_X_WHERE_X_IS_NUMBER_OF_OTHER = Regex("""(.+) gets \+X/\+(X|0), where X is the number of other (.+)\.""")
     val TAP_SELF_AND_TARGET = Regex("""[Tt]ap (it|this \w+) and ((?:up to one )?target .+)\.""")
     // afr chunk 12

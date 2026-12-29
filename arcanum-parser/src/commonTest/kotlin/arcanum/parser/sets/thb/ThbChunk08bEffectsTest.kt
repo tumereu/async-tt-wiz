@@ -56,7 +56,7 @@ class ThbChunk08bEffectsTest {
         """,
     ) parsesTo abilities(
         chapter(1, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(target("creature")),
-            Duration.UntilLeaves(Objects.Self))), targets = listOf(slot("creature", creature))),
+            Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))), targets = listOf(slot("creature", creature))),
         chapter(2, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustAttack()), Affected.Objects(Objects.Each(and(creature, opponents))),
             Duration.UntilYourNextTurn))),
         chapter(3, Step.ForEach(Each.Objects(Objects.Each(and(tapped, creature))), bind = "source", together = true, steps = listOf(

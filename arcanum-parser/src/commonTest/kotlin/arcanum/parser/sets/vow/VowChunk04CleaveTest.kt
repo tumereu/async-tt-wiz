@@ -1,6 +1,8 @@
 package arcanum.parser.sets.vow
 
 import arcanum.api.*
+import arcanum.api.Step
+import arcanum.api.Value
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
@@ -102,6 +104,7 @@ class VowChunk04CleaveTest {
     )
 
     // CR 702.148a, 107.3c: X is the number of creatures you control unless cleaved; cleaved, X is announced for the cleave cost (CR 107.3)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun lamplightBurst() = card(
         name = "Lamplight Burst",
@@ -115,8 +118,9 @@ class VowChunk04CleaveTest {
         cleave("{X}{R}{W}"),
         spell(
             ifThen(notCleaved,
-                damage(count(and(creature, you)), Recipients(objects = target("permanent"))),
-                Step.Do(Effect.GainLife(Players.You, count(and(creature, you)))),
+                Step.BindValue(count(and(creature, you)), "X"),
+                damage(Value.Bound("X"), Recipients(objects = target("permanent"))),
+                Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
                 otherwise = listOf(
                     damage(Value.Announced(name = "X"), Recipients(objects = target("permanent"))),
                     Step.Do(Effect.GainLife(Players.You, Value.Announced(name = "X"))),

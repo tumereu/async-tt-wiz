@@ -179,7 +179,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** rvr fixes: whether [attachment] could legally be attached to the permanent [host] as both are (CR 701.3b): an Aura as its enchant
      * abilities allow (CR 303.4d), an Equipment to a creature or as its abilities allow (CR 301.5c), a Fortification to a land (CR 301.6),
-     * not to itself or to a permanent with protection from it (CR 702.16c, d). Anything else may be attached wherever an effect puts it. */
+     * not to itself or to a permanent with protection from it (CR 702.16c, d); cr 40: nothing else, nor a battle or a creature but an Equipment with
+     * reconfigure (CR 303.4d, 301.5c, 301.6, 310.10, 701.3b). */
     private fun attachable(attachment: ObjectId, host: ObjectId): Boolean {
         if (attachment == host || state.obj(host)?.zone != Zone.Battlefield) return false
         val a = board.characteristics(attachment) ?: return false
@@ -188,18 +189,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val e = Evaluator(board, Context(owner, attachment))
         val mechanics = board.mechanicsOf(attachment)
         val legal = when {
-            a.isType(CardType.Creature) -> true
-            a.hasSubtype(Subtype("Aura")) -> mechanics.filterIsInstance<arcanum.api.Mechanic.CanEnchant>().all { m ->
+            a.isType(CardType.Battle) -> false
+            a.hasSubtype(Subtype("Aura")) -> !a.isType(CardType.Creature) && mechanics.filterIsInstance<arcanum.api.Mechanic.CanEnchant>().all { m ->
                 when (val what = m.what) {
                     is arcanum.api.TargetKind.Objects -> e.matches(what.filter, host)
                     is arcanum.api.TargetKind.Either -> e.matches(what.objects, host)
                     is arcanum.api.TargetKind.Players -> false
                 }
             }
-            a.hasSubtype(Subtype("Equipment")) -> h.isType(CardType.Creature) ||
+            else -> arcanum.engine.sba.StateBasedActions.equipsOrFortifies(a.subtypes, a.isType(CardType.Creature), a.hasKeyword(arcanum.api.Keyword.Reconfigure), h) {
                 mechanics.filterIsInstance<arcanum.api.Mechanic.CanAttachTo>().any { e.matches(it.what, host) }
-            a.hasSubtype(Subtype("Fortification")) -> h.isType(CardType.Land)
-            else -> true
+            }
         }
         // m21 fixes: each protection judged as its own ability sees it (its controller, source and names: a granted keyword reads its
         // granter's choice, CR 607.2d), as targeting and state-based actions do
@@ -998,6 +998,23 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     fun allDiffer(quality: SharedQuality, ids: List<ObjectId>): Boolean =
         ids.all { canDiffer(quality, it) } && ids.indices.none { i -> (0 until i).any { j -> shares(quality, ids[i], ids[j]) } }
 
+    // cr 40
+    /** The most of [ids] that all differ in [quality] ([allDiffer]): one with both names of a fully unlocked Room is one object, and can't be counted
+     * together with one that has either of them (CR 201.2b). */
+    private fun mostDiffering(quality: SharedQuality, ids: List<ObjectId>): Int {
+        val able = ids.distinct().filter { canDiffer(quality, it) }.let { all -> if (quality == SharedQuality.Name) all.distinctBy { namesOf(it).toSet() } else all }
+        val sharing = able.associateWith { id -> able.filter { it != id && shares(quality, id, it) }.toSet() }
+        fun most(left: Set<ObjectId>): Int {
+            if (left.isEmpty()) return 0
+            // One whose sharers all share with each other too can always be the one of them that counts
+            val sure = left.firstOrNull { id -> (sharing.getValue(id) intersect left).let { with -> with.all { a -> with.all { b -> a == b || b in sharing.getValue(a) } } } }
+            if (sure != null) return 1 + most(left - sharing.getValue(sure) - sure)
+            val id = left.maxBy { (sharing.getValue(it) intersect left).size }
+            return maxOf(1 + most(left - sharing.getValue(id) - id), most(left - id))
+        }
+        return most(able.toSet())
+    }
+
     /** Its names: one, or each half's (CR 709.4a), or none (face down, CR 708.2a). */
     /** blb gaps: whether each of [ids] can stand for a different value of [quality] that it has ("for each card type, … a
      * card of that type": an artifact creature card is the artifact or the creature), found by matching each object to a
@@ -1187,6 +1204,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.Count -> counted(objects(value.objects), value.objects)
         is Value.CountPlayers -> players(value.players).size
         is Value.CountDistinct -> distinct(value.quality, objects(value.objects))
+        is Value.CountDiffering -> mostDiffering(value.quality, objects(value.objects)) // cr 40
         // tla: unspent mana (CR 106.4)
         is Value.ManaInPool -> players(value.players).sumOf { state.player(it).manaPool.size }
         // tla: the most objects sharing one value of the quality (a changeling shares every creature type, CR 702.73a)

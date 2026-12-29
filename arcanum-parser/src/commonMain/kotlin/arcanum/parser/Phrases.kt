@@ -1537,9 +1537,10 @@ internal object Events {
         EXILED_FROM_THE_BATTLEFIELD.matchEntire(text)?.let { m ->
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Exile)
         }
-        // stx chunk 01: "this creature is put into exile" (from anywhere, CR 603.6, 406.1)
+        // stx chunk 01: "this creature is put into exile" (CR 406.1); cr 46: a permanent is put there from the battlefield, so it is a
+        // leaves-the-battlefield ability (CR 109.2, 603.6c); a card from anywhere
         STX_PUT_INTO_EXILE.matchEntire(text)?.let { m ->
-            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, to = Zone.Exile)
+            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield.takeIf { "card" !in m.groupValues[1] }, to = Zone.Exile)
         }
         // chunk 56: "this creature transforms into [its back face's name]": it transforms and then has that name (CR 701.27f)
         TRANSFORMS_INTO.matchEntire(text)?.let { m ->

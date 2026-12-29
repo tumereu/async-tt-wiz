@@ -231,6 +231,14 @@ data class GameState internal constructor(
      * is an event (D33). */
     fun apply(change: Change) = Applier.apply(this, change)
 
+    // cr 46
+    /** Logs [told], [change] just applied with more said about it ([arcanum.engine.change.Move.entered]), in its place. */
+    internal fun retell(change: Change, told: Change) {
+        check(_log.last().change === change) { "Not the last event" }
+        _log[_log.lastIndex] = _log.last().copy(change = told)
+        viewCache?.retold()
+    }
+
     /** Takes [change] back exactly (D59): removes its logged event and restores its before-values. The timestamp
      * counter stays where it is (D34). Changes are taken back last first; an event whose entry the host dropped
      * ([forgetOlderTurns]) still reverts, the log then being empty. */

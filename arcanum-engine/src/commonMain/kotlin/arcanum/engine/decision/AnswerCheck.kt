@@ -85,6 +85,7 @@ internal object AnswerCheck {
                 distinct(shares.map { it.target }, "share's target")
                 among(shares.map { it.target }, decision.among, "one to divide among")
                 if (shares.any { it.amount < decision.minEach }) refuse("Each gets at least ${decision.minEach}")
+                shares.firstOrNull { it.amount > decision.most(it.target) }?.let { refuse("${it.target} gets at most ${decision.most(it.target)}") }
                 if (shares.sumOf { it.amount } != decision.amount) refuse("Divide exactly ${decision.amount}")
             }
             is Decision.OrderTriggers -> {

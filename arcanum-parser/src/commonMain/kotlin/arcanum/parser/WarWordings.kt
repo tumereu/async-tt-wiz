@@ -66,7 +66,8 @@ internal object War {
     // war chunk 06: Gideon's Triumph: "If you control a Gideon planeswalker, that player sacrifices two of those creatures of their choice instead."
     val IF_THAT_PLAYER_SACRIFICES_N_OF_THOSE_INSTEAD = Regex("""If (.+?), that player sacrifices (\w+) of those (?:creatures|permanents) of their choice instead\.""")
     // war chunk 06: Single Combat: "Each player chooses a creature or planeswalker they control, then sacrifices the rest."
-    val EACH_CHOOSES_THEN_SACRIFICES_THE_REST = Regex("""Each (opponent|player) chooses (an?) ([^,]+?) they control,? then sacrifices the rest\.""")
+    // frf chunk 04a: Archfiend of Depravity: "that player chooses up to two creatures they control, then sacrifices the rest."
+    val EACH_CHOOSES_THEN_SACRIFICES_THE_REST = Regex("""(Each opponent|Each player|[Tt]hat player) chooses (an?|up to (\w+)) ([^,]+?) they control,? then sacrifices the rest\.""")
     // war chunk 06: Chandra, Fire Artisan: "one or more loyalty counters are removed from Chandra"
     val COUNTERS_ARE_REMOVED_FROM = Regex("""one or more (\S+) counters are removed from (.+)""")
     // war chunk 06: Nissa's Triumph: "Search your library for up to two basic Forest cards. If you control a Nissa planeswalker, instead search your

@@ -3480,7 +3480,9 @@ internal class Sentences(
             // works out only moves onto the battlefield by itself
             // bro fixes: not when its cost sacrifices it, which puts it there first (CR 113.6m, 701.21a)
             // znr chunk 05: "Put this card from your hand onto the battlefield …" works in the hand (CR 113.6m)
-            functionsIn = zoneOf(condition) ?: listOf(Zone.Hand).takeIf { Znr.PUT_THIS_CARD_FROM_YOUR_HAND.matches(text) } ?: Graveyard.takeIf { RETURN_SELF_FROM_GRAVEYARD_TO_HAND_TEXT.find(text)?.let { isSelf(it.groupValues[1]) } == true &&
+            functionsIn = zoneOf(condition) ?: Znr.PUT_THIS_CARD_FROM_YOUR_HAND.matchEntire(text)
+                // frf chunk 04b: "Put this card from exile …" works in exile, however it got there (CR 113.6m)
+                ?.let { listOf(if (it.groupValues[1] == "exile") Zone.Exile else Zone.Hand) } ?: Graveyard.takeIf { RETURN_SELF_FROM_GRAVEYARD_TO_HAND_TEXT.find(text)?.let { isSelf(it.groupValues[1]) } == true &&
                 !sacrificesSelf })
     }
     private val Graveyard = listOf(Zone.Graveyard)
@@ -7105,6 +7107,11 @@ internal class Sentences(
             val kinds = keywordKinds(listOf(m.groupValues[2]) + m.groupValues[5].split(LazyRegexes.AND_LIST)) ?: return@let
             return Ability.Static(listOf(Mechanic.GainAbilitiesOf(cards, onlyKeywords = kinds)), affects = Affected.Objects(Objects.Self))
         }
+        // chunk 04a: Wardscale Dragon, after "As long as this creature is attacking": the player it attacks, or whose planeswalker or battle (CR 508.5)
+        Frf.DEFENDING_PLAYER_CANT_CAST.matchEntire(line)?.let { m ->
+            val spells = if (m.groupValues[1] == "spells") ObjectFilter.Any else Filters.noun(m.groupValues[1]) ?: return@let
+            return Ability.Static(listOf(Mechanic.CantCast(spells)), affects = Affected.Players(Players.DefendingPlayerOf(Objects.Self)))
+        }
         return null
     }
 
@@ -7200,6 +7207,45 @@ internal class Sentences(
                     Step.Choose(arcanum.api.Choice.Option(listOf("top", "bottom")), bind = "position", chooser = Players.You),
                     Step.If(arcanum.api.Condition.Chose("position", "top"), then = put(0), otherwise = put(-1)))))
         }
+        // chunk 04a: Arcbond: "it" deals it (as it last existed if it left, CR 608.2h), "other" is other than it, not than this object (CR 608.2c)
+        Frf.IT_DEALS_THAT_MUCH_TO_EACH_AND_EACH_PLAYER.matchEntire(sentence)?.let { m ->
+            val source = itSubject(context)
+            val noun = Filters.noun(m.groupValues[2]) ?: return@let
+            val objects = if (m.groupValues[1].isEmpty()) noun else Filters.all(ObjectFilter.Not(ObjectFilter.Is(source)), noun)
+            val players = Players.Each(if (m.groupValues[3] == "player") PlayerFilter.Any else PlayerFilter.Opponent)
+            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(objects), players = players), context.thatMany() ?: return@let, source)))
+        }
+        // chunk 04a: Soulfire Grand Master: a replacement on the next such spell (CR 611.2f, 614.1a), only as it resolves: one that's countered or
+        // doesn't resolve goes to the graveyard (CR 608.2n, 608.2b)
+        Frf.NEXT_TIME_YOU_CAST_PUT_INTO_HAND.matchEntire(sentence)?.let { m ->
+            val spells = Filters.all(Filters.castFromOwn(Filters.all(Filters.noun(m.groupValues[1]) ?: return@let, ObjectFilter.WasCast(Zone.Hand))),
+                ObjectFilter.ControlledBy(PlayerFilter.You))
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
+                EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), from = Zone.Stack, to = Zone.Graveyard, resolving = true),
+                modify = listOf(Modification.ChangeDestination(Destination(Zone.Hand))))), Affected.NextSpells(spells, 1), arcanum.api.Duration.EndOfTurn)))
+        }
+        // chunk 04b: Grim Contest: each the source of its own damage, both dealt at once (CR 120.1, 608.2f); not a fight (CR 701.14a). With one of them
+        // gone or an illegal target the other has nothing to deal damage to (CR 608.2b)
+        Frf.EACH_OF_THOSE_DEALS_TO_THE_OTHER.matchEntire(sentence)?.let { m ->
+            val both = context.targets.filter { it.what is TargetKind.Objects }.takeIf { it.size == 2 }?.let { slots -> Objects.Union(slots.map { Objects.Target(it.name) }) }
+                ?: return@let
+            val source = Objects.Bound("source")
+            val number = if (m.groupValues[1] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness
+            return listOf(Step.ForEach(arcanum.api.Each.Objects(both), bind = "source", together = true, steps = listOf(
+                Step.Do(Effect.DealDamage(Recipients(objects = Objects.Except(both, source)), Value.Of(number, source, arcanum.api.Combine.Single), source)))))
+        }
+        // chunk 04b: Humble Defector: for good, whoever controls it later (CR 611.2a, 613.1b)
+        Frf.TARGET_PLAYER_GAINS_CONTROL_OF_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val player = if (m.groupValues[1] == "Target opponent") context.targetOpponent() else context.targetPlayer()
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(player)), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
+        }
+        // chunk 04b: Friendly Fire: its controller as this resolves (CR 608.2h), "that player" afterwards
+        Frf.TARGETS_CONTROLLER_REVEALS_AT_RANDOM.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return@let
+            val player = Players.ControllerOf(context.target(Filters.slotName(m.groupValues[1]), filter))
+            context.lastPlayer = player
+            return listOf(Step.Do(Effect.Reveal(Objects.Random(Objects.Each(handOf(player)), Value.Fixed(1)), bind = "revealed")))
+        }
         return null
     }
 
@@ -7229,6 +7275,27 @@ internal class Sentences(
             return listOf(SOURCE_OF_YOUR_CHOICE,
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(source), RecipientFilter(players = PlayerFilter.You)),
                     additional = Instructions(steps = listOf(back)), bind = "prevented")), null, arcanum.api.Duration.EndOfTurn, uses = 1)))
+        }
+        return frfWhole(text, context)
+    }
+
+    /** frf: wordings of several sentences read as one; regexes in [Frf]. */
+    private fun frfWhole(text: String, context: Context): List<Step>? {
+        // chunk 04b: Channel Harm: the damage right after each prevention, without a trigger (CR 615.5), as much as was prevented at once (CR 615.13),
+        // none for damage that can't be prevented (CR 615.12); the target is chosen as the spell is cast (CR 601.2c)
+        Frf.PREVENT_THEN_DEALS_THAT_MUCH.matchEntire(text)?.takeIf { isSelf(it.groupValues[4].ifEmpty { it.groupValues[5] }) }?.let { m ->
+            return attempt(context) {
+                val prevent = effect(m.groupValues[1], context) ?: return@attempt null
+                val apply = (prevent.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return@attempt null
+                val prevention = apply.mechanics.singleOrNull() as? Mechanic.Prevention ?: return@attempt null
+                if (prevention.additional != null || prevention.bind != null) return@attempt null
+                val prevented = Value.Bound("prevented")
+                val deal = Step.Do(Effect.DealDamage(gtcRecipients(m.groupValues[6], context) ?: return@attempt null, prevented, Objects.Self))
+                // asked long after the spell has resolved, so the question keeps its words
+                val then = if (m.groupValues[3].isEmpty()) deal else Step.May(listOf(deal), player = Players.You, text = m.groupValues[2])
+                val additional = Instructions(steps = listOf(Step.If(arcanum.api.Condition.Compare(prevented, arcanum.api.Comparison.Greater, Value.Fixed(0)), listOf(then))))
+                prevent.dropLast(1) + Step.Do(apply.copy(mechanics = listOf(prevention.copy(additional = additional, bind = "prevented"))))
+            }
         }
         return null
     }
@@ -7851,8 +7918,8 @@ internal class Sentences(
         // znr chunk 05: Zareth San: "Put this card from your hand onto the battlefield tapped and attacking." (it attacks a player, planeswalker or battle
         // its controller chooses, CR 508.4; not ninjutsu, so not necessarily what the returned creature attacked, CR 702.49c)
         Znr.PUT_THIS_CARD_FROM_YOUR_HAND.matchEntire(sentence)?.let { m ->
-            return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, tapped = m.groupValues[1].isNotEmpty(),
-                attacking = arcanum.api.AttackTarget.Chosen.takeIf { m.groupValues[2].isNotEmpty() }))))
+            return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, tapped = m.groupValues[2].isNotEmpty(),
+                attacking = arcanum.api.AttackTarget.Chosen.takeIf { m.groupValues[3].isNotEmpty() }))))
         }
         // znr chunk 05: Zareth San: "Whenever Zareth San deals combat damage to a player, you may put target permanent card from that player's
         // graveyard onto the battlefield under your control." ("that player": the player dealt the damage, CR 603.2; "you may" wraps it)
@@ -8853,13 +8920,17 @@ internal class Sentences(
         // other permanents of that kind the player controls; each player chooses in turn order, then all of them are sacrificed at once (CR 101.4,
         // 701.21a), as mh3's "chooses … from among …, then sacrifices the rest"
         War.EACH_CHOOSES_THEN_SACRIFICES_THE_REST.matchEntire(sentence)?.let { m ->
-            val who = if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any
-            val noun = Filters.noun(m.groupValues[3]) ?: return null
-            val theirs = Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player"))))
-            val kept = Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(1), Value.Fixed(1)), bind = "kept", chooser = Players.Bound("player"),
-                text = "Choose ${m.groupValues[2]} ${m.groupValues[3]} you control.")
-            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(who)), "player", together = true,
-                steps = listOf(kept, Step.Do(Effect.Sacrifice(Objects.Except(Objects.Each(theirs), Objects.Bound("kept")))))))
+            val each = when (m.groupValues[1]) { "Each opponent" -> PlayerFilter.Opponent; "Each player" -> PlayerFilter.Any; else -> null }
+            val player = if (each != null) Players.Bound("player") else playersIn("that player", context) ?: return null
+            // frf chunk 04a: "up to two creatures": none to two (CR 608.2d)
+            val (min, max) = if (m.groupValues[3].isEmpty()) 1 to 1 else 0 to (Numbers.count(m.groupValues[3]) ?: return null)
+            val noun = Filters.noun(m.groupValues[4]) ?: return null
+            val theirs = Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
+            val steps = listOf(
+                Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(min), Value.Fixed(max)), bind = "kept", chooser = player,
+                    text = "Choose ${m.groupValues[2]} ${m.groupValues[4]} you control."),
+                Step.Do(Effect.Sacrifice(Objects.Except(Objects.Each(theirs), Objects.Bound("kept")))))
+            return if (each == null) steps else listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(each)), "player", together = true, steps = steps))
         }
         // war chunk 06: Storrev, Devkarin Lich: "return to your hand target creature or planeswalker card in your graveyard that wasn't put there this
         // combat." (read as "Return target … that wasn't put there this combat from your graveyard to your hand.")
@@ -17970,7 +18041,11 @@ internal class Sentences(
             val chosen = m.groupValues[3] == "a source of your choice"
             val by = if (chosen) ObjectFilter.Is(Objects.Bound("source"))
                 // bfz chunk 06: Lithomancer's Focus, "… by colorless sources." (any colorless object, CR 105.2c, 609.7)
-                else m.groupValues[3].takeIf { it.isNotEmpty() }?.let { Filters.noun(it.removeSuffix(" sources")) ?: return null } ?: ObjectFilter.Any
+                // frf chunk 04b: Channel Harm, "… by sources you don't control." (whatever they are, CR 120.1, 609.7)
+                else m.groupValues[3].takeIf { it.isNotEmpty() }?.let { who ->
+                    if (who.startsWith("sources ")) preventedDamageSource("source " + who.removePrefix("sources ")) ?: return null
+                    else Filters.noun(who.removeSuffix(" sources")) ?: return null
+                } ?: ObjectFilter.Any
             return listOfNotNull(SOURCE_OF_YOUR_CHOICE.takeIf { chosen }, apply(listOf(Mechanic.Prevention(EventPattern.Damage(by, to, combat = combat))), null))
         }
         // mom chunk 12: "Prevent all damage that black and/or red sources would deal to creatures you control this turn." (CR 615.1a; a source is
@@ -19375,6 +19450,8 @@ internal class Sentences(
             Recipients(target = name)
         }
         "that player" -> Recipients(players = context.lastPlayer ?: context.event?.let { ownerNamedBy(it) ?: Players.EventPlayer } ?: return null)
+        // frf chunk 04b: Friendly Fire: the target and the player the sentence before named, one damage event (CR 608.2f)
+        "that creature and that player" -> context.lastPlayer?.let { player -> gtcSubject("that creature", context)?.let { Recipients(objects = it, players = player) } }
         // dom chunk 05: Firesong and Sunspeaker, "target creature or player" (no planeswalker or battle, unlike "any target", CR 115.4)
         "target creature or player" -> {
             context.targets += TargetSlot("creature or player", TargetKind.Either(ObjectFilter.Type(arcanum.api.CardType.Creature), PlayerFilter.Any),
@@ -20303,7 +20380,10 @@ internal class Sentences(
         Lci.N_MANA_OF_CHOSEN_COLOR.matchEntire(text)?.let { m ->
             return ManaKind.Choose(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), listOf(ColorRef.Remembered(CHOSEN_COLOR)))
         }
-        ANY_COMBINATION.matchEntire(text)?.let { m -> return ManaKind.Choose(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), combination = true) }
+        // frf chunk 04a: Crucible of the Spirit Dragon: "X mana in any combination of colors", before "Spend this mana only …" (as [ADD_X_ANY_COMBINATION])
+        ANY_COMBINATION.matchEntire(text)?.let { m ->
+            return ManaKind.Choose(if (m.groupValues[1] == "X") Value.Announced(name = "X") else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), combination = true)
+        }
         // war chunk 04: "two mana of different colors" (one colour for each mana, no two alike, CR 106.1a)
         War.MANA_OF_DIFFERENT_COLORS.matchEntire(text)?.let { m ->
             return ManaKind.Choose(Value.Fixed(Numbers.count(m.groupValues[1])?.takeIf { it in 2..5 } ?: return null), combination = true, different = true)
@@ -25811,9 +25891,12 @@ internal class Sentences(
         // (CR 603.7b), about the creature named now (603.7c); "it" in it is the creature dealing the damage
         BlbGaps.WHENEVER_THAT_CREATURE_THIS_TURN.matchEntire(sentence)?.let { m ->
             val that = gapIt(context) ?: return@let
-            val event = EventPattern.Damage(ObjectFilter.Is(that), RecipientFilter(), combat = if (m.groupValues[1].isNotEmpty()) true else null)
-            val inner = instructions(m.groupValues[2], event = event, itZone = Zone.Battlefield)?.takeIf { it.targets.isEmpty() } ?: return@let
-            return listOf(Step.Do(delayed(arcanum.api.Trigger.On(event), m.groupValues[2], inner).copy(duration = arcanum.api.Duration.EndOfTurn, repeats = true)))
+            // once for all the damage it's dealt at once, from any number of sources (CR 603.2c)
+            val event = if (m.groupValues[2].isNotEmpty()) EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = ObjectFilter.Is(that)),
+                per = arcanum.api.DamageOccurrence.Recipient)
+                else EventPattern.Damage(ObjectFilter.Is(that), RecipientFilter(), combat = if (m.groupValues[1].isNotEmpty()) true else null)
+            val inner = instructions(m.groupValues[3], event = event, itZone = Zone.Battlefield)?.takeIf { it.targets.isEmpty() } ?: return@let
+            return listOf(Step.Do(delayed(arcanum.api.Trigger.On(event), m.groupValues[3], inner).copy(duration = arcanum.api.Duration.EndOfTurn, repeats = true)))
         }
         // "Then for each blight counter on it, each opponent loses 4 life unless …": the rest happens that many times, counted
         // as it begins (CR 608.2h)
@@ -26040,7 +26123,8 @@ internal class Sentences(
         // neo chunk 10: also "If it isn't a Vehicle, it has base power and toughness 4/4." (no end: for as long as the object stays, CR 611.2a)
         val IF_ITS_A_IT_ALSO = Regex("""If it(?:'s| (isn't)) an? (.+?), it (?:also )?(.+?)(?: (until end of turn|until your next turn))?\.""")
         val TYPE_FOR_AS_LONG_AS_COUNTER = Regex("""It's an? (\S+) in addition to its other types for as long as it has an? (\S+) counter on it\.""")
-        val WHENEVER_THAT_CREATURE_THIS_TURN = Regex("""Whenever that creature deals (combat )?damage this turn, (.+)""")
+        // frf chunk 04a: Arcbond: "Whenever that creature is dealt damage this turn, …"
+        val WHENEVER_THAT_CREATURE_THIS_TURN = Regex("""Whenever that creature (?:deals (combat )?damage|(is dealt damage)) this turn, (.+)""")
         val FOR_EACH_COUNTER_ON_IT = Regex("""For each (\S+) counter on it, (.+)""")
         val EACH_OPPONENT_UNLESS = Regex("""Each (opponent|player) (.+?) unless (?:that player|they) (.+)\.""")
         val LOSES_LIFE = Regex("""loses (\d+) life""")
@@ -32677,8 +32761,9 @@ internal class Sentences(
      * "creature" (CR 120.1: any object that deals damage). */
     private fun preventedDamageSource(noun: String): ObjectFilter? = when (noun) {
         "source" -> ObjectFilter.Any
-        "source an opponent controls" -> ObjectFilter.ControlledBy(PlayerFilter.Opponent)
+        "source an opponent controls", "source your opponents control" -> ObjectFilter.ControlledBy(PlayerFilter.Opponent)
         "source you control" -> ObjectFilter.ControlledBy(PlayerFilter.You)
+        "source you don't control" -> ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You))
         else -> Filters.noun(noun.removeSuffix(" source"))
     }
 
@@ -38565,11 +38650,20 @@ internal class Sentences(
         // sos chunk 07: "Discard your hand, then draw cards equal to the number of cards discarded this way."
         // inr chunk 05: "Target player discards all the cards in their hand, then draws that many cards."
         Sos.DISCARD_HAND_DRAW_EQUAL_DISCARDED.matchEntire(sentence)?.let { m ->
-            val player = if (m.groupValues[1].startsWith("Discard ")) Players.You else context.targetPlayer()
+            val each = m.groupValues[1].startsWith("Each player ")
+            val player = if (each) Players.Bound("player") else if (m.groupValues[1].startsWith("Discard ")) Players.You else context.targetPlayer()
             // war chunk 05: Heartwarming Redemption, "then draw that many cards plus one" (CR 107.1)
-            val drawn = Value.Count(Objects.Bound("discarded"))
-            return listOf(Step.Do(Effect.Discard(player, Value.Fixed(1), ObjectFilter.Any, objects = Objects.Each(handOf(player)), postBind = "discarded")),
-                Step.Do(Effect.Draw(player, if (m.groupValues[2].isEmpty()) drawn else Value.Sum(listOf(drawn, Value.Fixed(1))))))
+            val discarded = Value.Count(Objects.Bound("discarded"))
+            val drawn = when (m.groupValues[2]) {
+                "" -> discarded
+                " plus one" -> Value.Sum(listOf(discarded, Value.Fixed(1)))
+                // frf chunk 04b: Dark Deal: never less than none (CR 107.1b)
+                else -> Value.Difference(discarded, Value.Fixed(1))
+            }
+            val steps = listOf(Step.Do(Effect.Discard(player, Value.Fixed(1), ObjectFilter.Any, objects = Objects.Each(handOf(player)), postBind = "discarded")),
+                Step.Do(Effect.Draw(player, drawn)))
+            // frf chunk 04b: every player discards at once, then each draws for what they discarded themselves (CR 608.2e)
+            return if (each) listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", together = true, steps = steps)) else steps
         }
         // sos chunk 07: "Target player discards any number of cards, then draws that many cards.", "discard any number of cards, then draw that
         // many cards plus one"

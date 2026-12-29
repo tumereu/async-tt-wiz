@@ -483,8 +483,11 @@ sealed interface Step {
     @Serializable @SerialName("modify") data class Modify(val modification: Modification) : Step
     /** "You may …" / "Target player may …" with nothing depending on it (CR 608.2d): [player] decides whether [steps]
      * happen. With a following "if you do", it is a [Pay]; "you may put a card from among them …" is a [Choose] of zero
-     * or one. */
-    @Serializable @SerialName("may") data class May(val steps: List<Step>, val player: Players) : Step
+     * or one.
+     * frf: [text]: the question's own words, for a choice asked when the spell or ability that made it is long gone ("If damage is prevented
+     * this way, you may have ~ deal that much damage to target creature": a prevention effect's additional effect, CR 615.5); null: the sentence
+     * of the resolving ability's text that asks for it does. */
+    @Serializable @SerialName("may") data class May(val steps: List<Step>, val player: Players, val text: String? = null) : Step
     /** "If …, … Otherwise, …". "If you do" is [Condition.Did]. A conditional "If [condition], [do Y] instead" in a spell
      * is [otherwise]/[then]; an "instead" that replaces an event is [Instructions.replacements]. */
     @Serializable @SerialName("if") data class If(val condition: Condition, val then: List<Step>, val otherwise: List<Step> = emptyList()) : Step

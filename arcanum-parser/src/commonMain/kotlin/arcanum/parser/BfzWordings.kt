@@ -13,7 +13,10 @@ internal object Bfz {
     // bfz chunk 01: Unnatural Aggression, "If the creature an opponent controls would die this turn, exile it instead."
     val IF_THE_TARGET_WOULD_DIE_THIS_TURN = Regex("""If the (.+?) would die this turn, exile it instead\.""")
     // bfz chunk 02: Akoum Hellkite and its cycle, "that land is a Mountain" in a landfall trigger
-    val THAT_LAND_IS = Regex("""that land (is|isn't) an? (.+)""")
+    // bfz sweep: "that land was a Swamp", "that land was nonbasic" (as it last existed, CR 608.2h)
+    val THAT_LAND_IS = Regex("""that land (is|isn't|was|wasn't) (?:an? )?(.+)""")
+    // bfz sweep: "Whenever a creature you control enters, if that creature is a Goblin, …"
+    val THAT_ENTERED_IS = Regex("""that (land|creature) (is|isn't) (?:an? )?(.+)""")
     // bfz chunk 02: Emeria Shepherd, "you may return that nonland permanent card to the battlefield instead" after "return target nonland permanent
     // card from your graveyard to your hand"
     val RETURN_THAT_CARD_TO_BATTLEFIELD = Regex("""Return that (?:(.+) )?card to the battlefield( tapped)?\.""")

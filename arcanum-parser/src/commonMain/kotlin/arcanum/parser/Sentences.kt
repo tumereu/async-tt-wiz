@@ -3561,6 +3561,9 @@ internal class Sentences(
                     val noun = Filters.noun(w.groupValues[2] + " you control") ?: return null
                     arcanum.api.Condition.Exists(Filters.all(noun, ObjectFilter.CouldBeTargetedBy(that(trigger))), atLeast = Numbers.count(w.groupValues[1]) ?: return null)
                 }
+            // bfz sweep: "Whenever a land enters, if that land is a Desert, …" (the permanent that entered, CR 603.4)
+            else if (Bfz.THAT_ENTERED_IS.matchEntire(it.groupValues[1])?.let { w -> enteredIs(w, trigger) } != null)
+                enteredIs(Bfz.THAT_ENTERED_IS.matchEntire(it.groupValues[1])!!, trigger)!!
             else if (it.groupValues[1] == "it had counters on it" || it.groupValues[1] == "it had a counter on it") arcanum.api.Condition.ObjectMatches(that(trigger), ObjectFilter.HasCounter(null, atLeast = 1))
             // fdn chunk 08: "if it had a revival counter on it"
             else if (Fdn.IT_HAD_A_COUNTER.matches(it.groupValues[1])) Fdn.IT_HAD_A_COUNTER.matchEntire(it.groupValues[1])!!.let { c ->
@@ -6143,6 +6146,44 @@ internal class Sentences(
         val land = ObjectFilter.Type(CardType.Land)
         val isLand = enters.objects == land || (enters.objects as? ObjectFilter.And)?.all?.contains(land) == true
         return if (isLand) Objects.EventObject(EventRole.After) else null
+    }
+
+    /** bfz sweep: "that land is a Desert" of a trigger on a land (a creature) entering, matched by [Bfz.THAT_ENTERED_IS]; null in any other trigger. */
+    private fun enteredIs(m: MatchResult, trigger: arcanum.api.Trigger.On): arcanum.api.Condition? {
+        val enters = (trigger.events.singleOrNull() as? EventPattern.ZoneChange)?.takeIf { it.to == Zone.Battlefield } ?: return null
+        val kind = ObjectFilter.Type(if (m.groupValues[1] == "land") CardType.Land else CardType.Creature)
+        if (enters.objects != kind && (enters.objects as? ObjectFilter.And)?.all?.contains(kind) != true) return null
+        val filter = Filters.noun(m.groupValues[3]) ?: return null
+        return arcanum.api.Condition.ObjectMatches(Objects.EventObject(EventRole.After), if (m.groupValues[2] == "is") filter else ObjectFilter.Not(filter))
+    }
+
+    /** bfz sweep: what "it" is in "If …, [instead] instead" when [replaced] is the damage or the bonus it changes: "If that land is a Mountain, it deals 2
+     * damage instead", "…, it gets +2/+2 instead": what dealt the damage or got the bonus in [replaced], not the object the condition is about
+     * (CR 608.2c). Null when [instead] says something else, or another "it" too. */
+    private fun insteadActor(instead: String, replaced: Step?): Objects? {
+        val rest = instead.takeIf { it.startsWith("it deals ") || it.startsWith("it gets ") || it.startsWith("it gains ") }?.removePrefix("it ") ?: return null
+        if (IT_WORD.containsMatchIn(rest)) return null
+        return when (val effect = (replaced as? Step.Do)?.effect) {
+            is Effect.DealDamage -> effect.source.takeIf { rest.startsWith("deals ") }
+            is Effect.ApplyMechanics -> (effect.affects as? Affected.Objects)?.objects?.takeIf { !rest.startsWith("deals ") && it !is Objects.Each }
+            else -> null
+        }
+    }
+
+    /** bfz sweep: [instead] with an "it" that is this object ([insteadActor]) named as it is elsewhere in its text, so that every rule reads it so; another
+     * object it is becomes [Context.it]. */
+    private fun insteadText(instead: String, replaced: Step?, context: Context): String {
+        val actor = insteadActor(instead, replaced) ?: return instead
+        context.it = actor
+        val name = (self.firstOrNull { it.startsWith("this ") } ?: self.firstOrNull())?.takeIf { actor == Objects.Self } ?: return instead
+        return name + instead.removePrefix("it")
+    }
+
+    /** bfz sweep: whether [slot] can't be what "that creature" names: a target of other card types only ("target land"). */
+    private fun noCreatureSlot(slot: TargetSlot): Boolean {
+        val filter = (slot.what as? TargetKind.Objects)?.filter ?: return true
+        val types = ((filter as? ObjectFilter.And)?.all ?: listOf(filter)).filterIsInstance<ObjectFilter.Type>()
+        return types.isNotEmpty() && ObjectFilter.Type(CardType.Creature) !in types
     }
 
     /** bfz: static lines; regexes in [Bfz]. */
@@ -10008,7 +10049,7 @@ internal class Sentences(
         if (Grn.CANT_PLAY_LANDS_OR_CAST_FROM_HAND.matches(line))
             // xln fixes: "your hand", one you own (CR 400.3): a card in another player's hand you may play or cast isn't one
             return Ability.Static(listOf(Mechanic.CantPlayLands(Filters.all(ObjectFilter.Type(CardType.Land), ObjectFilter.InZone(Zone.Hand),
-                ObjectFilter.OwnedBy(PlayerFilter.You))), Mechanic.CantCast(Filters.castFromOwn(ObjectFilter.WasCast(Zone.Hand)))),
+                ObjectFilter.OwnedBy(PlayerFilter.You)), asPlayed = true), Mechanic.CantCast(Filters.castFromOwn(ObjectFilter.WasCast(Zone.Hand)))),
                 affects = Affected.Players(Players.You))
         // grn chunk 04: Underrealm Lich, "If you would draw a card, instead look at the top three cards of your library, then put one into your hand
         // and the rest into your graveyard." (each draw replaced, also with no card to draw, CR 614.1a, 614.11, 121.6a)
@@ -10851,7 +10892,8 @@ internal class Sentences(
             val players = if (m.groupValues[1].isEmpty()) playersIn(if (sentence.startsWith("D") || sentence.startsWith("d")) "defending player" else "that player", context) ?: return@let
                 else Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)
             // bfz chunk 01: Fathom Feeder, "Each opponent exiles the top card of their library." ("that player exiles the top card" is read below)
-            if (m.groupValues[1].isEmpty() && m.groupValues[2].isEmpty()) return@let
+            // bfz sweep: "defending player exiles the top card of their library." isn't
+            if (m.groupValues[1].isEmpty() && m.groupValues[2].isEmpty() && sentence.startsWith("That player", ignoreCase = true)) return@let
             val n = if (m.groupValues[2].isEmpty()) Value.Fixed(1) else thbCount(m.groupValues[2], context) ?: return@let
             context.them = Objects.Bound("exiled")
             return listOf(Step.Do(Effect.Move(Objects.LibraryCards(players, n, fromTop = true), Destination(Zone.Exile), postBind = "exiled")))
@@ -13748,7 +13790,8 @@ internal class Sentences(
             val outerIt = context.it
             val condition = had ?: exiledWith ?: Conditions.condition(m.groupValues[1], self) ?: run {
                 val named = context.previous?.let { (from, _) -> context.targets.drop(from).singleOrNull { it.what is TargetKind.Objects } }
-                if (named != null && (outerIt == null || outerIt is Objects.EventObject)) context.it = Objects.Target(named.name)
+                if (named != null && (outerIt == null || outerIt is Objects.EventObject) &&
+                    !(m.groupValues[1].startsWith("that creature ") && context.that != null && noCreatureSlot(named)) /* bfz sweep */) context.it = Objects.Target(named.name)
                 itCondition(m.groupValues[1], context)
             } ?: run { context.it = outerIt; return null }
             // chunk 35: "create two of those tokens instead": the same token, another number
@@ -13776,7 +13819,8 @@ internal class Sentences(
                 return steps.dropLast(1) + mayInstead(condition, chosen, listOf(last))
             }
             val before = context.targets.size
-            val then = try { more ?: effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.it = outerIt } ?: return null
+            val text = insteadText(m.groupValues[2], last, context) // bfz sweep
+            val then = try { more ?: effect(text.replaceFirstChar { it.uppercase() } + ".", context) } finally { context.it = outerIt } ?: return null
             // dmu chunk 08: "Exile target artifact or enchantment. If this spell was kicked, exile target nonland permanent instead.": a target
             // only the kicked version names is chosen only when kicked, and the earlier sentence's only when not (CR 601.2c, 702.33d)
             val targetsFrom = context.previous?.first
@@ -17396,6 +17440,8 @@ internal class Sentences(
         EFFECT_IF_CONDITION.matchEntire(sentence)?.let { m ->
             val condition = Conditions.condition(m.groupValues[2], self) ?: Fdn.IT_WAS_ATTACKING.matchEntire(m.groupValues[2])?.let { itCondition(m.groupValues[2], context) } // fdn
                 ?: Mh2.IT_EXPLOITED_THAT_CREATURE.matchEntire(m.groupValues[2])?.let { itCondition(m.groupValues[2], context) } // mh1
+                // bfz sweep: "draw a card if that land isn't a Plains", "… if that creature is a Goblin"
+                ?: if (m.groupValues[2].startsWith("that land ") || m.groupValues[2].startsWith("that creature ")) itCondition(m.groupValues[2], context) else null
             val targets = context.targets.size
             val then = condition?.let { effect(m.groupValues[1] + ".", context) }
             if (condition != null && then != null) return listOf(Step.If(condition, then = then))
@@ -19759,7 +19805,8 @@ internal class Sentences(
         Bfz.THAT_LAND_IS.matchEntire(text)?.let { m ->
             val filter = Filters.noun(m.groupValues[2]) ?: return@let
             val land = context.targets.lastOrNull { aerLandSlot(it) }?.let { Objects.Target(it.name) } ?: enteringLand(context) ?: return@let
-            return arcanum.api.Condition.ObjectMatches(land, if (m.groupValues[1] == "is") filter else ObjectFilter.Not(filter))
+            val then = if (m.groupValues[1].startsWith("was")) lastKnown(land, context) else land
+            return arcanum.api.Condition.ObjectMatches(then, if (m.groupValues[1].endsWith("n't")) ObjectFilter.Not(filter) else filter)
         }
         // mh1 chunk 05: "It gains haste until end of turn if it exploited that creature." in "Whenever another creature you control dies": this
         // creature's exploit ability sacrificed the creature that died (CR 702.110b), the creature as it last existed (CR 603.10a)
@@ -19813,7 +19860,9 @@ internal class Sentences(
             val target = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
             // blb chunk 13: "that creature" after a target names the target, not the trigger's event object
             // one chunk 08: nor this object ("target creature you control gets +1/+1 … If that creature has toxic")
-            val event = context.it is Objects.EventObject || context.it == Objects.Self
+            val event = context.it is Objects.EventObject || context.it == Objects.Self ||
+                // bfz sweep: nor a land or artifact targeted before
+                context.that != null && context.targets.lastOrNull()?.let { context.it == Objects.Target(it.name) && noCreatureSlot(it) } == true && text.startsWith("that creature ")
             // mom chunk 12: "that target" is the target
             // otj merge: "put a +1/+1 counter on Taborax. If that creature was a Cleric": "it" may now be this object, but "that creature"
             // is still the trigger's (CR 603.10a, 608.2h)
@@ -19821,7 +19870,9 @@ internal class Sentences(
             // afr chunk 03: "that card" in a trigger about this object is the target card, never this permanent ("return target creature card from
             // your graveyard to your hand. If that card is a Goblin card")
             // afr chunk 07: "that permanent" after a creature-or-planeswalker target is the target
-            return if (text.startsWith("that target ")) target else if (text.startsWith("that permanent ")) target ?: context.it else if (text.startsWith("that creature ") && event) target ?: that ?: context.it
+            return if (text.startsWith("that target ")) target else if (text.startsWith("that permanent ")) target ?: context.it else if (text.startsWith("that creature ") && event)
+                    // bfz sweep: a target land or artifact isn't "that creature" while the trigger is about another object
+                    target?.takeIf { context.that == null || !noCreatureSlot(context.targets.last()) } ?: that ?: context.that?.takeIf { target != null } ?: context.it
                 else if (text.startsWith("that card ") && event) target ?: context.it else context.it ?: target
         }
         // one chunk 09: "If it's equipped" in a spell: its object target (a spell is never equipped, CR 301.5)
@@ -29622,8 +29673,9 @@ internal class Sentences(
             val condition = conditionWithAnd(m.groupValues[1]) ?: itCondition(m.groupValues[1], context) ?: return null
             // rix chunk 01: "If you have the city's blessing, instead only you draw a card." / "… instead only creatures your opponents control
             // get -2/-2 …": "only" says the new version replaces the whole old one (CR 608.2c)
-            val instead = m.groupValues[2].removePrefix("only ")
-            val then = soiCreateOfThoseTokens(instead, previous, context) ?: effect(instead.replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            val outerIt = context.it
+            val instead = insteadText(m.groupValues[2].removePrefix("only "), previous.last(), context) // bfz sweep
+            val then = soiCreateOfThoseTokens(instead, previous, context) ?: effect(instead.replaceFirstChar { it.uppercase() } + ".", context) ?: run { context.it = outerIt; return null }
             return steps.take(stepsFrom) + Step.If(condition, then = then, otherwise = previous)
         }
         return null
@@ -33217,10 +33269,16 @@ internal class Sentences(
         }
         // rvr chunk 05: Tomik: "Your opponents can't play land cards from graveyards." (CR 305.1, 101.2)
         Rvr.OPPONENTS_CANT_PLAY_LANDS_FROM.matchEntire(line)?.let { m ->
-            val players = if (m.groupValues[1] == "Each player") Players.Each(PlayerFilter.Any) else Players.Each(PlayerFilter.Opponent)
-            val zone = if (m.groupValues[3] == "exile") Zone.Exile else Zone.Graveyard
+            val players = when (m.groupValues[1]) {
+                "You" -> Players.You
+                "Each player", "Players" -> Players.Each(PlayerFilter.Any)
+                else -> Players.Each(PlayerFilter.Opponent)
+            }
+            val zone = when (m.groupValues[3]) { "exile" -> Zone.Exile; "" -> null; else -> Zone.Graveyard }
             val lands = Filters.noun(m.groupValues[2].removeSuffix("s")) ?: return@let
-            return Ability.Static(listOf(Mechanic.CantPlayLands(Filters.all(lands, ObjectFilter.InZone(zone)))), affects = Affected.Players(players))
+            // bfz sweep: "lands", unlike "land cards", also a modal double-faced card played as its land face (CR 712.9)
+            return Ability.Static(listOf(Mechanic.CantPlayLands(if (zone == null) lands else Filters.all(lands, ObjectFilter.InZone(zone)),
+                asPlayed = !m.groupValues[2].endsWith(" cards"))), affects = Affected.Players(players))
         }
         // rvr chunk 04: Lavinia, Azorius Renegade: "Each opponent can't cast noncreature spells with mana value greater than the number of lands
         // that player controls." (each opponent counts their own lands, CR 101.2)
@@ -34463,7 +34521,8 @@ internal class Sentences(
             val may = m.groupValues[3].startsWith("you may ")
             val it = context.it
             context.it = condition.objects
-            val then = damage ?: effect(tmtSentence(if (may) text.removePrefix("you may ") else text), context)
+            val instead = insteadText(if (may) text.removePrefix("you may ") else text, previous.last(), context) // bfz sweep
+            val then = damage ?: effect(tmtSentence(instead), context)
             context.it = it
             if (may) return steps.take(stepsFrom) + mayInstead(condition, then ?: return@let, previous)
             return steps.take(stepsFrom) + Step.If(condition, then = then ?: return@let, otherwise = previous)
@@ -37142,7 +37201,13 @@ internal class Sentences(
             val you = m.groupValues[1] == "Copy"
             if (you != (m.groupValues[4] == "you")) return null
             val noun = Filters.noun(m.groupValues[3]) ?: return null
-            val theirs = Filters.all(*listOfNotNull(context.another().takeIf { m.groupValues[2].isNotEmpty() }, noun,
+            // bfz sweep: a spell that "targets only a single creature you control" is copied for each creature other than the one it targets, this one
+            // too (CR 707.10d); one that "targets only this creature" for each but this one
+            val spell = (context.event as EventPattern.Cast).spell
+            val single = ((spell as? ObjectFilter.And)?.all ?: listOf(spell)).filterIsInstance<ObjectFilter.SingleTarget>().singleOrNull()?.target
+            val other = if (single == null || single == ObjectFilter.Is(Objects.Self)) context.another()
+                else ObjectFilter.Not(ObjectFilter.TargetedBy(Objects.EventObject(EventRole.Object)))
+            val theirs = Filters.all(*listOfNotNull(other.takeIf { m.groupValues[2].isNotEmpty() }, noun,
                 ObjectFilter.ControlledBy(if (you) PlayerFilter.You else PlayerFilter.Is(Players.EventPlayer))).toTypedArray())
             return listOf(Step.Do(Effect.CopySpell(Objects.EventObject(EventRole.Object), controller = if (you) Players.You else Players.EventPlayer, newTargets = false,
                 forEachCouldTarget = Objects.Each(theirs))))
@@ -41584,6 +41649,7 @@ internal class Sentences(
         // fin chunk 04: "If that creature is legendary, draw a card." about the target (CR 608.2h: as it is now)
         Fin.IF_THAT_CREATURE_IS.matchEntire(sentence)?.let { m ->
             val slot = context.targets.lastOrNull() ?: return null
+            if (context.that != null && noCreatureSlot(slot)) return@let // bfz sweep
             val filter = when (m.groupValues[1]) { "legendary" -> ObjectFilter.Super(Supertype.Legendary); else -> return null }
             val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             return listOf(Step.If(arcanum.api.Condition.ObjectMatches(Objects.Target(slot.name), filter), then = then))
@@ -46560,7 +46626,8 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[1].removeArticle()) ?: return@let
             val it = context.it
             context.it = Objects.Bound(SACRIFICED)
-            val instead = try { effect("${m.groupValues[2].replaceFirstChar { c -> c.uppercase() }}.", context) } finally { context.it = it } ?: return@let
+            val text = insteadText(m.groupValues[2], previous.last(), context) // bfz sweep
+            val instead = try { effect("${text.replaceFirstChar { c -> c.uppercase() }}.", context) } finally { context.it = it } ?: return@let
             return steps.take(stepsFrom) + Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound(SACRIFICED), filter), then = instead, otherwise = previous)
         }
         // ltr chunk 02: "Put a +1/+1 counter on each creature you control. They gain vigilance until end of turn." (the same creatures)
@@ -46582,6 +46649,8 @@ internal class Sentences(
         // replaced when the condition holds)
         Ltr.IF_THAT_CREATURE_IS_INSTEAD.matchEntire(sentence)?.let { m ->
             val (from, stepsFrom) = context.previous ?: return@let
+            // bfz sweep: "that creature" after "any target" or "target land" in a trigger about another creature is that one (read as any "If …, … instead")
+            if (m.groupValues[1] == "that creature" && context.that != null && (context.targets.getOrNull(from) ?: context.targets.lastOrNull())?.let(::noCreatureSlot) == true) return@let
             val target = context.targets.getOrNull(from)?.let { Objects.Target(it.name) } ?: context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: return@let
             val filter = when (val what = m.groupValues[2]) {
                 "equipped" -> ObjectFilter.Attached(attachments = ObjectFilter.Sub(Subtype("Equipment")))
@@ -46590,7 +46659,9 @@ internal class Sentences(
             val previous = steps.drop(stepsFrom)
             if (previous.isEmpty()) return@let
             // ogw chunk 09: also "you may put it on top of its owner's library instead"
-            val instead = effect("${m.groupValues[3].removePrefix("you may ").replaceFirstChar { it.uppercase() }}.", context.also { it.it = target }) ?: return@let
+            context.it = target
+            val text = insteadText(m.groupValues[3].removePrefix("you may "), previous.last(), context) // bfz sweep
+            val instead = effect("${text.replaceFirstChar { it.uppercase() }}.", context) ?: return@let
             val condition = arcanum.api.Condition.ObjectMatches(target, filter)
             if (m.groupValues[3].startsWith("you may ")) return steps.take(stepsFrom) + mayInstead(condition, instead, previous)
             return steps.take(stepsFrom) + Step.If(condition, then = instead, otherwise = previous)
@@ -46769,7 +46840,7 @@ internal class Sentences(
         }
         // ltr chunk 06: "If that creature is legendary, its controller loses 3 life." ("its": that creature's, CR 608.2c)
         Ltr.IF_THAT_CREATURE_IS_ITS_CONTROLLER.matchEntire(sentence)?.let { m ->
-            val target = context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: return@let
+            val target = context.targets.lastOrNull()?.takeIf { context.that == null || !noCreatureSlot(it) /* bfz sweep */ }?.let { Objects.Target(it.name) } ?: return@let
             val filter = if (m.groupValues[1] == "legendary") ObjectFilter.Super(Supertype.Legendary) else Filters.noun(m.groupValues[1].removeArticle()) ?: return@let
             val outer = context.it
             context.it = target

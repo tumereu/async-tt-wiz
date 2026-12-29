@@ -315,6 +315,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   a new selector of that kind must also be known to protocol's `GraveyardOrder`, or games never ask for the order (CR 404.3).
 - "Those permanents" of a "whenever you cast a spell that targets ..." trigger = `EventObject(Targeted)`, never `TargetedBy`:
   the spell may be countered first. A copy of something that died is `EventObject(Before)` (`Sentences.copiedAsItDied`).
+- "If that X is Y, it deals/gets ... instead": every rule that sets "it" goes through `Sentences.insteadText`, a new one too,
+  or "it" names X instead of the source. Moving a card between zones as a cost ("put a card an opponent owns from exile into
+  that player's graveyard") = `CostPart.PutIntoGraveyard`. "Can't play lands" = `CantPlayLands(asPlayed = true)`, which
+  judges the face played; "land cards" judges the card.
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -495,6 +499,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   greatest ..." is false with none. One damage instruction deals to each recipient once (`Actions.recipientsOf`, CR 120.1).
 - A "becomes untapped" trigger is played from the player before's End step: `advanceTo(Upkeep, turn = n)`, `resolveAll()`.
 - `paying = listOf("Mountain")` is always the first one, even when tapped; the next is `"Mountain#1"`.
+- Cards exiled face down together are one pile: a player who can't look gets a random one of it (`Answer.RandomObjects`,
+  CR 406.4), and none has a type for a choice, even for a player who may look (CR 406.3a). Judge a play of one face up.
+- What "becomes blocked by one or more X" sees is per attacker: with several defending players, blockers declared earlier
+  against other attackers or by another player must not count (CR 509.3e, 802.4). Play such triggers with 3 players.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

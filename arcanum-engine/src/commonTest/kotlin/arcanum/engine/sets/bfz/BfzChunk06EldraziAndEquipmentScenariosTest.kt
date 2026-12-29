@@ -522,4 +522,53 @@ class BfzChunk06EldraziAndEquipmentScenariosTest {
             bob.library.size shouldBe 2
         }
     }
+
+    // ---- Cards exiled face down (CR 406.3a)
+
+    private val raid = Cards.invent("Barrens Raid", "{U}", "Sorcery",
+        "Exile the top two cards of target opponent's library face down. You may look at and play those cards for as long as they remain exiled.")
+    private val warden = Cards.invent("Exile Warden of Kroog", "{1}{W}", "Enchantment", "Each player can't play land cards from exile.")
+
+    // CR 406.3, 406.3a: a card exiled face down has no characteristics, so it's no land card, also for the player who may look at it; it is turned
+    // face up only as she plays it
+    @Test
+    fun theSowerLeavesALandExiledFaceDownThatItsPlayerMayLookAt() = scenario(players = 3) {
+        alice.lands("Plains", 6)
+        alice.lands("Island", 1)
+        alice.hand(raid, sower)
+        bob.library("Swamp", elf, "Mountain", golem, drone, ally, "Forest")
+        alice.casts(raid, target = "bob")
+        resolveAll()
+        assertEquals(true, state.objOrThrow(card("Swamp")).faceDown)
+        assertEquals(true, card("Swamp") in Engine.view(state).let { arcanum.engine.action.Knowledge.visible(state, it, alice.id) })
+        alice.casts(sower)
+        answer(Answer.Targets(listOf(TargetRef.Player(bob.id))))
+        resolve()
+        val choice = decision<Decision.ChooseObjects>()
+        assertEquals(listOf(card("Mountain")), choice.options)
+        assertEquals(false, card("Swamp") in choice.others)
+        answer(Answer.Objects(choice.options))
+        resolveAll()
+        expect {
+            "Mountain".controller shouldBe alice.id
+            "Swamp".zone shouldBe Zone.Exile
+        }
+        alice.plays("Swamp")
+        expect { "Swamp".controller shouldBe alice.id }
+    }
+
+    // CR 406.3a, 101.2: the card is turned face up just before it's played, so it is a land card played from exile, which the Warden forbids
+    @Test
+    fun aLandExiledFaceDownObeysCantPlayLandCardsFromExile() = listOf(true, false).forEach { forbidden ->
+        scenario(players = 3) {
+            alice.lands("Island", 1)
+            alice.hand(raid)
+            bob.library("Swamp", elf, "Forest")
+            if (forbidden) carol.battlefield(warden)
+            alice.casts(raid, target = "bob")
+            resolveAll()
+            if (forbidden) assertFails { alice.plays("Swamp") } else alice.plays("Swamp")
+            expect { "Swamp".zone shouldBe if (forbidden) Zone.Exile else Zone.Battlefield }
+        }
+    }
 }

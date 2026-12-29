@@ -5110,18 +5110,48 @@ internal class Sentences(
                         val said = THAT_PICKED.find(rest)?.range?.first ?: rest.length
                         if (IF_IT_WAS_PICKED.containsMatchIn(sentence) || !IT_OR_ITS.containsMatchIn(rest.substring(0, said))) context.it = PICKED
                     }
-                    fun restore() { if (aboutPicked != null) {
-                        if (context.it == PICKED) context.it = aboutPicked.first
-                        if (context.that == PICKED) context.that = aboutPicked.second
-                    } }
+                    // dtk sweep: "that creature" is the one an earlier step put onto the battlefield ("Manifest the top card of your library. Put a +1/+1
+                    // counter on that creature."), not the trigger's own object nor a target named before it; a target named since is nearer
+                    val put = context.put?.takeIf { aboutPicked == null && it.second == context.targets.size && namesPut(sentence) }?.first
+                    val aboutPut = context.it to context.that
+                    context.manifested = put
+                    if (put != null) { context.that = put; context.it = put }
+                    fun restore() {
+                        if (aboutPicked != null) {
+                            if (context.it == PICKED) context.it = aboutPicked.first
+                            if (context.that == PICKED) context.that = aboutPicked.second
+                        }
+                        if (put != null) {
+                            if (context.it == put) context.it = aboutPut.first
+                            if (context.that == put) context.that = aboutPut.second
+                        }
+                        context.manifested = null
+                        // "Return that creature to your hand at the beginning of the next end step.": [afterMove] names what the move put there itself
+                        val naming = all.drop(index + 1).filter { namesPut(it) && !it.startsWith("Return that ") }
+                        // "If that creature is a Bird, …" after an exiled target was returned stays about the exiled object: a token that didn't return is
+                        // read as it last existed (CR 608.2h)
+                        if (naming.isNotEmpty()) putThere(steps, if (put == null) minOf(stepsFrom, steps.size) else steps.size, context, targetsFrom,
+                            onlyAsked = naming.all { it.startsWith("If that ") })?.let { (named, bound) ->
+                            steps.clear(); steps += named
+                            context.put = bound to context.targets.size
+                        }
+                    }
                     val modified = modify(sentence, steps, context)
                     if (modified != null) {
-                        restore()
                         steps.clear(); steps += modified
+                        restore()
                         // dmu sweep: a sentence read with those before it may put an object onto the battlefield too ("Mill three cards. You
                         // may put a creature card from among them onto the battlefield.")
                         if (context.it == itBefore && all.drop(index + 1).any { IT_WORD.containsMatchIn(it) })
                             nameTargetPutOntoBattlefield(steps, context, targetsFrom, steps.size - 1)
+                        continue
+                    }
+                    // dtk sweep: "Return that card to the battlefield at the beginning of the next end step. That creature gains haste until end of turn.":
+                    // of the creature put there as the delayed trigger resolves, so part of that trigger (CR 603.7a, c, 608.2c)
+                    withDelayedReturn(sentence, steps, context)?.let { inside ->
+                        steps.clear(); steps += inside
+                        restore()
+                        context.previous = targetsFrom to stepsFrom
                         continue
                     }
                     val parsed = effect(sentence, context)
@@ -5246,6 +5276,15 @@ internal class Sentences(
      * from your graveyard to the battlefield."), "it" in a trigger is that target, not the trigger's object ("Exile it at the beginning of the
      * next end step."); [followTargetsToBattlefield] then names the new permanent (CR 400.7, 608.2c). */
     private fun nameTargetPutOntoBattlefield(steps: MutableList<Step>, context: Context, targetsFrom: Int, stepsFrom: Int) {
+        // dtk sweep: the creature manifested or cloaked ("Manifest the top card of your library. Put a +1/+1 counter on it.", CR 608.2c, 701.40a)
+        val manifests = (steps.lastIndex downTo maxOf(0, stepsFrom)).firstOrNull { manifestsOne(steps[it]) }
+        if (manifests != null && (context.it == null || context.it is Objects.EventObject || context.it == Objects.Self) && context.targets.size == targetsFrom) {
+            val action = (steps[manifests] as Step.Do).effect as Effect.Action
+            val name = action.bind ?: MANIFESTED
+            steps[manifests] = Step.Do(action.copy(bind = name))
+            context.it = Objects.Bound(name)
+            return
+        }
         // neo chunk 07: also in a spell, where nothing was "it" before ("Search your library for an Equipment card, put that card onto the
         // battlefield, then shuffle. If it has mana value less than …")
         if (context.it != null && context.it !is Objects.EventObject && context.it != Objects.Self) return
@@ -5275,6 +5314,71 @@ internal class Sentences(
         if (move.objects != Objects.Target(slot.name) || move.to.zone != Zone.Battlefield || move.postBind != null) return
         if (slot.max != Value.Fixed(1)) return
         context.it = Objects.Target(slot.name)
+    }
+
+    /** dtk sweep: whether [sentence] says "that creature" or "that permanent" before any "it", which would be the object put there ("It blocks that creature"). */
+    private fun namesPut(sentence: String): Boolean {
+        val said = THAT_PUT.find(sentence) ?: return false
+        return !IT_OR_ITS.containsMatchIn(sentence.substring(0, said.range.first))
+    }
+
+    /** dtk sweep: [steps], ending with a delayed trigger that puts one object onto the battlefield, with [sentence], about that object ("It …", "That creature
+     * …"), read inside it; null when it isn't so. */
+    private fun withDelayedReturn(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        if (!ABOUT_THE_RETURNED.containsMatchIn(sentence)) return null
+        val delayed = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.CreateDelayedTrigger ?: return null
+        val move = (delayed.instructions.steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return null
+        if (move.to.zone != Zone.Battlefield) return null
+        val returned = Objects.Bound(move.postBind ?: "returned")
+        val (it, that, manifested) = Triple(context.it, context.that, context.manifested)
+        context.it = returned; context.that = returned; context.manifested = returned
+        val read = try { effect(sentence, context) } finally { context.it = it; context.that = that; context.manifested = manifested }
+        return steps.dropLast(1) + Step.Do(delayed.copy(instructions = delayed.instructions.copy(steps =
+            delayed.instructions.steps.dropLast(1) + Step.Do(move.copy(postBind = returned.name)) + (read ?: return null))))
+    }
+
+    /** dtk sweep: whether [step] manifests or cloaks one card from the top of a library (CR 701.40a, 701.58a, 701.62a). */
+    private fun manifestsOne(step: Step): Boolean = when (val action = ((step as? Step.Do)?.effect as? Effect.Action)?.action) {
+        is arcanum.api.KeywordAction.Manifest -> action.count == Value.Fixed(1) && action.cards == null
+        is arcanum.api.KeywordAction.Cloak -> action.count == Value.Fixed(1) && action.cards == null
+        is arcanum.api.KeywordAction.ManifestDread -> true
+        else -> false
+    }
+
+    /** dtk sweep: [steps] with a name for the one creature the last of those from [stepsFrom] on that puts a permanent onto the battlefield puts there
+     * (a creature card chosen, found or exiled before, or one manifested or cloaked), and that name; null when there is none, or when a target from
+     * [targetsFrom] on is something else (then "that creature" may be that). A target or the trigger's object put there itself is
+     * [followTargetsToBattlefield]'s. */
+    private fun putThere(steps: List<Step>, stepsFrom: Int, context: Context, targetsFrom: Int, onlyAsked: Boolean = false): Pair<List<Step>, Objects.Bound>? {
+        fun one(value: Value?) = value == Value.Fixed(1)
+        fun creature(filter: ObjectFilter?): Boolean = filter == ObjectFilter.Type(arcanum.api.CardType.Creature) || filter is ObjectFilter.And && filter.all.any { creature(it) }
+        fun moves(slot: String) = steps.any { ((it as? Step.Do)?.effect as? Effect.Move)?.objects == Objects.Target(slot) }
+        if (context.targets.drop(targetsFrom).any { it.what is TargetKind.Objects && !moves(it.name) }) return null
+        for (at in steps.lastIndex downTo stepsFrom) {
+            val effect = (steps[at] as? Step.Do)?.effect ?: continue
+            val (named, name) = when (effect) {
+                is Effect.Action -> {
+                    if (!manifestsOne(steps[at])) continue
+                    (effect.bind ?: MANIFESTED).let { effect.copy(bind = it) to it }
+                }
+                is Effect.Move -> {
+                    if (effect.to.zone != Zone.Battlefield) continue
+                    val from = (effect.objects as? Objects.Bound)?.name ?: return null
+                    val single = steps.take(at).any { st ->
+                        val done = (st as? Step.Do)?.effect
+                        st is Step.Choose && st.bind == from && (st.choice as? arcanum.api.Choice.Objects)?.let { one(it.max) && creature(it.filter) } == true ||
+                            done is Effect.Search && done.bind == from && one(done.max) && creature(done.filter) ||
+                            !onlyAsked && done is Effect.Move && done.postBind == from && context.targets.any { t -> done.objects == Objects.Target(t.name) && one(t.max) &&
+                                creature((t.what as? TargetKind.Objects)?.filter) }
+                    }
+                    if (!single) return null
+                    (effect.postBind ?: "put $from").let { effect.copy(postBind = it) to it }
+                }
+                else -> continue
+            }
+            return steps.toMutableList().also { it[at] = Step.Do(named) } to Objects.Bound(name)
+        }
+        return null
     }
 
     /** rvr chunk 07: a delayed trigger returning "the exiled card" that this same ability exiled holds the card as a bound object (CR 603.7c),
@@ -13742,8 +13846,12 @@ internal class Sentences(
             if (((subject as? ObjectFilter.And)?.all?.firstOrNull() ?: subject) != ObjectFilter.Is(Objects.Self)) return null
             return targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
         }
-        // dsk chunk 01: the creature manifested ("that creature" after "manifest dread")
+        // dsk chunk 01: the creature manifested ("that creature" after "manifest dread"); dtk sweep: any creature an earlier step put onto the battlefield,
+        // while a sentence naming it so is read ([Sentences.putThere])
         var manifested: Objects? = null
+        /** dtk sweep: what the last step that put a permanent onto the battlefield named it, and how many targets there were then: one named later is
+         * nearer to "that creature" (CR 608.2c). */
+        var put: Pair<Objects.Bound, Int>? = null
         // tla chunk 03: the value "where X is" defines for these instructions
         var definedX: Value? = null
 
@@ -17306,6 +17414,14 @@ internal class Sentences(
             // found there by the rest of the effect (CR 400.7j), so "it" is the card it became, not the target left behind nor a trigger's
             // object (CR 608.2c); bound only when the second part names it
             movedTargetThen(first, targetsBefore, m.groupValues[2], context)?.let { return it }
+            // dtk sweep: "manifest the top card of your library, then attach this Equipment to that creature": the one just put there (CR 608.2c)
+            val saysIt = IT_WORD.find(m.groupValues[2])?.range?.first?.let { at -> self.none { m.groupValues[2].substring(0, at).contains(it, ignoreCase = true) } } == true
+            if (namesPut(m.groupValues[2]) || saysIt && first.lastOrNull()?.let(::manifestsOne) == true) putThere(first, 0, context, targetsBefore)?.let { (named, bound) ->
+                val (it, that, manifested) = Triple(context.it, context.that, context.manifested)
+                context.it = bound; context.that = bound; context.manifested = bound
+                try { effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context)?.let { second -> return named + second } }
+                finally { if (context.it == bound) context.it = it; context.that = that; context.manifested = manifested }
+            }
             // woe chunk 02: the second part may change the first ("return it to the battlefield …, then create a Role token attached to it")
             modify(m.groupValues[2].replaceFirstChar { it.uppercase() }, first, context)?.let { return it }
             // mom chunk 07: "Each opponent discards three cards, then mills three cards.": a half that is only a verb phrase keeps the subject
@@ -21153,6 +21269,8 @@ internal class Sentences(
                 is Effect.PutCounters -> (last.postBind ?: "done this way").let { n -> Step.Do(last.copy(postBind = n)) to n }
                 is Effect.Mill -> (last.postBind ?: "done this way").let { n -> Step.Do(last.copy(postBind = n)) to n }
                 is Effect.Draw -> (last.postBind ?: "done this way").let { n -> Step.Do(last.copy(postBind = n)) to n }
+                // dtk sweep: likewise "Discard a card. When you do, …" with no card in hand (CR 609.3, 701.9a)
+                is Effect.Discard -> (last.postBind ?: "done this way").let { n -> Step.Do(last.copy(postBind = n)) to n }
                 is Effect.Move -> if (last.objects is Objects.Target || last.to.zone == Zone.Battlefield) null
                     else (last.postBind ?: "done this way").let { n -> Step.Do(last.copy(postBind = n)) to n }
                 else -> null
@@ -24754,6 +24872,8 @@ internal class Sentences(
         val LOOKED_AT = listOf("of", "count-distinct", "object-is", "controller-of", "copy").map { JsonPrimitive(it) }
         /** The picked object of [saysPicked], until [namePicked] names it. */
         val PICKED = Objects.Bound("\$picked")
+        val ABOUT_THE_RETURNED = Regex("""^(?:It|That (?:creature|permanent)) """)
+        val THAT_PUT = Regex("""\b[Tt]hat (?:creature|permanent)\b""")
         val THAT_PICKED = Regex("""\bthat (creature|permanent|artifact|enchantment|land|card)\b""")
         val MAY_PICK_IF_YOU_DO = Regex("""(?:You may (?:sacrifice|exile|return)|Return) an(?:other)? ((?:(?!\btarget\b|\bcard\b)[^.])+)\. If you do, (.+)""")
         val IF_IT_WAS_PICKED = Regex("""^If it (?:was|wasn't|had)\b""")

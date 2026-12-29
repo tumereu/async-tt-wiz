@@ -166,11 +166,7 @@ internal object Steps {
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
-                if (cantMill(scope, player, step)) return
-                if (nothingToCast(scope, step.steps)) return
-                // dtk chunk 09: nor whether to look at nothing ("You may look at each face-down creature …" with none)
-                val look = (step.steps.singleOrNull() as? Step.Do)?.effect as? Effect.LookAt
-                if (look != null && scope.objects(look.objects).isEmpty()) return
+                if (cantChoose(scope, player, step.steps)) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -270,8 +266,8 @@ internal object Steps {
 
     /** war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill three cards"
      * with two there): not asked, the choice is no. */
-    private fun cantMill(scope: Scope, player: PlayerId, may: Step.May): Boolean {
-        val mill = (may.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return false
+    private fun cantMill(scope: Scope, player: PlayerId, steps: List<Step>): Boolean {
+        val mill = (steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return false
         return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > scope.act.state.cardsIn(arcanum.api.Zone.Library, player).size
     }
 
@@ -403,7 +399,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (cantMill(sc, player, s) || nothingToCast(sc, s.steps)) return@filter false
+                if (cantChoose(sc, player, s.steps)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
@@ -687,7 +683,7 @@ internal object Steps {
                 else -> { withActor(scope, payer) { Costs.pay(scope, payer, cost) }; PayOutcome.Paid }
             }
         } else {
-            if (nothingToCast(scope, step.steps)) PayOutcome.CouldNotPay
+            if (cantChoose(scope, payer, step.steps)) PayOutcome.CouldNotPay
             else if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
@@ -713,6 +709,29 @@ internal object Steps {
         return when (cast.objects) {
             is Objects.Each, is Objects.Where, is Objects.Except, is Objects.Union, is Objects.Random -> false
             else -> scope.objects(cast.objects).none { scope.act.state.obj(it) != null }
+        }
+    }
+
+    /** dtk sweep, CR 608.2d: whether the optional [steps] can't be chosen, being impossible: a mill of more cards than there are, a cast of nothing, or one
+     * action whose object is gone. Not asked then, whichever step asks ("you may …", "you may …. If you do, …", "each player may …"). */
+    private fun cantChoose(scope: Scope, player: PlayerId, steps: List<Step>): Boolean =
+        cantMill(scope, player, steps) || nothingToCast(scope, steps) || nothingToActOn(scope, steps)
+
+    /** Whether [steps] is one action on objects the text names of which none is there: looking at nothing ("You may look at each face-down creature …" with
+     * none), moving, destroying, sacrificing, tapping or untapping what has left (CR 400.7), a fight without both creatures (CR 701.14b). What is looked for
+     * in a hidden zone is asked about even so, as in [nothingToCast]. */
+    private fun nothingToActOn(scope: Scope, steps: List<Step>): Boolean {
+        fun none(objects: Objects, zone: arcanum.api.Zone? = null) =
+            scope.affected(objects).none { id -> scope.act.state.obj(id)?.let { zone == null || it.zone == zone } ?: (id in scope.act.state.stackItems) }
+        return when (val effect = (steps.singleOrNull() as? Step.Do)?.effect) {
+            is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
+            is Effect.Move -> effect.objects.let { it !is Objects.Each && it !is Objects.Where && it !is Objects.Except && it !is Objects.Union && it !is Objects.Random } && none(effect.objects)
+            is Effect.Destroy -> none(effect.objects, arcanum.api.Zone.Battlefield)
+            is Effect.Sacrifice -> none(effect.objects, arcanum.api.Zone.Battlefield)
+            is Effect.Tap -> none(effect.objects, arcanum.api.Zone.Battlefield)
+            is Effect.Untap -> none(effect.objects, arcanum.api.Zone.Battlefield)
+            is Effect.Fight -> listOf(effect.first, effect.second).any { side -> scope.affected(side).none { Effects.creatureOnBattlefield(scope, it) } }
+            else -> false
         }
     }
 

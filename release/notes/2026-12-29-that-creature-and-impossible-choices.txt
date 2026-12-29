@@ -1,0 +1,1 @@
+2: Effects that manifest a card or put a creature onto the battlefield now give their bonuses to that creature, and you are no longer asked about choices that can't be carried out.

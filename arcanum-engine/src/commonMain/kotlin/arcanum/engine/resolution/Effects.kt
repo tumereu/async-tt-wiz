@@ -799,7 +799,7 @@ internal object Effects {
     /** Whether [id] is on the battlefield and not phased out (CR 702.26b). */
     private fun phasedIn(act: arcanum.engine.action.Act, id: ObjectId): Boolean = act.state.obj(id)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true
 
-    private fun creatureOnBattlefield(scope: Scope, id: ObjectId): Boolean =
+    internal fun creatureOnBattlefield(scope: Scope, id: ObjectId): Boolean =
         scope.act.state.obj(id)?.zone == Zone.Battlefield && scope.act.view()[id]?.characteristics?.isType(CardType.Creature) == true
 
     private fun recipients(scope: Scope, r: arcanum.api.Recipients): List<TargetRef> =

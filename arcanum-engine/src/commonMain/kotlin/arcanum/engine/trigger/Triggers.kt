@@ -335,6 +335,9 @@ internal object Triggers {
         val cards = split.flatMap { EventMatcher.components(it) }
         val (back, ahead) = change.moves.filter { it !in split }.partition { m -> looksBack(m) && !fromAnywhere || leavesGraveyard(pattern, m) }
         fun part(moves: List<arcanum.engine.change.Move>) = if (moves.size == change.moves.size) change else moves.takeIf { it.isNotEmpty() }?.let { change.copy(moves = it) }
+        // cr 50, CR 603.6c, 603.10a: put there from the battlefield, they are seen by the abilities that existed just before, also one that left with them
+        if (cards.isNotEmpty() && (pattern as arcanum.api.EventPattern.ZoneChange).from == Zone.Battlefield)
+            return on(sight.back, part(back)) + on(sight.back?.let { sight.ahead ?: it }, change.copy(moves = cards)) + on(sight.ahead, part(ahead))
         return on(sight.back, part(back)) + on(sight.ahead, if (cards.isEmpty()) part(ahead) else change.copy(moves = ahead + cards))
     }
 

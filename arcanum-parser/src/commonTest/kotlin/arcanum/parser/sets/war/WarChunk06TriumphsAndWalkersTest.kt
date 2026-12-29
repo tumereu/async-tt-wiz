@@ -121,7 +121,7 @@ class WarChunk06TriumphsAndWalkersTest {
             [−8]: Exile the top ten cards of your library. Put all artifact cards from among them onto the battlefield.
         """,
     ) parsesTo abilities(
-        static(has(Keyword.Affinity(forWhat = artifact, printed = "artifacts")), affects = Objects.Each(and(or(creature, planeswalker), spellFilter, you))),
+        static(has(Keyword.Affinity(forWhat = artifact, printed = "artifacts")), affects = Objects.Each(and(or(creature, planeswalker), spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
         loyalty(2, damage(count(and(artifact, you)), eachOpponent), Step.Do(Effect.GainLife(Players.You, count(and(artifact, you))))),
         loyalty(-3, move(target("card"), Zone.Hand), targets = listOf(slot("card", inYourGraveyard(artifact)))),
         loyalty(-8, move(Objects.LibraryCards(Players.You, n(10), fromTop = true), Zone.Exile, postBind = "exiled"),

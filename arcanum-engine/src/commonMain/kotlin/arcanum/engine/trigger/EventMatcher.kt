@@ -105,6 +105,7 @@ internal object EventMatcher {
                     // hou chunk 06: "and it wasn't cycled": not the discard paying a cycling cost (CR 702.29c, 702.29f)
                     (!pattern.notCycled || Meaning.Cycled !in m.meanings) &&
                     (asOf.matches(pattern.objects, tested) ||
+                    cardWise && m.before.merged && pattern.from == Zone.Battlefield && !history && back.board.state.obj(tested) == null && componentMatches(back, pattern.objects, m) ||
                     // ltr chunk 08: a named object ("When you play a card this way") is the object that moved, before it moved (CR 400.7)
                     (pattern.objects is ObjectFilter.Is && !proposed && back.matches(pattern.objects, m.before.id)) ||
                     // rvr: a card leaving the library is a new object where it went, and a move out of a hidden zone doesn't look back
@@ -480,14 +481,28 @@ internal object EventMatcher {
     private fun phasedOutLeaving(m: Move): Boolean = m.from == Zone.Battlefield && m.before.phasedOut
 
     // cr 20
-    /** Whether [pattern] is about a card being put into a zone from anywhere, which each card of a merged or melded permanent is (CR 713.8,
-     * 731.3; never a leaves-the-battlefield ability, CR 603.6c); one about a permanent leaving the battlefield ("dies") happens once. */
-    fun eachCard(pattern: EventPattern.ZoneChange): Boolean = pattern.from == null && pattern.to != null && pattern.to != Zone.Battlefield && aCard(pattern.objects)
+    /** Whether [pattern] is about a card being put into a zone, from anywhere (never a leaves-the-battlefield ability, CR 603.6c) or, cr 50, from the
+     * battlefield, which each card of a merged or melded permanent is (CR 713.8, 713.8e, 731.3); one about a permanent leaving the battlefield ("dies")
+     * happens once. */
+    fun eachCard(pattern: EventPattern.ZoneChange): Boolean = (pattern.from == null || pattern.from == Zone.Battlefield) && pattern.to != null && pattern.to != Zone.Battlefield && aCard(pattern.objects)
 
     // cr 46
     /** Whether [pattern] is about something put into a graveyard or exile "from anywhere", which never looks back in time (CR 603.6c, 603.10); an
      * object put into a hand or library that all players could see does (CR 603.10a). */
     fun fromAnywhere(pattern: EventPattern.ZoneChange): Boolean = pattern.from == null && (pattern.to == Zone.Graveyard || pattern.to == Zone.Exile)
+
+    // cr 50
+    /** Whether component [card] of the merged permanent [m] moved is one [filter] ([aCard]) is about, seen from just before the event, where the card isn't
+     * there yet: a card, and the rest as the permanent last was (CR 603.10a). */
+    private fun componentMatches(back: Evaluator, filter: ObjectFilter, m: Move): Boolean {
+        fun rest(f: ObjectFilter): ObjectFilter = when (f) {
+            is ObjectFilter.Category -> if (f.category == arcanum.api.ObjectCategory.Card) ObjectFilter.Any else f
+            is ObjectFilter.And -> ObjectFilter.And(f.all.map { rest(it) })
+            is ObjectFilter.Or -> ObjectFilter.Or(f.any.map { rest(it) })
+            else -> f
+        }
+        return !m.after.isToken && back.matches(rest(filter), m.before.id)
+    }
 
     private fun aCard(filter: ObjectFilter): Boolean = when (filter) {
         is ObjectFilter.Category -> filter.category == arcanum.api.ObjectCategory.Card
@@ -717,8 +732,9 @@ internal object EventMatcher {
     private fun unattached(e: Evaluator, change: Change, pattern: EventPattern.Unattach): List<TriggerEvent> {
         fun unattachedFrom(id: ObjectId, from: TargetRef): TriggerEvent? {
             val fromId = (from as? TargetRef.Object)?.id
-            // vcube chunk 02: a card in a graveyard an Aura enchanted isn't a permanent (CR 109.2)
-            if (fromId != null && e.board.state.obj(fromId)?.let { it.zone != Zone.Battlefield } == true) return null
+            // vcube chunk 02: a card in a graveyard an Aura enchanted isn't a permanent (CR 109.2); cr 50: nor is one that has left the battlefield: what was
+            // attached to it became unattached as it left (below), not when it is put into the graveyard or its attachment is cleared
+            if (fromId != null && e.board.state.obj(fromId)?.zone != Zone.Battlefield) return null
             if (!e.matches(pattern.objects, id) || (fromId != null && !e.matches(pattern.from, fromId))) return null
             return TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))) + listOfNotNull(fromId?.let { RoleObjects(EventRole.From, listOf(it)) }))
         }
@@ -730,10 +746,14 @@ internal object EventMatcher {
             return listOfNotNull(unattachedFrom(change.id, from))
         }
         // rix chunk 02: an Aura, Equipment or Fortification that leaves the battlefield while attached becomes unattached from what it was
-        // attached to (CR 701.3d), seen as it was just before (CR 603.10c). One whose object left first was unattached then: an Equipment by
-        // the state-based action (CR 704.5n, a [Change.Attached]); an Aura goes to the graveyard still naming it (CR 704.5m), once.
-        return moves(change).filter { it.from == Zone.Battlefield && it.before.attachedTo != null }
-            .mapNotNull { unattachedFrom(it.before.id, it.before.attachedTo!!) }
+        // attached to (CR 701.3d), seen as it was just before (CR 603.10c); cr 50: and so does one that stays as the permanent it was attached to leaves
+        // (a phased-out one doesn't, CR 702.26b, i)
+        val leaving = moves(change).filter { it.from == Zone.Battlefield }.map { it.before }
+        val hosts = leaving.map { it.id }.toSet()
+        val left = leaving.filter { it.attachedTo != null }.map { it.id to it.attachedTo!! }
+        val staying = if (hosts.isEmpty()) emptyList() else e.board.state.phasedIn.filter { it !in hosts }.mapNotNull { id ->
+            e.board.state.obj(id)?.attachedTo?.takeIf { (it as? TargetRef.Object)?.id in hosts }?.let { id to it } }
+        return (left + staying).mapNotNull { (id, from) -> unattachedFrom(id, from) }
     }
 
     /** Copies of spells are put on the Stack too; only cast spells count as cast (CR 707.10a). */

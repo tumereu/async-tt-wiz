@@ -87,6 +87,18 @@ class EventTargetTextTest {
         EngineEventText.pieces(text(event, viewer), EngineEventText.marks(event, state, viewer, names, Departed.NONE))
     private fun card(of: ObjectId) = TargetRef.Object(of)
 
+    // HIS-240, CR 112.2: a copy of Bob's Storm Spark Alice gained control of: as it resolves or is countered its name is in her colour, one still his in his
+    @Test fun aStolenCopyIsInItsControllersColour() {
+        val copy = StackItem(ObjectId.StackItem("copy:31"), StackItemKind.SpellCopy(spark), bob, spark, null, timestamp = 31, copyOf = spark)
+        val stolen = arcanum.engine.state.ObjectSnapshot(copy.id, bob, alice, Zone.Stack, null)
+        listOf(arcanum.engine.change.Meaning.Resolved, arcanum.engine.change.Meaning.Countered).forEach { how ->
+            fun marks(seen: arcanum.engine.state.ObjectSnapshot?) = EngineEventText.marks(GameEvent("e", "p", "bob", EnginePart(0, listOf(
+                EngineStep(Input.PassPriority(bob), listOf(Change.StackItemRemoved(copy, 1, listOf(how), seen = seen)))))), state, "bob", names, Departed.NONE)
+            assertTrue(EventTextMark("Storm Spark", "alice") in marks(stolen) && EventTextMark("Storm Spark", "bob") !in marks(stolen), "${marks(stolen)}")
+            assertTrue(EventTextMark("Storm Spark", "bob") in marks(null), "${marks(null)}")
+        }
+    }
+
     // HIS-244, HIS-062 (problem report CEAT8F: an old cast read "targeting a card" with a "target that is nowhere" fault): a target
     // older than the turns the engine keeps (no object, no last known information) reads as it left in a later loaded event:
     // Bob's token where it was, by its name; Bob's card in his hand hidden from Alice, named to Bob; no fault

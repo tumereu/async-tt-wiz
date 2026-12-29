@@ -1331,6 +1331,15 @@ internal class Sentences(
             context.targets += dftSlot("permanents", filter, min = 1, max = Numbers.count(m.groupValues[3]) ?: return null).copy(divided = Value.Fixed(amount))
             return listOf(Step.Do(Effect.PutCounters(Objects.Target("permanents"), kind, Value.DividedShare)))
         }
+        // frf chunk 03: Sudden Reclamation: "return a creature card and a land card from your graveyard to your hand": both chosen as it resolves, not
+        // targeted (CR 608.2d, 115.10a), each standing for one of the two, as many as can (CR 609.3), and returned at the same time
+        Frf.RETURN_ONE_OF_EACH_FROM_YOUR_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val kinds = listOf(m.groupValues[1], m.groupValues[2]).map { Filters.noun(it) ?: return@let }
+            val to = if (m.groupValues[3] == "your hand") Destination(Zone.Hand) else Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty())
+            if (to.zone == Zone.Hand && m.groupValues[4].isNotEmpty()) return@let
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(dftInYourGraveyard(ObjectFilter.Or(kinds)), min = Value.Fixed(2), max = Value.Fixed(2), oneEach = kinds),
+                bind = "chosen", chooser = Players.You), Step.Do(Effect.Move(Objects.Bound("chosen"), to)))
+        }
         // dft chunk 01: "Return a creature or Vehicle card from your graveyard to your hand." (chosen as it resolves, not targeted)
         // woe chunk 07: "return a land card from your graveyard to the battlefield tapped"; rvr chunk 03: Concoct: "… then return a creature card
         // from your graveyard to the battlefield."
@@ -3991,6 +4000,10 @@ internal class Sentences(
             val (inner, innerIf) = condition?.let { trigger(m.groupValues[1]) } ?: (null to null)
             if (condition != null && inner != null && innerIf == null && onlyIf == null) return inner to condition
         }
+        // frf chunk 03: Frontier Siege: the first main phase and every later one, additional ones included (CR 505.1a)
+        if (events == Frf.EACH_OF_YOUR_MAIN_PHASES)
+            return arcanum.api.Trigger.On(listOf(EventPattern.StepBegins(arcanum.api.TurnStep.PrecombatMain, PlayerFilter.You),
+                EventPattern.StepBegins(arcanum.api.TurnStep.PostcombatMain, PlayerFilter.You))) to onlyIf
         // dsk chunk 04: "the beginning of your second main phase": the first postcombat main phase of the turn (CR 505.1a, b)
         if (events == "the beginning of your second main phase")
             return arcanum.api.Trigger.On(listOf(EventPattern.StepBegins(arcanum.api.TurnStep.PostcombatMain, PlayerFilter.You)), nthThisTurn = 1) to onlyIf
@@ -46886,11 +46899,11 @@ internal class Sentences(
             // dom chunk 03: "Put a +1/+1 counter on it if it's a creature." after "target permanent …": the instruction's "it" is the object the
             // condition asks about, that target (CR 608.2c)
             val itBefore = context.it
-            if (m.groupValues[9].isNotEmpty() && prior is Objects.Target) context.it = prior
+            if (m.groupValues[10].isNotEmpty() && prior is Objects.Target) context.it = prior
             // bfz chunk 05: Exert Influence, "Gain control of target creature if its power is less than or equal to the number of colors of mana spent to
             // cast this spell." (read before the instruction adds its target; "its" in the number could be more than one object)
-            val numberText = m.groupValues[8]
-            val number = if (numberText.isEmpty() || Ltr.ITS.containsMatchIn(numberText)) null else context.value(numberText)
+            val numberText = m.groupValues[9]
+            val number = if (numberText.isEmpty() || Ltr.ITS.containsMatchIn(numberText)) null else selfNumber(numberText) ?: context.value(numberText)
             if (numberText.isNotEmpty() && number == null) return@let
             val read = attempt(context) { effect("${m.groupValues[1]}.", context) }
             context.it = itBefore
@@ -46898,7 +46911,7 @@ internal class Sentences(
             val objects = context.targets.drop(before).lastOrNull()?.let { Objects.Target(it.name) } ?: prior ?: run {
                 while (context.targets.size > before) context.targets.removeAt(context.targets.lastIndex); return@let }
             // dom chunk 03: Ancient Animus, "Put a +1/+1 counter on target creature you control if it's legendary." (the target, CR 608.2c)
-            val quality = when (val q = m.groupValues[9]) {
+            val quality = when (val q = m.groupValues[10]) {
                 "" -> null
                 "legendary" -> ObjectFilter.Super(Supertype.Legendary)
                 else -> Filters.noun(q.removeArticle()) ?: run {
@@ -46908,6 +46921,9 @@ internal class Sentences(
             val (comparison, n) = when {
                 m.groupValues[5].isNotEmpty() -> arcanum.api.Comparison.Equal to m.groupValues[5]
                 m.groupValues[6].isNotEmpty() -> arcanum.api.Comparison.Equal to m.groupValues[6]
+                // frf chunk 03: Sage-Eye Avengers: "is less than this creature's power", both read as it resolves (CR 608.2h)
+                m.groupValues[7].isNotEmpty() && m.groupValues[8].isEmpty() ->
+                    (if (m.groupValues[7] == "less") arcanum.api.Comparison.Less else arcanum.api.Comparison.Greater) to ""
                 m.groupValues[4] == "less" || m.groupValues[7] == "less" -> arcanum.api.Comparison.AtMost to m.groupValues[3]
                 else -> arcanum.api.Comparison.AtLeast to m.groupValues[3]
             }

@@ -281,6 +281,25 @@ class HistorySceneAnimation(initial: TableScene) {
         for (projection in target.stackProjections) if (!destination.stackContains(projection.cardId) && projection.animationId !in end) {
             end = end + (projection.animationId to HistoryAnimatedItem(projection, projection.bounds, 0f))
         }
+        // HIS-062, CR 701.40e, 701.58e (set frf): a card that went through another zone on the way and lies face down now (or did
+        // before, on a take-back) isn't followed from its old place: of a shuffled face-down pile manifested or cloaked, nobody is
+        // shown which card is which. What lay there goes to its owner's exile pile, the face-down card comes out of it.
+        val unfollowed = end.values.filter { to -> start[to.item.animationId]?.let { followable(it.item, to.item) } == false }
+        for (to in unfollowed) {
+            val key = to.item.animationId
+            val from = start.getValue(key)
+            val pile = (target.items + destination.items).firstOrNull { it.kind == TableItemKind.PILE && it.zone == PlayZone.EXILE &&
+                it.owner == to.item.owner }
+            // Its old drawing is its own item from here on, of no card, so that no later move finds it either
+            val gone = from.item.copy(cardId = "gone/${from.item.cardId}", sourceId = null, group = null)
+            start = start + (gone.animationId to HistoryAnimatedItem(gone, from.bounds, from.alpha)) +
+                (key to if (pile == null) to.copy(alpha = 0f) else to.copy(bounds = pile.bounds,
+                    item = to.item.copy(zone = pile.zone, viewport = pile.viewport)))
+            end = end + (gone.animationId to if (pile == null) HistoryAnimatedItem(gone, from.bounds, 0f) else HistoryAnimatedItem(
+                gone.copy(zone = pile.zone, viewport = pile.viewport, cardTransform = null), pile.bounds, 0f))
+        }
+        if (unfollowed.isNotEmpty()) AppLog.info("game", "Not followed at ${shuffleCursor?.take(8)} (through another zone, face down): " +
+            unfollowed.joinToString { "${it.item.cardId?.take(8)}" })
         // Hidden library instances have no individual scene item. Seed every newly drawn card
         // from its former pile, using stable instance identity (also covers multi-card draws).
         val arrivals = end.values.filter { it.item.kind == TableItemKind.CARD && it.item.animationId !in start }
@@ -461,6 +480,11 @@ class HistorySceneAnimation(initial: TableScene) {
         destination = target
         return true
     }
+    /** HIS-062: whether the card drawn as [a] and then as [b] may be shown going from one place to the other: not when it lies face down
+     * on the battlefield in one of them and went through another zone between them. */
+    private fun followable(a: TableItem, b: TableItem): Boolean = a.kind != TableItemKind.CARD || a.projection || b.projection ||
+        kotlin.math.abs(b.zoneChanges - a.zoneChanges) < 2 || listOf(a, b).none { it.covered && it.zone == PlayZone.BATTLEFIELD }
+
     fun hitTest(x: Float, y: Float, progress: Float): TableItem? = frame(progress).asReversed().firstOrNull {
         it.alpha > 0f && x >= it.bounds.x && x <= it.bounds.x + it.bounds.width &&
             y >= it.bounds.y && y <= it.bounds.y + it.bounds.height

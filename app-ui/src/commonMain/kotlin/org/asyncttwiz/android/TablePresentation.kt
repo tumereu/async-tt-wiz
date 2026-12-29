@@ -238,6 +238,9 @@ data class TableItem(
     val stackAbility: StackAbilityShown? = null,
     /** D7 (owner 2026-11-19): a copy of a spell or ability on the Stack, drawn with the copy marker (never a permanent). */
     val stackCopy: Boolean = false,
+    /** HIS-062: how often the card changed zones ([PlayCard.zoneChanges]): with it a move knows a card that went through another
+     * zone on the way and lies face down now ([HistorySceneAnimation.retarget]). */
+    val zoneChanges: Int = 0,
     /** TBL-053: a battlefield card's group ([BattlefieldGroup.key]); null off the battlefield. */
     val group: String? = null,
     /** ZON-092: a pile holding a card with counters (a suspended card in exile), marked on the pile. */
@@ -838,7 +841,7 @@ object TablePresentation {
                 cardId = viewId, covered = hidden, tapped = tapped, corner = if (!values) "" else autoCorner ?: if (framed != null) framed.corner.orEmpty() else card.corner,
                 damage = if (!values) "" else card.damage,
                 footprint = footprint, sourceId = if (frozen) null else card.id, projection = projection, frozen = frozen,
-                token = card.token,
+                token = card.token, zoneChanges = if (projection) 0 else card.zoneChanges,
                    typeIcon = if (hidden) "" else cardTypeIcon(f?.typeLine.orEmpty()),
                     artwork = if (fullPicture) artwork?.fullPicture() else artwork, fullPicture = fullPicture,
                     typeLine = if (hidden) "" else f?.typeLine.orEmpty(), faceId = card.faceId,

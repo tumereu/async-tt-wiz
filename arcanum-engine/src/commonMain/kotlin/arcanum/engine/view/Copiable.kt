@@ -6,7 +6,7 @@ import arcanum.engine.state.gainedInCopying
 import arcanum.engine.state.createdBy
 import arcanum.engine.state.faceParts
 import arcanum.engine.state.mergedAbove
-import arcanum.engine.state.mergedBelow
+import arcanum.engine.state.mutations
 import arcanum.engine.state.status
 import arcanum.engine.state.turnedFaceUp
 import arcanum.api.Ability
@@ -173,9 +173,10 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
             worked = worked.map(::prototyped)
         // CR 731.2a, 702.140e: a merged permanent has the characteristics of its topmost component and the abilities of all, a
         // copy effect timestamped as the objects merged (the latest merge)
-        // fin: a melded permanent has only the combined back face's characteristics (CR 713.5c)
-        var mergeDue = o.merged && !(definition.layout is arcanum.api.Layout.Meld && o.face == 1)
-        val mergedAt = (o.mergedAbove + o.mergedBelow).maxOfOrNull { it.timestamp } ?: 0
+        // fin: a melded permanent has only the combined back face's characteristics (CR 713.5c); cr 45: and those of what has merged with it since
+        val merges = o.mutations
+        var mergeDue = merges.isNotEmpty()
+        val mergedAt = merges.maxOfOrNull { it.timestamp } ?: 0
         // CR 613.2a, 613.7, 707.2: copy effects (the merge among them) in timestamp order: a later copy effect overrides the merge
         var unformed: Worked? = null
         copyEffectsOn(id).forEach { (effect, copy) ->
@@ -219,7 +220,8 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         fun part(p: arcanum.engine.state.MergedPart): IndexedFace? =
             p.definition.faces.getOrNull(p.face)?.let { IndexedFace(p.face, it, card = p.id.card) }
         val top = o.mergedAbove.firstOrNull()?.let { listOfNotNull(part(it)) } ?: own.faces
-        val others = (o.mergedAbove.drop(1) + o.mergedBelow).mapNotNull(::part) +
+        // cr 45: a melded permanent's other meld card gives nothing of its own (CR 713.5c)
+        val others = o.mutations.drop(if (o.mergedAbove.isEmpty()) 0 else 1).mapNotNull(::part) +
             (if (o.mergedAbove.isEmpty()) emptyList() else own.faces)
         val all = top + others.map { it.copy(abilitiesOnly = true) }
         if (o.mergedAbove.isEmpty() && !doubleFaced(own.values.layout))
@@ -673,6 +675,10 @@ internal class PrintedBoard(override val state: GameState, private val copiable:
 
     override fun controller(id: ObjectId): PlayerId? = state.obj(id)?.let { it.controller ?: it.owner }
         ?: state.stackItems[id]?.controller
+
+    override fun readingEntered() {
+        copiable.reads.entered = true
+    }
 
     override fun readingLog() {
         copiable.reads.log = true

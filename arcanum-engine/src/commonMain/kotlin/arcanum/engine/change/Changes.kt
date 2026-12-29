@@ -265,7 +265,7 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     /** [justBefore]: the game just before a change that looks back (CR 603.10) and is noticed only after it took effect
      * ([arcanum.engine.sba.ControlChanges]). */
     fun record(made: Change, justBefore: GameState? = null) {
-        val change = (by?.let { made.causedBy(it) } ?: made).let { c ->
+        val applied = (by?.let { made.causedBy(it) } ?: made).let { c ->
             // the holder's controller then (CR 608.2h), for "a counter was removed from a permanent you controlled this turn"
             val counters = c as? Change.Counters
             val holder = counters?.holder as? TargetRef.Object
@@ -278,10 +278,13 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
             if (c is Change.StackItemAdded && Meaning.Crime !in c.meanings && arcanum.engine.trigger.Crimes.committed(state, c)) c.copy(meanings = c.meanings + Meaning.Crime)
             else c
         }
-        val lookBack = change.isEvent && arcanum.engine.trigger.Triggers.looksBack(change)
+        val lookBack = applied.isEvent && arcanum.engine.trigger.Triggers.looksBack(applied)
         val before = justBefore ?: if (lookBack) state.deepCopy() else null
         val viewBefore = if (lookBack) state.viewCache?.view else null
-        state.apply(change)
+        state.apply(applied)
+        // cr 46: what the permanents it put onto the battlefield are there, for questions about it later
+        val change = arcanum.engine.trigger.Entered.told(state, applied)
+        if (change !== applied) state.retell(applied, change)
         changes += change
         // Library places some player knows (CR 401.2), kept with the change that made them known
         arcanum.engine.action.LibraryPlaces.follow(this, change)
@@ -322,6 +325,22 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
             else -> arcanum.engine.trigger.Triggers.detect(this, Change.Simultaneous(kept), null)
         }
         together = mutableListOf()
+    }
+
+    // cr 45
+    /** How deep [atOnce] is: state triggers wait while it isn't 0. */
+    internal var parts = 0
+        private set
+
+    /** Runs [block], whose changes are the parts of one event that happen at the same time (permanents phasing in and out, CR 502.1, 702.26; an exchange,
+     * CR 701.12): the game is never as it is between two of them, so the state triggers (CR 603.8) and the designations a condition gives (CR 702.195a) are
+     * looked for once, after the last. A block that stops for a decision looks for none: it is run again once answered (D29). */
+    fun <T> atOnce(block: () -> T): T {
+        val before = changes.size
+        parts++
+        val made = try { block() } finally { parts-- }
+        if (parts == 0 && changes.size > before) arcanum.engine.trigger.Triggers.afterAll(this)
+        return made
     }
 
     /** Applies and keeps [change] as it is, finding no triggers: for bookkeeping that follows a change

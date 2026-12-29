@@ -508,9 +508,10 @@ internal object Costs {
         val moved = if (parts.first() is CostPart.Sacrifice) Actions.sacrifice(act, scope.cause, chosen.flatten(), scope.causedBy)
             else Actions.moveTo(act, scope.cause, chosen.flatten(), Zone.Exile, listOf(Meaning.Paid))
         parts.forEachIndexed { i, part ->
-            val after = chosen[i].mapNotNull { moved[it] }
-            scope.bind((part as? CostPart.Sacrifice)?.postBind ?: (part as? CostPart.Exile)?.postBind, NamedValue.Objects(after))
-            (part as? CostPart.Exile)?.remember?.let { keep(scope, it, after) }
+            // cr 45, CR 713.8c, 731.3c: a merged or melded permanent became all of its cards
+            val after = moved.named(chosen[i])
+            scope.bind((part as? CostPart.Sacrifice)?.postBind ?: (part as? CostPart.Exile)?.postBind, after)
+            (part as? CostPart.Exile)?.remember?.let { keep(scope, it, after.ids) }
         }
     }
 
@@ -544,7 +545,8 @@ internal object Costs {
                 val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", later, extra = sacrificable(scope, payer))
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 val moved = Actions.sacrifice(act, cause, chosen, scope.causedBy)
-                scope.bind(part.postBind, NamedValue.Objects(moved.values.toList()))
+                // cr 45, CR 713.8c, 731.3c: a merged or melded permanent became all of its cards, here and for the costs below
+                scope.bind(part.postBind, moved.named(chosen))
             }
             is CostPart.Discard -> {
                 val chosen = if (part.random) randomFromHand(scope, payer, count(scope, part.what))
@@ -556,27 +558,28 @@ internal object Costs {
                 val chosen = choose(scope, payer, part, part.what, part.from, "exile", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 val moved = Actions.moveTo(act, cause, chosen, Zone.Exile, listOf(Meaning.Paid))
-                scope.bind(part.postBind, NamedValue.Objects(moved.values.toList()))
+                val after = moved.named(chosen)
+                scope.bind(part.postBind, after)
                 // mh2: "as this enters, exile a card": kept as the permanent's memory (CR 607.2a), as a remembered choice is
-                part.remember?.let { key -> keep(scope, key, moved.values.toList()) }
+                part.remember?.let { key -> keep(scope, key, after.ids) }
             }
             is CostPart.PutOnBottomOfLibrary -> {
                 val chosen = choose(scope, payer, part, part.what, part.from, "put on the bottom of your library", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 // CR 401.4: cards put on the bottom at once are arranged by their owner (first: topmost of them)
                 val ordered = if (chosen.size > 1) act.order(payer, scope.self, chosen, "Order on the bottom, first on top") else chosen
-                scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, ordered, Zone.Library, position = Changes.Position.Bottom).values.toList()))
+                scope.bind(part.postBind, Actions.moveTo(act, cause, ordered, Zone.Library, position = Changes.Position.Bottom).named(ordered))
             }
             is CostPart.PutIntoGraveyard -> {
                 val several = (part.what as? CostObjects.Choose)?.let { count(scope, it) != 1 } == true
                 val chosen = choose(scope, payer, part, part.what, part.from, if (several) "put into their owners' graveyards" else "put into its owner's graveyard", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, chosen, Zone.Graveyard, listOf(Meaning.Paid)).values.toList()))
+                scope.bind(part.postBind, Actions.moveTo(act, cause, chosen, Zone.Graveyard, listOf(Meaning.Paid)).named(chosen))
             }
             is CostPart.ReturnToHand -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "return", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, chosen, Zone.Hand, listOf(Meaning.ReturnedToHand)).values.toList()))
+                scope.bind(part.postBind, Actions.moveTo(act, cause, chosen, Zone.Hand, listOf(Meaning.ReturnedToHand)).named(chosen))
             }
             is CostPart.Reveal -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Hand, "reveal", later)

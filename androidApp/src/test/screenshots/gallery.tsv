@@ -736,7 +736,8 @@ number	item	screenshot	catalog	decisions	sequence
 1149	Inspect of a permanent with the added colour	every-card-colored/inspect-permanent.png	TBL-254 TBL-104		Every card coloured
 1150	Surveil where the order of a graveyard matters: the Graveyard area is numbered too	questions/surveil-graveyard-order.png	STK-289 STK-054 STK-043	ChooseObjects
 1151	A source behind the cast panel's overlay on the desktop table: the panel's edges glow over the dimming; a creature that can be tapped for convoke stays bright	desktop/covered-source-glow.png	WEB-144 TBL-250 WEB-080
-1152	Two put on the Stack together: they fly in, the first put there over the other	engine/play-show-pile-first.png	HIS-134		Plays put on the Stack in one go
-1153	Two put on the Stack together: the first has landed, the next shows	engine/play-show-pile-second.png	HIS-134		Plays put on the Stack in one go
-1154	Two put on the Stack together: both landed, the last one on top	engine/play-show-pile-landed.png	HIS-134 HIS-137		Plays put on the Stack in one go
-1155	Target bar on a narrow phone with a text as long as the longest supported modal card's	choice-source/target-bar-longest-modal.png	STK-142 STK-047	Targets
+1152	Question: divide what a prevention shield prevents among several sources	questions/divide-shield.png	STK-295 STK-030	Divide
+1153	Two put on the Stack together: they fly in, the first put there over the other	engine/play-show-pile-first.png	HIS-134		Plays put on the Stack in one go
+1154	Two put on the Stack together: the first has landed, the next shows	engine/play-show-pile-second.png	HIS-134		Plays put on the Stack in one go
+1155	Two put on the Stack together: both landed, the last one on top	engine/play-show-pile-landed.png	HIS-134 HIS-137		Plays put on the Stack in one go
+1156	Target bar on a narrow phone with a text as long as the longest supported modal card's	choice-source/target-bar-longest-modal.png	STK-142 STK-047	Targets

@@ -7,7 +7,8 @@ import arcanum.api.Zone
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.faceParts
-import arcanum.engine.state.mergedBelow
+import arcanum.engine.state.meldedWith
+import arcanum.engine.state.mergedAbove
 
 /** The mana value of objects that show a back face (CR 202.3b-c). */
 internal object FrontFaces {
@@ -17,10 +18,14 @@ internal object FrontFaces {
     fun cost(state: GameState, o: GameObject): ManaCost? {
         val definition = o.definition
         val copying by lazy { state.effects.values.any { e -> e.locked?.contains(o.id) == true && e.mechanics.any { it is Mechanic.CopyOf && !arcanum.engine.view.Copiable.isForm(it) } } }
-        // fin: CR 202.3c, 713.5c: a melded permanent's mana value is the total of its two front faces'
+        // cr 45, CR 731.2a: with another card merged on top of it, it has that one's mana cost
+        if (o.zone == Zone.Battlefield && !o.faceDown) o.mergedAbove.firstOrNull()?.let { top ->
+            return if (top.definition.layout != Layout.Transform || top.face == 0 || copying) null else top.definition.faces.first().manaCost ?: ManaCost(emptyList())
+        }
+        // fin: CR 202.3c, 713.5c: a melded permanent's mana value is the total of its two front faces' (cr 45: not of a card merged under it)
         // cr 04: unless it is a copy of something, whose mana cost it has then (0 for a melded permanent's, CR 202.3c)
         if (definition.layout is Layout.Meld && o.face == 1 && o.zone == Zone.Battlefield) return if (copying) null else ManaCost((definition.faces.first().manaCost?.symbols ?: emptyList()) +
-            o.mergedBelow.flatMap { it.definition.faces.firstOrNull()?.manaCost?.symbols.orEmpty() })
+            o.meldedWith?.definition?.faces?.firstOrNull()?.manaCost?.symbols.orEmpty())
         if (definition.layout != Layout.Transform || o.face == 0 || o.faceDown) return null
         if (o.zone != Zone.Battlefield && o.zone != Zone.Stack) return null
         if (copying) return null

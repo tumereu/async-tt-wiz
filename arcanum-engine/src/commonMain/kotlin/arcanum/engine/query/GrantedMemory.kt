@@ -18,8 +18,10 @@ import arcanum.engine.view.Copiable
  * Whose choices an ability another object gave refers to. "As this Aura enters, choose a color. Enchanted creature has protection
  * from the chosen color": the granted ability is printed on the Aura, within the ability that grants it (CR 607.1a), so "the chosen
  * color" is the Aura's choice (CR 607.2d), not one the creature made. The granted ability's names carry the granter under [HOLDER];
- * [Evaluator] reads remembered values ([arcanum.engine.state.GameObject.linked]) there first, then on the object with the ability (a
- * pair of linked abilities gained together is linked on that object, CR 607.5).
+ * [Evaluator] reads remembered values ([arcanum.engine.state.GameObject.linked]) there first, then on the object with the ability.
+ *
+ * cr 46: a pair of linked abilities given together is linked on the object that has them, only to each other (CR 607.5): what they keep there
+ * is under keys named by the ability or effect that gave them ([OWN]), apart from what the object's printed abilities keep.
  *
  * cr 06: abilities a permanent acquired by becoming a copy, or by having another object's activated abilities, are linked only to each
  * other, never to what its other abilities did (CR 607.5): what they remember is kept under keys of their own ([key]), named by what gave
@@ -33,6 +35,9 @@ internal object GrantedMemory {
     private const val PAIR = "\$memory-pair"
     private const val MARK = "@pair:"
 
+    /** The name holding what gave the ability, for what it keeps on the object that has it. */
+    private const val OWN = "\$memory-given"
+
     /** The object whose memory an ability reads, and the pair it belongs to there (null: the object's own). */
     private class Place(val holder: ObjectId, val pair: String?)
 
@@ -41,7 +46,8 @@ internal object GrantedMemory {
      * own pair's. */
     fun names(state: GameState, self: ObjectId, origin: AbilityOrigin?): Bindings {
         val place = place(state, self, origin ?: return Bindings.EMPTY)
-        val names = if (place.holder == self) Bindings.EMPTY else Bindings.EMPTY.with(HOLDER, NamedValue.Objects(listOf(place.holder)))
+        val names = if (place.holder == self) Bindings.EMPTY
+            else Bindings.EMPTY.with(HOLDER, NamedValue.Objects(listOf(place.holder))).with(OWN, NamedValue.Option(given(origin)))
         return if (place.pair == null) names else names.with(PAIR, NamedValue.Option(place.pair))
     }
 
@@ -51,8 +57,21 @@ internal object GrantedMemory {
     /** The key [names]' ability keeps and reads [key] under on its [of] granter, or on its own object when nothing granted it. */
     fun key(names: Bindings, key: String): String = (names[PAIR] as? NamedValue.Option)?.let { key + MARK + it.option } ?: key
 
-    /** The key [names]' ability keeps and reads [key] under on the object it is on. */
-    fun ownKey(names: Bindings, key: String): String = if (of(names) != null) key else key(names, key)
+    /** The key [names]' ability keeps and reads [key] under on the object it is on; what a keyword's cost named as the object was cast is the
+     * object's, whichever effect gave it the keyword. */
+    fun ownKey(names: Bindings, key: String): String = when {
+        of(names) == null -> key(names, key)
+        key in arcanum.api.KeywordExpansions.COST_NAMES -> key
+        else -> (names[OWN] as? NamedValue.Option)?.let { key + MARK + it.option } ?: key
+    }
+
+    /** What gave an object its ability [origin]: the same for the abilities given together (CR 607.5). */
+    private fun given(origin: AbilityOrigin): String = when (origin) {
+        is AbilityOrigin.FromAbility -> "g:${origin.source}:${origin.by.key}"
+        is AbilityOrigin.Expansion -> given(origin.keyword)
+        is AbilityOrigin.FromEffect -> "e:${origin.effect.value}"
+        else -> origin.key
+    }
 
     /** [key] without the pair it is kept for. */
     fun plainKey(key: String): String = key.substringBefore(MARK)

@@ -1,12 +1,11 @@
 package arcanum.engine.query
 
+import arcanum.engine.state.mutations
 import arcanum.engine.state.copyOfCard
 import arcanum.engine.state.dealtCombatDamage
 import arcanum.engine.state.dealtDamage
 import arcanum.engine.state.goadedBy
 import arcanum.engine.state.faceParts
-import arcanum.engine.state.mergedAbove
-import arcanum.engine.state.mergedBelow
 import arcanum.engine.state.prepareSpellOf
 import arcanum.engine.state.protector
 import arcanum.engine.state.status
@@ -95,6 +94,11 @@ internal interface Board {
      * stays the same while only events are added ([arcanum.engine.view.ViewCache]). */
     fun readingLog() {}
 
+    // cr 46
+    /** What a permanent entered the battlefield as is read from an event that doesn't say it isn't what is printed on it
+     * ([arcanum.engine.change.Move.entered]), as an event just made doesn't yet. */
+    fun readingEntered() {}
+
     /** eoe: whether a rule matching [mechanic] applies to [id] in the finished view (false part-way through the layers). */
     fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = false
 
@@ -149,8 +153,8 @@ internal data class Context(
     /** reaudit cr 09: the X [tested] is judged with, as a value its caster could announce for it (CR 601.3a, 202.3e), wherever it is. */
     val prospectiveX: Int? = null,
     /** mkm fix: the object an event of the history is read as, as it was at that event (CR 603.4: "if a face-down creature entered
-     * … this turn" is about the creature as it entered, not as it is now): its controller, its statuses and, when it was face down then and isn't
-     * now, its face-down characteristics (CR 708.2a). */
+     * … this turn" is about the creature as it entered, not as it is now): its controller and its statuses; its characteristics then are the
+     * board's ([arcanum.engine.trigger.Entered]). */
     val asOf: GameObject? = null,
     // reaudit2 fixes 05
     /** The permanents that left the battlefield in the event a leaves-the-battlefield trigger is being matched against: still on
@@ -292,7 +296,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // The source's new object after a zone change: bound by a flow that knows the move, else found in the log
         // (only a source that has left has one: the log isn't read for one still there, so a view of "another creature" stays cached)
         Objects.SelfAfter -> ctx.names[SELF_AFTER]?.let { boundObjects(it) }
-            ?: ctx.self?.takeIf { state.obj(it) == null }?.let { board.readingLog(); Lki.newObjects(state, it) }.orEmpty()
+            // cr 46: an ability that triggered on this card itself put into a graveyard or exile "from anywhere", where it is, already is
+            // the new object's (CR 603.6c, 603.10)
+            ?: ctx.self?.let { self ->
+                when {
+                    state.obj(self) == null -> { board.readingLog(); Lki.newObjects(state, self) }
+                    zoneOf(self) != Zone.Battlefield && ctx.event?.objects.orEmpty().any { it.role == arcanum.api.EventRole.After && self in it.ids } -> listOf(self)
+                    else -> emptyList()
+                }
+            }.orEmpty()
         Objects.Tested -> listOfNotNull(ctx.tested)
         // snc: the resolving activated ability, for what was spent to activate it (CR 602.2b)
         Objects.ThisAbility -> listOfNotNull(ctx.stackItem?.id)
@@ -592,15 +604,6 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     fun characteristics(id: ObjectId): Characteristics? = board.characteristics(id)
 
-    /** [then]'s characteristics as of an event when its face-down status has changed since: face down then, the face-down
-     * values (CR 708.2a); null to read them as they are now. */
-    private fun asOfCharacteristics(then: GameObject): Characteristics? {
-        val now = state.obj(then.id) ?: return null
-        if (now.faceDown == then.faceDown || !then.faceDown) return null
-        val face = arcanum.engine.view.Copiable.faceDown(then)
-        return arcanum.engine.view.Copiable.initial(then, listOf(arcanum.engine.view.IndexedFace(0, face)), null)
-    }
-
     /** snc fixes: whether [id] matched [filter] when its characteristics were [then] (a mana's source as it produced the mana,
      * CR 106.3); null: [matches] as it is. */
     fun matchesAsThen(filter: ObjectFilter, id: ObjectId, then: Characteristics?): Boolean =
@@ -609,7 +612,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     fun matches(filter: ObjectFilter, id: ObjectId): Boolean {
         val then = ctx.asOf?.takeIf { it.id == id }
         val o = then ?: state.obj(id)
-        val c = then?.let { asOfCharacteristics(it) } ?: characteristics(id)
+        val c = characteristics(id)
         return when (filter) {
             ObjectFilter.Any -> true
             is ObjectFilter.And -> filter.all.all { matches(it, id) }
@@ -1341,7 +1344,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // CR 709.5c
             NumericProperty.UnlockedDoors -> o?.marks.orEmpty().count { it is arcanum.api.ObjectMark.Unlocked }
             // iko: each mutating spell that merged with it is one component above or below its own card (CR 702.140c-d, 731.2)
-            NumericProperty.TimesMutated -> o?.let { it.mergedAbove.size + it.mergedBelow.size } ?: 0
+            NumericProperty.TimesMutated -> o?.mutations?.size ?: 0
             // mom: coloured mana symbols in its mana cost, each counted once (CR 107.4, 202.1)
             NumericProperty.ColoredManaSymbols -> c?.manaCost?.symbols.orEmpty().count { s ->
                 s is arcanum.api.ManaSymbol.Colored || s is arcanum.api.ManaSymbol.Hybrid || s is arcanum.api.ManaSymbol.GenericHybrid ||

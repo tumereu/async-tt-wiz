@@ -5,9 +5,11 @@ import arcanum.api.Zone
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.decision.Share
 import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.ltr.playOut
+import arcanum.engine.state.TargetRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -71,10 +73,10 @@ class ReauditCr07ScenariosTest {
         alice.castsWithoutCosts(guardedMoment)
         playOut()
         toCombatDamage()
-        val choice = pending as? Decision.ChooseObjects ?: fail("Alice chooses which damage the shield prevents: $pending")
+        val choice = pending as? Decision.Divide ?: fail("Alice chooses which damage the shield prevents: $pending")
         assertEquals(alice.id, choice.player)
-        assertEquals(setOf(card(bear), card(leechfang)), choice.options.toSet())
-        alice.answers(Answer.Objects(listOf(card(leechfang))))
+        assertEquals(setOf<TargetRef>(TargetRef.Object(card(bear)), TargetRef.Object(card(leechfang))), choice.among.toSet())
+        alice.answers(Answer.Division(listOf(Share(TargetRef.Object(card(leechfang)), choice.amount))))
         playOut()
         expect {
             alice.life shouldBe 18

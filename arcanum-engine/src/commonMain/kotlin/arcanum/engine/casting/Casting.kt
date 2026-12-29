@@ -307,7 +307,7 @@ internal object Casting {
             if (q == null) break
             if (q is Question.Pay) {
                 // CR 118.3: a cost that can't be paid isn't: the spell then can't be cast, or not with the kicker or the X they said
-                if (!mayPay(plan, q)) return blocked(NO_MANA)
+                if (!mayPay(plan)) return blocked(NO_MANA)
                 val uses = (act.ask { plan.decision(q, it) } as? Answer.ManaPayment)?.uses
                     ?: throw IllegalArgumentException("Expected a mana payment")
                 Payment.finishWithin(act, c, uses)
@@ -364,7 +364,7 @@ internal object Casting {
             val q = plan.next()
             (plan.blocker(q) ?: plan.unpayable ?: plan.slotWithoutTargets(q) ?: prohibited(plan))?.let { return Ways.None(it) }
             if (q == null) return Ways.Known
-            if (q is Question.Pay) return if (mayPay(plan, q)) Ways.Known else Ways.None(NO_MANA, mana = true)
+            if (q is Question.Pay) return if (mayPay(plan)) Ways.Known else Ways.None(NO_MANA, mana = true)
             if (q is Question.AssistPay && !plan.mayAssist(q)) return Ways.None(NO_MANA, mana = true)
             // No target or object is tried where the mana isn't there whatever is still chosen (CR 601.2h), as for a cast with priority
             if (!arcanum.engine.Options.payableYet(plan)) return Ways.None(NO_MANA, mana = true)
@@ -413,10 +413,10 @@ internal object Casting {
     /** Why the spell of [plan] can't be cast as it is proposed so far, or null: a rule prohibits it (CR 601.2e, 601.3a; [Legality.prohibitedAsProposed]). */
     private fun prohibited(plan: Plan): String? = if (Legality.prohibitedAsProposed(plan)) PROHIBITED else null
 
-    /** Whether the mana [q] asks of [plan]'s player for a spell an effect casts could be paid now (CR 118.3): with what they have, what their permanents make and the spell's
+    /** Whether the mana asked of [plan]'s player for a spell an effect casts could be paid now (CR 118.3): with what they have, what their permanents make and the spell's
      * other ways. */
-    private fun mayPay(plan: Plan, q: Question.Pay): Boolean = plan.owedTaps() != null && arcanum.engine.mana.Mana.mayPay(plan.snap, plan.player, q.cost, plan.itemId, plan.manaWays, !plan.cantSpendMana,
-        plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless)
+    private fun mayPay(plan: Plan): Boolean = plan.owedTaps() != null && plan.waysToPay.any { cost -> arcanum.engine.mana.Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana,
+        plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless) }
 
     /** How many questions and answers [look] looks at. */
     private const val MAX_LOOKS = 200

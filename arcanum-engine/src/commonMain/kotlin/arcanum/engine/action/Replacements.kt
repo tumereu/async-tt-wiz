@@ -423,7 +423,16 @@ internal object Replacements {
         (r.event is arcanum.api.EventPattern.ZoneChange || r.event is arcanum.api.EventPattern.CreateToken && r.modify.any(::addsToEntering))
 
     /** What a player reads for [r]: its ability's printed text, else plain words (API review 3). */
-    fun describe(r: Replacement): String = r.text ?: if (r.prevention != null) "Prevent damage" else "A replacement effect"
+    fun describe(r: Replacement): String = r.text ?: if (r.prevention != null) "Prevent damage" else elsewhere(r) ?: "A replacement effect"
+
+    /** frf chunk 04a: an effect with no text of its own that only has the object go elsewhere, in plain words. */
+    private fun elsewhere(r: Replacement): String? = if (r.mechanic.instead != null) null else
+        when ((r.mechanic.modify.singleOrNull() as? Modification.ChangeDestination)?.to?.zone) {
+            arcanum.api.Zone.Hand -> "Put it into its owner's hand instead"
+            arcanum.api.Zone.Library -> "Put it into its owner's library instead"
+            arcanum.api.Zone.Exile -> "Exile it instead"
+            else -> null
+        }
 
     /** cr 41: the object a question shows as [r]'s source: for one of the [token]'s own what creates it ([about]), as it doesn't exist yet. */
     private fun sourceShown(r: Replacement, about: ObjectId?, token: ObjectId?): ObjectId? = if (token != null && r.source == token) about else r.source

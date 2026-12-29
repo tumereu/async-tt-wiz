@@ -259,6 +259,12 @@ internal val GameObject.deathtouchDamage: Boolean get() = statuses.status<Object
 internal val GameObject.goadedBy: List<PlayerId> get() = statuses.status<ObjectStatus.Goaded>()?.by.orEmpty()
 internal val GameObject.mergedAbove: List<MergedPart> get() = statuses.status<ObjectStatus.Merged>()?.above.orEmpty()
 internal val GameObject.mergedBelow: List<MergedPart> get() = statuses.status<ObjectStatus.Merged>()?.below.orEmpty()
+// cr 45
+/** The other card of a melded permanent's pair (CR 713.6), first under its own as it was melded; null for any other object. */
+internal val GameObject.meldedWith: MergedPart? get() =
+    if (definition.layout is arcanum.api.Layout.Meld && face == 1) mergedBelow.firstOrNull() else null
+/** What has merged with it since it became what it is (mutate, CR 702.140c), topmost first: its components but its own card and [meldedWith]. */
+internal val GameObject.mutations: List<MergedPart> get() = mergedAbove + if (meldedWith == null) mergedBelow else mergedBelow.drop(1)
 internal val GameObject.protector: PlayerId? get() = statuses.status<ObjectStatus.Protector>()?.player
 internal val GameObject.flippedStatus: Boolean get() = statuses.status<ObjectStatus.Flipped>() != null
 internal val GameObject.gainedInCopying: List<Ability> get() = statuses.status<ObjectStatus.GainedInCopying>()?.abilities.orEmpty()

@@ -154,6 +154,10 @@ data class CastFacts(
     val chosenPlayer: PlayerId? = null,
     /** Objects used to pay its costs a special way (convoke, delve; CR 702.51c), by the way's name. */
     val paidWith: Bindings = Bindings.EMPTY,
+    // frf chunk 02
+    /** Those of [paidWith] that left their zone to pay (delve's cards), each as it last existed there: what a permanent still asks about them
+     * turns later (CR 607.2q, 400.7d, 608.2h), when the events that exiled them may be forgotten ([GameState.forgetOlderTurns]). */
+    val paidWithThen: List<ObjectSnapshot> = emptyList(),
     /** Cast as a fused split spell (CR 702.102): on the Stack it has both halves' characteristics (CR 709.4d). */
     val fused: Boolean = false,
     /** The sources of the mana spent to cast it, one entry per mana that had a source ("if mana from a Treasure was spent",

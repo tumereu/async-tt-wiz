@@ -71,7 +71,7 @@ internal object Layers {
             return kept
         }
         val run = LayerRun(state)
-        return run.run().also { cache.set(it, readsLog = run.reads.log) }
+        return run.run().also { cache.set(it, readsLog = run.reads.log, readsEntered = run.reads.entered) }
     }
 
     /** [Explanation] of object [id] (spec §7.1): the layers worked out afresh, recording each effect that changed it. */
@@ -207,7 +207,10 @@ internal class WorkBoard(
     // blb gaps: an object that has left its zone reads as it last existed (CR 608.2h), as in the finished view: "if you
     // cast an instant or sorcery spell this turn" tests the spell after it resolved
     override fun characteristics(id: ObjectId): Characteristics? = work[id]?.chars
-        ?: if (state.obj(id) == null && id !in state.stackItems) { readingLog(); snapshot(id)?.characteristics } else null
+        ?: if (state.obj(id) == null && id !in state.stackItems) {
+            // frf chunk 02: a card exiled for delve is kept with the permanent it paid for: no log read
+            (arcanum.engine.query.Lki.paidCard(state, id) ?: run { readingLog(); snapshot(id) })?.characteristics
+        } else null
 
     override fun controller(id: ObjectId): PlayerId? {
         val o = state.obj(id) ?: return work[id]?.controller ?: state.stackItems[id]?.controller
@@ -220,6 +223,10 @@ internal class WorkBoard(
 
     override fun readingPowerToughness() {
         powerToughnessRead = true
+    }
+
+    override fun readingEntered() {
+        reads.entered = true
     }
 
     override fun readingLog() {
@@ -710,7 +717,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 AbilityInstance(ability, grantOrigin(e, index, i), e.timestamp)
             }))
             is Mechanic.GainAbilitiesOf -> Op.Gain(ev.objects(mechanic.objects).flatMap { from ->
-                board.work[from]?.chars?.abilities.orEmpty()
+                // frf chunk 02: a card exiled to pay for the spell this was, as it last existed (CR 607.2q)
+                (board.work[from]?.chars ?: arcanum.engine.query.Lki.paidCard(state, from)?.characteristics)?.abilities.orEmpty()
                     // tla: triggered abilities too when the mechanic says so; neo: only keyword abilities of the kinds it names (CR 702.16a, 702.11e)
                     .filter { mechanic.onlyKeywords?.let { kinds -> (it.ability as? arcanum.api.Keyword)?.kind in kinds }
                         ?: (it.ability is Ability.Activated || (mechanic.triggered && it.ability is Ability.Triggered)) }
@@ -725,7 +733,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                         ev.with(ev.ctx.copy(self = from, you = board.controller(from) ?: state.obj(from)?.owner ?: ev.ctx.you)).holds(grant) } ?: true }
                     // lci: "You may activate each of those abilities only once each turn" (CR 602.5b)
                     .map { AbilityInstance(limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn), AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
-            })
+                // frf chunk 02: a keyword gained this way does all it means, as one of GainAbilities (haste attacks at once, CR 702.10b; flying evades, 702.9b)
+            }.let { if (mechanic.onlyKeywords == null) it else Copiable.expand(it) })
             is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana)
             is Mechanic.CantHaveAbility -> Op.CantHave(mechanic.keyword)
             is Mechanic.SetPowerToughness -> Op.SetPT(mechanic.power?.let { ev.value(it) }, mechanic.toughness?.let { ev.value(it) })
@@ -990,13 +999,13 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             }
         }
         if (held.isEmpty() && sources.values.all { it.isEmpty() }) return view
-        if (held.any { o -> o.mechanics.any { (it.mechanic as? arcanum.api.Mechanic.MayPlay)?.condition != null } }) reads.log = true
+        if (held.any { o -> o.mechanics.any { (it.mechanic as? arcanum.api.Mechanic.MayPlay)?.condition != null } }) reads.all()
         val snap = arcanum.engine.casting.Snapshot(state) { view }
         val uses = HashMap<ObjectId, MutableMap<arcanum.engine.state.PlayerId, List<AbilityOrigin>>>()
         for ((player, ids) in sources) for (id in ids) {
             val usable = arcanum.engine.casting.Legality.activatable(snap, id).filter { instance ->
                 val ability = instance.ability
-                if ((ability as? arcanum.api.Ability.Activated)?.rules?.condition != null || (ability as? arcanum.api.Ability.SpecialAction)?.condition != null) reads.log = true
+                if ((ability as? arcanum.api.Ability.Activated)?.rules?.condition != null || (ability as? arcanum.api.Ability.SpecialAction)?.condition != null) reads.all()
                 arcanum.engine.casting.Legality.cantUse(snap, player, id, instance) == null
             }
             if (usable.isNotEmpty()) uses.getOrPut(id) { HashMap() }[player] = usable.map { it.origin }

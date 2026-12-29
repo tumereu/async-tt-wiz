@@ -297,10 +297,10 @@ class StxChunk01MagecraftTest {
         """,
     ) parsesTo abilities(magecraft(
         gains(target("creature"),
-            // CR 614.1a: "would leave the battlefield" is replaced by exile; CR 603.6, 400.7: the trigger is of the object put into exile
+            // CR 614.1a: "would leave the battlefield" is replaced by exile; CR 603.6c, 603.10a: the ability the permanent was given is a leaves-the-battlefield one
             static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, notTo = Zone.Exile),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile)))), affects = Objects.Self),
-            triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Exile)),
+            triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Exile)),
                 create(creatureToken("Elemental", listOf(Color.Blue, Color.Red), 4, 4)))),
         targets = listOf(ownCreature)))
 }

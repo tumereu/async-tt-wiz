@@ -131,6 +131,7 @@ internal object Filters {
         KhmPhrases.noun(phrase)?.let { return it } // khm
         IkoPhrases.noun(phrase)?.let { return it } // iko
         HouPhrases.noun(phrase)?.let { return it } // hou
+        FrfPhrases.noun(phrase)?.let { return it } // frf
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))
@@ -1531,9 +1532,10 @@ internal object Events {
         EXILED_FROM_THE_BATTLEFIELD.matchEntire(text)?.let { m ->
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Exile)
         }
-        // stx chunk 01: "this creature is put into exile" (from anywhere, CR 603.6, 406.1)
+        // stx chunk 01: "this creature is put into exile" (CR 406.1); cr 46: a permanent is put there from the battlefield, so it is a
+        // leaves-the-battlefield ability (CR 109.2, 603.6c); a card from anywhere
         STX_PUT_INTO_EXILE.matchEntire(text)?.let { m ->
-            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, to = Zone.Exile)
+            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield.takeIf { "card" !in m.groupValues[1] }, to = Zone.Exile)
         }
         // chunk 56: "this creature transforms into [its back face's name]": it transforms and then has that name (CR 701.27f)
         TRANSFORMS_INTO.matchEntire(text)?.let { m ->

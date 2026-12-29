@@ -22,7 +22,7 @@ internal object Dft {
     val FOR_EACH_PLAYER_DESTROY_UP_TO_ONE = Regex("""For each player, destroy up to one target (.+?) that player controls\. If an? (.+?) you controlled was destroyed this way, (.+)""")
     val GAIN_CONTROL_AS_LONG_AS_CANT_ATTACK_OR_BLOCK = Regex("""Gain control of target (.+?) for as long as you control (.+?)\. That creature can't attack or block for as long as you control (.+?)\.""")
     // woe chunk 07: also "… to the battlefield tapped"; isd chunk 05: also "a creature card at random" (Woodland Sleuth); rvr: also "to the battlefield"
-    val RETURN_A_CARD_FROM_YOUR_GRAVEYARD = Regex("""[Rr]eturn an? (.+?) card( at random)? from your graveyard to (your hand|the battlefield)( tapped)?\.""")
+    val RETURN_A_CARD_FROM_YOUR_GRAVEYARD = Regex("""[Rr]eturn an? (.+?) card( at random| of an opponent's choice)? from your graveyard to (your hand|the battlefield)( tapped)?\.""")
     val RETURN_UP_TO_ONE_TARGET_TO_BATTLEFIELD = Regex("""Return up to one (other )?target (.+?) card from your graveyard to the battlefield\.""")
     // mid chunk 10: also "create twice that many …"
     val CREATE_THAT_MANY = Regex("""[Cc]reate (twice )?that many (tapped )?(.+)\.""")

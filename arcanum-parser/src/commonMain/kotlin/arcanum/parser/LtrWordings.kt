@@ -35,7 +35,7 @@ internal object Ltr {
     // dom chunk 03: also "if it's legendary", "if it's a <noun>" (group 7)
     // soi chunk 04: also its toughness, and X: "gain control of that creature if its toughness is X or less" (Welcome to the Fold)
     val ITS = Regex("""\bits\b""")
-    val TRAILING_IF_POWER = Regex("""([A-Z].+?) if (?:((?:that creature's|its) (?:power|toughness)|its mana value) is (?:(\d+|X) or (less|greater)|exactly (\d+)|(\d+)|(less|greater) than or equal to ([^,.]+))|it's (legendary|an? [a-z]+))\.""") // mh1 chunk 04: "its mana value", "is 2"; bfz chunk 05: "is less than or equal to <number>"
+    val TRAILING_IF_POWER = Regex("""([A-Z].+?) if (?:((?:that creature's|its) (?:power|toughness)|its mana value) is (?:(\d+|X) or (less|greater)|exactly (\d+)|(\d+)|(less|greater) than (or equal to )?([^,.]+))|it's (legendary|an? [a-z]+))\.""") // mh1 chunk 04: "its mana value", "is 2"; bfz chunk 05: "is less than or equal to <number>"; frf chunk 03: "is less than <number>"
     val OTHER_THAN_SELF = Regex("""(.*?)\btarget (.+?) other than (.+?)(\.|,.*)""")
     val THEY_GAIN_UNTIL_EOT = Regex("""They gain (.+?) until end of turn\.""")
     val YOU_CREATE_A_TOKEN = Regex("""you create a token""")

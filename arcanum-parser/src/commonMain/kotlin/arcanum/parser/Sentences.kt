@@ -990,6 +990,8 @@ internal class Sentences(
                 Step.ForEach(arcanum.api.Each.Players(Players.ControllerOf(Objects.Bound("creature"))), bind = "controller", together = true, steps = listOf(
                     Step.Do(Effect.LookAt(Objects.LibraryCards(Players.EventPlayer, Value.Fixed(1), fromTop = true), controller, bind = "looked")),
                     Step.Do(Effect.Move(Objects.Bound("looked"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                    // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                    Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(controller), arcanum.api.Duration.Indefinitely)),
                     Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.Is(controller), manaAsAnyColor = true)),
                         Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely)))))
         }
@@ -30544,6 +30546,8 @@ internal class Sentences(
             fun exile(bind: String) = Step.Do(Effect.Move(Objects.LibraryCards(Players.You, n, fromTop = true), Destination(Zone.Exile, faceDown = true), postBind = bind))
             return listOf(exile("first pile"), exile("second pile"),
                 Step.Do(Effect.LookAt(Objects.Union(listOf(first, second)), Players.You)),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Union(listOf(first, second)))), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Choose(arcanum.api.Choice.Option(listOf("first", "second")), bind = "face up", chooser = Players.You),
                 Step.If(arcanum.api.Condition.Chose("face up", "first"), then = listOf(Step.Do(Effect.Reveal(first))), otherwise = listOf(Step.Do(Effect.Reveal(second)))),
                 Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),
@@ -35361,6 +35365,8 @@ internal class Sentences(
             val exiled = Objects.Bound("exiled")
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(1), zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(exiled)), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Do(Effect.Shuffle(Players.You)),
                 Step.If(condition, then = listOf(Step.Pay(steps = listOf(Step.Do(Effect.Cast(exiled, PlayKind.Cast, withoutPaying = true, caster = Players.You,
                     resultingSpell = ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Value.Fixed(m.groupValues[3].toInt()))))), payer = Players.You, bind = "cast"))),
@@ -36011,6 +36017,8 @@ internal class Sentences(
                 Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Fixed(seen), fromTop = true), bind = "seen", players = Players.You)),
                 Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
                 Step.Pay(steps = listOf(Step.Do(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, resultingSpell = spell, caster = Players.You))),
                     payer = Players.You, bind = "cast"),
@@ -36359,6 +36367,8 @@ internal class Sentences(
             val card = Filters.noun(m.groupValues[1]) ?: return@let
             return listOf(Step.Do(Effect.Search(Players.You, card, max = Value.Fixed(1), zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled"))),
                 Step.Do(Effect.Shuffle(Players.You)))
         }
@@ -39209,6 +39219,8 @@ internal class Sentences(
                 Step.Do(Effect.LookAt(Objects.LibraryCards(playerOf, Value.Fixed(seen), fromTop = true), bind = "seen", players = Players.You)),
                 Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(n), Value.Fixed(n), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, how, holder = PlayerFilter.You, manaAsAnyColor = true)),
                     Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely)))

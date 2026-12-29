@@ -736,3 +736,5 @@ number	item	screenshot	catalog	decisions	sequence
 1149	Inspect of a permanent with the added colour	every-card-colored/inspect-permanent.png	TBL-254 TBL-104		Every card coloured
 1150	Surveil where the order of a graveyard matters: the Graveyard area is numbered too	questions/surveil-graveyard-order.png	STK-289 STK-054 STK-043	ChooseObjects
 1151	A source behind the cast panel's overlay on the desktop table: the panel's edges glow over the dimming; a creature that can be tapped for convoke stays bright	desktop/covered-source-glow.png	WEB-144 TBL-250 WEB-080
+1152	A look at a face-down creature ("Look at target face-down creature.") shows its front in a panel, to its looker alone	engine/face-down-look.png	ZON-145 ZON-144		Face-down creatures looked at
+1153	Inspect of the other player's face-down creature that a card lets you look at any time: its front, marked "Face down"	engine/face-down-inspect.png	TBL-255 TBL-109		Face-down creatures looked at

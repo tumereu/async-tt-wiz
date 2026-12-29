@@ -153,11 +153,12 @@ internal fun E2ePlayer.handCard(name: String, index: Int = 0): SemanticsNodeInte
     return node(byId(cards[index]))
 }
 
-/** The card [name] on [owner]'s battlefield on this player's screen (the [index]th from the left). */
-internal fun E2ePlayer.battlefieldCard(name: String, owner: E2ePlayer = this, index: Int = 0): SemanticsNodeInteraction {
-    val field = battlefieldBounds(owner)
+/** The card [name] on [owner]'s battlefield on this player's screen (the [index]th from the left); [on]: whose battlefield it lies on when
+ * another player controls it. */
+internal fun E2ePlayer.battlefieldCard(name: String, owner: E2ePlayer = this, index: Int = 0, on: E2ePlayer = owner): SemanticsNodeInteraction {
+    val field = battlefieldBounds(on)
     val cards = cardNodes(name, owner).filter { field.contains(it.boundsInRoot.center) }.sortedBy { it.boundsInRoot.left }
-    check(cards.size > index) { "$name: no ${name} of ${owner.name}'s on the battlefield on the screen: ${screen()}" }
+    check(cards.size > index) { "$name: no ${name} of ${owner.name}'s on ${on.name}'s battlefield on the screen: ${screen()}" }
     return node(byId(cards[index]))
 }
 

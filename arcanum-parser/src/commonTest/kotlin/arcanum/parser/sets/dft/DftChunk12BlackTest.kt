@@ -105,6 +105,7 @@ class DftChunk12BlackTest {
                 Step.ForEach(Each.Players(Players.ControllerOf(Objects.Bound("creature"))), bind = "controller", together = true, steps = listOf(
                     doing(Effect.LookAt(Objects.LibraryCards(Players.EventPlayer, n(1), fromTop = true), controller, bind = "looked")),
                     doing(Effect.Move(Objects.Bound("looked"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                    doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(controller), Duration.Indefinitely)), // CR 406.3
                     doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.Is(controller), manaAsAnyColor = true)),
                         Affected.Objects(whileExiled()), Duration.Indefinitely)))))
         },

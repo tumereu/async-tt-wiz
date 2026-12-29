@@ -379,6 +379,12 @@ object TestCards {
     val dread = card("Ember Dread", "Sorcery", "{0}", "Manifest dread.")
     /** TBL-231: a free sorcery that manifests the top card of its caster's library (nothing to choose). */
     val summons = card("Ember Summons", "Sorcery", "{0}", "Manifest the top card of your library.")
+    /** ZON-145: gives that creature to the other player, and looks at it (Smoke Teller's wording). */
+    val handover = card("Ember Handover", "Sorcery", "{0}", "Target opponent gains control of target creature you control.")
+    val peek = card("Ash Peek", "Sorcery", "{0}", "Look at target face-down creature.")
+    /** TBL-255: its controller may look at the other player's face-down creatures (Lens of Clarity's wording). */
+    val lens = card("Ember Lens", "Artifact", "{0}",
+        "You may look at the top card of your library and at face-down creatures you don't control any time.")
     /** TBL-231: a free sorcery putting a +1/+1 counter on a creature. */
     val boon = card("Ember Boon", "Sorcery", "{0}", "Put a +1/+1 counter on target creature.")
     /** A free creature with haste: it attacks the turn it is cast. */

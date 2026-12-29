@@ -33520,7 +33520,7 @@ internal class Sentences(
                 effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context)
                     ?: m.groupValues[1].split(Eld.INSTRUCTION_LIST).map { effect(it.replaceFirstChar { c -> c.uppercase() } + ".", context) ?: return null }.flatten()
             } finally { context.lastPlayer = lastPlayer } ?: return null
-            return steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty("chosen")), then = then)
+            return steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(chosen)), then = then)
         }
         // rvr chunk 04: Plaguecrafter: "each player sacrifices a creature or planeswalker of their choice. Each player who can't discards a card."
         // (in the same loop, after the sacrifices: a player who had nothing to choose discards, CR 701.21a, 101.4)
@@ -33532,7 +33532,7 @@ internal class Sentences(
             if ((loop.steps.getOrNull(loop.steps.size - 2) as? Step.Choose)?.bind != chosen) return@let
             val n = Rvr.DISCARDS_N.matchEntire(m.groupValues[1])?.let { Numbers.count(it.groupValues[1]) } ?: return@let
             val then = listOf(Step.Do(Effect.Discard(player, Value.Fixed(n), filter = ObjectFilter.Any)))
-            return steps.dropLast(1) + loop.copy(steps = loop.steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty("chosen")), then = then))
+            return steps.dropLast(1) + loop.copy(steps = loop.steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(chosen)), then = then))
         }
         return null
     }
@@ -37432,7 +37432,7 @@ internal class Sentences(
             // "if you do": a card was chosen and put there (nothing to put is not doing it, CR 608.2c)
             val chosen = (put.firstOrNull() as? Step.Choose)?.bind ?: return null
             val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
-            val did = arcanum.api.Condition.NonEmpty("chosen")
+            val did = arcanum.api.Condition.NonEmpty(chosen)
             return listOf(Step.RepeatWhile(put + Step.If(did, then = then), did))
         }
         // inr chunk 03: "Look at the top X cards of your library, where X is the amount of mana spent to cast this spell. Put two of them into
@@ -43133,7 +43133,7 @@ internal class Sentences(
         Eoe.IF_YOU_DIDNT_PUT_INTO_HAND.matchEntire(sentence)?.let { m ->
             val chosen = steps.filterIsInstance<Step.Choose>().lastOrNull()?.bind ?: return null
             val then = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) ?: return null
-            return steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty("chosen")), then = then)
+            return steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(chosen)), then = then)
         }
         // eoe chunk 07: "If it has a +1/+1 counter on it, draw a card." after an effect on a spell's target: "it" is that target
         Eoe.IF_IT_HAS_COUNTER.matchEntire(sentence)?.let { m ->

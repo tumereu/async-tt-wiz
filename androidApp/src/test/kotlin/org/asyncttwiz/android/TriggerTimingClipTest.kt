@@ -150,9 +150,10 @@ class TriggerTimingClipTest {
         const val CAPTION_YOUR_ATTACK = "Alice taps Attack (2) with her Ember Raider and Spark Harrier staged (the clip starts 0.3 s " +
             "before the tap) and her table runs on by itself to her second main phase, Quick putting the two attack triggers on " +
             "without asking their order (either order ends the same): no hold on the attackers, both triggers fly in in 0.34 s, each " +
-            "shown 1.25 s and flying 0.25 s to the Stack, the Harrier's arrow to Bob grown and read in 0.65 s while the Raider's shows, " +
+            "shown 1.25 s and flying 0.25 s to the Stack, the Raider's first and the Harrier's on top of it, the Harrier's arrow to Bob " +
+            "then grown and read in 0.65 s, " +
             "each resolution's effect about 0.35 s, its 0.15 s beat and the 0.33 s playback pause after it (Bob's passes resolve " +
-            "them), damage held 1.2 s, the band closing in 0.35 s: about 6.5 s in all. " + Q
+            "them), damage held 1.2 s, the band closing in 0.35 s: about 6.9 s in all. " + Q
         const val CAPTION_THEIR_ATTACK = "Bob attacks Alice with his Spark Harrier (the clip starts 0.3 s before his attack reaches " +
             "her phone) and her phone plays it back to his second main phase: no hold on the attackers, his trigger flies in in " +
             "0.29 s, shown 1.25 s and flying 0.25 s to the Stack, its arrow to Alice grown and read in 0.65 s, its effect about " +

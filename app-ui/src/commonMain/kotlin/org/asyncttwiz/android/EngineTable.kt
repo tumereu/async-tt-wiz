@@ -1067,8 +1067,11 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
     // dismissal of that one is back from the engine thread: the plays this table ended are passed over until the device's
     // list drops them (the Stack animation keeps them: their entries show on the board from their landing on)
     val stackAnimation = routes.stackAnimation
-    // HIS-112 (owner 2026-11-12): the plays put on the Stack in one go show together: they fly in, then show top first
-    val shows = playShowGroup(shown.moments, stackAnimation.ended)
+    // HIS-112 (owner 2026-11-12): the plays put on the Stack in one go show together: they fly in, then show from the pile's top,
+    // the first put on the Stack first (HIS-134, owner, 2026-12-29); the pile stays the same one until its last has landed
+    val open = playShowGroup(shown.moments, stackAnimation.ended)
+    val pile = remember(game) { PlayShowPile() }
+    val shows = pile.of(open)
     val show = shows.firstOrNull()
     val showPace = remember(game) { PlayShowPace() }
     if ((show != null || shown.combatHold != null) && reviewing) LaunchedEffect(show, shown.combatHold) { game.dismissShows(); routes.pump() }
@@ -1079,7 +1082,7 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
         val unhiddenPlay = LocalUnhiddenPlay.current ?: play
         val livePlay = LocalLivePlay.current ?: unhiddenPlay
         PlayShowOverlay(unhiddenPlay, scene, routes.viewer, shows, names, showMillis, routes.viewPause,
-            pace = showPace, ready = { routes.showReady() }, after = { livePlay },
+            pace = showPace, open = { it in open }, ready = { routes.showReady() }, after = { livePlay },
             // TBL-104, TBL-131: holding it inspects it as holding the Stack's entry does: scrolled and pinned by the same finger;
             // a special action its card (HIS-112, owner 2026-11-20: it has no Stack entry)
             inspect = { held, holding ->

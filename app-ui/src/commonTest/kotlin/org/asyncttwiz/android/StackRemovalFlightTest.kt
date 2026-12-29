@@ -63,6 +63,22 @@ class StackRemovalFlightTest {
         }
     }
 
+    // HIS-134, HIS-137 (problem report SW4863; owner, 2026-12-29: "we dont 'slide' entries in it, but they land on top"): the entry a play shown
+    // lands as covers the one it lands on from its first frame (that one faded out over it)
+    @Test fun aLandedEntryCoversTheOneItLandsOn() {
+        val initial = TableFixture.play(hand = 1)
+        for (under in 1..3) {
+            val before = TableFixture.scene(project(initial, (1..under).map { "effect-$it" }))
+            val after = TableFixture.scene(project(initial, listOf("landed") + (1..under).map { "effect-$it" }))
+            val animation = HistorySceneAnimation(before)
+            assertTrue(animation.retarget(after, 1f, landed = setOf("landed")))
+            for (progress in listOf(0f, .1f, .5f, .9f, 1f)) {
+                val stack = animation.frame(progress).filter { it.item.zone == PlayZone.STACK && it.item.kind == TableItemKind.CARD && it.alpha > 0f }
+                assertEquals("landed", stack.last().item.cardId, "on top of $under at $progress: ${stack.map { it.item.cardId }}")
+            }
+        }
+    }
+
     // STK-006
     @Test fun realSpellLeavingStackUsesItsSlotNotItsFormerHandOrPileIncludingBuriedSpells() {
         for (landscape in listOf(false, true)) for (buried in listOf(false, true))

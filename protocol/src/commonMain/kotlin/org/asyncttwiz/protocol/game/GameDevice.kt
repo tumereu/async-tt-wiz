@@ -1679,7 +1679,7 @@ class GameDevice(
     /**
      * HIS-112: a play shown is done (its time is up, or the player tapped it): the next one shows, or the view goes on.
      * [which]: that play, while it is still open among the plays shown first, those put on the Stack in the same event as
-     * the oldest (owner 2026-11-12: they fly in together and show top first, so they end in any order; a play taken back
+     * the oldest (owner 2026-11-12: they fly in together and show the first put on the Stack first, HIS-134, though one may end in any order; a play taken back
      * meanwhile is gone already); null: the oldest. True when one ended.
      */
     fun dismissShow(which: PlayShow? = null): Boolean {

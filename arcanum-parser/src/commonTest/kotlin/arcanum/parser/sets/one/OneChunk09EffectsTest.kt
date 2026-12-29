@@ -252,7 +252,7 @@ class OneChunk09EffectsTest {
         Keyword.BattleCry,
         triggered(beginningOfCombatOnYourTurn,
             doing(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(target("creature")), RecipientFilter(players = PlayerFilter.Any), combat = true),
-                additional = Instructions(steps = listOf(doing(Effect.CreateToken(mite, Value.EventAmount, Players.You)))))), null, Duration.EndOfCombat, uses = 1)),
+                additional = Instructions(steps = listOf(doing(Effect.CreateToken(mite, Value.Bound("prevented"), Players.You)))), bind = "prevented")), null, Duration.EndOfCombat, uses = 1)),
             targets = listOf(slot("creature", creature))),
     )
 

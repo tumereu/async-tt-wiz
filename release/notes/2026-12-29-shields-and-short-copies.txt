@@ -1,0 +1,1 @@
+3: When several sources damage you at once, you now divide what a prevention effect prevents among them as you like, a copied token can become a copy of a creature for the turn as it enters, and cards that watch for a creature entering this turn go by what it was as it entered.

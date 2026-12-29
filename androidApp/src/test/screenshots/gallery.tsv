@@ -736,3 +736,9 @@ number	item	screenshot	catalog	decisions	sequence
 1149	Inspect of a permanent with the added colour	every-card-colored/inspect-permanent.png	TBL-254 TBL-104		Every card coloured
 1150	Surveil where the order of a graveyard matters: the Graveyard area is numbered too	questions/surveil-graveyard-order.png	STK-289 STK-054 STK-043	ChooseObjects
 1151	A source behind the cast panel's overlay on the desktop table: the panel's edges glow over the dimming; a creature that can be tapped for convoke stays bright	desktop/covered-source-glow.png	WEB-144 TBL-250 WEB-080
+1152	The companion dialog of Ready: each companion outside the main deck with its condition, one that can't be chosen greyed, "No companion"	companion/dialog.png	LOB-293 LOB-294 LOB-295		Companion
+1153	The other player is shown the companion revealed as the game starts	companion/revealed.png	HIS-301 LOB-296		Companion
+1154	Your companion at the end of your hand row, raised without the mana for it: its chip greyed	companion/hand-row-greyed.png	ZON-146 ZON-147		Companion
+1155	The same with three mana: "Put into hand {3}" can be used	companion/hand-row.png	ZON-146 ZON-147		Companion
+1156	The other player's companion in the list of their cards playable from other zones	companion/other-player.png	ZON-148 ZON-136		Companion
+1157	A Random game's companion dialog on the table: the same rows, no Cancel, the dealt hand behind it	companion/dealt.png	LOB-297		Companion

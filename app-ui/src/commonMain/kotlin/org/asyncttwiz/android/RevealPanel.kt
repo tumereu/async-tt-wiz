@@ -179,7 +179,8 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
  * [ownerName] naming a pile's, library's or hand's owner who is neither, with the cards' [cardNames] and the source's [sourceName].
  */
 fun revealTitle(viewer: String, reveal: GameDevice.Reveal, name: String, ownerName: String, cardNames: List<String>, sourceName: String?): String =
-    reveal.left?.let { left ->
+    // Owner, 2026-12-29: the other player's companion, as the game starts
+    if (reveal.companion) "$name revealed their companion" else reveal.left?.let { left ->
         val whose = when {
             left.owner.value == viewer -> "your"
             left.owner == reveal.by -> "their"

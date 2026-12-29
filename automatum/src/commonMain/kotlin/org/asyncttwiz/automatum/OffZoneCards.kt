@@ -10,9 +10,14 @@ import arcanum.engine.state.PlayerId
 import arcanum.engine.view.View
 
 /** ZON-136: one card another player may use from outside their hand ([OffZoneCards.playableBy]): [cardId] when the viewer may
- * see it, else null; [zone] its zone's name in lower case ("graveyard", "exile", "library", "command"). */
+ * see it, else null; [zone] its zone's name in lower case ("graveyard", "exile", "library", "command"), or [COMPANION]. */
 @kotlinx.serialization.Serializable
-data class OtherPlayable(val cardId: String?, val zone: String)
+data class OtherPlayable(val cardId: String?, val zone: String) {
+    companion object {
+        /** The [zone] of a revealed companion, outside the game. */
+        const val COMPANION = "companion"
+    }
+}
 
 /**
  * ZON-079 (owner, 2026-11-12): the cards outside a player's hand that their hand row shows: those a permission lets them cast or
@@ -23,7 +28,7 @@ data class OtherPlayable(val cardId: String?, val zone: String)
 object OffZoneCards {
     /**
      * The cards [view] (of [state]) marks [ObjectStatus.Playable] for [viewer] that they may see: by ATW card id, graveyards first,
-     * then exile, the libraries and the command zone, each in its order.
+     * then exile, the libraries and the command zone, each in its order, and last their revealed companion (outside the game).
      */
     fun permitted(state: GameState, view: View, viewer: String): List<String> =
         shown(state, view, PlayerId(viewer), permittedIds(state, view, PlayerId(viewer))).map(::atw)
@@ -74,7 +79,7 @@ object OffZoneCards {
         return held.mapNotNull { id ->
             val o = state.obj(id)?.takeIf { it.zone != Zone.Hand } ?: return@mapNotNull null
             val public = (o.zone == Zone.Graveyard || o.zone == Zone.Exile) && !o.faceDown || id in seen
-            OtherPlayable(if (public) atw(id) else null, when (o.zone) {
+            OtherPlayable(if (public) atw(id) else null, if (companion(o)) OtherPlayable.COMPANION else when (o.zone) {
                 Zone.Graveyard -> "graveyard"
                 Zone.Exile -> "exile"
                 Zone.Library -> "library"
@@ -87,6 +92,13 @@ object OffZoneCards {
     /** SYS-068, CR 723.3c: whether [id] is a prepare spell's copy in exile (cast from its prepared permanent, [CardPlay.Kind.Prepared]). */
     fun preparedSpell(state: GameState, id: ObjectId): Boolean =
         state.obj(id)?.statuses?.any { it is ObjectStatus.PrepareSpellOf } == true
+
+    /** Whether [o] is a player's revealed companion, still outside the game (CR 103.2b, 702.139a). */
+    fun companion(o: arcanum.engine.state.GameObject): Boolean = o.zone == Zone.Outside && ObjectStatus.RevealedCompanion in o.statuses
+
+    /** Whether the ATW card [cardId] is a revealed companion on [state] ([companion]). */
+    fun companion(state: GameState, cardId: String): Boolean = state.players.any { p -> p.outside.any { id ->
+        id is ObjectId.Card && id.card.value == cardId && state.obj(id)?.let(::companion) == true } }
 
     /** The ATW card id of the card [id]. */
     fun atw(id: ObjectId): String = (id as ObjectId.Card).card.value

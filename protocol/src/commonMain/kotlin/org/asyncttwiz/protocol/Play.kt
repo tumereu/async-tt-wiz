@@ -183,18 +183,27 @@ object StartRules {
                 if (it.accountId == actor) it.copy(deckShown = action.shown, shownPodDeckName = it.shownPodDeckName.takeIf { action.shown })
                 else it
             }))
-            GameAction.Ready -> when {
+            GameAction.Ready, is GameAction.ReadyCompanion -> when {
                 // LOB-250: with Random the server deals the decks as the game starts; nobody chooses one
                 player.deck == null && !game.deckSettings.dealt -> reject("deckRequired")
-                else -> PodGamePreparation.readyProblem(current, actor)?.let(::reject)
+                else -> (PodGamePreparation.readyProblem(current, actor) ?: companionProblem(current, player.deck, action))?.let(::reject)
                     ?: PreparationChange(current.copy(players = current.players.map {
-                        if (it.accountId == actor) it.copy(ready = true) else it
+                        if (it.accountId == actor) it.copy(ready = true, deck = it.deck?.copy(companion = (action as? GameAction.ReadyCompanion)?.choice)) else it
                     }))
             }
             GameAction.WithdrawReady -> PreparationChange(current.copy(players = current.players.map {
                 if (it.accountId == actor) it.copy(ready = false) else it
             }))
             else -> error("Not a readiness action")
+        }
+    }
+    /** Owner, 2026-12-29: why [action] can't ready [deck]: a deck holding companions outside Main needs its player's choice among them, any other
+     * takes none; null when it can. Whether Main meets the chosen one's condition is the server's to check ([org.asyncttwiz.protocol.game.CompanionChoices.met]: it parses). */
+    private fun companionProblem(current: LobbyPreparation, deck: PreparedDeck?, action: GameAction): String? {
+        val companions = org.asyncttwiz.protocol.game.CompanionChoices.cards(current, deck)
+        return when (action) {
+            is GameAction.ReadyCompanion -> "inapplicable".takeIf { companions.isEmpty() || action.choice.definition != null && companions.none { it.digest == action.choice.definition } }
+            else -> "companionNotChosen".takeIf { companions.isNotEmpty() }
         }
     }
     /** [actor]'s Ready with the cards they own outside the game ([outside], the server catalog's dungeons, LOB-117):

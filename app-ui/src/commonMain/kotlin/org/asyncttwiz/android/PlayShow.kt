@@ -173,13 +173,15 @@ object PlayShows {
         val who = if (own) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, show.by.value, "The other player", "PlayShows")
         val cardId = show.card?.value
         val card = cardId?.let { id -> play.board.cards.firstOrNull { it.id == id } }
-        val visible = card != null && CardVisibility.isVisibleFaceUp(play.board, card, viewer)
+        val rules = cardId?.let { id -> play.engine?.state?.objects?.values?.lastOrNull { it.card.value == id }?.definition }
+        val origin = show.ability
+        // A companion put into its player's hand (CR 702.139a) was revealed: both know the card
+        val visible = card != null && (CardVisibility.isVisibleFaceUp(play.board, card, viewer) ||
+            origin?.let { org.asyncttwiz.automatum.CastFlow.companionAction(rules, it) } == true)
         val definition = card?.let { c -> play.definitions.firstOrNull { it.digest == c.definition }?.definition }
         val name = definition?.faces?.let { faces -> faces.firstOrNull { it.faceId == card.faceId } ?: faces.firstOrNull() }
             ?.shownName?.takeIf { visible && it.isNotBlank() }
-        val rules = cardId?.let { id -> play.engine?.state?.objects?.values?.lastOrNull { it.card.value == id }?.definition }
-        val origin = show.ability
-        val done = origin?.let { org.asyncttwiz.automatum.CastFlow.specialActionDone(rules, it, name) }
+        val done = origin?.let { org.asyncttwiz.automatum.CastFlow.specialActionDone(rules, it, name, own) }
         val words = origin?.let { org.asyncttwiz.automatum.CastFlow.specialActionText(rules, it) }.orEmpty()
         val line = if (done != null) "$who $done" else Faults.placeholder("PlayShows", "special action without its words",
             "$who used ${name ?: "a card"}", mapOf("entry" to show.entry.toString(), "card" to cardId.toString(), "ability" to origin.toString()))

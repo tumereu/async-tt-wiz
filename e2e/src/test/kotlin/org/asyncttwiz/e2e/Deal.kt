@@ -76,7 +76,10 @@ class Deal private constructor(private val hands: Map<String, List<String>>, pri
             val engine = Engine.newGame(seats, arrangeGraveyards = org.asyncttwiz.protocol.game.GraveyardOrder.judge(seats).arranged)
             val model = GameModel(engine, TableState(secret = LineRandom.secret(java.util.HexFormat.of().parseHex(secret))))
             EventBuilder(model, "deal", "root", starter.id).run {
-                perform(Input.StartGame(StartOptions(startingPlayer = PlayerId(starter.id), simultaneousMulligans = true, freeFirstMulligan = true)))
+                perform(Input.StartGame(StartOptions(startingPlayer = PlayerId(starter.id), simultaneousMulligans = true, freeFirstMulligan = true,
+                    // LOB-296: chosen with the Ready, never asked
+                    companions = players.associate { (account, deck) -> PlayerId(account.id) to seats.single { it.player.value == account.id }.sideboard
+                        .firstOrNull { it.definition.faces.first().name == deck.companion?.name }?.card })))
                 answerRandoms()
                 build()
             }

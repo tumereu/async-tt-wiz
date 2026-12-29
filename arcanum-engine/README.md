@@ -228,7 +228,8 @@ just found that go on top of the searcher's library (CR 401.4) are ordered with 
 committed once done (D58) and redone with its answers when it waits (D29): the starting player (given, chosen by a given
 chooser, or chosen by a player a host-answered die roll picks, CR 103.1); companion reveals in turn order when the deck
 meets the condition (CR 103.2b; one counting from the format's minimum deck size needs `StartOptions.minimumDeckSize`,
-else it is left to the player); the host's shuffles (D25); opening hands; mulligans (CR 103.5: declarations in turn
+else it is left to the player); a player whose companion the host asked for beforehand (`StartOptions.companions`, none
+included) isn't asked, and `Companions.met` tells a host whether a deck may have one before any game; the host's shuffles (D25); opening hands; mulligans (CR 103.5: declarations in turn
 order, mulligans at once, then each puts as many cards on the bottom as mulligans taken, the first free in multiplayer,
 103.5c, or as `StartOptions.freeFirstMulligan` says; actions "any time you could mulligan", 103.5b, and starting hand sizes, 103.5a: see Status); opening-hand actions
 (CR 103.6a); turn 1 from its upkeep with priority.
@@ -239,6 +240,8 @@ then that player's bottom choice, then their next declaration). The open decisio
 who hasn't kept, and any other player who hasn't kept gives theirs ahead with `Input.SetupAnswer(player, answer)` (listed
 by `options`); the open decision is then asked again with a new id. Each player draws only from their own library, so
 the hands come out as an order of declarations by the rules would give them.
+A companion to be asked about (CR 103.2b) is then the first question of that player's own opening
+(`Mulligans.companions`), with every hand drawn, so nobody else waits for it.
 
 `Input.AgreedResult(result)` ends the game as the players agreed, at once, also while a decision is open (an announced
 cast is cancelled): a draw (CR 104.4i), or a win, every other remaining player conceding (CR 104.3a); the host vouches

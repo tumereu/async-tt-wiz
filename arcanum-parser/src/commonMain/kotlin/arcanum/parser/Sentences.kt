@@ -407,8 +407,9 @@ internal class Sentences(
     private fun otherCreaturesThanTheGroup(line: String, ability: Ability): Ability {
         if (isSpell || self.any { it == "this creature" || it == "this Vehicle" } || !Akh.THEN_OTHER_CREATURES.containsMatchIn(line)) return ability
         return when (ability) {
-            is Ability.Triggered -> ability.copy(instructions = otherThanTheGroupBefore(ability.instructions))
-            is Ability.Activated -> ability.copy(instructions = otherThanTheGroupBefore(ability.instructions))
+            // ori sweep: "+1: Target creature gets +2/+2 until end of turn. Each other creature gets -1/-1 …": other than that target, as in a spell
+            is Ability.Triggered -> ability.copy(instructions = otherThanTheGroupBefore(otherThanTheTarget(ability.instructions)))
+            is Ability.Activated -> ability.copy(instructions = otherThanTheGroupBefore(otherThanTheTarget(ability.instructions)))
             else -> ability
         }
     }
@@ -1845,25 +1846,69 @@ internal class Sentences(
     }
 
     /** The instructions of an instant or sorcery (CR 113.3a). */
-    private fun spell(line: String): Ability? = if (isSpell) instructions(line)?.let { Ability.Spell(thatPlayerOfTheTarget(otherThanTheGroupBefore(otherThanTheTarget(it)))) } else null
+    private fun spell(line: String): Ability? = if (isSpell) instructions(line)?.let { Ability.Spell(thatPlayerOfTheTarget(otherInSpell(it))) } else null
 
     /** hob backfill: in a spell with one object target, "put a counter on each other creature you control" is other than
      * that target ("Put a +1/+1 counter on target creature you control. If …, also put a +1/+1 counter on each other
      * creature you control."); "other" can't mean other than the spell, which is never on the battlefield. trk sweep: any effect
      * ([otherThanTarget]). */
     private fun otherThanTheTarget(instructions: Instructions): Instructions {
-        val slot = instructions.targets.singleOrNull()?.takeIf { it.what is arcanum.api.TargetKind.Objects } ?: return instructions
+        val slot = instructions.targets.singleOrNull { it.what is arcanum.api.TargetKind.Objects } ?: return instructions
+        return otherThan(instructions, Objects.Target(slot.name))
+    }
+
+    /** The steps of [instructions] with their "other" read as other than [targets]. */
+    private fun otherThan(instructions: Instructions, targets: Objects): Instructions {
         fun read(step: Step): Step = when (step) {
-            is Step.If -> step.copy(then = step.then.map { read(it) }, otherwise = step.otherwise.map { read(it) })
-            else -> otherThanTarget(step, Objects.Target(slot.name))
+            is Step.If -> otherAnywhere(step.copy(then = step.then.map { read(it) }, otherwise = step.otherwise.map { read(it) }), ObjectFilter.Is(targets))
+            else -> otherThanTarget(step, targets)
         }
         return instructions.copy(steps = instructions.steps.map { read(it) })
+    }
+
+    /** ori sweep: every "other" of a spell's instructions that can't mean other than the spell (CR 608.2c): "another target" is another than the
+     * target before it (CR 115.3); "each other" is other than its one target, else than the group named before, else than all its targets; each mode's on
+     * its own (CR 700.2). */
+    fun otherInSpell(instructions: Instructions): Instructions {
+        val slots = instructions.targets.mapIndexed { i, slot ->
+            val all = ((slot.what as? TargetKind.Objects)?.filter as? ObjectFilter.And)?.all?.takeIf { NOT_THIS in it } ?: return@mapIndexed slot
+            val earlier = instructions.targets.take(i).lastOrNull { it.what is TargetKind.Objects } ?: return@mapIndexed slot
+            val rest = (all - NOT_THIS).let { it.singleOrNull() ?: ObjectFilter.And(it) }
+            slot.copy(what = TargetKind.Objects(rest), distinctFrom = (slot.distinctFrom + earlier.name).distinct())
+        }
+        val objects = slots.filter { it.what is TargetKind.Objects }.map { Objects.Target(it.name) }
+        val read = otherThanTheGroupBefore(otherThanTheTarget(instructions.copy(targets = slots)))
+        return (if (objects.size < 2) read else otherThan(read, Objects.Union(objects))).let { r ->
+            r.copy(modes = r.modes?.let { m -> m.copy(options = m.options.map { it.copy(instructions = otherInSpell(it.instructions)) }) }) }
+    }
+
+    /** ori sweep: in a spell, "other" of what [step] acts on, counts or asks about, whatever it does with it ("Goad each other creature", "You gain 1 life
+     * for each other creature you control", "Draw a card if you control another creature"), read as other than what matches [excluded]: the spell is never
+     * a permanent. Not "another spell", nor what an event, a granted ability or a token says, whose "other" is its own. */
+    private fun otherAnywhere(step: Step, excluded: ObjectFilter): Step {
+        if (!isSpell) return step
+        val json = kotlinx.serialization.json.Json
+        val self = json.encodeToJsonElement(ObjectFilter.serializer(), NOT_THIS)
+        val not = json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Not(excluded))
+        val spell = json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Category(arcanum.api.ObjectCategory.Spell))
+        fun swap(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+            is kotlinx.serialization.json.JsonObject -> {
+                val all = (e["all"] as? kotlinx.serialization.json.JsonArray)?.takeIf { self in it && spell !in it }
+                if (all != null) kotlinx.serialization.json.JsonObject(e + ("all" to kotlinx.serialization.json.JsonArray(all.map { if (it == self) not else swap(it) })))
+                else kotlinx.serialization.json.JsonObject(e.mapValues { (key, value) -> if (key in OWN_OTHER) value else swap(value) })
+            }
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { swap(it) })
+            else -> e
+        }
+        val before = json.encodeToJsonElement(Step.serializer(), step)
+        val after = swap(before)
+        return if (after == before) step else json.decodeFromJsonElement(Step.serializer(), after)
     }
 
     /** ori chunk 07: [joined], a spell's paragraphs as one, with an "other" of the last one read as other than the target or the group an earlier
      * paragraph named ("Regenerate target creature. …" / "Spell mastery — If …, also regenerate each other creature you control."): it can't mean
      * other than the spell (CR 608.2c). Null when no "other" there refers to one. */
-    fun otherThanEarlier(joined: Instructions): Instructions? = otherThanTheGroupBefore(otherThanTheTarget(joined)).takeIf { it != joined }
+    fun otherThanEarlier(joined: Instructions): Instructions? = otherInSpell(joined).takeIf { it != joined }
 
     /** akh chunk 10: in a spell, "other" after an instruction about a group is other than that group ("Zombies you control get +2/+1
      * until end of turn. Other creatures you control get +1/+1 until end of turn.", CR 608.2c), as it can't mean other than the spell
@@ -1874,7 +1919,7 @@ internal class Sentences(
         fun group(step: Step): Objects.Each? = groupActedOn(step)?.takeIf { NOT_THIS !in ((it.filter as? ObjectFilter.And)?.all ?: listOf(it.filter)) }
         fun onlyPlayers(step: Step): Boolean = (step as? Step.Do)?.effect.let { it is Effect.GainLife || it is Effect.LoseLife || it is Effect.Draw }
         fun other(step: Step, excluded: ObjectFilter): Step = when (step) {
-            is Step.If -> step.copy(then = step.then.map { other(it, excluded) }, otherwise = step.otherwise.map { other(it, excluded) })
+            is Step.If -> otherAnywhere(step.copy(then = step.then.map { other(it, excluded) }, otherwise = step.otherwise.map { other(it, excluded) }), excluded)
             else -> otherThan(step, excluded)
         }
         val read = mutableListOf<Step>()
@@ -24876,6 +24921,9 @@ internal class Sentences(
         /** "other", "another": other than this object. */
         val NOT_THIS: ObjectFilter = ObjectFilter.Not(ObjectFilter.Is(Objects.Self))
 
+        /** ori sweep: the parts of an instruction whose "other" is other than their own object ([otherAnywhere]). */
+        private val OWN_OTHER = setOf("event", "events", "trigger", "abilities", "token", "ability")
+
         // one for all instances of the class: first compiled as the first instance is made, as they were
         // vow chunk 06: also "Put this card from your graveyard into your library second from the top" (CR 113.6m)
         val RETURN_SELF_FROM_GRAVEYARD_TO_HAND_TEXT = Regex("""(?:Return|Put) (.+?) from your graveyard (?:to your hand|into your library|on top of your library|on the bottom of your library)""")
@@ -26227,7 +26275,7 @@ internal class Sentences(
 
     /** "other" of the group [step] acts on ("each other …", "other …") read as other than what matches [excluded] rather than this object. */
     private fun otherThan(step: Step, excluded: ObjectFilter): Step {
-        val effect = (step as? Step.Do)?.effect ?: return step
+        val effect = (step as? Step.Do)?.effect ?: return otherAnywhere(step, excluded)
         val self = NOT_THIS
         fun other(objects: Objects?): Objects? {
             val and = (objects as? Objects.Each)?.filter as? ObjectFilter.And ?: return null
@@ -26247,8 +26295,8 @@ internal class Sentences(
             is Effect.Move -> other(effect.objects)?.let { effect.copy(objects = it) }
             is Effect.Action -> (effect.action as? arcanum.api.KeywordAction.Regenerate)?.let { r -> other(r.objects)?.let { effect.copy(action = r.copy(objects = it)) } }
             else -> null
-        } ?: return step
-        return Step.Do(read)
+        } ?: return otherAnywhere(step, excluded)
+        return otherAnywhere(Step.Do(read), excluded)
     }
 
     /** hob: sentences that change the steps before them, tried first in [modify]. */

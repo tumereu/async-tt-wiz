@@ -37,6 +37,8 @@ internal object Frf {
     // that much damage to target creature."
     val PREVENT_THEN_DEALS_THAT_MUCH =
         Regex("""(Prevent all [^.]+\.) (If damage is prevented this way, (?:(you may have) (.+?) deal|(.+?) deals) that much damage to (any target|target [^.]+)\.)""")
+    // frf chunk 10h: Brutal Hordechief: "Creatures your opponents control block this turn if able, and you choose how those creatures block."
+    val CREATURES_BLOCK_THIS_TURN_IF_ABLE = Regex("""(Creatures .+?) block this turn if able(, and you choose how those creatures block)?\.""")
 }
 
 internal object FrfPhrases {

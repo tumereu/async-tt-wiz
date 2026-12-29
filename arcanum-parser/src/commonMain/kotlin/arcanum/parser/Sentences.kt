@@ -7188,6 +7188,16 @@ internal class Sentences(
 
     /** frf: single-sentence effects; regexes in [Frf]. */
     private fun frfEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 10h: a requirement on every such creature while the turn lasts (CR 509.1c, 611.2c), and who chooses their blocks (CR 509.1a): said
+        // only of all the creatures of the players named, so that one player chooses a whole declaration
+        Frf.CREATURES_BLOCK_THIS_TURN_IF_ABLE.matchEntire(sentence)?.let { m ->
+            val group = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
+            val block = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustBlock(ObjectFilter.Any)), Affected.Objects(Objects.Each(group)), arcanum.api.Duration.EndOfTurn))
+            if (m.groupValues[2].isEmpty()) return listOf(block)
+            if (group != Filters.noun("creatures your opponents control")) return null
+            return listOf(block, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.YouChooseTheirBlocks), Affected.Players(Players.Each(PlayerFilter.Opponent)),
+                arcanum.api.Duration.EndOfTurn)))
+        }
         // chunk 01: Cloudform: no duration, so for as long as it stays (CR 611.2a); still an enchantment (CR 205.3h)
         Frf.BECOMES_AN_AURA.matchEntire(sentence)?.takeIf { m ->
             isSelf(m.groupValues[1]) || m.groupValues[1].equals("it", ignoreCase = true) && (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self)

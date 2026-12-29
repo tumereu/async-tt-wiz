@@ -168,7 +168,12 @@ object EngineEventText {
             // and your Ember Sage with 1"
             is Input.DeclareAttackers -> if (input.attacks.isEmpty()) "${who(input.player)}: no attack"
                 else "${who(input.player)} attacked " + listed(attacked(input, state, viewer, names, departed, sight, event.id).map { (target, count) -> "${target.text} with $count" })
-            is Input.DeclareBlockers -> if (input.blocks.isEmpty()) "${who(input.player)}: no blocks$assumed" else "${who(input.player)} blocked with ${input.blocks.size}$assumed"
+            is Input.DeclareBlockers -> {
+                // CMB-108: another player chose them ("you choose how those creatures block")
+                val by = if (step?.assumedBy == null && event.author != input.player.value)
+                    " (chosen by ${who(PlayerId(event.author)).let { if (it == "You") "you" else it }})" else ""
+                if (input.blocks.isEmpty()) "${who(input.player)}: no blocks$assumed$by" else "${who(input.player)} blocked with ${input.blocks.size}$assumed$by"
+            }
             is Input.SetupAnswer -> when (input.answer) {
                 Answer.Option("Keep") -> "${who(input.player)} kept$assumed"
                 Answer.Option("Mulligan") -> "${who(input.player)} took a mulligan"

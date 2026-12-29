@@ -61,11 +61,11 @@ class SharedFlow private constructor(
     val holder: String? get() = state.takeIf { it.pending == null && it.result == null }?.let { s ->
         s.priority.holder?.value ?: s.turn.active.value.takeIf { StepFlow.resting(s) } }
 
-    /** The player who declares attackers or blockers now (CR 508.1, 509.1): nobody holds priority until they do; null
+    /** The player who declares attackers or blockers now (CR 508.1, 509.1; CMB-108: who chooses them, [Host.decider]): nobody holds priority until they do; null
      * when no declaration is awaited. */
     val declaring: String? get() = state.takeIf { it.pending == null && it.result == null && it.priority.holder == null }?.let { s ->
-        Engine.options(s, s.turn.active, EnginePreferences.of(s)).firstOrNull { it is Input.DeclareAttackers }?.let { s.turn.active.value }
-            ?: s.players.firstOrNull { p -> Engine.options(s, p.id, EnginePreferences.of(s)).any { it is Input.DeclareBlockers } }?.id?.value
+        Engine.options(s, s.turn.active, EnginePreferences.of(s)).firstOrNull { it is Input.DeclareAttackers }?.let { Host.decider(s, s.turn.active).value }
+            ?: s.players.firstOrNull { p -> Engine.options(s, p.id, EnginePreferences.of(s)).any { it is Input.DeclareBlockers } }?.let { Host.decider(s, it.id).value }
     }
 
     /** The top of the Stack, which resolves next (CR 405.5); null when the Stack is empty. */
@@ -122,7 +122,7 @@ class SharedFlow private constructor(
         try {
             call().run {
                 declareLanes(this, autotap = false)
-                (pending?.decision as? Decision.ManaPayment)?.takeIf { it.player.value == player }
+                (pending?.decision as? Decision.ManaPayment)?.takeIf { Host.decider(working, it.player).value == player }
             }
         } catch (_: IllegalArgumentException) {
             // A refused declaration too ([CombatRefused])

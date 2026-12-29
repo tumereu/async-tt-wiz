@@ -1288,7 +1288,8 @@ object Macros {
                 (!ready || !v.summoningSick || v.has { it == Mechanic.IgnoresSummoningSickness })
         }
         // Those the game takes alone first (CR 508.1c, 702.3b: a creature with defender can't attack), then those it might take with others
-        fun offered(ids: (Input) -> List<ObjectId>) = Engine.options(s, me, model.keptView(), EnginePreferences.of(s)).flatMap(ids)
+        // CMB-108: the blocks they choose for another player too
+        fun offered(ids: (Input) -> List<ObjectId>) = (Engine.options(s, me, model.keptView(), EnginePreferences.of(s)) + Attention.declarationsBy(s, me)).flatMap(ids)
         when (recorded) {
             is Input.DeclareAttackers -> return objectIds(recorded).getOrNull(slot)?.let { id ->
                 if (recorded.attacks.any { it.attacker == id })

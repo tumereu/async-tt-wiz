@@ -277,8 +277,8 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val shown = combat.choices(play)
         if (!combat.working(shown)) {
             val choices = shown.choices
-            val declaring = choices.declaring
-            if (declaring != null && enabled() && controllerOf(play, cardId) == declaring) {
+            // CMB-108: the creatures of the player whose blocks the viewer chooses, else their own
+            if (choices.declaring != null && enabled() && controllerOf(play, cardId) == choices.side) {
                 // CMB-047 (owner playtest 2026-11-07): a staged attacker or placed blocker isn't taken again, so a tap on
                 // its stack takes the next one
                 if (cardId in BattlefieldLayout.staged(play.board)) return false
@@ -1208,10 +1208,10 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
                 // creatures (the defender's before their declare blockers step was checked against the attack as an attacker
                 // of the active player's): nothing else reaches Automatum, and the card just goes back
                 val declaring = choices.declaring
-                val foreign = bound.sourceIds.filter { controllerOf(play, it) != declaring }
+                val foreign = bound.sourceIds.filter { controllerOf(play, it) != choices.side }
                 if (declaring != viewer || foreign.isNotEmpty()) {
                     AppLog.info("combat", "Drag into combat not taken: " + (if (declaring == null) "nothing is declared now"
-                        else "${if (choices.attackers) "attackers" else "blockers"} of $declaring are declared") +
+                        else "${if (choices.attackers) "attackers" else "blockers"} of ${choices.side} are declared by $declaring") +
                         "; ${bound.sourceIds} by $viewer${if (foreign.isEmpty()) "" else ", not the declaring player's: $foreign"}")
                     return false
                 }
@@ -1228,7 +1228,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
                 // CMB-034: one of the defender's creatures dropped on an attacker's pair blocks it, as tapping does (dropped
                 // back on the pair it blocks, it stays)
                 val card = bound.sourceIds.singleOrNull()
-                if (choices.declaring != null && card != null && pair != null && controllerOf(play, card) == choices.declaring) {
+                if (choices.declaring != null && card != null && pair != null && controllerOf(play, card) == choices.side) {
                     val blocks = play.board.combat?.let { area -> CombatStackRules.occurrences(area).firstOrNull { it.sourceId == card }
                         ?.let { CombatStackRules.blockedPairs(area, it.id) } }.orEmpty()
                     return pair.id !in blocks && block(play, card, pair.id)
@@ -1288,7 +1288,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         if (placed == null && !enabled()) return false
         val choices = combat.readyOrLast(play)?.choices ?: return true
         val declaring = choices.declaring ?: return false
-        return controllerOf(play, card) == declaring && (if (placed != null) !choices.attackers else declaring == viewer)
+        return controllerOf(play, card) == choices.side && (if (placed != null) !choices.attackers else declaring == viewer)
     }
 
     private fun controllerOf(play: TableBoard, card: String): String? =
@@ -1320,7 +1320,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val attackedPair = occurrence?.let { o -> area?.pairs?.firstOrNull { p -> p.attackers.any { it.id == o.id } } }
         val attacking = attackedPair != null
         val declaring = choices.declaring
-        if (declaring != null && enabled() && controllerOf(play, card) == declaring) {
+        if (declaring != null && enabled() && controllerOf(play, card) == choices.side) {
             if (choices.attackers) {
                 // CMB-036: picking what a staged attacker enlists, a creature that may be enlisted is enlisted (or no longer)
                 (combat.picked as? CombatController.Picking.Enlist)?.let { picking ->
@@ -1419,7 +1419,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val play = placed.board(live)
         val area = play.board.combat ?: return false
         val choices = combat.choices(play).also { if (combat.working(it)) { error = CombatController.WORKING_OUT; return true } }.choices
-        val defender = choices.declaring ?: return false
+        val defender = choices.side ?: return false
         val occurrence = CombatStackRules.occurrences(area).firstOrNull { it.sourceId == card }
         val attackedPair = occurrence?.let { o -> area.pairs.firstOrNull { p -> p.attackers.any { it.id == o.id } } }
         val attacking = attackedPair != null
@@ -1450,7 +1450,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val card = intent.scope.cardIds.singleOrNull()?.let { CombatStackRules.liveSource(play.board, it)?.id } ?: return false
         val pair = destination.pairId ?: return false
         val choices = combat.choices(play).also { if (combat.working(it)) { error = CombatController.WORKING_OUT; return false } }.choices
-        if (controllerOf(play, card) != choices.declaring) return false
+        if (controllerOf(play, card) != choices.side) return false
         return assumeBlock(placed, play, card, pair, toggle = false)
     }
 

@@ -502,6 +502,8 @@ object WhoActs {
             Stops.stop(state, player) -> "Passing at their own main phase is skipping their turn, not assumed (I-D56 §3)"
             else -> null
         }
+        // CMB-108: a player whose blocks another player chooses doesn't make them in their place
+        input is Input.DeclareBlockers && player == author -> "Only ${Host.decider(state, player)} chooses these blocks (CR 509.1a)"
         input is Input.DeclareBlockers ->
             if (CombatDeclarations.blockCosts(state, input.blocks).isNotEmpty()) "Blocks with a cost to block aren't assumed (CR 509.1d)" else null
         keep(input) || standIn(state, input) -> when {

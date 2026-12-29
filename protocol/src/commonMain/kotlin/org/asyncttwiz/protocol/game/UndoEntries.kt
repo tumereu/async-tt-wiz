@@ -81,9 +81,10 @@ object UndoEntries {
         val pending = state.pending
         if (pending != null) return if (Host.decider(state, pending.decision.player) == me) stepOf(pending.continuation) else null
         if (state.priority.holder != null || Engine.result(state) != null || state.turn.number <= 0) return null
-        val options = runCatching { Engine.options(state, me, EnginePreferences.of(state)) }.getOrDefault(emptyList())
-        if (options.any { it is Input.DeclareAttackers && it.player == me }) return EntryStep.Attackers
-        if (options.any { it is Input.DeclareBlockers && it.player == me }) return EntryStep.Blockers
+        // CMB-108: the blocks they choose for another player are theirs too
+        val options = runCatching { Attention.declarationsBy(state, me) }.getOrDefault(emptyList())
+        if (options.any { it is Input.DeclareAttackers }) return EntryStep.Attackers
+        if (options.any { it is Input.DeclareBlockers }) return EntryStep.Blockers
         return null
     }
 
@@ -98,9 +99,10 @@ object UndoEntries {
             return null
         }
         if (!real(e)) return null
-        return when (val input = step.input) {
-            is Input.DeclareAttackers -> EntryStep.Attackers.takeIf { input.player == me }
-            is Input.DeclareBlockers -> EntryStep.Blockers.takeIf { input.player == me }
+        return when (step.input) {
+            // Their own real input ([real]): also one declared for a player whose blocks they choose (CMB-108)
+            is Input.DeclareAttackers -> EntryStep.Attackers
+            is Input.DeclareBlockers -> EntryStep.Blockers
             is Input.Answer -> step.changes.firstNotNullOfOrNull { (it as? Change.PendingSet)?.before }
                 ?.takeIf { it.decision.player == me }?.let { stepOf(it.continuation) }
             else -> null

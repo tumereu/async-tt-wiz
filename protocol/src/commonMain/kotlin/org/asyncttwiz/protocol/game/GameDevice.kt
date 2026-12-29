@@ -396,6 +396,8 @@ class GameDevice(
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("may-act") data class MayAct(val step: TurnStep) : Wait
         /** They are declaring blockers. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("blockers") data object Blockers : Wait
+        /** They are choosing how this player's creatures block (CMB-108). */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("your-blocks") data object YourBlocks : Wait
         /** They are deciding on a mulligan. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("keep") data object Keep : Wait
         /** They are choosing ([source]: the card it comes from, null when this player can't see it). */
@@ -2485,6 +2487,9 @@ class GameDevice(
         data class Wait(val reason: GameDevice.Wait, val offer: Offer? = null, val input: Input? = null) : Point
     }
 
+    /** The point the wait for blocks chosen for this player (CMB-108) was last said at in the device's record. */
+    private var blocksWaitSaid: String? = null
+
     /** [m]: the state at the point (the shown one, else the main line's head while playback is behind it, [settledAtHead]: there
      * the information rule's probe, which works at the tip, isn't made). */
     private fun point(s: GameState, m: GameModel = model): Point {
@@ -2516,6 +2521,14 @@ class GameDevice(
             val top = s.stack.lastOrNull()
             val reason = if (top != null) Wait.Respond(top) else Wait.MayAct(s.turn.step)
             return Point.Wait(reason, Offer.AssumeResolves, pass)
+        }
+        // CMB-108: they choose this player's blocks: theirs to make, nothing to assume
+        Attention.blocksChosenFor(s, me)?.let { chooser ->
+            if (m === model && blocksWaitSaid != session.tip) {
+                blocksWaitSaid = session.tip
+                remember("blocks of ${me.value.take(8)} on turn ${s.turn.number} are ${chooser.value.take(8)}'s to choose: waiting for them")
+            }
+            return Point.Wait(Wait.YourBlocks)
         }
         val blocks = Engine.options(s, opponent, m.keptView(), EnginePreferences.of(s)).filterIsInstance<Input.DeclareBlockers>()
         if (blocks.isNotEmpty()) {
@@ -3456,8 +3469,8 @@ class GameDevice(
             is Input.PlayLand -> input.player == me
             is Input.Cast -> input.player == me
             is Input.Activate -> input.player == me
-            is Input.DeclareAttackers -> input.player == me
-            is Input.DeclareBlockers -> input.player == me
+            // A declaration is only ever made by who decides it ([WhoActs]), for another player too (CMB-108: blocks chosen for them)
+            is Input.DeclareAttackers, is Input.DeclareBlockers -> true
             is Input.SetupAnswer -> input.player == me
             else -> true
         }
@@ -6093,8 +6106,8 @@ class GameDevice(
                 is Input.Cast -> input.player
                 is Input.PlayLand -> input.player
                 is Input.Activate -> input.player
-                is Input.DeclareAttackers -> input.player
-                is Input.DeclareBlockers -> input.player
+                // CMB-108: whoever chose it, for another player too
+                is Input.DeclareAttackers, is Input.DeclareBlockers -> PlayerId(event.author)
                 is Input.SetupAnswer -> input.player
                 // The decision it answered, as the step's first change of the open decision records it
                 is Input.Answer -> step.changes.firstNotNullOfOrNull { change ->

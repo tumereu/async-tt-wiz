@@ -1169,7 +1169,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             d != null && s.turn.number == 0 -> "keep"
             d != null -> "choice"
             org.asyncttwiz.protocol.game.Stops.stop(s, player) -> "stop"
-            Engine.options(s, player, EnginePreferences.of(s)).any { it is Input.DeclareBlockers } -> "blocks"
+            org.asyncttwiz.protocol.game.Attention.declarationsBy(s, player).any { it is Input.DeclareBlockers } -> "blocks"
             org.asyncttwiz.protocol.game.Stops.pause(s, player) -> "pause"
             else -> "priority"
         }

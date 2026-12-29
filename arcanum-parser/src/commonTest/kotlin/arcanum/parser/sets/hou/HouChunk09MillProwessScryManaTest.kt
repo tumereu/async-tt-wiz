@@ -178,7 +178,7 @@ class HouChunk09MillProwessScryManaTest {
     )
 
     // CR 107.3i (one X), 707.9b (the exceptions are copiable; "a 4/4 black Zombie" replaces its colors and creature types, CR 205.1a), 603.7c
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun theScarabGod() = card(
         name = "The Locust Sovereign",
@@ -192,9 +192,9 @@ class HouChunk09MillProwessScryManaTest {
         """,
     ) parsesTo abilities(
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You),
-            Step.Bind(Objects.Each(and(sub("Zombie"), you)), "counted"),
-            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Count(Objects.Bound("counted")))),
-            doing(Effect.Scry(Players.You, Value.Count(Objects.Bound("counted"))))),
+            Step.BindValue(Value.Count(Objects.Each(and(sub("Zombie"), you))), "X"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))),
+            doing(Effect.Scry(Players.You, Value.Bound("X")))),
         activated(cost(mana("{2}{U}{B}")),
             move(target("card"), Zone.Exile, postBind = "exiled"),
             create(TokenSpec.CopyOf(Objects.Bound("exiled"), except = listOf(

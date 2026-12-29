@@ -5195,7 +5195,7 @@ internal class Sentences(
         if (!namePicked(steps)) return null
         val base = Instructions(targets = context.targets, steps = takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
             context.targets), text), text), text))), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
-        val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withXCountedOnce(x).announcedAsCast(x)
+        val result = if (itNumber != null) base.withXCountedOnce(itX ?: return null) else if (x == null) base else base.withXCountedOnce(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
         val named = context.lastPlayer
@@ -12202,7 +12202,7 @@ internal class Sentences(
         // Blessing of Frost: "Distribute X +1/+1 counters among any number of creatures you control" (chosen as it resolves, each getting at least one,
         // so one or more when there are counters to put, CR 608.2d)
         Khm.DISTRIBUTE_AMONG_ANY_NUMBER_CHOSEN.matchEntire(sentence)?.let { m ->
-            val n = if (m.groupValues[1] == "X") context.definedX ?: return@let else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let)
+            val n = if (m.groupValues[1] == "X") context.x ?: return@let else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let)
             val kind = Counters.kind(m.groupValues[2]) ?: return@let
             val noun = m.groupValues[3]
             val filter = Filters.all(Filters.noun(noun) ?: Filters.noun(noun.replaceFirst(Regex("""^(\w+?)s\b"""), "$1")) ?: return@let,
@@ -12285,11 +12285,12 @@ internal class Sentences(
         // on it as the ability resolves, read as it last existed in exile for the draw (CR 608.2h)
         Khm.MAY_COUNTER_ON_IT_ELSE_RETURN_WITH_X_DRAW_X.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             val kind = Counters.kind(m.groupValues[1]) ?: return@let
-            val x = Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single)
-            return listOf(Step.Pay(Cost(listOf(CostPart.PutCounters(kind, Value.Fixed(1), CostObjects.Self))), payer = Players.You, bind = "paid"),
+            val x = Value.Announced("X")
+            return Instructions(steps = listOf(Step.Pay(Cost(listOf(CostPart.PutCounters(kind, Value.Fixed(1), CostObjects.Self))), payer = Players.You, bind = "paid"),
                 Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = listOf(
                     Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, counters = listOf(arcanum.api.CountersToPut(arcanum.api.CounterKind.PowerToughness(1, 1), x))))),
-                    Step.Do(Effect.Draw(Players.You, x)))))
+                    Step.Do(Effect.Draw(Players.You, x))))))
+                .withXCountedOnce(Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single)).steps
         }
         // khm fixes: Valki: every opponent's hand revealed, then for each opponent you choose a creature card from it; they are exiled at once
         // until this leaves the battlefield (CR 610.3; APNAP choices, CR 101.4) and kept as card memory for "exiled with" (CR 607.2a)
@@ -13198,7 +13199,7 @@ internal class Sentences(
         Vow.X_IS.matchEntire(sentence)?.let { m ->
             if (steps.isEmpty() || !steps.toString().contains("Announced(name=X")) return null
             val x = context.value(m.groupValues[1]) ?: return null
-            return Instructions(steps = steps).withX(x).steps
+            return Instructions(steps = steps).withXCountedOnce(x).steps
         }
         return null
     }
@@ -13368,7 +13369,7 @@ internal class Sentences(
         // dsk gaps: "Copy them." after exiling cards: copies of those cards (CR 707.12), named for the casting that follows
         // trk chunk 07: also "Copy that card X times, where X is …."
         val times = COPY_THAT_CARD_TIMES.matchEntire(sentence)?.let { m ->
-            if (m.groupValues[1] == "X") context.definedX ?: return null else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
+            if (m.groupValues[1] == "X") context.x ?: return null else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
         }
         // afr chunk 05: "When that creature dies, its owner loses the game." after one chosen card was put onto the battlefield: a delayed
         // trigger about that permanent, the new object (CR 400.7), that triggers once (CR 603.7c)
@@ -13917,6 +13918,9 @@ internal class Sentences(
         var put: Pair<Objects.Bound, Int>? = null
         // tla chunk 03: the value "where X is" defines for these instructions
         var definedX: Value? = null
+        // dtk fixes 5
+        /** The X [definedX] defines, written as "X" in a step: [withXCountedOnce] puts the number in its place, or names it. */
+        val x: Value? get() = definedX?.let { Value.Announced("X") }
 
         /** lci fixes: while the sentence after a move of a target is read, the name the move bound it by ("exiled") and the target: a
          * number of "it" there ("its toughness") is the target's as it last existed (CR 608.2h), while "it" otherwise is the moved card. */
@@ -22096,7 +22100,7 @@ internal class Sentences(
             val filter = Filters.noun(if (counted) what.removePrefix("X ") else what.removeArticle()) ?: return null
             context.it = Objects.Bound(FOUND)
             if (counted) context.them = Objects.Bound(FOUND)
-            return listOf(Step.Do(Effect.RevealUntil(filter, library = Players.You, count = if (counted) context.definedX!! else Value.Fixed(1), reveal = false,
+            return listOf(Step.Do(Effect.RevealUntil(filter, library = Players.You, count = if (counted) context.x!! else Value.Fixed(1), reveal = false,
                 into = Zone.Exile, foundBind = FOUND, restBind = REST)))
         }
         // "You may cast that card by discarding a card rather than paying its mana cost." (an alternative cost, CR 118.9,
@@ -29617,7 +29621,7 @@ internal class Sentences(
         // trk chunk 04: "Reveal the top X cards of your library, where X is …. Put all permanent cards revealed this way onto the battlefield tapped
         // and the rest on the bottom of your library in a random order." (CR 701.20, 401.4)
         Trk.REVEAL_PUT_ALL_TAPPED_REST_BOTTOM.matchEntire(text)?.let { m ->
-            val x = context.definedX ?: return null
+            val x = context.x ?: return null
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             val revealed = Objects.Bound("revealed")
             val reveal = listOf(Step.Do(Effect.Reveal(Objects.LibraryCards(Players.You, x, fromTop = true), bind = "revealed")))
@@ -29628,7 +29632,7 @@ internal class Sentences(
         // trk chunk 04: "Each opponent exiles the top X cards of their library, where X is …. For each opponent, choose a land card that player owns
         // exiled this way. You may play the chosen cards for as long as they remain exiled." (CR 101.4, 608.2e; each choice is the controller's)
         Trk.EACH_OPPONENT_EXILES_CHOOSE_ONE_EACH_MAY_PLAY.matchEntire(text)?.let { m ->
-            val x = context.definedX ?: return null
+            val x = context.x ?: return null
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             val exiled = Objects.Bound("exiled")
             return listOf(
@@ -33797,7 +33801,7 @@ internal class Sentences(
         }
         // dmu chunk 01: "Choose up to X creatures and/or planeswalkers you control, where X is …" (not targeted)
         Dmu.CHOOSE_UP_TO_X.matchEntire(sentence)?.let { m ->
-            val x = context.definedX ?: return null
+            val x = context.x ?: return null
             val noun = m.groupValues[1].replace(" and/or ", " or ")
             val filter = Filters.noun(noun) ?: Filters.noun(noun.replace(Regex("""s or (\w+?)s """), " or $1 ")) ?: return null
             context.them = Objects.Bound("chosen")
@@ -33869,7 +33873,7 @@ internal class Sentences(
         // without paying its mana cost." (CR 601.2, 118.9)
         Dmu.MAY_EXILE_MV_X_FROM_AMONG.matchEntire(sentence)?.let { m ->
             val seen = context.seen ?: return null
-            val x = context.definedX ?: return null
+            val x = context.x ?: return null
             val filter = Filters.all(Filters.noun(m.groupValues[1] + " card") ?: return null, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, x))
             context.picked = "exiled"
             context.it = Objects.Bound("exiledCard") // the card in exile is a new object (CR 400.7)
@@ -34995,7 +34999,7 @@ internal class Sentences(
         Mom.LOOK_REVEAL_UP_TO_MV_X_HAND_SHUFFLE.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val max = Numbers.count(m.groupValues[2]) ?: return null
-            val x = context.definedX ?: return null
+            val x = context.x ?: return null
             val filter = Filters.all(Filters.noun(m.groupValues[3]) ?: return null, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, x))
             val revealed = Objects.Bound("revealed")
             return listOf(
@@ -39409,15 +39413,16 @@ internal class Sentences(
         // less from your hand onto the battlefield, where X is the sacrificed creature's mana value." (its last known information, CR 608.2h)
         Spm.MAY_SACRIFICE_DRAW_X_PUT_PERMANENT.matchEntire(text)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
-            val x = Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Bound(SACRIFICED), arcanum.api.Combine.Single)
-            return listOf(
+            val x = Value.Announced("X")
+            return Instructions(steps = listOf(
                 Step.Pay(Cost(listOf(CostPart.Sacrifice(CostObjects.Choose(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You),
                     ObjectFilter.Not(ObjectFilter.Is(Objects.Self))), Value.Fixed(1)), preBind = SACRIFICED))), payer = Players.You, bind = "paid"),
                 Step.If(arcanum.api.Condition.Did("paid"), then = listOf(
                     Step.Do(Effect.Draw(Players.You, x)),
                     Step.Choose(arcanum.api.Choice.Objects(Filters.all(filter, ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You),
                         ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, x)), Value.Fixed(0), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
-                    Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield))))))
+                    Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield)))))))
+                .withXCountedOnce(Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Bound(SACRIFICED), arcanum.api.Combine.Single)).steps
         }
         // spm chunk 06: "until end of turn, you may look at the top card of your library any time and you may play cards from the top of your
         // library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost." (CR 118.9, 305.1)
@@ -40950,10 +40955,11 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             val chosen = Objects.Bound("chosen")
             val powers = listOf(arcanum.api.Combine.Greatest, arcanum.api.Combine.Least).map { Value.Of(arcanum.api.NumericProperty.Power, chosen, it) }
-            val x = Value.Difference(powers[0], powers[1])
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(2), Value.Fixed(2)), bind = "chosen", chooser = Players.You),
+            val x = Value.Announced("X")
+            return Instructions(steps = listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(2), Value.Fixed(2)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Draw(Players.You, x)),
-                eclUntilEndOfTurn(chosen, Mechanic.ModifyPowerToughness(x, x), Mechanic.GainAbilities(keywords(m.groupValues[2]) ?: return null)))
+                eclUntilEndOfTurn(chosen, Mechanic.ModifyPowerToughness(x, x), Mechanic.GainAbilities(keywords(m.groupValues[2]) ?: return null))))
+                .withXCountedOnce(Value.Difference(powers[0], powers[1])).steps
         }
         // ecl chunk 07: "Mill three cards, then you may exile an Elf card from your graveyard. If you do, each opponent loses 2 life."
         Ecl.THEN_YOU_MAY_IF_YOU_DO.matchEntire(text)?.let { m ->
@@ -42858,7 +42864,7 @@ internal class Sentences(
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt()))))
         }
         // "Surveil X" with X defined by "where X is …" (CR 701.25a)
-        if (Eoe.SURVEIL_X.matches(sentence)) return listOf(Step.Do(Effect.Surveil(Players.You, context.definedX ?: return null)))
+        if (Eoe.SURVEIL_X.matches(sentence)) return listOf(Step.Do(Effect.Surveil(Players.You, context.x ?: return null)))
         // "look at the top two cards of your library. Put one into your hand and the other into your graveyard."
         // woe fixes: "Exile one of them and put the other into your hand." (the chosen one exiled, the other to the hand)
         Eoe.LOOK_TWO_ONE_HAND_OTHER_GRAVEYARD.matchEntire(sentence)?.let { m ->
@@ -42870,7 +42876,7 @@ internal class Sentences(
         // "Look at the top X cards … Put one of those cards into your hand. If this spell was kicked, put two of those cards into your hand
         // instead. Put the rest on the bottom of your library in a random order." (CR 702.33d)
         if (Eoe.LOOK_X_ONE_KICKED_TWO.matches(sentence)) {
-            val x = context.definedX ?: return null
+            val x = context.x ?: return null
             val look = Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, x, fromTop = true), Players.You, bind = "looked"))
             fun pick(n: Int) = Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(n), Value.Fixed(n), from = Objects.Bound("looked")),
                 bind = "chosen", chooser = Players.You)
@@ -43121,7 +43127,7 @@ internal class Sentences(
         }
         // "look at the top X cards of your library. Put any number of land cards from among them onto the battlefield tapped, then shuffle."
         Eoe.LOOK_X_PUT_ANY_NUMBER_ONTO_BATTLEFIELD_SHUFFLE.matchEntire(sentence)?.let { m ->
-            val x = context.definedX ?: return null
+            val x = context.x ?: return null
             return listOf(Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, x, fromTop = true), Players.You, bind = "looked")),
                 Step.Choose(arcanum.api.Choice.Objects(Filters.noun(m.groupValues[1]) ?: return null, Value.Fixed(0), null, from = Objects.Bound("looked")),
                     bind = "chosen", chooser = Players.You),
@@ -43352,7 +43358,7 @@ internal class Sentences(
         if (Eoe.DRAW_ANOTHER_CARD.matches(sentence)) return listOf(Step.Do(Effect.Draw(Players.You, Value.Fixed(1))))
         // "until end of turn, target creature you control gets +X/+0 and target creature an opponent controls gets -0/-X" (X: "where X is")
         Eoe.UNTIL_EOT_X_AND_MINUS_X.matchEntire(sentence)?.let { m ->
-            val x = context.definedX ?: return null
+            val x = context.x ?: return null
             val first = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             val second = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[2]) ?: return null)
             return listOf(eoeUntilEndOfTurn(first, Mechanic.ModifyPowerToughness(x, Value.Fixed(0))),
@@ -47264,49 +47270,67 @@ private fun Instructions.withX(x: Value): Instructions {
 }
 
 /**
- * dtk fixes 4: [withX], X counted once: "Each opponent loses X life and you gain X life, where X is the number of creatures you control." has one X
- * (CR 107.3i), determined once as the first instruction with it is followed (CR 608.2h), and following that one may change what would be counted (a
- * replaced draw creating creatures). So where several steps in a row use X, the objects it counts are named before the first of them and each
- * counts those. Cards in another zone than the battlefield are counted as cards: the two of a merged creature are two (CR 731.3).
- * Only numbers of objects ([Value.Count], [Value.CountDistinct]) are fixed so; a total or a difference of their numbers is read at each step.
+ * dtk fixes 5: [withX], X found once: "Each opponent loses X life and you gain X life, where X is the number of creatures you control." has one X
+ * (CR 107.3i), determined once as the first instruction with it is followed (CR 608.2h), and following that one may change what X would be (a
+ * replaced draw creating creatures, or putting counters on the one whose power X is). So where several instructions use X, it is named
+ * ([Step.BindValue]) right before the first of them, whatever kind of number it is, and each of them reads that ([Value.Bound]). The ones a loop
+ * repeats are several too. An instruction alone finds X itself, as it is followed.
+ *
+ * Not named, because the name would be wrong or isn't there yet: in targets and what is divided among them, announced before anything resolves
+ * (CR 601.2c, d); X as this spell was cast ([Value.AsCast]), fixed already; a number of its own for each object or player an effect is about
+ * ([Objects.Affected], [Players.Affected], [Value.DividedShare]); and outside a loop or a step that names what X is about, where it is named inside.
  */
 private fun Instructions.withXCountedOnce(x: Value): Instructions {
-    val whole = withX(x)
-    if (x is Value.AsCast || steps.isEmpty()) return whole
     val json = kotlinx.serialization.json.Json
-    fun type(e: kotlinx.serialization.json.JsonObject): String? = (e["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-    val groups = mutableListOf<Objects.Each>()
-    fun named(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
-        is kotlinx.serialization.json.JsonObject -> {
-            val group = (e["objects"] as? kotlinx.serialization.json.JsonObject)?.takeIf { type(e) == "count" || type(e) == "count-distinct" }
-                ?.let { json.decodeFromJsonElement(Objects.serializer(), it) as? Objects.Each }
-            if (group == null) kotlinx.serialization.json.JsonObject(e.mapValues { named(it.value) })
-            else {
-                if (group !in groups) groups += group
-                val bound = Objects.Bound(if (groups.indexOf(group) == 0) "counted" else "counted ${groups.indexOf(group) + 1}")
-                fun elsewhere(filter: ObjectFilter): Boolean = filter is ObjectFilter.InZone && filter.zone != Zone.Battlefield ||
-                    filter is ObjectFilter.And && filter.all.any(::elsewhere)
-                val counted = if (elsewhere(group.filter)) Objects.Where(bound, ObjectFilter.Category(arcanum.api.ObjectCategory.Card)) else bound
-                kotlinx.serialization.json.JsonObject(e + ("objects" to json.encodeToJsonElement(Objects.serializer(), counted)))
-            }
-        }
-        is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map(::named))
-        else -> e
+    fun any(e: kotlinx.serialization.json.JsonElement, test: (kotlinx.serialization.json.JsonObject) -> Boolean): Boolean = when (e) {
+        is kotlinx.serialization.json.JsonObject -> test(e) || e.values.any { any(it, test) }
+        is kotlinx.serialization.json.JsonArray -> e.any { any(it, test) }
+        else -> false
     }
-    val once = json.decodeFromJsonElement(Value.serializer(), named(json.encodeToJsonElement(Value.serializer(), x)))
-    if (groups.isEmpty()) return whole
+    fun string(e: kotlinx.serialization.json.JsonElement?): String? = (e as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    val read = json.encodeToJsonElement(Value.serializer(), x)
+    if (x is Value.AsCast || any(read) { string(it["type"]) == "affected" || string(it["type"]) == "divided-share" }) return withX(x)
+    val named = Value.Bound("X")
     fun with(step: Step, value: Value): Step = Instructions(steps = listOf(step)).withX(value).steps.single()
+    fun uses(step: Step): Boolean = with(step, x) != step
+    /** Whether [step] names something [x] reads: there is no X before it. */
+    fun namesWhatXReads(step: Step): Boolean {
+        val names = mutableSetOf<String>()
+        any(json.encodeToJsonElement(Step.serializer(), step)) { o -> o.forEach { (key, v) -> if (key == "bind" || key.endsWith("Bind")) string(v)?.let { names += it } }; false }
+        return any(read) { string(it["name"]) in names }
+    }
+    /** How many instructions of [steps] use X, one after another, each that a loop repeats counted as several. */
+    fun count(steps: List<Step>): Int = steps.sumOf { step -> when (step) {
+        is Step.Simultaneously -> count(step.steps)
+        is Step.May -> count(step.steps)
+        is Step.Pay -> count(step.steps) + if (uses(step.copy(steps = emptyList()))) 1 else 0
+        is Step.If -> maxOf(count(step.then), count(step.otherwise)) + if (uses(step.copy(then = emptyList(), otherwise = emptyList()))) 1 else 0
+        is Step.ForEach -> 2 * count(step.steps) + if (uses(step.copy(steps = emptyList()))) 1 else 0
+        is Step.Repeat -> 2 * count(step.steps) + if (uses(step.copy(steps = emptyList()))) 1 else 0
+        is Step.RepeatWhile -> 2 * count(step.steps) + if (uses(step.copy(steps = emptyList()))) 1 else 0
+        else -> if (uses(step)) 1 else 0
+    } }
     fun place(list: List<Step>): List<Step> {
-        val using = list.indices.filter { with(list[it], x) != list[it] }
-        if (using.size > 1) return list.take(using.first()) + groups.mapIndexed { i, g -> Step.Bind(g, if (i == 0) "counted" else "counted ${i + 1}") } +
-            list.drop(using.first()).map { with(it, once) }
+        val first = list.indexOfFirst(::uses)
+        if (first < 0) return list
+        // one "If …" whose condition has no X: named in it, if at all
+        val inIf = (list[first] as? Step.If)?.let { !uses(it.copy(then = emptyList(), otherwise = emptyList())) } == true && list.drop(first + 1).none(::uses)
+        if (count(list) > 1 && !inIf && !namesWhatXReads(list[first]))
+            return list.take(first) + Step.BindValue(x, named.name) + list.drop(first).map { with(it, named) }
         return list.map { step -> when (step) {
+            is Step.Simultaneously -> step.copy(steps = place(step.steps))
             is Step.If -> step.copy(then = place(step.then), otherwise = place(step.otherwise))
             is Step.May -> step.copy(steps = place(step.steps))
             is Step.Pay -> step.copy(steps = place(step.steps))
             is Step.ForEach -> step.copy(steps = place(step.steps))
             is Step.Repeat -> step.copy(steps = place(step.steps))
             is Step.RepeatWhile -> step.copy(steps = place(step.steps))
+            // what a trigger it creates does ("At the beginning of the next end step, you draw X cards and you lose X life, …", "When you do, …")
+            is Step.Do -> when (val effect = step.effect) {
+                is Effect.CreateDelayedTrigger -> Step.Do(effect.copy(instructions = effect.instructions.copy(steps = place(effect.instructions.steps))))
+                is Effect.ReflexiveTrigger -> Step.Do(effect.copy(instructions = effect.instructions.copy(steps = place(effect.instructions.steps))))
+                else -> step
+            }
             else -> step
         } }
     }

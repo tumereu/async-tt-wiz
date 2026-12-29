@@ -77,14 +77,14 @@ class M21Chunk13LifeAndPowerToughnessTest {
     )
 
     // CR 505.1a (first main phase), 119.3, 119.1
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun shrineOfDuskFangs() = card(name = "Shrine of Dusk Fangs", cost = "{1}{B}", type = "Legendary Enchantment — Shrine",
         text = "At the beginning of your first main phase, each opponent loses X life and you gain X life, where X is the number of Shrines you control.") parsesTo abilities(
         triggered(stepBegins(TurnStep.PrecombatMain, PlayerFilter.You),
-            Step.Bind(Objects.Each(and(sub("Shrine"), you)), "counted"),
-            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Count(Objects.Bound("counted")))),
-            doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted"))))),
+            Step.BindValue(Value.Count(Objects.Each(and(sub("Shrine"), you))), "X"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))),
+            doing(Effect.GainLife(Players.You, Value.Bound("X")))),
     )
 
     // CR 700.4, 119.3

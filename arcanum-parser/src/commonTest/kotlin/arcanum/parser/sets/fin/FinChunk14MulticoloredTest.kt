@@ -209,7 +209,7 @@ class FinChunk14MulticoloredTest {
     )
 
     /** "for each opponent, tap up to one target nonland permanent that opponent controls" (one slot per opponent, CR 115.1) */
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun omicronHeartlessEvolution() = card(
         name = "Omicron, Heartless Evolution",
@@ -218,7 +218,7 @@ class FinChunk14MulticoloredTest {
         pt = "8/8",
         text = "Wave Cannon — When Omicron enters, for each opponent, tap up to one target nonland permanent that opponent controls. Put X stun counters on each of those permanents and you gain X life, where X is the number of nonbasic lands you control. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
     ) parsesTo abilities(
-        triggered(entersSelf, tapIt(target("permanent")), Step.Bind(Objects.Each(and(not(basic), land, you)), "counted"),
+        triggered(entersSelf, tapIt(target("permanent")), Step.BindValue(Value.Count(Objects.Each(and(not(basic), land, you))), "X"),
             counters(target("permanent"), nonbasic, stun), doing(Effect.GainLife(Players.You, nonbasic)),
             targets = listOf(slot("permanent", and(nonlandPermanent, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.SlotPlayer))), min = 0)
                 .copy(perPlayer = PlayerFilter.Opponent)), abilityWord = "Wave Cannon"),
@@ -303,5 +303,5 @@ class FinChunk14MulticoloredTest {
 
     private val firstCombat = Condition.Compare(Value.EventsThisTurn(EventPattern.StepBegins(TurnStep.BeginningOfCombat, PlayerFilter.Any), Measure.Events),
         Comparison.AtMost, n(1))
-    private val nonbasic = Value.Count(Objects.Bound("counted"))
+    private val nonbasic = Value.Bound("X")
 }

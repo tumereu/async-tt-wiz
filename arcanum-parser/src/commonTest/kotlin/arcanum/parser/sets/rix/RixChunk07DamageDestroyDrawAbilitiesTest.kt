@@ -205,7 +205,7 @@ class RixChunk07DamageDestroyDrawAbilitiesTest {
     )
 
     // CR 603.6a, 107.3i, 608.2h
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun championOfNightfall() = card(
         name = "Champion of Nightfall",
@@ -214,8 +214,8 @@ class RixChunk07DamageDestroyDrawAbilitiesTest {
         pt = "4/4",
         text = "When this creature enters, you draw X cards and you lose X life, where X is the number of Vampires you control.",
     ) parsesTo abilities(
-        Value.Count(Objects.Bound("counted")).let { x ->
-            triggered(entersSelf, Step.Bind(Objects.Each(and(sub("Vampire"), you)), "counted"), doing(Effect.Draw(Players.You, x)), doing(Effect.LoseLife(Players.You, x)))
+        Value.Bound("X").let { x ->
+            triggered(entersSelf, Step.BindValue(Value.Count(Objects.Each(and(sub("Vampire"), you))), "X"), doing(Effect.Draw(Players.You, x)), doing(Effect.LoseLife(Players.You, x)))
         },
     )
 

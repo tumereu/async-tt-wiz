@@ -154,7 +154,7 @@ class ThbChunk05MillTest {
     )
 
     // CR 714.2, 701.17a, 701.13 (exile), 111.1 (token), 608.2c (then, if you do)
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun callOfTheGrave() = card(
         name = "Call of the Grave",
@@ -169,7 +169,7 @@ class ThbChunk05MillTest {
         chapters(listOf(1, 2), mill(3),
             Step.Pay(cost(CostPart.Exile(CostObjects.Choose(or(creature, enchantment), count = n(1)), from = Zone.Graveyard)), emptyList(), Players.You, mandatory = false, bind = "paid"),
             ifThen(Condition.Did("paid"), create(creatureToken("Zombie", listOf(Color.Black), 2, 2)))),
-        chapter(3, Step.Bind(Objects.Each(and(sub("Zombie"), you)), "counted"),
-            Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted")))), Step.Do(Effect.Scry(Players.You, Value.Count(Objects.Bound("counted"))))),
+        chapter(3, Step.BindValue(Value.Count(Objects.Each(and(sub("Zombie"), you))), "X"),
+            Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))), Step.Do(Effect.Scry(Players.You, Value.Bound("X")))),
     )
 }

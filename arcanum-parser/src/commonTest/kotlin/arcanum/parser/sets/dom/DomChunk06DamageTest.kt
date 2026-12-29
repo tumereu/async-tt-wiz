@@ -54,6 +54,7 @@ class DomChunk06DamageTest {
 
     // CR 715.2b (chapter abilities); CR 107.1a (half, rounded up), 111.4, 608.2c: "it" is the token just created, so the token deals the damage
     // (audit: the Saga was the source)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun chainersTorment() = card(
         name = "Gravecaller's Anguish",
@@ -67,12 +68,13 @@ class DomChunk06DamageTest {
     ) parsesTo abilities(
         chapters(listOf(1, 2), damage(2, eachOpponent), gainLife(2)),
         chapter(3,
+            Step.BindValue(halfYourLife, "X"),
             create(TokenSpec.Defined(
                 FaceDefinition("Nightmare Horror Token", colorIndicator = listOf(Color.Black), types = listOf(CardType.Creature),
                     subtypes = listOf(Subtype("Nightmare"), Subtype("Horror")), power = PrintedNumber.X, toughness = PrintedNumber.X),
-                power = halfYourLife, toughness = halfYourLife,
+                power = Value.Bound("X"), toughness = Value.Bound("X"),
             ), bind = "token"),
-            damage(halfYourLife, Recipients(players = Players.You), source = Objects.Bound("token")),
+            damage(Value.Bound("X"), Recipients(players = Players.You), source = Objects.Bound("token")),
         ),
     )
     private val halfYourLife = Value.Half(Value.LifeOf(Players.You), roundUp = true)

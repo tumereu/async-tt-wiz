@@ -55,7 +55,7 @@ class GrnChunk02UndergrowthTest {
     // revealed, X the creature cards in your graveyard; "may put ... from among them" is a choice of up to one green permanent card
     // (CR 110.4a: artifact, battle, creature, enchantment, land or planeswalker card) with mana value at most X; CR 401.4: the rest on
     // the bottom in a random order
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun hatcherySpider() = card(
         name = "Broodwarren Spider",
@@ -69,9 +69,9 @@ class GrnChunk02UndergrowthTest {
     ) parsesTo abilities(
         Keyword.Reach,
         triggered(youCast(ObjectFilter.Is(Objects.Self)),
-            Step.Bind(Objects.Each(inYourGraveyard(creature)), "counted"),
-            doing(Effect.Reveal(Objects.LibraryCards(Players.You, Value.Count(Objects.Where(Objects.Bound("counted"), ObjectFilter.Category(ObjectCategory.Card))), fromTop = true), bind = "seen")),
-            Step.Choose(Choice.Objects(and(ObjectFilter.OfColor(Color.Green), permanentCard, ObjectFilter.ManaValue(Comparison.AtMost, Value.Count(Objects.Where(Objects.Bound("counted"), ObjectFilter.Category(ObjectCategory.Card))))),
+            Step.BindValue(Value.Count(Objects.Each(inYourGraveyard(creature))), "X"),
+            doing(Effect.Reveal(Objects.LibraryCards(Players.You, Value.Bound("X"), fromTop = true), bind = "seen")),
+            Step.Choose(Choice.Objects(and(ObjectFilter.OfColor(Color.Green), permanentCard, ObjectFilter.ManaValue(Comparison.AtMost, Value.Bound("X"))),
                 n(0), n(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Battlefield),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")),

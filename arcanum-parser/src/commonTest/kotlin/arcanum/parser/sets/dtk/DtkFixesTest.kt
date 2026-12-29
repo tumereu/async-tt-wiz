@@ -3,24 +3,28 @@ package arcanum.parser.sets.dtk
 import arcanum.api.Ability
 import arcanum.api.Affected
 import arcanum.api.Choice
+import arcanum.api.Combine
 import arcanum.api.Condition
 import arcanum.api.CostChange
 import arcanum.api.CounterKind
 import arcanum.api.Destination
 import arcanum.api.Duration
 import arcanum.api.Effect
+import arcanum.api.EventPattern
 import arcanum.api.EventRole
+import arcanum.api.Instructions
 import arcanum.api.Keyword
 import arcanum.api.KeywordKind
 import arcanum.api.ManaCost
 import arcanum.api.Mechanic
-import arcanum.api.ObjectCategory
+import arcanum.api.NumericProperty
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.Recipients
 import arcanum.api.Step
+import arcanum.api.Trigger
 import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
@@ -251,10 +255,10 @@ class DtkFixesTest {
         assertEquals(listOf<Ability>(Ability.Unparsed(text)), OracleParser.parse(OracleCard("Census of the Forge", "{2}{W}", "Sorcery", text)).abilities)
     }
 
-    // ---- One "where X is the number of ..." for several instructions: what it counts is named before the first of them (CR 107.3i, 608.2h)
+    // ---- One "where X is ..." for several instructions: X is named before the first of them (CR 107.3i, 608.2h)
 
-    private val counted = Objects.Bound("counted")
-    private fun countedAre(filter: ObjectFilter): Step = Step.Bind(Objects.Each(filter), "counted")
+    private val x = Value.Bound("X")
+    private fun xIs(value: Value): Step = Step.BindValue(value, "X")
 
     @Test
     fun xOfSeveralInstructionsIsCountedOnce() = card(
@@ -263,23 +267,42 @@ class DtkFixesTest {
         type = "Sorcery",
         text = "You draw X cards and you lose X life, where X is the number of creatures you control.",
     ) parsesTo abilities(
-        spell(countedAre(creatureYouControl), doing(Effect.Draw(Players.You, Value.Count(counted))), doing(Effect.LoseLife(Players.You, Value.Count(counted)))),
+        spell(xIs(count(creatureYouControl)), doing(Effect.Draw(Players.You, x)), doing(Effect.LoseLife(Players.You, x))),
     )
 
-    // CR 731.3: the two cards of a merged creature that died are two of the cards counted
     @Test
-    fun cardsInAGraveyardAreCountedAsCards() {
-        val cards = Value.Count(Objects.Where(counted, ObjectFilter.Category(ObjectCategory.Card)))
-        card(
-            name = "Dirge of the Buried",
-            cost = "{0}",
-            type = "Sorcery",
-            text = "You draw X cards and you gain X life, where X is the number of creature cards in your graveyard.",
-        ) parsesTo abilities(
-            spell(countedAre(and(creature, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                doing(Effect.Draw(Players.You, cards)), doing(Effect.GainLife(Players.You, cards))),
-        )
-    }
+    fun xThatIsCardsInAGraveyardIsCountedOnce() = card(
+        name = "Dirge of the Buried",
+        cost = "{0}",
+        type = "Sorcery",
+        text = "You draw X cards and you gain X life, where X is the number of creature cards in your graveyard.",
+    ) parsesTo abilities(
+        spell(xIs(count(and(creature, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+            doing(Effect.Draw(Players.You, x)), doing(Effect.GainLife(Players.You, x))),
+    )
+
+    @Test
+    fun xThatIsAPowerIsFoundOnce() = card(
+        name = "Ode to the Mightiest",
+        cost = "{0}",
+        type = "Sorcery",
+        text = "You draw X cards and you gain X life, where X is the greatest power among creatures you control.",
+    ) parsesTo abilities(
+        spell(xIs(Value.Of(NumericProperty.Power, Objects.Each(creatureYouControl), Combine.Greatest)),
+            doing(Effect.Draw(Players.You, x)), doing(Effect.GainLife(Players.You, x))),
+    )
+
+    // CR 603.7c: what a delayed trigger does finds its X as that trigger resolves
+    @Test
+    fun xOfADelayedTriggerIsNamedInIt() = card(
+        name = "Omen of the Mustered",
+        cost = "{0}",
+        type = "Sorcery",
+        text = "At the beginning of the next end step, you draw X cards and you lose X life, where X is the number of creatures you control.",
+    ) parsesTo abilities(
+        spell(doing(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.End, PlayerFilter.Any)), Instructions(steps = listOf(
+            xIs(count(creatureYouControl)), doing(Effect.Draw(Players.You, x)), doing(Effect.LoseLife(Players.You, x))))))),
+    )
 
     // CR 608.2h: one instruction finds its number as it is followed: nothing to name
     @Test

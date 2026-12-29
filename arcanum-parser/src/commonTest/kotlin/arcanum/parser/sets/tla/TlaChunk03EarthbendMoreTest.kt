@@ -240,7 +240,7 @@ class TlaChunk03EarthbendMoreTest {
     )
 
     // CR 701.66a: one target land for each earthbend (CR 115.3)
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun stoneGuardAgents() = card(
         name = "Stone Guard Agents",
@@ -254,9 +254,9 @@ class TlaChunk03EarthbendMoreTest {
     ) parsesTo abilities(
         triggered(entersSelf, earthbend(1), earthbend(1, slot = "second land"), targets = listOf(landSlot(), landSlot("second land"))),
         triggered(attacksSelf,
-            Step.Bind(Objects.Each(and(creature, you, ObjectFilter.HasCounter(p1p1, atLeast = 1))), "counted"),
-            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Count(Objects.Bound("counted")))),
-            doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted"))))),
+            Step.BindValue(Value.Count(Objects.Each(and(creature, you, ObjectFilter.HasCounter(p1p1, atLeast = 1)))), "X"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))),
+            doing(Effect.GainLife(Players.You, Value.Bound("X")))),
     )
 
     @Test

@@ -99,6 +99,7 @@ class SosChunk01ConvergeTest {
     )
 
     // CR 107.3c: one X defined for the whole ability
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun allHandsConvened() = card(
         name = "All Hands Convened",
@@ -107,9 +108,10 @@ class SosChunk01ConvergeTest {
         text = "Converge — Target player draws X cards, All Hands Convened deals X damage to any target, and you gain X life, where X is the number of colors of mana spent to cast this spell.",
     ) parsesTo abilities(
         spell(
-            doing(Effect.Draw(Players.Target("player"), colorsSpent())),
-            damage(colorsSpent(), toAny),
-            doing(Effect.GainLife(Players.You, colorsSpent())),
+            Step.BindValue(colorsSpent(), "X"),
+            doing(Effect.Draw(Players.Target("player"), Value.Bound("X"))),
+            damage(Value.Bound("X"), toAny),
+            doing(Effect.GainLife(Players.You, Value.Bound("X"))),
             targets = listOf(targetPlayer, anyTarget),
             abilityWord = converge,
         ),
@@ -187,6 +189,7 @@ class SosChunk01ConvergeTest {
         ),
     )
 
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun brambleChorus() = card(
         name = "Bramble Chorus",
@@ -196,8 +199,9 @@ class SosChunk01ConvergeTest {
     ) parsesTo abilities(
         spell(
             create(fractal, n(2), bind = "tokens"),
-            counters(Objects.Bound("tokens"), colorsSpent()),
-            doing(Effect.GainLife(Players.You, colorsSpent())),
+            Step.BindValue(colorsSpent(), "X"),
+            counters(Objects.Bound("tokens"), Value.Bound("X")),
+            doing(Effect.GainLife(Players.You, Value.Bound("X"))),
             abilityWord = converge,
         ),
     )

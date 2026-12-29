@@ -1,6 +1,8 @@
 package arcanum.parser.sets.otj
 
 import arcanum.api.*
+import arcanum.api.Step
+import arcanum.api.Value
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
@@ -154,6 +156,7 @@ class OtjChunk03SaddleTest {
     )
 
     // CR 702.171c; CR 608.2h: X is the sacrificed creature's power as it last existed
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun theBogmawRaveningMount() = card(
         name = "The Bogmaw, Ravening Mount",
@@ -172,8 +175,9 @@ class OtjChunk03SaddleTest {
             Step.Pay(cost(CostPart.Sacrifice(CostObjects.Choose(thatSaddledIt(creature), n(1)), preBind = "sacrificed")), payer = Players.You,
                 bind = "paid", mandatory = false),
             ifThen(Condition.Did("paid"),
-                Step.Do(Effect.Draw(Players.You, power(Objects.Bound("sacrificed")))),
-                Step.Choose(Choice.Objects(and(land, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), power(Objects.Bound("sacrificed"))),
+                Step.BindValue(power(Objects.Bound("sacrificed")), "X"),
+                Step.Do(Effect.Draw(Players.You, Value.Bound("X"))),
+                Step.Choose(Choice.Objects(and(land, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), Value.Bound("X")),
                     bind = "chosen", chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Battlefield, tapped = true))),
         Keyword.Saddle(1),

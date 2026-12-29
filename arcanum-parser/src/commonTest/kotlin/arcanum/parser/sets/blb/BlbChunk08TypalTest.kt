@@ -299,7 +299,7 @@ class BlbChunk08TypalTest {
         ),
     )
 
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun glenRotsinger() = card(
         name = "Glen Rotsinger",
@@ -313,10 +313,10 @@ class BlbChunk08TypalTest {
     ) parsesTo abilities(
         Keyword.Menace,
         run {
-            val x = Value.Count(Objects.Bound("counted"))
+            val x = Value.Bound("X")
             Ability.Triggered(
                 trigger = Trigger.On(EventPattern.Attack(ObjectFilter.Is(Objects.Self))),
-                instructions = steps(Step.Bind(Objects.Each(ObjectFilter.And(listOf(other, types("Squirrel", "Bat", "Lizard", "Rat"), you))), "counted"),
+                instructions = steps(Step.BindValue(Value.Count(Objects.Each(ObjectFilter.And(listOf(other, types("Squirrel", "Bat", "Lizard", "Rat"), you)))), "X"),
                     Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), x)), Step.Do(Effect.GainLife(Players.You, x))),
             )
         },

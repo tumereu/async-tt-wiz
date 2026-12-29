@@ -162,6 +162,8 @@ internal object Steps {
             // CR 608.2c: the steps' zone changes happen at once
             is Step.Simultaneously -> act.recorder.countersTogether { together(scope) { run(scope, step.steps) } }
             is Step.Bind -> scope.bind(step.bind, NamedValue.Objects(scope.objects(step.objects)))
+            // CR 107.3i, 608.2h
+            is Step.BindValue -> scope.bind(step.bind, NamedValue.Number(scope.value(step.value)))
             is Step.Pay -> pay(scope, step)
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
@@ -360,7 +362,8 @@ internal object Steps {
         } else {
             // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event; cr 14: those of "you may create"
             // too (myriad, CR 702.116a), and when more is done with each ("… that attacks that opponent this turn if able", encore, CR 702.141a), after it
-            val creating = step.steps.takeWhile(::createsToken)
+            // dtk fixes 5: a number named before the tokens ([Step.BindValue]) is found with their number
+            val creating = step.steps.takeWhile { createsToken(it) || it is Step.BindValue }.dropLastWhile { it is Step.BindValue }
             if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
             val rest = step.steps.drop(creating.size)
             // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it

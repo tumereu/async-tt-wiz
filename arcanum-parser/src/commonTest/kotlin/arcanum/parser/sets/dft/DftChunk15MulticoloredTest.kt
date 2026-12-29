@@ -180,7 +180,7 @@ class DftChunk15MulticoloredTest {
             targets = listOf(slot("permanent", ObjectFilter.And(listOf(or(artifact, creature))), min = 0))),
     )
 
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun hauntTheGrid() = card(
         name = "Haunt the Grid",
@@ -189,9 +189,9 @@ class DftChunk15MulticoloredTest {
         text = "Choose target opponent. Create two 1/1 colorless Thopter artifact creature tokens with flying. Then the chosen player loses X life and you gain X life, where X is the number of artifacts you control.",
     ) parsesTo abilities(
         spell(create(thopter, count = n(2)),
-            Step.Bind(Objects.Each(and(artifact, you)), "counted"),
-            doing(Effect.LoseLife(Players.Target("opponent"), Value.Count(Objects.Bound("counted")))),
-            doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted")))),
+            Step.BindValue(Value.Count(Objects.Each(and(artifact, you))), "X"),
+            doing(Effect.LoseLife(Players.Target("opponent"), Value.Bound("X"))),
+            doing(Effect.GainLife(Players.You, Value.Bound("X"))),
             targets = listOf(targetOpponent)),
     )
 

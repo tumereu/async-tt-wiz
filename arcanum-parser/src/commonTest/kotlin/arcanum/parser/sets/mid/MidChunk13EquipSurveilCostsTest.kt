@@ -1,6 +1,8 @@
 package arcanum.parser.sets.mid
 
 import arcanum.api.*
+import arcanum.api.Step
+import arcanum.api.Value
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
@@ -49,6 +51,7 @@ class MidChunk13EquipSurveilCostsTest {
     )
 
     // CR 702.15 (lifelink), 702.9 (flying), 700.4 (dies), 119.4 (paying life), 608.2h
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun maskOfGriselbrand() = card(
         name = "Mask of Tarvoth", cost = "{1}{B}{B}", type = "Legendary Artifact — Equipment",
@@ -61,8 +64,9 @@ class MidChunk13EquipSurveilCostsTest {
         static(has(Keyword.Flying, Keyword.Lifelink), affects = equipped),
         // "you may pay": the payment is optional (mandatory = false); the draw follows only if it was paid, for the power the creature had
         triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(equipped), from = Zone.Battlefield, to = Zone.Graveyard)),
-            Step.Pay(Cost(listOf(CostPart.PayLife(lastPower))), payer = Players.You, mandatory = false, bind = "paid"),
-            Step.If(Condition.Did("paid"), then = listOf(doing(Effect.Draw(Players.You, lastPower))))),
+            Step.BindValue(lastPower, "X"),
+            Step.Pay(Cost(listOf(CostPart.PayLife(Value.Bound("X")))), payer = Players.You, mandatory = false, bind = "paid"),
+            Step.If(Condition.Did("paid"), then = listOf(doing(Effect.Draw(Players.You, Value.Bound("X")))))),
         equip("{3}"),
     )
 

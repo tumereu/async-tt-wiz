@@ -56,6 +56,7 @@ class DtkChunk14LifeLookPtMoveTest {
     ) parsesTo abilities(triggered(youCast(noncreatureSpell), gainLife(2)))
 
     // CR 608.2h (the sacrificed creature's power as it last existed)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun bloodTuskFanatic() = card(
         name = "Blood-Tusk Fanatic",
@@ -65,8 +66,9 @@ class DtkChunk14LifeLookPtMoveTest {
         text = "{1}{B}, Sacrifice another Warrior creature: Target player loses X life and you gain X life, where X is the sacrificed creature's power.",
     ) parsesTo abilities(
         activated(cost(mana("{1}{B}"), sacrificeA(and(another, sub("Warrior"), creature), preBind = "sacrificed")),
-            doing(Effect.LoseLife(Players.Target("player"), power(Objects.Bound("sacrificed")))),
-            doing(Effect.GainLife(Players.You, power(Objects.Bound("sacrificed")))),
+            Step.BindValue(power(Objects.Bound("sacrificed")), "X"),
+            doing(Effect.LoseLife(Players.Target("player"), Value.Bound("X"))),
+            doing(Effect.GainLife(Players.You, Value.Bound("X"))),
             targets = listOf(targetPlayer)),
     )
 

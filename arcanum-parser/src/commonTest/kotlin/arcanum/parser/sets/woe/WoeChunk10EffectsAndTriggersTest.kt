@@ -127,7 +127,7 @@ class WoeChunk10EffectsAndTriggersTest {
     )
 
     // CR 508.1c (an attack restriction: not you or your planeswalkers), 303.4 (enchanted by an Aura); CR 107.3a (X)
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun erietteOfTheCharmedApple() = card(
         name = "Marisol of the Gilded Pear",
@@ -142,8 +142,8 @@ class WoeChunk10EffectsAndTriggersTest {
         static(Mechanic.CantAttack(target = Recipients(objects = Objects.Each(and(planeswalker, you)), players = Players.You)),
             affects = Objects.Each(and(creature, ObjectFilter.Attached(attachments = and(aura, you))))),
         triggered(stepBegins(TurnStep.End, PlayerFilter.You),
-            Step.Bind(Objects.Each(and(aura, you)), "counted"),
-            loseLifeX(Players.Each(PlayerFilter.Opponent)), doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted"))))),
+            Step.BindValue(Value.Count(Objects.Each(and(aura, you))), "X"),
+            loseLifeX(Players.Each(PlayerFilter.Opponent)), doing(Effect.GainLife(Players.You, Value.Bound("X")))),
     )
 
     // CR 509.1b (a blocking restriction), 611.2c (fixed as it resolves); CR 115.1 (up to two targets)
@@ -341,7 +341,7 @@ class WoeChunk10EffectsAndTriggersTest {
     private val faerie = creatureToken("Faerie", listOf(Color.Blue), 1, 1, abilities = listOf(Keyword.Flying,
         static(Mechanic.CanBlockOnly(and(creature, kw(Keyword.Flying.kind))))))
 
-    private fun loseLifeX(players: Players): Step = doing(Effect.LoseLife(players, Value.Count(Objects.Bound("counted"))))
+    private fun loseLifeX(players: Players): Step = doing(Effect.LoseLife(players, Value.Bound("X")))
 
     private fun tapAndStun(): Ability = triggered(entersSelf, tapIt(target("creature")), counters(target("creature"), kind = CounterKind.Stun),
         targets = listOf(slot("creature", creatureOpponentControls)))

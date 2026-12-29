@@ -209,7 +209,7 @@ class EldChunk15DiscardGainAbilitiesLifeLookModifyTest {
     )
 
     // CR 716.2 (Adventure), 702.15 (lifelink), 119.3, 119.4, 107.3 (X from a count)
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun smittenFencer() = cardFaces(Layout.Adventure,
         card(name = "Smitten Fencer", cost = "{1}{B}", type = "Creature — Human Knight", pt = "2/1", text = "Lifelink",
@@ -217,8 +217,8 @@ class EldChunk15DiscardGainAbilitiesLifeLookModifyTest {
         card(name = "Courting Gift", cost = "{B}", type = "Sorcery — Adventure",
             text = "You gain X life and each opponent loses X life, where X is the number of Knights you control. (Then exile this card. You may cast the creature later from exile.)",
         ) to abilities(spell(
-            Step.Bind(Objects.Each(and(sub("Knight"), you)), "counted"),
-            Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted")))),
-            Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Count(Objects.Bound("counted")))))),
+            Step.BindValue(Value.Count(Objects.Each(and(sub("Knight"), you))), "X"),
+            Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
+            Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))))),
     )
 }

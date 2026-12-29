@@ -1,5 +1,6 @@
 package arcanum.engine.sets.dtk
 
+import arcanum.api.Color
 import arcanum.api.CounterKind
 import arcanum.api.Keyword
 import arcanum.api.TurnStep
@@ -582,6 +583,117 @@ class DtkFixesScenariosTest {
         expect {
             alice.hand.size shouldBe 2
             alice.life shouldBe 22
+        }
+    }
+
+    // ---- The same for an X that is a number of objects, not how many there are: X itself is named
+
+    private val yard = Cards.invent("Yard of Endless Drills", "{2}{W}", "Enchantment", "If you would draw a card, put a +1/+1 counter on each creature you control instead.")
+    private val court = Cards.invent("Court of Endless Drills", "{2}{W}", "Enchantment", "If you would draw a card, put a +1/+1 counter on each legendary creature you control instead.")
+    private val exhumer = Cards.invent("Exhumer of Second Thoughts", "{2}{B}", "Enchantment", "If you would draw a card, return a creature card from your graveyard to your hand instead.")
+    private val nursery = Cards.invent("Nursery of Second Thoughts", "{2}{W}", "Enchantment", "If you would draw a card, create a 1/1 green Elf creature token instead.")
+    private val ode = Cards.invent("Ode to the Mightiest", "{0}", "Sorcery", "You draw X cards and you gain X life, where X is the greatest power among creatures you control.")
+    private val mismatch = Cards.invent("Lesson of the Mismatched", "{0}", "Sorcery",
+        "Choose exactly two creatures you control. You draw X cards and the chosen creatures get +X/+X and gain vigilance until end of turn, " +
+            "where X is the difference between the chosen creatures' powers.")
+    private val prism = Cards.invent("Hymn of Many Banners", "{0}", "Sorcery", "You draw X cards and you gain X life, where X is the number of colors among permanents you control.")
+    private val omen = Cards.invent("Omen of the Mustered", "{0}", "Sorcery",
+        "At the beginning of the next end step, you draw X cards and you lose X life, where X is the number of creatures you control.")
+    private val piper = Cards.invent("DtkFix Grove Piper", "{0}", "Creature — Elf Druid",
+        "{T}: Add X mana of any one color and you gain X life, where X is the number of creatures you control.", "1/1")
+
+    // CR 107.3i, 608.2h, 614.6: X is the Bear's power as the draw is followed, not with the counters the replaced draws put on it
+    @Test
+    fun theCountersAReplacedDrawPutsDontChangeAnXThatIsAPower() = scenario(players = 3) {
+        stock()
+        alice.battlefield(yard, bear)
+        alice.hand(ode)
+        alice.casts(ode)
+        playOut()
+        expect {
+            bear.power shouldBe 4
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 107.3i, 608.2h, 614.6: X is 3 (5 less 2) for both: the three counters put on the King don't make it 6
+    @Test
+    fun theCountersAReplacedDrawPutsDontChangeAnXThatIsADifferenceOfPowers() = scenario(players = 3) {
+        stock()
+        alice.battlefield(court, king, bear)
+        alice.hand(mismatch)
+        alice.casts(mismatch)
+        playOut(king, bear)
+        expect {
+            king.power shouldBe 11
+            bear.power shouldBe 5
+        }
+    }
+
+    // CR 107.3i, 608.2h, 614.6: the counted cards that left the graveyard still count
+    @Test
+    fun theCardsAReplacedDrawReturnsDontChangeXForTheLifeGained() = scenario(players = 3) {
+        stock()
+        alice.battlefield(exhumer)
+        alice.graveyard(bear, elk)
+        alice.hand(dirge)
+        alice.casts(dirge)
+        playOut(bear, elk)
+        expect {
+            alice.hand has bear
+            alice.hand has elk
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 107.3i, 608.2h, 614.6: one colour, white, as the draw is followed; the green Elf it creates instead doesn't make it two
+    @Test
+    fun theColorAReplacedDrawAddsDoesntChangeXForTheLifeGained() = scenario(players = 3) {
+        stock()
+        alice.battlefield(nursery)
+        alice.hand(prism)
+        alice.casts(prism)
+        playOut()
+        expect {
+            alice.battlefield has "Elf Token"
+            alice.life shouldBe 21
+        }
+    }
+
+    // CR 107.3i, 603.7c, 608.2h: the X of a delayed trigger is one number too, found as that trigger resolves
+    @Test
+    fun xOfADelayedTriggerIsCountedOnce() = scenario(players = 3) {
+        stock()
+        alice.battlefield(barracks, bear, elk)
+        alice.hand(omen)
+        alice.casts(omen)
+        playOut()
+        advanceTo(TurnStep.End)
+        playOut()
+        expect { alice.life shouldBe 18 }
+    }
+
+    // CR 107.3i, 605.3b: a mana ability's X, for its mana and for the rest of what it does
+    @Test
+    fun xOfAManaAbilityIsItsManaAndItsLife() = scenario(players = 3) {
+        alice.battlefield(piper, bear, elk)
+        alice.activates(piper, color = Color.Green)
+        expect {
+            alice.pool.size shouldBe 3
+            alice.life shouldBe 23
+        }
+    }
+
+    // CR 601.2g: that mana is offered for a cost
+    @Test
+    fun theManaOfAnAbilityWithXPaysForASpell() = scenario(players = 3) {
+        alice.battlefield(piper, bear, bear)
+        alice.hand(elk)
+        alice.casts(elk)
+        playOut()
+        expect {
+            alice.battlefield has elk
+            alice.life shouldBe 23
         }
     }
 }

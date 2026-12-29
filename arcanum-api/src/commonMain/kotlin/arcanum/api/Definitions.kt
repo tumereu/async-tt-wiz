@@ -460,6 +460,11 @@ sealed interface Step {
     /** Name [objects] as [bind], fixed now ("that creature" for a delayed trigger created by this ability: "destroy that
      * creature at end of combat", CR 603.7c). No choice, no event. */
     @Serializable @SerialName("bind") data class Bind(val objects: Objects, val bind: String) : Step
+    // dtk fixes 5
+    /** Name the number [value] as [bind], found now and read with [Value.Bound]: one "X" that several of the steps after it use ("You draw X
+     * cards and you lose X life, where X is the greatest power among creatures you control.") has one value (CR 107.3i), determined once
+     * (CR 608.2h) as the first instruction with it is followed, whatever that instruction then changes. No choice, no event. */
+    @Serializable @SerialName("bind-value") data class BindValue(val value: Value, val bind: String) : Step
     /** An action that is a cost paid on resolution (CR 118.12): "You may [do X]. If you do, …", or [mandatory], "[Do X].
      * If you can't, …". X is [cost] when it is something costs can say (sacrifice, discard, exile, tap, return, reveal,
      * pay life or mana), otherwise [steps] (draw, put onto the battlefield, cast, …); exactly one is given. A cost can be

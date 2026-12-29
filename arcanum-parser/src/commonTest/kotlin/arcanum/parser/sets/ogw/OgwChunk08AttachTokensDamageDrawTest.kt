@@ -119,7 +119,7 @@ class OgwChunk08AttachTokensDamageDrawTest {
     )
 
     // CR 111.4, 122.1a, 107.3c (X is the lands you control as the ability resolves)
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun sylvennaVoiceOfTheGrove() = card(
         name = "Sylvenna, Voice of the Grove",
@@ -135,9 +135,9 @@ class OgwChunk08AttachTokensDamageDrawTest {
         loyalty(1, create(creatureToken("Plant", listOf(Color.Green), 0, 1))),
         loyalty(-2, counters(Objects.Each(creatureYouControl))),
         loyalty(-7,
-            Step.Bind(Objects.Each(and(land, you)), "counted"),
-            doing(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted")))),
-            doing(Effect.Draw(Players.You, Value.Count(Objects.Bound("counted"))))),
+            Step.BindValue(Value.Count(Objects.Each(and(land, you))), "X"),
+            doing(Effect.GainLife(Players.You, Value.Bound("X"))),
+            doing(Effect.Draw(Players.You, Value.Bound("X")))),
     )
 
     // CR 111.4; CR 614.1c, 306.5b: one more loyalty counter as it enters

@@ -159,7 +159,7 @@ class MshChunk13BlackRedTest {
     )
 
     // CR 603.4: "if he's equipped"; X counts the Equipment attached to him
-    // CR 107.3i, 608.2h: one X, counted once: what it counts is named before the first instruction with it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun lashVengefulEngineer() = card(
         name = "Lash, Vengeful Engineer",
@@ -172,8 +172,8 @@ class MshChunk13BlackRedTest {
         pt = "2/2",
     ) parsesTo abilities(
         static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(Modification.EntersTapped))),
-        triggered(attacksSelf, Step.Bind(Objects.Each(and(equipment, ObjectFilter.Attached(to = Objects.Self))), "counted"),
-            Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Count(Objects.Bound("counted")))), Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Bound("counted")))),
+        triggered(attacksSelf, Step.BindValue(Value.Count(Objects.Each(and(equipment, ObjectFilter.Attached(to = Objects.Self)))), "X"),
+            Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))), Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
             interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.Attached(attachments = equipment))),
     )
 

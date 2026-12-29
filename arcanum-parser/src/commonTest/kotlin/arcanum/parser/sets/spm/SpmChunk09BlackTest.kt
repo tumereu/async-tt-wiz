@@ -1,6 +1,8 @@
 package arcanum.parser.sets.spm
 
 import arcanum.api.*
+import arcanum.api.Step
+import arcanum.api.Value
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
@@ -47,6 +49,7 @@ class SpmChunk09BlackTest {
         ),
     )
 
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun edwinBrask() = cardFaces(
         Layout.ModalDoubleFaced,
@@ -102,9 +105,10 @@ class SpmChunk09BlackTest {
                 Step.If(
                     condition = Condition.Did("paid"),
                     then = listOf(
+                        Step.BindValue(Value.Of(property = NumericProperty.ManaValue, objects = Objects.Bound("sacrificed"), how = Combine.Single), "X"),
                         doing(Effect.Draw(
                                 players = Players.You,
-                                count = Value.Of(property = NumericProperty.ManaValue, objects = Objects.Bound("sacrificed"), how = Combine.Single),
+                                count = Value.Bound("X"),
                             )),
                         Step.Choose(
                             choice = Choice.Objects(
@@ -121,7 +125,7 @@ class SpmChunk09BlackTest {
                                     ObjectFilter.OwnedBy(PlayerFilter.You),
                                     ObjectFilter.ManaValue(
                                         comparison = Comparison.AtMost,
-                                        value = Value.Of(property = NumericProperty.ManaValue, objects = Objects.Bound("sacrificed"), how = Combine.Single),
+                                        value = Value.Bound("X"),
                                     ),
                                 ),
                                 min = n(0),

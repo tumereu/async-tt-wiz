@@ -255,6 +255,7 @@ class MomChunk03IncubateTest {
     )
 
     // CR 107.3c: X is defined by "where X is", counted as it resolves (CR 608.2h); CR 701.53a twice
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun gleamingDaybreak() = card(
         name = "Gleaming Daybreak",
@@ -262,6 +263,6 @@ class MomChunk03IncubateTest {
         type = "Sorcery",
         text = "Incubate X twice, where X is the number of lands you control. (To incubate X, create an Incubator token with X +1/+1 counters on it and \"{2}: Transform this token.\" It transforms into a 0/0 Phyrexian artifact creature.)",
     ) parsesTo abilities(
-        spell(incubateTimes(2, count(and(land, you)))),
+        spell(Step.BindValue(count(and(land, you)), "X"), incubateTimes(2, Value.Bound("X"))),
     )
 }

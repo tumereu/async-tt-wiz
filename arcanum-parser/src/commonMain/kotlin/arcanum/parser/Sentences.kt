@@ -9001,7 +9001,7 @@ internal class Sentences(
             val theirs = Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             val steps = listOf(
                 Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(min), Value.Fixed(max)), bind = "kept", chooser = player,
-                    text = "Choose ${m.groupValues[2]} ${m.groupValues[4]} you control."),
+                    text = "Choose ${m.groupValues[2]} ${m.groupValues[4]} you control, then sacrifice the rest."),
                 Step.Do(Effect.Sacrifice(Objects.Except(Objects.Each(theirs), Objects.Bound("kept")))))
             return if (each == null) steps else listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(each)), "player", together = true, steps = steps))
         }

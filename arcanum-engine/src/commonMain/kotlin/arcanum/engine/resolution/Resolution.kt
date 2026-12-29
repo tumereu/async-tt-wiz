@@ -62,7 +62,7 @@ internal object Resolution {
             finish(act, item, fizzled = true)
             return Progress.Done
         }
-        val to = leavesTo(act, item)
+        val to = leavesTo(act, item, resolved = false)
         recorder.record(Change.StackItemRemoved(item, null, listOf(Meaning.Fizzled)))
         return Events.run(recorder, arcanum.engine.action.PlannedEvent.Move(listOf(item.id), to, listOf(Meaning.Fizzled),
             controller = item.controller, source = item.id))
@@ -458,37 +458,17 @@ internal object Resolution {
             Actions.move(act, cause, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(meaning))))
             return
         }
-        // CR 716.3d: a resolving Adventure is exiled instead, and its controller may play the card from exile later (fin: a land card, a Town,
-        // is played as a land)
-        if (!fizzled && card.definition.layout == arcanum.api.Layout.Adventure && card.face == 1) {
-            val land = arcanum.api.CardType.Land in card.definition.faces.first().types
-            val exiled = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(meaning))))[item.id]
-            if (exiled != null && act.state.obj(exiled)?.zone == Zone.Exile) act.record(arcanum.engine.change.Changes.effect(act.state) { ts ->
-                arcanum.engine.state.EffectObject(
-                    id = arcanum.engine.state.EffectId("E$ts"),
-                    mechanics = listOf(Mechanic.MayPlay(Zone.Exile, if (land) arcanum.api.PlayKind.Play else arcanum.api.PlayKind.Cast, holder = arcanum.api.PlayerFilter.You,
-                        resultingSpell = arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype("Adventure"))))),
-                    affects = arcanum.api.Affected.Objects(arcanum.api.Objects.Self), locked = listOf(exiled), source = exiled,
-                    controller = cause.controller, timestamp = ts, createdTurn = act.state.turn.number,
-                    duration = arcanum.api.Duration.Indefinitely,
-                )
-            })
-            return
-        }
-        // tdm: CR 721.3d: a resolving Omen spell is shuffled into its owner's library instead
-        if (!fizzled && card.definition.layout == arcanum.api.Layout.Omen && card.face == 1) {
-            Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Library, meanings = listOf(meaning))))
-            Actions.shuffle(act, card.owner)
-            return
-        }
-        Actions.move(act, null, listOf(PlannedMove(item.id, leavesTo(act, item), meanings = listOf(meaning))))
+        Actions.move(act, null, listOf(PlannedMove(item.id, leavesTo(act, item, resolved = !fizzled), meanings = listOf(meaning))))
     }
 
     /** Where a resolved or fizzled spell's card goes: its owner's graveyard, unless the permission it was cast with says it goes elsewhere
-     * whenever it leaves the Stack (flashback: exile, CR 702.34a); one it was cast without has no say (CR 702.138a). */
-    private fun leavesTo(act: Act, item: StackItem): Zone {
+     * whenever it leaves the Stack (flashback: exile, CR 702.34a); one it was cast without has no say (CR 702.138a). [resolved]: it did,
+     * and a rule of its own (an Adventure's, an Omen's) replaces its going to the graveyard: which of them applies first is its
+     * controller's choice (CR 616.1e), so it sets out for the graveyard ([Actions.asItResolves]). */
+    private fun leavesTo(act: Act, item: StackItem, resolved: Boolean): Zone {
         // fin: CR 725.1b: the spell that ended the turn is exiled as it leaves
         if (act.state.turn.endingTurn) return Zone.Exile
+        if (resolved && act.state.obj(item.id)?.let(Actions::replacesItsGraveyard) == true) return Zone.Graveyard
         val instead = act.state.effects[arcanum.engine.casting.Payment.leavesStackId(item.id)]?.mechanics.orEmpty().filterIsInstance<Mechanic.Replacement>()
             .firstOrNull { (it.event as? arcanum.api.EventPattern.ZoneChange)?.to == null }
         return instead?.modify.orEmpty().filterIsInstance<arcanum.api.Modification.ChangeDestination>().firstOrNull()?.to?.zone ?: Zone.Graveyard

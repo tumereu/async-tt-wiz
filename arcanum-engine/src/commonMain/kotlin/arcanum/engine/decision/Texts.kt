@@ -44,11 +44,7 @@ internal object Texts {
      */
     fun delayedTrigger(creator: Ability?, trigger: arcanum.api.Trigger): String? {
         val printed = of(creator)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val effect = when (creator) {
-            is Ability.Triggered -> printed.replaceFirst(OWN_CONDITION, "")
-            is Ability.Activated -> printed.substringAfter(": ", printed)
-            else -> printed
-        }.trim()
+        val effect = creator?.let(::effectText) ?: printed
         val all = sentences(effect)
         val step = (trigger as? arcanum.api.Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.StepBegins }
         val found = all.firstOrNull { (if (step) STEP_WORDS else EVENT_WORDS).containsMatchIn(it) }
@@ -60,6 +56,42 @@ internal object Texts {
     private val OWN_CONDITION = Regex("^(?:[^—\\n]+ — )?(?:When|Whenever|At)\\b[^,]*,\\s*")
     private val STEP_WORDS = Regex("\\bat the beginning of\\b|\\bat end of combat\\b", RegexOption.IGNORE_CASE)
     private val EVENT_WORDS = Regex("\\b(?:when|whenever|the next time)\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * frf fixes: the words of the one of [abilities] whose instructions make a replacement effect of [event] (else any one): its
+     * effect's sentences saying "would", "instead" or "the next time", else those saying how something enters, else the whole
+     * effect (a modal one's mode). Its own trigger condition and an activated ability's cost are left out. Null without printed text.
+     */
+    fun replacement(abilities: List<Ability>, event: arcanum.api.EventPattern): String? {
+        val made = "Replacement(event="
+        fun making(what: String): Pair<Ability, String?>? = abilities.firstNotNullOfOrNull { ability ->
+            val instructions = instructionsOf(ability)?.takeIf { what in it.toString() } ?: return@firstNotNullOfOrNull null
+            ability to instructions.modes?.options?.firstOrNull { what in it.instructions.toString() }?.text
+        }
+        val (ability, mode) = making("$made$event") ?: making(made) ?: return null
+        val effect = mode ?: effectText(ability) ?: return null
+        val all = sentences(effect)
+        val said = all.filter { REPLACES.containsMatchIn(it) }.ifEmpty { all.filter { ENTERS.containsMatchIn(it) } }.ifEmpty { all }
+        return said.joinToString(" ") { it.replaceFirstChar(Char::uppercase) }.takeIf { it.isNotEmpty() }
+    }
+
+    /** What [ability]'s printed text has it do: without its trigger condition or its cost. */
+    private fun effectText(ability: Ability): String? = of(ability)?.trim()?.let { printed ->
+        when (ability) {
+            is Ability.Triggered -> printed.replaceFirst(OWN_CONDITION, "")
+            is Ability.Activated -> printed.substringAfter(": ", printed)
+            else -> printed
+        }.trim()
+    }?.takeIf { it.isNotEmpty() }
+
+    private val REPLACES = Regex("\\b(?:would|instead|the next time)\\b", RegexOption.IGNORE_CASE)
+    private val ENTERS = Regex("\\benters?\\b", RegexOption.IGNORE_CASE)
+
+    /** Plain words for what [replacement] does, for one no card's words say (hand-made definitions). */
+    fun describe(replacement: arcanum.api.Mechanic.Replacement): String {
+        val does = replacement.instead?.let { describe(it.steps) } ?: replacement.modify.joinToString("; ") { words(className(it) ?: "change it") }
+        return if (replacement.instead != null) "$does instead" else does.ifEmpty { "it doesn't happen" }
+    }
 
     /** The sentences of [text], one line or sentence each, a mode's bullet left out. */
     fun sentences(text: String): List<String> =

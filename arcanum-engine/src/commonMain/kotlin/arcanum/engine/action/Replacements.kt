@@ -351,7 +351,7 @@ internal object Replacements {
                 else "Identical replacement effects asked once for $affected (CR 616.1): ${distinct.size} different of ${matching.size}: $groups"
             if (distinct.size == 1) return matching.first()
         }
-        val options = distinct.map { d -> ReplacementOption(matching.indexOfFirst { it === d }, sourceShown(d.first, about, token), describe(d.first)) }
+        val options = distinct.map { d -> ReplacementOption(matching.indexOfFirst { it === d }, sourceShown(d.first, about, token), describe(act, d.first)) }
         val chosen = (act.ask { Decision.ChooseReplacement(it, affected, about, options) } as Answer.Replacement).index
         return matching.getOrNull(chosen) ?: throw IllegalArgumentException("No replacement $chosen")
     }
@@ -388,7 +388,7 @@ internal object Replacements {
 
     /** [r] for a log: its words and its source's name. */
     private fun named(act: Act, r: Replacement): String =
-        "\"${describe(r)}\"" + (r.source?.let { s -> " from ${act.view()[s]?.characteristics?.name ?: s}" } ?: "") + " (${r.controller})"
+        "\"${describe(act, r)}\"" + (r.source?.let { s -> " from ${act.view()[s]?.characteristics?.name ?: s}" } ?: "") + " (${r.controller})"
 
     /** Only changes the amount: doubling, "that much plus one". */
     private fun onlyAmount(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.whenApplied == null &&
@@ -422,8 +422,24 @@ internal object Replacements {
         r.modify.none { it is Modification.EntersUnderControlOf || it is Modification.EntersAsCopy } &&
         (r.event is arcanum.api.EventPattern.ZoneChange || r.event is arcanum.api.EventPattern.CreateToken && r.modify.any(::addsToEntering))
 
-    /** What a player reads for [r]: its ability's printed text, else plain words (API review 3). */
-    fun describe(r: Replacement): String = r.text ?: if (r.prevention != null) "Prevent damage" else elsewhere(r) ?: "A replacement effect"
+    /**
+     * What a player reads for [r]: its ability's printed text, else plain words (API review 3). frf fixes: one a spell or ability made as it
+     * resolved has no ability of its own: what the card that made it says, else what it does; never a stand-in.
+     */
+    fun describe(act: Act, r: Replacement): String = r.text ?: when {
+        // rvr: a redirection shield replaces the damage, it prevents none (CR 614.9)
+        r.prevention?.isRedirect == true -> "Redirect the damage"
+        r.prevention != null -> "Prevent damage"
+        Actions.isRegeneration(r) -> "Regenerate it"
+        else -> elsewhere(r) ?: printed(act, r) ?: arcanum.engine.decision.Texts.describe(r.mechanic)
+    }
+
+    /** frf fixes: the words that made the effect [r] is of, from the abilities of its source as it is now, else as it last was (CR 608.2h). */
+    private fun printed(act: Act, r: Replacement): String? {
+        val source = r.source?.takeIf { r.effect != null } ?: return null
+        val abilities = (act.view()[source]?.characteristics ?: act.board().snapshot(source)?.characteristics)?.abilities.orEmpty()
+        return arcanum.engine.decision.Texts.replacement(abilities.map { it.ability }, r.mechanic.event)
+    }
 
     /** frf chunk 04a: an effect with no text of its own that only has the object go elsewhere, in plain words. */
     private fun elsewhere(r: Replacement): String? = if (r.mechanic.instead != null) null else
@@ -441,7 +457,7 @@ internal object Replacements {
      * once, each is asked about ("you may reveal that card and put it on top of your library"). */
     private fun question(act: Act, r: Replacement, about: ObjectId?): String {
         val name = about?.takeIf { it != r.source }?.let { act.view()[it]?.characteristics?.name }
-        return if (name == null) "Apply ${describe(r)}?" else "Apply to $name: ${describe(r)}"
+        return if (name == null) "Apply ${describe(act, r)}?" else "Apply to $name: ${describe(act, r)}"
     }
 
     /** A shield with a count ("the next time …", regeneration) is used once more (D26). */

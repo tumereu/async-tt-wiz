@@ -100,8 +100,7 @@ internal object Triggers {
             val sees = when {
                 // ltr chunk 12: a permanent that phased in with the event ("whenever … phases in", CR 702.26c) sees the whole event
                 before == null || was?.phasedOut == true -> Seen.Whole
-                was == null -> Seen.New
-                // cr 06: an ability the event gave an object that was there
+                // cr 06: an object that didn't exist before the event, or an ability the event gave one that was there
                 else -> Seen.After
             }
             found += check(state, ViewBoard(state, now), now, change, s, sees)
@@ -207,10 +206,16 @@ internal object Triggers {
         if (triggers.isEmpty()) return
         val before = recorder.state.triggered.toList()
         val state = recorder.state
-        recorder.record(Change.TriggersWaiting(before, before + triggers.map { t ->
-            if (!untilEvent((t.ability as? Ability.Triggered)?.instructions)) t
-            else t.copy(names = t.names.with(TRIGGERED_AT, arcanum.engine.state.NamedValue.Number(state.eventsOf(state.turn.number).size)))
-        }))
+        val stamp = state.nextTimestamp()
+        // cr 46: one that other abilities may trigger on gets its Stack object's id now, for them to name it by
+        val ids = generateSequence(before.size) { it + 1 }.map { ObjectId.StackItem("trigger:$stamp.$it") }.filter { id -> before.none { it.stackId == id } }.iterator()
+        val added = triggers.map { t ->
+            val named = if (t.stackId == null && (t.enteringCaused || causedByAttack(t))) t.copy(stackId = ids.next()) else t
+            if (!untilEvent((t.ability as? Ability.Triggered)?.instructions)) named
+            else named.copy(names = t.names.with(TRIGGERED_AT, arcanum.engine.state.NamedValue.Number(state.eventsOf(state.turn.number).size)))
+        }
+        recorder.record(Change.TriggersWaiting(before, before + added))
+        added.forEach { triggered(recorder, it) }
     }
 
     /** vcube: how many events of the turn had happened as an ability that moves something "until" an event triggered (CR 610.3b). */
@@ -303,33 +308,29 @@ internal object Triggers {
         data object Whole : Seen
         /** An ability that existed before, judged then: what looks back, and the rest too, judged now, if it still exists ([after]). */
         data class Before(val after: Boolean) : Seen
-        /** An ability an object that was there has only since the event: what doesn't look back. */
-        data object After : Seen
         /**
-         * An ability of an object that didn't exist before the event: what doesn't look back (a card's graveyard ability doesn't see the
-         * creatures that died with it, nor its own death; entering the battlefield is seen, CR 603.6a). An ability that triggers on a
-         * card put into a zone "from anywhere" isn't a leaves-the-battlefield ability (CR 603.6c): it sees the others' moves from the
-         * battlefield, but never the move that made its own object (that was its earlier object's, CR 400.7).
+         * An ability of an object that didn't exist before the event, or one an object has only since it: what doesn't look back (a card's
+         * graveyard ability doesn't see the creatures that died with it, nor its own death; entering the battlefield is seen, CR 603.6a). An
+         * ability that triggers on a card put into a graveyard or exile "from anywhere" isn't a leaves-the-battlefield ability (CR 603.6c):
+         * only the objects that exist just after the event see it, their own arrival too (CR 603.10).
          */
-        data object New : Seen
+        data object After : Seen
     }
 
     /** The boards an ability sees the two parts of an event on ([Seen]): [back] what looks back, [ahead] the rest; null: it doesn't
-     * see that part. [self]: a new object, with its own reading of "from anywhere" ([Seen.New]). */
-    class Sight(val back: Evaluator?, val ahead: Evaluator?, val self: ObjectId? = null)
+     * see that part. */
+    class Sight(val back: Evaluator?, val ahead: Evaluator?)
 
     /** The occurrences of [pattern] in [change] as [sight] sees them. */
     private fun occurrences(sight: Sight, pattern: arcanum.api.EventPattern, change: Change, door: Int?): List<TriggerEvent> {
         fun on(e: Evaluator?, part: Change?) = if (e == null || part == null) emptyList() else EventMatcher.instances(e, pattern, part, door = door)
         if (change !is Change.ZoneChange) return if (looksBackFor(pattern, change)) on(sight.back, change) else on(sight.ahead, change)
-        val fromAnywhere = pattern is arcanum.api.EventPattern.ZoneChange && pattern.from == null && pattern.to != Zone.Battlefield
+        val fromAnywhere = pattern is arcanum.api.EventPattern.ZoneChange && EventMatcher.fromAnywhere(pattern)
         // cr 20, CR 603.6c, 731.3, 713.8: the cards of a merged or melded permanent each put into a zone "from anywhere": no look back, each as it is
-        // there, but never the move that made the ability's own object
+        // there
         val split = if (pattern is arcanum.api.EventPattern.ZoneChange && EventMatcher.eachCard(pattern)) change.moves.filter { it.parts.isNotEmpty() } else emptyList()
-        val cards = split.flatMap { EventMatcher.components(it) }.filter { it.after.id != sight.self }
-        val (back, ahead) = change.moves.filter { it !in split }.partition { m ->
-            looksBack(m) && !(sight.self != null && fromAnywhere && m.after.id != sight.self) || leavesGraveyard(pattern, m)
-        }
+        val cards = split.flatMap { EventMatcher.components(it) }
+        val (back, ahead) = change.moves.filter { it !in split }.partition { m -> looksBack(m) && !fromAnywhere || leavesGraveyard(pattern, m) }
         fun part(moves: List<arcanum.engine.change.Move>) = if (moves.size == change.moves.size) change else moves.takeIf { it.isNotEmpty() }?.let { change.copy(moves = it) }
         return on(sight.back, part(back)) + on(sight.ahead, if (cards.isEmpty()) part(ahead) else change.copy(moves = ahead + cards))
     }
@@ -370,7 +371,6 @@ internal object Triggers {
             Seen.Whole -> null
             is Seen.Before -> Sight(e, if (sees.after) Evaluator(nowBoard, e.ctx) else null)
             Seen.After -> Sight(null, e)
-            Seen.New -> Sight(null, e, self = s.id)
         }
         val instances = instancesOf(e, board.state, worksFrom(now, s), seen, door = (s.origin.root as? AbilityOrigin.Printed)?.face, sight = sight)
         if (instances.isEmpty()) return emptyList()
@@ -678,7 +678,11 @@ internal object Triggers {
             }
             // cr 20, CR 725.1c, f: while the turn is being ended no triggered ability is put on the Stack: those that trigger wait for the cleanup step
             if (recorder.state.turn.endingTurn) return Progress.Done
-            recorder.record(Change.TriggersWaiting(waiting, emptyList()))
+            // cr 46: a state trigger waits until it is on the Stack, so that it doesn't trigger again as another is put there (CR 603.8)
+            recorder.record(Change.TriggersWaiting(waiting, waiting.filter(::isStateTrigger)))
+            // CR 603.2, 603.3d: each has triggered, whether or not it finds a legal target: it counts for "only once each turn", also for an
+            // event of putting another on the Stack (cr 46)
+            waiting.forEach { t -> t.source?.let { recordTriggerCount(act, it, t.origin) } }
             // CR 603.3b: APNAP order: the active player's go on the Stack first, so they resolve last
             fun put(triggers: List<WaitingTrigger>) = act.state.apnap().forEach { player ->
                 order(act, player, triggers.filter { it.controller == player }).forEach { push(act, it, placing) }
@@ -686,10 +690,7 @@ internal object Triggers {
             // cr 06: a second part follows the first: the abilities that trigger on another ability triggering
             val (second, first) = waiting.partition { onAbilityTriggering(it) }
             put(first)
-            val since = act.state.triggered.toList()
-            val (caused, later) = since.partition { onAbilityTriggering(it) }
-            if (caused.isNotEmpty()) recorder.record(Change.TriggersWaiting(since, later))
-            put(second + caused)
+            put(second)
             Progress.Done
         } catch (n: NeedDecision) {
             recorder.rollback(mark)
@@ -746,7 +747,7 @@ internal object Triggers {
 
     private fun push(act: Act, t: WaitingTrigger, placing: Placing) {
         val ability = t.ability as? Ability.Triggered ?: return
-        val stackId = ObjectId.StackItem("trigger:${act.state.nextTimestamp()}")
+        val stackId = t.stackId ?: ObjectId.StackItem("trigger:${act.state.nextTimestamp()}")
         fun announcing(stage: arcanum.engine.decision.AnnounceStage, modes: List<Int>, targets: Map<String, List<TargetRef>>) =
             Continuation.Announcing(t.controller, arcanum.engine.decision.Announced.Trigger(t), stage,
                 arcanum.engine.decision.Choices(modes = modes, targets = targets))
@@ -763,9 +764,7 @@ internal object Triggers {
             chosen?.let { (modes, targets) -> placing.current = announcing(arcanum.engine.decision.AnnounceStage.Targets, modes, targets.toMap()) }
             throw n
         }
-        // CR 603.2, 603.3d: an ability removed for want of a legal choice did trigger: it counts for "only once each turn"
-        t.source?.let { recordTriggerCount(act, it, t.origin) }
-        if (choices == null) { placing.current = null; return triggered(act, t, ability, stackId) }
+        if (choices == null) { placing.current = null; return stateTriggerPlaced(act, t) }
         placing.current = announcing(arcanum.engine.decision.AnnounceStage.Divide, choices.first, choices.second)
         val item = StackItem(
             id = stackId, kind = StackItemKind.Triggered, controller = t.controller, source = t.source, ability = ability,
@@ -776,20 +775,31 @@ internal object Triggers {
             timestamp = act.state.nextTimestamp(),
         )
         placing.current = null
+        stateTriggerPlaced(act, t)
         act.record(Change.StackItemAdded(item, act.state.stack.size, listOf(Meaning.Triggered)))
-        triggered(act, t, ability, stackId)
     }
 
-    /** Records that [t] triggered, for the abilities that trigger on that (CR 603.3b), on the Stack as [stackId] or removed from it for want
-     * of a legal choice (CR 603.3d; then [stackId] is on no zone and an effect on "that ability" finds nothing). */
-    private fun triggered(act: Act, t: WaitingTrigger, ability: Ability.Triggered, stackId: ObjectId) {
-        // tla: its source attacking made it trigger (CR 603.2): "attacking causes a triggered ability of that creature to trigger"
-        val source = t.source
-        val attack = (ability.trigger as? arcanum.api.Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.Attack } &&
-            t.event.objects.any { it.role == arcanum.api.EventRole.Object && source in it.ids }
-        // stx chunk 08: a permanent entering made it trigger (CR 603.2): "a permanent entering causes a triggered ability to trigger"
-        if (source != null && (attack || t.enteringCaused))
-            act.record(Change.Happened(arcanum.engine.change.GameEvent.AbilityTriggered(source, stackId, attack = attack, entering = t.enteringCaused)))
+    private fun isStateTrigger(t: WaitingTrigger): Boolean = (t.ability as? Ability.Triggered)?.trigger is Trigger.State
+
+    /** cr 46: takes the state trigger [t] off the waiting list as it is put on the Stack, or removed for want of a legal choice ([place]). */
+    private fun stateTriggerPlaced(act: Act, t: WaitingTrigger) {
+        if (!isStateTrigger(t)) return
+        val waiting = act.state.triggered.toList()
+        val i = waiting.indexOf(t)
+        if (i >= 0) act.record(Change.TriggersWaiting(waiting, waiting.filterIndexed { at, _ -> at != i }))
+    }
+
+    /** tla: whether [t]'s source attacking made it trigger (CR 603.2): "attacking causes a triggered ability of that creature to trigger". */
+    private fun causedByAttack(t: WaitingTrigger): Boolean =
+        t.source != null && ((t.ability as? Ability.Triggered)?.trigger as? Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.Attack } &&
+            t.event.objects.any { it.role == EventRole.Object && t.source in it.ids }
+
+    /** cr 46: records that [t] triggered, as it does (CR 603.2), for the abilities that trigger on that: "attacking" and, stx chunk 08, "a
+     * permanent entering causes a triggered ability to trigger". Its Stack object is only put there later (CR 603.3b), or removed for want of a
+     * legal choice (CR 603.3d; then its id is on no zone and an effect on "that ability" finds nothing). */
+    private fun triggered(recorder: Recorder, t: WaitingTrigger) {
+        val source = t.source ?: return
+        recorder.record(Change.Happened(arcanum.engine.change.GameEvent.AbilityTriggered(source, t.stackId ?: return, attack = causedByAttack(t), entering = t.enteringCaused)))
     }
 
     /** dsk backfill: an amount divided among a triggered ability's targets is divided as it is put on the Stack (CR 603.3d,

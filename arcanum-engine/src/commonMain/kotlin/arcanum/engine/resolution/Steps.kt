@@ -133,6 +133,8 @@ internal object Steps {
         recorder.by = causedBy(scope, outer)
         try {
             if (sacrificing && step is Step.Choose) choose(scope, step, sacrificing = true) else runStep(scope, step)
+            // cr 46, CR 603.2, 603.10d: control of a permanent changed as this instruction was followed, whatever later ones do to it
+            if (step is Step.Do && scope.batch == null && scope.entering == null) arcanum.engine.sba.ControlChanges.notice(recorder)
         } finally {
             recorder.by = outer
         }

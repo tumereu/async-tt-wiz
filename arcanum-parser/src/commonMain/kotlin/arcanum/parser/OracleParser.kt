@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 384
+    const val VERSION: Int = 385
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -678,7 +678,10 @@ object OracleParser {
             is Ability.Triggered -> ability.instructions
             // mid chunk 10: Gisa, "If a creature an opponent controls would die, exile it instead.": the replacement's exile is linked too
             is Ability.Static -> return ability.copy(mechanics = ability.mechanics.map { m ->
-                if (m !is arcanum.api.Mechanic.Replacement) m else m.copy(modify = m.modify.map { mod ->
+                // cr 46: abilities given together are linked to each other (CR 607.5)
+                if (m is arcanum.api.Mechanic.GainAbilities && m.abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH,") })
+                    m.copy(abilities = m.abilities.map(::rememberLinkedExiles))
+                else if (m !is arcanum.api.Mechanic.Replacement) m else m.copy(modify = m.modify.map { mod ->
                     if (mod is arcanum.api.Modification.ChangeDestination && mod.to.zone == arcanum.api.Zone.Exile && mod.remember == null)
                         mod.copy(remember = EXILED_WITH) else mod
                 })

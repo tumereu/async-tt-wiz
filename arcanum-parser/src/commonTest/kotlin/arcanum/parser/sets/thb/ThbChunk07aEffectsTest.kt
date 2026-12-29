@@ -132,6 +132,7 @@ class ThbChunk07aEffectsTest {
     )
 
     // CR 601.2f (cost reduction), 101.2 (can't be countered), 202.3 (mana value)
+    // cr 50, CR 601.2i, 707.10: "spells you cast" are the ones you cast, copies not among them
     @Test
     fun vrynnTheSuddenGale() = card(
         name = "Vrynn, the Sudden Gale",
@@ -147,7 +148,7 @@ class ThbChunk07aEffectsTest {
         Keyword.Flash,
         Keyword.Flying,
         static(Mechanic.CostChange(and(spellFilter, you, manaValue(Comparison.AtLeast, 5)), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
-        static(Mechanic.CantBeCountered, affects = Objects.Each(and(spellFilter, you, manaValue(Comparison.AtLeast, 5)))),
+        static(Mechanic.CantBeCountered, affects = Objects.Each(and(spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You), manaValue(Comparison.AtLeast, 5)))),
     )
 
     // CR 701.20a (reveal), 608.2d (you choose one card: a nonland card from the hand or any card from the graveyard), 406.2, 119.3

@@ -38,6 +38,17 @@ internal object GrantedMemory {
     /** The name holding what gave the ability, for what it keeps on the object that has it. */
     private const val OWN = "\$memory-given"
 
+    // cr 50
+    /** The name saying that a copy effect gave its object the ability. */
+    private const val COPIED = "\$memory-copied"
+
+    /** The names of an ability a copy effect gave. */
+    val OF_A_COPY: Bindings = Bindings.EMPTY.with(COPIED, NamedValue.Option("copied"))
+
+    /** CR 607.2i, 607.5: whether [names]' ability is one its object has by a copy effect: a cost paid as the object was cast was never one that ability's
+     * own linked ability asked. */
+    fun ofACopy(names: Bindings): Boolean = COPIED in names.values
+
     /** The object whose memory an ability reads, and the pair it belongs to there (null: the object's own). */
     private class Place(val holder: ObjectId, val pair: String?)
 
@@ -48,7 +59,15 @@ internal object GrantedMemory {
         val place = place(state, self, origin ?: return Bindings.EMPTY)
         val names = if (place.holder == self) Bindings.EMPTY
             else Bindings.EMPTY.with(HOLDER, NamedValue.Objects(listOf(place.holder))).with(OWN, NamedValue.Option(given(origin)))
-        return if (place.pair == null) names else names.with(PAIR, NamedValue.Option(place.pair))
+        val copied = printedOn(origin)?.let { copying(state, self, it) } != null
+        return (if (copied) names.with(OF_A_COPY) else names).let { if (place.pair == null) it else it.with(PAIR, NamedValue.Option(place.pair)) }
+    }
+
+    /** What is printed on the object itself of [origin]: the ability, or the keyword it is of; null for what another object or effect gives. */
+    private fun printedOn(origin: AbilityOrigin): AbilityOrigin.Printed? = when (origin) {
+        is AbilityOrigin.Printed -> origin
+        is AbilityOrigin.Expansion -> printedOn(origin.keyword)
+        else -> null
     }
 
     /** The granter [names] holds. */
@@ -91,6 +110,14 @@ internal object GrantedMemory {
     /** The copy effect that gave [id], a permanent that became a copy, its ability [origin]; null for its own abilities, those a copy
      * effect's exceptions added ("except it has this ability", CR 707.9a) and those of a permanent that entered as a copy. */
     private fun copyGiving(state: GameState, id: ObjectId, origin: AbilityOrigin.Printed): String? {
+        val copy = copying(state, id, origin)?.takeIf { !it.entering } ?: return null
+        val copied = Copiable.exceptions(Copiable.copiedByEffect(copy.values ?: return copy.key, state.objOrThrow(id).flipped), withoutAdded(copy.except))
+        val abilities = copied.faceUp.faces.getOrNull(origin.face)?.abilities ?: copied.gained
+        return copy.key.takeIf { origin.index < abilities.size }
+    }
+
+    /** The copy effect whose values [id] has, on the battlefield, its ability [origin] among them; null when it is no copy. */
+    private fun copying(state: GameState, id: ObjectId, origin: AbilityOrigin.Printed): Copying? {
         val o = state.obj(id)?.takeIf { it.zone == Zone.Battlefield && !it.faceDown && origin.card == null } ?: return null
         val copies = state.effects.values.filter { it.locked?.contains(id) == true }.flatMap { e ->
             e.mechanics.filterIsInstance<Mechanic.CopyOf>().filterNot { arcanum.engine.view.Copiable.isForm(it) }.map {
@@ -103,10 +130,7 @@ internal object GrantedMemory {
             Copying("${fixed.source}:${fixed.ability}", source.timestamp, fixed.values, copy.except, entering = false)
         }
         // CR 613.2a, 613.7: the latest one's values are those it has
-        val copy = copies.maxByOrNull { it.timestamp }?.takeIf { !it.entering } ?: return null
-        val copied = Copiable.exceptions(Copiable.copiedByEffect(copy.values ?: return copy.key, o.flipped), withoutAdded(copy.except))
-        val abilities = copied.faceUp.faces.getOrNull(origin.face)?.abilities ?: copied.gained
-        return copy.key.takeIf { origin.index < abilities.size }
+        return copies.maxByOrNull { it.timestamp }
     }
 
     private fun withoutAdded(except: List<CopyException>): List<CopyException> = except.mapNotNull { e ->

@@ -387,6 +387,13 @@ internal object Resolution {
         val meaning = if (fizzled) Meaning.Fizzled else Meaning.Resolved
         // reaudit cr 13, CR 112.2: its controller as it resolves, and what it does as theirs (before it leaves the Stack)
         val cause = causeOf(act, item)
+        // cr 50, CR 725.1b: the spell that ended the turn is exiled with everything else on the Stack: none of its later instructions (cipher, epic, paradigm)
+        // are followed, and nothing it does as it finishes resolving (an Adventure, an Omen, the graveyard) happens
+        if (!fizzled && act.state.turn.endingTurn && item.kind == StackItemKind.Spell && act.state.obj(item.id) != null) {
+            act.record(Change.StackItemRemoved(item, null, listOf(meaning)))
+            Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(Meaning.Exiled))))
+            return
+        }
         // CR 702.50a: epic's spell abilities, the last of the spell's instructions
         if (!fizzled) arcanum.engine.epic.Epic.resolves(act, item, cause.controller)
         // cr 37, CR 702.192a: paradigm's spell abilities, of a copy of the spell too
@@ -495,8 +502,6 @@ internal object Resolution {
     /** Where a resolved or fizzled spell's card goes: its owner's graveyard, unless the permission it was cast with says it goes elsewhere
      * whenever it leaves the Stack (flashback: exile, CR 702.34a); one it was cast without has no say (CR 702.138a). */
     private fun leavesTo(act: Act, item: StackItem): Zone {
-        // fin: CR 725.1b: the spell that ended the turn is exiled as it leaves
-        if (act.state.turn.endingTurn) return Zone.Exile
         val instead = act.state.effects[arcanum.engine.casting.Payment.leavesStackId(item.id)]?.mechanics.orEmpty().filterIsInstance<Mechanic.Replacement>()
             .firstOrNull { (it.event as? arcanum.api.EventPattern.ZoneChange)?.to == null }
         return instead?.modify.orEmpty().filterIsInstance<arcanum.api.Modification.ChangeDestination>().firstOrNull()?.to?.zone ?: Zone.Graveyard

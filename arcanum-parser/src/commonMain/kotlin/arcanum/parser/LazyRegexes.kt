@@ -5,6 +5,9 @@ package arcanum.parser
  * on a phone compiles nothing here that it doesn't use. Most other regexes are compiled as their object is first touched.
  */
 internal object LazyRegexes {
+    /** "Creature spells you cast …", "Each instant and sorcery spell you cast …" */
+    val SPELLS_YOU_CAST by lazy { Regex("""\bspells?\b[^."]*\byou cast\b""", RegexOption.IGNORE_CASE) }
+
     // Lists
     val AND_LIST by lazy { Regex(""",? and |, """) }
     val OR_LIST by lazy { Regex(""",? or |, """) }

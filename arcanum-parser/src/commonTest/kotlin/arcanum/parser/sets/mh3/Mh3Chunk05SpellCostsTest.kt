@@ -189,7 +189,7 @@ class Mh3Chunk05SpellCostsTest {
             At the beginning of your first main phase, you may discard a card. If you do, exile the top two cards of your library, then choose one of them. You may play that card this turn.
         """,
     ) parsesTo abilities(
-        static(has(Keyword.Convoke), affects = Objects.Each(and(not(creature), spellFilter, you, ObjectFilter.WasCast(from = Zone.Exile)))),
+        static(has(Keyword.Convoke), affects = Objects.Each(and(not(creature), spellFilter, ObjectFilter.WasCast(from = Zone.Exile, by = PlayerFilter.You)))),
         triggered(stepBegins(TurnStep.PrecombatMain, PlayerFilter.You),
             Step.Pay(cost(CostPart.Discard(CostObjects.Choose(cardFilter, count = n(1)))), payer = Players.You, mandatory = false, bind = "paid"),
             Step.If(Condition.Did("paid"), then = listOf(
@@ -215,7 +215,7 @@ class Mh3Chunk05SpellCostsTest {
         """,
     ) parsesTo abilities(
         Keyword.Lifelink,
-        static(has(Keyword.Affinity(sub("Aura"), "Auras")), affects = Objects.Each(and(enchantment, spellFilter, you))),
+        static(has(Keyword.Affinity(sub("Aura"), "Auras")), affects = Objects.Each(and(enchantment, spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
         triggered(youCast(and(sub("Aura"), spellFilter, ObjectFilter.Targets(Objects.Each(and(permanentFilter, you, modified))))), draw(1)),
     )
 

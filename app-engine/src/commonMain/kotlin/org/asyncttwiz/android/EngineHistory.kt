@@ -1152,14 +1152,15 @@ object EngineEventText {
         ArrayList<Named>().also { later -> laterAnswers(event, state, viewer, names, departed, sight, later); targets(later) }
         val changes = event.engine?.changes.orEmpty()
         // What resolved, and (HIS-288, owner 2026-12-15) what an answer's resolution countered, by its controller
-        changes.filterIsInstance<Change.StackItemRemoved>().map { it.item }.forEach { item ->
+        changes.filterIsInstance<Change.StackItemRemoved>().forEach { removed ->
+            val item = removed.item
             val shown = when (val id = item.id) {
                 is ObjectId.Card -> name(id, state, viewer, sight)
                 else -> item.snapshots.firstOrNull { it.id == item.source }?.characteristics?.name ?: name(item.source, state, viewer, sight)
             } ?: item.copyOf?.let { name(it, state, viewer, sight) }
-            // CR 112.2: its controller as it left the Stack, who may have gained control of the spell since it was cast
+            // CR 112.2: its controller as it left the Stack, who may have gained control of the spell, or of a copy of one, since it was put there
             val controller = changes.asSequence().filterIsInstance<Change.ZoneChange>().flatMap { it.moves }
-                .firstOrNull { it.before.id == item.id }?.seen?.controller ?: item.controller
+                .firstOrNull { it.before.id == item.id }?.seen?.controller ?: removed.seen?.controller ?: item.controller
             shown?.let { marks += EventTextMark(it, controller.value) }
         }
         // HIS-234: the cards exiled face up from a library are public: their owner's

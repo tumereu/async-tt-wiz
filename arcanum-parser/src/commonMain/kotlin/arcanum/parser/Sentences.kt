@@ -1959,8 +1959,16 @@ internal class Sentences(
         else -> null
     }.let { it as? Objects.Each }
 
+    /** The static ability [line] is. cr 50, CR 601.2i, 707.10: what spells "you cast" are given ("Creature spells you cast have offspring {2}", "… can't be
+     * countered") is for those you cast, whoever controls them, not for a copy, which isn't cast. */
+    private fun static(line: String): Ability? = staticAbility(line)?.let { ability ->
+        val each = ((ability as? Ability.Static)?.affects as? Affected.Objects)?.objects as? Objects.Each
+        if (each == null || !LazyRegexes.SPELLS_YOU_CAST.containsMatchIn(line) || (ability as Ability.Static).mechanics.any { it !is Mechanic.GainAbilities && it != Mechanic.CantBeCountered }) ability
+        else ability.copy(affects = Affected.Objects(Objects.Each(Filters.castByYou(each.filter))))
+    }
+
     /** "As this land enters, you may pay 2 life. If you don't, it enters tapped." (CR 614.12, 118.12a) */
-    private fun static(line: String): Ability? {
+    private fun staticAbility(line: String): Ability? {
         mechanicStatic(line)?.let { return it }
         damageMultiplied(line)?.let { return it } // soi
         oriStatic(line)?.let { return it } // ori
@@ -8657,7 +8665,7 @@ internal class Sentences(
             val spells = Filters.all(Filters.noun("${kind}spell${m.groupValues[2]}") ?: return@let, ObjectFilter.ControlledBy(PlayerFilter.You))
             val mana = ManaCost.parse(m.groupValues[3]) ?: return@let
             return listOf(Ability.Static(listOf(Mechanic.CostChange(spells, arcanum.api.CostChange.Less(mana, Value.Fixed(1)))), affects = Affected.Objects(Objects.Self)),
-                Ability.Static(listOf(Mechanic.CantBeCountered), affects = Affected.Objects(Objects.Each(spells))))
+                Ability.Static(listOf(Mechanic.CantBeCountered), affects = Affected.Objects(Objects.Each(Filters.castByYou(spells)))))
         }
         return null
     }
@@ -9267,7 +9275,7 @@ internal class Sentences(
         // war chunk 03: Domri, Anarch of Bolas: "Creature spells you cast this turn can't be countered." (a rule for the rest of the turn, not a
         // change of characteristics: spells cast after it resolves too, CR 101.2, 611.2c)
         War.SPELLS_YOU_CAST_THIS_TURN_CANT_BE_COUNTERED.matchEntire(sentence)?.let { m ->
-            val spells = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() } + " you cast") ?: return null
+            val spells = Filters.castByYou(Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() } + " you cast") ?: return null)
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeCountered), Affected.Objects(Objects.Each(spells)), arcanum.api.Duration.EndOfTurn)))
         }
         return null

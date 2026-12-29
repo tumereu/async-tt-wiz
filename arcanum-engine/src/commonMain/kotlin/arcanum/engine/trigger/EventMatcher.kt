@@ -700,7 +700,9 @@ internal object EventMatcher {
             .flatMap { it.attackers }.filter { it in wasBlocked }.toSet()
         return c.after?.attackers.orEmpty().filter { it.blocked && it.id !in alreadySo && e.matches(pattern.attacker, it.id) }.flatMap { a ->
             val blockers = c.after?.blockers.orEmpty().filter { a.id in it.attackers && e.matches(pattern.blocker, it.id) }.map { it.id }
-            if (blockers.isEmpty()) emptyList() else listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(a.id)), RoleObjects(EventRole.OtherCombatant, blockers))))
+            // cr 49, CR 509.3c: "becomes blocked" by whatever blocked it, also blockers that left combat before the last declaration, or an effect
+            if (blockers.isEmpty() && pattern.blocker != ObjectFilter.Any) return@flatMap emptyList()
+            listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(a.id))) + listOfNotNull(blockers.takeIf { it.isNotEmpty() }?.let { RoleObjects(EventRole.OtherCombatant, it) })))
         }
     }
 

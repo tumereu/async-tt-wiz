@@ -349,7 +349,7 @@ internal object Effects {
                         arcanum.engine.action.Phasing.unattachFromGone(act.recorder, it)
                         Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
                         arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
-                        arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
+                        arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOutWhile.KEY, null)?.let(act::record)
                         arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(act::record)
                     }
                     // m21: what phased out with them phases in with them (CR 702.26g)

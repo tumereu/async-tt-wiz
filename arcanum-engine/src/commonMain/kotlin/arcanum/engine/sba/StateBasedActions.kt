@@ -29,6 +29,7 @@ import arcanum.engine.decision.Decision
 import arcanum.engine.query.Context
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.heldPhasedOutWhile
 import arcanum.engine.state.TargetRef
 
 /**
@@ -40,8 +41,8 @@ internal object StateBasedActions {
     /** Performs every state-based action that applies, once (CR 704.3); [Progress.Done] when none did. */
     fun check(recorder: Recorder): Progress = run(recorder, emptyList())
 
-    fun resume(recorder: Recorder, continuation: Continuation.StateBased, answer: Answer): Progress =
-        run(recorder, continuation.answers + answer)
+    fun resume(recorder: Recorder, continuation: Continuation.StateBased, answer: Answer?): Progress =
+        run(recorder, continuation.answers + listOfNotNull(answer))
 
     private fun run(recorder: Recorder, answers: List<Answer>): Progress {
         val mark = recorder.changes.size
@@ -60,14 +61,19 @@ internal object StateBasedActions {
     /**
      * one sweep: a "for as long as" effect ends once its condition no longer holds, and stays ended (CR 611.2b). The view judges the condition
      * before applying the layers, so a condition another effect falsifies ("for as long as you control this creature" after an opponent gains
-     * control of it, CR 613.1b) is judged here with every continuous effect applied.
+     * control of it, CR 613.1b) is judged here with every continuous effect applied. cr 49: so does what holds a permanent phased out ([arcanum.engine.action.Phasing.heldWhile]).
      */
     private fun endLapsedDurations(act: Act) {
         val state = act.state
         val lasting = state.effects.values.filter { it.duration is arcanum.api.Duration.AsLongAs }
-        if (lasting.isEmpty()) return
+        // cr 49: "It can't phase in for as long as you control this Saga", kept on what is held
+        val held = state.battlefield.filter { state.obj(it)?.heldPhasedOutWhile != null }
+        if (lasting.isEmpty() && held.isEmpty()) return
         val board = arcanum.engine.query.ViewBoard(state, act.view())
         lasting.filter { !arcanum.engine.view.Layers.active(state, board, it) }.forEach { act.record(arcanum.engine.change.Change.EffectRemoved(it)) }
+        held.filter { !arcanum.engine.action.Phasing.heldWhile(state, board, it) }.forEach { id ->
+            arcanum.engine.change.Changes.status(state, id, arcanum.engine.state.ObjectStatus.HeldPhasedOutWhile.KEY, null)?.let(act::record)
+        }
     }
 
     private fun once(act: Act) {

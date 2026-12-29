@@ -292,7 +292,7 @@ class MshChunk11BlueMoreTest {
         Keyword.Flash,
         Keyword.Flying,
         triggered(entersSelf, tapIt(target("creature")),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.LoseAbilities()), arcanum.api.Affected.Objects(target("creature")), Duration.UntilLeaves(Objects.Self))),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.LoseAbilities()), arcanum.api.Affected.Objects(target("creature")), Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))),
             targets = listOf(slot("creature", creature, min = 0)), abilityWord = "Wasp's Sting"),
     )
 

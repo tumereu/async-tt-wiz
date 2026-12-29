@@ -8966,7 +8966,7 @@ internal class Sentences(
                 EventPattern.CountersPut(ObjectFilter.Is(creature), null)
             }
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(event, modify = listOf(Modification.Skip))), affects = null,
-                duration = arcanum.api.Duration.UntilLeaves(Objects.Self))))
+                duration = WHILE_IT_REMAINS)))
         }
         return null
     }
@@ -11138,6 +11138,11 @@ internal class Sentences(
         return null
     }
 
+    // cr 49
+    /** "for as long as this creature remains on the battlefield": such an effect ends as this phases out too, and has ended for good (CR 611.2b, 702.26f),
+     * which one "until this creature leaves the battlefield" ([arcanum.api.Duration.UntilLeaves], CR 610.3) doesn't. */
+    private val WHILE_IT_REMAINS = arcanum.api.Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Battlefield)))
+
     /** thb: several sentences read as one. */
     /** eld: wordings of several sentences read as one; regexes in [Eld]. */
     private fun eldWhole(text: String, context: Context): List<Step>? {
@@ -11147,7 +11152,7 @@ internal class Sentences(
         Eld.CHOOSE_TARGET_FOR_AS_LONG_AS_REMAINS.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             context.it = target
-            val duration = arcanum.api.Duration.UntilLeaves(Objects.Self)
+            val duration = WHILE_IT_REMAINS
             return m.groupValues[3].split(Eld.INSTRUCTION_LIST).flatMap { part ->
                 val about = part.replace(Eld.THAT_PERMANENT, "it")
                 val steps = effect(about.replaceFirstChar { it.uppercase() } + " until end of turn.", context) ?: return null
@@ -26687,7 +26692,7 @@ internal class Sentences(
         // hob chunk 04: "Prevent all damage that would be dealt by up to one target creature for as long as this Saga remains on the
         // battlefield." (CR 615)
         Hob.FOR_AS_LONG_AS_REMAINS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val duration = arcanum.api.Duration.UntilLeaves(Objects.Self)
+            val duration = WHILE_IT_REMAINS
             Hob.PREVENT_ALL_DAMAGE_DEALT_BY.matchEntire(m.groupValues[1])?.let { p ->
                 val target = context.target(Filters.slotName(p.groupValues[2]), Filters.noun(p.groupValues[2]) ?: return null)
                 if (p.groupValues[1].isNotEmpty()) context.targets[context.targets.lastIndex] = context.targets.last().copy(min = Value.Fixed(0))
@@ -31383,7 +31388,7 @@ internal class Sentences(
             val source = Objects.Where(Objects.Bound("countered source"), Filters.all(ObjectFilter.Or(kinds), ObjectFilter.InZone(Zone.Battlefield)))
             return steps.dropLast(1) + Step.Bind(Objects.SourceOf(counter.objects), "countered source") + steps.last() +
                 Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(counter.objects, ObjectFilter.InZone(Zone.Stack))), then = listOf(
-                    Step.Do(Effect.ApplyMechanics(listOf(Mechanic.LoseAbilities()), Affected.Objects(source), arcanum.api.Duration.UntilLeaves(Objects.Self)))))
+                    Step.Do(Effect.ApplyMechanics(listOf(Mechanic.LoseAbilities()), Affected.Objects(source), WHILE_IT_REMAINS))))
         }
         // lci chunk 09: "Each player sacrifices all other creatures they control. Then each player returns all creature cards from their graveyard
         // that weren't put there this way to the battlefield." (the sacrificed cards are the new objects in the graveyards, CR 400.7; each card
@@ -31557,7 +31562,7 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(
                 Mechanic.SetTypes(add = listOf(CardType.Artifact), addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(m.groupValues[2]))),
                     replaceTypes = true, replaceSubtypes = true),
-                Mechanic.LoseAbilities(), Mechanic.GainAbilities(listOf(granted))), Affected.Objects(chosen), arcanum.api.Duration.UntilLeaves(Objects.Self))))
+                Mechanic.LoseAbilities(), Mechanic.GainAbilities(listOf(granted))), Affected.Objects(chosen), WHILE_IT_REMAINS)))
         }
         // lci chunk 07: "Return to the battlefield target nonland permanent card in your graveyard with mana value less than or equal to …" (the
         // same as "Return target … from your graveyard to the battlefield")
@@ -37997,7 +38002,7 @@ internal class Sentences(
             context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(0), max = Value.Fixed(mshN(m.groupValues[1]) ?: return null),
                 totalAtMost = arcanum.api.Choice.TotalLimit(arcanum.api.NumericProperty.ManaValue, Value.Fixed(m.groupValues[3].toInt())))
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(Objects.Target(name)),
-                arcanum.api.Duration.UntilLeaves(Objects.Self))))
+                WHILE_IT_REMAINS)))
         }
         // msh chunk 09: "Choose odd or even." / "Destroy each other creature with mana value of the chosen quality." (zero is even)
         if (Msh.CHOOSE_ODD_OR_EVEN.matches(sentence))
@@ -45740,7 +45745,7 @@ internal class Sentences(
             val name = mh2NewSlotName(context, m.groupValues[1])
             context.targets += mh2Slot(name, noun)
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(m.groupValues[2]))),
-                replaceSubtypes = true)), Affected.Objects(Objects.Target(name)), arcanum.api.Duration.UntilLeaves(Objects.Self))))
+                replaceSubtypes = true)), Affected.Objects(Objects.Target(name)), WHILE_IT_REMAINS)))
         }
         // mh2 chunk 03: "X target creatures gain flying until end of turn." (X announced, CR 107.3a)
         Mh2.X_TARGET_GAIN_UNTIL_EOT.matchEntire(sentence)?.takeIf { announcedX }?.let { m ->

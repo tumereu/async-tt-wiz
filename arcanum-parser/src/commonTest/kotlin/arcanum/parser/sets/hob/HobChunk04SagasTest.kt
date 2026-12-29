@@ -97,10 +97,10 @@ class HobChunk04SagasTest {
             III, IV — Draw a card.
         """,
     ) parsesTo abilities(
-        chapter(1, Step.Do(Effect.ApplyMechanics(listOf(has(Keyword.Hexproof)), Affected.Objects(target("creature")), Duration.UntilLeaves(Objects.Self))),
+        chapter(1, Step.Do(Effect.ApplyMechanics(listOf(has(Keyword.Hexproof)), Affected.Objects(target("creature")), Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))),
             targets = listOf(slot("creature", creatureYouControl))),
         chapter(2, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(target("creature")), RecipientFilter()))), null,
-            Duration.UntilLeaves(Objects.Self))), targets = listOf(slot("creature", creature, min = 0))),
+            Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))), targets = listOf(slot("creature", creature, min = 0))),
         chapters(listOf(3, 4), draw(1)),
     )
 

@@ -7064,6 +7064,30 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(card, Destination(Zone.Battlefield, tapped = true, controller = Players.You, attacking = arcanum.api.AttackTarget.Chosen),
                 postBind = "returned")))
         }
+        return frfEffect(sentence, context)
+    }
+
+    /** frf: single-sentence effects; regexes in [Frf]. */
+    private fun frfEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 01: Cloudform: no duration, so for as long as it stays (CR 611.2a); still an enchantment (CR 205.3h)
+        Frf.BECOMES_AN_AURA.matchEntire(sentence)?.takeIf { m ->
+            isSelf(m.groupValues[1]) || m.groupValues[1].equals("it", ignoreCase = true) && (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self)
+        }?.let { m ->
+            val enchant = OracleParser.keyword(m.groupValues[2].replaceFirstChar { it.uppercase() }) as? arcanum.api.Keyword.Enchant ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype("Aura")))),
+                Mechanic.GainAbilities(listOf(enchant))), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
+        }
+        // chunk 01: Write into Being: which card, then top or bottom, chosen as it resolves (CR 608.2d); with one card in the library there is no other
+        if (Frf.MANIFEST_ONE_PUT_OTHER_TOP_OR_BOTTOM.matches(sentence)) context.seen?.let { seen ->
+            val other = Objects.Except(Objects.Bound(seen), Objects.Bound("chosen"))
+            fun put(position: Int) = listOf(Step.Do(Effect.Move(other, Destination(Zone.Library, libraryPosition = position))))
+            return listOf(
+                Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = Objects.Bound(seen)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Action(arcanum.api.KeywordAction.Manifest(Value.Fixed(1), cards = Objects.Bound("chosen")))),
+                Step.If(arcanum.api.Condition.ObjectMatches(other, ObjectFilter.InZone(Zone.Library)), then = listOf(
+                    Step.Choose(arcanum.api.Choice.Option(listOf("top", "bottom")), bind = "position", chooser = Players.You),
+                    Step.If(arcanum.api.Condition.Chose("position", "top"), then = put(0), otherwise = put(-1)))))
+        }
         return null
     }
 
@@ -22238,8 +22262,12 @@ internal class Sentences(
             // ogw chunk 01: Visions of Brutality, "Whenever enchanted creature deals damage, its controller loses that much life." (as much as was dealt)
             if (m.groupValues[1] == "loses that much life") ogwDamageAmount(context)?.let { return listOf(Step.Do(Effect.LoseLife(player, it))) }
             // mid chunk 08: "Its controller investigates." after destroying a target (that player creates the Clue, CR 701.16a)
-            if (m.groupValues[1] == "investigates") return listOf(Step.ForEach(arcanum.api.Each.Players(player), "player",
-                listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Investigate(Value.Fixed(1))))), together = true))
+            // frf chunk 01: "Its controller manifests the top card of their library." (that player's card, under their control, CR 701.40a, 110.2a)
+            when (m.groupValues[1]) {
+                "investigates" -> arcanum.api.KeywordAction.Investigate(Value.Fixed(1))
+                "manifests the top card of their library" -> arcanum.api.KeywordAction.Manifest(Value.Fixed(1))
+                else -> null
+            }?.let { return listOf(Step.ForEach(arcanum.api.Each.Players(player), "player", listOf(Step.Do(Effect.Action(it))), together = true)) }
         }
         // rtr chunk 02: "Until end of turn, target creature gets +1/+0 and gains first strike and lifelink." and the other
         // wordings of a pump the shared rules don't read (layers 6, 7c; CR 611.2c)
@@ -31641,12 +31669,15 @@ internal class Sentences(
                     Destination(Zone.Library, libraryPosition = -1, randomOrder = m.groupValues[3] == "a random"))))
         }
         // mkm chunk 07: "cloak the top card of your library, then attach this Equipment to it.": "it" is the cloaked permanent (CR 701.58a, 701.3a)
-        Mkm.THEN_ATTACH_TO_IT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+        // frf chunk 01: whatever is said about "it" next, of a manifested one too ("then put X +1/+1 counters on it", CR 701.40a, 608.2c)
+        Mkm.FACE_DOWN_THEN_ABOUT_IT.matchEntire(sentence)?.let { m ->
+            val before = context.it
             val first = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return@let
-            val action = ((first.singleOrNull() as? Step.Do)?.effect as? Effect.Action)?.takeIf {
-                it.action is arcanum.api.KeywordAction.Cloak || it.action is arcanum.api.KeywordAction.Manifest } ?: return@let
-            return listOf(Step.Do(action.copy(bind = "cloaked")),
-                Step.Do(Effect.Attach(Objects.Self, arcanum.api.Recipients(objects = Objects.Bound("cloaked")))))
+            val action = (first.singleOrNull() as? Step.Do)?.effect as? Effect.Action ?: return@let
+            val name = if (action.action is arcanum.api.KeywordAction.Cloak) "cloaked" else MANIFESTED
+            context.it = Objects.Bound(name)
+            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: run { context.it = before; return@let }
+            return listOf(Step.Do(action.copy(bind = name))) + then
         }
         // mkm chunk 07: "Turn target face-down creature face up." (CR 708.8)
         Mkm.TURN_TARGET_FACE_UP.matchEntire(sentence)?.let { m ->
@@ -31719,12 +31750,25 @@ internal class Sentences(
             return listOf(Step.May(listOf(Step.Do(Effect.Cast(card, PlayKind.Cast, withoutPaying = true, caster = Players.You))), player = Players.You))
         }
         // mkm chunk 07: "Exile any number of face-up creatures you control with disguise in a face-down pile, shuffle that pile, then cloak them."
-        // (chosen as it resolves; exiled face down and shuffled so no one else knows which is which, then each cloaked, CR 701.58a, e)
-        Mkm.EXILE_FACE_DOWN_PILE_CLOAK.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1]) ?: return@let
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
-                Step.Do(Effect.Action(arcanum.api.KeywordAction.Cloak(Value.Count(Objects.Bound("exiled")), cards = Objects.Bound("exiled")))))
+        // (chosen as it resolves; exiled face down and shuffled so no one knows which is which, CR 701.24a, then each cloaked, CR 701.58a, e)
+        // frf chunk 01: also all of a graveyard's cards, or "it and the top card of your library", and "manifest those cards" (CR 701.40a): the pile's
+        // cards, so none a replacement effect kept out of exile (CR 614.6)
+        Mkm.EXILE_FACE_DOWN_PILE_THEN.matchEntire(sentence)?.let { m ->
+            fun exiledBy(what: String) = ((effect("Exile $what.", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.Move)?.objects
+            val what = m.groupValues[1]
+            val chosen = if (!what.startsWith("any number of ")) null else Step.Choose(arcanum.api.Choice.Objects(
+                Filters.noun(what.removePrefix("any number of ")) ?: return@let, Value.Fixed(0), null), bind = "chosen", chooser = Players.You)
+            val objects = when {
+                chosen != null -> Objects.Bound("chosen")
+                what.startsWith("it and ") -> Objects.Union(listOf(itSubject(context), exiledBy(what.removePrefix("it and ")) ?: return@let))
+                else -> exiledBy(what) ?: return@let
+            }
+            val pile = Objects.Bound("exiled")
+            context.it = null
+            return listOfNotNull(chosen,
+                Step.Do(Effect.Move(objects, Destination(Zone.Exile, faceDown = true, randomOrder = true), postBind = pile.name, arrivedOnly = true)),
+                Step.Do(Effect.Action(if (m.groupValues[2] == "cloak") arcanum.api.KeywordAction.Cloak(Value.Count(pile), cards = pile)
+                    else arcanum.api.KeywordAction.Manifest(Value.Count(pile), cards = pile))))
         }
         // mkm chunk 07: "you mill two cards" (CR 701.17a)
         Mkm.YOU_MILL.matchEntire(sentence)?.let { m -> return effect("Mill ${m.groupValues[1]}", context) ?: return@let }

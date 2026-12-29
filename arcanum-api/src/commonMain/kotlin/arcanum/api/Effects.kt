@@ -614,7 +614,8 @@ data class Destination(
     val attachedTo: Recipients? = null,
     /** Onto the battlefield transformed / with its back face up. */
     val transformed: Boolean = false,
-    /** Put into the library in a random order (several cards). */
+    /** Put into the library in a random order (several cards), or (frf) into another zone as a shuffled face-down pile (CR 701.24a): the names
+     * [Effect.Move] gives the moved objects list them in that order, so nothing done with them afterwards follows the order they had. */
     val randomOrder: Boolean = false,
     /** Enters the battlefield with these counters ("return it with a -1/-1 counter on it", CR 122.6). */
     val counters: List<CountersToPut> = emptyList(),

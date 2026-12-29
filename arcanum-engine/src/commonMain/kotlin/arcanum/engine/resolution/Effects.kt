@@ -1089,13 +1089,13 @@ internal object Effects {
         if (batch != null) {
             // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile
             // a creature card they revealed this way until Valki leaves the battlefield", CR 101.4)
-            batch += Batched(scope, moves, effect.postBind, then = { result -> arrived(scope, effect, ids, spellCopies, result); moved(scope, effect, from, moves.flatMap { result.all(it.id) }, arranged) })
+            batch += Batched(scope, moves, effect.postBind, then = { result -> arrived(scope, effect, ordered, spellCopies, result); moved(scope, effect, from, moves.flatMap { result.all(it.id) }, arranged) })
             return
         }
         val moved = act.keepingOnTop(effect.keptOnTop?.let { scope.objects(it) }.orEmpty()) { Actions.move(act, scope.cause, moves) }
         val after = moves.flatMap { moved.all(it.id) }
         scope.bind(effect.postBind, NamedValue.Objects(after))
-        arrived(scope, effect, ids, spellCopies, moved)
+        arrived(scope, effect, ordered, spellCopies, moved)
         moved(scope, effect, from, after, arranged)
     }
 

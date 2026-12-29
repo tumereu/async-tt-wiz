@@ -6876,7 +6876,69 @@ internal class Sentences(
             val each = Filters.noun(m.groupValues[3]) ?: return null
             return steps.dropLast(1) + Step.Do(move.copy(postBind = name)) + Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(each)), amount, Objects.Self))
         }
-        return null
+        return aboutThoseCounted(sentence, steps, context)
+    }
+
+    /**
+     * dtk fixes 3: "Draw a card for each creature you control with a +1/+1 counter on it. Those creatures gain indestructible until end of turn.": the
+     * objects the last instruction counted (or took a total of), whatever it does with the number. That number is found once, as the instruction is
+     * followed, and carrying it out may change what would be counted (a draw replaced with counters put or a creature created), so the group is named
+     * before it and never looked for again (CR 608.2c, 608.2h). Not read when "those" could be other objects of that instruction too: ones it acts
+     * on, several targets, or tokens it creates.
+     */
+    private fun aboutThoseCounted(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        val tapping = Dtk.TAP_THOSE.matchEntire(sentence)
+        val doing = Dtk.THOSE_DO.matchEntire(sentence)
+        val noun = tapping?.groupValues?.get(2) ?: doing?.groupValues?.get(1) ?: return null
+        val last = steps.lastOrNull() ?: return null
+        // "If …, draw a card for each …. Those creatures gain …": part of what the condition is about
+        if (last is Step.If) return if (last.otherwise.isNotEmpty()) null
+            else aboutThoseCounted(sentence, last.then, context)?.let { steps.dropLast(1) + last.copy(then = it) }
+        val counting = (last as? Step.Do)?.effect ?: return null
+        if (groupActedOn(last) != null || context.targets.any { it.what is TargetKind.Objects && it.max != Value.Fixed(1) }) return null
+        val kind = Filters.noun(noun) ?: return null
+        fun parts(filter: ObjectFilter): List<ObjectFilter> = if (filter is ObjectFilter.And) filter.all.flatMap(::parts) else listOf(filter)
+        if (counting is Effect.CreateToken) {
+            val made = when (val token = counting.token) {
+                is arcanum.api.TokenSpec.Defined -> token.face
+                is arcanum.api.TokenSpec.Predefined -> arcanum.api.PredefinedTokens.face(token.name)
+                is arcanum.api.TokenSpec.CopyOf -> null
+            }?.types ?: return null
+            val type = ((kind as? ObjectFilter.Type)?.cardType as? arcanum.api.CardTypeRef.Literal)?.cardType ?: return null
+            if (type in made) return null
+        }
+        val json = kotlinx.serialization.json.Json
+        val counted = mutableSetOf<JsonElement>()
+        fun find(e: JsonElement) {
+            when (e) {
+                is JsonArray -> e.forEach(::find)
+                is JsonObject -> {
+                    if (e["type"] == TYPE_COUNT || e["type"] == TYPE_OF) (e["objects"] as? JsonObject)?.takeIf { it["type"] == TYPE_EACH }?.let { counted += it }
+                    // not what an ability of a token it creates counts
+                    e.forEach { (key, value) -> if (key != "token") find(value) }
+                }
+                else -> {}
+            }
+        }
+        find(json.encodeToJsonElement(Step.serializer(), last))
+        val group = counted.singleOrNull()?.let { json.decodeFromJsonElement(Objects.serializer(), it) as? Objects.Each } ?: return null
+        val named = parts(group.filter)
+        if (named.any { it is ObjectFilter.InZone && it.zone != Zone.Battlefield } || noun != "permanents" && !named.containsAll(parts(kind))) return null
+        val those = Objects.Bound("those")
+        val then = when {
+            tapping?.groupValues?.get(1) == "Tap" -> Effect.Tap(those)
+            tapping != null -> Effect.Untap(those)
+            else -> {
+                // what happens to them reads as it does of any group
+                val before = context.it to context.that
+                val read = effect("Permanents you control ${doing!!.groupValues[2]}", context)
+                context.it = before.first; context.that = before.second
+                val applied = (read?.singleOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
+                if ((applied.affects as? Affected.Objects)?.objects !is Objects.Each) return null
+                applied.copy(affects = Affected.Objects(those))
+            }
+        }
+        return steps.dropLast(1) + Step.Bind(group, "those") + last + Step.Do(then)
     }
 
     /** soi: single-sentence effects; regexes in [Soi]. */
@@ -18132,7 +18194,9 @@ internal class Sentences(
         // gtc chunk 09: "Untap that creature." / "Untap those creatures."; neo chunk 07: "Tap that creature." (in a becomes-attached trigger the
         // creature attached to, CR 701.3a)
         Gtc.UNTAP_THAT.matchEntire(sentence)?.let { m ->
-            val objects = gtcSubject(if (m.groupValues[2] == "those creatures") "it" else "That creature", context) ?: return null
+            // dtk fixes 3: "those creatures" are never this one object
+            val objects = gtcSubject(if (m.groupValues[2] == "those creatures") "it" else "That creature", context)
+                ?.takeIf { it != Objects.Self || m.groupValues[2] != "those creatures" } ?: return null
             return listOf(Step.Do(if (m.groupValues[1] == "Tap") Effect.Tap(objects) else Effect.Untap(objects)))
         }
         // gtc chunk 03: "pay any amount of life." (CR 119.4, 107.1b: any number from 0 up to your life total)
@@ -24867,6 +24931,8 @@ internal class Sentences(
         val TYPE_COPY = JsonPrimitive("copy")
         val TYPE_WHERE = JsonPrimitive("where")
         val TYPE_COUNT = JsonPrimitive("count")
+        val TYPE_OF = JsonPrimitive("of")
+        val TYPE_EACH = JsonPrimitive("each")
         val TYPE_DELAYED_TRIGGER = JsonPrimitive("delayed-trigger")
         /** A number, a quality, a condition, the controller and a copy of objects. */
         val LOOKED_AT = listOf("of", "count-distinct", "object-is", "controller-of", "copy").map { JsonPrimitive(it) }
@@ -41290,9 +41356,8 @@ internal class Sentences(
                 finModify(sentence, last.then, context)?.let { return steps.dropLast(1) + last.copy(then = it) }
             }
             val lastEffect = (steps.lastOrNull() as? Step.Do)?.effect
-            // fdn chunk 09: also after "Draw a card for each creature you control with …": the creatures counted
-            val group = (lastEffect as? Effect.PutCounters)?.objects
-                ?: ((lastEffect as? Effect.Draw)?.count as? Value.Count)?.objects ?: return null
+            // dtk fixes 3: after "Draw a card for each creature you control with …", see [aboutThoseCounted]
+            val group = (lastEffect as? Effect.PutCounters)?.objects ?: return null
             if (group !is Objects.Each) return null
             val granted = keywords(m.groupValues[1]) ?: return null
             return steps + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(granted)), arcanum.api.Affected.Objects(group),

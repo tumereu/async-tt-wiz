@@ -436,4 +436,64 @@ class DtkFixesScenariosTest {
         expect { alice.hand.size shouldBe 1 }
         assertTrue(state.battlefield.isEmpty())
     }
+
+    // ---- "Those creatures" are the ones counted, as they were then
+
+    private val muster = Cards.invent("Muster the Tended", "{0}", "Instant",
+        "Draw a card for each creature you control with a +1/+1 counter on it. Those creatures gain indestructible until end of turn.")
+    private val growth = Cards.invent("Hoard of Second Growth", "{2}{G}", "Enchantment", "If you would draw a card, put a +1/+1 counter on each creature you control instead.")
+    private val withering = Cards.invent("Font of Withering", "{2}{B}", "Enchantment", "If you would draw a card, remove a +1/+1 counter from each creature you control instead.")
+    private val spoils = Cards.invent("Spoils for the Host", "{0}", "Sorcery", "Create a Treasure token for each creature you control. Those creatures gain haste until end of turn.")
+    private val warren = Cards.invent("Warren of Plenty", "{2}{G}", "Enchantment",
+        "If one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.")
+    private val elk = Cards.invent("DtkFix Tended Elk", "{1}{G}", "Creature — Elk", "", "2/2")
+
+    // CR 608.2c, 608.2h, 614.6: the bear has no counter as the creatures are counted; the replaced draw gives it one, but it isn't one of those creatures
+    @Test
+    fun aCreatureGivenACounterByTheReplacedDrawIsNotOneOfThose() = scenario(players = 3) {
+        stock()
+        alice.battlefield(growth, bear)
+        alice.battlefield(elk, counters = listOf(p1p1 to 1))
+        alice.hand(muster)
+        alice.casts(muster)
+        playOut()
+        expect {
+            alice.hand.size shouldBe 0
+            elk.counters(p1p1) shouldBe 2
+            bear.counters(p1p1) shouldBe 1
+            elk hasKeyword Keyword.Indestructible.kind
+            bear lacksKeyword Keyword.Indestructible.kind
+        }
+    }
+
+    // CR 608.2c, 608.2h, 614.6: the elk was counted, so it gains indestructible though the replaced draw took its only counter
+    @Test
+    fun aCreatureWhoseCounterTheReplacedDrawTookIsStillOneOfThose() = scenario(players = 3) {
+        stock()
+        alice.battlefield(withering, bear)
+        alice.battlefield(elk, counters = listOf(p1p1 to 1))
+        alice.hand(muster)
+        alice.casts(muster)
+        playOut()
+        expect {
+            alice.hand.size shouldBe 0
+            elk.counters(p1p1) shouldBe 0
+            elk hasKeyword Keyword.Indestructible.kind
+            bear lacksKeyword Keyword.Indestructible.kind
+        }
+    }
+
+    // CR 608.2c, 614.1a: a creature created along with the Treasures wasn't counted for them
+    @Test
+    fun aCreatureCreatedWithTheTokensIsNotOneOfThose() = scenario(players = 3) {
+        stock()
+        alice.battlefield(warren, bear)
+        alice.hand(spoils)
+        alice.casts(spoils)
+        playOut()
+        expect {
+            bear hasKeyword Keyword.Haste.kind
+            "Squirrel Token" lacksKeyword Keyword.Haste.kind
+        }
+    }
 }

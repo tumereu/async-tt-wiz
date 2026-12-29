@@ -1,5 +1,6 @@
 package arcanum.parser.sets.dtk
 
+import arcanum.api.Ability
 import arcanum.api.Affected
 import arcanum.api.Choice
 import arcanum.api.Condition
@@ -17,13 +18,17 @@ import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
+import arcanum.api.Recipients
 import arcanum.api.Step
 import arcanum.api.TurnStep
 import arcanum.api.Zone
+import arcanum.parser.OracleCard
+import arcanum.parser.OracleParser
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /** DTK fixes: other sets' cards that read since the set's wordings (a creature put in for a turn, permanents turned face down, names repeated), and what
  * blitz and evoke cost you pay. */
@@ -169,4 +174,78 @@ class DtkFixesTest {
         pt = "2/2",
         text = "Evoke costs you pay cost {2} less.",
     ) parsesTo abilities(twoLess(Keyword.Evoke.Kind))
+
+    // ---- "Those creatures" after an instruction that counted them (CR 608.2c, 608.2h): named before it, whatever it does with the number
+
+    private val those = Objects.Bound("those")
+    private fun thoseAre(filter: ObjectFilter): Step = Step.Bind(Objects.Each(filter), "those")
+    private val withCounter = and(creatureYouControl, ObjectFilter.HasCounter(p1p1, 1))
+
+    @Test
+    fun thoseCreaturesAreTheOnesTheDrawCounted() = card(
+        name = "Muster the Tended",
+        cost = "{2}{G}",
+        type = "Instant",
+        text = "Draw a card for each creature you control with a +1/+1 counter on it. Those creatures gain indestructible until end of turn.",
+    ) parsesTo abilities(
+        spell(thoseAre(withCounter), doing(Effect.Draw(Players.You, count(withCounter))), gains(those, Keyword.Indestructible)),
+    )
+
+    @Test
+    fun thoseCreaturesAreTheOnesTheLifeGainCounted() = card(
+        name = "Ledger of Kind Deeds",
+        cost = "{2}{W}",
+        type = "Instant",
+        text = "You gain 1 life for each creature you control with a +1/+1 counter on it. Those creatures get +1/+1 and gain trample until end of turn.",
+    ) parsesTo abilities(
+        spell(thoseAre(withCounter), doing(Effect.GainLife(Players.You, count(withCounter))), pump(those, 1, 1, has(Keyword.Trample))),
+    )
+
+    @Test
+    fun thoseCreaturesAreTheOnesTheDamageCounted() = card(
+        name = "Volley of the Vanguard",
+        cost = "{2}{R}",
+        type = "Instant",
+        text = "This spell deals damage to target opponent equal to the number of attacking creatures you control. Those creatures gain lifelink until end of turn.",
+    ) parsesTo abilities(
+        spell(thoseAre(and(attacking, creatureYouControl)), damage(count(and(attacking, creatureYouControl)), Recipients(players = Players.Target("opponent"))),
+            gains(those, Keyword.Lifelink), targets = listOf(targetOpponent)),
+    )
+
+    @Test
+    fun thoseCreaturesAreTheOnesTheTokensAreFor() = card(
+        name = "Spoils for the Host",
+        cost = "{2}{R}",
+        type = "Sorcery",
+        text = "Create a Treasure token for each creature you control. Those creatures gain haste until end of turn.",
+    ) parsesTo abilities(
+        spell(thoseAre(creatureYouControl), createTreasure(count(creatureYouControl)), gains(those, Keyword.Haste)),
+    )
+
+    @Test
+    fun thoseTokensAreTheOnesTheDrawCounted() = card(
+        name = "Roll Call of Tokens",
+        cost = "{2}{U}",
+        type = "Sorcery",
+        text = "Draw a card for each creature token you control. Those tokens gain flying until end of turn. Untap those creatures.",
+    ) parsesTo abilities(
+        spell(thoseAre(and(creature, token, you)), doing(Effect.Draw(Players.You, count(and(creature, token, you)))), gains(those, Keyword.Flying), untapIt(those)),
+    )
+
+    @Test
+    fun thosePermanentsAreTheOnesCountedAndCanBeUntapped() = card(
+        name = "Rest for the Weary Host",
+        cost = "{2}{W}",
+        type = "Sorcery",
+        text = "You gain 1 life for each tapped artifact you control. Untap those permanents.",
+    ) parsesTo abilities(
+        spell(thoseAre(and(tapped, artifact, you)), doing(Effect.GainLife(Players.You, count(and(tapped, artifact, you)))), untapIt(those)),
+    )
+
+    // CR 608.2c: "those creatures" could be the creatures created too: not read, never guessed
+    @Test
+    fun thoseCreaturesAfterCreatureTokensAreNotGuessed() {
+        val text = "Create a 1/1 white Soldier creature token for each creature you control. Those creatures gain haste until end of turn."
+        assertEquals(listOf<Ability>(Ability.Unparsed(text)), OracleParser.parse(OracleCard("Census of the Forge", "{2}{W}", "Sorcery", text)).abilities)
+    }
 }

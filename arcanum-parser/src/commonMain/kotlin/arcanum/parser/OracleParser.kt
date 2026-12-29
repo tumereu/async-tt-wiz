@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 387
+    const val VERSION: Int = 392
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -488,6 +488,9 @@ object OracleParser {
                 }
             }
         }
+        // ori sweep: "other" in a mode is other than the mode's own target or group, as in a spell without modes (CR 608.2c, 700.2)
+        if (isSpell) result.indices.forEach { i -> (result[i] as? Ability.Spell)?.takeIf { it.instructions.modes != null }?.let {
+            result[i] = it.copy(instructions = sentences.otherInSpell(it.instructions)) } }
         // one fixes: a target slot nothing reads (a rule declared it before giving up, and another reading took the text) would still have to be
         // chosen (CR 115.1a, c, d: a target is something the ability affects): such a reading isn't one, the line stays unread
         result.indices.forEach { i -> if (arcanum.api.DefinitionChecks.unusedTargetSlots(result[i]).isNotEmpty()) result[i] = Ability.Unparsed(raws[i]) }

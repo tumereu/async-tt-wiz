@@ -71,7 +71,7 @@ internal object Triggers {
         var now = Engine.view(state)
         // hob backfill: storied gives its designation any time its condition holds, and continuous effects apply again
         // before triggers are looked for (CR 702.195a, c): an event that completes the condition already sees it
-        if (grantDesignations(recorder, now)) now = Engine.view(state)
+        if (recorder.parts == 0 && grantDesignations(recorder, now)) now = Engine.view(state)
         // fra: objects whose entering doesn't cause abilities to trigger (CR 603.2): the event without them
         // eld chunk 05a: a move that looks back (a creature dying) is muted by the effects of just before it, so a creature dying with
         // Hushbringer doesn't trigger abilities either (CR 603.10a)
@@ -416,7 +416,8 @@ internal object Triggers {
         return ObjectSnapshot(id, o.owner, v?.controller ?: o.controller, o.zone, v?.characteristics, o.counters, o.damage,
             o.tapped, o.token, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o),
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(board.state, o),
-            stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true).inCombatOf(board.state)
+            stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
+            cantBeCopied = v?.has { it == arcanum.api.Mechanic.CantBeCopied } == true).inCombatOf(board.state)
     }
 
     /** "Triggers only once each turn" (CR 603.2): counted on the source object per turn number (D41) once put on the
@@ -828,9 +829,19 @@ internal object Triggers {
         act.record(arcanum.engine.change.Changes.uses(act.state, source, o.uses.copy(triggers = triggers)))
     }
 
+    // cr 45
+    /** What only the state after a whole event of several changes ([Recorder.atOnce]) gives or triggers. */
+    fun afterAll(recorder: Recorder) {
+        var now = Engine.view(recorder.state)
+        if (grantDesignations(recorder, now)) now = Engine.view(recorder.state)
+        stateTriggers(recorder, now, sources(recorder.state, now))
+    }
+
     /** CR 603.8: a state trigger triggers as soon as its condition is true, also for a moment while something resolves (after each event,
      * [detect]), and again only after it has left the Stack. [sources]: those of [view]. */
     private fun stateTriggers(recorder: Recorder, view: View, sources: List<Source>) {
+        // cr 45: not halfway through an event of several changes
+        if (recorder.parts > 0) return
         val state = recorder.state
         val found = sources.filter { it.ability.trigger is Trigger.State }.filter { s ->
             val pending = state.triggered.any { it.source == s.id && it.origin == s.origin } ||

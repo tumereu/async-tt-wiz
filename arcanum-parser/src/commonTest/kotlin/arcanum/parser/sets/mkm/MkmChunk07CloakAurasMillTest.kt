@@ -81,7 +81,8 @@ class MkmChunk07CloakAurasMillTest {
             cloak(Objects.LibraryCards(Players.EventPlayer, n(1), fromTop = true))),
     )
 
-    // CR 700.2: one or both modes; CR 708.8: turned face up; CR 701.58a, e: exiled face down, then each cloaked
+    // CR 700.2: one or both modes; CR 708.8: turned face up; CR 701.58a, e: exiled face down, then each cloaked; CR 701.24a: the pile is
+    // shuffled (the cards were cloaked in the order chosen before)
     @Test
     fun unmaskTheSchemer() = card(
         name = "Unmask the Schemer",
@@ -97,7 +98,7 @@ class MkmChunk07CloakAurasMillTest {
             mode(doing(Effect.TurnFaceUp(target("creature"))), targets = listOf(slot("creature", and(faceDown, creature)))),
             mode(
                 Step.Choose(Choice.Objects(and(not(faceDown), creature, you, kw(Keyword.Disguise.Kind)), n(0), null), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true, randomOrder = true), postBind = "exiled", arrivedOnly = true)),
                 cloak(Objects.Bound("exiled"), count = Value.Count(Objects.Bound("exiled"))),
             ),
             min = 1, max = 2,

@@ -317,13 +317,15 @@ internal object Effects {
                 val all = onBattlefield(scope, effect.objects)
                 val indirect = arcanum.engine.action.Phasing.attachedTo(act.state, all)
                 val phased = all - indirect
-                arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect)
                 // reaudit cr 01: each phases in during the untap step of the player who controls it now (CR 502.1, 702.26a)
                 val controllers = phased.associateWith { act.controllerOf(it) }
-                phased.forEach {
-                    Actions.tapStatus(act, it, StatusFlag.PhasedOut, true, listOf(Meaning.PhasedOut))
-                    controllers[it]?.let { p -> arcanum.engine.action.Phasing.phasedOutUnder(act.recorder, it, p) }
-                    if (until != null) arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, arcanum.engine.state.ObjectStatus.HeldPhasedOut)?.let(act::record)
+                act.recorder.atOnce { // cr 45, CR 603.8
+                    arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect)
+                    phased.forEach {
+                        Actions.tapStatus(act, it, StatusFlag.PhasedOut, true, listOf(Meaning.PhasedOut))
+                        controllers[it]?.let { p -> arcanum.engine.action.Phasing.phasedOutUnder(act.recorder, it, p) }
+                        if (until != null) arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, arcanum.engine.state.ObjectStatus.HeldPhasedOut)?.let(act::record)
+                    }
                 }
                 // dmu: "It can't phase in for as long as you control this Saga" (CR 611.2b: if you no longer control it, the hold does nothing)
                 effect.whileYouControl?.let { scope.objects(it).firstOrNull() }?.let { source ->
@@ -342,15 +344,17 @@ internal object Effects {
             // m21: nor while an effect says it can't phase in (CR 702.26a)
             is Effect.PhaseIn -> scope.objects(effect.objects).filter { act.state.obj(it)?.phasedOut == true && !cantPhaseIn(act.state, it) }
                 .takeIf { act.view().game.rules.none { it.mechanic == Mechanic.PermanentsCantPhaseIn } }.orEmpty().also { phasing ->
-                phasing.forEach {
-                    arcanum.engine.action.Phasing.unattachFromGone(act.recorder, it)
-                    Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
-                    arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
-                    arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
-                    arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(act::record)
+                act.recorder.atOnce { // cr 45, CR 603.8
+                    phasing.forEach {
+                        arcanum.engine.action.Phasing.unattachFromGone(act.recorder, it)
+                        Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
+                        arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
+                        arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
+                        arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(act::record)
+                    }
+                    // m21: what phased out with them phases in with them (CR 702.26g)
+                    arcanum.engine.action.Phasing.phaseInAttached(act.recorder, phasing)
                 }
-                // m21: what phased out with them phases in with them (CR 702.26g)
-                arcanum.engine.action.Phasing.phaseInAttached(act.recorder, phasing)
             }
             // A mark goes only where it can live (a warped or plotted card in exile, CR 702.185b, 702.170c; a suspected permanent, 701.60b)
             is Effect.Mark -> {
@@ -570,12 +574,14 @@ internal object Effects {
                 // mh3 sweep: a player who can't gain (or lose) life can't make an exchange that would raise (or lower) their life total: it
                 // doesn't happen for either player (CR 119.7, 119.8)
                 if (!canExchangeLife(act, a, lb - la) || !canExchangeLife(act, b, la - lb)) return
-                val before = act.recorder.changes.size
-                setLife(scope, a, lb)
-                // cr 31, CR 701.12c: what the first player really lost, after what replaced or modified their gain or loss
-                scope.bind(effect.lostBind, NamedValue.Number(act.recorder.changes.drop(before).filterIsInstance<Change.Life>()
-                    .filter { it.player == a && Meaning.LifeLost in it.meanings }.sumOf { (it.before - it.after).coerceAtLeast(0) }))
-                setLife(scope, b, la)
+                act.recorder.atOnce { // cr 45, CR 701.12, 603.8
+                    val before = act.recorder.changes.size
+                    setLife(scope, a, lb)
+                    // cr 31, CR 701.12c: what the first player really lost, after what replaced or modified their gain or loss
+                    scope.bind(effect.lostBind, NamedValue.Number(act.recorder.changes.drop(before).filterIsInstance<Change.Life>()
+                        .filter { it.player == a && Meaning.LifeLost in it.meanings }.sumOf { (it.before - it.after).coerceAtLeast(0) }))
+                    setLife(scope, b, la)
+                }
             }
             // inr chunk 08: "Exchange target opponent's life total with this creature's toughness." (CR 701.12g; nothing without both, 701.12a)
             is Effect.ExchangeLifeWithStat -> {
@@ -585,10 +591,12 @@ internal object Effects {
                 val life = act.state.player(p).life
                 val stat = scope.value(Value.Of(effect.property, effect.creature, arcanum.api.Combine.Single))
                 if (!canExchangeLife(act, p, stat - life)) return // mh3 sweep: CR 119.7, 119.8
-                setLife(scope, p, stat)
-                val set = if (effect.property == arcanum.api.NumericProperty.Power) Mechanic.SetPowerToughness(Value.Fixed(life), null)
-                    else Mechanic.SetPowerToughness(null, Value.Fixed(life))
-                applyMechanics(scope, listOf(set), Affected.Objects(effect.creature), Duration.Indefinitely, null, locked = listOf(id))
+                act.recorder.atOnce { // cr 45, CR 701.12, 603.8
+                    setLife(scope, p, stat)
+                    val set = if (effect.property == arcanum.api.NumericProperty.Power) Mechanic.SetPowerToughness(Value.Fixed(life), null)
+                        else Mechanic.SetPowerToughness(null, Value.Fixed(life))
+                    applyMechanics(scope, listOf(set), Affected.Objects(effect.creature), Duration.Indefinitely, null, locked = listOf(id))
+                }
             }
             is Effect.SpellGets -> scope.objects(effect.objects).forEach { id ->
                 // CR 400.7d: the effect follows the spell onto the battlefield
@@ -1089,13 +1097,13 @@ internal object Effects {
         if (batch != null) {
             // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile
             // a creature card they revealed this way until Valki leaves the battlefield", CR 101.4)
-            batch += Batched(scope, moves, effect.postBind, then = { result -> arrived(scope, effect, ids, spellCopies, result); moved(scope, effect, from, moves.flatMap { result.all(it.id) }, arranged) })
+            batch += Batched(scope, moves, effect.postBind, then = { result -> arrived(scope, effect, ordered, spellCopies, result); moved(scope, effect, from, moves.flatMap { result.all(it.id) }, arranged) })
             return
         }
         val moved = act.keepingOnTop(effect.keptOnTop?.let { scope.objects(it) }.orEmpty()) { Actions.move(act, scope.cause, moves) }
         val after = moves.flatMap { moved.all(it.id) }
         scope.bind(effect.postBind, moved.named(moves.map { it.id }))
-        arrived(scope, effect, ids, spellCopies, moved)
+        arrived(scope, effect, ordered, spellCopies, moved)
         moved(scope, effect, from, after, arranged)
     }
 
@@ -1655,11 +1663,8 @@ internal object Effects {
                 .firstOrNull { it.item.id == id }?.item ?: arcanum.engine.query.Lki.stackItem(act.state, id) ?: return@forEach
             // sos: "This spell can't be copied." (CR 707.10): no copy is created
             // ori chunk 01: one countered or otherwise gone from the Stack since, as it last was there (CR 608.2h)
-            val seen = act.view()[id]
-            val cantBeCopied = if (seen != null) seen.has { it == Mechanic.CantBeCopied }
-                else arcanum.engine.query.Lki.find(act.state, id)?.characteristics?.abilities.orEmpty().any { instance ->
-                    (instance.ability as? arcanum.api.Ability.Static)?.let { it.condition == null && Mechanic.CantBeCopied in it.mechanics } == true }
-            if (cantBeCopied) return@forEach
+            // (ori sweep: whatever made it so)
+            if (act.board().hasMechanic(id) { it == Mechanic.CantBeCopied }) return@forEach
             // fin: "This ability can't be copied" (CR 707.10)
             if ((original.ability as? arcanum.api.Ability.Activated)?.rules?.cantBeCopied == true) return@forEach
             // inr chunk 09: a copy for each object the spell could target, each targeting only that object (CR 707.10d)
@@ -1690,9 +1695,11 @@ internal object Effects {
      * may get a new object or player to enchant (CR 707.10c), and whose target is checked again as it resolves (CR 608.3b). */
     internal fun enchantSlotOf(act: arcanum.engine.action.Act, id: ObjectId, slot: String): arcanum.api.TargetSlot? {
         if (slot != arcanum.api.Keyword.Enchant.SLOT) return null
-        if (act.state.obj(id)?.bestowed == true)
+        // ori sweep: a spell gone from the Stack since, as it last was there (CR 608.2h)
+        val gone = arcanum.engine.query.Lki.find(act.state, id)?.takeIf { it.zone == Zone.Stack }
+        if (act.state.obj(id)?.bestowed == true || gone?.cast?.alternative?.keyword == arcanum.api.Keyword.Bestow.Kind)
             return arcanum.api.TargetSlot(slot, arcanum.api.TargetKind.Objects(arcanum.api.ObjectFilter.Type(CardType.Creature)), Value.Fixed(1), Value.Fixed(1))
-        val enchant = act.view()[id]?.characteristics?.keywords?.let(::enchants) ?: return null
+        val enchant = (act.view()[id]?.characteristics ?: gone?.characteristics)?.keywords?.let(::enchants) ?: return null
         return arcanum.api.TargetSlot(slot, enchant, Value.Fixed(1), Value.Fixed(1))
     }
 
@@ -1735,7 +1742,9 @@ internal object Effects {
         }
         // emn: a copy of a delayed triggered ability is created now (CR 701.27g)
         return original.copy(id = ObjectId.StackItem("copy:$ts"), kind = kind, controller = controller, snapshots = snapshots, timestamp = ts, delayedSince = null,
-            cast = if (kind is StackItemKind.SpellCopy) copiedFacts(original.cast ?: act.state.obj(id)?.cast) else null, copyOf = id)
+            cast = if (kind is StackItemKind.SpellCopy) copiedFacts(original.cast ?: act.state.obj(id)?.cast
+                // ori sweep: a card countered or otherwise gone from the Stack since: X, the kicker … as it last was there (CR 608.2h)
+                ?: arcanum.engine.query.Lki.find(act.state, id)?.cast) else null, copyOf = id)
     }
 
     /** Puts [new] with [targets] (null: those it has) onto the Stack. */
@@ -1753,6 +1762,7 @@ internal object Effects {
     private fun copiedFacts(of: arcanum.engine.state.CastFacts?) = arcanum.engine.state.CastFacts(
         x = of?.x, paid = of?.paid.orEmpty(), alternative = of?.alternative, prototypedAsWell = of?.prototypedAsWell == true, modesChosen = of?.modesChosen.orEmpty(),
         paidWith = of?.paidWith ?: arcanum.engine.state.Bindings.EMPTY,
+        paidWithThen = of?.paidWithThen.orEmpty(),
         // snc sweep: also the opponent chosen for a gift (an additional cost, CR 702.174a) and casting both halves (fuse, CR 702.102a): decisions
         // made for the original (CR 707.10)
         chosenPlayer = of?.chosenPlayer,
@@ -2182,10 +2192,12 @@ internal object Effects {
         val ca = scope.act.controllerOf(a) ?: return
         val cb = scope.act.controllerOf(b) ?: return
         if (ca == cb) return
-        applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(a),
-            extra = mapOf(EXCHANGE to NamedValue.Players(listOf(cb))))
-        applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(b),
-            extra = mapOf(EXCHANGE to NamedValue.Players(listOf(ca))))
+        scope.act.recorder.atOnce { // cr 45, CR 701.12, 603.8
+            applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(a),
+                extra = mapOf(EXCHANGE to NamedValue.Players(listOf(cb))))
+            applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(b),
+                extra = mapOf(EXCHANGE to NamedValue.Players(listOf(ca))))
+        }
     }
 
     private const val EXCHANGE = "\$new-controller"
@@ -2215,18 +2227,16 @@ internal object Effects {
         }
     }
 
-    /** cr 05: a divided amount after its targets changed (CR 115.7f, 707.10c): a target kept keeps its share, a new one takes the share of
-     * the one it replaced. */
+    /** cr 45: a divided amount after its targets changed (CR 115.7f, 707.10c): the division stays with the targets' places, so the target now at a place has the
+     * share of the one that was there, also when that one is now at another place (CR 115.7e: two targets swapped). */
     internal fun movedShares(divided: List<arcanum.engine.state.DividedShare>, before: Map<String, List<TargetRef>>,
                              after: Map<String, List<TargetRef>>): List<arcanum.engine.state.DividedShare> {
         if (divided.isEmpty() || before == after) return divided
         return divided.filter { it.slot !in after } + after.flatMap { (slot, refs) ->
             val shares = divided.filter { it.slot == slot }
-            val old = before[slot].orEmpty()
-            val gone = old.filter { it !in refs }.iterator()
-            refs.mapNotNull { ref ->
-                val from = if (ref in old) ref else if (gone.hasNext()) gone.next() else return@mapNotNull null
-                shares.firstOrNull { it.target == from }?.let { arcanum.engine.state.DividedShare(slot, ref, it.amount) }
+            refs.mapIndexedNotNull { place, ref ->
+                val was = before[slot].orEmpty().getOrNull(place) ?: return@mapIndexedNotNull null
+                shares.firstOrNull { it.target == was }?.let { arcanum.engine.state.DividedShare(slot, ref, it.amount) }
             }
         }
     }

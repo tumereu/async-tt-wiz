@@ -114,7 +114,8 @@ internal object Payment {
         }
         if (total.hasMana && plan.manaToPay.symbols.isEmpty() && uses.isNotEmpty()) refuse("Nothing left to pay with mana")
         if (total.hasMana && plan.manaToPay.symbols.isNotEmpty()) {
-            val paid = payMana(act, plan, plan.manaToPay, uses)
+            val (cost, with) = wayPaid(recorder.state, plan, uses)
+            val paid = payMana(act, plan, cost, with)
             spent = paid.first
             paidWith = paid.second
         } else if (uses.isNotEmpty()) refuse("Nothing to pay with mana")
@@ -154,6 +155,24 @@ internal object Payment {
     }
 
     // ---- Mana (CR 601.2g–h, 605.3)
+
+    // cr 45
+    /** The first of the costs [plan] may pay ([Plan.waysToPay]) that [uses] pay, tried on a copy of the game, with them as they pay it: which hybrid symbols were
+     * announced as what shows in the payment (CR 601.2b, 118.13a). When they pay none, the first is refused as it is paid. */
+    private fun wayPaid(state: arcanum.engine.state.GameState, plan: Plan, uses: List<ManaUse>): Pair<ManaCost, List<ManaUse>> {
+        val ways = plan.waysToPay
+        return (if (ways.size == 1) null else ways.firstNotNullOfOrNull { way ->
+            val with = plan.usesFor(way, uses) ?: return@firstNotNullOfOrNull null
+            try {
+                payMana(Act(Recorder(state.deepCopy()), Asker.NONE), plan, way, with)
+                way to with
+            } catch (_: arcanum.engine.action.NeedDecision) {
+                way to with
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }) ?: (ways.first() to uses)
+    }
 
     private fun payMana(act: Act, plan: Plan, cost: ManaCost, uses: List<ManaUse>): Pair<List<ManaUnit>, Map<ManaPaymentWay, List<ObjectId>>> {
         val recorder = act.recorder
@@ -901,6 +920,7 @@ internal object Payment {
             withoutPayingManaCost = plan.permission?.first?.withoutPaying == true || plan.alternative?.second?.withoutPaying == true,
             modesChosen = (o.castOrNone.modesChosen + plan.choices.modes).distinct(),
             paidWith = Bindings(paidWith.map { (way, ids) -> way.toString() to NamedValue.Objects(ids) as NamedValue }.toMap()),
+            paidWithThen = paidWith[ManaPaymentWay.ExileFromGraveyard].orEmpty().mapNotNull { arcanum.engine.query.Lki.find(s, it) },
             // blb: the opponent chosen for a gift (CR 702.174a)
             chosenPlayer = plan.total.parts.firstNotNullOfOrNull { kp ->
                 (plan.choices.names[Plan.PLAYER + kp.key] as? NamedValue.Players)?.ids?.firstOrNull()?.takeIf { kp.part is CostPart.ChoosePlayer }

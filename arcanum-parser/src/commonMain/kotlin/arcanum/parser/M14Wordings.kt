@@ -10,4 +10,13 @@ internal object M14 {
 
     // m14 chunk 02: Elite Arcanist: "{X}, {T}: … X is the mana value of the exiled card."
     val X_IS_AT_THE_END = Regex(""" X is ([^.]+)\.$""")
+
+    // m14 chunk 03: Vastwood Hydra
+    val DISTRIBUTE_NUMBER_EQUAL_TO_AMONG_CHOSEN = Regex("""[Dd]istribute a number of (\S+) counters equal to (.+?) among any number of (?!target )(.+?)\.""")
+
+    // m14 chunk 03: Festering Newt: "That creature gets -4/-4 instead if you control a creature named Bogbrew Witch."
+    val IT_GETS = Regex("""(?:It|That creature) gets ([+-]\d+)/([+-]\d+)""")
+
+    // m14 chunk 03: Guardian of the Ages: "it loses defender and gains trample."
+    val LOSES_KEYWORD_AND_GAINS = Regex("""(.+?) loses ([a-z ]+) and gains ([a-z ]+)\.""")
 }

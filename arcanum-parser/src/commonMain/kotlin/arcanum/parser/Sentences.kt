@@ -10553,6 +10553,15 @@ internal class Sentences(
         ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Stack), ObjectFilter.Category(arcanum.api.ObjectCategory.Spell))), ObjectFilter.InZone(Zone.Command))),
         Value.Fixed(1), Value.Fixed(1), orReferredTo = true), bind = "source", chooser = Players.You)
 
+    /** "Distribute [n] [counters] among any number of [noun]", not targets: chosen as it resolves, each getting at least one (CR 608.2d). */
+    private fun distributeAmongChosen(counters: String, n: Value, noun: String): List<Step>? {
+        val kind = Counters.kind(counters) ?: return null
+        val filter = Filters.all(Filters.noun(noun) ?: Filters.noun(noun.replaceFirst(Regex("""^(\w+?)s\b"""), "$1")) ?: return null,
+            ObjectFilter.InZone(Zone.Battlefield))
+        return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Min(listOf(Value.Fixed(1), n)), n), bind = "chosen", chooser = Players.You),
+            Step.Do(Effect.PutCounters(Objects.Bound("chosen"), kind, n, distributed = true)))
+    }
+
     /** dom: whole static lines; regexes in [Dom]. */
     private fun domStatic(line: String): Ability? {
         // dom chunk 04: Jaya Ballard's emblem, "You may cast instant and sorcery spells from your graveyard. If a spell cast this way would be put
@@ -10638,12 +10647,14 @@ internal class Sentences(
                 Step.Do(Effect.MoveCounters(Objects.Self, onto, kind, Value.Bound("moved"))))
         }
         // aer chunk 02: Ajani's Aid, "Prevent all combat damage a creature of your choice would deal this turn." (chosen as it resolves, not a
-        // target, CR 608.2d, 609.7, 615.1a); "a [red] source of your choice" can also be a spell on the Stack (CR 609.7a) and isn't read here
-        Aer.PREVENT_DAMAGE_OF_CHOICE_WOULD_DEAL.matchEntire(sentence)?.takeUnless { it.groupValues[2].endsWith("source") }?.let { m ->
-            val sources = Filters.noun(m.groupValues[2]) ?: return null
+        // target, CR 608.2d, 609.7, 615.1a); m14 chunk 03: "a source of your choice" can also be a spell on the Stack (CR 609.7a);
+        // "a red source of your choice" isn't read here
+        Aer.PREVENT_DAMAGE_OF_CHOICE_WOULD_DEAL.matchEntire(sentence)?.takeUnless { it.groupValues[2].endsWith(" source") }?.let { m ->
+            val choose = if (m.groupValues[2] == "source") SOURCE_OF_YOUR_CHOICE as Step.Choose
+                else Step.Choose(arcanum.api.Choice.Objects(Filters.noun(m.groupValues[2]) ?: return null, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You)
             val combat = if (m.groupValues[1].isEmpty()) null else true
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(sources, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(Objects.Bound("chosen")), RecipientFilter(), combat = combat))),
+            return listOf(choose,
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(Objects.Bound(choose.bind)), RecipientFilter(), combat = combat))),
                     null, arcanum.api.Duration.EndOfTurn)))
         }
         // aer chunk 02: Tezzeret the Schemer's emblem, "target artifact you control becomes an artifact creature with base power and toughness 5/5."
@@ -12613,12 +12624,13 @@ internal class Sentences(
         // so one or more when there are counters to put, CR 608.2d)
         Khm.DISTRIBUTE_AMONG_ANY_NUMBER_CHOSEN.matchEntire(sentence)?.let { m ->
             val n = if (m.groupValues[1] == "X") context.x ?: return@let else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let)
-            val kind = Counters.kind(m.groupValues[2]) ?: return@let
-            val noun = m.groupValues[3]
-            val filter = Filters.all(Filters.noun(noun) ?: Filters.noun(noun.replaceFirst(Regex("""^(\w+?)s\b"""), "$1")) ?: return@let,
-                ObjectFilter.InZone(Zone.Battlefield))
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Min(listOf(Value.Fixed(1), n)), n), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.PutCounters(Objects.Bound("chosen"), kind, n, distributed = true)))
+            return distributeAmongChosen(m.groupValues[2], n, m.groupValues[3]) ?: return@let
+        }
+        // m14 chunk 03: Vastwood Hydra: "distribute a number of +1/+1 counters equal to the number of +1/+1 counters on this creature among any
+        // number of creatures you control" (its counters as it last existed, CR 603.10a, 608.2h)
+        M14.DISTRIBUTE_NUMBER_EQUAL_TO_AMONG_CHOSEN.matchEntire(sentence)?.let { m ->
+            val n = whereValue(m.groupValues[2], context.event) ?: return@let
+            return distributeAmongChosen(m.groupValues[1], n, m.groupValues[3]) ?: return@let
         }
         // Sarulf: "you may remove all of them. If you do, exile each other nonland permanent with mana value less than or equal to the number of
         // counters removed this way." ("them": the counters the intervening if names; the number actually removed, CR 603.4, 608.2c)
@@ -14269,7 +14281,13 @@ internal class Sentences(
                 val zone = if (r.groupValues[1] == "the battlefield") Zone.Battlefield else Zone.Hand
                 listOf(Step.Do(move.copy(to = Destination(zone, tapped = r.groupValues[2].isNotEmpty()))))
             }
-            val then = moved ?: effect(m.groupValues[1] + ".", context) ?: return null
+            // m14 chunk 03: Festering Newt: "That creature gets -4/-4 instead": the change before it with other numbers, its creature and duration kept
+            val changed = M14.IT_GETS.matchEntire(m.groupValues[1])?.let { g ->
+                val last = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return@let null
+                if (last.affects !is arcanum.api.Affected.Objects || last.mechanics.singleOrNull() !is Mechanic.ModifyPowerToughness) return@let null
+                listOf(Step.Do(last.copy(mechanics = listOf(Mechanic.ModifyPowerToughness(Value.Fixed(g.groupValues[1].toInt()), Value.Fixed(g.groupValues[2].toInt()))))))
+            }
+            val then = moved ?: changed ?: effect(m.groupValues[1] + ".", context) ?: return null
             val replaced = replacedSteps(steps, then)
             return steps.dropLast(replaced.size) + Step.If(condition, then = then, otherwise = replaced)
         }
@@ -31143,6 +31161,13 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(lost, Mechanic.GainAbilities(listOf(granted))),
                 arcanum.api.Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
         }
+        // m14 chunk 03: Guardian of the Ages: "it loses defender and gains trample" (no end: for as long as it is on the battlefield, CR 611.2a)
+        M14.LOSES_KEYWORD_AND_GAINS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) || it.groupValues[1].lowercase() == "it" && context.it == Objects.Self }?.let { m ->
+            val lost = OracleParser.keyword(m.groupValues[2])?.let(::losing) ?: return@let
+            val gained = OracleParser.keyword(m.groupValues[3]) ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(lost, Mechanic.GainAbilities(listOf(gained))),
+                arcanum.api.Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
+        }
         // bro chunk 08: "This creature becomes blue and has base power and toughness 5/4." (layers 5 and 7b, CR 613.1e, 613.4b; no end)
         Bro.BECOMES_COLOR_AND_BASE_PT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val color = arcanum.api.Color.all.firstOrNull { it.toString().equals(m.groupValues[2], ignoreCase = true) } ?: return@let
@@ -45909,7 +45934,8 @@ internal class Sentences(
             context.payer = payer
             return listOf(Step.Pay(Cost.mana(cost), payer = payer, bind = "paid"))
         }
-        // mh1 chunk 06a: "This creature gets +1/-1 or -1/+1 until end of turn." (the controller chooses one as it resolves, CR 608.2d)
+        // mh1 chunk 06a: "This creature gets +1/-1 or -1/+1 until end of turn." (the controller chooses one as it resolves, CR 608.2d); m14 chunk 03:
+        // also "+X/+X or -X/-X"
         Mh2.GETS_PT_OR_PT_UNTIL_EOT.matchEntire(sentence)?.let { m ->
             val first = effect("${m.groupValues[1]} gets ${m.groupValues[2]} until end of turn.", context) ?: return@let
             val apply = (first.singleOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null

@@ -27,17 +27,22 @@ import arcanum.engine.state.TriggerEvent
 import arcanum.engine.view.Subtypes
 
 /** Zone changes collected to happen as one event (CR 608.2c, 608.2e): [moves], binding [postBind] in [scope]. Token creations
- * ([tokens], CR 608.2f) collected likewise are created as one event, then bound to [tokenBind] and put onto the battlefield
- * attacking [attacking] when that is set. */
+ * ([tokens], CR 608.2f) collected likewise are created as one event, then bound to [tokenBind]. */
 internal class Batched(
     val scope: Scope, val moves: List<PlannedMove>, val postBind: String?, val noRegeneration: Boolean = false,
-    val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null, val attacking: arcanum.engine.state.TargetRef? = null,
-    val attackChosen: Boolean = false,
+    val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null,
     /** khm fixes: the rest of the move's effect, once its objects have moved (what each became). */
     val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
     /** cr 32: a destruction's name for the permanents destroyed "this way", as they were: only those that moved (CR 608.2c, 702.12b). */
     val destroyed: String? = null,
-)
+) {
+    // cr 58
+    /** Whose investigation makes these tokens and how many times that player investigated before in the same batch: each time is an event of its own,
+     * after the one before (CR 701.16a). */
+    var investigated: Pair<PlayerId, Int>? = null
+    /** What is done with the tokens once they are created. */
+    var created: ((List<ObjectId>) -> Unit)? = null
+}
 
 /**
  * Where a resolution (or a replacement's instructions, or "as enters" steps) is: [cause] says who "you" and "this"
@@ -139,7 +144,11 @@ internal object Steps {
         try {
             // cr 46, CR 603.2, 603.10d: control of a permanent changed as an earlier instruction was followed, whatever this one does to it (after
             // the last instruction the state-based actions' check notices it)
-            if (scope.batch == null && scope.entering == null) arcanum.engine.sba.ControlChanges.notice(recorder)
+            if (scope.batch == null && scope.entering == null) {
+                arcanum.engine.sba.ControlChanges.notice(recorder)
+                // cr 54, CR 702.145c, f: and a daybound or nightbound permanent the instruction before left with the wrong face up transforms
+                arcanum.engine.turn.DayNight.atOnce(scope.act)
+            }
             if (sacrificing && step is Step.Choose) choose(scope, step, sacrificing = true) else runStep(scope, step)
         } finally {
             recorder.by = outer
@@ -276,7 +285,7 @@ internal object Steps {
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
     }
 
-    private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
+    internal fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
         val saved = scope.actor
         scope.actor = player
         try { block() } finally { scope.actor = saved }
@@ -294,14 +303,15 @@ internal object Steps {
     fun flush(act: Act, cause: Cause, batch: List<Batched>) {
         if (batch.isEmpty()) return
         // CR 608.2f: the tokens "for each" creates are created at once, one event ("one or more tokens enter" triggers once)
-        val creating = batch.filter { it.tokens.isNotEmpty() }
-        if (creating.isNotEmpty()) {
+        // cr 58, CR 701.16a, 608.2f: but the Clues of players who each investigate twice are created one time after another, each time for all of them
+        batch.filter { it.tokens.isNotEmpty() }.groupBy { it.investigated?.second ?: 0 }.entries.sortedBy { it.key }.forEach { (_, creating) ->
             val created = Actions.createTokensTogether(act, cause, creating.flatMap { it.tokens })
             var at = 0
             creating.forEach { b ->
                 val ids = created.subList(at, at + b.tokens.size).flatten()
                 at += b.tokens.size
-                Effects.tokensCreated(b.scope, ids, b.attacking, b.tokenBind, b.attackChosen)
+                b.scope.bind(b.tokenBind, NamedValue.Objects(ids))
+                b.created?.invoke(ids)
             }
         }
         val moving = batch.filter { it.tokens.isEmpty() }
@@ -368,7 +378,14 @@ internal object Steps {
             // dtk fixes 5: a number named before the tokens ([Step.BindValue]) is found with their number
             val creating = step.steps.takeWhile { createsToken(it) || it is Step.BindValue }.dropLastWhile { it is Step.BindValue }
             if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
-            val rest = step.steps.drop(creating.size)
+            // cr 53, CR 608.2f, h, 603.2c: counters put on each are put on them all at once, as one event, every number worked out before any is put
+            val putting = step.steps.drop(creating.size).takeWhile(::putsCounters)
+            putting.forEach { s ->
+                val there = scopes.filterNot { gone(it, step) }
+                val each = there.map { sc -> (if (s is Step.If) (if (sc.holds(s.condition)) s.then else s.otherwise) else listOf(s)).map { Effects.asResolvesNow(sc, it) } }
+                scope.act.recorder.countersTogether { there.forEachIndexed { i, sc -> askingFor(sc, step.bind, scopes) { run(sc, each[i]) } } }
+            }
+            val rest = step.steps.drop(creating.size + putting.size)
             // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it
             val first = rest.firstOrNull()?.let { s -> scopes.map { Effects.asResolvesNow(it, s) } }.orEmpty()
             if (rest.isNotEmpty()) scopes.forEachIndexed { i, sc ->
@@ -388,6 +405,13 @@ internal object Steps {
     /** cr 29, CR 104.5, 800.4a: whether the player this [scope] of the loop [step] over players is for has lost, and so left, since it began. */
     private fun gone(scope: Scope, step: Step.ForEach): Boolean = step.each is Each.Players &&
         (scope.names[step.bind] as? NamedValue.Players)?.ids?.singleOrNull()?.let { scope.act.state.player(it).lost } == true
+
+    /** Whether [step] is one instruction to put counters, or that where a condition holds. */
+    private fun putsCounters(step: Step): Boolean = when (step) {
+        is Step.Do -> step.effect is Effect.PutCounters
+        is Step.If -> (step.then + step.otherwise).isNotEmpty() && listOf(step.then, step.otherwise).all { it.size <= 1 && it.all { s -> (s as? Step.Do)?.effect is Effect.PutCounters } }
+        else -> false
+    }
 
     /** Whether [step] only creates tokens, or only may. */
     private fun createsToken(step: Step): Boolean = when (step) {

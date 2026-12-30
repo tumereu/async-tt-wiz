@@ -79,7 +79,7 @@ internal object Resolution {
     fun stepsOf(item: StackItem): List<Step> {
         val instructions = Replacements.instructionsOf(item.ability) ?: return emptyList()
         return instructions.stepsBeforeModes + item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } +
-            instructions.steps + instructions.spliced.flatMap { it.steps }
+            instructions.steps + arcanum.engine.casting.Targets.splicedSteps(instructions).flatMap { it.steps }
     }
 
     fun causeOf(act: Act, item: StackItem) = Cause(controllerOf(act, item), selfOf(item), item, item.id.toString())
@@ -105,8 +105,12 @@ internal object Resolution {
         if (instructions.modes == null && instructions.spliced.isEmpty()) return names
         val slots = arcanum.engine.casting.Targets.slots(instructions, item.modes)
         /** [n] with the targets of the part at [position] under their slots' names; none for a slot nothing was chosen for. */
-        fun bound(n: Bindings, position: Int): Bindings = slots.filter { it.modePosition == position && it.key != it.slot.name }
-            .fold(n) { all, of -> all.with(of.slot.name, names[of.key] ?: NamedValue.Targets(emptyList())) }
+        fun bound(n: Bindings, position: Int?): Bindings = slots.filter { position != null && it.modePosition == position && it.key != it.slot.name }
+            .fold(n) { all, of -> all.with(of.slot.name, names[of.key] ?: NamedValue.Targets(emptyList())).let { now ->
+                // whether they were all legal still, of this part's slot too
+                val legal = Evaluator.TARGETS_LEGAL_PREFIX
+                if (names[legal + of.key] == null && now[legal + of.slot.name] == null) now
+                else now.with(legal + of.slot.name, names[legal + of.key] ?: NamedValue.Number(1)) } }
         var start = instructions.stepsBeforeModes.size
         item.modes.forEachIndexed { position, index ->
             val steps = instructions.modes?.options?.getOrNull(index)?.instructions?.steps ?: return names
@@ -121,13 +125,15 @@ internal object Resolution {
         if (step == start && instructions.steps.isNotEmpty())
             return instructions.targets.fold(names) { n, own -> names[OWN_TARGETS + own.name]?.let { n.with(own.name, it) } ?: n }
         start += instructions.steps.size
-        instructions.spliced.forEachIndexed { i, part ->
-            if (step == start && part.steps.isNotEmpty()) {
+        arcanum.engine.casting.Targets.splicedSteps(instructions).forEach { section ->
+            if (step == start) {
                 val asBegun = item.names.values.keys + item.announced.keys + slots.map { it.key }
-                return bound(item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") })) { n, (k, v) -> n.with(k, v) },
-                    arcanum.engine.casting.Targets.splicedPosition(i))
+                val from = if (!section.begins) names
+                    else item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") })) { n, (k, v) -> n.with(k, v) }
+                // cr 54: a mode of the text reads the text's own targets besides its own
+                return bound(bound(from, section.part.text), section.part.position.takeIf { it != section.part.text })
             }
-            start += part.steps.size
+            start += section.steps.size
         }
         return names
     }
@@ -143,7 +149,7 @@ internal object Resolution {
         val slots = arcanum.engine.casting.Targets.slots(instructions, item.modes)
         var start = instructions.stepsBeforeModes.size
         val sizes = item.modes.mapIndexed { p, index -> p to (instructions.modes?.options?.getOrNull(index)?.instructions?.steps?.size ?: 0) } +
-            (null to instructions.steps.size) + instructions.spliced.mapIndexed { i, s -> arcanum.engine.casting.Targets.splicedPosition(i) to s.steps.size }
+            (null to instructions.steps.size) + arcanum.engine.casting.Targets.splicedSteps(instructions).map { it.part.position to it.steps.size }
         val part = if (step < start) null else sizes.firstOrNull { (_, size) -> start += size; step < start }?.first
         val own = slots.filter { it.modePosition == part }.map { it.key }
         return item.copy(divided = item.divided.filter { it.slot in own })
@@ -273,6 +279,8 @@ internal object Resolution {
             }
             if (legal.isNotEmpty()) anyLegal = true
             names = names.with(slotName, NamedValue.Targets(legal))
+            // cr 54, CR 608.2b, c: "if both targets are still legal"
+            if (legal.size < chosen.size) names = names.with(Evaluator.TARGETS_LEGAL_PREFIX + slotName, NamedValue.Number(0))
             if (baseName != slotName && names[baseName] == null) names = names.with(baseName, NamedValue.Targets(legal))
         }
         // cr 03, CR 702.103c: a copy of a bestowed Aura spell is one too, by its own cast facts (it has no card)
@@ -382,6 +390,14 @@ internal object Resolution {
     private fun sneakTarget(act: Act, item: StackItem): TargetRef? = (item.names[arcanum.api.KeywordExpansions.SNEAK_RETURNED] as? NamedValue.Objects)?.ids
         ?.let { returned -> arcanum.engine.combat.Combat.lastTarget(act.state, returned) }
 
+    // cr 55
+    /** What the permanent that permanent spell [item] becomes keeps of the objects its costs were paid with (CR 400.7d), a copy of it those of the original
+     * (CR 707.10): cards a cost kept for it (ecl: "the exiled card", CR 607.2a) and the names a keyword's cost made (spm: "the returned creature" of
+     * web-slinging). */
+    private fun memoryOf(item: StackItem): Bindings = Bindings(item.names.values.filterKeys { it.startsWith(arcanum.engine.casting.Payment.REMEMBERED) }
+        .mapKeys { it.key.removePrefix(arcanum.engine.casting.Payment.REMEMBERED) } +
+        item.names.values.filterKeys { it in arcanum.api.KeywordExpansions.COST_NAMES })
+
     private fun finishLeaving(act: Act, item: StackItem, fizzled: Boolean) {
         val meaning = if (fizzled) Meaning.Fizzled else Meaning.Resolved
         // reaudit cr 13, CR 112.2: its controller as it resolves, and what it does as theirs (before it leaves the Stack)
@@ -428,8 +444,7 @@ internal object Resolution {
                 val sneaked = item.cast?.alternative?.keyword == arcanum.api.Keyword.Sneak.Kind
                 val attacking = if (sneaked) sneakTarget(act, item) else null
                 val tokens = Actions.createTokens(act, cause, values, 1, cause.controller, tapped = sneaked, attachTo = attachTo,
-                    fromSpellCopy = item.cast, defaultController = item.controller)
-                if (attacking != null) Effects.tokensAttack(act, tokens) { attacking }
+                    fromSpellCopy = item.cast, defaultController = item.controller, attacking = attacking?.let { to -> { _ -> to } }, memory = memoryOf(item))
                 tokens.forEach { token ->
                     if (act.state.obj(token)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), token)) } }
                 return
@@ -452,16 +467,11 @@ internal object Resolution {
             val sneaked = card.castOrNone.alternative?.keyword == arcanum.api.Keyword.Sneak.Kind
             val attacking = if (sneaked) sneakTarget(act, item) else null
             // CR 708.4: a face-down spell enters face down
-            // ecl: cards a cost of the spell kept for the permanent ("the exiled card", CR 607.2a)
-            val memory = Bindings(item.names.values.filterKeys { it.startsWith(arcanum.engine.casting.Payment.REMEMBERED) }
-                .mapKeys { it.key.removePrefix(arcanum.engine.casting.Payment.REMEMBERED) } +
-                // spm: the names a keyword's cost made ("the returned creature" of web-slinging) stay with the permanent
-                item.names.values.filterKeys { it in arcanum.api.KeywordExpansions.COST_NAMES })
             val delayed = delayedAsEnters(act, item)
             // CR 608.3a, 110.2b: under the spell's controller: the player who put it on the Stack by default, and an effect that gave another
             // player control of the spell (or changed it) goes on applying to the permanent (CR 400.7a; Effects.applyMechanics follows it)
             val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = cause.controller, defaultController = item.controller,
-                meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memory)))[item.id]
+                meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memoryOf(item))))[item.id]
             if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), entered)) }
             // ori sweep, CR 608.3e: one that can't be put onto the battlefield goes to its owner's graveyard
             if (act.state.obj(item.id)?.zone == Zone.Stack) Actions.move(act, cause, listOf(PlannedMove(item.id, Zone.Graveyard, meanings = listOf(meaning))))

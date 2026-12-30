@@ -7,6 +7,7 @@ import arcanum.api.Zone
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.faceParts
+import arcanum.engine.state.fixedCopies
 import arcanum.engine.state.meldedWith
 import arcanum.engine.state.mergedAbove
 
@@ -17,7 +18,9 @@ internal object FrontFaces {
      * has the copy's (0 for a back face, which has no mana cost). */
     fun cost(state: GameState, o: GameObject): ManaCost? {
         val definition = o.definition
-        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(o.id) == true && e.mechanics.any { it is Mechanic.CopyOf && !arcanum.engine.view.Copiable.isForm(it) } } }
+        // cr 55, CR 707.2: a static ability can make it a copy too ("Enchanted creature is a copy of the chosen creature"): [arcanum.engine.view.StaticCopies]
+        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(o.id) == true && e.mechanics.any { it is Mechanic.CopyOf && !arcanum.engine.view.Copiable.isForm(it) } } ||
+            o.fixedCopies.any { state.obj(it.source)?.zone == Zone.Battlefield } }
         // cr 45, CR 731.2a: with another card merged on top of it, it has that one's mana cost
         if (o.zone == Zone.Battlefield && !o.faceDown) o.mergedAbove.firstOrNull()?.let { top ->
             return if (top.definition.layout != Layout.Transform || top.face == 0 || copying) null else top.definition.faces.first().manaCost ?: ManaCost(emptyList())

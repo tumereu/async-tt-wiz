@@ -27,7 +27,7 @@ internal object Vow {
     // vow chunk 04: "Your maximum hand size is reduced by three for the rest of the game."
     val MAXIMUM_HAND_SIZE_CHANGED_REST_OF_GAME = Regex("""Your maximum hand size is (increased|reduced) by (\w+) for the rest of the game\.""")
     // vow chunk 05: an Aura's "When enchanted creature dies, return this card to the battlefield transformed under your control attached to target opponent."
-    val RETURN_THIS_CARD_TO_BATTLEFIELD = Regex("""[Rr]eturn this card to the battlefield( transformed)?(?: under (your|its owner's) control)?(?: attached to target (player|opponent))?\.""")
+    val RETURN_THIS_CARD_TO_BATTLEFIELD = Regex("""[Rr]eturn this card to the battlefield( transformed)?(?: under (your|its owner's) control)?(?: attached to (target player|target opponent|that creature))?\.""")
     // vow chunk 06: Grolnok, the Omnivore
     val MAY_PLAY_OWNED_IN_EXILE_WITH_COUNTERS = Regex("""You may play lands and cast spells from among cards you own in exile with (\S+) counters on them\.""")
     // vow chunk 06: Old Rutstein: "If a land card is milled this way, create a Treasure token." after a mill; khm chunk 06: "If at least one

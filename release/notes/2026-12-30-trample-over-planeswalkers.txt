@@ -1,0 +1,1 @@
+3: Trample over planeswalkers now also reaches the planeswalker's controller when the planeswalker is a creature too, or has left combat.

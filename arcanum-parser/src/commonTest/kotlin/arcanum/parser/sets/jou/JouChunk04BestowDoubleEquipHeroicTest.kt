@@ -163,6 +163,7 @@ class JouChunk04BestowDoubleEquipHeroicTest {
     )
 
     // CR 509.3a, 509.3e (one trigger however many there are), 608.2d and 115.10a (chosen as it resolves, no target), 607.2a (linked), 201.2a
+    // CR 607.2a: "a card exiled with" refers only to cards in the exile zone
     @Test
     fun heavenlent() = card(
         name = "Heavenlent",
@@ -182,7 +183,7 @@ class JouChunk04BestowDoubleEquipHeroicTest {
             move(Objects.Bound("chosen"), Zone.Exile, postBind = "linked-exiled"),
             doing(Effect.Remember("exiled", Objects.Bound("linked-exiled"))),
         ),
-        playerStatic(Mechanic.CantCast(and(spellFilter, ObjectFilter.SameNameAs(Objects.Remembered("exiled")))), players = Players.Each(PlayerFilter.Opponent)),
+        playerStatic(Mechanic.CantCast(and(spellFilter, ObjectFilter.SameNameAs(Objects.Where(Objects.Remembered("exiled"), ObjectFilter.InZone(Zone.Exile))))), players = Players.Each(PlayerFilter.Opponent)),
         equip("{3}"),
     )
 

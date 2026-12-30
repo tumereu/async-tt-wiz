@@ -138,7 +138,8 @@ class AkhSweepScenariosTest {
         alice.battlefield(vantage)
         alice.hand(leech)
         alice.library("Swamp")
-        alice.activates(leech)
+        // CR 118.9b: she may pay 2 life instead
+        alice.activates(leech, option = "Pay {0}")
         resolveAll()
         expect {
             alice.life shouldBe 20

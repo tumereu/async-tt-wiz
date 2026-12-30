@@ -9,6 +9,7 @@ import arcanum.api.PlayKind
 import arcanum.api.Zone
 import arcanum.engine.action.Act
 import arcanum.engine.action.Actions
+import arcanum.engine.action.LaterTargets
 import arcanum.engine.action.PlannedMove
 import arcanum.engine.action.Targeting
 import arcanum.engine.change.Meaning
@@ -202,7 +203,9 @@ internal object Casts {
      * the game, where a question means the cast goes on. */
     private fun canBeCast(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): Boolean {
         val act = scope.act
-        val copy = Act(arcanum.engine.change.Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs), arcanum.engine.action.Asker.NONE)
+        val copy = Act(arcanum.engine.change.Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs),
+            // cr 54: with what players who left had paid to assist with it
+            if (act.asker.assisted.isEmpty()) arcanum.engine.action.Asker.NONE else arcanum.engine.action.Asker(act.asker.assisted, "none"))
         return try {
             castAs(copy, scope, effect, caster, id, ways) != null
         } catch (asks: arcanum.engine.action.NeedDecision) {
@@ -315,6 +318,14 @@ internal object Casts {
         // reaudit cr 10: told the player each target of a per-player slot (by its key) was chosen for (StackItem.targetPlayers)
         targetsChosenFor: ((String, List<PlayerId>) -> Unit)? = null,
     ): Pair<List<Int>, Map<String, List<TargetRef>>>? {
+        fun together(slots: List<arcanum.engine.casting.SlotOf>): LaterTargets {
+            fun reading(p: PlayerId?, seen: Map<String, List<TargetRef>>) = act.evaluator(arcanum.engine.query.Context(controller, source,
+                seen.entries.fold(names) { b, (k, v) -> b.with(k, arcanum.engine.state.NamedValue.Targets(v)) }, event = event, slotPlayer = p))
+            return LaterTargets(slots, playersFor = { f -> act.state.playersFrom(controller).filter { reading(null, emptyMap()).matches(f, it) } },
+                options = { s, p, seen -> Targeting.options(act, s.slot, controller, source, reading(p, seen).ctx.names, seen, self, event = event, slotPlayer = p,
+                    pendingKind = pendingKind) },
+                evaluator = ::reading)
+        }
         val modes = instructions.modes?.let { m ->
             // "Choose one that hasn't been chosen (this turn)": modes this object chose before aren't available
             val o = source?.let { act.state.obj(it) }
@@ -325,11 +336,9 @@ internal object Casts {
             }
             val ev = act.evaluator(arcanum.engine.query.Context(controller, source, names, event = event))
             // CR 700.2b: a mode that couldn't choose its targets can't be chosen; with too few left, the ability is removed from the Stack
+            // jou chunk 05: chosen together, as one may be about another's targets or must differ from them (CR 601.2c)
             val illegal = if (!required) emptySet() else m.options.indices.filterTo(mutableSetOf()) { i ->
-                m.options[i].instructions.targets.any { slot ->
-                    slot.perPlayer == null && !Targeting.possible(slot, Targeting.options(act, slot, controller, source, names, emptyMap(), self, event = event,
-                        pendingKind = pendingKind), ev.value(slot.min), ev)
-                }
+                !together(arcanum.engine.casting.Targets.slots(instructions, listOf(i))).canAllBeChosen()
             }
             if (m.options.size - (used + illegal).size < m.min) return null
             // stx: "you may choose two": none (the ability is then removed from the Stack, CR 700.2b) or exactly that many
@@ -369,25 +378,35 @@ internal object Casts {
         // CR 700.2d: a slot whose name an earlier chosen mode already used is kept as "name@position", as for a spell, so two
         // chosen modes' targets of the same kind don't overwrite each other
         val slots = arcanum.engine.casting.Targets.slots(instructions, modes)
+        // jou chunk 05, CR 601.2c, 603.3d: a target is offered only where the slots after it can still have theirs ("target permanent an opponent controls that
+        // shares a card type with it"); where they can't whatever is chosen, the ability is removed before anything is asked
+        val together = if (slots.size > 1) together(slots) else null
+        if (required && together?.canAllBeChosen() == false) return null
         val targets = LinkedHashMap<String, List<TargetRef>>()
         watch?.invoke(modes, targets)
         // A triggered ability's targets may depend on its event ("with lesser mana value", CR 603.3d)
         val e = act.evaluator(arcanum.engine.query.Context(controller, source, names, event = event))
         // inr: a later slot sees the targets chosen for the earlier ones ("up to one target creature that player or that
         // planeswalker's controller controls", CR 601.2c, 603.3d)
-        fun named() = targets.entries.fold(names) { b, (k, v) -> b.with(k, arcanum.engine.state.NamedValue.Targets(v)) }
+        // jou chunk 05, CR 700.2d: a mode's slot reads the targets of its own mode's slots by their names
+        fun named(seen: Map<String, List<TargetRef>>) = seen.entries.fold(names) { b, (k, v) -> b.with(k, arcanum.engine.state.NamedValue.Targets(v)) }
         for (slotOf in slots) {
             val slot = slotOf.slot
+            val seen = arcanum.engine.casting.Targets.others(slotOf, slots, targets)
+            // The choice made must leave enough for the later slots, as a group must keep its slot's limits
+            fun leavesEnough(player: PlayerId?, chosen: List<TargetRef>) = require(!required || together == null || together.leavesEnough(slotOf, player, targets + (slotOf.key to chosen))) {
+                "No legal targets are left for the rest: choose other targets" }
             // fra: one choice for each player of a per-player slot ("for each opponent, up to one target creature that player
             // controls", CR 601.2c), all under the slot's name
             slot.perPlayer?.let { f ->
                 val chosenAll = mutableListOf<TargetRef>()
                 val chosenFor = mutableListOf<PlayerId>()
                 for (p in act.state.playersFrom(controller).filter { e.matches(f, it) }) {
-                    val options = Targeting.options(act, slot, controller, source, named(), targets, self, event = event, slotPlayer = p, pendingKind = pendingKind)
+                    val legal = Targeting.options(act, slot, controller, source, named(seen), seen, self, event = event, slotPlayer = p, pendingKind = pendingKind)
                     val pe = e.with(e.ctx.copy(slotPlayer = p))
-                    val min = pe.value(slot.min)
                     val max = Targeting.maxTargets(slot, pe)
+                    val (options, min) = pe.value(slot.min).let { least ->
+                        if (!required || together == null) legal to least else together.leavingEnough(slotOf, p, targets + (slotOf.key to chosenAll), legal, least, max) }
                     // m19: "for each player, choose target permanent that player controls": a player with nothing to choose gets no target,
                     // the others still do (CR 601.2c, 603.3d)
                     if (options.isEmpty()) continue
@@ -399,6 +418,7 @@ internal object Casts {
                     }
                     chosenAll += chosen
                     chosen.forEach { _ -> chosenFor += p }
+                    leavesEnough(p, chosenAll)
                 }
                 // ... but with no target for any player, a required slot can't be chosen at all (CR 603.3d)
                 if (chosenAll.isEmpty() && required && e.value(slot.min) > 0) return null
@@ -408,9 +428,10 @@ internal object Casts {
                 }
                 continue
             }
-            val options = Targeting.options(act, slot, controller, source, named(), targets, self, event = event, pendingKind = pendingKind)
-            val min = e.value(slot.min)
+            val legal = Targeting.options(act, slot, controller, source, named(seen), seen, self, event = event, pendingKind = pendingKind)
             val max = Targeting.maxTargets(slot, e)
+            val (options, min) = e.value(slot.min).let { least ->
+                if (!required || together == null) legal to least else together.leavingEnough(slotOf, null, targets, legal, least, max) }
             // CR 603.3d: too few legal targets, or no group of them within the slot's limits on each other (CR 601.2c), or a divided
             // amount too small to give each of the fewest targets one (CR 601.2d)
             if ((!Targeting.possible(slot, options, min, e) || (max != null && min > max)) && required) return null
@@ -431,6 +452,7 @@ internal object Casts {
             }
             // mkm fixes: one controller or owner, shared or different qualities, a total: as for a spell (CR 603.3d, 601.2c)
             Targeting.groupRefusal(slot, chosen, e)?.let { throw IllegalArgumentException(it) }
+            leavesEnough(null, chosen)
             if (chosen.isNotEmpty()) targets[slotOf.key] = chosen
         }
         return modes to targets

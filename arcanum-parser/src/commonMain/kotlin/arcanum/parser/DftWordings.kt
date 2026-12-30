@@ -61,6 +61,8 @@ internal object Dft {
     val THAT_TOKEN_ATTACKS_THIS_COMBAT = Regex("""That token (?:gains ([a-z ,]+) until end of turn and )?attacks this combat if able\.""")
     val DEALS_TO_EACH_PLAYER_WITHOUT_MAX_SPEED = Regex("""(.+?) deals (\d+) damage to each player who doesn't have max speed\.""")
     val GET_X_WHERE = Regex("""(.+) gets? \+X/\+(\d+|X), where X is (.+)\.""") // vow chunk 03: "Enchanted creature gets +X/+X" // mh3 chunk 08: "Equipped creature gets +X/+1"
+    // ths chunk 04: a bestowed or equipped card's bonus for itself and the creature it is attached to
+    val SELF_AND_ATTACHED_EACH = Regex("""(.+) and (?:enchanted|equipped) creature each""")
     val COST_X_LESS_WHERE = Regex("""(.+) cost \{X\} less to cast, where X is (.+)\.""")
     val A_AND_B_YOU_CONTROL_GAIN_UNTIL_EOT = Regex("""(\w+) and (\w+) you control gain ([a-z ,]+) until end of turn\.""")
     // dft chunk 08
@@ -80,7 +82,8 @@ internal object Dft {
     val PUT_X_COUNTERS_THEN_MAY_BASE_PT = Regex("""Put X (\S+) counters on (.+?)\. Then you may have the base power and toughness of each other creature you control become equal to (.+?)'s power until end of turn\.""")
     val COSTS_LESS_IF_TARGETS_MV = Regex("""This spell costs (\{\d+\}) less to cast if it targets an? (\w+) with mana value (\d+)\.""")
     // dft chunk 10
-    val EXCHANGE_CONTROL_OF_TARGETS = Regex("""Exchange control of target (.+?) and target (.+)\.""")
+    // jou chunk 05: "… and target permanent an opponent controls that shares a card type with it." (with the first target)
+    val EXCHANGE_CONTROL_OF_TARGETS = Regex("""Exchange control of target (.+?) and target (.+?)(?: that shares an? (card|permanent) type with it)?\.""")
     // otj chunk 01: also ", except it's a Shapeshifter Rogue in addition to its other types"
     val MAY_ENTER_AS_COPY = Regex("""You may have (.+?) enter as a copy of an? (.+?)(?:, except (.+))?\.""")
     // hou chunk 06: Hour of Devastation, also without the destroy ("All creatures lose indestructible until end of turn.")

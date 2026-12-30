@@ -26,7 +26,8 @@ class MayTitlesTest {
 
     // STK-285, STK-265: the ability's keyword, in the engine's own questions and as the host knows it
     @Test fun aKeywordIsTheTitle() {
-        titled("You may reveal this card as you draw it." to "Miracle", "Pay the Kicker cost?" to "Kicker", "Splice Ember Chant onto it?" to "Splice",
+        titled("You may reveal this card as you draw it." to "Miracle", "You may reveal this card as you draw it. (Miracle {U})" to "Miracle {U}",
+            "Pay the Kicker cost?" to "Kicker", "Splice Ember Chant onto it?" to "Splice",
             "Apply Unleash?" to "Unleash", "Apply Dredge 3?" to "Dredge 3")
         assertEquals("Exploit", title("You may sacrifice a creature.", keyword = "Exploit"))
     }

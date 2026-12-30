@@ -231,7 +231,8 @@ class HobMechanicsScenariosTest {
         alice.battlefield(krali, trinket, trinket, ladle, ladle, bear, "Plains")
         settle()
         assertTrue(hasStory(alice))
-        alice.activates(ladle, target = bear)
+        // CR 118.9b: she may pay its own {1} instead
+        alice.activates(ladle, target = bear, option = "Pay {0}")
         resolveAll()
         expect { card("Plains").tapped shouldBe false }
         alice.activates(ladle, target = krali)

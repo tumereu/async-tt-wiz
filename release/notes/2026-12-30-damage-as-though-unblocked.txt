@@ -1,0 +1,1 @@
+3: A creature that may deal its damage as though it weren't blocked can now do so past several blockers too, and with trample over planeswalkers its damage can be split between the planeswalker and its controller.

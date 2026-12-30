@@ -4,8 +4,10 @@ import arcanum.api.Color
 import arcanum.api.CounterKind
 import arcanum.api.Mechanic
 import arcanum.api.TurnStep
+import arcanum.api.Zone
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
+import arcanum.engine.change.Changes
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
@@ -192,6 +194,27 @@ class ThbChunk07aEffectsScenariosTest {
         assertTrue(Engine.options(state, carol.id).none { it is Input.Cast })
         carol.passes()
         expect { alice.hand.size shouldBe 1 }
+    }
+
+    // CR 607.2a, 400.7: once the card has left exile there is no exiled card, and its name may be cast again
+    @Test
+    fun erasureBarsNoNameOnceTheCardLeftExile() = scenario(players = 3) {
+        alice.battlefield("Island", "Island", "Island", "Island")
+        alice.hand(erasure)
+        bob.battlefield("Island", "Island")
+        bob.hand(insight, insight)
+        turn(number = 1, active = alice, priority = bob)
+        bob.casts(insight)
+        bob.passes()
+        carol.passes()
+        alice.casts(erasure)
+        playOut()
+        if (pending is Decision.Targets) answer(Answer.Targets(decision<Decision.Targets>().options))
+        playOut()
+        alice.passes()
+        assertTrue(Engine.options(state, bob.id).none { it is Input.Cast })
+        change(Changes.move(state, listOf(card(insight, owner = bob, zone = Zone.Exile)), Zone.Graveyard))
+        assertTrue(Engine.options(state, bob.id).any { it is Input.Cast })
     }
 
     // CR 714.2b, 611.2a, 601.2f: chapter II makes an opponent's noncreature spell cost {2} more; its controller's own spells cost as printed

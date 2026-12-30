@@ -1,0 +1,1 @@
+3: Rules fix: when two effects each change what your unspent mana becomes, such as Omnath, Locus of All and Ozai, the Phoenix King, you now choose which one applies.

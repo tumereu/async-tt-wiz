@@ -57,7 +57,17 @@ internal object DayNight {
         else if (now == Evaluator.NIGHT && cast >= 2) set(act, Evaluator.DAY)
     }
 
-    /** Checked with the state-based actions (not one of them, CR 702.145c, d, f, g): it becomes day or night for the daybound
+    // cr 54
+    /** [check], where no state-based actions are checked: between the instructions of a resolving spell or ability and in the untap step (CR 702.145c, d, f, g:
+     * "this happens immediately"). What transforms isn't what the instruction being followed made. */
+    fun atOnce(act: Act) {
+        if (of(act.state) == 0 && act.state.objects.values.none { o -> o.definition.faces.any { f -> f.abilities.any { it == Keyword.Daybound || it == Keyword.Nightbound } } }) return
+        val by = act.recorder.by
+        act.recorder.by = null
+        try { check(act, act.view()) } finally { act.recorder.by = by }
+    }
+
+    /** Checked with the state-based actions (not one of them, CR 702.145c, d, f, g) and [atOnce]: it becomes day or night for the daybound
      * and nightbound permanents there are, and those that don't match transform. */
     fun check(act: Act, view: View) {
         if (of(act.state) != 0) return transform(act, view)
@@ -76,15 +86,20 @@ internal object DayNight {
         // reaudit cr 10, CR 613.7m: transforming together, they get their new timestamps in APNAP order
         arcanum.engine.action.Actions.inTimestampOrder(state, (if (night) having(state, view, Keyword.Daybound).filter { state.obj(it)?.face == 0 } else emptyList()).plus(
             if (day) having(state, view, Keyword.Nightbound).filter { state.obj(it)?.face == 1 } else emptyList()), act::controllerOf).forEach { id ->
-            val o = state.objOrThrow(id)
-            if (o.definition.layout != Layout.Transform || o.definition.faces.size < 2) return@forEach
+            // One before it may have made it transform already ("as this creature transforms into …")
+            val o = act.state.obj(id)?.takeIf { it.face == if (night) 0 else 1 } ?: return@forEach
+            // cr 54, CR 701.27a, 712.1, 712.7: a modal double-faced permanent too (one that is a copy of a daybound one); never into an instant or sorcery (701.27e)
+            if (!doubleFaced(o)) return@forEach
             if (view[id]?.has { it == arcanum.api.Mechanic.CantTransform } == true) return@forEach // CR 701.27, 101.2
             // mid chunk 02: "As this permanent transforms into [face], …" happens as day or night transforms it too (CR 701.27i, 702.145c, f)
             arcanum.engine.resolution.Effects.turnOver(act, id)
         }
     }
 
-    /** CR 702.145b: at night, a daybound double-faced card enters transformed. */
-    fun entersTransformed(state: GameState, o: GameObject): Boolean = of(state) == Evaluator.NIGHT && o.definition.layout == Layout.Transform &&
-        o.face == 0 && o.definition.faces.firstOrNull()?.abilities.orEmpty().any { it == Keyword.Daybound }
+    /** Whether [o] is represented by a double-faced card or token whose other face a permanent can have (CR 701.27a, e, 712.1). */
+    private fun doubleFaced(o: GameObject): Boolean = (o.definition.layout == Layout.Transform || o.definition.layout == Layout.ModalDoubleFaced) &&
+        o.definition.faces.getOrNull(1 - o.face)?.types.orEmpty().let { it.isNotEmpty() && arcanum.api.CardType.Instant !in it && arcanum.api.CardType.Sorcery !in it }
+
+    /** CR 702.145b: whether [o] would enter transformed if it had daybound there: a double-faced card, at night. */
+    fun mayEnterTransformed(state: GameState, o: GameObject): Boolean = of(state) == Evaluator.NIGHT && o.face == 0 && doubleFaced(o)
 }

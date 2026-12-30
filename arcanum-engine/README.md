@@ -411,7 +411,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather
   than pay"), bestow (an Aura spell and permanent while bestowed, a creature once it stops being, CR 702.103b, e, f),
   splice (CR 702.47: cards in hand offered as the spell is cast, by an effect or overloaded too, their text followed after its own as parts
-  of their own, `Instructions.spliced`, in an order the player chooses, their costs added; a card whose text has modes isn't offered; onto
+  of their own, `Instructions.spliced`, in an order the player chooses, their costs added; a modal text's modes chosen for it, and its other abilities the spell's too (`Instructions.splicedAbilities`); onto
   an overloaded spell its "target" becomes "each" too, `Keyword.Splice.overloaded`, CR 613.8a), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
   CR 611.2f; all coloured mana reduced comes off together, from as many of the cost's symbols as can be, CR 601.2f, 118.13a), Phyrexian, hybrid, snow,
   restricted mana; an ability activated for an alternative cost when its own can't be paid (CR 118.9, 602.2b);
@@ -481,6 +481,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   loyalty or defense (CR 306.5b, 310.4b); Sagas get lore counters as they enter and after the
   draw step (CR 715.3); levelers' level abilities count level counters (CR 711). A step that needs a decision is
   taken back and redone with the answers so far (D29); earlier steps stay done (D31).
+  A card drawn while a spell is being cast or an ability activated is face down in the hand, in nobody's `Host.visible`, until that is done; then it is
+  turned up (`Change.Status`) and what reveals it as it is drawn (miracle) asks or happens, the spell cast whatever is answered (`PlannedEvent.RevealDrawn`,
+  CR 121.8). `Input.Cancel` isn't offered, and is refused, once the payment has shown a card from a library (CR 734.1).
   Triggers: detection as each event is recorded, looking back for CR 603.10a events (objects new with such an event
   see only its parts that don't look back, and "from anywhere" abilities the others' moves, CR 603.6c; permanents there before
   and after see both, each part on its own board), batches,

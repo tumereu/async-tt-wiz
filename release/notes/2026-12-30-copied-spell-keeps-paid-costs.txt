@@ -1,0 +1,1 @@
+3: A copy of a creature spell knows the cards and creatures the original's costs were paid with, such as the exiled card.

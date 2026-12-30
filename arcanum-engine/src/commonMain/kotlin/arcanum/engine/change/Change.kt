@@ -426,7 +426,13 @@ sealed interface Change {
  * [DamageDealt.sourceSeen]; a Stack item names its source and targets.
  */
 @Serializable
-data class CausedBy(val source: ObjectId?, val name: String?, val controller: PlayerId, val item: ObjectId? = null)
+data class CausedBy(
+    val source: ObjectId?, val name: String?, val controller: PlayerId, val item: ObjectId? = null,
+    // cr 54
+    /** The static ability of [source] that made it, for a reveal by "you may reveal … as you draw it" (miracle): only the ability linked to that one
+     * triggers on it (CR 607.2h, 607.5, 702.94a). */
+    val ability: arcanum.engine.view.AbilityOrigin? = null,
+)
 
 /** [change] with [by] as what made it, if it is of a kind that says so and says nothing yet. */
 internal fun Change.causedBy(by: CausedBy): Change = when (this) {

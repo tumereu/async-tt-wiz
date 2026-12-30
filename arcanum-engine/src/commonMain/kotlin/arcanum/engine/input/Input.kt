@@ -48,7 +48,8 @@ sealed interface Input {
 
     /** [player] cancels their open cast or activation, rewinding everything it did (CR 601.2, D58): only the player
      * casting or activating may (the input names them, as every action names its player; who sends it is the host's
-     * business, P7). Answers to its decisions may still come from anyone. */
+     * business, P7). Answers to its decisions may still come from anyone. Refused once its payment, stopped by a question, has shown a player a
+     * card from a library (CR 734.1). */
     @Serializable @SerialName("cancel")
     data class Cancel(val player: PlayerId) : Input
 

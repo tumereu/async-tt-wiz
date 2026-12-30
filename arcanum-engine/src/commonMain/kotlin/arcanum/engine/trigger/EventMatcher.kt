@@ -323,7 +323,8 @@ internal object EventMatcher {
         is EventPattern.Transform -> (change as? Change.Face)?.takeIf { Meaning.Transformed in it.meanings && e.matches(pattern.objects, it.id) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))))) }.orEmpty()
         is EventPattern.TurnedFaceUp -> (change as? Change.Status)?.takeIf {
-            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.matches(pattern.objects, it.id)
+            // jou fixes: a permanent (CR 708.8): not a card in a hand drawn face down (CR 121.8)
+            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.board.state.obj(it.id)?.zone != arcanum.api.Zone.Hand && e.matches(pattern.objects, it.id)
         }?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))),
             // CR 702.37f, 702.168e: the X of the morph or disguise cost it was turned up for
             x = it.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) }.orEmpty()
@@ -358,7 +359,9 @@ internal object EventMatcher {
         is EventPattern.FaceDilemma -> (change as? Change.StackItemAdded)
             ?.takeIf { it.meanings.any { m -> m == Meaning.Cast || m == Meaning.Activated || m == Meaning.Triggered } }
             // the player who chose the modes faces it, the controller unless another player chose them (CR 700.2e)
-            ?.takeIf { c -> c.item.modes.isNotEmpty() && e.board.state.obj(c.item.id)?.cast?.fused != true && e.matches(pattern.players, c.item.modesChooser ?: c.item.controller) }
+            // cr 54: so are those of a card spliced onto the spell (CR 702.47b)
+            ?.takeIf { c -> (c.item.modes.isNotEmpty() && e.board.state.obj(c.item.id)?.cast?.fused != true || arcanum.engine.casting.Targets.splicedModes(c.item) > 0) &&
+                e.matches(pattern.players, c.item.modesChooser ?: c.item.controller) }
             ?.let { listOf(TriggerEvent(players = listOf(it.item.modesChooser ?: it.item.controller))) }.orEmpty()
         is EventPattern.Attach -> {
             fun attached(id: ObjectId, onto: TargetRef): TriggerEvent? {

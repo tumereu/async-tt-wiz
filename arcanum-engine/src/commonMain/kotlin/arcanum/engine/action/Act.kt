@@ -67,6 +67,9 @@ internal class Asker(
         return given.removeAt(at).answer
     }
 
+    /** cr 54, CR 702.132a, 800.4f: the payments made to assist with spells before their players left the game ([Answer.Given.spent]). */
+    val assisted: List<Answer.Given> = given.filter { it.spent != null }
+
     fun ask(decision: (DecisionId) -> Decision): Answer {
         val id = nextId()
         val answer = answers.getOrNull(used) ?: throw NeedDecision(decision(id))
@@ -127,6 +130,13 @@ internal class Producing(val source: ObjectId) {
  */
 internal class Act(val recorder: Recorder, val asker: Asker) {
     val state: GameState get() = recorder.state
+
+    // jou fixes
+    /** CR 121.8: how many spells are being cast and abilities activated right now, one while another's costs are paid: a card drawn meanwhile is
+     * kept face down in its owner's hand until all of them are cast or activated ([Actions.turnUpDrawn]). */
+    var underway: Int = 0
+    /** The cards drawn since and kept face down, in the order drawn. */
+    val drawnFaceDown: MutableList<DrawnFaceDown> = mutableListOf()
 
     /** Keys of the replacements whose "instead" instructions are running: they don't apply to their own events (CR 614.5). */
     val replacing: MutableSet<String> = mutableSetOf()
@@ -280,6 +290,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         // cr 49: what was asked, of the player who was to decide it, whoever answered
         recorder.asked?.add(Answer.Given(decision(id), answer))
         return answer
+    }
+
+    /** cr 54: [player]'s payment to assist with the spell [source] is made, with [spent]: noted with their answer ([Answer.Given.spent]). */
+    fun assisted(player: PlayerId, source: ObjectId?, spent: List<arcanum.engine.state.ManaUnit>) {
+        val asked = recorder.asked ?: return
+        val at = asked.indexOfLast { it.question is Decision.ManaPayment && it.question.player == player && it.question.source == source }
+        if (at >= 0) asked[at] = asked[at].copy(spent = spent)
     }
 
     private fun askNow(decision: (DecisionId) -> Decision): Answer {
@@ -469,8 +486,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return said + (ask { Decision.ChooseColors(it, player, source, rest, least - said.size, most - said.size) } as Answer.Colors).chosen
     }
 
-    fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int =
-        if (max == min && !(max > 0 && asksEvery(player))) min else (ask { Decision.ChooseNumber(it, player, source, min, max) } as Answer.Number).value
+    /** A number from [min] to [max] (null: any), never a negative one (CR 107.1b): cr 53: where the most there is would be less than the least, the least
+     * is the only choice ("pay any amount of life" with a life total below 0: 0, CR 119.4b). */
+    fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int {
+        val least = min.coerceAtLeast(0)
+        val most = max?.coerceAtLeast(least)
+        return if (most == least && !(most > 0 && asksEvery(player))) least else (ask { Decision.ChooseNumber(it, player, source, least, most) } as Answer.Number).value
+    }
 
     fun choosePlayer(player: PlayerId, source: ObjectId?, options: List<PlayerId>): PlayerId? = when {
         options.isEmpty() -> null

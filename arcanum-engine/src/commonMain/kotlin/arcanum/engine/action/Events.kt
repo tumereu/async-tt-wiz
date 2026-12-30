@@ -69,6 +69,14 @@ sealed interface PlannedEvent {
         val ids: List<ObjectId>, val to: Zone, val meanings: List<Meaning> = emptyList(), val under: PlayerId? = null,
         val tapped: Boolean = false, override val controller: PlayerId, override val source: ObjectId? = null,
     ) : PlannedEvent
+
+    // cr 56
+    /** [controller] plays the land [card] with its [face] up from where several effects of different terms let them (CR 305.1, 611.3d): they say with which,
+     * then it is played with that one. */
+    @Serializable @SerialName("play-land")
+    data class PlayLand(val card: ObjectId, val face: Int, override val controller: PlayerId) : PlannedEvent {
+        override val source: ObjectId get() = card
+    }
 }
 
 /** mid chunk 09: [player] draws [count] cards as part of a [PlannedEvent.Draw]. */
@@ -115,6 +123,7 @@ internal object Events {
         is PlannedEvent.DeclareAttackers -> event.copy(attacks = event.attacks.filter { s.obj(it.attacker) != null })
         is PlannedEvent.DeclareBlockers -> event.copy(blocks = event.blocks.filter { s.obj(it.blocker) != null && s.obj(it.attacker) != null })
         is PlannedEvent.Move -> event.copy(ids = event.ids.filter { s.obj(it) != null })
+        is PlannedEvent.PlayLand -> event
     }
 
     private fun perform(act: Act, event: PlannedEvent) {
@@ -151,6 +160,7 @@ internal object Events {
             is PlannedEvent.Move -> Actions.move(act, cause, event.ids.map {
                 PlannedMove(it, event.to, controller = event.under, tapped = event.tapped, meanings = event.meanings)
             })
+            is PlannedEvent.PlayLand -> perform(act, arcanum.engine.casting.Casting.landPlay(act, event) ?: return)
         }
     }
 }

@@ -696,7 +696,9 @@ internal class Sentences(
         Dft.GET_X_WHERE.matchEntire(line)?.let { m ->
             val subject = m.groupValues[1]
             // mh3 chunk 08: "Equipped creature gets +X/+1, where X is the number of artifacts you control." (layer 7c)
-            val objects = attachedSubject(subject) ?: Objects.Each(if (subject.startsWith("Other ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)),
+            // ths chunk 04: "This creature and enchanted creature each get +X/+X, where X is the number of creature cards in all graveyards."
+            val both = Dft.SELF_AND_ATTACHED_EACH.matchEntire(subject)?.takeIf { isSelf(it.groupValues[1]) }?.let { Objects.Union(listOf(Objects.Self, Objects.AttachedTo(Objects.Self))) }
+            val objects = both ?: attachedSubject(subject) ?: Objects.Each(if (subject.startsWith("Other ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)),
                 Filters.noun(subject.removePrefix("Other ")) ?: return@let) else Filters.noun(subject.replaceFirstChar { it.lowercase() }) ?: return@let)
             val x = Values.value(m.groupValues[3]) ?: return@let
             return Ability.Static(listOf(Mechanic.ModifyPowerToughness(x, if (m.groupValues[2] == "X") x else Value.Fixed(m.groupValues[2].toInt()))), affects = Affected.Objects(objects))
@@ -15746,7 +15748,10 @@ internal class Sentences(
             val controller = if (m.groupValues[2] == "your") Players.You else if (m.groupValues[2].isEmpty()) null else Players.OwnerOf(Objects.SelfAfter)
             val attachedTo = when (m.groupValues[3]) {
                 "" -> null
-                "player" -> Recipients(players = context.targetPlayer())
+                "target player" -> Recipients(players = context.targetPlayer())
+                // ths chunk 02: the permanent the dead creature's card was returned as ("return that card to the battlefield under its owner's control.
+                // Return this card to the battlefield attached to that creature at the beginning of the next end step.", CR 400.7j), never the one that died
+                "that creature" -> Recipients(objects = context.it as? Objects.Bound ?: return@let)
                 else -> Recipients(players = context.targetOpponent())
             }
             return listOf(Step.Do(Effect.Move(Objects.SelfAfter, Destination(Zone.Battlefield, controller = controller, attachedTo = attachedTo,
@@ -20107,6 +20112,8 @@ internal class Sentences(
             "can't attack" -> listOf(Mechanic.CantAttack())
             "can't attack or block" -> listOf(Mechanic.CantAttack(), Mechanic.CantBlock(attackers = ObjectFilter.Any))
             "loses all abilities" -> listOf(Mechanic.LoseAbilities())
+            // ths chunk 01: the object itself, damaged or not; "a creature dealt damage this way can't be ..." has its own rule (CR 701.19c)
+            "can't be regenerated" -> listOf(Mechanic.CantBeRegenerated)
             // dgm: "can attack this turn as though it didn't have defender" (CR 702.3b)
             "can attack as though it didn't have defender" -> listOf(Mechanic.CanAttackDespiteDefender)
             // dmu chunk 05 (CR 510.1c)
@@ -22075,8 +22082,10 @@ internal class Sentences(
         }
         // blb chunk 06: "Its controller draws a card." (the last target's controller, as it last existed, CR 608.2h)
         Blb.ITS_CONTROLLER_DRAWS.matchEntire(sentence)?.let { m ->
-            val target = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
-            return listOf(Step.Do(Effect.Draw(Players.ControllerOf(target), Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
+            // ths chunk 02: without a target, whose controller "its controller" is ("When enchanted creature dies, its controller draws a card.")
+            val player = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Players.ControllerOf(Objects.Target(it.name)) }
+                ?: playersIn("its controller", context) ?: return null
+            return listOf(Step.Do(Effect.Draw(player, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
         }
         // blb chunk 06: "Return target permanent card … from your graveyard to the battlefield with an indestructible counter on it."
         Blb.RETURN_TARGET_FROM_GRAVEYARD_WITH_COUNTER.matchEntire(sentence)?.let { m ->
@@ -32742,10 +32751,12 @@ internal class Sentences(
         }
         // mkm chunk 09: "Lands you control are every basic land type in addition to their other types." (layer 4; CR 305.7: each basic land type's
         // mana ability, their other types and abilities kept)
+        // ths chunk 02: also "Enchanted land is ..."
         Mkm.ARE_EVERY_BASIC_LAND_TYPE_IN_ADDITION.matchEntire(line)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1].removePrefix("Each ").replaceFirstChar { it.lowercase() }) ?: return@let
+            val affects = rtrSubject(m.groupValues[1]) ?: Affected.Objects(Objects.Each(
+                Filters.noun(m.groupValues[1].removePrefix("Each ").replaceFirstChar { it.lowercase() }) ?: return@let))
             val types = listOf("Plains", "Island", "Swamp", "Mountain", "Forest").map { arcanum.api.SubtypeRef.Literal(Subtype(it)) }
-            return Ability.Static(listOf(Mechanic.SetTypes(addSubtypes = types)), affects = Affected.Objects(Objects.Each(filter)))
+            return Ability.Static(listOf(Mechanic.SetTypes(addSubtypes = types)), affects = affects)
         }
         // mkm chunk 09: "Permanents your opponents control can't be turned face up during your turn." (CR 702.168d, 708.8)
         Mkm.CANT_BE_TURNED_FACE_UP.matchEntire(line)?.let { m ->
@@ -33067,11 +33078,13 @@ internal class Sentences(
         // their card types, CR 205.1a, unless "They're still lands." follows)
         // dom chunk 03: Sylvan Awakening, "… become 2/2 Elemental creatures with reach, indestructible, and haste until your next turn" (the creature
         // types and abilities too, CR 205.1a, 613.1d, 613.1f; until that player's next turn begins, CR 611.2b)
+        // ths chunk 03: Anthousa, "up to three target lands you control each become 2/2 Warrior creatures until end of turn" (the targets, CR 601.2c)
         Dmr.BECOME_PT_CREATURES_UNTIL_EOT.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1]) ?: return null
             val duration = if (m.groupValues[6] == "your next turn") arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn
-            return listOf(Step.Do(Effect.ApplyMechanics(dmrBecomePtCreatures(m.groupValues[2], m.groupValues[3], m.groupValues[4], m.groupValues[5]) ?: return null,
-                Affected.Objects(Objects.Each(filter)), duration)))
+            val mechanics = dmrBecomePtCreatures(m.groupValues[2], m.groupValues[3], m.groupValues[4], m.groupValues[5]) ?: return null
+            val objects = if (m.groupValues[1].endsWith(" each")) ltrTarget(m.groupValues[1].removeSuffix(" each").replaceFirstChar { it.lowercase() }, context)
+                else Filters.noun(m.groupValues[1])?.let { Objects.Each(it) }
+            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(objects ?: return null), duration)))
         }
         // dmr chunk 06: "they return a permanent they control to its owner's hand." (that player chooses one as it resolves, CR 608.2d)
         Dmr.RETURNS_A_PERMANENT_THEY_CONTROL.matchEntire(sentence)?.let { m ->

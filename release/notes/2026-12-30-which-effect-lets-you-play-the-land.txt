@@ -1,0 +1,1 @@
+2: When several cards let you play a land from your graveyard or exile on different terms, you now choose which one you use.

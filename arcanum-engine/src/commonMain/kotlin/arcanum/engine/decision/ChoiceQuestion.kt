@@ -8,8 +8,8 @@ import arcanum.api.Objects
 import arcanum.api.Step
 import arcanum.api.Value
 import arcanum.api.Zone
+import arcanum.engine.action.Cause
 import arcanum.engine.query.Evaluator
-import arcanum.engine.state.StackItem
 
 /**
  * The question of a choice of objects made as a spell or ability resolves (CR 608.2c, 608.2d): the sentence of its text that asks for it ("That player
@@ -22,18 +22,18 @@ import arcanum.engine.state.StackItem
  * made on an "if" or not, one that may be declined.
  */
 internal object ChoiceQuestion {
-    /** The question of [step], a choice of objects [item] makes as it resolves. */
-    fun of(item: StackItem?, step: Step.Choose): String = of(item?.ability, item?.modes.orEmpty(), step)
+    /** The question of [step], a choice of objects made as [cause] does it. */
+    fun of(cause: Cause, step: Step.Choose): String = of(cause.words, cause.item?.modes.orEmpty(), step)
 
     /** The question of [step], a choice of objects made as [ability] resolves with its modes [modes] chosen; "Choose" when its text asks for none. */
     fun of(ability: Ability?, modes: List<Int>, step: Step.Choose): String = question(ability, modes, step) ?: "Choose"
 
     // cr 42
-    /** The question of which cards to cast, the choice [effect] makes itself as [item] resolves ([Effect.Cast.upTo], [Effect.Cast.anyNumber]): "You may cast a
+    /** The question of which cards to cast, the choice [effect] makes itself as [cause] does it ([Effect.Cast.upTo], [Effect.Cast.anyNumber]): "You may cast a
      * spell from among them without paying its mana cost." (CR 608.2g). For one that isn't a step of its own (a die's result) the first sentence that
      * allows a cast. */
-    fun of(item: StackItem?, effect: Effect.Cast): String =
-        question(item?.ability, item?.modes.orEmpty(), effect) ?: Texts.sentence(item, "may (?:cast|play)", "Choose a card to cast")
+    fun of(cause: Cause, effect: Effect.Cast): String =
+        question(cause.words, cause.item?.modes.orEmpty(), effect) ?: Texts.sentence(cause, "may (?:cast|play)", "Choose a card to cast")
 
     /** The question of the choice [asks] makes, a [Step.Choose] or an [Effect.Cast]; null when the text asks for none. */
     private fun question(ability: Ability?, modes: List<Int>, asks: Any): String? {

@@ -144,7 +144,10 @@ internal object Combat {
             arcanum.engine.resolution.Costs.pay(scope, player, rest)
         }
         val linked = costs.filter { it.then != null }.map { c ->
-            arcanum.engine.decision.WaitingTrigger(player, arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), c.then!!),
+            // frf sweep: in its own words, "When you do, …"
+            val printed = arcanum.engine.decision.Texts.of(null, c.origin, act.view()[c.creature]?.characteristics)
+            val words = arcanum.engine.decision.Texts.reflexive(printed?.let { arcanum.api.Ability.Spell(arcanum.api.Instructions(), text = it) }, c.then!!)
+            arcanum.engine.decision.WaitingTrigger(player, arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), c.then!!, text = words),
                 c.origin, c.creature, names = c.names)
         }
         arcanum.engine.trigger.Triggers.addWaiting(act.recorder, linked)

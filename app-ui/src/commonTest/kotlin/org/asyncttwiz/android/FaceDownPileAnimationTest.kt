@@ -62,4 +62,54 @@ class FaceDownPileAnimationTest {
         assertEquals(TableBounds(40f, 600f, 28f, 40f), animation.at(0f, "c")!!.bounds)
         assertTrue(animation.frame(.5f).none { it.item.cardId?.startsWith("gone/") == true })
     }
+
+    // ---- The same for a library and for piles nobody has open (frf sweep)
+
+    private val library = TableItem("library/b", TableBounds(340f, 10f, 28f, 20f), "Library", "", owner = "b", zone = PlayZone.LIBRARY, viewport = "dock")
+    private fun graveyard(vararg cards: String) = TableItem("graveyard/b", TableBounds(260f, 10f, 28f, 20f), "Graveyard", "", owner = "b",
+        zone = PlayZone.GRAVEYARD, viewport = "dock", cards = cards.toList())
+    private fun inHand(id: String, x: Float, zoneChanges: Int, covered: Boolean = true) = card(id, x, 60f, zoneChanges, covered, PlayZone.HAND).copy(viewport = "hand")
+    private fun piles(graveyard: TableItem, vararg cards: TableItem) = TableScene(listOf(exile, library, graveyard) + cards, emptyList(),
+        pileCards = PileCardDrawings { id -> if (id in graveyard.cards) card(id, 0f, 0f, 1, false, PlayZone.GRAVEYARD) else null })
+
+    // HIS-062, CR 701.24a, 402.3: a creature shuffled into the other player's library and drawn at once comes out of the library as any card
+    // drawn does; so does one of their hand's cards shuffled away and drawn again
+    @Test fun aCardShuffledAwayAndDrawnIsntFollowedIntoTheHand() {
+        val animation = HistorySceneAnimation(piles(graveyard(), card("x", 0f, 300f, 1, false), inHand("h", 40f, 1)))
+        assertTrue(animation.retarget(piles(graveyard(), inHand("h", 60f, 3), inHand("x", 90f, 3), inHand("new", 120f, 1)), 1f,
+            shuffles = setOf(library.id), shuffleCursor = "e"))
+        for (id in listOf("x", "h")) {
+            assertEquals(library.bounds, animation.at(0f, id)?.bounds, "$id comes out of the library")
+            assertTrue(animation.at(0f, id)!!.item.covered)
+        }
+        assertEquals(setOf(0f to 300f, 40f to 60f), animation.frame(0f).filter { it.item.cardId?.startsWith("gone/") == true }
+            .map { it.bounds.x to it.bounds.y }.toSet())
+    }
+
+    // HIS-062, CR 701.24a: a graveyard shuffled into the library: which of its cards were drawn isn't shown by one leaving the graveyard for the hand
+    @Test fun aCardOfAClosedGraveyardIsntFollowedIntoTheHand() {
+        val animation = HistorySceneAnimation(piles(graveyard("x", "y")))
+        animation.retarget(piles(graveyard(), inHand("x", 60f, 3)), 1f, shuffles = setOf(library.id), shuffleCursor = "e")
+        assertEquals(library.bounds, animation.at(0f, "x")?.bounds)
+    }
+
+    // HIS-062, CR 701.58e: nor which face-down card of a shuffled pile was in the closed graveyard
+    @Test fun aCardOfAClosedGraveyardIsntFollowedToItsFaceDownCard() {
+        val animation = HistorySceneAnimation(piles(graveyard("x"), card("y", 0f, 300f, 1, false)))
+        animation.retarget(piles(graveyard(), card("x", 0f, 400f, 3, true), card("y", 40f, 400f, 3, true)), 1f)
+        assertEquals(exile.bounds, animation.at(0f, "x")?.bounds)
+        assertEquals(exile.bounds, animation.at(0f, "y")?.bounds)
+    }
+
+    // TBL-040: a card everyone saw on its way (it died and came back to the hand, no library shuffled), one returned from the graveyard, and the
+    // viewer's own cards still move from their places
+    @Test fun aCardEveryoneSawGoingToTheHandMovesFromItsPlace() {
+        val animation = HistorySceneAnimation(piles(graveyard("y"), card("x", 0f, 300f, 1, false)))
+        animation.retarget(piles(graveyard(), inHand("x", 60f, 3), inHand("y", 90f, 2)), 1f)
+        assertEquals(TableBounds(0f, 300f, 28f, 40f), animation.at(0f, "x")?.bounds)
+        assertEquals(TableBounds(260f, 10f, 28f, 20f), animation.at(0f, "y")?.bounds)
+        val own = HistorySceneAnimation(piles(graveyard(), card("x", 0f, 300f, 1, false)))
+        own.retarget(piles(graveyard(), inHand("x", 60f, 3, covered = false)), 1f, shuffles = setOf(library.id), shuffleCursor = "e")
+        assertEquals(TableBounds(0f, 300f, 28f, 40f), own.at(0f, "x")?.bounds)
+    }
 }

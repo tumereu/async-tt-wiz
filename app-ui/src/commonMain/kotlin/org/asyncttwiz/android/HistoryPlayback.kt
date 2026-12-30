@@ -281,15 +281,17 @@ class HistorySceneAnimation(initial: TableScene) {
         for (projection in target.stackProjections) if (!destination.stackContains(projection.cardId) && projection.animationId !in end) {
             end = end + (projection.animationId to HistoryAnimatedItem(projection, projection.bounds, 0f))
         }
-        // HIS-062, CR 701.40e, 701.58e (set frf): a card that went through another zone on the way and lies face down now (or did
-        // before, on a take-back) isn't followed from its old place: of a shuffled face-down pile manifested or cloaked, nobody is
-        // shown which card is which. What lay there goes to its owner's exile pile, the face-down card comes out of it.
-        val unfollowed = end.values.filter { to -> start[to.item.animationId]?.let { followable(it.item, to.item) } == false }
-        for (to in unfollowed) {
+        // HIS-062, CR 701.24a, 701.40e, 701.58e (set frf): a card that went through another zone on the way and lies hidden now (or did
+        // before, on a take-back) isn't followed from its old place: of a shuffled face-down pile manifested or cloaked, and of cards
+        // shuffled into the other player's library and drawn again, nobody is shown which card is which ([cameUnseen]). What lay there
+        // goes to that pile of its owner's, the hidden card comes out of it.
+        val shuffled = target.items.filter { it.id in shuffles && it.zone == PlayZone.LIBRARY && it.kind == TableItemKind.PILE }.mapTo(HashSet()) { it.owner }
+        fun unseenPile(from: TableItem, to: TableItem): Pair<PlayZone, TableItem?>? = cameUnseen(from, to, shuffled)?.let { zone ->
+            zone to (target.items + destination.items).firstOrNull { it.kind == TableItemKind.PILE && it.zone == zone && it.owner == to.owner } }
+        val unfollowed = end.values.mapNotNull { to -> start[to.item.animationId]?.let { from -> unseenPile(from.item, to.item) }?.let { to to it.second } }
+        for ((to, pile) in unfollowed) {
             val key = to.item.animationId
             val from = start.getValue(key)
-            val pile = (target.items + destination.items).firstOrNull { it.kind == TableItemKind.PILE && it.zone == PlayZone.EXILE &&
-                it.owner == to.item.owner }
             // Its old drawing is its own item from here on, of no card, so that no later move finds it either
             val gone = from.item.copy(cardId = "gone/${from.item.cardId}", sourceId = null, group = null)
             start = start + (gone.animationId to HistoryAnimatedItem(gone, from.bounds, from.alpha)) +
@@ -298,8 +300,8 @@ class HistorySceneAnimation(initial: TableScene) {
             end = end + (gone.animationId to if (pile == null) HistoryAnimatedItem(gone, from.bounds, 0f) else HistoryAnimatedItem(
                 gone.copy(zone = pile.zone, viewport = pile.viewport, cardTransform = null), pile.bounds, 0f))
         }
-        if (unfollowed.isNotEmpty()) AppLog.info("game", "Not followed at ${shuffleCursor?.take(8)} (through another zone, face down): " +
-            unfollowed.joinToString { "${it.item.cardId?.take(8)}" })
+        if (unfollowed.isNotEmpty()) AppLog.info("game", "Not followed at ${shuffleCursor?.take(8)} (through another zone, hidden): " +
+            unfollowed.joinToString { (to, pile) -> "${to.item.cardId?.take(8)} to ${to.item.zone} out of ${pile?.zone ?: "nowhere drawn"}" })
         // Hidden library instances have no individual scene item. Seed every newly drawn card
         // from its former pile, using stable instance identity (also covers multi-card draws).
         val arrivals = end.values.filter { it.item.kind == TableItemKind.CARD && it.item.animationId !in start }
@@ -343,7 +345,10 @@ class HistorySceneAnimation(initial: TableScene) {
                 }
                 continue
             }
-            val pile = destination.items.firstOrNull { it.kind == TableItemKind.PILE && arrival.item.cardId in it.cards } ?: continue
+            // HIS-062: likewise one of a closed graveyard or exile pile that went through another zone unseen
+            val pile = destination.pileCards[arrival.item.cardId.orEmpty()]?.let { was -> unseenPile(was, arrival.item)?.second }
+                ?.also { AppLog.info("game", "Not followed at ${shuffleCursor?.take(8)}: ${arrival.item.cardId?.take(8)} to ${arrival.item.zone} comes out of ${it.zone}") }
+                ?: destination.items.firstOrNull { it.kind == TableItemKind.PILE && arrival.item.cardId in it.cards } ?: continue
             val bounds = pile.bounds
             start = start + (arrival.item.animationId to arrival.copy(bounds = bounds,
                 item = arrival.item.copy(zone = pile.zone, viewport = pile.viewport)))
@@ -480,10 +485,17 @@ class HistorySceneAnimation(initial: TableScene) {
         destination = target
         return true
     }
-    /** HIS-062: whether the card drawn as [a] and then as [b] may be shown going from one place to the other: not when it lies face down
-     * on the battlefield in one of them and went through another zone between them. */
-    private fun followable(a: TableItem, b: TableItem): Boolean = a.kind != TableItemKind.CARD || a.projection || b.projection ||
-        kotlin.math.abs(b.zoneChanges - a.zoneChanges) < 2 || listOf(a, b).none { it.covered && it.zone == PlayZone.BATTLEFIELD }
+    /**
+     * HIS-062: the zone the card drawn as [a] and then as [b] was in between, when nobody is shown which card it was there; null when it may be shown
+     * going from one place to the other. It went through another zone and lies hidden in one of them: in the other player's hand after its
+     * owner's library was [shuffled] (without that everyone saw it go there), or face down on the battlefield: out of that library, else
+     * out of a face-down pile in exile.
+     */
+    private fun cameUnseen(a: TableItem, b: TableItem, shuffled: Set<String?>): PlayZone? {
+        if (a.kind != TableItemKind.CARD || a.projection || b.projection || kotlin.math.abs(b.zoneChanges - a.zoneChanges) < 2) return null
+        val hidden = listOf(b, a).firstOrNull { it.covered && (it.zone == PlayZone.BATTLEFIELD || it.zone == PlayZone.HAND) } ?: return null
+        return if (hidden.owner in shuffled) PlayZone.LIBRARY else PlayZone.EXILE.takeIf { hidden.zone == PlayZone.BATTLEFIELD }
+    }
 
     fun hitTest(x: Float, y: Float, progress: Float): TableItem? = frame(progress).asReversed().firstOrNull {
         it.alpha > 0f && x >= it.bounds.x && x <= it.bounds.x + it.bounds.width &&

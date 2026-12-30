@@ -281,7 +281,7 @@ internal object Actions {
                 // opponent", a Clone's "you may"), not by its owner where it is now
                 adjust = { r, m -> if (m.to == Zone.Battlefield && m.controller != null && r.source == m.id && r.effect == null && !r.own)
                     r.copy(controller = m.controller) else goesOn(act, r, m.id)?.let { on ->
-                        r.copy(mechanic = r.mechanic.copy(instead = null, modify = listOf(goingOn.getOrPut(r.key) { on }.to)))
+                        r.copy(mechanic = r.mechanic.copy(instead = null, modify = listOf(goingOn.getOrPut(r.key) { on }.to)), rest = on.rest)
                     } ?: r },
                 used = used,
                 // emn, CR 603.11, 702.35a: madness's "when this card is exiled this way" only if it is: another replacement may put it elsewhere after it
@@ -388,7 +388,7 @@ internal object Actions {
         cards.move.rememberedBy.forEach { (keeper, key) -> ids.forEach { remember(act, keeper, key, it) } }
         cards.then.forEach { (r, instance, instead) ->
             val rest = r.mechanic.instead!!.steps.drop(1)
-            val scope = Scope(act, Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}"), r.names, instance)
+            val scope = Scope(act, Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(act, r, r.mechanic.instead!!.steps)), r.names, instance)
             instead.postBind?.let { scope.bind(it, NamedValue.Objects(ids)) }
             if (act.replacing.add(r.key)) try { Steps.run(scope, rest) } finally { act.replacing.remove(r.key) }
         }
@@ -874,7 +874,7 @@ internal object Actions {
                         val bind = mod.bind
                         val then = r.mechanic.whenApplied
                         val trigger = if (bind == null || then == null) null else WaitingTrigger(controller = r.controller,
-                            ability = arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), then), origin = null, source = r.source,
+                            ability = Replacements.whenApplied(act, r, then), origin = null, source = r.source,
                             names = r.names.with(bind, NamedValue.Objects(listOf(of))))
                         asCopy(act, move, of, mod, e, r.controller).copy(copyTrigger = trigger)
                     } ?: move
@@ -923,7 +923,7 @@ internal object Actions {
 
     /** Runs what [r] does instead: [run], which returns the scopes it used. */
     private fun doInstead(act: Act, r: Replacement, run: (Cause) -> List<Scope>) {
-        val cause = Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}")
+        val cause = Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(act, r, r.mechanic.instead?.steps.orEmpty()))
         // CR 614.5: it doesn't apply again to the events its own instructions make
         val added = act.replacing.add(r.key)
         try {
@@ -1790,7 +1790,7 @@ internal object Actions {
             // of damage that can't be prevented (CR 615.12), and its "that much" is the damage prevented
             val reflexive = steps.isNotEmpty() && steps.all { ((it as? arcanum.api.Step.Do)?.effect) is arcanum.api.Effect.ReflexiveTrigger }
             if (first) afterwards += {
-                val c = Cause(r.controller, r.source, key = "prevented:${act.state.nextTimestamp()}")
+                val c = Cause(r.controller, r.source, key = "prevented:${act.state.nextTimestamp()}", says = Replacements.says(act, r, steps))
                 val amount = when {
                     reflexive -> if (once) prevented[preventedKey] ?: actually else actually
                     once -> prevented[r.key] ?: d.amount
@@ -2459,7 +2459,7 @@ internal object Actions {
                     val bind = mod.bind
                     val then = r.mechanic.whenApplied
                     copyTrigger = if (bind == null || then == null) null else WaitingTrigger(controller = r.controller,
-                        ability = arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), then), origin = null, source = r.source,
+                        ability = Replacements.whenApplied(act, r, then), origin = null, source = r.source,
                         names = r.names.with(bind, NamedValue.Objects(listOf(of))))
                 }
                 act.recorder.notes += "Token ${shaped.id} enters as a copy of $of (CR 614.1c, 616.1c)"

@@ -42,6 +42,8 @@ internal data class Replacement(
     val text: String? = null,
     /** reaudit cr 10: the [arcanum.engine.view.AbilityOrigin.key] of the ability of [source] it comes from, when it is a rule in force. */
     val origin: String? = null,
+    /** frf sweep: what it does once the object went where [mechanic] sends it now ("exile that card instead. If you do, …"). */
+    val rest: List<arcanum.api.Step> = emptyList(),
 )
 
 /** What a prevention effect among the replacements of a damage event prevents (CR 615, 616.1). */
@@ -231,14 +233,14 @@ internal object Replacements {
                 val next = modify(current, r, instance)
                 if (next === current) continue
                 if (!keep(r, current)) useUp(act, r, eventUses)
-                r.mechanic.whenApplied?.let { made += r to linkedTrigger(r, it, instance) }
+                r.mechanic.whenApplied?.let { made += r to linkedTrigger(act, r, it, instance) }
                 current = next ?: return null
                 continue
             }
             if (!keep(r, current)) useUp(act, r, eventUses)
             // spm: an entering copy's linked trigger is made when the copied object is chosen (it names it), and only if one is
             r.mechanic.whenApplied?.takeIf { r.mechanic.modify.none { m -> m is arcanum.api.Modification.EntersAsCopy && m.bind != null } }
-                ?.let { made += r to linkedTrigger(r, it, instance) }
+                ?.let { made += r to linkedTrigger(act, r, it, instance) }
             if (r.mechanic.instead != null) {
                 instead(r, instance)
                 return null
@@ -296,6 +298,7 @@ internal object Replacements {
         // them, so one that taps it and comes to apply only once another has (it enters as a creature too) is still asked about
         if (matching.size < 2) return matching.first()
         devouring(act, matching, affected, about, token)?.let { return it }
+        exiledAnyway(matching)?.let { return it }
         if (commute(matching.map { it.first })) return matching.firstOrNull { (r, _) -> Modification.EntersUntapped !in r.mechanic.modify } ?: matching.first()
         // CR 616.1e with prevention effects: the order can't matter when one prevents all of the damage and the others
         // only prevent or change the amount (none is left either way); among prevention effects only, those that aren't
@@ -308,6 +311,18 @@ internal object Replacements {
             if (preventions.size == matching.size) return preventions.sortedBy { if (it.first.prevention is Prevention.Shield) 1 else 0 }.first()
         }
         return choose(act, matching, affected, about, token)
+    }
+
+    /** frf sweep, CR 616.1e, 702.34a: "exile this card instead of putting it anywhere else any time it would leave the stack" (flashback, jump-start,
+     * harmonize, aftermath), when all the others only have the spell go to its owner's hand or to exile too: it is exiled in any order, so none is
+     * asked. Null when another does more ("If you do, return it to your hand …") or shuffles it into a library: then the order matters. */
+    private fun exiledAnyway(matching: List<Pair<Replacement, TriggerEvent>>): Pair<Replacement, TriggerEvent>? {
+        fun goes(r: Replacement): arcanum.api.Destination? = (r.mechanic.modify.singleOrNull() as? Modification.ChangeDestination)
+            ?.takeIf { r.rest.isEmpty() && r.mechanic.instead == null && r.mechanic.whenApplied == null && !r.mechanic.optional && it.remember == null }?.to
+        val exile = arcanum.api.Destination(arcanum.api.Zone.Exile)
+        val always = matching.firstOrNull { (r, _) -> r.effect != null && goes(r) == exile &&
+            (r.mechanic.event as? arcanum.api.EventPattern.ZoneChange)?.let { it.from == arcanum.api.Zone.Stack && it.to == null } == true } ?: return null
+        return always.takeIf { matching.all { (r, _) -> goes(r).let { it == exile || it == arcanum.api.Destination(arcanum.api.Zone.Hand) } } }
     }
 
     /**
@@ -366,7 +381,7 @@ internal object Replacements {
         val (ra, ia) = a
         val (rb, ib) = b
         if (ra.own || rb.own || ra.controller != rb.controller || ra.mechanic != rb.mechanic || ra.text != rb.text ||
-            ra.names != rb.names || ra.prevention != rb.prevention || ia != ib) return false
+            ra.names != rb.names || ra.rest != rb.rest || ra.prevention != rb.prevention || ia != ib) return false
         if ((ra.effect == null) != (rb.effect == null) || (ra.source == null) != (rb.source == null)) return false
         if (ra.effect != null) {
             val ea = act.state.effects[ra.effect] ?: return false
@@ -441,8 +456,13 @@ internal object Replacements {
         return arcanum.engine.decision.Texts.replacement(abilities.map { it.ability }, r.mechanic.event)
     }
 
+    /** frf sweep, CR 608.2d: what [r] says, as the ability doing [steps] of it, for the questions they ask with nothing on the Stack ([Cause.says]):
+     * its ability's printed text or the words that made it; null when no sentence says them (a keyword's name). */
+    fun says(act: Act, r: Replacement, steps: List<arcanum.api.Step>): Ability? =
+        (r.text ?: printed(act, r))?.takeIf { '.' in it }?.let { Ability.Spell(arcanum.api.Instructions(steps = steps), text = it) }
+
     /** frf chunk 04a: an effect with no text of its own that only has the object go elsewhere, in plain words. */
-    private fun elsewhere(r: Replacement): String? = if (r.mechanic.instead != null) null else
+    private fun elsewhere(r: Replacement): String? = if (r.mechanic.instead != null || r.rest.isNotEmpty()) null else
         when ((r.mechanic.modify.singleOrNull() as? Modification.ChangeDestination)?.to?.zone) {
             arcanum.api.Zone.Hand -> "Put it into its owner's hand instead"
             arcanum.api.Zone.Library -> "Put it into its owner's library instead"
@@ -482,11 +502,15 @@ internal object Replacements {
         else act.record(Change.EffectUpdated(effect, effect.copy(usesLeft = left - 1)))
     }
 
-    private fun linkedTrigger(r: Replacement, instructions: arcanum.api.Instructions, instance: TriggerEvent) = WaitingTrigger(
+    private fun linkedTrigger(act: Act, r: Replacement, instructions: arcanum.api.Instructions, instance: TriggerEvent) = WaitingTrigger(
         controller = r.controller,
-        ability = Ability.Triggered(arcanum.api.Trigger.On(emptyList()), instructions),
+        ability = whenApplied(act, r, instructions),
         origin = null, source = r.source, event = instance, names = r.names,
     )
+
+    /** [r]'s "when you do" trigger (CR 603.11) doing [instructions], with its own words. */
+    fun whenApplied(act: Act, r: Replacement, instructions: arcanum.api.Instructions) = Ability.Triggered(arcanum.api.Trigger.On(emptyList()), instructions,
+        text = arcanum.engine.decision.Texts.reflexive(says(act, r, r.mechanic.instead?.steps.orEmpty()), instructions))
 
     /** Puts [linked] triggers among those waiting to go on the Stack (CR 603.2, 603.11). */
     fun addLinked(act: Act, linked: List<WaitingTrigger>) {

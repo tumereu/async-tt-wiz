@@ -52,6 +52,43 @@ internal object Texts {
         return (found ?: effect).replaceFirstChar { it.uppercase() }.takeIf { it.isNotEmpty() }
     }
 
+    /**
+     * frf sweep: the words of the reflexive or linked trigger doing [made] (CR 603.12, 603.11) that [creator] says: its sentence "When you do, …" with those
+     * after it that belong to it, when it is the last thing [creator] does. Of several such sentences the one in [made]'s place among [creator]'s
+     * reflexive triggers. Null when no sentence begins with "When" once [creator]'s own trigger condition is left out.
+     */
+    fun reflexive(creator: Ability?, made: Instructions): String? {
+        val instructions = instructionsOf(creator)
+        val mode = instructions?.modes?.options?.firstOrNull { made in reflexives(it.instructions.steps) }
+        val lines = (mode?.text ?: creator?.let(::effectText) ?: return null).lines().map(::sentences)
+        val places = lines.flatMapIndexed { l, all -> all.indices.filter { REFLEXIVE.containsMatchIn(all[it]) }.map { l to it } }
+        val own = reflexives(mode?.instructions?.steps ?: instructions?.steps.orEmpty())
+        val at = (if (places.size == own.size) places.getOrNull(own.indexOf(made)) else places.firstOrNull { (l, i) -> DONE.containsMatchIn(lines[l][i]) })
+            ?: places.firstOrNull() ?: return null
+        val rest = lines[at.first].drop(at.second)
+        val last = (own.isEmpty() || own.last() == made) && places.last() == at
+        return (if (last) rest else rest.take(1)).joinToString(" ")
+    }
+
+    private val REFLEXIVE = Regex("^When(?:ever)?\\b", RegexOption.IGNORE_CASE)
+
+    private val DONE = Regex("\\b(?:do|does|don't|doesn't|this way)\\b", RegexOption.IGNORE_CASE)
+
+    /** What the reflexive triggers among [steps] and the steps inside them do, in printed order. */
+    private fun reflexives(steps: List<Step>): List<Instructions> = steps.flatMap { s ->
+        when (s) {
+            is Step.Do -> listOfNotNull((s.effect as? Effect.ReflexiveTrigger)?.instructions)
+            is Step.May -> reflexives(s.steps)
+            is Step.Pay -> reflexives(s.steps)
+            is Step.Simultaneously -> reflexives(s.steps)
+            is Step.If -> reflexives(s.then) + reflexives(s.otherwise)
+            is Step.ForEach -> reflexives(s.steps)
+            is Step.Repeat -> reflexives(s.steps)
+            is Step.RepeatWhile -> reflexives(s.steps)
+            else -> emptyList()
+        }
+    }
+
     /** A triggered ability's own condition in front of its effect ("When this creature enters, "; an ability word before it). */
     private val OWN_CONDITION = Regex("^(?:[^—\\n]+ — )?(?:When|Whenever|At)\\b[^,]*,\\s*")
     private val STEP_WORDS = Regex("\\bat the beginning of\\b|\\bat end of combat\\b", RegexOption.IGNORE_CASE)
@@ -59,7 +96,7 @@ internal object Texts {
 
     /**
      * frf fixes: the words of the one of [abilities] whose instructions make a replacement effect of [event] (else any one): its
-     * effect's sentences saying "would", "instead" or "the next time", else those saying how something enters, else the whole
+     * effect's sentences saying "would", "instead" or "the next time" (with an "If you do, …" after one), else those saying how something enters, else the whole
      * effect (a modal one's mode). Its own trigger condition and an activated ability's cost are left out. Null without printed text.
      */
     fun replacement(abilities: List<Ability>, event: arcanum.api.EventPattern): String? {
@@ -71,7 +108,8 @@ internal object Texts {
         val (ability, mode) = making("$made$event") ?: making(made) ?: return null
         val effect = mode ?: effectText(ability) ?: return null
         val all = sentences(effect)
-        val said = all.filter { REPLACES.containsMatchIn(it) }.ifEmpty { all.filter { ENTERS.containsMatchIn(it) } }.ifEmpty { all }
+        // frf sweep: with what it does then ("exile that card instead …. If you do, return it to your hand …"), which another "exile it" doesn't
+        val said = all.filterIndexed { i, it -> REPLACES.containsMatchIn(it) || AFTER.containsMatchIn(it) && i > 0 && REPLACES.containsMatchIn(all[i - 1]) }.ifEmpty { all.filter { ENTERS.containsMatchIn(it) } }.ifEmpty { all }
         return said.joinToString(" ") { it.replaceFirstChar(Char::uppercase) }.takeIf { it.isNotEmpty() }
     }
 
@@ -85,6 +123,7 @@ internal object Texts {
     }?.takeIf { it.isNotEmpty() }
 
     private val REPLACES = Regex("\\b(?:would|instead|the next time)\\b", RegexOption.IGNORE_CASE)
+    private val AFTER = Regex("^(?:If|When) you do\\b", RegexOption.IGNORE_CASE)
     private val ENTERS = Regex("\\benters?\\b", RegexOption.IGNORE_CASE)
 
     /** Plain words for what [replacement] does, for one no card's words say (hand-made definitions). */
@@ -190,13 +229,13 @@ internal object Texts {
     }
 
     /**
-     * The sentence of [item]'s text that says [verb], for a step it runs as it resolves. A modal spell or ability (CR 700.2)
+     * The sentence of [cause]'s text that says [verb], for a step it runs, a spell's or ability's as it resolves. A modal spell or ability (CR 700.2)
      * runs only its chosen modes ([StackItem.modes]): the sentence is looked for in their lines, then in the text's other
      * lines (what follows the modes); else, with one chosen mode, that mode's line ("Target opponent exiles an enchantment
      * they control."), else [otherwise]. Never the modal header ("Choose one —") or a mode not chosen (problem report PKSNR3).
      */
-    fun sentence(item: arcanum.engine.state.StackItem?, verb: String, otherwise: String): String {
-        if (item == null) return otherwise
+    fun sentence(cause: arcanum.engine.action.Cause, verb: String, otherwise: String): String {
+        val item = cause.item ?: return sentence(cause.says, verb, otherwise)
         val ability = item.ability
         val options = instructionsOf(ability)?.modes?.options ?: return sentence(ability, verb, otherwise)
         val word = Regex("""\b$verb""", RegexOption.IGNORE_CASE)

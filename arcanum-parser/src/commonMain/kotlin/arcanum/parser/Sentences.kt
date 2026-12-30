@@ -5456,11 +5456,29 @@ internal class Sentences(
                     if (!single) return null
                     (effect.postBind ?: "put $from").let { effect.copy(postBind = it) to it }
                 }
+                // frf sweep: one creature token, in a trigger about this object itself or about none and in a spell or activated ability: nothing else named
+                // so far is "that creature"
+                is Effect.CreateToken -> {
+                    val creature = (effect.token as? arcanum.api.TokenSpec.Defined)?.face?.types?.contains(arcanum.api.CardType.Creature) == true
+                    if (!one(effect.count) || !creature || !onlyThisNamed(context)) return null
+                    (effect.bind ?: CREATED_TOKEN).let { effect.copy(bind = it) to it }
+                }
                 else -> continue
             }
             return steps.toMutableList().also { it[at] = Step.Do(named) } to Objects.Bound(name)
         }
         return null
+    }
+
+    /** frf sweep: whether "that creature" would be this object, the only one named so far (its own trigger's), or nothing. */
+    private fun onlyThisNamed(context: Context): Boolean = when (context.that) {
+        null, Objects.Self -> true
+        is Objects.EventObject -> when (val event = context.event) {
+            is EventPattern.ZoneChange -> event.objects == ObjectFilter.Is(Objects.Self)
+            is EventPattern.Attack -> event.attacker == ObjectFilter.Is(Objects.Self)
+            else -> false
+        }
+        else -> false
     }
 
     /** rvr chunk 07: a delayed trigger returning "the exiled card" that this same ability exiled holds the card as a bound object (CR 603.7c),

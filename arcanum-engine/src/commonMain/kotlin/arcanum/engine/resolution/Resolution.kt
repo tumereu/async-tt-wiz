@@ -62,9 +62,8 @@ internal object Resolution {
             finish(act, item, fizzled = true)
             return Progress.Done
         }
-        val to = leavesTo(act, item, resolved = false)
         recorder.record(Change.StackItemRemoved(item, null, listOf(Meaning.Fizzled)))
-        return Events.run(recorder, arcanum.engine.action.PlannedEvent.Move(listOf(item.id), to, listOf(Meaning.Fizzled),
+        return Events.run(recorder, arcanum.engine.action.PlannedEvent.Move(listOf(item.id), Zone.Graveyard, listOf(Meaning.Fizzled),
             controller = item.controller, source = item.id))
     }
 
@@ -473,18 +472,9 @@ internal object Resolution {
             Actions.move(act, cause, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(meaning))))
             return
         }
-        Actions.move(act, null, listOf(PlannedMove(item.id, leavesTo(act, item, resolved = !fizzled), meanings = listOf(meaning))))
-    }
-
-    /** Where a resolved or fizzled spell's card goes: its owner's graveyard, unless the permission it was cast with says it goes elsewhere
-     * whenever it leaves the Stack (flashback: exile, CR 702.34a); one it was cast without has no say (CR 702.138a). [resolved]: it did,
-     * and a rule of its own (an Adventure's, an Omen's) replaces its going to the graveyard: which of them applies first is its
-     * controller's choice (CR 616.1e), so it sets out for the graveyard ([Actions.asItResolves]). */
-    private fun leavesTo(act: Act, item: StackItem, resolved: Boolean): Zone {
-        if (resolved && act.state.obj(item.id)?.let(Actions::replacesItsGraveyard) == true) return Zone.Graveyard
-        val instead = act.state.effects[arcanum.engine.casting.Payment.leavesStackId(item.id)]?.mechanics.orEmpty().filterIsInstance<Mechanic.Replacement>()
-            .firstOrNull { (it.event as? arcanum.api.EventPattern.ZoneChange)?.to == null }
-        return instead?.modify.orEmpty().filterIsInstance<arcanum.api.Modification.ChangeDestination>().firstOrNull()?.to?.zone ?: Zone.Graveyard
+        // CR 608.2n, frf sweep: it sets out for its owner's graveyard, and flashback's exile (CR 702.34a), an Adventure's ([Actions.asItResolves]) and any
+        // other effect sending it elsewhere are replacements its controller orders (CR 616.1e)
+        Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Graveyard, meanings = listOf(meaning))))
     }
 
     private val PERMANENT_TYPES = listOf<CardType>(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment,

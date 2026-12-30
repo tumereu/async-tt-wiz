@@ -1,0 +1,1 @@
+2: A card shuffled into the other player's library and drawn again no longer slides across the table to their hand, which gave away what they drew.

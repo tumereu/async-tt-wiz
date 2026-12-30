@@ -304,11 +304,14 @@ class ReauditCr57ScenariosTest {
         alice.castsWithoutCosts(summon)
         playOut()
         merges(alice, "Spirit Token", Mutate.UNDER)
+        // the Wisp Calling, exiled as it resolved
+        expect { carol.life shouldBe 21 }
         bob.castsWithoutCosts(slay, target = "Spirit Token")
         playOut()
+        // the Mauler and the Plain Slaying
         expect {
             alice.exile has mauler
-            carol.life shouldBe 21
+            carol.life shouldBe 23
         }
     }
 

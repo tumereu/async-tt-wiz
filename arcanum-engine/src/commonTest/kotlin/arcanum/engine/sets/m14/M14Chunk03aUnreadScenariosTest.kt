@@ -47,7 +47,8 @@ class M14Chunk03aUnreadScenariosTest {
         When a creature attacks you or a planeswalker you control, if this creature has defender, it loses defender and gains trample.
     """, "7/7")
 
-    private val hag = Cards.invent("Fenbrew Hag", "{3}{B}", "Creature — Human Warlock", "", "2/2")
+    private val hag = Cards.invent("Fenbrew Hag", "{3}{B}", "Creature — Human Warlock",
+        "{2}, {T}: Search your library for a card named Pustulent Eft or Seething Cauldron, put it onto the battlefield tapped, then shuffle.", "1/3")
     private val whelp = Cards.invent("Bramble Whelp", "{G}", "Creature — Bear", "", "2/2")
     private val doe = Cards.invent("Veiled Doe", "{G}", "Creature — Elk", "Hexproof", "1/1")
     private val trampler = Cards.invent("Tusked Trampler", "{3}{G}", "Creature — Boar", "", "5/5")

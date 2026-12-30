@@ -46,7 +46,7 @@ internal object Thb {
     // thb chunk 07a: Flummoxed Cyclops: "this creature can't block this combat."
     val CANT_THIS_COMBAT = Regex("""(.+?) can't (block|attack|attack or block) this combat\.""")
     // thb chunk 07a: Ashiok's Erasure: "Your opponents can't cast spells with the same name as the exiled card."
-    val CANT_CAST_SAME_NAME_AS_EXILED = Regex("""(Your opponents|Players) can't cast spells with the same name as the exiled card\.""")
+    val CANT_CAST_SAME_NAME_AS_EXILED = Regex("""(Your opponents|Players) can't cast spells with the same name as (?:the exiled card|a card exiled with (.+))\.""")
     // thb chunk 07a: Elspeth Conquers Death: "Noncreature spells your opponents cast cost {2} more to cast until your next turn."
     // rna chunk 07b: Forbidding Spirit: also "Creatures can't attack you or planeswalkers you control unless their controller pays {2} for each of
     // those creatures" (an attack cost)

@@ -75,27 +75,31 @@ internal object Battles {
 
     /**
      * CR 704.5x, y: a battle on the battlefield without a protector in the game (not while creatures attack it) or with one who
-     * can't be its protector gets one its controller chooses; returns those for which nobody can be chosen (to the graveyard).
+     * can't be its protector gets one its controller chooses. cr 52: one entry for each: that player and the choice, for the caller to have made
+     * in APNAP order (CR 101.4), which tells whether nobody can be chosen (the battle is put into the graveyard).
      */
-    fun checkProtectors(act: Act, view: View, battlefield: List<ObjectId>): List<ObjectId> {
+    fun protectorChoices(act: Act, view: View, battlefield: List<ObjectId>): List<ProtectorChoice> {
         val s = act.state
         val attacked = s.combat?.attackers.orEmpty().mapNotNull { (it.target as? TargetRef.Object)?.id }.toSet()
-        val gone = mutableListOf<ObjectId>()
-        battlefield.forEach { id ->
-            val c = view[id]?.characteristics ?: return@forEach
-            if (!c.isType(CardType.Battle)) return@forEach
+        return battlefield.mapNotNull { id ->
+            val c = view[id]?.characteristics ?: return@mapNotNull null
+            if (!c.isType(CardType.Battle)) return@mapNotNull null
             val o = s.objOrThrow(id)
             val controller = view[id]?.controller ?: o.owner
             val options = choices(s, controller, c.subtypes)
             val current = o.protector?.takeIf { !s.player(it).lost }
             val ok = current != null && current in options
-            if (ok || (current == null && id in attacked)) return@forEach
-            val chosen = act.choosePlayer(controller, id, options)
-            if (chosen == null) gone += id
-            else act.record(Change.ObjectUpdated(o, o.withStatus(arcanum.engine.state.ObjectStatus.Protector(chosen).key, arcanum.engine.state.ObjectStatus.Protector(chosen))))
+            if (ok || (current == null && id in attacked)) return@mapNotNull null
+            ProtectorChoice(id, controller) {
+                val chosen = act.choosePlayer(controller, id, options)
+                if (chosen != null) act.record(Change.ObjectUpdated(o, o.withStatus(arcanum.engine.state.ObjectStatus.Protector(chosen).key, arcanum.engine.state.ObjectStatus.Protector(chosen))))
+                chosen != null
+            }
         }
-        return gone
     }
+
+    /** [controller]'s choice of a new protector for [battle]; [choose] makes it and tells whether there was anybody to choose. */
+    class ProtectorChoice(val battle: ObjectId, val controller: PlayerId, val choose: () -> Boolean)
 
     /** CR 704.5v: a Siege with defense 0 waits while an ability it is the source of has triggered and not yet left the Stack. */
     fun siegeWaits(s: GameState, view: View, id: ObjectId): Boolean =

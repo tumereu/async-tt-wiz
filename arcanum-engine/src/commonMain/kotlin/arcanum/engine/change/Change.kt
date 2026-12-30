@@ -288,7 +288,12 @@ sealed interface Change {
 
     /** Attackers or blockers are declared, or combat ends (CR 506–511). */
     @Serializable @SerialName("combat")
-    data class Combat(val before: CombatState?, val after: CombatState?, val meanings: List<Meaning> = emptyList()) : Change {
+    data class Combat(
+        val before: CombatState?, val after: CombatState?, val meanings: List<Meaning> = emptyList(),
+        // cr 52
+        /** As blockers are declared: them and the creatures they block as they were then (CR 608.2i). Of attackers, [GameEvent.AttackedWithPower] says it. */
+        val seen: List<SeenThen> = emptyList(),
+    ) : Change {
         override fun inverse() = copy(before = after, after = before)
     }
 
@@ -489,7 +494,15 @@ data class DamageDealt(
     // ltr chunk 07
     /** The part of [amount] over lethal damage for a creature, or over a planeswalker's loyalty (CR 120.4a): "is dealt excess damage". */
     val excess: Int = 0,
+    // cr 52
+    /** The recipient, when it is an object, as it was dealt the damage ("a creature an opponent controlled was dealt excess damage", CR 608.2i). */
+    val recipientSeen: SeenThen? = null,
 )
+
+// cr 52
+/** [id] as it was when an event happened to it, for what looks back at the event later (CR 608.2i): its controller and characteristics. */
+@Serializable
+data class SeenThen(val id: ObjectId, val controller: PlayerId?, val characteristics: arcanum.engine.view.Characteristics?)
 
 /** Events without state of their own ([Change.Happened]). */
 @Serializable
@@ -582,8 +595,9 @@ sealed interface GameEvent {
     @Serializable @SerialName("fought") data class Fought(val first: ObjectId, val second: ObjectId) : GameEvent
     // afr
     /** [attacker] became an attacking creature as attackers were declared, with power [power] then (CR 508.1k); recorded right
-     * after the declaration ([Change.Combat] with [Meaning.AttackersDeclared]). Pack tactics totals it. */
-    @Serializable @SerialName("attacked-with-power") data class AttackedWithPower(val attacker: ObjectId, val power: Int) : GameEvent
+     * after the declaration ([Change.Combat] with [Meaning.AttackersDeclared]). Pack tactics totals it. cr 52: [seen]: all it was then, for "if you
+     * attacked with a Warrior this turn" (CR 608.2i, 508.6). */
+    @Serializable @SerialName("attacked-with-power") data class AttackedWithPower(val attacker: ObjectId, val power: Int, val seen: SeenThen? = null) : GameEvent
     /** The Ring tempted [player] (CR 701.54d); [bearer]: the creature they chose as their Ring-bearer, if they could. */
     @Serializable @SerialName("ring-tempted") data class RingTempted(val player: PlayerId, val bearer: ObjectId?) : GameEvent
     /** Day became night ([night]) or night became day (CR 732.1a). */

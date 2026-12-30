@@ -2,6 +2,7 @@ package arcanum.engine.setup
 
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.DecisionId
+import arcanum.engine.casting.Plan
 import arcanum.engine.casting.Snapshot
 import arcanum.engine.resolution.Resolution
 import arcanum.engine.state.GameState
@@ -57,6 +58,11 @@ internal object LeftPlayers {
         val before = given.question
         if (before.kind != now.kind || before.player != now.player || before.source != now.source) return false
         val was = reassigned(before, now.id, now.player)
+        // cr 52, CR 800.4f: the player chosen to assist left: they stay the one chosen, whose part isn't paid, and nobody else is asked
+        if (now is Decision.ChooseOption && now.text == Plan.ASSIST && (was as Decision.ChooseOption).copy(options = now.options) == now) {
+            val chosen = (given.answer as? arcanum.engine.decision.Answer.Option)?.chosen
+            return chosen in now.options || s.players.any { it.lost && it.id.value == chosen }
+        }
         val same = when (now) {
             is Decision.Targets -> (was as Decision.Targets).copy(options = now.options) == now
             is Decision.ChooseObjects -> (was as Decision.ChooseObjects).copy(options = now.options, others = now.others) == now

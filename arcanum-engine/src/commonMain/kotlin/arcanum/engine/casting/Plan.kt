@@ -566,7 +566,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             }
             // CR 702.47a: each splice cost is an additional cost
             spliced.forEach { add(Costs.Contribution(spliceKey(it.card), it.mechanic.cost)) }
-            permission?.first?.additionalCost?.let { add(Costs.Contribution("perm", it)) }
+            permission?.first?.additionalCost?.let { add(Costs.Contribution(PERMISSION, it)) }
             // otj: a cost increase other objects give it that isn't mana ("cost an additional 3 life", CR 601.2f)
             snap.view.game.rules.forEachIndexed { i, applied ->
                 val m = applied.mechanic as? Mechanic.AdditionalCostOf ?: return@forEachIndexed
@@ -811,7 +811,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             val times = when (val t = change.times) {
                 is Value.Fixed -> t.value
                 // "costs {2} less for each card exiled this way": at most as many as the spell's own cost may take
-                is Value.Count -> (t.objects as? arcanum.api.Objects.Bound)?.let { mostBoundByOwnCost(it.name) } ?: return false
+                // jou chunk 04: "for each creature it targets": at most as many as it may target
+                is Value.Count -> (t.objects as? arcanum.api.Objects.Bound)?.let { mostBoundByOwnCost(it.name) } ?: mostTargeted(t.objects) ?: return false
                 else -> return false
             }
             repeat(times.coerceAtLeast(0)) { symbols += change.mana.symbols }
@@ -863,6 +864,23 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             found = true
         }
         return most.takeIf { found }
+    }
+
+    // jou chunk 04
+    /** The most objects [counted] can come to be where it counts permanents this targets ("costs {1} less to cast for each creature it targets", CR 601.2f): those of the types it names on the
+     * battlefield, and no more than this may target; null where it counts anything else. */
+    private fun mostTargeted(counted: arcanum.api.Objects): Int? {
+        val terms = ((counted as? arcanum.api.Objects.Each)?.filter as? ObjectFilter.And)?.all ?: return null
+        val types = terms.filter { it != ObjectFilter.TargetedBy(arcanum.api.Objects.Tested) }
+        if (types.isEmpty() || types.size == terms.size || types.any { it !is ObjectFilter.Type || !fixedBeforeChoices(it) }) return null
+        val there = snap.state.phasedIn.count { id -> types.all { eval.matches(it, id) } }
+        return minOf(there, mostTargets ?: there)
+    }
+
+    /** The most targets this may have in all (CR 601.2c); null where that isn't known: any number of them, as many as a value says, some for each player, modes or cards spliced onto it that bring their own. */
+    private val mostTargets: Int? get() {
+        if (instructions.modes != null || instructions.spliced.isNotEmpty() || spliceable.isNotEmpty()) return null
+        return instructions.targets.sumOf { slot -> (slot.max as? Value.Fixed)?.value?.takeIf { slot.perPlayer == null } ?: return null }
     }
 
     /** Whether a filter on the spell can't change with what is chosen while casting (an allow-list: its mana value can, with X, CR 202.3e; a term not
@@ -917,7 +935,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         var b = Bindings.EMPTY
         val keyword = (reader as? AbilityOrigin.Expansion)?.keyword
         contributions.forEach { c ->
-            val paidFor = (c.printed?.ability as? AbilityOrigin.Expansion)?.keyword
+            // cr 52, CR 702.180a: the tap of the harmonize it is cast by is that instance's too
+            val paidFor = ((c.printed?.ability ?: permission?.second?.takeIf { c.key == PERMISSION }) as? AbilityOrigin.Expansion)?.keyword
             if (keyword != null && paidFor != null && paidFor != keyword) return@forEach
             repeat(c.times) { t ->
                 c.cost.parts.forEachIndexed { j, part ->
@@ -1577,7 +1596,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         is Question.ManaColor -> Decision.ChooseColor(id, player, sourceId, q.among, q.colorless)
         is Question.ManaColors -> Decision.ChooseColors(id, player, sourceId, q.among, q.count, q.count)
         is Question.Player -> Decision.ChoosePlayer(id, player, sourceId, q.among)
-        is Question.Assist -> Decision.ChooseOption(id, player, sourceId, listOf(NOBODY) + q.among.map { it.value }, "Choose a player to assist")
+        is Question.Assist -> Decision.ChooseOption(id, player, sourceId, listOf(NOBODY) + q.among.map { it.value }, ASSIST)
         is Question.AssistAmount -> Decision.ChooseNumber(id, q.player, sourceId, 0, q.max)
         // CR 702.132a, 106.6: the assisting player spends mana to cast this spell: mana restricted to such spells may pay
         is Question.AssistPay -> Mana.suggestion(snap, q.player, q.cost, itemId, emptyList(), xCost = total.hasX, manaFrom = manaFrom, colorlessCost = total.hasColorless).let { s ->
@@ -1622,6 +1641,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     companion object {
         /** The target slot of an Aura spell (CR 303.4a) and of a bestowed spell (CR 702.103b). */
         const val ENCHANT_SLOT = arcanum.api.Keyword.Enchant.SLOT
+        /** The key of the additional cost of the permission a spell is cast by. */
+        private const val PERMISSION = "perm"
+
+        /** The text of the choice of a player to assist (CR 702.132a). */
+        const val ASSIST = "Choose a player to assist"
+
         /** Assist's "no player" option (CR 702.132a: "you may choose another player"). */
         const val NOBODY = "nobody"
 

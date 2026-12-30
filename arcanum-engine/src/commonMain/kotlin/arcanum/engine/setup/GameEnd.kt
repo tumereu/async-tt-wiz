@@ -239,10 +239,10 @@ internal object GameEnd {
     }
 
     /** An open flow can go on unless the Stack item it resolves has left the game, or the player who left was declaring attackers or
-     * blockers (paying for them). */
+     * blockers (paying for them) or saying which effect they play a land with. */
     private fun stillOpen(s: GameState, c: Continuation): Boolean = when (c) {
         is Continuation.Resolving -> c.item in s.stackItems || (c.left != null && !s.player(Resolution.controllerOf(Snapshot(s).board, c.left)).lost)
-        is Continuation.Event -> (c.planned as? PlannedEvent.DeclareAttackers ?: c.planned as? PlannedEvent.DeclareBlockers)
+        is Continuation.Event -> (c.planned as? PlannedEvent.DeclareAttackers ?: c.planned as? PlannedEvent.DeclareBlockers ?: c.planned as? PlannedEvent.PlayLand)
             ?.let { !s.player(it.controller).lost } ?: true
         else -> true
     }

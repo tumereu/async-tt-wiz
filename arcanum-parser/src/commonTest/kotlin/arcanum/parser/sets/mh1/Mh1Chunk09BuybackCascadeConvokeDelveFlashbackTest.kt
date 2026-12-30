@@ -45,7 +45,7 @@ class Mh1Chunk09BuybackCascadeConvokeDelveFlashbackTest {
         """,
     ) parsesTo abilities(
         Keyword.Cascade,
-        static(has(Keyword.Cascade), affects = Objects.Each(and(sliver, spellFilter, you))),
+        static(has(Keyword.Cascade), affects = Objects.Each(and(sliver, spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
     )
 
     // CR 702.85a, 702.81a (retrace)

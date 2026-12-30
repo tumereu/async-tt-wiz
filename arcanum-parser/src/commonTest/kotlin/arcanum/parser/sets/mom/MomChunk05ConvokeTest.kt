@@ -117,6 +117,7 @@ class MomChunk05ConvokeTest {
     )
 
     // CR 701.23a, 406.3: exiled face down, you may look at it and play it while it stays exiled (CR 400.7); CR 601.2a: where it is cast from
+    // cr 50, CR 601.2i, 707.10: "spells you cast" are the ones you cast, copies not among them
     @Test
     fun hoardingBroodlord() = card(
         name = "Brood Hoardmother",
@@ -140,7 +141,7 @@ class MomChunk05ConvokeTest {
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(whileExiled()),
                 Duration.Indefinitely)),
         ),
-        static(has(Keyword.Convoke), affects = Objects.Each(and(spellFilter, you, ObjectFilter.WasCast(from = Zone.Exile)))),
+        static(has(Keyword.Convoke), affects = Objects.Each(and(spellFilter, ObjectFilter.WasCast(from = Zone.Exile, by = PlayerFilter.You)))),
     )
 
     // CR 702.51c: X is how many creatures convoked it, counted as the ability resolves (CR 608.2h); the rest are shuffled in (CR 701.24a)

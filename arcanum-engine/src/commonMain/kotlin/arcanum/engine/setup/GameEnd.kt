@@ -8,6 +8,9 @@ import arcanum.api.Zone
 import arcanum.engine.Outcome
 import arcanum.engine.Perform
 import arcanum.engine.Progress
+import arcanum.engine.action.Act
+import arcanum.engine.action.Asker
+import arcanum.engine.action.NeedDecision
 import arcanum.engine.action.PlannedEvent
 import arcanum.engine.casting.Casting
 import arcanum.engine.casting.Snapshot
@@ -17,7 +20,9 @@ import arcanum.engine.change.GameEvent
 import arcanum.engine.change.Meaning
 import arcanum.engine.change.Recorder
 import arcanum.engine.combat.Combat
+import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Continuation
+import arcanum.engine.decision.TurnAction
 import arcanum.engine.input.Input
 import arcanum.engine.resolution.Resolution
 import arcanum.engine.state.CombatState
@@ -26,6 +31,7 @@ import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.PriorityState
+import arcanum.engine.trigger.Triggers
 import arcanum.engine.turn.Priority
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -113,11 +119,22 @@ internal object GameEnd {
                 Casting.advance(recorder, keep.continuation as Continuation.Announcing, recorder.changes.size)
             // ktk fixes: which effect skips a turn or step: the player who left takes none, and their effects are gone (CR 800.4a), so asked anew
             skip != null -> arcanum.engine.turn.Steps.resumeSkip(recorder, skip, null)
+            // cr 49, CR 800.4a: a flow that is redone from the answers given so far is redone at once without the player who left: it asks what is
+            // still to be decided, by whom and among what there is now; what others answered stands
+            keep != null && stillOpen(s, keep.continuation) && redone(keep.continuation) -> {
+                untilReturns(recorder)
+                val c = answered(keep.continuation, given(state, keep.continuation, prefs))
+                val redone = Perform.resume(recorder, c, null)
+                // The same question is the same decision
+                val asks = (redone as? Progress.Waiting)?.pending
+                if (asks != null && LeftPlayers.reassigned(asks.decision, keep.decision.id, asks.decision.player) == keep.decision)
+                    Progress.Waiting(asks.copy(decision = keep.decision))
+                else redone
+            }
             keep != null && stillOpen(s, keep.continuation) -> {
-                // CR 800.4g, h: their open decision goes to whoever decides it now, as the flow will ask it again (a cost
-                // they were choosing whether to pay stays open for "no", 800.4f)
+                // CR 800.4g, h: their open decision goes to whoever decides it now
                 val d = keep.decision
-                val asked = when (val r = LeftPlayers.redirect(s, d, (keep.continuation as? Continuation.Resolving)?.let { it.left ?: s.stackItems[it.item] })) {
+                val asked = when (val r = LeftPlayers.redirect(s, d)) {
                     is LeftPlayers.Redirect.To -> keep.copy(decision = LeftPlayers.reassigned(d, d.id, r.player))
                     is LeftPlayers.Redirect.ChosenBy -> keep.copy(decision = arcanum.engine.decision.Decision.ChoosePlayer(d.id, r.chooser, d.source, r.options))
                     else -> keep
@@ -165,6 +182,62 @@ internal object GameEnd {
         return Outcome(recorder.changes.toList(), null)
     }
 
+    // cr 49
+    /** Whether [c] keeps the answers given so far and is redone from its start with them (D29), or can assign what is left anew. */
+    private fun redone(c: Continuation): Boolean = when (c) {
+        is Continuation.Resolving, is Continuation.PlacingTriggers, is Continuation.StateBased, is Continuation.TurnBased, is Continuation.Event -> true
+        is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> false
+    }
+
+    /** The questions the flow [c], waiting in [state], has asked and their answers: it is redone there once more to see them. */
+    private fun given(state: GameState, c: Continuation, prefs: arcanum.engine.Preferences): List<Answer> {
+        val answers = when (c) {
+            is Continuation.Resolving -> c.answers
+            is Continuation.PlacingTriggers -> c.answers
+            is Continuation.StateBased -> c.answers
+            is Continuation.Event -> c.answers
+            is Continuation.TurnBased -> when (val a = c.action) {
+                is TurnAction.CleanupDiscard -> a.answers
+                is TurnAction.Untap -> a.answers
+                is TurnAction.CombatDamage, is TurnAction.Skip -> emptyList()
+            }
+            is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> emptyList()
+        }
+        if (answers.isEmpty()) return emptyList()
+        val asked = mutableListOf<Answer.Given>()
+        val before = Recorder(state.deepCopy(), prefs = prefs)
+        before.record(Changes.pending(before.state, null))
+        before.asked = asked
+        Perform.resume(before, c, null)
+        return asked
+    }
+
+    /** [c] with the answers [given]. */
+    private fun answered(c: Continuation, given: List<Answer>): Continuation = when (c) {
+        is Continuation.Resolving -> c.copy(answers = given)
+        is Continuation.PlacingTriggers -> c.copy(answers = given)
+        is Continuation.StateBased -> c.copy(answers = given)
+        is Continuation.Event -> c.copy(answers = given)
+        is Continuation.TurnBased -> when (val a = c.action) {
+            is TurnAction.CleanupDiscard -> c.copy(action = a.copy(answers = given))
+            is TurnAction.Untap -> c.copy(action = a.copy(answers = given))
+            is TurnAction.CombatDamage, is TurnAction.Skip -> c
+        }
+        is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> c
+    }
+
+    /** CR 610.3: what was exiled "until" something of the player who left did so returns at once, before what is waiting goes on. One that asks
+     * something as it enters returns as the flow goes on ([Resolution.run], [arcanum.engine.trigger.Triggers.place]). */
+    private fun untilReturns(recorder: Recorder) {
+        if (recorder.state.triggered.none { it.oneShot }) return
+        val mark = recorder.changes.size
+        try {
+            Triggers.runOneShots(Act(recorder, Asker.NONE))
+        } catch (n: NeedDecision) {
+            recorder.rollback(mark)
+        }
+    }
+
     /** An open flow can go on unless the Stack item it resolves has left the game, or the player who left was declaring attackers or
      * blockers (paying for them). */
     private fun stillOpen(s: GameState, c: Continuation): Boolean = when (c) {
@@ -183,7 +256,9 @@ internal object GameEnd {
         val s = recorder.state
         if (over(s)) return
         s.players.filter { it.lost && inGame(s, it.id) }.map { it.id }.forEach { p ->
-            if (s.priority.holder == p || owned(s, p).isNotEmpty()) leave(recorder, p) else endWhatIsTheirs(recorder, p)
+            if (s.priority.holder == p || owned(s, p).isNotEmpty()) leave(recorder, p)
+            // cr 49, CR 800.4c, 514.3a: that exile is no state-based action, so on its own it gives nobody priority in the cleanup step
+            else recorder.besides { endWhatIsTheirs(recorder, p) }
         }
     }
 

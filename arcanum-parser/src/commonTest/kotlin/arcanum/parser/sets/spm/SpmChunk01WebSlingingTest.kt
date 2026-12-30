@@ -329,8 +329,8 @@ class SpmChunk01WebSlingingTest {
                         ObjectFilter.Category(ObjectCategory.Spell),
                         legendary,
                         not(ObjectFilter.Colorless),
-                        you,
-                        ObjectFilter.WasCast(),
+                        // cr 50, CR 601.2i, 707.10: cast by you
+                        ObjectFilter.WasCast(by = PlayerFilter.You),
                     ),
                 ),
             ),

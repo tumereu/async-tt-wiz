@@ -34,6 +34,7 @@ class IkoChunk05aCastCountersTest {
     private val lessOne = CostChange.Less(ManaCost.parse("{1}")!!, n(1))
 
     // CR 601.2f (cost reduction), 101.2 ("can't be countered" beats an effect that would counter it), 702.8a: only spells that have flash
+    // cr 50, CR 601.2i, 707.10: "spells you cast" are the ones you cast, copies not among them
     @Test
     fun wilyNightbonder() = card(
         name = "Wily Nightbonder",
@@ -47,7 +48,7 @@ class IkoChunk05aCastCountersTest {
     ) parsesTo abilities(
         Keyword.Flash,
         static(Mechanic.CostChange(and(spellFilter, kw(Keyword.Flash.kind), you), lessOne)),
-        static(Mechanic.CantBeCountered, affects = Objects.Each(and(spellFilter, kw(Keyword.Flash.kind), you))),
+        static(Mechanic.CantBeCountered, affects = Objects.Each(and(spellFilter, kw(Keyword.Flash.kind), ObjectFilter.WasCast(by = PlayerFilter.You)))),
     )
 
     // CR 601.2a, 601.3 (a spell cast from anywhere but its owner's hand can't be cast)

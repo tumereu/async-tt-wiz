@@ -254,7 +254,7 @@ class Mh3Chunk07ConniveCrewEmergeAurasTest {
         triggered(youCastThis, Step.Pay(cost(CostPart.Exile(CostObjects.These(Objects.Each(yourHand)), from = Zone.Hand)), payer = Players.You, bind = "paid"),
             Step.If(Condition.Did("paid"), then = listOf(draw(3)))),
         Keyword.Flying,
-        static(has(Keyword.Emerge(Cost(listOf(CostPart.ItsManaCost)))), affects = Objects.Each(and(creature, spellFilter, you))),
+        static(has(Keyword.Emerge(Cost(listOf(CostPart.ItsManaCost)))), affects = Objects.Each(and(creature, spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
     )
 
     // CR 702.119a; stun counters (CR 122.1d)

@@ -155,6 +155,7 @@ class EclChunk12BlackTest {
     )
 
     // one X for both targets
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun murkRender() = card(
         name = "Murk Render",
@@ -164,8 +165,9 @@ class EclChunk12BlackTest {
         pt = "4/4",
     ) parsesTo abilities(
         run {
-            val x = Value.Sum(listOf(count(and(sub("Elf"), you)), count(inYourGraveyard(sub("Elf")))))
-            triggered(entersSelf, pumpBy(target("creature"), x, n(0)), pumpBy(target("second creature"), n(0), Value.Times(x, -1)),
+            val x = Value.Bound("X")
+            triggered(entersSelf, Step.BindValue(Value.Sum(listOf(count(and(sub("Elf"), you)), count(inYourGraveyard(sub("Elf"))))), "X"),
+                pumpBy(target("creature"), x, n(0)), pumpBy(target("second creature"), n(0), Value.Times(x, -1)),
                 targets = listOf(slot("creature", creatureYouControl), slot("second creature", creatureOpponentControls, min = 0)))
         },
     )

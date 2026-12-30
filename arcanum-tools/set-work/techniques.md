@@ -326,6 +326,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   or "it" names X instead of the source. Moving a card between zones as a cost ("put a card an opponent owns from exile into
   that player's graveyard") = `CostPart.PutIntoGraveyard`. "Can't play lands" = `CantPlayLands(asPlayed = true)`, which
   judges the face played; "land cards" judges the card.
+- Before adding or widening a rule on "that creature", "it" or "attach this ...", grep the older rules that read the same words
+  and run their test classes: the new rule can take over another set's sentence and point at the trigger's object. "That
+  creature" is the one an earlier step put there or manifested (`Sentences.putThere`), else the target, else the event's (CR 608.2c).
+- A sentence after a delayed trigger ("When you do, ...", "That creature gains ...") belongs inside that trigger (CR 603.7a, 603.12).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -512,11 +516,15 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   CR 406.4), and none has a type for a choice, even for a player who may look (CR 406.3a). Judge a play of one face up.
 - What "becomes blocked by one or more X" sees is per attacker: with several defending players, blockers declared earlier
   against other attackers or by another player must not count (CR 509.3e, 802.4). Play such triggers with 3 players.
+- An optional step that is impossible is not asked (`Steps.cantChoose`): one place for "you may", "you may. If you do" and
+  "each player may". A new impossible case goes there.
+- An ability is its keyword's by what it was when it triggered or was activated (`StackItem.keyword`, CR 113.7a), never by what
+  its source has now; a face-down permanent's own actions by the abilities it would have face up (`Board.faceUpAbilities`).
 - A trigger of "the next turn's upkeep" or "your next turn" has `laterTurn = true` and also a duration ending with that turn
   (`UntilEndOfNextTurnOf`), or it waits for a later turn when that one has no such step (CR 603.7b, 614.10a). Play it with
   the step skipped, and with an extra one in the same turn.
 - Where several replacements or preventions could apply and one is used up, the affected player chooses (CR 616.1e:
-  `Replacements.pick`; `interchangeable` ones aren't asked about); declining an optional one leaves the others (CR 616.1f).
+  `Replacements.pick`; ones alike by `AlikeEffects` aren't asked about); declining an optional one leaves the others (CR 616.1f).
 - Who may look at a hidden card is `Host.visible`: the app draws from it, never from who holds or owns the card. Once a
   player may look at a card exiled face down, they may keep looking (CR 406.3). Each card of a merged permanent has its own side.
 - With no legal attacker the engine declares none itself: give a creature that must fail to block a second legal attacker, so

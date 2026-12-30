@@ -68,11 +68,11 @@ internal object Resolution {
             controller = item.controller, source = item.id))
     }
 
-    fun resume(recorder: Recorder, continuation: Continuation.Resolving, answer: Answer): Progress {
-        return run(recorder, continuation.copy(answers = continuation.answers + answer))
+    fun resume(recorder: Recorder, continuation: Continuation.Resolving, answer: Answer?): Progress {
+        return run(recorder, continuation.copy(answers = continuation.answers + listOfNotNull(answer)))
     }
 
-    fun resumeEvent(recorder: Recorder, continuation: Continuation.Event, answer: Answer): Progress =
+    fun resumeEvent(recorder: Recorder, continuation: Continuation.Event, answer: Answer?): Progress =
         Events.resume(recorder, continuation, answer)
 
     /** The steps of [item]: those before its modes (a gift, CR 702.174j), the chosen modes' steps in printed order (CR 700.2d, 608.2c),
@@ -167,6 +167,13 @@ internal object Resolution {
                 val once = (item.ability as? Ability.Triggered)?.takeIf { it.actionOncePerTurn } != null
                 if (once && c.step == 0 && arcanum.engine.trigger.Triggers.actionTaken(recorder.state, item.source, item.origin, item.controller)) {
                     c = c.copy(step = steps.size)
+                    continue
+                }
+                // cr 49, CR 610.3: an "until" return a player leaving the game caused that asked something as it entered ([GameEnd.concede]): before the
+                // step goes on; its answers are its own
+                if (recorder.state.triggered.any { it.oneShot }) {
+                    arcanum.engine.trigger.Triggers.runOneShots(act)
+                    c = c.copy(answers = c.answers.filterIsInstance<Answer.Given>())
                     continue
                 }
                 if (c.step < steps.size) {
@@ -358,13 +365,13 @@ internal object Resolution {
      * (CR 603.7d); "this" in them is the spell, [arcanum.api.Objects.SelfAfter] the permanent. Each is made with its timestamp once the
      * permanent has entered. cr 28, CR 608.3f, 707.10: for a copy of a spell too, whose token isn't its next object, so that is named to them. */
     private fun delayedAsEnters(act: Act, item: StackItem): List<(Long, ObjectId) -> Change> {
-        val wanted = act.view()[item.id]?.characteristics?.abilities.orEmpty().mapNotNull { it.ability as? Ability.Static }
-            .flatMap { it.mechanics.filterIsInstance<Mechanic.DelayedTriggerAsEnters>() }
+        val wanted = act.view()[item.id]?.characteristics?.abilities.orEmpty().flatMap { inst ->
+            (inst.ability as? Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.DelayedTriggerAsEnters>().map { inst.origin to it } }
         if (wanted.isEmpty()) return emptyList()
         val controller = controllerOf(act, item)
-        val e = act.evaluator(Context(controller, item.id))
         val snapshot = act.snapshot(item.id)
-        return wanted.filter { m -> m.condition?.let { e.holds(it) } ?: true }.map { m -> { ts: Long, entered: ObjectId ->
+        // cr 49, CR 702.152b: the condition of a keyword's own ability (its cost was paid) is about that instance of the keyword
+        return wanted.filter { (origin, m) -> m.condition?.let { act.evaluator(Context(controller, item.id, origin = origin)).holds(it) } ?: true }.map { (_, m) -> { ts: Long, entered: ObjectId ->
             Change.DelayedTriggerAdded(arcanum.engine.state.DelayedTrigger(
                 id = arcanum.engine.state.EffectId("D$ts"), trigger = m.trigger, instructions = m.instructions, source = item.id,
                 controller = controller, timestamp = ts, createdTurn = act.state.turn.number, snapshots = listOfNotNull(snapshot),
@@ -380,6 +387,13 @@ internal object Resolution {
         val meaning = if (fizzled) Meaning.Fizzled else Meaning.Resolved
         // reaudit cr 13, CR 112.2: its controller as it resolves, and what it does as theirs (before it leaves the Stack)
         val cause = causeOf(act, item)
+        // cr 50, CR 725.1b: the spell that ended the turn is exiled with everything else on the Stack: none of its later instructions (cipher, epic, paradigm)
+        // are followed, and nothing it does as it finishes resolving (an Adventure, an Omen, the graveyard) happens
+        if (!fizzled && act.state.turn.endingTurn && item.kind == StackItemKind.Spell && act.state.obj(item.id) != null) {
+            act.record(Change.StackItemRemoved(item, null, listOf(meaning)))
+            Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(Meaning.Exiled))))
+            return
+        }
         // CR 702.50a: epic's spell abilities, the last of the spell's instructions
         if (!fizzled) arcanum.engine.epic.Epic.resolves(act, item, cause.controller)
         // cr 37, CR 702.192a: paradigm's spell abilities, of a copy of the spell too
@@ -488,8 +502,6 @@ internal object Resolution {
     /** Where a resolved or fizzled spell's card goes: its owner's graveyard, unless the permission it was cast with says it goes elsewhere
      * whenever it leaves the Stack (flashback: exile, CR 702.34a); one it was cast without has no say (CR 702.138a). */
     private fun leavesTo(act: Act, item: StackItem): Zone {
-        // fin: CR 725.1b: the spell that ended the turn is exiled as it leaves
-        if (act.state.turn.endingTurn) return Zone.Exile
         val instead = act.state.effects[arcanum.engine.casting.Payment.leavesStackId(item.id)]?.mechanics.orEmpty().filterIsInstance<Mechanic.Replacement>()
             .firstOrNull { (it.event as? arcanum.api.EventPattern.ZoneChange)?.to == null }
         return instead?.modify.orEmpty().filterIsInstance<arcanum.api.Modification.ChangeDestination>().firstOrNull()?.to?.zone ?: Zone.Graveyard

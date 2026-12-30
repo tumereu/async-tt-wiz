@@ -294,6 +294,7 @@ class EoeChunk14MulticoloredTest {
         ),
     )
 
+    // cr 50, CR 601.2i, 707.10: "spells you cast" are the ones you cast, copies not among them
     @Test
     fun orloFreewheelingSkipper() = card(
         name = "Orlo, Freewheeling Skipper",
@@ -307,7 +308,7 @@ class EoeChunk14MulticoloredTest {
     ) parsesTo abilities(
         Keyword.DoubleStrike,
         Keyword.Vigilance,
-        static(has(Keyword.Affinity(forWhat = artifact, printed = "artifacts")), affects = Objects.Each(filter = and(spellFilter, you))),
+        static(has(Keyword.Affinity(forWhat = artifact, printed = "artifacts")), affects = Objects.Each(filter = and(spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
     )
 
     @Test

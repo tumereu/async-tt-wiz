@@ -227,6 +227,11 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
      * them ("this happens immediately and isn't a state-based action", CR 702.145c): they give nobody priority in the cleanup step (CR 514.3a). */
     var besides = 0
 
+    // cr 49
+    /** When set, the questions the flows on this recorder ask and the answers they get are listed here, in order
+     * ([arcanum.engine.setup.GameEnd.concede]). */
+    var asked: MutableList<arcanum.engine.decision.Answer.Given>? = null
+
     /** Runs [block], whose changes are no state-based actions ([besides]). */
     inline fun <T> besides(block: () -> T): T {
         val before = changes.size

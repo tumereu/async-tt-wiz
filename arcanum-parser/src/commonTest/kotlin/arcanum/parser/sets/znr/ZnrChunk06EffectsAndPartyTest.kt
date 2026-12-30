@@ -1,6 +1,8 @@
 package arcanum.parser.sets.znr
 
 import arcanum.api.*
+import arcanum.api.Step
+import arcanum.api.Value
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
@@ -189,6 +191,7 @@ class ZnrChunk06EffectsAndPartyTest {
     )
 
     // CR 700.8a, 107.3c (one X for both), 102.2 (each opponent)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun malakirBloodPriest() = card(
         name = "Malakir Gore-Chanter",
@@ -197,7 +200,7 @@ class ZnrChunk06EffectsAndPartyTest {
         pt = "2/1",
         text = "When this creature enters, each opponent loses X life and you gain X life, where X is the number of creatures in your party. $partyReminder",
     ) parsesTo abilities(
-        whenThisEnters(Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), party)), Step.Do(Effect.GainLife(Players.You, party))),
+        whenThisEnters(Step.BindValue(party, "X"), Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))), Step.Do(Effect.GainLife(Players.You, Value.Bound("X")))),
     )
 
     // CR 700.8a (2 life for each), 702.9 (flying)

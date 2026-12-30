@@ -49,6 +49,7 @@ class DmuChunk03EnlistTest {
 
     // CR 702.154a; CR 401.4 (look at the top X cards, X = its power as the ability resolves); CR 608.2g; CR 601.2 (cast without paying)
 
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun keldonFlamesage() = card(
         name = "Torchwave Sage",
@@ -62,8 +63,9 @@ class DmuChunk03EnlistTest {
     ) parsesTo abilities(
         Keyword.Enlist,
         triggered(attacksSelf,
-            doing(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Of(NumericProperty.Power, Objects.Self, Combine.Single), fromTop = true), Players.You, bind = "seen")),
-            Step.Choose(Choice.Objects(and(or(instant, sorcery), ObjectFilter.ManaValue(Comparison.AtMost, Value.Of(NumericProperty.Power, Objects.Self, Combine.Single))), n(0), n(1), from = Objects.Bound("seen")),
+            Step.BindValue(Value.Of(NumericProperty.Power, Objects.Self, Combine.Single), "X"),
+            doing(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Bound("X"), fromTop = true), Players.You, bind = "seen")),
+            Step.Choose(Choice.Objects(and(or(instant, sorcery), ObjectFilter.ManaValue(Comparison.AtMost, Value.Bound("X"))), n(0), n(1), from = Objects.Bound("seen")),
                 bind = "exiled", chooser = Players.You),
             doing(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Exile), postBind = "exiledCard")),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("exiled")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),

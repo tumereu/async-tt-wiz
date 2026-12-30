@@ -339,17 +339,20 @@ internal object Payment {
             for (use in left.filter { !waits(it) }.ifEmpty { left }) {
                 val ready = activated.firstOrNull { it.first == use }?.second?.let { was ->
                     // the mana there is now, not as it was activated
-                    Readied(was.continuation, was.own, Plan(recorder.state, was.continuation!!, every = false).spending, was.life)
+                    Readied(was.continuation, was.owns, Plan(recorder.state, was.continuation!!, every = false).spending, was.life)
                 } ?: (try { readied(recorder, player, use, begun) } catch (e: IllegalArgumentException) {
                     // One that can't be activated (yet: the life another gains comes first, CR 119.4) is no reason to refuse the payment while another can
                     if (refused == null) refused = e
                     null
                 }) ?: continue
-                if (ready.own == null && !(careful && (hurts(use) || takesLife(start, use)))) return Next(use, ready.continuation, emptyList(), ready.life)
-                val spent = Mana.spendFor(player, use, ready.own ?: ManaCost(emptyList()), if (ready.own == null) aim.spending else ready.spending!!, left - use, funds, start) { aim } ?: continue
-                if (spent.goesOn && (spent.alive || !careful)) return Next(use, ready.continuation, spent.pool, ready.life)
-                if (spent.goesOn && works == null) works = Next(use, ready.continuation, spent.pool, ready.life)
-                if (any == null) any = Next(use, ready.continuation, spent.pool, ready.life)
+                if (ready.owns.isEmpty() && !(careful && (hurts(use) || takesLife(start, use)))) return Next(use, ready.continuation, emptyList(), ready.life)
+                // cr 49: each of the costs it may pay
+                for (own in ready.owns.ifEmpty { listOf(ManaCost(emptyList())) }) {
+                    val spent = Mana.spendFor(player, use, own, if (ready.owns.isEmpty()) aim.spending else ready.spending!!, left - use, funds, start) { aim } ?: continue
+                    if (spent.goesOn && (spent.alive || !careful)) return Next(use, ready.continuation, spent.pool, ready.life)
+                    if (spent.goesOn && works == null) works = Next(use, ready.continuation, spent.pool, ready.life)
+                    if (any == null) any = Next(use, ready.continuation, spent.pool, ready.life)
+                }
             }
             return works ?: any ?: refused?.let { throw it }
         }
@@ -402,9 +405,9 @@ internal object Payment {
     /** The mana ability of a payment activated next, its own mana cost paid with [spent] (pool mana by index) and [life] for the symbols at those places. */
     private class Next(val use: ManaUse.Ability, val continuation: Continuation.Announcing?, val spent: List<Int>, val life: Set<Int> = emptySet())
 
-    /** A mana ability's activation made ready: its choices answered from [ManaUse.Ability] (CR 602.2b), [own] the mana it asks, null when it asks none, and [spending] the mana that takes;
-     * [life]: the places in its whole cost of the symbols life pays, which [own] leaves out. */
-    private class Readied(val continuation: Continuation.Announcing?, val own: ManaCost? = null, val spending: Mana.Spending? = null, val life: Set<Int> = emptySet())
+    /** A mana ability's activation made ready: its choices answered from [ManaUse.Ability] (CR 602.2b), [owns] the mana it asks, empty when it asks none, with what may be
+     * paid instead after the first ([Plan.waysToPay]), and [spending] the mana that takes; [life]: the places in its whole cost of the symbols life pays, which [owns] leave out. */
+    private class Readied(val continuation: Continuation.Announcing?, val owns: List<ManaCost> = emptyList(), val spending: Mana.Spending? = null, val life: Set<Int> = emptySet())
 
     /** [use] readied to be activated now, the [nth] of those activated before any of them is paid for. Refused when its choices aren't answered. */
     private fun readied(recorder: Recorder, player: PlayerId, use: ManaUse.Ability, begun: arcanum.api.AbilityLabel?, nth: Int = 0): Readied {
@@ -428,8 +431,8 @@ internal object Payment {
             plan.blocker(q)?.let { refuse(it) }
             if (q is Question.Pay) {
                 val life = use.lifeFor?.let { Mana.placesOf(q.cost, it) ?: refuse("${use.source}'s mana ability doesn't cost $it") }.orEmpty()
-                val own = Mana.without(q.cost, life)
-                return Readied(c, own.takeIf { life.isEmpty() || it.symbols.isNotEmpty() }, plan.spending, life)
+                val owns = plan.waysToPay.mapNotNull { way -> (use.lifeFor?.let { Mana.placesOf(way, it) ?: return@mapNotNull null }.orEmpty()).let { Mana.without(way, it) } }
+                return Readied(c, if (life.isNotEmpty() && owns.any { it.symbols.isEmpty() }) emptyList() else owns, plan.spending, life)
             }
             val answer = next(queue, q) ?: Answers.automatic(plan, q, recorder.prefs) ?: (q as? Question.ManaColor)?.let { _ -> use.color?.let { Answer.ColorChoice(it) } }
                 // ogw fixes: no colour said where colorless is offered: colorless (CR 106.1b)
@@ -467,9 +470,9 @@ internal object Payment {
     // ogw fix 14
     /** Activates the mana ability [use] says while paying (CR 605.3a), its own mana cost paid with the pool mana [spent] gives for it; refused when it gives none or it can't be activated. [begun]: as in [activateAll].
      * Returns [funds] as they are after it. */
-    fun playForMana(act: Act, player: PlayerId, use: ManaUse.Ability, funds: List<Int>, begun: arcanum.api.AbilityLabel?, spent: (ManaCost, Mana.Spending) -> List<Int>?): List<Int> {
+    fun playForMana(act: Act, player: PlayerId, use: ManaUse.Ability, funds: List<Int>, begun: arcanum.api.AbilityLabel?, spent: (List<ManaCost>, Mana.Spending) -> List<Int>?): List<Int> {
         val ready = readied(act.recorder, player, use, begun)
-        val own = ready.own?.let { spent(it, ready.spending!!) ?: refuse("Nothing pays the mana of ${use.source}'s ability (CR 601.2g)") }.orEmpty()
+        val own = ready.owns.takeIf { it.isNotEmpty() }?.let { spent(it, ready.spending!!) ?: refuse("Nothing pays the mana of ${use.source}'s ability (CR 601.2g)") }.orEmpty()
         return activateForMana(act, player, Next(use, ready.continuation, own, ready.life), funds)
     }
 
@@ -1045,7 +1048,7 @@ internal object Payment {
      * prototype's mana cost when nothing else was paid. */
     private fun alternativePaid(plan: Plan): PaidCost? {
         (plan.choices.names[Casting.FACE_DOWN] as? NamedValue.Option)?.let { return PaidCost(Casting.keywordKind(it.option), 1) }
-        val announced = plan.alternative?.let { (_, m) -> PaidCost(m.keyword, 1) }
+        val announced = plan.alternative?.let { (inst, m) -> PaidCost(m.keyword, 1, instance = instanceOf(inst, m.keyword)) }
         if (announced != null && announced.keyword != Keyword.Prototype.Kind) return announced
         val (permission, origin) = plan.permission ?: return announced
         if (permission.cost == null && !permission.withoutPaying) return announced
@@ -1139,9 +1142,14 @@ internal object Payment {
         // CR 106.12b: what a replacement changes is all the mana the ability makes, what it adds under a condition too: put together first
         val replacements = Mana.tapReplacements(snap, plan.player, plan.sourceId, ability, before = plan.snap)
         outer.producing = replacements?.let { arcanum.engine.action.Producing(plan.sourceId) }
-        val bound = choiceSteps.fold(costBound) { b, (i, step) ->
+        val chosenFor = choiceSteps.fold(costBound) { b, (i, step) ->
             val chosen = plan.choices.names[Plan.OBJECTS + Plan.MANA_CHOICE + i] as? NamedValue.Objects ?: return@fold b
             b.with(step.bind, chosen)
+        }
+        // dtk fixes 5: a number named for the mana is found once, before the mana is made (CR 107.3i, 608.2h)
+        val numbers = ability.instructions.steps.let { all -> all.take(all.indexOfLast { (it as? Step.Do)?.effect is Effect.AddMana } + 1) }.filterIsInstance<Step.BindValue>()
+        val bound = numbers.fold(chosenFor) { b, step ->
+            b.with(step.bind, NamedValue.Number(snap.evaluator(plan.player, self = plan.sourceId, names = plan.names.with(b)).value(step.value)))
         }
         ability.instructions.steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
@@ -1183,7 +1191,7 @@ internal object Payment {
         val chosenSteps = choiceSteps.map { it.second }.toSet()
         val rest = ability.instructions.steps.filterNot {
             (it is Step.Do && it.effect is Effect.AddMana) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
-                (it is Step.Choose && it in chosenSteps)
+                (it is Step.Choose && it in chosenSteps) || it in numbers
         }
         if (rest.isNotEmpty()) {
             // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)

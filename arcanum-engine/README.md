@@ -763,10 +763,12 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   scenarios in `setup/LeftPlayersTest`): every question a flow asks goes through `Act.ask`, which decides one of a player who
   left: a cost they'd choose whether to pay isn't paid, without asking (800.4f); another choice an object asks of them is made by
   a player its controller chooses (another opponent of the controller if possible; one possible player: no question, 800.4g);
-  a choice the rules ask (no object, or its controller left too) by the next player in turn order (800.4h). A decision open as
-  its player concedes goes to that player at once (or to the controller's choice of who); an open cost choice stays open for
-  "no"; a payment (`ManaPayment`) is never handed to another player (800.4f), and another player's cast asking the one who left
-  goes on with its next question (assist: the caster pays it all).
+  a choice the rules ask (no object, or its controller left too) by the next player in turn order (800.4h). With a
+  decision open as a player leaves, the step that asks is redone at once without them: "until … leaves the battlefield" returns
+  happen first (610.3), the answers already given are used again for the same questions and dropped with what they were about
+  (`Answer.Given`, engine-only), and what is still to be decided is asked, of whoever decides it now. A cast or activation being
+  announced isn't redone: a payment (`ManaPayment`) is never handed to another player (800.4f), and another player's cast asking
+  the one who left goes on with its next question (assist: the caster pays it all).
 - By hand still: nothing is asked by hand any more (`Decision.Manual` is no longer asked; the type stays until the owner agrees
   its removal). What the engine doesn't carry out, `CardSupport.manualParts` names, so such a card isn't supported:
   - Keywords: none (`KeywordMeanings.moments` is empty; "bands with other" and the other keywords the API doesn't list aren't

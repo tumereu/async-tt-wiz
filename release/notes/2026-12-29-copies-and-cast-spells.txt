@@ -1,0 +1,1 @@
+2: Abilities your cards give to "spells you cast" no longer go to copies of those spells, and a creature that enters as a copy no longer counts the kicker or offspring you paid for the card it was

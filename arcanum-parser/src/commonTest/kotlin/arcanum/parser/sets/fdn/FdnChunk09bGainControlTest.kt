@@ -107,7 +107,7 @@ class FdnChunk09bGainControlTest {
             targets = listOf(targetOpponent, slot("permanent", and(permanentFilter, you)))),
     )
 
-    // CR 611.2c ("those creatures" are the ones counted), 702.12a (indestructible)
+    // CR 608.2c, 608.2h ("those creatures" are the ones counted, as they were then), 702.12a (indestructible)
     @Test
     fun inspiringCall() = card(
         name = "Rallying Cry of Growth",
@@ -115,8 +115,9 @@ class FdnChunk09bGainControlTest {
         type = "Instant",
         text = "Draw a card for each creature you control with a +1/+1 counter on it. Those creatures gain indestructible until end of turn.",
     ) parsesTo abilities(
-        spell(Step.Do(Effect.Draw(Players.You, count(and(creatureYouControl, ObjectFilter.HasCounter(p1p1, 1))))),
-            gains(Objects.Each(and(creatureYouControl, ObjectFilter.HasCounter(p1p1, 1))), Keyword.Indestructible)),
+        spell(Step.Bind(Objects.Each(and(creatureYouControl, ObjectFilter.HasCounter(p1p1, 1))), "those"),
+            Step.Do(Effect.Draw(Players.You, count(and(creatureYouControl, ObjectFilter.HasCounter(p1p1, 1))))),
+            gains(Objects.Bound("those"), Keyword.Indestructible)),
     )
 
     // CR 702.34a (flashback: cast it from the graveyard for the cost), 202.1 (its mana cost)

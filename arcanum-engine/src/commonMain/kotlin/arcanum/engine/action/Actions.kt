@@ -237,8 +237,10 @@ internal object Actions {
             // player's too ("if an opponent was dealt damage this turn", bloodthirst): judged for them here, not as the rules now in force hold them
             val conditional by lazy { act.view()[pm.id]?.characteristics?.abilities.orEmpty()
                 .filter { (it.ability as? arcanum.api.Ability.Static)?.condition != null && ruled(it.ability as arcanum.api.Ability.Static).any { r -> selfEntering(r.event) } } }
+            // cr 50, CR 614.5: one given to it that [granted] offers as it will exist is that same ability: once
             val underAnother = { m: PlannedMove -> m.to == Zone.Battlefield && m.controller != null && m.controller != (act.controllerOf(m.id) ?: o.owner) }
-            val rejudged = { m: PlannedMove -> if (!underAnother(m)) emptyList() else conditional.flatMap { a ->
+            val rejudged = { m: PlannedMove -> if (!underAnother(m)) emptyList() else granted(m).mapNotNull { it.origin }.toSet().let { given ->
+                conditional.filter { it.origin.key !in given } }.flatMap { a ->
                 ruled(a.ability as arcanum.api.Ability.Static).filter { selfEntering(it.event) }.map { r ->
                     Replacement(r, m.controller!!, m.id, arcanum.engine.query.GrantedMemory.names(act.state, m.id, a.origin), null, own = false,
                         key = "$REJUDGED${m.id}:${a.origin.key}/${r.hashCode()}", origin = a.origin.key,
@@ -602,8 +604,10 @@ internal object Actions {
     private fun auraEntering(act: Act, m: PlannedMove): PlannedMove? {
         if (m.to != Zone.Battlefield) return m
         val o = act.state.obj(m.id) ?: return m
-        if (o.zone == Zone.Stack && m.attachTo != null) return m
-        val face = enteringFace(act, o, m) ?: return m
+        // m15 chunk 04, CR 303.4i: named as its own host: what the effect attaches it to isn't there
+        val undefined = m.attachTo == TargetRef.Object(m.id)
+        if (o.zone == Zone.Stack && m.attachTo != null && !undefined) return m
+        val face = enteringFace(act, o, m) ?: return if (undefined) m.copy(attachTo = null) else m
         val r = entering(act, m.id, m.controller ?: o.owner, face, m.attachTo)
         if (r.enters) return if (r.host == m.attachTo) m else m.copy(attachTo = r.host)
         return if (o.zone == Zone.Stack) m.copy(to = Zone.Graveyard, attachTo = null, controller = null) else null
@@ -616,7 +620,7 @@ internal object Actions {
         val (of, except) = m.copyOf ?: return emptyList()
         val face = enteringFace(act, o, m)?.let { arcanum.engine.view.Copiable.exceptions(it, except) } ?: return emptyList()
         return (ownEntering(face) + ownEnteringAsCopy(face)).mapIndexed { i, (r, text) ->
-            Replacement(r, m.controller ?: o.owner, m.id, arcanum.engine.state.Bindings.EMPTY, null, own = false, key = "copy:${m.id}:$of:$i/${r.hashCode()}", text = text)
+            Replacement(r, m.controller ?: o.owner, m.id, arcanum.engine.query.GrantedMemory.OF_A_COPY, null, own = false, key = "copy:${m.id}:$of:$i/${r.hashCode()}", text = text)
         }
     }
 
@@ -1058,7 +1062,9 @@ internal object Actions {
                 val stamp = stamps.getValue(m.id)
                 after = after.copy(timestamp = stamp, counters = after.counters.map { it.copy(timestamp = stamp) })
                 mv.copy(after = after, seen = snapshots[m.id], countersBy = others[m.id].orEmpty(), parts = mv.parts.map { p ->
-                    p.copy(obj = p.obj.copy(timestamp = stamp).let { if (exiledBy == null) it else it.withStatus(exiledBy.key, exiledBy) }) })
+                    // cr 50, CR 731.3c, d, 713.8d: with the counters the permanent's own card is exiled with, each component a card of its own
+                    p.copy(obj = p.obj.copy(timestamp = stamp, counters = if (m.to == Zone.Exile) after.counters else p.obj.counters)
+                        .let { if (exiledBy == null) it else it.withStatus(exiledBy.key, exiledBy) }) })
             }.let { mv ->
                 if (m.cards == null) mv else splitCards(scratch, mv, m.cards.move, m.position ?: if (m.to == Zone.Library) Changes.Position.Top else Changes.Position.Bottom,
                     if (m.cards.move.to == Zone.Exile && cause != null) exiledBy(scratch, cause) else null)
@@ -1592,9 +1598,9 @@ internal object Actions {
         is TargetRef.Object -> act.obj(ref.id)?.zone == Zone.Battlefield
     }
 
-    /** CR 614.9: a redirection does nothing if one of its permanents is no longer on the battlefield or no longer a
-     * battle, creature or planeswalker, or one of its players has left the game. */
-    private fun redirectable(act: Act, ref: TargetRef): Boolean = recipientExists(act, ref) && when (ref) {
+    /** CR 120.1, 120.1a: whether [ref] can be dealt damage. CR 614.9: a redirection does nothing if one of its permanents is no longer on the
+     * battlefield or no longer a battle, creature or planeswalker, or one of its players has left the game. */
+    internal fun canBeDealtDamage(act: Act, ref: TargetRef): Boolean = recipientExists(act, ref) && when (ref) {
         is TargetRef.Player -> true
         is TargetRef.Object -> act.view()[ref.id]?.characteristics.let { c ->
             c != null && (c.isType(CardType.Creature) || c.isType(CardType.Planeswalker) || c.isType(CardType.Battle))
@@ -1620,7 +1626,7 @@ internal object Actions {
                 // lci: "an amount … less than Ojer's power … deals damage equal to Ojer's power instead" (CR 614.1a)
                 is Modification.RaiseAmountTo -> damage.copy(amount = maxOf(damage.amount, e.value(mod.amount)))
                 is Modification.ChangeRecipient -> recipientsOf(e, mod.to).firstOrNull()
-                    ?.takeIf { redirectable(act, damage.recipient) && redirectable(act, it) }
+                    ?.takeIf { canBeDealtDamage(act, damage.recipient) && canBeDealtDamage(act, it) }
                     ?.let { damage.copy(recipient = it) } ?: damage
                 // msh: "instead that damage is dealt, but all other damage already dealt to him is healed" (CR 701.69a): the damage
                 // marked before this event is removed as it is dealt
@@ -1730,7 +1736,7 @@ internal object Actions {
             val shield = act.state.effects[p.effect] ?: return d
             val has = shield.amountLeft ?: return d
             val to = recipientsOf(Evaluator(act.board(), Context(r.controller, r.source, shield.names)), p.redirectTo).firstOrNull()
-                ?.takeIf { redirectable(act, d.recipient) && redirectable(act, it) } ?: return d
+                ?.takeIf { canBeDealtDamage(act, d.recipient) && canBeDealtDamage(act, it) } ?: return d
             val moved = minOf(has, d.amount)
             if (has - moved <= 0) act.record(Change.EffectRemoved(shield, listOf(Meaning.ShieldUsed)))
             else act.record(Change.EffectUpdated(shield, shield.copy(amountLeft = has - moved)))
@@ -2408,8 +2414,10 @@ internal object Actions {
                     val duration = mod.duration
                     if (duration == null) { afterwards = null; forNow = emptyList() }
                     else { afterwards = afterwards ?: shaped; forNow = forNow + LastingCopy(of, except, duration) }
-                    shaped = made(copied, shaped.id, shaped.timestamp)
-                        .copy(controller = shaped.controller, controlSince = shaped.controlSince, tapped = shaped.tapped || mod.tapped)
+                    // cr 50, CR 607.2i, 607.5: what was paid as the spell was cast was for the abilities it had, not for those the token copies
+                    val cast = shaped.cast?.let { c -> c.copy(paid = emptyList(), alternative = c.alternative?.takeIf { it.instance == null }) }
+                    shaped = made(copied, shaped.id, shaped.timestamp).copy(cast = arcanum.engine.state.castFacts(cast),
+                        controller = shaped.controller, controlSince = shaped.controlSince, tapped = shaped.tapped || mod.tapped)
                     copying = of
                     val asCopy = Evaluator(boardWith(shaped), Context(you = r.controller, self = r.source ?: shaped.id, names = r.names))
                     copyCounters = mod.withCounters.filter { c -> c.ifEntersAs.let { f -> f == null || asCopy.matches(f, shaped.id) } &&
@@ -2505,7 +2513,7 @@ internal object Actions {
     private fun withValuesOf(t: GameObject, was: GameObject): GameObject {
         fun copied(s: arcanum.engine.state.ObjectStatus) = s is arcanum.engine.state.ObjectStatus.GainedInCopying || s is arcanum.engine.state.ObjectStatus.CreatedBy ||
             s is arcanum.engine.state.ObjectStatus.FaceParts
-        return t.copy(definition = was.definition, face = was.face, statuses = (t.statuses.filterNot(::copied) + was.statuses.filter(::copied)).sortedBy { it.key })
+        return t.copy(definition = was.definition, face = was.face, cast = was.cast, statuses = (t.statuses.filterNot(::copied) + was.statuses.filter(::copied)).sortedBy { it.key })
     }
 
     /** The values a token that's a copy of [id] gets (CR 707.2): as it is, or as it last existed if it has left its zone or the

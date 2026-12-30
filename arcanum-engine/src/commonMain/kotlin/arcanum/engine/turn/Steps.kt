@@ -541,15 +541,15 @@ internal object Steps {
                 val under = o.phasedOutUnder
                 val due = under?.turnPassed == true || (under?.player ?: o.controller ?: o.owner) == active
                 // dmu: held out while a player controls an object (CR 611.2b, 702.26b)
-                val heldWhile = o.heldPhasedOutWhile?.takeIf { h -> s.obj(h.source)?.let { it.zone == Zone.Battlefield && !it.phasedOut && snap.board.controller(h.source) == h.player } == true }
+                val heldWhile = arcanum.engine.action.Phasing.heldWhile(s, snap.board, id)
                 // m21: one that phased out indirectly phases in with its permanent, not by itself (CR 702.26g)
-                if (o.phasedOut && due && !o.heldPhasedOut /* mh2 */ && heldWhile == null && !o.phasedOutIndirectly &&
+                if (o.phasedOut && due && !o.heldPhasedOut /* mh2 */ && !heldWhile && !o.phasedOutIndirectly &&
                     !arcanum.engine.resolution.Effects.cantPhaseIn(s, id) /* m21 */) {
                     if (cantPhaseIn) return@forEach
                     arcanum.engine.action.Phasing.unattachFromGone(recorder, id)
                     recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
                     phasedIn += id
-                    if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, "held-phased-out-while", null)?.let(recorder::record)
+                    if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.HeldPhasedOutWhile.KEY, null)?.let(recorder::record)
                     Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(recorder::record)
                 } else if (!o.phasedOut && snap.board.controller(id) == active && hasPhasing(snap, id)) {
                     phasedOut += id
@@ -676,8 +676,8 @@ internal object Steps {
     }
 
     /** An answer to the untap step's choice of what untaps (CR 502.3), or of what transforms with day or night in it (CR 502.2): the untap step is redone with it, then the turn goes on. */
-    fun resumeUntap(recorder: Recorder, action: TurnAction.Untap, answer: Answer): Progress {
-        (untap(recorder, action.answers + answer) as? Progress.Waiting)?.let { return it }
+    fun resumeUntap(recorder: Recorder, action: TurnAction.Untap, answer: Answer?): Progress {
+        (untap(recorder, action.answers + listOfNotNull(answer)) as? Progress.Waiting)?.let { return it }
         return endStep(recorder, afterPriority = false)
     }
 
@@ -754,9 +754,9 @@ internal object Steps {
     }
 
     /** An answer to the cleanup discard's decisions: the discard is redone with it, then the rest of the cleanup step. */
-    fun resumeCleanup(recorder: Recorder, action: TurnAction.CleanupDiscard, answer: Answer): Progress {
-        if (action.answers.isEmpty()) require(answer is Answer.Objects) { "Choose the cards to discard" }
-        (cleanupDiscard(recorder, action.answers + answer) as? Progress.Waiting)?.let { return it }
+    fun resumeCleanup(recorder: Recorder, action: TurnAction.CleanupDiscard, answer: Answer?): Progress {
+        if (answer != null && action.answers.isEmpty()) require(answer is Answer.Objects) { "Choose the cards to discard" }
+        (cleanupDiscard(recorder, action.answers + listOfNotNull(answer)) as? Progress.Waiting)?.let { return it }
         return when (val next = finishCleanup(recorder)) {
             Next.GoOn -> endStep(recorder, afterPriority = false)
             is Next.Wait -> next.progress
@@ -823,7 +823,7 @@ internal object Steps {
 
     /** cr 36: an answer to a decision of the cleanup step's checks before any state-based action was performed ([Continuation.StateBased.cleanup]): the
      * checks go on, then the turn, or priority as [cleanupChecks] says. */
-    fun resumeCleanupChecks(recorder: Recorder, continuation: Continuation.StateBased, answer: Answer): Progress {
+    fun resumeCleanupChecks(recorder: Recorder, continuation: Continuation.StateBased, answer: Answer?): Progress {
         val next = cleanupChecks(recorder) {
             (arcanum.engine.sba.StateBasedActions.resume(recorder, continuation, answer) as? Progress.Waiting) ?: Perform.checks(recorder)
         }

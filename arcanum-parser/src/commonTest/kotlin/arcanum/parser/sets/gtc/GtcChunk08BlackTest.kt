@@ -141,6 +141,7 @@ class GtcChunk08BlackTest {
     )
 
     // CR 603.10a: X is the enchanted creature's power as it last existed
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun finalWish() = card(
         name = "Final Wish",
@@ -157,8 +158,9 @@ class GtcChunk08BlackTest {
             Instructions(
                 targets = listOf(targetPlayer),
                 steps = listOf(
-                    Step.Do(Effect.LoseLife(Players.Target("player"), power(Objects.EventObject(EventRole.Before)))),
-                    Step.Do(Effect.GainLife(Players.You, power(Objects.EventObject(EventRole.Before)))),
+                    Step.BindValue(power(Objects.EventObject(EventRole.Before)), "X"),
+                    Step.Do(Effect.LoseLife(Players.Target("player"), Value.Bound("X"))),
+                    Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
                 ),
             ),
         ),

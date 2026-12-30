@@ -149,7 +149,7 @@ class AerChunk10DrawLifeCountersTest {
         type = "Artifact",
         text = "Nonartifact spells you cast have improvise. (Your artifacts can help cast those spells. Each artifact you tap after you're done activating mana abilities pays for {1}.)",
     ) parsesTo abilities(
-        static(has(Keyword.Improvise), affects = Objects.Each(and(not(artifact), spellFilter, you))),
+        static(has(Keyword.Improvise), affects = Objects.Each(and(not(artifact), spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
     )
 
     // CR 119.3, 122.1, 107.14

@@ -285,6 +285,8 @@ The definition model (overview in `Definitions.kt`):
   `Effect.Cast.onePerOwner` ("a spell from each opponent's graveyard": one for each owner at most, in the caster's order, CR 608.2g).
   `Effect.Move.arrivedBind` names what the move really put there as it was before it ("if a Pirate was exiled this way": the permanent, not the
   card in exile, CR 109.2, 608.2i).
+  `Step.BindValue` names a number for the steps after it ("You draw X cards and you lose X life, where X is …": one X, found once, CR 107.3i,
+  608.2h), read with `Value.Bound`.
 
 `ExampleCardsTest` shows about twenty invented cards written in the model and their
 JSON. Decisions from the API reviews (D19–D49) are built here where they concern card

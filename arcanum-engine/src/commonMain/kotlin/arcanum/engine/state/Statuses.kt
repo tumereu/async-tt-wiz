@@ -106,7 +106,8 @@ sealed interface ObjectStatus {
 
     /** dmu: phased out and held out while [player] controls [source] (CR 611.2b, 702.26b): it doesn't phase in during untap steps meanwhile. */
     @Serializable @SerialName("held-phased-out-while") data class HeldPhasedOutWhile(val source: ObjectId, val player: PlayerId) : ObjectStatus {
-        override val key: String get() = "held-phased-out-while"
+        override val key: String get() = KEY
+        companion object { const val KEY = "held-phased-out-while" }
     }
 
     /** The marks it gained whose [arcanum.api.MarkRule.recordsTurn] asks to keep when, one entry per mark, the latest. */

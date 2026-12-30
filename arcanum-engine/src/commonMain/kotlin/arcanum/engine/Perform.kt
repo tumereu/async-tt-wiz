@@ -138,10 +138,11 @@ internal object Perform {
         recorder.record(arcanum.engine.change.Change.InputCounted(count, count + 1))
     }
 
-    /** Goes on with [continuation] given [answer]; each part goes on with [Continuation.then] itself when its flow ends. */
-    fun resume(recorder: Recorder, continuation: Continuation, answer: Answer): Progress {
+    /** Goes on with [continuation] given [answer]; each part goes on with [Continuation.then] itself when its flow ends. cr 49: null: a player
+     * left the game ([GameEnd.concede]): the flow is redone with the answers it has. */
+    fun resume(recorder: Recorder, continuation: Continuation, answer: Answer?): Progress {
         val progress = when (continuation) {
-            is Continuation.Announcing -> Casting.resume(recorder, continuation, answer)
+            is Continuation.Announcing -> Casting.resume(recorder, continuation, requireNotNull(answer))
             is Continuation.Resolving -> Resolution.resume(recorder, continuation, answer)
             is Continuation.Event -> Resolution.resumeEvent(recorder, continuation, answer)
             is Continuation.PlacingTriggers -> Triggers.resume(recorder, continuation, answer)
@@ -153,8 +154,8 @@ internal object Perform {
                 is TurnAction.Untap -> Steps.resumeUntap(recorder, continuation.action, answer)
                 is TurnAction.Skip -> Steps.resumeSkip(recorder, continuation.action, answer)
             }
-            is Continuation.Setup -> Setup.resume(recorder, continuation, answer)
-            is Continuation.Loop -> Loops.resume(recorder, answer)
+            is Continuation.Setup -> Setup.resume(recorder, continuation, requireNotNull(answer))
+            is Continuation.Loop -> Loops.resume(recorder, requireNotNull(answer))
         }
         return progress
     }

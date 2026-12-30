@@ -82,6 +82,7 @@ class EclChunk03VividTest {
         vivid(triggered(entersSelf, doing(Effect.Draw(Players.You, x)))),
     )
 
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun glimmerslink() = card(
         name = "Glimmerslink",
@@ -94,7 +95,8 @@ class EclChunk03VividTest {
         pt = "3/5",
     ) parsesTo abilities(
         Keyword.Menace,
-        vivid(triggered(entersSelf, doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), x)), doing(Effect.GainLife(Players.You, x)))),
+        vivid(triggered(entersSelf, Step.BindValue(Value.CountDistinct(Objects.Each(and(permanentFilter, you)), SharedQuality.Color), "X"),
+            doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))), doing(Effect.GainLife(Players.You, Value.Bound("X"))))),
     )
 
     @Test

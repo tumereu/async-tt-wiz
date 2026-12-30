@@ -107,7 +107,7 @@ class KhmChunk03EnchantTest {
     ) parsesTo abilities(
         enchant(and(sub("Giant"), you)),
         triggered(entersSelf, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(target("permanent")),
-            Duration.UntilLeaves(Objects.Self))),
+            Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))),
             targets = listOf(slot("permanent", and(nonland, permanentFilter)))),
     )
 

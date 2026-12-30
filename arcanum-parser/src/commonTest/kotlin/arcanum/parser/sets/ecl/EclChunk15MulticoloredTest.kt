@@ -360,7 +360,7 @@ class EclChunk15MulticoloredTest {
         type = "Enchantment",
         text = "Each noncreature spell you cast has conspire. (As you cast a noncreature spell, you may tap two untapped creatures you control that share a color with it. When you do, copy it and you may choose new targets for the copy. A copy of a permanent spell becomes a token.)",
     ) parsesTo abilities(
-        static(has(Keyword.Conspire), affects = Objects.Each(and(not(creature), spellFilter, you))),
+        static(has(Keyword.Conspire), affects = Objects.Each(and(not(creature), spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
     )
 
     @Test

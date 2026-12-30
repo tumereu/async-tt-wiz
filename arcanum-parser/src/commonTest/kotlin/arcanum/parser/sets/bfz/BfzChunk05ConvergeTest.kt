@@ -106,13 +106,14 @@ class BfzChunk05ConvergeTest {
         converge(counters(target("creature"), colors), gains(target("creature"), Keyword.Trample), targets = listOf(creatureSlot)),
     )
 
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun painfulTruths() = card(
         name = "Bitter Revelations",
         cost = "{2}{B}",
         type = "Sorcery",
         text = "Converge — You draw X cards and lose X life, where X is the number of colors of mana spent to cast this spell.",
-    ) parsesTo abilities(converge(doing(Effect.Draw(Players.You, colors)), doing(Effect.LoseLife(Players.You, colors))))
+    ) parsesTo abilities(converge(Step.BindValue(colors, "X"), doing(Effect.Draw(Players.You, Value.Bound("X"))), doing(Effect.LoseLife(Players.You, Value.Bound("X")))))
 
     @Test
     fun prismArray() = card(

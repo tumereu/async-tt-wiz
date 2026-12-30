@@ -255,7 +255,7 @@ class BlbChunk08TypalTest {
         ),
     )
 
-    // CR 608.2h: the exiled card's types, as it last existed
+    // CR 400.7j, 608.2h: "exiled" is the permanent once it has returned, else the exiled object as it last existed
     @Test
     fun rippleGateway() = card(
         name = "Ripple Gateway",
@@ -299,6 +299,7 @@ class BlbChunk08TypalTest {
         ),
     )
 
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun glenRotsinger() = card(
         name = "Glen Rotsinger",
@@ -312,10 +313,11 @@ class BlbChunk08TypalTest {
     ) parsesTo abilities(
         Keyword.Menace,
         run {
-            val x = Value.Count(Objects.Each(ObjectFilter.And(listOf(other, types("Squirrel", "Bat", "Lizard", "Rat"), you))))
+            val x = Value.Bound("X")
             Ability.Triggered(
                 trigger = Trigger.On(EventPattern.Attack(ObjectFilter.Is(Objects.Self))),
-                instructions = steps(Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), x)), Step.Do(Effect.GainLife(Players.You, x))),
+                instructions = steps(Step.BindValue(Value.Count(Objects.Each(ObjectFilter.And(listOf(other, types("Squirrel", "Bat", "Lizard", "Rat"), you)))), "X"),
+                    Step.Do(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), x)), Step.Do(Effect.GainLife(Players.You, x))),
             )
         },
     )

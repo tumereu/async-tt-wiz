@@ -231,9 +231,7 @@ internal object Effects {
                 val to = recipients(scope, effect.to).firstOrNull() ?: return
                 // CR 701.3b: what can't legally be attached to it doesn't move
                 // (several at once: their new timestamps in APNAP order, CR 613.7m)
-                Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach {
-                    if (TargetRef.Object(it) != to && arcanum.engine.sba.StateBasedActions.canBeAttached(act, it, to)) Actions.attach(act, it, to)
-                }
+                Actions.inTimestampOrder(act.state, attachableTo(scope, effect.objects, to), act::controllerOf).forEach { Actions.attach(act, it, to) }
             }
             is Effect.Unattach -> onBattlefield(scope, effect.objects).forEach { Actions.attach(act, it, null) }
             // CR 701.28: only a transforming double-faced permanent transforms; it gets a new timestamp (CR 613.7g). What
@@ -816,6 +814,16 @@ internal object Effects {
     /** The current phased-in objects among [objects] on the battlefield (CR 400.7: stale ids can't be acted on). */
     private fun onBattlefield(scope: Scope, objects: Objects): List<ObjectId> =
         scope.affected(objects).filter { scope.act.state.obj(it)?.zone == Zone.Battlefield }.distinct()
+
+    /** The [objects] on the battlefield that can legally be attached to [host] as they are (CR 701.3a, b). */
+    private fun attachableTo(scope: Scope, objects: Objects, host: TargetRef): List<ObjectId> = onBattlefield(scope, objects).filter {
+        TargetRef.Object(it) != host && arcanum.engine.sba.StateBasedActions.canBeAttached(scope.act, it, host) }
+
+    /** m14 chunk 02: whether [attach] would attach nothing: no host, or nothing that can be attached to it (CR 608.2d, 701.3b). */
+    internal fun attachesNothing(scope: Scope, attach: Effect.Attach): Boolean {
+        val host = recipients(scope, attach.to).firstOrNull() ?: return true
+        return attachableTo(scope, attach.objects, host).isEmpty()
+    }
 
     /** Whether [id] is on the battlefield and not phased out (CR 702.26b). */
     private fun phasedIn(act: arcanum.engine.action.Act, id: ObjectId): Boolean = act.state.obj(id)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true

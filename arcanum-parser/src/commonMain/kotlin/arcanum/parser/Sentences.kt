@@ -16409,14 +16409,20 @@ internal class Sentences(
                 else "toBottom" to Destination(Zone.Library, libraryPosition = -1)
             val (second, secondTo) = place(m.groupValues[2])
             val last = Objects.Except(rest, Objects.Bound(second))
+            // cr 51, CR 701.24g: they are put there at once, so a shuffle that replaces the card going to the graveyard leaves out the one for the bottom
+            fun placed(bottom: Objects, graveyard: Objects) = listOf(Step.Do(Effect.Move(graveyard, Destination(Zone.Graveyard), keptOnTop = bottom)),
+                Step.Do(Effect.Move(bottom, Destination(Zone.Library, libraryPosition = -1))))
             return listOf(
                 Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Fixed(seen), fromTop = true), bind = "seen", players = Players.You)),
                 one(Objects.Bound("seen"), "toHand"),
                 Step.Do(Effect.Move(Objects.Bound("toHand"), Destination(Zone.Hand))),
-                one(rest, second),
-                Step.Do(Effect.Move(Objects.Bound(second), secondTo)),
-                Step.Do(if (m.groupValues[3] == "exile one of them") Effect.Move(last, Destination(Zone.Exile), postBind = "exiled")
-                    else Effect.Move(last, place(m.groupValues[3]).second)))
+                one(rest, second)) + when {
+                    m.groupValues[3] == "exile one of them" -> listOf(Step.Do(Effect.Move(Objects.Bound(second), secondTo)),
+                        Step.Do(Effect.Move(last, Destination(Zone.Exile), postBind = "exiled")))
+                    secondTo.zone == Zone.Graveyard && !m.groupValues[3].endsWith("graveyard") -> placed(last, Objects.Bound(second))
+                    secondTo.zone != Zone.Graveyard && m.groupValues[3].endsWith("graveyard") -> placed(Objects.Bound(second), last)
+                    else -> listOf(Step.Do(Effect.Move(Objects.Bound(second), secondTo)), Step.Do(Effect.Move(last, place(m.groupValues[3]).second)))
+                }
         }
         // woe chunk 09r: also "You may cast the exiled card this turn." (cast only: not a land, CR 305.9)
         if (sentence == "You may play the exiled card this turn." || sentence == "You may cast the exiled card this turn.") {
@@ -34307,9 +34313,12 @@ internal class Sentences(
             context.picked = "kept"
             val first = if (m.groupValues[4] == "into your hand") Destination(Zone.Hand) else Destination(Zone.Library, libraryPosition = 0)
             val rest = if (m.groupValues[5] == "into your graveyard") Destination(Zone.Graveyard) else Destination(Zone.Library, libraryPosition = -1, randomOrder = true)
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, min = Value.Fixed(min), max = n?.let { Value.Fixed(it) }, from = Objects.Bound(seen)), bind = "kept", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("kept"), first)),
-                Step.Do(Effect.Move(Objects.Except(Objects.Bound(seen), Objects.Bound("kept")), rest)))
+            val kept = Step.Do(Effect.Move(Objects.Bound("kept"), first))
+            val others = Effect.Move(Objects.Except(Objects.Bound(seen), Objects.Bound("kept")), rest)
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, min = Value.Fixed(min), max = n?.let { Value.Fixed(it) }, from = Objects.Bound(seen)), bind = "kept", chooser = Players.You)) +
+                // cr 51, CR 701.24g: at once, so a shuffle that replaces a card going to the graveyard leaves out those for the top
+                if (first.zone == Zone.Library && rest.zone == Zone.Graveyard) listOf(Step.Do(others.copy(keptOnTop = Objects.Bound("kept"))), kept)
+                    else listOf(kept, Step.Do(others))
         }
         // dmu chunk 07: after a reveal, "Put a land card from among them into your hand and the rest on the bottom of your library in a random
         // order." (one if there is one, CR 609.3; the rest is every other card revealed)

@@ -95,10 +95,13 @@ class MomChunk13PutRepeatRevealAndTriggersTest {
             move(Objects.Bound("toHand"), Zone.Hand),
             Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Except(Objects.Bound("seen"), Objects.Bound("toHand"))),
                 bind = "toGraveyard", chooser = Players.You),
-            move(Objects.Bound("toGraveyard"), Zone.Graveyard),
-            doing(Effect.Move(Objects.Except(Objects.Except(Objects.Bound("seen"), Objects.Bound("toHand")), Objects.Bound("toGraveyard")), bottom)),
+            // CR 701.24g: at once: a shuffle that replaces this move leaves out the card for the bottom
+            doing(Effect.Move(Objects.Bound("toGraveyard"), Destination(Zone.Graveyard), keptOnTop = toBottom)),
+            doing(Effect.Move(toBottom, bottom)),
         ),
     )
+
+    private val toBottom = Objects.Except(Objects.Except(Objects.Bound("seen"), Objects.Bound("toHand")), Objects.Bound("toGraveyard"))
 
     // CR 603.2 (the second card drawn this turn), 608.2c ("repeat this process once": the steps again if the condition holds then)
     @Test

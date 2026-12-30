@@ -350,6 +350,18 @@ internal object Mana {
         return Step.Do(add.copy(mana = add.mana.copy(kind = kind.copy(colors = among))))
     }
 
+    // cr 59
+    /** The first of a mana ability's [steps] that does something else than add mana, choose or name a number: those before it are read as it is activated. */
+    fun actsAt(steps: List<Step>): Int = steps.indexOfFirst { !(it is Step.Choose || it is Step.BindValue || it is Step.Do && it.effect is Effect.AddMana) }.let { if (it < 0) steps.size else it }
+
+    /** Whether how much mana [production] is depends on the game. */
+    private fun readsTheGame(production: ManaProduction): Boolean = when (val kind = production.kind) {
+        is ManaKind.Fixed -> kind.times.let { it != null && it !is Value.Fixed }
+        is ManaKind.Choose -> kind.amount !is Value.Fixed
+        is ManaKind.AsCouldProduce -> kind.amount !is Value.Fixed
+        is ManaKind.SameAsProduced, is ManaKind.EachColorAmong -> true
+    }
+
     /** Whether the colour of the mana [step] adds is one said before ("mana of the chosen color"), so nothing is chosen as the mana is made. */
     fun colorSaid(step: Step): Boolean = (((step as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind as? ManaKind.Choose)?.let { colorSaid(it) } == true
 
@@ -385,12 +397,19 @@ internal object Mana {
     }
 
     /** What [ability] of [id] adds when [player] activates it, as its instructions say, before anything replaces it ([yields]). */
-    fun produced(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY): List<Yield> {
+    fun produced(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY): List<Yield> =
+        producedWays(snap, player, id, ability, names).first()
+
+    // cr 59
+    /** [produced], for each different amount the colour chosen for it may make ([waysOf]), the greatest first. */
+    private fun producedWays(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings): List<List<Yield>> {
         val steps = numbersInPlace(ability.instructions).steps
         val eval = snap.evaluator(player, self = id, names = names)
         // a snow source that has left (sacrificed for the mana): as it last existed (CR 107.4h, 608.2h)
         val snow = (snap.view[id]?.characteristics ?: snap.board.snapshot(id)?.characteristics)?.supertypes?.contains(Supertype.Snow) == true
-        return steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.flatMap { add -> yieldsOf(snap, eval, add.mana, snow) }
+        return steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.fold(listOf(emptyList())) { ways, add ->
+            waysOf(snap, eval, add.mana, snow).let { more -> ways.flatMap { way -> more.map { way + it } } }
+        }
     }
 
     // dtk fixes 5
@@ -421,14 +440,14 @@ internal object Mana {
     /** What [ability] of [id] may add when [player] activates it, one for each type the order of what replaces it can give (CR 106.7, 106.12b, 616.1), with the answers that say that order. */
     fun yieldsEach(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY, gone: Set<ObjectId> = emptySet()):
         List<Pair<List<Answer.Replacement>, List<Yield>>> {
-        val made = produced(snap, player, id, ability, names)
-        val each = tapReplacements(snap, player, id, ability, gone = gone)?.each(made.sumOf { it.amount }) ?: return listOf(emptyList<Answer.Replacement>() to made)
-        return each.map { became ->
+        val ways = producedWays(snap, player, id, ability, names)
+        val replacements = tapReplacements(snap, player, id, ability, gone = gone) ?: return ways.map { emptyList<Answer.Replacement>() to it }
+        return ways.flatMap { made -> replacements.each(made.sumOf { it.amount }).map { became ->
             val base = if (became.instead == null) made
                 // ogw chunk 01: every limit on what the mana is spent on stays (CR 106.6): what else a restricted one may pay too
                 else yieldsOf(snap, snap.evaluator(player, self = id, names = names), limitsOf(made.first().production, became.instead), made.first().snow)
             became.order to if (became.factor == 1) base else base.map { it.copy(amount = it.amount * became.factor, each = it.each * became.factor) }
-        }
+        } }
     }
 
     /** [instead] with only the limits on spending of [production] (CR 106.6, 106.12b: produced instead of it). */
@@ -551,23 +570,32 @@ internal object Mana {
             val id = queue.removeAt(0)
             if (!read.add(id)) continue
             val controller = eval.controllerOf(id) ?: eval.ctx.you
-            manaAbilities(snap, id).forEach { inst ->
-                val a = inst.ability as Ability.Activated
-                val further = a.instructions.steps.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind as? ManaKind.AsCouldProduce }
-                if (further.isEmpty()) yieldsEach(snap, controller, id, a).forEach { (_, made) -> made.forEach { types += it.colors } }
-                else snap.evaluator(controller, self = id).let { its -> further.filter { its.value(it.amount) > 0 }.forEach { queue += its.each(it.filter) } }
-            }
-            AddedMana.others(snap.view[id]?.characteristics?.abilities.orEmpty().map { it.ability }).let { others ->
-                if (others.isEmpty()) return@let
-                val its = snap.evaluator(controller, self = id)
-                others.flatMap { AddedMana.of(it, its) }.forEach { made ->
-                    val through = made.kind as? ManaKind.AsCouldProduce
-                    if (through == null) yieldsOf(snap, its, made, snow = false).forEach { types += it.colors }
-                    else if (its.value(through.amount) > 0) queue += its.each(through.filter)
+            (manaAbilities(snap, id) + snap.view[id]?.characteristics?.abilities.orEmpty().filter { AddedMana.isOther(it.ability) }).forEach { inst ->
+                // cr 59, CR 607.2d: one another object gave it reads that object's choices ("mana of the chosen color")
+                val names = arcanum.engine.query.GrantedMemory.names(snap.state, id, inst.origin)
+                val its = snap.evaluator(controller, self = id, names = names)
+                AddedMana.of(inst.ability, its).forEach { together ->
+                    together.mapNotNull { it.kind as? ManaKind.AsCouldProduce }.filter { its.value(it.amount) > 0 }.forEach { queue += its.each(it.filter) }
+                    val made = together.filter { it.kind !is ManaKind.AsCouldProduce }.ifEmpty { return@forEach }
+                    // Every colour that may be chosen for it counts, whatever amount it makes, and what replaces the mana of a permanent tapped for it (CR 106.12b)
+                    val mana = (inst.ability as? Ability.Activated)?.takeIf { !AddedMana.isOther(it) }
+                    if (mana != null) yieldsEach(snap, controller, id, mana.copy(instructions = arcanum.api.Instructions(steps = made.map { Step.Do(Effect.AddMana(it, arcanum.api.Players.You)) })), names)
+                        .forEach { (_, yields) -> yields.forEach { types += it.colors } }
+                    else made.forEach { m -> waysOf(snap, its, m, snow = false).forEach { way -> way.forEach { types += it.colors } } }
                 }
             }
         }
         return types.toList()
+    }
+
+    // cr 59
+    /** [yieldsOf], for each different amount above none the colour chosen for it may make ("an amount of mana of that color equal to your devotion to that color"), the greatest first:
+     * its player may choose any colour (CR 106.3, 605.3b). */
+    private fun waysOf(snap: Snapshot, eval: Evaluator, production: ManaProduction, snow: Boolean): List<List<Yield>> {
+        val kind = (production.kind as? ManaKind.Choose)?.takeIf { !it.combination }
+        val perColor = kind?.let { perChosenColor(eval, it, it.colors?.flatMap { c -> eval.colors(c) }?.distinct() ?: Color.all) } ?: return listOf(yieldsOf(snap, eval, production, snow))
+        return perColor.entries.filter { it.value > 0 }.groupBy({ it.value }, { it.key }).entries.sortedByDescending { it.key }
+            .map { (amount, colors) -> listOf(Yield(colors, amount, choice = colors.size > 1, production, snow)) }.ifEmpty { listOf(emptyList()) }
     }
 
     private fun yieldsOf(snap: Snapshot, eval: Evaluator, production: ManaProduction, snow: Boolean): List<Yield> =
@@ -917,6 +945,9 @@ internal object Mana {
             }
         }
         ability.instructions.steps.forEach(::read)
+        // cr 59, CR 608.2c: an amount read once instructions written before it are carried out isn't told by the game as it is now
+        // (revealing what a choice chose changes nothing it could read)
+        ability.instructions.steps.filterNot { ((it as? Step.Do)?.effect as? Effect.Reveal)?.objects is arcanum.api.Objects.Bound }.let { steps -> actsAt(steps).let { at -> if (steps.drop(at).any { ((it as? Step.Do)?.effect as? Effect.AddMana)?.mana?.let(::readsTheGame) == true }) unknown = true } }
         // ogw fix 13: what the triggered mana abilities its tap sets off do to their life (CR 605.4a), each with the types of mana it asks for
         val also = if (tapsSelf) triggeredLife(snap, player, id, triggers) else emptyList()
         // ogw fix 14

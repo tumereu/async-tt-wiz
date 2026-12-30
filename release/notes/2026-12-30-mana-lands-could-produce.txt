@@ -1,0 +1,1 @@
+3: Rules fix: lands that add mana of any type your lands could produce now count more of it, such as mana a land adds only under a condition or in a color you choose.

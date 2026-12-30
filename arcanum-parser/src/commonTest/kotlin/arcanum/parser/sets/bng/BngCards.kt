@@ -257,3 +257,19 @@ fun bestowLine(mana: String): String =
 fun enchantedCreature(vararg mechanics: Mechanic): Ability = static(*mechanics, affects = enchanted)
 /** "this creature or enchanted creature" */
 val selfOrEnchanted: ObjectFilter = or(ObjectFilter.Is(Objects.Self), ObjectFilter.Is(enchanted))
+
+// ---- Tribute (CR 702.104)
+
+/** "Tribute 2 (...)" as printed. */
+fun tributeLine(count: Int): String =
+    "Tribute $count (As this creature enters, an opponent of your choice may put ${listOf("a +1/+1 counter", "two +1/+1 counters", "three +1/+1 counters", "", "",
+        "six +1/+1 counters")[count - 1]} on it.)"
+/** "When this creature enters, if tribute wasn't paid, ..." (CR 603.4, 702.104b) */
+fun tributeNotPaid(vararg steps: Step, targets: List<TargetSlot> = emptyList()): Ability = triggered(entersSelf, *steps, targets = targets,
+    interveningIf = Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.KeywordExpansions.TRIBUTE_PAID)))))
+
+// ---- Heroic (an ability word, CR 207.2c)
+
+/** "Heroic — Whenever you cast a spell that targets this creature, ..." (CR 601.2c, 601.2i) */
+fun heroic(vararg steps: Step, targets: List<TargetSlot> = emptyList()): Ability =
+    triggered(youCast(ObjectFilter.Targets(Objects.Self)), *steps, targets = targets, abilityWord = "Heroic")

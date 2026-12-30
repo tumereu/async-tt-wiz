@@ -291,6 +291,6 @@ class VowChunk09EffectsTest {
             doing(Effect.Move(target("creature"), Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled")),
             doing(Effect.Remember("exiled", exiled)),
             targets = listOf(slot("creature", and(creature, opponents, manaValue(Comparison.AtMost, 3))))),
-        triggered(on(EventPattern.Cast(and(sub("Vampire"), spellFilter, ObjectFilter.SameNameAs(exiledWith)), PlayerFilter.Opponent)), gainLife(2)),
+        triggered(on(EventPattern.Cast(and(sub("Vampire"), spellFilter, ObjectFilter.SameNameAs(Objects.Where(exiledWith, ObjectFilter.InZone(Zone.Exile)))), PlayerFilter.Opponent)), gainLife(2)),
     )
 }

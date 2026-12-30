@@ -6986,6 +6986,24 @@ internal class Sentences(
         return null
     }
 
+    /** bng chunk 03: Flame-Wreathed Phoenix: 'It gains haste and "When this creature dies, return it to its owner's hand."': keywords and a quoted ability
+     * for as long as the object stays, no duration being given (CR 113.2c, 611.2a). Null when the quoted ability doesn't read (a token's says "this token"). */
+    private fun itGainsAndQuoted(sentence: String, context: Context): List<Step>? {
+        val m = Bng.IT_GAINS_AND_QUOTED.matchEntire(sentence) ?: return null
+        val it = context.it ?: return null
+        val keywords = keywords(m.groupValues[1]) ?: return null
+        val granted = Sentences(setOf("this creature")).line(m.groupValues[2])?.takeIf { it !is Ability.Unparsed } ?: return null
+        return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords + granted)), Affected.Objects(it), arcanum.api.Duration.Indefinitely)))
+    }
+
+    /** What shares a name with one of the cards [exiled] by this object's linked ability, while they are in exile (CR 201.2a, 607.2a): a card that left exile
+     * isn't an exiled card any more (CR 400.7). */
+    private fun sameNameAsStillExiled(exiled: Objects): ObjectFilter = ObjectFilter.SameNameAs(Objects.Where(exiled, ObjectFilter.InZone(Zone.Exile)))
+
+    /** bng chunk 04: Mindreaver: "spell with the same name as a card exiled with this creature" (CR 607.2a). */
+    private fun namedAsExiledWithThis(phrase: String): ObjectFilter? = Bng.SAME_NAME_AS_EXILED_WITH.matchEntire(phrase)?.takeIf { isSelf(it.groupValues[2]) }
+        ?.let { m -> Filters.spellKind(m.groupValues[1]) }?.let { Filters.all(it, sameNameAsStillExiled(Objects.Remembered(EXILED_WITH))) }
+
     /** dtk: a sentence that changes the steps before it; regexes in [Dtk]. */
     private fun bngModify(sentence: String, steps: List<Step>): List<Step>? {
         // bng chunk 01: "That permanent is an enchantment in addition to its other types." after putting it onto the battlefield: so as it enters
@@ -11200,7 +11218,7 @@ internal class Sentences(
         Thb.CANT_CAST_SAME_NAME_AS_EXILED.matchEntire(line)?.let { m ->
             val exiled = exiledCard ?: return@let
             val players = if (m.groupValues[1] == "Players") PlayerFilter.Any else PlayerFilter.Opponent
-            return Ability.Static(listOf(Mechanic.CantCast(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.SameNameAs(exiled)))),
+            return Ability.Static(listOf(Mechanic.CantCast(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), sameNameAsStillExiled(exiled)))),
                 affects = Affected.Players(Players.Each(players)))
         }
         return null
@@ -16587,7 +16605,7 @@ internal class Sentences(
                 Step.Do(Effect.Untap(Objects.Bound("untapped"))))
         }
         COUNTER_TARGET.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[2]) ?: return null
+            val filter = namedAsExiledWithThis(m.groupValues[2]) /* bng chunk 04 */ ?: Filters.noun(m.groupValues[2]) ?: return null
             val spell = context.target(Filters.slotName(m.groupValues[2]), filter)
             // mkm chunk 09, lci chunk 10: "counter up to one target spell" (CR 115.1, 601.2c)
             if (m.groupValues[1].isNotEmpty()) context.targets[context.targets.lastIndex] = context.targets.last().copy(min = Value.Fixed(0))
@@ -37303,6 +37321,7 @@ internal class Sentences(
             val keywords = keywords(m.groupValues[1]) ?: return@let
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords)), Affected.Objects(it), arcanum.api.Duration.Indefinitely)))
         }
+        itGainsAndQuoted(sentence, context)?.let { return it } // bng chunk 03
         // mh3 chunk 04: "Put an additional +1/+1 counter on it." is a counter put on it like any other (CR 122.1)
         Mh3.PUT_ADDITIONAL_COUNTER.matchEntire(sentence)?.let { m ->
             return effect("Put a ${m.groupValues[1]} counter on ${m.groupValues[2]}.", context)
@@ -39614,7 +39633,7 @@ internal class Sentences(
         Vow.CASTS_SAME_NAME_AS_EXILED_WITH.matchEntire(text)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
             val spell = Filters.spellKind(m.groupValues[2]) ?: return null
             val who = when (m.groupValues[1]) { "you" -> PlayerFilter.You; "a player" -> PlayerFilter.Any; else -> PlayerFilter.Opponent }
-            return arcanum.api.Trigger.On(EventPattern.Cast(Filters.all(spell, ObjectFilter.SameNameAs(Objects.Remembered(EXILED_WITH))), who)) to null
+            return arcanum.api.Trigger.On(EventPattern.Cast(Filters.all(spell, sameNameAsStillExiled(Objects.Remembered(EXILED_WITH))), who)) to null
         }
         // dtk chunk 09: Dragonlord Kolaghan: the caster's own graveyard as the spell is cast (CR 601.2i, 603.2); "their" inside the graveyard's cards is still
         // the player casting the spell tested

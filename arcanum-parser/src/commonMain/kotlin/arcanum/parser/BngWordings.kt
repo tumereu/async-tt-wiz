@@ -7,4 +7,8 @@ internal object Bng {
     // bng chunk 02: "This creature and enchanted creature each get +1/+1 for each creature you control and +1/+1 for each Aura you control." (Eidolon of
     // Countless Battles); the second count is optional
     val SELF_AND_ATTACHED_GET_FOR_EACH = Regex("""(.+) and (?:enchanted|equipped) creature each get ([+-]\d+)/([+-]\d+) for each (.+?)(?: and ([+-]\d+)/([+-]\d+) for each (.+))?\.""")
+    // bng chunk 03: 'It gains haste and "When this creature dies, return it to its owner's hand."' (Flame-Wreathed Phoenix), no duration
+    val IT_GAINS_AND_QUOTED = Regex("""It gains ([a-z ,]+?) and "(.+)"\.?""")
+    // bng chunk 04: "spell with the same name as a card exiled with this creature" (Mindreaver)
+    val SAME_NAME_AS_EXILED_WITH = Regex("""(.+?) with the same name as a card exiled with (.+)""")
 }

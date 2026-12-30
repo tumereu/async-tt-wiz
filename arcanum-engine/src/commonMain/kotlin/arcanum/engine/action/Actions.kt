@@ -1069,6 +1069,9 @@ internal object Actions {
                     after = arcanum.engine.state.ObjectStatus.FaceDownAs(face).let { after.withStatus(it.key, it) }
                 }
                 if (m.faceDownMarks.isNotEmpty()) after = after.copy(marks = after.marks + m.faceDownMarks)
+                // bng chunk 03, CR 603.4, 614.12, 702.104b: a mark that only conditions read ("tribute paid") is there as it enters, so "if tribute wasn't
+                // paid" is false as its enters trigger would trigger
+                if (toBattlefield) after = after.copy(marks = (after.marks + m.marks.filterIsInstance<arcanum.api.ObjectMark.Named>()).distinct())
                 if (toBattlefield && m.attachTo != null) after = after.copy(attachedTo = m.attachTo)
                 if (toBattlefield && backUp(before, m)) after = after.copy(face = 1)
                 if (toBattlefield) partners[m.meldingWith]?.let { after = melded(after, it) }
@@ -1138,7 +1141,7 @@ internal object Actions {
         // fra: marks it enters with; becoming prepared makes its prepare spell's copy (CR 723.3a, c)
         moves.filter { it.marks.isNotEmpty() && it.to == Zone.Battlefield }.forEach { m ->
             val after = all.first { it.before.id == m.id }.after.id
-            m.marks.distinct().forEach { mark ->
+            m.marks.distinct().filterNot { it is arcanum.api.ObjectMark.Named }.forEach { mark ->
                 setMark(act, after, mark, true)
             }
         }

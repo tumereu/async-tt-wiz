@@ -82,6 +82,8 @@ class EngineWorkCountTest {
     // player has had (TurnState.upkeeps, for echo; 53 bytes, 94 once both have had one): 54,805 to 55,694 and 91,860 to 93,108
     // CR 103.8a (reaudit CR fixes 29): turn 1 has no draw step, so the game before has one step and its passes fewer
     // (476 bytes of the checkpoint's log; shorter counts in the events): 55,694 to 55,686 and 93,108 to 92,632
+    // CR 208.4b, 608.2h (reaudit CR fixes 61): last known information of a creature whose power is modified keeps its base power
+    // (ObjectSnapshot.basePower, 14 bytes each: 18 in the events, 10 in the checkpoint): 55,686 to 55,938 and 92,632 to 92,772
     @Test fun endTurnOnTheHeavyBoard() {
         val board = BenchBoard("heavy", BenchBoard.HEAVY)
         val game = board.game()
@@ -93,7 +95,7 @@ class EngineWorkCountTest {
                 "stack ${s.stack.size}"
         }
         assertEquals("turn 2 Upkeep, Bob's, priority null, decision OrderTriggers, stack 0", at, "where End turn stops")
-        assertWork(Work(layers = 86, copies = 137, searches = 16, eventBytes = 55_686, checkpointBytes = 92_632), work)
+        assertWork(Work(layers = 86, copies = 137, searches = 16, eventBytes = 55_938, checkpointBytes = 92_772), work)
     }
 
     // On the heavy board, Alice casts Storm Spark at Bob's Thornback Brute: she chooses its target; the device pays its

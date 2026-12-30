@@ -1138,14 +1138,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val symbol = mana.symbols.singleOrNull() ?: return false
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
         val colorless = symbol is arcanum.api.ManaSymbol.Colorless
+        val its = if (id == null) this else with(Context(you = controllerOf(id) ?: ctx.you, self = id))
         return c.abilities.any { inst ->
-            addedBy(inst.ability).any { made ->
+            its.addedBy(inst.ability).any { made ->
                 when (val kind = made.kind) {
                     is arcanum.api.ManaKind.Fixed -> kind.mana.symbols.any { s ->
                         (colorless && (s is arcanum.api.ManaSymbol.Colorless || s is arcanum.api.ManaSymbol.Generic)) ||
                             (color != null && s is arcanum.api.ManaSymbol.Colored && s.color == color)
                     }
-                    is arcanum.api.ManaKind.Choose -> color != null && (kind.colors == null || kind.colors!!.flatMap { colors(it) }.contains(color))
+                    is arcanum.api.ManaKind.Choose -> color != null && (kind.colors == null || kind.colors!!.flatMap { its.colors(it) }.contains(color))
                     is arcanum.api.ManaKind.EachColorAmong -> color != null
                     // rna chunk 04: "any type that a land you control could produce" (a Reflecting Pool): what those other lands could produce
                     // (CR 106.7)
@@ -1157,10 +1158,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     // cr 53
-    /** The mana [ability] adds: an activated mana ability's own steps', any other ability's as it would resolve now (CR 106.7). */
-    private fun addedBy(ability: arcanum.api.Ability): List<arcanum.api.ManaProduction> =
-        if (ability is arcanum.api.Ability.Activated && ability.isManaAbility()) ability.instructions.steps.mapNotNull { ((it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana }
-        else arcanum.engine.mana.AddedMana.of(ability, this)
+    /** The mana [ability] adds as it would resolve now (CR 106.7). */
+    private fun addedBy(ability: arcanum.api.Ability): List<arcanum.api.ManaProduction> = arcanum.engine.mana.AddedMana.of(ability, this).flatten()
 
     /** rna chunk 04: whether an object [filter] matches, read as [reader]'s controller, could produce [mana], through another such "could
      * produce" ability among them too (read as its own controller: an opponent's Exotic Orchard reads your lands), each object read once,

@@ -2859,7 +2859,11 @@ internal object Actions {
     }
 
     /** [player] mills [count] (CR 701.17): the top cards into the graveyard as one event. */
-    fun mill(act: Act, cause: Cause?, player: PlayerId, count: Int): Map<ObjectId, ObjectId> {
+    fun mill(act: Act, cause: Cause?, player: PlayerId, count: Int): Map<ObjectId, ObjectId> = move(act, cause, milling(act, cause, player, count))
+
+    // cr 59
+    /** The moves of [player] milling [count] cards, for one event with those of other players (CR 101.4, 608.2f); [taken]: cards of theirs already among them. */
+    fun milling(act: Act, cause: Cause?, player: PlayerId, count: Int, taken: Set<ObjectId> = emptySet()): List<PlannedMove> {
         // fin: replacements of the mill itself ("they mill that many cards plus four instead", CR 614.1a)
         val linked = mutableListOf<WaitingTrigger>()
         val n = if (count <= 0) 0 else Replacements.apply(act, cause, count, player, null,
@@ -2868,8 +2872,8 @@ internal object Actions {
             instead = { r, instance -> runInstead(act, r, instance) }, linked = linked) ?: 0
         Replacements.addLinked(act, linked)
         // reaudit cr 07, CR 614.13b: not a card entering the battlefield from that library as this is done
-        val cards = act.state.cardsIn(Zone.Library, player).filter { it !in act.changingZones }.take(n.coerceAtLeast(0))
-        return moveTo(act, cause, cards, Zone.Graveyard, listOf(Meaning.Milled))
+        val cards = act.state.cardsIn(Zone.Library, player).filter { it !in act.changingZones && it !in taken }.take(n.coerceAtLeast(0))
+        return cards.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Milled)) }
     }
 
     /** Discards [ids] (CR 701.9) as one event; replacements (madness) apply per card. */

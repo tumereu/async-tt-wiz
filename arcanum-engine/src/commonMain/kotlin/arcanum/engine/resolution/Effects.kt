@@ -140,9 +140,10 @@ internal object Effects {
             }
             is Effect.Discard -> discard(scope, effect)
             is Effect.Mill -> {
-                val milled = scope.players(effect.players).flatMap { p -> Actions.mill(act, cause, p, scope.value(effect.count)).entries }
-                scope.bind(effect.preBind, NamedValue.Objects(milled.map { it.key }))
-                scope.bind(effect.postBind, NamedValue.Objects(milled.map { it.value }))
+                // cr 59, CR 101.4, 608.2f, 603.2c: the players mill at the same time, one event
+                val moves = scope.players(effect.players).flatMap { p -> Actions.milling(act, cause, p, scope.value(effect.count), taken = scope.leaving) }
+                scope.bind(effect.preBind, NamedValue.Objects(moves.map { it.id }))
+                moveOrBatch(scope, moves, effect.postBind)
             }
             is Effect.Scry -> scope.players(effect.players).forEach { p -> scry(scope, p, scope.value(effect.count), effect.bind) }
             is Effect.Surveil -> scope.players(effect.players).forEach { p -> surveil(scope, p, scope.value(effect.count), effect.bind, effect.onTop) }
@@ -1289,7 +1290,7 @@ internal object Effects {
         if (effect.objects != null) {
             discarded += scope.objects(effect.objects!!).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Hand && !shielded(o.owner) } == true }
         } else scope.players(effect.players).filterNot(shielded).let { players -> players.forEach { p ->
-            val hand = act.state.cardsIn(Zone.Hand, p)
+            val hand = act.state.cardsIn(Zone.Hand, p).let { cards -> scope.leaving.let { gone -> cards.filter { it !in gone } } }
             val n = scope.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
             discarded += if (effect.random) {
                 if (hand.size <= n) hand else (act.random(p, scope.self, RandomKind.Objects(hand, n)) as Answer.RandomObjects).chosen
@@ -2755,8 +2756,10 @@ internal object Effects {
                 is arcanum.api.Doubled.Mana -> scope.players(what.players).forEach { p ->
                     val pool = act.state.player(p).manaPool
                     val (then, snow) = producing(scope)
-                    if (pool.isNotEmpty()) act.record(Changes.manaPool(act.state, p, pool + pool.map { arcanum.engine.state.ManaUnit(it.color, scope.self, snow = snow, sourceThen = then) },
-                        listOf(arcanum.engine.change.Meaning.ManaAdded)))
+                    val added = pool.map { arcanum.engine.state.ManaUnit(it.color, scope.self, snow = snow, sourceThen = then) }
+                    // cr 59, CR 106.12b: a mana ability's own, which what replaces the mana of a permanent tapped for it changes too
+                    if (added.isNotEmpty() && act.producing?.add(scope.self, p, added) != true)
+                        act.record(Changes.manaPool(act.state, p, pool + added, listOf(arcanum.engine.change.Meaning.ManaAdded)))
                 }
             }
             is KeywordAction.Regenerate -> regenerate(scope, onBattlefield(scope, action.objects))

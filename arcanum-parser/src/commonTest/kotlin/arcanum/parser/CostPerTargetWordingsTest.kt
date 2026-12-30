@@ -28,7 +28,8 @@ class CostPerTargetWordingsTest {
     private val tapThem = Ability.Spell(arcanum.api.Instructions(
         targets = listOf(TargetSlot("creatures", TargetKind.Objects(ObjectFilter.Type(CardType.Creature)), Value.Fixed(0), Value.Fixed(5))),
         steps = listOf(Step.Do(Effect.Tap(Objects.Target("creatures"))))))
-    private val creatures = Objects.Target("creatures")
+    /** The creatures this spell targets, whatever its slots are named (CR 601.2c). */
+    private val creatures = Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.TargetedBy(Objects.Self))))
 
     // CR 601.2f: "for each target creature"
     @Test
@@ -58,6 +59,21 @@ class CostPerTargetWordingsTest {
         text = "This spell costs {B}{B} more to cast for each creature type among target creatures.\nTap up to five target creatures.",
     ) parsesTo abilities(self(Mechanic.CostChange(thisSpell, CostChange.More(ManaCost.parse("{B}{B}")!!,
         Value.CountDistinct(creatures, SharedQuality.CreatureType)))), tapThem)
+
+    // CR 601.2f, 115.1: "target creature" is counted among targets that may be something else, in a slot of another name
+    @Test
+    fun targetCreaturesAmongTargetPermanents() = card(
+        name = "Sundering Hush",
+        cost = "{5}",
+        type = "Sorcery",
+        text = "This spell costs {1} less to cast for each target creature.\nDestroy any number of target artifacts and/or creatures.",
+    ) parsesTo abilities(
+        self(Mechanic.CostChange(thisSpell, CostChange.Less(ManaCost.parse("{1}")!!, Value.Count(creatures)))),
+        Ability.Spell(arcanum.api.Instructions(
+            targets = listOf(TargetSlot("permanent", TargetKind.Objects(ObjectFilter.Or(listOf(ObjectFilter.Type(CardType.Artifact), ObjectFilter.Type(CardType.Creature)))),
+                Value.Fixed(0), null)),
+            steps = listOf(Step.Do(Effect.Destroy(Objects.Target("permanent")))))),
+    )
 
     // CR 601.2f: on the other side of the table
     @Test

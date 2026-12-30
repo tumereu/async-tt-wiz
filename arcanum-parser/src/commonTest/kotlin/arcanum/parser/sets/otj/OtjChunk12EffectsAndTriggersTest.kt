@@ -294,7 +294,8 @@ class OtjChunk12EffectsAndTriggersTest {
         """,
     ) parsesTo abilities(
         Keyword.Menace,
-        triggered(combatDamageToAPlayer, doing(Effect.AdditionalStep(TurnStep.Upkeep, afterPhase = true, count = Value.EventAmount))),
+        // CR 500.10a: "you get" them only in your own turn
+        triggered(combatDamageToAPlayer, Step.If(Condition.YourTurn, then = listOf(doing(Effect.AdditionalStep(TurnStep.Upkeep, afterPhase = true, count = Value.EventAmount))))),
     )
 
     // CR 603.2c: one trigger for the batch, a copy of each token in it (CR 707.2); CR 603.2h: once each turn

@@ -42,18 +42,21 @@ internal object CombatRules {
         val walkers = snap.state.battlefield.filter { id ->
             onBattlefield(snap, id) && snap.view[id]?.characteristics?.isType(CardType.Planeswalker) == true &&
                 snap.board.controller(id) in opponents &&
+                // cr 61, CR 310.9b: one that is a battle too can never be attacked by its protector
+                !(snap.view[id]?.characteristics?.isType(CardType.Battle) == true && snap.state.obj(id)?.protector == player) &&
                 // dft: "can't be attacked" (CR 508.1b)
                 snap.view[id]?.has { it == Mechanic.CantBeAttacked } != true
         }
         val battles = snap.state.battlefield.filter { id ->
             onBattlefield(snap, id) && snap.view[id]?.characteristics?.isType(CardType.Battle) == true &&
-                snap.state.obj(id)?.protector in opponents
+                snap.state.obj(id)?.protector in opponents && id !in walkers &&
+                snap.view[id]?.has { it == Mechanic.CantBeAttacked } != true
         }
         return opponents.map { TargetRef.Player(it) } + walkers.map { TargetRef.Object(it) } + battles.map { TargetRef.Object(it) }
     }
 
     /** The defending player of an attack on [target] (CR 506.2, 310.9d). */
-    fun defenderOf(snap: Snapshot, target: TargetRef): PlayerId? = Battles.defender(snap.state, { snap.board.controller(it) }, target)
+    fun defenderOf(snap: Snapshot, target: TargetRef): PlayerId? = Battles.defender(snap.state, snap.board, target)
 
     // reaudit cr 01
     /** The defending player for [attack]: the one defending against it as it began attacking a planeswalker or battle, also after that

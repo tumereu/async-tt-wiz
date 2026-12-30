@@ -564,6 +564,8 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
 
     override fun controller(id: ObjectId): PlayerId? = extra[id]?.let { it.controller ?: it.owner } ?: base.controller(id)
     override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance>? = base.devotionAbilities(id)
+    // cr 61
+    override fun basePower(id: ObjectId): Int? = if (id in extra) null else base.basePower(id)
 
     override fun snapshot(id: ObjectId): ObjectSnapshot? = extra[id]?.let {
         ObjectSnapshot(it.id, it.owner, it.controller, it.zone, arcanum.engine.query.Lki.printed(it), it.counters, token = it.token)
@@ -603,4 +605,7 @@ internal class EnteringBoard(
     override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) characteristics() ?: there?.characteristics else null) ?: base.characteristics(id)
 
     override fun controller(id: ObjectId): PlayerId? = if (id == this.id) there?.controller ?: player else base.controller(id)
+
+    // cr 61
+    override fun basePower(id: ObjectId): Int? = if (id == this.id) there?.basePower else base.basePower(id)
 }

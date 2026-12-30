@@ -19,6 +19,7 @@ import arcanum.api.Trigger
 import arcanum.api.Zone
 import arcanum.engine.action.Act
 import arcanum.engine.change.Change
+import arcanum.engine.query.Board
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
@@ -60,10 +61,11 @@ internal object Battles {
         else -> listOf(controller).filter { !s.player(it).lost }
     }
 
-    /** The player defending against an attack on [target] (CR 506.2, 310.9d): a battle's protector, a planeswalker's controller. */
-    fun defender(s: GameState, controllerOf: (ObjectId) -> PlayerId?, target: TargetRef): PlayerId? = when (target) {
+    /** The player defending against an attack on [target] (CR 506.2, 310.9d): a battle's protector, a planeswalker's controller. cr 61: a permanent that is no
+     * battle [now] keeps its protector (CR 310.9g), who no longer defends it. */
+    fun defender(s: GameState, now: Board, target: TargetRef): PlayerId? = when (target) {
         is TargetRef.Player -> target.id
-        is TargetRef.Object -> s.obj(target.id)?.protector ?: controllerOf(target.id)
+        is TargetRef.Object -> s.obj(target.id)?.protector?.takeIf { now.characteristics(target.id)?.isType(CardType.Battle) == true } ?: now.controller(target.id)
     }
 
     /** CR 310.9a, 310.12a: as a battle enters under [controller] with [subtypes], its protector: asked when there is a choice;

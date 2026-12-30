@@ -229,6 +229,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
             stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
             cantBeCopied = v?.has { it == arcanum.api.Mechanic.CantBeCopied } == true,
+            basePower = v?.modifiedBasePower,
         ).inCombatOf(state)
     }
 

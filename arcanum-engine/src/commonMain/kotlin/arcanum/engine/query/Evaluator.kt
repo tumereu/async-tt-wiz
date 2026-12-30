@@ -410,11 +410,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
      * abilities); phased-out permanents are treated as though they don't exist (CR 702.26b). */
     fun each(filter: ObjectFilter): List<ObjectId> = inZonesOf(filter).filter { matches(filter, it) }
 
+    private fun ownZones(filter: ObjectFilter): Set<Zone> = mixedZones(filter) ?: zonesIn(filter).ifEmpty { defaultZones(filter) }
+
+    // m14 sweep
+    /** The zones [each] looks in for [filter]. */
+    fun looksIn(filter: ObjectFilter): Set<Zone> = ownZones(filter) + prospectiveZones(filter)
+
     /** The objects [each] looks at for [filter]: everything in the zones it names (the battlefield, or the Stack, when
      * it names none; both for "spell or creature", ecl). */
     fun inZonesOf(filter: ObjectFilter): List<ObjectId> {
         // rvr: "a card from their hand or a permanent they control": each alternative looks where it names, or where it would alone
-        val own = mixedZones(filter) ?: zonesIn(filter).ifEmpty { defaultZones(filter) }
+        val own = ownZones(filter)
         val zones = own + prospectiveZones(filter)
         return zones.flatMap { zone ->
             when (zone) {

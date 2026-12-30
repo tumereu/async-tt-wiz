@@ -128,7 +128,7 @@ class RvrChunk15RevealSacrificeSearchTapScenariosTest {
         alice.casts(turnabout, target = "bob")
         resolveAll()
         answer(Answer.CardTypeChoice(CardType.Creature))
-        answer(Answer.Option("tap"))
+        // CR 608.2d, 701.26b: with none tapped, untapping is no option
         expect {
             bear.tapped shouldBe true
             knight.tapped shouldBe true
@@ -146,7 +146,7 @@ class RvrChunk15RevealSacrificeSearchTapScenariosTest {
         alice.casts(turnabout, target = "bob")
         resolveAll()
         answer(Answer.CardTypeChoice(CardType.Creature))
-        answer(Answer.Option("untap"))
+        // CR 608.2d, 701.26a: with none untapped, tapping is no option
         expect {
             bear.tapped shouldBe false
             knight.tapped shouldBe false

@@ -1,0 +1,162 @@
+package arcanum.engine.resolution
+
+import arcanum.api.Affected
+import arcanum.api.Choice
+import arcanum.api.Condition
+import arcanum.api.CounterKind
+import arcanum.api.Effect
+import arcanum.api.Instructions
+import arcanum.api.KeywordAction
+import arcanum.api.Mechanic
+import arcanum.api.Objects
+import arcanum.api.Step
+import arcanum.api.Zone
+import arcanum.engine.action.Actions
+import arcanum.engine.mana.Mana
+import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
+import arcanum.engine.state.TargetRef
+
+/**
+ * CR 608.2d: "The player can't choose an option that's illegal or impossible": what a choice made during resolution can't be, as everyone can see.
+ * What only a hidden card would tell is left to be asked: skipping the question would tell it.
+ */
+internal object Impossible {
+    /**
+     * Whether [steps] can't be chosen by [player], being impossible: not asked then and the choice is no, whichever step asks ("you
+     * may …", "you may …. If you do, …", "each player may …"). One place for every such case:
+     * - war fixes 3, CR 701.17b: a mill of more cards than their library holds, whatever is done after it.
+     * - m14 sweep, CR 701.23, 101.2: a search of a library the player can't search, whatever is done after it (it isn't shuffled either).
+     * - dtk sweep: when nothing they act on is there or can have it done ([cantBeDone]). m14 sweep: several actions when that goes for each of them; what
+     *   only follows from them ("then shuffle", "when you do") is no action to choose.
+     *
+     * Not [optional] (what a player is told to do, asked about by "if you do"): only one action alone is judged, the rest is done as far as possible (CR 609.3).
+     */
+    fun cantChoose(scope: Scope, player: PlayerId, steps: List<Step>, optional: Boolean = true): Boolean {
+        // a number named for the steps ([Step.BindValue]) is no action of theirs
+        val actions = Mana.numbersInPlace(Instructions(steps = steps)).steps.filterNot { it is Step.BindValue }
+        when (val first = (actions.firstOrNull() as? Step.Do)?.effect) {
+            is Effect.Mill -> return scope.players(first.players) == listOf(player) &&
+                scope.value(first.count) > scope.act.state.cardsIn(Zone.Library, player).size
+            is Effect.Search -> return optional && Effects.cantSearch(scope, first)
+            else -> {}
+        }
+        if (optional) return noneCanBeDone(scope, actions)
+        return (actions.singleOrNull() as? Step.Do)?.let { it.effect !is Effect.Draw && cantBeDone(scope, it.effect) } == true
+    }
+
+    // m14 sweep
+    /** Whether [steps] hold actions and none of them can be done as things are: since none changes anything, neither does an earlier one for a later. */
+    private fun noneCanBeDone(scope: Scope, steps: List<Step>): Boolean {
+        var actions = false
+        var optionChosen = false
+        for (step in steps) when (step) {
+            is Step.Do -> if (!onlyFollows(step.effect)) {
+                if (!cantBeDone(scope, step.effect)) return false
+                actions = true
+            }
+            is Step.If -> {
+                val branches = if (optionChosen || step.condition is Condition.Chose) listOf(step.then, step.otherwise)
+                    else listOf(if (scope.holds(step.condition)) step.then else step.otherwise)
+                if (branches.any { it.isNotEmpty() && !noneCanBeDone(scope, it) }) return false
+                actions = true
+            }
+            is Step.Choose -> when (val choice = step.choice) {
+                is Choice.Option -> optionChosen = true
+                is Choice.Objects -> if (nothingToChoose(scope, choice)) actions = true else return false
+                else -> return false
+            }
+            else -> return false
+        }
+        return actions
+    }
+
+    /** What [Effect]s only go with another action: done after nothing, they are nothing a player would choose to do. */
+    private fun onlyFollows(effect: Effect): Boolean = effect is Effect.Shuffle || effect is Effect.Remember || effect is Effect.Forget || effect is Effect.Note ||
+        effect is Effect.ReflexiveTrigger || effect is Effect.CreateDelayedTrigger
+
+    /** Whether [choice] must find an object and there is none, among objects everyone sees. */
+    private fun nothingToChoose(scope: Scope, choice: Choice.Objects): Boolean {
+        val e = scope.eval()
+        if (choice.from != null || choice.orReferredTo || e.value(choice.min) < 1) return false
+        if (e.looksIn(choice.filter).any { it == Zone.Hand || it == Zone.Library || it == Zone.Outside }) return false
+        return e.each(choice.filter).none { scope.act.state.obj(it) != null || it in scope.act.state.stackItems }
+    }
+
+    /**
+     * Whether one [effect] can't be done at all, as everyone can see:
+     * - dtk sweep: a cast, a look ("You may look at each face-down creature …" with none), a move, a destruction, a sacrifice, a tap or untap of what has
+     *   left or never was (CR 400.7), damage when nothing would be dealt any (frf chunk 04b; what has left, has phased out or is no longer a creature,
+     *   planeswalker or battle, CR 120.1a, 702.26b), a fight without both creatures (CR 701.14b).
+     * - m14 chunk 02, CR 701.3b: an attachment to what none of the objects can be attached to.
+     * - m14 sweep: a tap of what isn't untapped or an untap of what isn't tapped (CR 701.26a, b), a sacrifice of what can't be sacrificed or is another's
+     *   (CR 701.21a), counters on what can't have them, or taken or moved from what has none (CR 122.5, 122.6), a transformation of what can't transform
+     *   (CR 701.27a), an exchange that can't be completed (CR 701.12a, b), a draw by who can't draw that many (CR 121.2b, 121.3, 121.3a; an empty library
+     *   doesn't matter), a discard from an empty hand, a life change of who can't have it (CR 119.7, 119.8), a copy of a spell that can't be copied
+     *   (CR 707.10), a change to what has left (CR 400.7).
+     *
+     * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
+     * your hand"): skipping those would tell what a hidden card is.
+     */
+    fun cantBeDone(scope: Scope, effect: Effect): Boolean {
+        val act = scope.act
+        val state = act.state
+        fun lookedFor(objects: Objects) =
+            objects is Objects.Each || objects is Objects.Where || objects is Objects.Except || objects is Objects.Union || objects is Objects.Random
+        fun permanents(objects: Objects) = scope.affected(objects).filter { state.obj(it)?.zone == Zone.Battlefield }
+        fun counters(id: ObjectId, kind: CounterKind?) = state.obj(id)?.counters.orEmpty().any { it.count > 0 && (kind == null || it.kind == kind) }
+        fun canGet(ids: List<ObjectId>, kind: CounterKind) = ids.any { state.obj(it) != null && Actions.canPutCounters(act, scope.cause, TargetRef.Object(it), kind) }
+        fun players(who: arcanum.api.Players, able: (PlayerId) -> Boolean) = scope.players(who).let { it.isNotEmpty() && it.none(able) }
+        fun rules(player: PlayerId, rule: Mechanic) = act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == rule }
+        return when (effect) {
+            is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { state.obj(it) != null }
+            is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
+            is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).none { state.obj(it) != null || it in state.stackItems }
+            is Effect.Destroy -> permanents(effect.objects).isEmpty()
+            is Effect.Sacrifice -> {
+                val by = effect.by?.let { scope.players(it).toSet() }
+                permanents(effect.objects).none { (by == null || act.controllerOf(it) in by) && !Actions.cantBeSacrificed(act, it, scope.causedBy) }
+            }
+            is Effect.Tap -> permanents(effect.objects).none { state.obj(it)?.tapped == false }
+            is Effect.Untap -> permanents(effect.objects).none { state.obj(it)?.tapped == true && act.view()[it]?.has { m -> m == Mechanic.CantBecomeUntapped } != true }
+            is Effect.DealDamage -> effect.parts.none { part -> Effects.recipients(scope, part.to).any { Actions.canBeDealtDamage(act, it) } }
+            is Effect.Attach -> Effects.attachesNothing(scope, effect)
+            is Effect.Unattach -> permanents(effect.objects).none { state.obj(it)?.attachedTo != null }
+            is Effect.Fight -> listOf(effect.first, effect.second).any { side -> scope.affected(side).none { Effects.creatureOnBattlefield(scope, it) } }
+            is Effect.PutCounters -> !canGet(scope.affected(effect.objects), effect.kind)
+            is Effect.RemoveCounters -> effect.players == null && scope.affected(effect.objects).none { counters(it, effect.kind) }
+            is Effect.MoveCounters -> permanents(effect.to).firstOrNull().let { to -> to == null || permanents(effect.from).none { it != to && counters(it, null) } }
+            is Effect.Transform -> permanents(effect.objects).none { Effects.canTransform(scope, it) }
+            is Effect.TurnFaceUp -> scope.affected(effect.objects).none { state.obj(it)?.faceDown == true }
+            is Effect.ExchangeControl -> Effects.exchanged(scope, effect) == null
+            is Effect.Draw -> scope.value(effect.count).let { n -> n > 0 && players(effect.players) { Actions.canDraw(act, it, n) } }
+            is Effect.Discard -> effect.objects == null && players(effect.players) {
+                state.cardsIn(Zone.Hand, it).isNotEmpty() && !Actions.cantBeMadeToDiscard(act, it, scope.causedBy) }
+            is Effect.GainLife -> players(effect.players) { !rules(it, Mechanic.CantGainLife) }
+            is Effect.LoseLife -> players(effect.players) { !rules(it, Mechanic.CantLoseLife) }
+            is Effect.CopySpell -> scope.objects(effect.objects).let { ids -> ids.isNotEmpty() && ids.all { id ->
+                act.board().hasMechanic(id) { it == Mechanic.CantBeCopied } ||
+                    (state.stackItems[id]?.ability as? arcanum.api.Ability.Activated)?.rules?.cantBeCopied == true } }
+            is Effect.Counter -> scope.objects(effect.objects).none { it in state.stackItems }
+            is Effect.ChangeTargets -> scope.objects(effect.objects).none { it in state.stackItems }
+            // "this creature gets +1/+1", "gain control of it": what the text itself names
+            is Effect.ApplyMechanics -> (effect.affects as? Affected.Objects)?.objects?.let { of ->
+                (of == Objects.Self || of is Objects.Target || of is Objects.EventObject || of is Objects.Bound) &&
+                    scope.affected(of).none { state.obj(it) != null || it in state.stackItems } } == true
+            is Effect.Action -> (effect.action as? KeywordAction.Goad)?.let { permanents(it.objects).isEmpty() } == true
+            else -> false
+        }
+    }
+
+    // m14 sweep
+    /** Those of the option choice [step] that can be done: an option whose own part of the steps [after] the choice ("if you chose …") can't be done isn't
+     * offered ("tap or untap target creature": only what it isn't already, CR 701.26a, b); one nothing after it does anything for is. */
+    fun possible(scope: Scope, step: Step.Choose, options: List<String>, after: List<Step>): List<String> {
+        val parts = after.takeWhile { ((it as? Step.If)?.condition as? Condition.Chose)?.name == step.bind }.map { it as Step.If }
+        if (parts.isEmpty()) return options
+        return options.filterNot { option ->
+            val does = parts.flatMap { if ((it.condition as Condition.Chose).option == option) it.then else it.otherwise }
+            does.isNotEmpty() && noneCanBeDone(scope, does)
+        }
+    }
+}

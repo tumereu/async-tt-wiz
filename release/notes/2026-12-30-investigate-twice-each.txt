@@ -1,0 +1,1 @@
+3: When players investigate twice, the second Clue now comes after the first, so abilities that look at tokens entering see both.

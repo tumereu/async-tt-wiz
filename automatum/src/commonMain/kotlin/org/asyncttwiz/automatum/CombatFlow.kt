@@ -120,6 +120,11 @@ data class DamageDivision(
     /** With trample over planeswalkers the attacked planeswalker, one of [among] with its loyalty in [lethal]: it can get damage only once each
      * blocker has lethal damage (CR 702.19c). */
     val walker: MtgRef? = null,
+    /** An attacker whose damage may be assigned "as though it weren't blocked" (CR 510.1b, c): all of it to these, whatever the blockers get, in their
+     * order, each with the least it gets before the next can get any; empty: it may not. */
+    val unblocked: @kotlinx.serialization.Serializable(with = RefAmounts::class) Map<MtgRef, Int> = emptyMap(),
+    /** Nothing gets past the blockers except by [unblocked]: it has no trample, or no more than lethal damage for them. */
+    val pastOnlyUnblocked: Boolean = false,
 )
 
 /** One damage dealt in a [DamagePreview]: [source] (an ATW card) deals [amount] to [target]; [firstStrike] in the
@@ -911,7 +916,8 @@ object CombatFlow {
             d.suggested.associate { ids.ref(it.target) to it.amount }, trample?.let(ids::ref), s.combat?.firstStrikeStep == true,
             // (not one that is also a creature blocking it: that gets damage as any blocker does, CR 702.19b)
             walker = s.combat?.attackers?.firstOrNull { it.id == source }?.target
-                ?.takeIf { t -> s.combat?.blockers.orEmpty().none { b -> source in b.attackers && TargetRef.Object(b.id) == t } }?.let(ids::ref)?.takeIf { it in lethal })
+                ?.takeIf { t -> s.combat?.blockers.orEmpty().none { b -> source in b.attackers && TargetRef.Object(b.id) == t } }?.let(ids::ref)?.takeIf { it in lethal },
+            unblocked = d.unblocked?.least.orEmpty().associate { ids.ref(it.target) to it.amount }, pastOnlyUnblocked = d.unblocked?.only == true)
     }
 
 }
@@ -933,10 +939,12 @@ object Divisions {
         var left = d.amount
         val shares = LinkedHashMap<MtgRef, Int>()
         // CR 702.19c: the planeswalker trampled over after every blocker, wherever it is in the order
-        for (r in order.filter { it != d.walker } + order.filter { it == d.walker }) { val n = minOf(left, d.lethal[r] ?: 0); shares[r] = n; left -= n }
+        // cr 58: where nothing tramples over them, the blockers get it all
+        val blockers = if (d.pastOnlyUnblocked) order.filter { it !in d.unblocked } else order
+        for (r in blockers.filter { it != d.walker } + blockers.filter { it == d.walker }) { val n = minOf(left, d.lethal[r] ?: 0); shares[r] = n; left -= n }
         val trample = d.trampleTo
-        if (trample != null) shares[trample] = left
-        else if (order.isNotEmpty()) shares[order.last()] = shares.getValue(order.last()) + left
+        if (trample != null && (!d.pastOnlyUnblocked || blockers.isEmpty())) shares[trample] = left
+        else if (blockers.isNotEmpty()) shares[blockers.last()] = shares.getValue(blockers.last()) + left
         return d.among.associateWith { shares[it] ?: 0 }
     }
 
@@ -949,6 +957,8 @@ object Divisions {
         val total = shares.values.sum()
         if (shares.values.any { it < 0 }) return "Damage can't be negative."
         if (total != d.amount) return "Divide all ${d.amount} damage ($total divided now)."
+        if (asUnblocked(d, shares)) return null
+        if (d.pastOnlyUnblocked && d.unblocked.keys.any { (shares[it] ?: 0) > 0 }) return "Either all of the damage goes past the blockers or none of it."
         val walker = d.walker
         if (walker != null && (shares[walker] ?: 0) > 0 && creatures(d).any { it != walker && (shares[it] ?: 0) < (d.lethal[it] ?: 0) })
             return "Every blocker needs lethal damage before the planeswalker gets any."
@@ -958,10 +968,19 @@ object Divisions {
         return null
     }
 
+    /** Whether [shares] assign all of [d]'s damage as though the attacker weren't blocked ([DamageDivision.unblocked]). */
+    private fun asUnblocked(d: DamageDivision, shares: Map<MtgRef, Int>): Boolean {
+        val open = d.unblocked.entries.toList()
+        return open.isNotEmpty() && shares.none { (ref, n) -> n > 0 && ref !in d.unblocked } &&
+            open.indices.all { i -> open.drop(i + 1).all { (shares[it.key] ?: 0) == 0 } || (shares[open[i].key] ?: 0) >= open[i].value }
+    }
+
     /** Whether "In order" gives the same result in every order (CMB-033): one creature, or damage enough for lethal damage
      * to all of them. Such a division is still asked (STK-033, owner 2026-11-19: the spare damage may go elsewhere); its
      * panel opens in Free, where the player has choices (combat review B). */
     fun orderFree(d: DamageDivision): Boolean {
+        // cr 58: or past the blockers, which only Free gives
+        if (d.unblocked.isNotEmpty()) return true
         val creatures = creatures(d)
         return creatures.size <= 1 || d.amount >= creatures.sumOf { d.lethal[it] ?: 0 }
     }

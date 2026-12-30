@@ -2572,6 +2572,21 @@ internal object Effects {
         }
     }
 
+    // cr 58
+    /** One investigation of a player in a loop whose tokens are created together ([batch]): the Clue is created with those of the other players investigating
+     * as often, after the one of that player's investigation before (CR 701.16a, 608.2f), and [bind] names it then. */
+    private fun investigateTogether(scope: Scope, batch: MutableList<Batched>, action: KeywordAction.Investigate, bind: String?) {
+        val from = batch.size
+        val time = batch.count { it.investigated?.first == scope.actor }
+        scope.bind(bind, NamedValue.Objects(emptyList()))
+        Steps.run(Scope(scope.act, if (scope.actor == scope.you) scope.cause else scope.cause.copy(controller = scope.actor), scope.names, scope.event, scope.actor, batch,
+            scope.entering), KeywordExpansions.expand(action)!!)
+        batch.drop(from).forEach { made ->
+            made.investigated = scope.actor to time
+            made.created = { ids -> scope.bind(bind, NamedValue.Objects((bind?.let { scope.names.values[it] } as? NamedValue.Objects)?.ids.orEmpty() + ids)) }
+        }
+    }
+
     private fun performKeywordAction(scope: Scope, action: KeywordAction, bind: String?) {
         val act = scope.act
         // tla: CR 701.65a: exile them; each card exiled may be cast by its owner for {2} for as long as it stays exiled
@@ -2584,6 +2599,7 @@ internal object Effects {
             if (land.isNotEmpty()) act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Earthbend, scope.actor, land)))
             return
         }
+        if (action is KeywordAction.Investigate && scope.batch != null) return investigateTogether(scope, scope.batch!!, action, bind)
         // mkm chunk 02, lci: what a keyword action is made of is done by the player doing it, its "you" (CR 701.16a: "Each player who controls
         // the most creatures investigates": each of them creates their own Clue, CR 111.2; "Then that player discovers X" discovers from that
         // player's library and that player casts the card, CR 701.57a)
@@ -2776,15 +2792,18 @@ internal object Effects {
                 act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Forage, scope.actor)))
             }
             is KeywordAction.ManifestDread -> scope.players(action.players).forEach { p -> manifestDread(scope, p, bind) }
-            // ecl: CR 701.68a: each player puts N -1/-1 counters on a creature they control; nothing without one (701.68b); the creature
-            // chosen is "the blighted creature" (701.68c)
+            // ecl: CR 701.68a: each player puts N -1/-1 counters on a creature they control; the creature chosen is "the blighted creature"
+            // (701.68c); cr 58: a player told to blight who controls none, or to blight 0, still has, with nothing put (701.68d)
             is KeywordAction.Blight -> {
                 val n = scope.value(action.count)
                 val blighted = scope.players(action.players).flatMap { p ->
                     // cr 25: told to blight, a player whose creatures all can't get the counters still does, with nothing put (CR 701.68d)
                     val options = blightable(scope, p, n).ifEmpty { creaturesOf(scope, p) }
-                    if (options.isEmpty() || n <= 0) return@flatMap emptyList<ObjectId>()
-                    val chosen = act.chooseObjects(p, scope.self, options, 1, 1, "Blight $n").firstOrNull() ?: return@flatMap emptyList<ObjectId>()
+                    val chosen = if (n <= 0 || options.isEmpty()) null else act.chooseObjects(p, scope.self, options, 1, 1, "Blight $n").firstOrNull()
+                    if (chosen == null) {
+                        act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Blight, p, emptyList())))
+                        return@flatMap emptyList<ObjectId>()
+                    }
                     // cr 25: the player who blights puts the counters ("if you would put", CR 701.68a), not the one whose ability says so
                     Actions.putCounters(act, cause.copy(controller = p), TargetRef.Object(chosen), CounterKind.PowerToughness(-1, -1), n)
                     act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Blight, p, listOf(chosen))))

@@ -819,6 +819,20 @@ internal object Actions {
     private fun prohibited(m: PlannedMove, prohibitions: List<EnteringProhibition>, entering: (PlannedMove) -> arcanum.engine.query.Board): Boolean =
         prohibitions.isNotEmpty() && prohibited(m.id, prohibitions, entering(m))
 
+    // cr 58
+    /** Whether an effect keeps the land [card] from entering the battlefield as [player] plays it with its [face] up ("Permanent cards in graveyards can't
+     * enter the battlefield"), judged as the permanent it would be there (CR 614.17d): playing it is putting it onto the battlefield, so it can't be played
+     * (CR 101.2, 116.2a). */
+    fun cantEnterAsPlayed(snap: arcanum.engine.casting.Snapshot, player: PlayerId, card: ObjectId, face: Int): Boolean {
+        if (snap.view.objects.values.none { ov -> ov.characteristics?.abilities.orEmpty().any {
+                (it.ability as? arcanum.api.Ability.Static)?.mechanics?.contains(Mechanic.CantEnterBattlefield) == true } }) return false
+        val act = Act(arcanum.engine.change.Recorder(snap.state.deepCopy(), snap.view, snap.prefs), Asker.NONE)
+        arcanum.engine.casting.Casting.faceUpToPlay(act.recorder, card, face)
+        val o = act.state.obj(card) ?: return false
+        return prohibited(PlannedMove(card, Zone.Battlefield, controller = player, meanings = listOf(Meaning.PlayedLand)), enteringProhibitions(act)) { m ->
+            EnteringBoard(act.board(), m.id, player) { entered(act, o, m)?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch)[id] } } }
+    }
+
     /** The same of [id], a card or a token ([prepareTokens]), as [board] shows it entering. */
     private fun prohibited(id: ObjectId, prohibitions: List<EnteringProhibition>, board: arcanum.engine.query.Board): Boolean = prohibitions.any { p ->
         val e = Evaluator(board, p.context)
@@ -904,7 +918,8 @@ internal object Actions {
                 // chose; the last one applied decides
                 Modification.EntersTapped -> if (move.to == Zone.Battlefield) move.copy(tapped = true) else move
                 is Modification.EntersWithCounters -> if (move.to == Zone.Battlefield && entersAs(act, move, mod.ifEntersAs, r.controller))
-                    move.copy(counters = move.counters + (mod.kind to e.value(mod.amount))) else move
+                    // cr 58, CR 614.12: counted for the permanent as it will exist ("for each other creature you control that shares a creature type with it")
+                    move.copy(counters = move.counters + (mod.kind to (seen?.let { Evaluator(it(move), e.ctx) } ?: e).value(mod.amount))) else move
                 // rna chunk 06b: "enters under the control of an opponent of your choice": a player an "as enters" choice of this replacement chose
                 // just before, kept on the move's memory (CR 614.12a)
                 is Modification.EntersUnderControlOf -> (if (move.memory == m.memory) e else e.with(e.ctx.copy(enteringMemory = move.memory)))
@@ -1534,28 +1549,35 @@ internal object Actions {
         // ltr chunk 07: the excess of each part (CR 120.4a), parts to the same permanent counted in order; cr 08: all the sources' damage
         // together, against a creature's lethal damage, a planeswalker's loyalty and a battle's defense, the greatest where it is several of
         // them (CR 120.10): a part's excess is what it adds to that
+        // cr 58, CR 702.2c: any combat damage from a source with deathtouch is lethal damage for the others' too: it is counted first, 1 of it lethal
+        // and the rest excess, so all the combat damage of the others is
         val dealtTo = mutableMapOf<ObjectId, DealtSoFar>()
-        val dealt = after.map { d ->
-            val excess = (d.recipient as? TargetRef.Object)?.let { r ->
+        val deadly = after.map { it.source }.distinct().filter { s -> board.characteristics(s)?.keywords.orEmpty().any { it.kind == Keyword.Deathtouch } }.toSet()
+        val excesses = IntArray(after.size)
+        after.indices.sortedBy { !after[it].combat || after[it].source !in deadly }.forEach { i ->
+            val d = after[i]
+            excesses[i] = (d.recipient as? TargetRef.Object)?.let { r ->
                 val c = view[r.id]?.characteristics ?: return@let 0
                 val o = act.obj(r.id) ?: return@let 0
-                val deathtouch = board.characteristics(d.source)?.keywords.orEmpty().any { it.kind == Keyword.Deathtouch }
                 val before = dealtTo[r.id] ?: DealtSoFar()
+                val deathtouch = d.source in deadly
                 // iko sweep: lethal damage measured as for the damage itself (by power under LethalDamageByPower, CR 120.4a, 120.6)
                 val overLethal = if (!c.isType(CardType.Creature)) 0 else {
-                    val lethal = ((view[r.id]?.lethalDamageMeasure ?: c.toughness ?: 0) - o.damage - before.amount).coerceAtLeast(0)
+                    val lethal = if (before.deathtouch) 0 else ((view[r.id]?.lethalDamageMeasure ?: c.toughness ?: 0) - o.damage - before.amount).coerceAtLeast(0)
                     before.overLethal + (d.amount - (if (deathtouch) minOf(1, lethal) else lethal)).coerceAtLeast(0)
                 }
                 val amount = before.amount + d.amount
                 val now = DealtSoFar(amount, overLethal, maxOf(overLethal,
                     if (c.isType(CardType.Planeswalker)) amount - o.counters(CounterKind.Loyalty) else 0,
-                    if (c.isType(CardType.Battle)) amount - o.counters(CounterKind.Defense) else 0))
+                    if (c.isType(CardType.Battle)) amount - o.counters(CounterKind.Defense) else 0), before.deathtouch || deathtouch && d.combat)
                 dealtTo[r.id] = now
                 now.excess - before.excess
             } ?: 0
+        }
+        val dealt = after.mapIndexed { i, d ->
             // cr 52, CR 608.2i: and the recipient, for what looks back at the damage later
             val dealtTo = (d.recipient as? TargetRef.Object)?.id?.let { id -> view[id]?.let { arcanum.engine.change.SeenThen(id, it.controller, it.characteristics) } }
-            d.copy(sourceSeen = d.sourceSeen ?: act.snapshot(d.source), excess = excess, recipientSeen = dealtTo)
+            d.copy(sourceSeen = d.sourceSeen ?: act.snapshot(d.source), excess = excesses[i], recipientSeen = dealtTo)
         }
         act.record(Change.Damage(dealt))
         // fra: what has dealt combat damage remembers it ("as long as they haven't dealt combat damage yet")
@@ -1648,8 +1670,9 @@ internal object Actions {
     private fun isShield(r: Replacement): Boolean = r.prevention is Prevention.Shield && !r.prevention.isRedirect
 
     /** cr 08: the damage one event's parts so far deal to a permanent, [overLethal] as a creature and [excess], the greatest excess for its
-     * card types (CR 120.10). */
-    private data class DealtSoFar(val amount: Int = 0, val overLethal: Int = 0, val excess: Int = 0)
+     * card types (CR 120.10); [deathtouch]: some of it combat damage from a source with
+     * deathtouch (CR 702.2c). */
+    private data class DealtSoFar(val amount: Int = 0, val overLethal: Int = 0, val excess: Int = 0, val deathtouch: Boolean = false)
 
     /** The player a damage event to [recipient] affects (CR 616.1): that player, or the permanent's controller. */
     private fun affectedBy(act: Act, recipient: TargetRef): PlayerId = when (recipient) {

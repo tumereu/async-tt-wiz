@@ -50,8 +50,8 @@ object Companions {
     private fun meets(condition: DeckCondition, deck: List<ObjectId>, e: Evaluator, minimumDeckSize: Int?): Boolean? = when (condition) {
         // CR 100.2a, b
         is DeckCondition.MoreThanMinimumSize -> minimumDeckSize?.let { deck.size >= it + condition.extra }
-        // CR 201.2: cards with the same name, a split card's full name included
-        is DeckCondition.DifferentNames -> deck.filter { e.matches(condition.cards, it) }.map { e.characteristics(it)?.name }
+        // cr 55, CR 201.2a: cards with a name in common have the same name, a split card each half's (CR 709.4a)
+        is DeckCondition.DifferentNames -> deck.filter { e.matches(condition.cards, it) }.flatMap { e.namesOf(it).distinct() }
             .let { names -> names.distinct().size == names.size }
         // CR 205.2a: one card type that every one of them has (none or one card: met)
         is DeckCondition.ShareACardType -> deck.filter { e.matches(condition.cards, it) }.map { e.characteristics(it)?.types.orEmpty().toSet() }

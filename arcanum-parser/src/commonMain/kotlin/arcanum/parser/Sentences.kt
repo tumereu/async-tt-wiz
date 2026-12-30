@@ -12029,7 +12029,7 @@ internal class Sentences(
             val targets = context.targets.size
             val steps = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context)?.takeIf { context.targets.size == targets } ?: return null
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(each)), bind = m.groupValues[1], together = true,
-                steps = unlessPays(Players.Bound(m.groupValues[1]), cost, steps)))
+                steps = unlessPays(Players.Bound(m.groupValues[1]), cost, byYou(steps))))
         }
         // afr chunk 01: "up to one target creature becomes a Bird with base power and toughness 1/1 and flying until end of turn." (its
         // creature types replaced, other types kept, CR 205.1b; layers 4, 6 and 7b, CR 613.1d, f, 613.4b)
@@ -14078,7 +14078,7 @@ internal class Sentences(
             val discard = CostPart.Discard(CostObjects.Choose(ObjectFilter.Category(arcanum.api.ObjectCategory.Card), count = previous.count))
             return steps.dropLast(1) + Step.ForEach(arcanum.api.Each.Players(previous.players), bind = "opponent", together = true, steps = listOf(
                 Step.Pay(Cost(listOf(discard)), payer = Players.Bound("opponent"), mandatory = true, bind = "discarded"),
-                Step.If(arcanum.api.Condition.CouldNot("discarded"), then = then)))
+                Step.If(arcanum.api.Condition.CouldNot("discarded"), then = byYou(then))))
         }
         // chunk 52: "Put that card into your hand and the rest on the bottom of your library in a random order." after
         // revealing until a card is found, inside the same condition
@@ -33426,7 +33426,7 @@ internal class Sentences(
             val bind = discard.postBind ?: "discarded"
             val theirs = Objects.Where(Objects.Bound(bind), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Bound("player"))))
             return steps.dropLast(1) + Step.Do(discard.copy(postBind = bind)) + Step.ForEach(arcanum.api.Each.Players(discard.players), bind = "player", together = true,
-                steps = listOf(Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(theirs, kind)), then = then)))
+                steps = listOf(Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(theirs, kind)), then = byYou(then))))
         }
         // otj chunk 04: "You may cast the copy. If you do, you lose 2 life." after copying a card: casting it is the action (CR 707.12a,
         // 608.2c), paying its costs
@@ -33476,7 +33476,7 @@ internal class Sentences(
             val then = try { effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) } finally { context.lastPlayer = lastPlayer } ?: return null
             // stx sweep: whatever the consequence ("you draw a card"), it is about that opponent's choice, so once for each who did or didn't
             val did = arcanum.api.Condition.Did("paid")
-            return steps.dropLast(1) + each.copy(steps = each.steps + Step.If(if (m.groupValues[1] == "do") did else arcanum.api.Condition.Not(did), then = then))
+            return steps.dropLast(1) + each.copy(steps = each.steps + Step.If(if (m.groupValues[1] == "do") did else arcanum.api.Condition.Not(did), then = byYou(then)))
         }
         // stx chunk 07: Search for Blex: "You lose 3 life for each card you put into your hand this way." after "You may put any number of them into
         // your hand …" (the cards chosen and moved, CR 608.2c)
@@ -34655,7 +34655,7 @@ internal class Sentences(
             fun extend(step: Step): Step? = when {
                 step is Step.If && step.otherwise.isEmpty() && step.then.isNotEmpty() -> extend(step.then.last())?.let { step.copy(then = step.then.dropLast(1) + it) }
                 step is Step.ForEach && step.bind == "opponent" && (step.steps.lastOrNull() as? Step.Pay)?.bind == "paid" ->
-                    step.copy(steps = step.steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = then))
+                    step.copy(steps = step.steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = byYou(then)))
                 else -> null
             }
             return steps.dropLast(1) + (extend(steps.lastOrNull() ?: return null) ?: return null)
@@ -48088,6 +48088,20 @@ internal fun thatPlayerOfTheTarget(instructions: Instructions): Instructions {
         else -> e
     }
     return json.decodeFromJsonElement(Instructions.serializer(), swap(encoded))
+}
+
+// cr 55
+/** [steps] read on their own, to be done for each player of a loop: their keyword actions are "you"'s (one another player does is read as a loop over that
+ * player), not the player's the loop is at ("If they don't, you incubate 2", CR 608.2c, 701.53a). */
+private fun byYou(steps: List<Step>): List<Step> = steps.map { step ->
+    when (step) {
+        is Step.Do -> (step.effect as? Effect.Action)?.takeIf { it.by == null }?.let { Step.Do(it.copy(by = Players.You)) } ?: step
+        is Step.If -> step.copy(then = byYou(step.then), otherwise = byYou(step.otherwise))
+        is Step.Repeat -> step.copy(steps = byYou(step.steps))
+        is Step.Simultaneously -> step.copy(steps = byYou(step.steps))
+        is Step.ForEach -> if (step.each is arcanum.api.Each.Players) step else step.copy(steps = byYou(step.steps))
+        else -> step
+    }
 }
 
 /** "[steps] unless [payer] pays [cost]" (CR 118.12a): the payer may pay; if they didn't, [steps] happen (D52). The

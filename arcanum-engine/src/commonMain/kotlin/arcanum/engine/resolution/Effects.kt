@@ -1926,7 +1926,9 @@ internal object Effects {
         val perController = ((duration as? Duration.ThroughNextStep)?.whose as? arcanum.api.Players.ControllerOf)?.objects
         if (perController != null && locked == null && affects is Affected.Objects && affects.objects == perController) {
             val ids = e.objects(perController)
-            if (ids.size > 1) {
+            // ths chunk 06c: a group described by what it is or did ("each creature that was blocked by one of those creatures this turn") is found now,
+            // one creature or none too: later in the turn or in the next one other creatures may fit the description (CR 608.2c, 608.2h)
+            if (ids.size > 1 || perController is Objects.Each) {
                 val one = Objects.Bound(EACH_OBJECT)
                 ids.forEach { id ->
                     applyMechanics(scope, mechanics, Affected.Objects(one), Duration.ThroughNextStep(duration.step, arcanum.api.Players.ControllerOf(one)),
@@ -2168,7 +2170,7 @@ internal object Effects {
         val saved = scope.names
         scope.names = scope.names.with(SHIELDED, NamedValue.Objects(objects)).with(SHIELDED_PLAYERS, NamedValue.Players(players))
         val pattern = EventPattern.Damage(effect.from, RecipientFilter(
-            objects = ObjectFilter.Is(Objects.Bound(SHIELDED)), players = PlayerFilter.Is(Players.Bound(SHIELDED_PLAYERS))))
+            objects = ObjectFilter.Is(Objects.Bound(SHIELDED)), players = PlayerFilter.Is(Players.Bound(SHIELDED_PLAYERS))), combat = effect.combat)
         // rvr fixes, CR 614.9: a redirection shield's new recipients are fixed as it resolves
         val redirect = effect.redirectTo?.let { to ->
             val refs = recipients(scope, to)

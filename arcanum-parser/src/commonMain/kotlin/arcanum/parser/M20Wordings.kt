@@ -48,7 +48,9 @@ internal object M20 {
     // m20 chunk 03c: Legion's End: "Then that player reveals their hand and exiles all cards with that name from their hand and graveyard."
     val THAT_PLAYER_REVEALS_EXILES_THAT_NAME = Regex("""(?:Then )?that player reveals their hand and exiles all cards with that name from their hand and graveyard\.""")
     // m20 chunk 03c: Dungeon Geists: "That creature doesn't untap during its controller's untap step for as long as you control this creature."
-    val DOESNT_UNTAP_AS_LONG_AS_YOU_CONTROL = Regex("""(?:That creature|That permanent|It) doesn't untap during its controller's untap step for as long as you control (.+)\.""")
+    // ths chunk 05: "Those creatures don't untap during their controllers' untap steps for as long as you control this creature."
+    val DOESNT_UNTAP_AS_LONG_AS_YOU_CONTROL =
+        Regex("""(?:(?:That creature|That permanent|It) doesn't untap during its controller's untap step|(?:Those (?:creatures|permanents)|They) don't untap during their controllers' untap steps) for as long as you control (.+)\.""")
     // m20 chunk 03c: Repeated Reverberation: "When you next cast an instant spell, cast a sorcery spell, or activate a loyalty ability this turn, copy
     // that spell or ability twice."
     val WHEN_YOU_NEXT_COPY_SPELL_OR_ABILITY = Regex("""When you next ((?:cast|activate) .+?) this turn, copy that spell or ability( twice)?\.""")

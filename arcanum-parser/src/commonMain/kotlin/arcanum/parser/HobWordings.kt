@@ -136,7 +136,7 @@ internal object Hob {
     val YOU_DRAW_AND_LOSE = Regex("""You draw (a|\w+) cards? and lose (\d+) life\.""")
     val MAY_SACRIFICE_COUNTERS_EQUAL_POWER = Regex("""You may sacrifice (another .+?)\. If you do, put a number of \+1/\+1 counters on (.+?) equal to the sacrificed creature's power\.""")
     val SUPPER = Regex("""Put onto the battlefield under your control all (.+?) in your opponents' graveyards that were put there from the battlefield this turn\. They are (\w+) artifacts with "(.+)"""")
-    val GETS_AND_DEALS = Regex("""(.+?) gets \+(\d+)/\+(\d+) until end of turn and deals (\d+) damage to each opponent\.""")
+    val GETS_AND_DEALS = Regex("""(.+?) gets \+(\d+)/\+(\d+) until end of turn and deals (\d+) damage to (each opponent|you)\.""") // ths chunk 06a: you
     val DEALS_DIVIDED_AMONG = Regex("""(?:He|She|It|(.+?)) deals (\d+) damage divided as you choose among one, two, or three targets\.""")
     val DEALS_DAMAGE_EQUAL_NUMBER_ANY = Regex("""(?:He|She|It|(.+?)) deals damage equal to (the number of .+?|(?:\d+ plus )?the sacrificed \w+'s (?:power|toughness|mana value)) to any target\.""")
     val REVEAL_TOP_RANDOM_ONTO = Regex("""Reveal the top (\w+) cards of your library\. Put a random (.+?) card from among them onto the battlefield\. Put the rest on the bottom of your library in a random order\.""")

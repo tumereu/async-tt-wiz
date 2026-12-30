@@ -38,6 +38,11 @@ class TargetSpansTest {
     @Test fun twoTargetsInTheOrderTheTextNamesThem() = assertEquals(listOf("Target creature you control", "target creature you don't control"),
         phrases("Ember Brawl", "Sorcery", "Target creature you control fights target creature you don't control.", cost = "{G}"))
 
+    // ths chunk 06a, CR 603.7a: the sentence after a delayed trigger's is the spell's own, its target chosen as the spell is cast (CR 601.2c)
+    @Test fun aTargetAfterADelayedTriggersSentence() = assertEquals(listOf("target creature an opponent controls", "Target creature you control"),
+        phrases("Hourfeed Rite", "Sorcery", "Choose target creature an opponent controls. When that creature dies this turn, you gain 3 life. " +
+            "Target creature you control fights that creature.", cost = "{2}{G}"))
+
     // frf, CR 115.1, 105.2: players read the phrase ("target creature"), never the slot's name ("permanent")
     @Test fun aCreatureThatsOneOrMoreColors() = assertEquals(listOf("target creature"),
         phrases("Grasp of Gloom", "Instant", "Destroy target creature that's one or more colors.", cost = "{4}{B}"))

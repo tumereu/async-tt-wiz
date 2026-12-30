@@ -38,7 +38,7 @@ internal object Texts {
 
     /**
      * The words of [creator] (the spell or ability creating a delayed triggered ability, CR 603.7a) that say the delayed
-     * trigger with [trigger]: the sentence of its effect naming a step's beginning ("at the beginning of the next end step") for a
+     * trigger with [trigger]: the sentence of its effect naming a step ("at the beginning of the next end step", "at end of combat") for a
      * step's trigger, else one saying "when", "whenever" or "the next time"; the whole effect when no sentence does. Its own trigger
      * condition (a triggered ability's "When …, ") and an activated ability's cost are left out. Null without printed text.
      */
@@ -91,7 +91,7 @@ internal object Texts {
 
     /** A triggered ability's own condition in front of its effect ("When this creature enters, "; an ability word before it). */
     private val OWN_CONDITION = Regex("^(?:[^—\\n]+ — )?(?:When|Whenever|At)\\b[^,]*,\\s*")
-    private val STEP_WORDS = Regex("\\bat the beginning of\\b|\\bat end of combat\\b", RegexOption.IGNORE_CASE)
+    private val STEP_WORDS = Regex("\\bat the beginning of\\b|\\bat (?:this turn's next )?end of combat\\b", RegexOption.IGNORE_CASE)
     private val EVENT_WORDS = Regex("\\b(?:when|whenever|the next time)\\b", RegexOption.IGNORE_CASE)
 
     // ktk fixes, frf fixes

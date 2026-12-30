@@ -34,6 +34,8 @@ internal object Numbers {
         "eighteen" to 18, "nineteen" to 19,
         // gtc chunk 09
         "twenty" to 20,
+        // ths chunk 05: "can block an additional ninety-nine creatures each combat"
+        "ninety-nine" to 99,
         // hob chunk 10
         "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15)
     /** isd chunk 01: every counted number word above, for a regex alternation ("thirteen tapped 2/2 … tokens"). */
@@ -677,8 +679,9 @@ internal object Filters {
         }
         // gtc chunk 11: "creature that dealt damage this turn": the source of damage this turn
         GTC_DEALT_DAMAGE_THIS_TURN.matchEntire(phrase)?.let { m ->
-            return all(noun(m.groupValues[1]) ?: return null,
-                ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter()), role = arcanum.api.EventRole.Source))
+            // ths chunk 06b: "creature that dealt damage to you this turn" (damage to its controller now, not to an earlier one, CR 109.5)
+            val to = if (m.groupValues[2].isEmpty()) arcanum.api.RecipientFilter() else arcanum.api.RecipientFilter(players = PlayerFilter.You)
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Any, to), role = arcanum.api.EventRole.Source))
         }
         // gtc chunk 04: "creature with power less than or equal to the number of +1/+1 counters removed this way"
         // one chunk 10: also "with mana value less than or equal to the mana value of the discarded card"; mh3 chunk 12: "… to your devotion to black"
@@ -722,7 +725,7 @@ internal object Filters {
     // dmu chunk 02: also "with toughness less than the number of basic land types among lands you control"
     // rix chunk 03: also "greater than or equal to" (Blazing Hope, "creature with power greater than or equal to your life total")
     private val GTC_WITH_POWER_AT_MOST_VALUE = Regex("""(.+) with (power|toughness|mana value) (less|greater) than (or equal to )?(.+)""")
-    private val GTC_DEALT_DAMAGE_THIS_TURN = Regex("""(.+) that dealt damage this turn""")
+    private val GTC_DEALT_DAMAGE_THIS_TURN = Regex("""(.+) that dealt damage( to you)? this turn""")
     // afr chunk 08: also "Dragon card not named Tiamat" (a subtype's cards)
     private val AFR_NOT_NAMED = Regex("""((?:an? )?(?:other )?(?:[A-Z]\w+ )?(?:creatures?|permanents?|cards?)) not named ((?:(?! that ).)+)""")
     // dom chunk 03: also other card types ("artifact you control named Powerstone Shard")
@@ -2656,6 +2659,9 @@ internal object Conditions {
 /** The name a sacrifice cost gives the sacrificed object when the effect reads it ("the sacrificed creature's power"). */
 // chunk 20
 internal const val SACRIFICED = "sacrificed"
+
+/** ths chunk 06a: the card a permanent sacrificed for a cost became ("the sacrificed card", CR 400.7j). */
+internal const val SACRIFICED_CARD = "sacrificed card"
 
 /** Token descriptions ("a 2/2 black Zombie creature token", CR 111.4). */
 internal object Tokens {

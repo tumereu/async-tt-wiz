@@ -20,6 +20,10 @@ import arcanum.engine.state.TargetRef
 /**
  * CR 608.2d: "The player can't choose an option that's illegal or impossible": what a choice made during resolution can't be, as everyone can see.
  * What only a hidden card would tell is left to be asked: skipping the question would tell it.
+ *
+ * m14 fixes 2: what can be impossible is an action on a particular object ("it", "target creature") or on a number of them ("a card"). One on all of a group
+ * ("all creatures", "your hand") is done to each object in it as far as that can be done (CR 609.3), and with nothing in the group it is still carried out
+ * (CR 701.24d), so it can be chosen, and is done for "if you do" ([doneToAll]).
  */
 internal object Impossible {
     /**
@@ -30,9 +34,12 @@ internal object Impossible {
      * - dtk sweep: when nothing they act on is there or can have it done ([cantBeDone]). m14 sweep: several actions when that goes for each of them; what
      *   only follows from them ("then shuffle", "when you do") is no action to choose.
      *
+     * [answerRead]: whether something depends on the choice ("if you do"). Without it, an action alone on all of a group with nothing in it isn't asked about:
+     * the answer changes nothing.
+     *
      * Not [optional] (what a player is told to do, asked about by "if you do"): only one action alone is judged, the rest is done as far as possible (CR 609.3).
      */
-    fun cantChoose(scope: Scope, player: PlayerId, steps: List<Step>, optional: Boolean = true): Boolean {
+    fun cantChoose(scope: Scope, player: PlayerId, steps: List<Step>, optional: Boolean = true, answerRead: Boolean = true): Boolean {
         // a number named for the steps ([Step.BindValue]) is no action of theirs
         val actions = Mana.numbersInPlace(Instructions(steps = steps)).steps.filterNot { it is Step.BindValue }
         when (val first = (actions.firstOrNull() as? Step.Do)?.effect) {
@@ -41,24 +48,25 @@ internal object Impossible {
             is Effect.Search -> return optional && Effects.cantSearch(scope, first)
             else -> {}
         }
-        if (optional) return noneCanBeDone(scope, actions)
+        if (optional) return noneCanBeDone(scope, actions, toNone = answerRead || actions.size > 1)
         return (actions.singleOrNull() as? Step.Do)?.let { it.effect !is Effect.Draw && cantBeDone(scope, it.effect) } == true
     }
 
     // m14 sweep
-    /** Whether [steps] hold actions and none of them can be done as things are: since none changes anything, neither does an earlier one for a later. */
-    private fun noneCanBeDone(scope: Scope, steps: List<Step>): Boolean {
+    /** Whether [steps] hold actions and none of them can be done as things are: since none changes anything, neither does an earlier one for a later.
+     * [toNone] as for [cantBeDone]. */
+    private fun noneCanBeDone(scope: Scope, steps: List<Step>, toNone: Boolean = true): Boolean {
         var actions = false
         var optionChosen = false
         for (step in steps) when (step) {
             is Step.Do -> if (!onlyFollows(step.effect)) {
-                if (!cantBeDone(scope, step.effect)) return false
+                if (!cantBeDone(scope, step.effect, toNone)) return false
                 actions = true
             }
             is Step.If -> {
                 val branches = if (optionChosen || step.condition is Condition.Chose) listOf(step.then, step.otherwise)
                     else listOf(if (scope.holds(step.condition)) step.then else step.otherwise)
-                if (branches.any { it.isNotEmpty() && !noneCanBeDone(scope, it) }) return false
+                if (branches.any { it.isNotEmpty() && !noneCanBeDone(scope, it, toNone) }) return false
                 actions = true
             }
             is Step.Choose -> when (val choice = step.choice) {
@@ -83,8 +91,52 @@ internal object Impossible {
         return e.each(choice.filter).none { scope.act.state.obj(it) != null || it in scope.act.state.stackItems }
     }
 
+    // m14 fixes 2
+    /** Whether [objects] are all of a group described ("all creatures you control", "your hand", "all Equipment attached to it"), not particular ones ("it",
+     * "that creature", "the exiled card") nor a number of them ("the top card of your library", "a card at random"). */
+    private fun allOf(objects: Objects): Boolean = when (objects) {
+        is Objects.Each, is Objects.Where, is Objects.AttachmentsOf, is Objects.PaidWith -> true
+        is Objects.Except -> allOf(objects.base)
+        is Objects.Union -> objects.parts.any(::allOf)
+        else -> false
+    }
+
+    /** The objects [effect] does something to, each by itself. Not cards to cast, which one player picks among, nor counters put on or removed "from among". */
+    private fun actedOn(effect: Effect): Objects? = when (effect) {
+        is Effect.Move -> effect.objects
+        is Effect.Destroy -> effect.objects
+        is Effect.Sacrifice -> effect.objects
+        is Effect.Discard -> effect.objects
+        is Effect.Reveal -> effect.objects
+        is Effect.LookAt -> effect.objects
+        is Effect.Tap -> effect.objects
+        is Effect.Untap -> effect.objects
+        is Effect.Attach -> effect.objects
+        is Effect.Unattach -> effect.objects
+        is Effect.Transform -> effect.objects
+        is Effect.TurnFaceUp -> effect.objects
+        is Effect.PhaseOut -> effect.objects
+        is Effect.PutCounters -> effect.objects.takeIf { !effect.distributed }
+        is Effect.RemoveCounters -> effect.objects.takeIf { !effect.distributed }
+        is Effect.MoveCounters -> effect.from
+        is Effect.Counter -> effect.objects
+        is Effect.DealDamage -> effect.parts.mapNotNull { it.to.objects }.let { if (it.isEmpty()) null else Objects.Union(it) }
+        is Effect.Action -> (effect.action as? KeywordAction.Goad)?.objects
+        else -> null
+    }
+
+    /** Whether [effect] is done to all of a group: once carried out it was done, to however many objects (CR 118.12, 608.2f). */
+    fun doneToAll(effect: Effect): Boolean = actedOn(effect)?.let(::allOf) == true
+
+    /** Whether [effect] is done to all of a group in which there is nothing (left) to do it to: no object, or only tapped ones to tap (CR 701.26a, b). */
+    private fun doneToNone(scope: Scope, effect: Effect): Boolean {
+        val objects = actedOn(effect)?.takeIf(::allOf) ?: return false
+        val tapped = when (effect) { is Effect.Tap -> true; is Effect.Untap -> false; else -> null }
+        return scope.affected(objects).none { tapped == null || scope.act.state.obj(it)?.tapped == !tapped }
+    }
+
     /**
-     * Whether one [effect] can't be done at all, as everyone can see:
+     * Whether one [effect] can't be done at all, as everyone can see (m14 fixes 2: one done to all of a group with nothing in it can be, [toNone]):
      * - dtk sweep: a cast, a look ("You may look at each face-down creature …" with none), a move, a destruction, a sacrifice, a tap or untap of what has
      *   left or never was (CR 400.7), damage when nothing would be dealt any (frf chunk 04b; what has left, has phased out or is no longer a creature,
      *   planeswalker or battle, CR 120.1a, 702.26b), a fight without both creatures (CR 701.14b).
@@ -98,7 +150,8 @@ internal object Impossible {
      * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
      * your hand"): skipping those would tell what a hidden card is.
      */
-    fun cantBeDone(scope: Scope, effect: Effect): Boolean {
+    fun cantBeDone(scope: Scope, effect: Effect, toNone: Boolean = true): Boolean {
+        if (toNone && doneToNone(scope, effect)) return false
         val act = scope.act
         val state = act.state
         fun lookedFor(objects: Objects) =

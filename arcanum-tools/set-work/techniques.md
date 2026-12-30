@@ -526,6 +526,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - What can't be chosen as an effect resolves (CR 608.2d) is decided in one place, the engine's `Impossible.kt`: `cantBeDone` per
   effect for "you may", "you may. If you do" and "each player may", `possible` for options ("tap or untap" offers only what can
   be done, one left is taken unasked). A new case goes there; what only a hidden card would tell is still asked.
+  Only an action on a particular object or a number of them can be impossible. One on all of a group ("all creatures", "your hand")
+  can be chosen with nothing in the group, and "if you do" is then true (CR 118.12, 701.24d): a new effect goes in its `actedOn` too.
 - An ability is its keyword's by what it was when it triggered or was activated (`StackItem.keyword`, CR 113.7a), never by what
   its source has now; a face-down permanent's own actions by the abilities it would have face up (`Board.faceUpAbilities`).
 - A trigger of "the next turn's upkeep" or "your next turn" has `laterTurn = true` and also a duration ending with that turn

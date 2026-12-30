@@ -210,7 +210,7 @@ internal object Steps {
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
-                if (Impossible.cantChoose(scope, player, step.steps)) return
+                if (Impossible.cantChoose(scope, player, step.steps, answerRead = false)) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -454,7 +454,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (Impossible.cantChoose(sc, player, s.steps)) return@filter false
+                if (Impossible.cantChoose(sc, player, s.steps, answerRead = false)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEachIndexed { i, inner -> stepTogether(scope, doing, inner, bind, s.steps.drop(i + 1)) }

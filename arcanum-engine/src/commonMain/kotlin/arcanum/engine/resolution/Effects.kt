@@ -77,6 +77,8 @@ internal object Effects {
     fun perform(scope: Scope, effect: Effect) {
         val act = scope.act
         val cause = scope.cause
+        // m14 fixes 2, CR 118.12: done to all of a group, it is done also when nothing is in the group
+        if (Impossible.doneToAll(effect) && !Impossible.cantBeDone(scope, effect)) act.actionsBegun++
         when (effect) {
             is Effect.DealDamage -> dealDamage(scope, effect)
             is Effect.Fight -> {

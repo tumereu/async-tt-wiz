@@ -3,12 +3,15 @@ package arcanum.engine.sets.m14
 import arcanum.api.Ability
 import arcanum.api.CardDefinition
 import arcanum.api.CardType
+import arcanum.api.Choice
+import arcanum.api.Condition
 import arcanum.api.Destination
 import arcanum.api.Effect
 import arcanum.api.FaceDefinition
 import arcanum.api.Instructions
 import arcanum.api.Layout
 import arcanum.api.ManaCost
+import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.Players
 import arcanum.api.Recipients
@@ -448,6 +451,143 @@ class M14SweepScenariosTest {
         enters(gambit)
         if (pending is Decision.May) answer(Answer.YesNo(true))
         assertEquals(setOf(card(girdle)), offered())
+    }
+
+    // ---- a2. An action on all of a group is carried out also when the group is empty: it can be chosen (CR 118.12, 608.2d, 701.24d)
+
+    /** Those of [texts], cast as sorceries after [setUp], that don't ask "you may …", or once answered yes don't make Alice draw a card and [did]. */
+    private fun notDone(texts: List<String>, did: Scenario.() -> Boolean = { true }, setUp: Scenario.() -> Unit = {}): List<String> = texts.filterNot { text ->
+        var done = false
+        scenario {
+            libraries()
+            setUp()
+            enters(Cards.invent("M14Sweep Probe ${text.hashCode()}", "{1}{W}", "Sorcery", text))
+            if (pending is Decision.May) {
+                answer(Answer.YesNo(true))
+                resolveAll()
+                notAsked()
+                done = state.cardsIn(Zone.Hand, alice.id).size == 1 && did()
+            }
+        }
+        done
+    }
+
+    // CR 118.12, 701.9a: a hand without cards is discarded all the same
+    @Test
+    fun anEmptyHandMayBeDiscarded() {
+        assertEquals(emptyList(), notDone(listOf(
+            "You may discard your hand. If you do, draw a card.",
+            "You may discard your hand and draw a card.",
+            "You may exile your hand. If you do, draw a card.")))
+    }
+
+    // CR 118.12, 608.2f: and so with all of what isn't there
+    @Test
+    fun allOfNoneMayBeActedOn() {
+        assertEquals(emptyList(), notDone(listOf(
+            "You may sacrifice all artifacts you control. If you do, draw a card.",
+            "You may destroy all artifacts. If you do, draw a card.",
+            "You may exile all creatures. If you do, draw a card.",
+            "You may return all artifacts you control to their owner's hand. If you do, draw a card.",
+            "You may exile all cards from your graveyard. If you do, draw a card.",
+            "You may put a +1/+1 counter on each creature you control. If you do, draw a card.",
+            "You may untap all creatures you control. If you do, draw a card.",
+            "You may tap all untapped creatures. If you do, draw a card.",
+            "You may tap all untapped creatures. When you do, draw a card.")))
+    }
+
+    // CR 118.12, 701.26a, b: all are untapped, or tapped, as far as they aren't already
+    @Test
+    fun allMayBeUntappedWhateverIsUntappedAlready() {
+        listOf(emptyList(), listOf(bear), listOf(bear, ox)).forEach { tapped ->
+            listOf("untap" to false, "tap" to true).forEach { (word, after) ->
+                assertEquals(emptyList(), notDone(listOf("You may $word all creatures. If you do, draw a card."),
+                    did = { listOf(bear, ox).all { state.objOrThrow(card(it)).tapped == after } },
+                    setUp = { listOf(bear, ox).forEach { alice.battlefield(it, tapped = it in tapped) } }), "$tapped tapped")
+            }
+        }
+    }
+
+    // CR 101.2, 608.2d: what an effect keeps from being done to each of them stays impossible
+    @Test
+    fun countersThatNoneOfThemCanHaveArentAskedAbout() = scenario {
+        libraries()
+        alice.battlefield(stillness, bear)
+        enters(Cards.invent("M14Sweep Nurturing", "{1}{W}", "Sorcery", "You may put a +1/+1 counter on each creature you control. If you do, draw a card."))
+        notAsked()
+        expect { alice.hand.size shouldBe 0 }
+    }
+
+    // nothing is done and nothing reads the answer: not asked
+    @Test
+    fun doingNothingWithNothingAfterItIsntAskedAbout() = scenario {
+        enters(Cards.invent("M14Sweep Breaking", "{1}{W}", "Sorcery", "You may destroy all artifacts."))
+        notAsked()
+    }
+
+    // CR 118.3, 608.2d: a card, or a number of them, that isn't there can't be discarded or exiled
+    @Test
+    fun aNumberOfCardsThatArentThereIsntAskedAbout() {
+        listOf("You may discard a card. If you do, you gain 3 life.", "You may discard two cards. If you do, you gain 3 life.",
+            "You may exile the top card of your library. If you do, you gain 3 life.",
+            "You may exile a card from your graveyard. If you do, you gain 3 life.").forEachIndexed { i, text ->
+            scenario {
+                enters(Cards.invent("M14Sweep Number $i", "{1}{W}", "Sorcery", text))
+                notAsked()
+                expect { alice.life shouldBe 20 }
+            }
+        }
+    }
+
+    private val reset = Cards.invent("M14Sweep Reset", "{2}{U}", "Sorcery",
+        "Each player may shuffle their hand and graveyard into their library, then each player who does draws seven cards.")
+
+    // CR 701.24d, 101.4: each player may, whatever they have (3 players)
+    @Test
+    fun eachPlayerMayShuffleInNothing() = scenario(players = 3) {
+        players.forEach { p -> p.library("Island", "Island", "Island", "Island", "Island", "Island", "Island", "Island") }
+        bob.hand(bear)
+        enters(reset)
+        listOf(true, false, true).forEach { yes -> asked(); answer(Answer.YesNo(yes)) }
+        expect { alice.hand.size shouldBe 7; bob.hand.size shouldBe 1; carol.hand.size shouldBe 7 }
+    }
+
+    /** "Choose one: [first], or draw a card." chosen as it resolves. */
+    private fun eitherOr(name: String, first: Effect) = sorcery(name, Instructions(steps = listOf(
+        Step.Choose(Choice.Option(listOf("first", "draw")), bind = "chosen", chooser = Players.You),
+        Step.If(Condition.Chose("chosen", "first"), then = listOf(Step.Do(first)),
+            otherwise = listOf(Step.Do(Effect.Draw(Players.You, Value.Fixed(1))))))))
+    private val artifacts = Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(arcanum.api.CardTypeRef.Literal(CardType.Artifact)),
+        ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent))))
+    private val cardsIn = { zone: Zone -> Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(arcanum.api.PlayerFilter.You)))) }
+
+    // CR 608.2d: of options too, one done to all of a group is offered whatever is in it; one done to a card there isn't, or two, isn't
+    @Test
+    fun anOptionDoneToAllOfNoneIsOffered() {
+        listOf(Effect.Destroy(artifacts), Effect.Sacrifice(artifacts, by = Players.You), Effect.Tap(artifacts), Effect.Untap(artifacts),
+            Effect.Move(cardsIn(Zone.Graveyard), Destination(Zone.Exile)),
+            Effect.Discard(Players.You, Value.Fixed(1), ObjectFilter.Any, objects = cardsIn(Zone.Hand)),
+            Effect.PutCounters(artifacts, arcanum.api.CounterKind.PowerToughness(1, 1), Value.Fixed(1)),
+            Effect.RemoveCounters(artifacts, null, Value.Fixed(1)),
+            Effect.DealDamage(Recipients(objects = artifacts), Value.Fixed(1), Objects.Self),
+        ).forEachIndexed { i, effect ->
+            scenario {
+                libraries()
+                enters(eitherOr("M14Sweep Either $i", effect))
+                assertEquals(listOf("first", "draw"), (pending as? Decision.ChooseOption)?.options, "$effect")
+                answer(Answer.Option("first"))
+                notAsked()
+                expect { alice.hand.size shouldBe 0 }
+            }
+        }
+        listOf(Effect.Discard(Players.You, Value.Fixed(1), ObjectFilter.Any), Effect.Tap(Objects.Self)).forEachIndexed { i, effect ->
+            scenario {
+                libraries()
+                enters(eitherOr("M14Sweep Or $i", effect))
+                notAsked()
+                expect { alice.hand.size shouldBe 1 }
+            }
+        }
     }
 
     // ---- c. Attached to one of several, as it enters or is created (CR 301.5c, 303.4d)

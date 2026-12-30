@@ -1,0 +1,1 @@
+3: A creature with several regeneration shields just uses one of them when it would be destroyed, without asking which. When different effects could save it, each choice says what it does.

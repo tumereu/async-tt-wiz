@@ -4,6 +4,7 @@ import arcanum.api.CounterKind
 import arcanum.api.Keyword
 import arcanum.api.TurnStep
 import arcanum.api.Zone
+import arcanum.engine.Host
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.scenario.scenario
@@ -66,6 +67,8 @@ class DftBlackRedScenariosTest {
         bob.library(ogre, notes)
         hits(bear)
         expect { card(ogre).zone shouldBe Zone.Exile }
+        // CR 406.3: who looked at it as it was exiled face down may go on looking at it, and its owner may not
+        assertEquals(listOf(true, false), listOf(alice, bob).map { state.exile.single() in Host.visible(state, it.id) })
         advanceTo(TurnStep.PostcombatMain)
         alice.casts(ogre)
         resolveAll()

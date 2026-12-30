@@ -221,8 +221,9 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
             p.definition.faces.getOrNull(p.face)?.let { IndexedFace(p.face, it, card = p.id.card) }
         val top = o.mergedAbove.firstOrNull()?.let { listOfNotNull(part(it)) } ?: own.faces
         // cr 45: a melded permanent's other meld card gives nothing of its own (CR 713.5c)
-        val others = o.mutations.drop(if (o.mergedAbove.isEmpty()) 0 else 1).mapNotNull(::part) +
-            (if (o.mergedAbove.isEmpty()) emptyList() else own.faces)
+        // ktk fixes 3, CR 731.2e, 708.2: nor does a component lying face down under a face-up one, which has no characteristics to give
+        val others = o.mutations.drop(if (o.mergedAbove.isEmpty()) 0 else 1).filterNot(o::faceDown).mapNotNull(::part) +
+            (if (o.mergedAbove.isEmpty() || o.ownCardFaceDown) emptyList() else own.faces)
         val all = top + others.map { it.copy(abilitiesOnly = true) }
         if (o.mergedAbove.isEmpty() && !doubleFaced(own.values.layout))
             return Worked(own.values.copy(gained = own.values.gained + others.flatMap { it.face.abilities }), all)
@@ -273,7 +274,7 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
 
     /** Static abilities with copy effects among the permanents' printed abilities (an ability a copy effect gives isn't one). */
     private val staticCopies: List<StaticCopy> by lazy {
-        state.battlefield.mapNotNull { state.obj(it) }.filter { !it.phasedOut && !it.faceDown }.flatMap { o ->
+        state.battlefield.mapNotNull { state.obj(it) }.filter { !it.phasedOut && !it.ownCardFaceDown && !it.faceDown }.flatMap { o ->
             o.definition.faces.getOrNull(o.face)?.abilities.orEmpty().mapIndexedNotNull { i, a ->
                 (a as? Ability.Static)?.let { s -> s.mechanics.filterIsInstance<Mechanic.CopyOf>().firstOrNull()?.let { StaticCopy(o, i, s, it) } }
             }

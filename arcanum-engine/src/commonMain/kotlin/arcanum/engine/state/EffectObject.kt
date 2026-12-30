@@ -51,6 +51,10 @@ data class EffectObject(
     /** The ability it gives is this grant of a static ability, which goes on applying to the permanent a spell it gave the ability became
      * (CR 400.7b, 611.3d): the object has it once, with this origin. */
     val grantedAs: arcanum.engine.view.AbilityOrigin? = null,
+    // ktk fixes
+    /** The words of the spell or ability that created it which say this replacement or prevention effect ("If that creature would die this turn,
+     * exile it instead."), for a choice among several (CR 616.1); null for other effects, or when it has no text. */
+    val text: String? = null,
 ) {
     /**
      * The objects of [role] in the event of the triggered ability that created it ("it doesn't untap during its

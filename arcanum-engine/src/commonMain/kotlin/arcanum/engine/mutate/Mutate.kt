@@ -5,6 +5,7 @@ import arcanum.engine.state.castOrNone
 import arcanum.engine.state.copyOfCard
 import arcanum.engine.state.mergedAbove
 import arcanum.engine.state.mergedBelow
+import arcanum.engine.state.status
 import arcanum.api.CardType
 import arcanum.api.Keyword
 import arcanum.api.ObjectFilter
@@ -29,6 +30,7 @@ import arcanum.engine.state.GameObject
 import arcanum.engine.state.MergedPart
 import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.ObjectStatus
 import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
@@ -65,7 +67,7 @@ internal object Mutate {
      */
     fun resolve(act: Act, item: StackItem, card: GameObject, controller: arcanum.engine.state.PlayerId): Boolean {
         val target = target(act, item, controller) ?: return false
-        val onTop = placed(act, item, target, controller)
+        val onTop = placed(act, item, controller)
         val spell = act.state.objOrThrow(card.id)
         // CR 731.2a: the merge is a copy effect timestamped as the objects merge
         val part = MergedPart(spell.id, spell.owner, spell.definition, spell.face, spell.token, spell.copyOfCard, act.state.nextTimestamp())
@@ -79,7 +81,7 @@ internal object Mutate {
      * merged permanent (CR 702.140c, 707.10f, 731.2d), owned by who put the copy on the Stack. */
     fun resolveCopy(act: Act, item: StackItem, values: CopiableValues, controller: arcanum.engine.state.PlayerId): Boolean {
         val target = target(act, item, controller) ?: return false
-        val onTop = placed(act, item, target, controller)
+        val onTop = placed(act, item, controller)
         val part = MergedPart(ObjectId.Card(TokenIds.token("merged:${item.id}", 0), 0), item.controller, values.definition, values.up, token = true,
             timestamp = act.state.nextTimestamp())
         act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(Meaning.Resolved, Meaning.Merged)))
@@ -95,22 +97,29 @@ internal object Mutate {
     }
 
     /** The [controller]'s choice, as it resolves, of on top or under. */
-    private fun placed(act: Act, item: StackItem, target: GameObject, controller: arcanum.engine.state.PlayerId): Boolean {
-        val onTop = act.chooseOption(controller, item.id, listOf(ON_TOP, UNDER)) == ON_TOP
-        // CR 731.2e: merged on top of a face-down permanent, it is face up (not turned face up): its own card is seen, as its
-        // abilities now count
-        if (onTop && target.faceDown) act.show(target.owner, listOf(target.id), public = true)
-        return onTop
+    private fun placed(act: Act, item: StackItem, controller: arcanum.engine.state.PlayerId): Boolean {
+        return act.chooseOption(controller, item.id, listOf(ON_TOP, UNDER)) == ON_TOP
     }
 
     private fun merge(act: Act, spell: ObjectId, permanent: ObjectId, part: MergedPart, onTop: Boolean) {
         val now = act.state.objOrThrow(permanent)
-        val merged = if (onTop) arcanum.engine.state.ObjectStatus.Merged(listOf(part) + now.mergedAbove, now.mergedBelow)
-            else arcanum.engine.state.ObjectStatus.Merged(now.mergedAbove, now.mergedBelow + part)
-        act.record(Change.ObjectUpdated(now, now.withStatus(merged.key, merged).let { if (onTop) it.copy(faceDown = false) else it }))
+        // ktk fixes 3, CR 731.2e: the topmost component decides whether the permanent is face up; the others go on lying as they did, the face-down ones
+        // hidden (CR 708.5, 708.9). One merged under a face-down permanent is face up under it
+        val turnsUp = onTop && now.faceDown
+        fun lying(parts: List<MergedPart>) = if (!turnsUp) parts else parts.map { it.copy(faceDown = it.faceDown ?: true) }
+        val was = now.statuses.status<ObjectStatus.Merged>()?.ownFaceDown
+        val merged = if (onTop) ObjectStatus.Merged(listOf(part) + lying(now.mergedAbove), lying(now.mergedBelow), if (turnsUp) was ?: true else was)
+            else ObjectStatus.Merged(now.mergedAbove, now.mergedBelow + if (now.faceDown) part.copy(faceDown = false) else part, was)
+        act.record(Change.ObjectUpdated(now, now.withStatus(merged.key, merged).let { if (turnsUp) faceUp(it) else it }))
         follow(act, spell, now.id)
         act.record(Change.Happened(GameEvent.Mutated(now.id, part.id, onTop)))
     }
+
+    /** [o] face up as another card has merged on top of it: what lasted only while it was face down ends (CR 701.40a, 701.58a), and face down again later it is
+     * a plain 2/2 (CR 708.2a). It wasn't turned face up (CR 731.2e): no event says so. */
+    private fun faceUp(o: GameObject): GameObject = o.copy(faceDown = false,
+        marks = o.marks.filterNot { arcanum.api.MarkClear.TurnedFaceUp in arcanum.api.MarkRules.of(it).clears })
+        .withStatus(ObjectStatus.TurnedFaceUp.key, ObjectStatus.TurnedFaceUp)
 
     /**
      * cr 14, CR 702.140f: every effect that refers to or modifies the mutating creature spell refers to or modifies the mutated permanent from now on:

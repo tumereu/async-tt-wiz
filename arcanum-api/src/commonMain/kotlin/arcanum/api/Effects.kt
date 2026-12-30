@@ -77,7 +77,8 @@ sealed interface Effect {
         val whenReturned: Instructions? = null,
         // reaudit7 cr 23
         /** Cards the same action puts on top of their library ("put up to two of them back on top of your library in any order and the rest into your
-         * graveyard"; their order is chosen by a following [Reorder]): a shuffle a replacement makes of this move leaves them there (CR 701.24g). */
+         * graveyard"; their order is chosen by a following [Reorder]): a shuffle a replacement makes of this move leaves them there (CR 701.24g).
+         * cr 51: also those it puts there, or on the bottom, by a following move ("one into your graveyard, and one on the bottom of your library"). */
         val keptOnTop: Objects? = null,
         // vcube
         /** "exile … until an opponent becomes the monarch": when this event happens, the moved cards return at once without using the Stack, wherever

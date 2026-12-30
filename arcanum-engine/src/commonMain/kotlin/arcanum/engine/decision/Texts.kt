@@ -56,6 +56,29 @@ internal object Texts {
         return (found ?: effect).replaceFirstChar { it.uppercase() }.takeIf { it.isNotEmpty() }
     }
 
+    // ktk fixes
+    /**
+     * The words of [item] (the spell or ability creating a replacement or prevention effect as it resolves, CR 614, 615) that say it: its sentences about what
+     * "would" happen ("The next time target creature would deal damage this turn, prevent that damage."), of its chosen modes if it is modal, without a triggered
+     * ability's own condition or an activated ability's cost. Null when none says so.
+     */
+    fun replacement(item: arcanum.engine.state.StackItem?): String? {
+        val ability = item?.ability
+        val printed = of(ability) ?: return null
+        val options = instructionsOf(ability)?.modes?.options.orEmpty()
+        val chosen = item?.modes.orEmpty().distinct().mapNotNull { options.getOrNull(it)?.text }.flatMap(::sentences)
+        val other = options.mapNotNull { it.text }.flatMap(::sentences).toSet() - chosen.toSet()
+        val effect = when (ability) {
+            is Ability.Triggered -> printed.replaceFirst(OWN_CONDITION, "")
+            is Ability.Activated -> printed.substringAfter(": ", printed)
+            else -> printed
+        }
+        return (chosen + sentences(effect)).distinct().filter { WOULD.containsMatchIn(it) && it !in other }.joinToString(" ")
+            .replaceFirstChar { it.uppercase() }.ifEmpty { null }
+    }
+
+    private val WOULD = Regex("\\bwould\\b", RegexOption.IGNORE_CASE)
+
     /** A triggered ability's own condition in front of its effect ("When this creature enters, "; an ability word before it). */
     private val OWN_CONDITION = Regex("^(?:[^—\\n]+ — )?(?:When|Whenever|At)\\b[^,]*,\\s*")
     private val STEP_WORDS = Regex("\\bat the beginning of\\b|\\bat end of combat\\b", RegexOption.IGNORE_CASE)

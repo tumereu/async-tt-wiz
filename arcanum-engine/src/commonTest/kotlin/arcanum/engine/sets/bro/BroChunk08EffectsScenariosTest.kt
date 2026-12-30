@@ -5,6 +5,7 @@ import arcanum.api.CounterKind
 import arcanum.api.Keyword
 import arcanum.api.TurnStep
 import arcanum.api.Zone
+import arcanum.engine.Host
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -207,6 +208,8 @@ class BroChunk08EffectsScenariosTest {
         alice.casts(parley)
         allPass()
         assertEquals(alice.id, decision<Decision.ChooseOption>().player)
+        // she has looked at both piles and may go on looking while they stay exiled; nobody else may
+        assertEquals(listOf(6, 0), listOf(alice, bob).map { p -> state.exile.count { it in Host.visible(state, p.id) } })
         answer(Answer.Option("first"))
         if (pending is Decision.ChoosePlayer) answer(Answer.Player(bob.id))
         assertEquals(bob.id, decision<Decision.ChooseOption>().player)

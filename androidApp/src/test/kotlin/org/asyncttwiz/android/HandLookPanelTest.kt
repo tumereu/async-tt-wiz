@@ -50,7 +50,7 @@ class HandLookPanelTest {
 
     private val kit by lazy { EngineTableKit(EngineCombatScenario(f)) }
 
-    private fun render(bob: Boolean) {
+    private fun render(bob: Boolean, kit: EngineTableKit = this.kit) {
         val routes = if (bob) kit.bobRoutes else kit.routes
         val toolkit = if (bob) kit.bobToolkit else kit.toolkit
         val game = if (bob) kit.bob else kit.alice
@@ -59,7 +59,7 @@ class HandLookPanelTest {
                 NoRipples {
                     CompositionLocalProvider(LocalEngineRoutes provides routes) {
                         Box(Modifier.fillMaxSize()) {
-                            TableSurface(f.game, game.play(), if (bob) f.b else f.a, false, Modifier.fillMaxSize(), onIntent = toolkit::handle,
+                            TableSurface(kit.f.game, game.play(), if (bob) kit.f.b else kit.f.a, false, Modifier.fillMaxSize(), onIntent = toolkit::handle,
                                 toolkit = toolkit, runtime = TableRuntimeHooks(navigation = {}, chat = {}, waitingLine = routes.waitingLine(game.play())))
                         }
                     }
@@ -138,6 +138,72 @@ class HandLookPanelTest {
             "with OK on her main button.")
         alice.dismissReveal(look, 3_500L)
         assertNull(alice.shown?.reveal, "closed by her OK")
+    }
+
+    /** Alice's table after she cast [spells], her library all Twinguards, in her first main phase, her targets the first offered; Bob let each resolve. */
+    private fun aliceCasts(vararg spells: String): EngineTableKit {
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.TWINGUARD),
+            aliceHand = spells.toList())))
+        kit.opening()
+        for (spell in spells) {
+            val copy = kit.state().deepCopy()
+            val inputs = mutableListOf<Input>(Input.Cast(kit.me, kit.hand(spell).first()))
+            while (true) {
+                Engine.perform(copy, inputs.last(), org.asyncttwiz.protocol.game.EnginePreferences.of(copy)).changes.forEach(copy::apply)
+                val d = copy.pending?.decision as? Decision.Targets ?: break
+                inputs += Input.Answer(d.id, Answer.Targets(listOf(d.options.first())))
+            }
+            assertIs<GameDevice.Acted.Sent>(kit.alice.send(inputs))
+            kit.playOn("$spell resolved") { kit.state().stack.isEmpty() && (kit.aliceMain() || kit.alice.shown?.reveal != null) }
+        }
+        render(bob = false, kit)
+        return kit
+    }
+
+    /** Bob's one face-down creature on Alice's table: its card id and the card data of its front. */
+    private fun faceDown(kit: EngineTableKit): Pair<String, org.asyncttwiz.protocol.DefinitionFace> {
+        val state = kit.state()
+        val creature = state.battlefield.single { state.obj(it)!!.faceDown }
+        assertEquals(kit.other, state.obj(creature)!!.heldBy)
+        val name = state.obj(creature)!!.definition.faces.first().name
+        return (creature as arcanum.engine.state.ObjectId.Card).card.value to kit.alice.play().definitions.first { it.definition.name == name }.definition.faces.first()
+    }
+
+    // ZON-145, HIS-110: Alice's Ash Peek looks at Bob's face-down creature: her table shows its front in a panel, "You look at Bob's
+    // face-down creature", with the values it prints, until her OK; the table still draws it face down
+    @Test fun theLookerSeesAFaceDownCreatureInAPanel() {
+        val kit = aliceCasts(EngineGameFixture.Choices.SUMMONS, EngineGameFixture.Choices.HANDOVER, EngineGameFixture.Choices.SMOKE)
+        val look = assertNotNull(kit.alice.shown?.reveal, "the look's panel: ${kit.alice.device.recentRecord(10)}")
+        val (_, front) = faceDown(kit)
+        compose.onNodeWithText("You look at Bob's face-down creature").assertExists()
+        val shown = compose.onNode(hasContentDescription(front.name, substring = true) and hasAnyAncestor(hasContentDescription("Reveal"))).fetchSemanticsNode()
+        val types = front.typeLine.substringBefore(" —").split(' ').filter { it !in setOf("Legendary", "Basic", "Snow") }
+        assertEquals((types + listOfNotNull("${front.power}/${front.toughness}".takeIf { it != "/" })).joinToString(", "),
+            shown.config[ChoiceCardValues], "the front's own values, not the face-down 2/2's")
+        captureShot("$SCREENSHOTS/engine/face-down-look.png", "Alice's Ash Peek (\"Look at target face-down creature.\") resolved at Bob's " +
+            "face-down creature: a panel above her hand, \"You look at Bob's face-down creature\", shows its front with the Peek at the right and OK " +
+            "on her main button; on the table it stays face down.")
+        assertNull(kit.bob.shown?.reveal, "Bob's table opens nothing")
+        kit.alice.dismissReveal(look, 0L)
+        assertNull(kit.alice.shown?.reveal, "closed by her OK")
+    }
+
+    // TBL-255, TBL-109: with an Ember Lens on her battlefield Alice holds Bob's face-down creature: Inspect shows its front marked "Face down"
+    @Test fun aFaceDownCreatureOneMayLookAtInspectsAsItsFront() {
+        val kit = aliceCasts(EngineGameFixture.Choices.SUMMONS, EngineGameFixture.Choices.HANDOVER, EngineGameFixture.Choices.LENS)
+        assertNull(kit.alice.shown?.reveal, "nothing looked at yet")
+        val (card, front) = faceDown(kit)
+        val item = kit.item(card)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Shared table").performTouchInput { down(item.visible.first().center.let { androidx.compose.ui.geometry.Offset(it.x, it.y) }) }
+        compose.waitForIdle(); compose.mainClock.advanceTimeBy(CardPeekHoldMillis + 250)
+        compose.waitForIdle(); compose.mainClock.advanceTimeBy(200); compose.waitForIdle()
+        compose.onNodeWithText("Face down").assertExists()
+        compose.onNodeWithContentDescription("Card image: ${front.name}").assertExists()
+        captureShot("$SCREENSHOTS/engine/face-down-inspect.png", "Alice controls an Ember Lens (\"You may look at … face-down creatures you don't " +
+            "control any time.\") and holds Bob's face-down creature: Inspect shows her its front, dimmed and marked \"Face down\".")
+        compose.onNodeWithContentDescription("Shared table").performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
     }
 
     // ZON-127, HIS-110: Bob's table opens "Alice looks at your hand" with the cards she saw (choice: his own cards shown in it, as a

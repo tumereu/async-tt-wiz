@@ -520,6 +520,15 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   "each player may". A new impossible case goes there.
 - An ability is its keyword's by what it was when it triggered or was activated (`StackItem.keyword`, CR 113.7a), never by what
   its source has now; a face-down permanent's own actions by the abilities it would have face up (`Board.faceUpAbilities`).
+- A trigger of "the next turn's upkeep" or "your next turn" has `laterTurn = true` and also a duration ending with that turn
+  (`UntilEndOfNextTurnOf`), or it waits for a later turn when that one has no such step (CR 603.7b, 614.10a). Play it with
+  the step skipped, and with an extra one in the same turn.
+- Where several replacements or preventions could apply and one is used up, the affected player chooses (CR 616.1e:
+  `Replacements.pick`; ones alike by `AlikeEffects` aren't asked about); declining an optional one leaves the others (CR 616.1f).
+- Who may look at a hidden card is `Host.visible`: the app draws from it, never from who holds or owns the card. Once a
+  player may look at a card exiled face down, they may keep looking (CR 406.3). Each card of a merged permanent has its own side.
+- With no legal attacker the engine declares none itself: give a creature that must fail to block a second legal attacker, so
+  the declaration is still asked for. An unpaid cast just stays open and looks like a missing effect: count its mana.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

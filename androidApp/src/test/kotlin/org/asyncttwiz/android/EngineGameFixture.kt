@@ -101,6 +101,12 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val EXPOSURE = "Ember Exposure"
         /** ZON-144 (problem report PPNPF6): a free look at its caster's top card that asks about it only when it's a creature card. */
         const val AUGUR = "Ember Augur"
+        /** ZON-145: a free manifest, a gift of that creature and a look at a face-down creature (Smoke Teller's wording). */
+        const val SUMMONS = "Ember Summons"
+        const val HANDOVER = "Ember Handover"
+        const val SMOKE = "Ash Peek"
+        /** TBL-255: its controller may look at the other player's face-down creatures at any time (Lens of Clarity's wording). */
+        const val LENS = "Ember Lens"
         /** STK-286 (problem report 39RUB9): a free choice of a card of a revealed hand or of a graveyard. */
         const val REMORSE = "Ember Remorse"
         /** Mills each opponent three cards for free, to fill a graveyard. */
@@ -369,6 +375,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("glance", Choices.GLANCE, "Sorcery", "Look at target player's hand."),
         free("exposure", Choices.EXPOSURE, "Sorcery", "Target player reveals their hand."),
         free("augur", Choices.AUGUR, "Sorcery", "Look at the top card of your library. If it's a creature card, you may reveal it and put it into your hand."),
+        free("summons", Choices.SUMMONS, "Sorcery", "Manifest the top card of your library."),
+        free("handover", Choices.HANDOVER, "Sorcery", "Target opponent gains control of target creature you control."),
+        free("smoke", Choices.SMOKE, "Sorcery", "Look at target face-down creature."),
+        free("lens", Choices.LENS, "Artifact", "You may look at the top card of your library and at face-down creatures you don't control any time."),
         free("remorse", Choices.REMORSE, "Sorcery", "Target opponent reveals their hand. You choose a nonland card from it or a card from their " +
             "graveyard. Exile that card. You lose 1 life."),
         free("erosion", Choices.EROSION, "Sorcery", "Each opponent mills three cards."),

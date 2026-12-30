@@ -18,7 +18,7 @@ internal object ShownAnswers {
         if (decision !is Decision.ChooseCardName && !(decision is Decision.ChooseSubtype && decision.among == null)) return answers
         val seen = Host.visible(state, decision.player)
         val view = Engine.view(state)
-        val names = seen.mapNotNull { state.obj(it)?.definition?.faces?.firstOrNull()?.name }.toSet()
+        val names = seen.mapNotNull { id -> state.obj(id)?.let { if (it.ownCardSeen(seen)) it.definition.faces.firstOrNull() else it.shownFace }?.name }.toSet()
         val types = seen.flatMap { view[it]?.characteristics?.subtypes.orEmpty() }.toSet()
         return answers.filter { answer ->
             when (answer) {

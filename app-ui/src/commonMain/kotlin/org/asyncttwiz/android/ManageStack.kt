@@ -60,7 +60,7 @@ fun StackEntries(state: TableBoard, viewer: String, modifier: Modifier, targets:
     fun inspect(id: String) {
         val card = CombatStackRules.inspection(state.board, id) ?: return
         inspection = ManualInspection(state.gameId, state.playId, id,
-            ManualDisclosure.permittedFaces(state.board, state.definitions, card, viewer, inspecting = true).map { it.faceId },
+            state.inspectableFaces(card, viewer).map { it.faceId },
             snapshot = card.takeIf { CombatStackRules.liveSource(state.board, id) == null }, stackEntryId = id)
     }
     Box(modifier) {

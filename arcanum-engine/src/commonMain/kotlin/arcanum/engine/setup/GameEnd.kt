@@ -1,5 +1,7 @@
 package arcanum.engine.setup
 
+import arcanum.engine.state.mergedAbove
+import arcanum.engine.state.mergedBelow
 import arcanum.api.Mechanic
 import arcanum.api.TurnStep
 import arcanum.api.Zone
@@ -108,12 +110,15 @@ internal object GameEnd {
         }
         leave(recorder, player)
         val setup = keep?.continuation as? Continuation.Setup
+        val skip = (keep?.continuation as? Continuation.TurnBased)?.action as? arcanum.engine.decision.TurnAction.Skip
         val progress: Progress = when {
             setup != null -> Setup.run(recorder, setup.stage, setup.options, emptyList())
             // CR 800.4f: another player's cast asked them to pay part of it (assist): their part isn't paid; the cast goes on with
             // its next question (the caster paying the rest), asked anew, so a payment is never handed to another player
             keep != null && keep.continuation is Continuation.Announcing && keep.decision.player == player ->
                 Casting.advance(recorder, keep.continuation as Continuation.Announcing, recorder.changes.size)
+            // ktk fixes: which effect skips a turn or step: the player who left takes none, and their effects are gone (CR 800.4a), so asked anew
+            skip != null -> arcanum.engine.turn.Steps.resumeSkip(recorder, skip, null)
             // cr 49, CR 800.4a: a flow that is redone from the answers given so far is redone at once without the player who left: it asks what is
             // still to be decided, by whom and among what there is now; what others answered stands
             keep != null && stillOpen(s, keep.continuation) && redone(keep.continuation) -> {
@@ -194,7 +199,7 @@ internal object GameEnd {
             is Continuation.TurnBased -> when (val a = c.action) {
                 is TurnAction.CleanupDiscard -> a.answers
                 is TurnAction.Untap -> a.answers
-                is TurnAction.CombatDamage -> emptyList()
+                is TurnAction.CombatDamage, is TurnAction.Skip -> emptyList()
             }
             is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> emptyList()
         }
@@ -216,7 +221,7 @@ internal object GameEnd {
         is Continuation.TurnBased -> when (val a = c.action) {
             is TurnAction.CleanupDiscard -> c.copy(action = a.copy(answers = given))
             is TurnAction.Untap -> c.copy(action = a.copy(answers = given))
-            is TurnAction.CombatDamage -> c
+            is TurnAction.CombatDamage, is TurnAction.Skip -> c
         }
         is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> c
     }
@@ -343,8 +348,11 @@ internal object GameEnd {
     /** [owner]'s face-down permanents, spells and conspiracies, and foretold cards still face down in exile, are revealed to all players (CR 708.9,
      * 702.106e, 702.143f). */
     private fun revealFaceDown(recorder: Recorder, owner: PlayerId) {
-        val faceDown = recorder.state.objects.values.filter { it.owner == owner && it.faceDown && (it.zone == Zone.Battlefield ||
-            it.zone == Zone.Stack || it.zone == Zone.Command || it.zone == Zone.Exile && arcanum.api.ObjectMark.Foretold in it.marks) }.map { it.id }
+        // ktk fixes 3, CR 708.9: the face-down components of merged permanents too, under a face-up card as well
+        val faceDown = recorder.state.objects.values.filter { (it.zone == Zone.Battlefield ||
+            it.zone == Zone.Stack || it.zone == Zone.Command || it.zone == Zone.Exile && arcanum.api.ObjectMark.Foretold in it.marks) }
+            .flatMap { o -> val theirs = (o.mergedAbove + o.mergedBelow).associate { it.id to it.owner }
+                o.faceDownCards.filter { (theirs[it] ?: o.owner) == owner } }
         if (faceDown.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(owner, faceDown)))
     }
 

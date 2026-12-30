@@ -208,7 +208,7 @@ internal class DurationText(
     fun name(id: ObjectId): String? {
         val obj = latest(id) ?: return null
         if (obj.faceDown || obj.zone !in PUBLIC) return "a card"
-        return view[obj.id]?.name ?: obj.definition?.faces?.getOrNull(obj.face)?.name
+        return view[obj.id]?.name ?: obj.shownFace?.name
     }
 
     private fun sameCard(a: ObjectId, b: ObjectId) = a == b || ((a as? ObjectId.Card)?.card != null && (a as? ObjectId.Card)?.card == (b as? ObjectId.Card)?.card)

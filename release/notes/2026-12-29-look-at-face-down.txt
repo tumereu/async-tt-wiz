@@ -1,0 +1,1 @@
+2: A spell or ability that lets you look at a face-down creature now shows you the card: in a panel for a single look, and when you hold the creature while something lets you look at any time.

@@ -988,6 +988,8 @@ internal class Sentences(
                 Step.ForEach(arcanum.api.Each.Players(Players.ControllerOf(Objects.Bound("creature"))), bind = "controller", together = true, steps = listOf(
                     Step.Do(Effect.LookAt(Objects.LibraryCards(Players.EventPlayer, Value.Fixed(1), fromTop = true), controller, bind = "looked")),
                     Step.Do(Effect.Move(Objects.Bound("looked"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                    // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                    Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(controller), arcanum.api.Duration.Indefinitely)),
                     Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.Is(controller), manaAsAnyColor = true)),
                         Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely)))))
         }
@@ -1220,7 +1222,7 @@ internal class Sentences(
             val kinds = m.groupValues[1].split(" and ").map { Filters.noun(it) ?: return null }
             val all = Objects.Each(if (kinds.size == 1) kinds.single() else ObjectFilter.Or(kinds))
             val keyword = OracleParser.keyword(m.groupValues[2]) ?: return null
-            val lose = dftUntilEndOfTurn(all, listOf(Mechanic.LoseAbilities(keyword.kind)))
+            val lose = dftUntilEndOfTurn(all, listOf(losing(keyword)))
             return if (m.groupValues[3].isEmpty()) listOf(lose) else listOf(lose, Step.Do(Effect.Destroy(all)))
         }
         // dft chunk 10: "create X 1/1 colorless Pilot creature tokens with "…"" (X read by the ability, CR 107.3)
@@ -2350,7 +2352,9 @@ internal class Sentences(
                 Cost(option.split(" and ").map { costPart(it.replaceFirstChar { c -> c.uppercase() }) ?: return null }.flatten())
             }
             val cost = options.singleOrNull() ?: Cost(listOf(CostPart.OneOf(options)))
-            return Ability.Static(listOf(Mechanic.AdditionalCost(cost = cost)), affects = Affected.Objects(Objects.Self))
+            // ktk sweep: "remove one or more … counters": X can't be 0 (CR 107.3), as in an activation cost
+            val none = "remove one or more " in m.groupValues[1]
+            return Ability.Static(listOfNotNull(Mechanic.AdditionalCost(cost = cost), Mechanic.XAtLeast(1).takeIf { none }), affects = Affected.Objects(Objects.Self))
         }
         OTHERS_GET.matchEntire(line)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
@@ -3796,8 +3800,8 @@ internal class Sentences(
         // chunk 33: X in this permanent's enters trigger is the X chosen for the spell it was (CR 107.3m)
         // rix chunk 01: not in "you may pay {X}": nothing chose an X for the spell (Squealing Devil, Stark's Ingenuity), so it is chosen as it is
         // paid on resolution (CR 107.3f, 118.12), as in the cycling trigger below
-        if (trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && !rest.contains("where X is") &&
-            !choosesX(rest, castWithX))
+        // m15 chunk 11: and X in its "when you cast this spell" trigger is the X chosen for that spell (CR 107.3i)
+        if (readsTheSpellsX(trigger) && !rest.contains("where X is") && !choosesX(rest, castWithX))
             instructions = instructions?.withX(Value.CastX(of = Objects.Self))
         // dft chunk 10: X in "when you cycle this card" is the X paid for that cycling (CR 107.3a, 702.29c)
         // mh3 chunk 03: not in "you may pay {X}", whose X nothing defines: it is chosen as it is paid on resolution (CR 107.3f, 118.12)
@@ -3904,7 +3908,7 @@ internal class Sentences(
         val choose = CHOOSE_MODES.matchEntire(if (upTo) "choose " + chooseText.removePrefix("choose up to ") else chooseText) ?: return null
         val n = Numbers.count(choose.groupValues[1]) ?: return null
         // afr chunk 02: X in this permanent's enters trigger is the X chosen for the spell it was, in its modes too (CR 107.3m)
-        val castX = trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && modeLines.none { "where X is" in it }
+        val castX = readsTheSpellsX(trigger) && modeLines.none { "where X is" in it }
         val options = modeLines.map { arcanum.api.Mode(instructions(thatSubtypeIsTheAttacker(m.groupValues[2], trigger, modeBody(it)), that = that(trigger))
             ?.let { i -> if (castX && !choosesX(it, castWithX)) i.withX(Value.CastX(of = Objects.Self)) else i } ?: return null, text = it) }
         if (options.isEmpty()) return null
@@ -7437,11 +7441,6 @@ internal class Sentences(
             return listOf(Step.ForEach(arcanum.api.Each.Objects(both), bind = "source", together = true, steps = listOf(
                 Step.Do(Effect.DealDamage(Recipients(objects = Objects.Except(both, source)), Value.Of(number, source, arcanum.api.Combine.Single), source)))))
         }
-        // chunk 04b: Humble Defector: for good, whoever controls it later (CR 611.2a, 613.1b)
-        Frf.TARGET_PLAYER_GAINS_CONTROL_OF_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val player = if (m.groupValues[1] == "Target opponent") context.targetOpponent() else context.targetPlayer()
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(player)), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
-        }
         // chunk 04b: Friendly Fire: its controller as this resolves (CR 608.2h), "that player" afterwards
         Frf.TARGETS_CONTROLLER_REVEALS_AT_RANDOM.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return@let
@@ -7454,7 +7453,8 @@ internal class Sentences(
 
     /** m15: single-sentence effects; regexes in [M15]. */
     private fun m15Effect(sentence: String, context: Context): List<Step>? {
-        // chunk 03: Avarice Amulet: control of this permanent for a target player, no duration (CR 611.2a)
+        // chunk 03: Avarice Amulet, frf's Humble Defector: control of this permanent for a target player, for good, whoever controls it later
+        // (CR 611.2a, 613.1b)
         M15.TARGET_PLAYER_GAINS_CONTROL_OF_THIS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             val player = playersIn(m.groupValues[1], context) ?: return@let
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(player)), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
@@ -14555,7 +14555,7 @@ internal class Sentences(
             }
             val keywords = m.groupValues[5].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) }
             // dsk chunk 09: "loses flying", "until your next turn"
-            val change = if (m.groupValues[4] == "loses") keywords.singleOrNull()?.let { Mechanic.LoseAbilities(it.kind) } else Mechanic.GainAbilities(keywords.filterNotNull())
+            val change = if (m.groupValues[4] == "loses") keywords.singleOrNull()?.let(::losing) else Mechanic.GainAbilities(keywords.filterNotNull())
             val duration = if (m.groupValues[6] == "your next turn") arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn
             if (objects != null && keywords.all { it != null } && change != null) return listOf(Step.Do(Effect.ApplyMechanics(
                 listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[2]) ?: return null, ptChange(m.groupValues[3]) ?: return null),
@@ -16422,14 +16422,20 @@ internal class Sentences(
                 else "toBottom" to Destination(Zone.Library, libraryPosition = -1)
             val (second, secondTo) = place(m.groupValues[2])
             val last = Objects.Except(rest, Objects.Bound(second))
+            // cr 51, CR 701.24g: they are put there at once, so a shuffle that replaces the card going to the graveyard leaves out the one for the bottom
+            fun placed(bottom: Objects, graveyard: Objects) = listOf(Step.Do(Effect.Move(graveyard, Destination(Zone.Graveyard), keptOnTop = bottom)),
+                Step.Do(Effect.Move(bottom, Destination(Zone.Library, libraryPosition = -1))))
             return listOf(
                 Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Fixed(seen), fromTop = true), bind = "seen", players = Players.You)),
                 one(Objects.Bound("seen"), "toHand"),
                 Step.Do(Effect.Move(Objects.Bound("toHand"), Destination(Zone.Hand))),
-                one(rest, second),
-                Step.Do(Effect.Move(Objects.Bound(second), secondTo)),
-                Step.Do(if (m.groupValues[3] == "exile one of them") Effect.Move(last, Destination(Zone.Exile), postBind = "exiled")
-                    else Effect.Move(last, place(m.groupValues[3]).second)))
+                one(rest, second)) + when {
+                    m.groupValues[3] == "exile one of them" -> listOf(Step.Do(Effect.Move(Objects.Bound(second), secondTo)),
+                        Step.Do(Effect.Move(last, Destination(Zone.Exile), postBind = "exiled")))
+                    secondTo.zone == Zone.Graveyard && !m.groupValues[3].endsWith("graveyard") -> placed(last, Objects.Bound(second))
+                    secondTo.zone != Zone.Graveyard && m.groupValues[3].endsWith("graveyard") -> placed(Objects.Bound(second), last)
+                    else -> listOf(Step.Do(Effect.Move(Objects.Bound(second), secondTo)), Step.Do(Effect.Move(last, place(m.groupValues[3]).second)))
+                }
         }
         // woe chunk 09r: also "You may cast the exiled card this turn." (cast only: not a land, CR 305.9)
         if (sentence == "You may play the exiled card this turn." || sentence == "You may cast the exiled card this turn.") {
@@ -17162,7 +17168,8 @@ internal class Sentences(
             val inner = Context()
             val steps = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", inner)?.takeIf { inner.targets.isEmpty() } ?: return null
             return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.Upkeep, whose = PlayerFilter.Any)),
-                Instructions(steps = steps))))
+                // ktk sweep: that turn's only: not another upkeep of this turn, nor a later turn's when the next has none (CR 603.7b, 614.10a)
+                Instructions(steps = steps), duration = arcanum.api.Duration.UntilEndOfNextTurnOf(Players.Each(PlayerFilter.Any)), laterTurn = true)))
         }
         // chunk 20: "Put this artifact on top of its owner's library."
         PUT_SELF_ON_TOP.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
@@ -18311,6 +18318,12 @@ internal class Sentences(
         }
     }
 
+    /** Whether X in an ability with [trigger] is the X chosen for this spell: it triggers on this spell being cast (CR 107.3i) or on the permanent it
+     * became entering (CR 107.3m). */
+    private fun readsTheSpellsX(trigger: arcanum.api.Trigger.On): Boolean =
+        trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) ||
+            trigger.events == listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Self), PlayerFilter.You))
+
     /** gtc: the Gatecrash and Dragon's Maze sentence rules, tried near the end of [effect]: null when none reads [sentence]. */
     private fun gtcEffect(sentence: String, context: Context): List<Step>? {
         // the specific wordings first, then the general "gains … until end of turn and … this turn"
@@ -19133,18 +19146,21 @@ internal class Sentences(
         // names, choose one of them at random and put that card into your hand. Shuffle the rest into your library."
         Gtc.SEARCH_N_AND_REVEAL.matchEntire(sentence)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
+            context.seen = "found"
             return listOf(Step.Do(Effect.Search(Players.You, Filters.noun(m.groupValues[2]) ?: return null, max = Value.Fixed(n), reveal = true,
                 zones = listOf(Zone.Library), bind = "found", searcher = Players.You)))
         }
         Gtc.IF_DIFFERENT_NAMES_RANDOM_INTO_HAND.matchEntire(sentence)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
+            context.picked = "picked"
             return listOf(Step.If(arcanum.api.Condition.Compare(Value.CountDiffering(Objects.Bound("found"), arcanum.api.SharedQuality.Name),
                 arcanum.api.Comparison.AtLeast, Value.Fixed(n)), then = listOf(
                 Step.Bind(Objects.Random(Objects.Bound("found"), Value.Fixed(1)), "picked"),
                 Step.Do(Effect.Move(Objects.Bound("picked"), Destination(Zone.Hand))))))
         }
-        if (sentence == "Shuffle the rest into your library.") return listOf(
-            Step.Do(Effect.Move(Objects.Except(Objects.Bound("found"), Objects.Bound("picked")), Destination(Zone.Library))),
+        // m15 chunk 11: the rest of the cards the sentences before it found or revealed, but the one they picked (CR 608.2c)
+        if (sentence == "Shuffle the rest into your library." && context.seen != null && context.picked != null) return listOf(
+            Step.Do(Effect.Move(Objects.Except(Objects.Bound(context.seen!!), Objects.Bound(context.picked!!)), Destination(Zone.Library))),
             Step.Do(Effect.Shuffle(Players.You)))
         // gtc chunk 11: "This Aura's controller sacrifices it, then draws two cards." (the activating opponent isn't "you")
         // snc fixes: in an ability the Aura grants, "<Aura>'s controller sacrifices it" sacrifices the Aura itself, the nearest object the
@@ -19956,6 +19972,9 @@ internal class Sentences(
             ?: text.takeIf { it.startsWith("Each ") }?.let { Filters.noun(it.removePrefix("Each ")) })?.let { Objects.Each(it) }
     }
 
+    /** m15 fixes: "loses [keyword]": of a keyword with a quality ("protection from black", "islandwalk") only that one (CR 702.16g, 702.14a). */
+    private fun losing(keyword: arcanum.api.Keyword): Mechanic = Mechanic.LoseAbilities(keyword.kind, quality = keyword.quality)
+
     /** gtc chunk 01: the rules a continuous effect gives ("gains flying", "gets +2/+0", "can't block", "can't be blocked
      * by creature tokens"). */
     private fun gtcPredicate(text: String): List<Mechanic>? {
@@ -19964,7 +19983,7 @@ internal class Sentences(
             return listOf(Mechanic.GainAbilities(keywords))
         }
         // mkm chunk 09: "loses defender" (layer 6, CR 613.1f)
-        Gtc.LOSE_KEYWORD.matchEntire(text)?.let { m -> OracleParser.keyword(m.groupValues[1])?.let { return listOf(Mechanic.LoseAbilities(it.kind)) } }
+        Gtc.LOSE_KEYWORD.matchEntire(text)?.let { m -> OracleParser.keyword(m.groupValues[1])?.let { return listOf(losing(it)) } }
         Gtc.GET_PT.matchEntire(text)?.let { m ->
             return listOf(Mechanic.ModifyPowerToughness(xOrChange(m.groupValues[1]) ?: return null, xOrChange(m.groupValues[2]) ?: return null))
         }
@@ -19977,7 +19996,7 @@ internal class Sentences(
         // isd chunk 06: "loses defender" (CR 613.1f)
         Isd.LOSES_KEYWORDS.matchEntire(text)?.let { m ->
             val keywords = m.groupValues[1].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) }
-            if (keywords.all { it != null }) return keywords.map { Mechanic.LoseAbilities(it!!.kind) }
+            if (keywords.all { it != null }) return keywords.map { losing(it!!) }
         }
         // rna chunk 01: "can block an additional creature this turn" (CR 509.1a)
         Rna.CAN_BLOCK_ADDITIONAL.matchEntire(text)?.let { m ->
@@ -21396,7 +21415,7 @@ internal class Sentences(
             if (has?.contains(null) == true || loses?.contains(null) == true) return null
             val mechanics = listOfNotNull<Mechanic>(bonus?.let { Mechanic.ModifyPowerToughness(Value.Fixed(it.toInt()), Value.Fixed(m.groupValues[2].toInt())) }) +
                 listOfNotNull(has?.let { Mechanic.GainAbilities(it.filterNotNull()) }) +
-                loses.orEmpty().filterNotNull().map { Mechanic.LoseAbilities(it.kind) }
+                loses.orEmpty().filterNotNull().map(::losing)
             return Ability.Static(mechanics, affects = Affected.Objects(Objects.AttachedTo(of = Objects.Self)))
         }
         // blb chunk 02: "You control enchanted creature." (layer 2, CR 613.1b)
@@ -26895,7 +26914,7 @@ internal class Sentences(
             val filter = Filters.all(Filters.noun(m.groupValues[1].removeSuffix("s").lowercase()) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             // otj chunk 12: "lose first strike and double strike" (each keyword lost, CR 613.1f)
             val mechanics = if (m.groupValues[5].isNotEmpty()) m.groupValues[5].split(LazyRegexes.AND_LIST).map { k ->
-                Mechanic.LoseAbilities((OracleParser.keyword(k.trim()) ?: return null).kind)
+                losing(OracleParser.keyword(k.trim()) ?: return null)
             } else listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[3]) ?: return null, ptChange(m.groupValues[4]) ?: return null))
             return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Each(filter)), arcanum.api.Duration.EndOfTurn)))
         }
@@ -28280,8 +28299,8 @@ internal class Sentences(
         // "Permanents your opponents control lose hexproof and indestructible until end of turn." (layer 6)
         Tla.LOSE_KEYWORDS_UNTIL_EOT.matchEntire(sentence)?.let { m ->
             val objects = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
-            val kinds = m.groupValues[2].split(" and ").map { OracleParser.keyword(it)?.kind ?: return null }
-            return listOf(tlaUntilEndOfTurn(Objects.Each(objects), *kinds.map { Mechanic.LoseAbilities(it) }.toTypedArray()))
+            val lost = m.groupValues[2].split(" and ").map { losing(OracleParser.keyword(it) ?: return null) }
+            return listOf(tlaUntilEndOfTurn(Objects.Each(objects), *lost.toTypedArray()))
         }
         // "create a 2/1 colorless Construct artifact creature token with flying named Ballistic Boulder that's tapped and attacking. Sacrifice that
         // token at the beginning of the next end step." (CR 111.4, 508.4, 603.7)
@@ -31058,9 +31077,9 @@ internal class Sentences(
         // bro chunk 08: Surge Engine, 'This creature loses defender and gains "This creature can't be blocked."' (no end: for as long as it is
         // on the battlefield, CR 611.2a)
         Bro.LOSES_KEYWORD_AND_GAINS_QUOTED.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val lost = OracleParser.keyword(m.groupValues[2])?.kind ?: return@let
+            val lost = OracleParser.keyword(m.groupValues[2])?.let(::losing) ?: return@let
             val granted = Sentences(setOf("this creature", "this permanent")).line(m.groupValues[3]) ?: return@let
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.LoseAbilities(lost), Mechanic.GainAbilities(listOf(granted))),
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(lost, Mechanic.GainAbilities(listOf(granted))),
                 arcanum.api.Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
         }
         // bro chunk 08: "This creature becomes blue and has base power and toughness 5/4." (layers 5 and 7b, CR 613.1e, 613.4b; no end)
@@ -31201,6 +31220,8 @@ internal class Sentences(
             fun exile(bind: String) = Step.Do(Effect.Move(Objects.LibraryCards(Players.You, n, fromTop = true), Destination(Zone.Exile, faceDown = true), postBind = bind))
             return listOf(exile("first pile"), exile("second pile"),
                 Step.Do(Effect.LookAt(Objects.Union(listOf(first, second)), Players.You)),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Union(listOf(first, second)))), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Choose(arcanum.api.Choice.Option(listOf("first", "second")), bind = "face up", chooser = Players.You),
                 Step.If(arcanum.api.Condition.Chose("face up", "first"), then = listOf(Step.Do(Effect.Reveal(first))), otherwise = listOf(Step.Do(Effect.Reveal(second)))),
                 Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),
@@ -34329,9 +34350,12 @@ internal class Sentences(
             context.picked = "kept"
             val first = if (m.groupValues[4] == "into your hand") Destination(Zone.Hand) else Destination(Zone.Library, libraryPosition = 0)
             val rest = if (m.groupValues[5] == "into your graveyard") Destination(Zone.Graveyard) else Destination(Zone.Library, libraryPosition = -1, randomOrder = true)
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, min = Value.Fixed(min), max = n?.let { Value.Fixed(it) }, from = Objects.Bound(seen)), bind = "kept", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("kept"), first)),
-                Step.Do(Effect.Move(Objects.Except(Objects.Bound(seen), Objects.Bound("kept")), rest)))
+            val kept = Step.Do(Effect.Move(Objects.Bound("kept"), first))
+            val others = Effect.Move(Objects.Except(Objects.Bound(seen), Objects.Bound("kept")), rest)
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, min = Value.Fixed(min), max = n?.let { Value.Fixed(it) }, from = Objects.Bound(seen)), bind = "kept", chooser = Players.You)) +
+                // cr 51, CR 701.24g: at once, so a shuffle that replaces a card going to the graveyard leaves out those for the top
+                if (first.zone == Zone.Library && rest.zone == Zone.Graveyard) listOf(Step.Do(others.copy(keptOnTop = Objects.Bound("kept"))), kept)
+                    else listOf(kept, Step.Do(others))
         }
         // dmu chunk 07: after a reveal, "Put a land card from among them into your hand and the rest on the bottom of your library in a random
         // order." (one if there is one, CR 609.3; the rest is every other card revealed)
@@ -36058,6 +36082,8 @@ internal class Sentences(
             val exiled = Objects.Bound("exiled")
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(1), zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(exiled)), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Do(Effect.Shuffle(Players.You)),
                 Step.If(condition, then = listOf(Step.Pay(steps = listOf(Step.Do(Effect.Cast(exiled, PlayKind.Cast, withoutPaying = true, caster = Players.You,
                     resultingSpell = ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Value.Fixed(m.groupValues[3].toInt()))))), payer = Players.You, bind = "cast"))),
@@ -36709,6 +36735,8 @@ internal class Sentences(
                 Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Fixed(seen), fromTop = true), bind = "seen", players = Players.You)),
                 Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
                 Step.Pay(steps = listOf(Step.Do(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, resultingSpell = spell, caster = Players.You))),
                     payer = Players.You, bind = "cast"),
@@ -37057,6 +37085,8 @@ internal class Sentences(
             val card = Filters.noun(m.groupValues[1]) ?: return@let
             return listOf(Step.Do(Effect.Search(Players.You, card, max = Value.Fixed(1), zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled"))),
                 Step.Do(Effect.Shuffle(Players.You)))
         }
@@ -39923,6 +39953,8 @@ internal class Sentences(
                 Step.Do(Effect.LookAt(Objects.LibraryCards(playerOf, Value.Fixed(seen), fromTop = true), bind = "seen", players = Players.You)),
                 Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(n), Value.Fixed(n), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                // ktk fixes, CR 406.3: they looked at it, so they may go on looking while it stays exiled
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, how, holder = PlayerFilter.You, manaAsAnyColor = true)),
                     Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely)))
@@ -47246,7 +47278,7 @@ internal class Sentences(
         Ltr.THAT_CREATURE_LOSES_UNTIL_EOT.matchEntire(sentence)?.let { m ->
             val target = context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: return@let
             val keyword = OracleParser.keyword(m.groupValues[1].replaceFirstChar { it.uppercase() }) ?: return@let
-            return listOf(ltrUntilEndOfTurn(target, Mechanic.LoseAbilities(keyword.kind)))
+            return listOf(ltrUntilEndOfTurn(target, losing(keyword)))
         }
         // ltr chunk 08: "create fourteen Treasure tokens" (a count the other rules don't read)
         Ltr.CREATE_N_PREDEFINED_TOKENS.matchEntire(sentence)?.let { m ->

@@ -26,7 +26,7 @@ class Departed private constructor(private val entries: Map<ObjectId, Entry>,
     class Entry(val obj: GameObject, val seen: ObjectSnapshot?, val event: String) {
         /** Its name as it was (after layers when [seen] has it), or null. */
         val name: String? get() = seen?.characteristics?.name?.takeIf { it.isNotEmpty() }
-            ?: obj.definition?.faces?.getOrNull(obj.face)?.name?.takeIf { it.isNotEmpty() }
+            ?: obj.shownFace?.name?.takeIf { it.isNotEmpty() }
     }
 
     /** [id]'s record, or null. */

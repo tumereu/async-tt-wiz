@@ -5,7 +5,7 @@ internal object M15 {
     // m15 chunk 02: Spectra Ward: "Enchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras."
     val EFFECT_DOESNT_REMOVE_AURAS = Regex("""(.+\.) This effect doesn't remove Auras\.""")
 
-    // m15 chunk 03: Avarice Amulet: "target opponent gains control of this Equipment."
+    // m15 chunk 03: Avarice Amulet: "target opponent gains control of this Equipment."; Humble Defector (frf): "Target opponent gains control of this creature."
     val TARGET_PLAYER_GAINS_CONTROL_OF_THIS = Regex("""([Tt]arget (?:opponent|player)) gains control of (.+)\.""")
 
     // m15 chunk 03: Haunted Plate Mail: "Until end of turn, this permanent becomes a 4/4 Spirit artifact creature that's no longer an Equipment."

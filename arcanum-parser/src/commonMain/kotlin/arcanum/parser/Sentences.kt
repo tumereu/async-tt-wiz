@@ -2974,6 +2974,20 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.LabelUsesPerTurn(label, 2)), affects = arcanum.api.Affected.Objects(Objects.Each(filter)),
                 condition = arcanum.api.Condition.YourTurn)
         }
+        return bngStatic(line)
+    }
+
+    /** Static abilities of Born of the Gods (bng) wordings. */
+    private fun bngStatic(line: String): Ability? {
+        // bng chunk 02: "This creature and enchanted creature each get +1/+1 for each creature you control and +1/+1 for each Aura you control."
+        // (counted all the time, CR 611.3a, 613.4c)
+        Bng.SELF_AND_ATTACHED_GET_FOR_EACH.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val first = perEach(m.groupValues[4]) ?: return null
+            val second = m.groupValues[7].takeIf { it.isNotEmpty() }?.let { perEach(it) ?: return null }
+            fun bonus(a: String, b: String) = times(first, a.toInt()).let { if (second == null) it else Value.Sum(listOf(it, times(second, b.toInt()))) }
+            return Ability.Static(listOf(Mechanic.ModifyPowerToughness(bonus(m.groupValues[2], m.groupValues[5]), bonus(m.groupValues[3], m.groupValues[6]))),
+                affects = Affected.Objects(Objects.Union(listOf(Objects.Self, Objects.AttachedTo(Objects.Self)))))
+        }
         return null
     }
 
@@ -14180,6 +14194,9 @@ internal class Sentences(
                 val named = context.previous?.let { (from, _) -> context.targets.drop(from).singleOrNull { it.what is TargetKind.Objects } }
                 if (named != null && (outerIt == null || outerIt is Objects.EventObject) &&
                     !(m.groupValues[1].startsWith("that creature ") && context.that != null && noCreatureSlot(named)) /* bfz sweep */) context.it = Objects.Target(named.name)
+                // bng chunk 02: "This creature gets +1/+0 until end of turn. If it's an Aura, enchanted creature gets +1/+0 until end of turn instead."
+                // (the only object the sentence before names is this one, so "it" is this permanent, as the ability resolves, CR 608.2c, 608.2h)
+                else if (named == null && outerIt == null && ((effect as? Effect.ApplyMechanics)?.affects as? Affected.Objects)?.objects == Objects.Self) context.it = Objects.Self
                 itCondition(m.groupValues[1], context)
             } ?: run { context.it = outerIt; return null }
             // chunk 35: "create two of those tokens instead": the same token, another number
@@ -22681,8 +22698,10 @@ internal class Sentences(
         // rtr chunk 06: "All creatures able to block this creature do so." (a blocking requirement, CR 509.1c)
         // dmr chunk 02: also "All creatures able to block enchanted creature do so."
         Rtr.ALL_ABLE_TO_BLOCK_DO_SO.matchEntire(line)?.let { m ->
-            val lure = if (isSelf(m.groupValues[1])) Objects.Self else attachedSubject(m.groupValues[1]) ?: return@let
-            return Ability.Static(listOf(Mechanic.MustBlock(ObjectFilter.Is(lure))), affects = Affected.Objects(Objects.Each(ObjectFilter.Type(CardType.Creature))))
+            // bng chunk 02: also "All creatures able to block this creature or enchanted creature do so." (whichever of the two attacks)
+            val lure = if (isSelf(m.groupValues[1])) ObjectFilter.Is(Objects.Self)
+                else attachedSubject(m.groupValues[1])?.let { ObjectFilter.Is(it) } ?: Events.selfOrAttached(m.groupValues[1], self) ?: return@let
+            return Ability.Static(listOf(Mechanic.MustBlock(lure)), affects = Affected.Objects(Objects.Each(ObjectFilter.Type(CardType.Creature))))
         }
         // rtr chunk 06: "During turns other than yours, tapped creatures you control have hexproof."
         Rtr.DURING_OTHER_TURNS_HAVE.matchEntire(line)?.let { m ->

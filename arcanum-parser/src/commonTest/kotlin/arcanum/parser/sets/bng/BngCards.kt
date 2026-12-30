@@ -245,3 +245,15 @@ fun mayPay(mana: String, vararg then: Step): Array<Step> =
 fun enchantmentCreatureToken(subtype: String, color: Color, power: Int, toughness: Int, vararg abilities: Ability): TokenSpec =
     creatureToken(subtype, listOf(color), power, toughness, abilities.toList(), types = listOf(CardType.Enchantment, CardType.Creature))
 fun regenerate(objects: Objects): Step = Step.Do(Effect.Action(KeywordAction.Regenerate(objects)))
+
+// ---- Bestow (CR 702.103)
+
+/** "Bestow {3}{W} (...)" */
+fun bestow(mana: String): Ability = Keyword.Bestow(manaCost(mana))
+/** The line of [bestow] as printed. */
+fun bestowLine(mana: String): String =
+    "Bestow $mana (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)"
+/** "Enchanted creature gets/has ..." */
+fun enchantedCreature(vararg mechanics: Mechanic): Ability = static(*mechanics, affects = enchanted)
+/** "this creature or enchanted creature" */
+val selfOrEnchanted: ObjectFilter = or(ObjectFilter.Is(Objects.Self), ObjectFilter.Is(enchanted))

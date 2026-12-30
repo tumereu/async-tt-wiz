@@ -97,12 +97,22 @@ internal object Replacements {
             val instructions = instructionsOf(item.ability)
             fun own(r: Mechanic.Replacement, named: arcanum.engine.state.Bindings, key: String) =
                 Replacement(r, controller, item.source, named, null, own = true, key = "own:${item.id}:$key", text = arcanum.engine.decision.Texts.of(item.ability))
+            // cr 34, cr 54, CR 614.15, 700.2d, 702.47d: those of a chosen mode (a fused spell's half) and of a card spliced onto it read their own part's targets
+            fun ofPart(replacements: List<Mechanic.Replacement>, key: String, vararg slots: Pair<List<arcanum.api.TargetSlot>, (String) -> String>): List<Replacement> {
+                if (replacements.isEmpty()) return emptyList()
+                val named = slots.fold(names) { all, (targets, keyOf) -> targets.fold(all) { n, slot ->
+                    n.with(slot.name, arcanum.engine.state.NamedValue.Targets(item.targets[keyOf(slot.name)].orEmpty())) } }
+                return replacements.mapIndexed { i, r -> own(r, named, "$key:$i") }
+            }
+            val parts = instructions?.let { arcanum.engine.casting.Targets.splicedParts(it) }.orEmpty()
             instructions?.replacements.orEmpty().mapIndexed { i, r -> own(r, names, "$i") } +
-                // cr 34, CR 702.47d: a spliced card's reads its own targets
-                instructions?.spliced.orEmpty().flatMapIndexed { at, part ->
-                    val named = part.targets.fold(names) { n, slot ->
-                        n.with(slot.name, arcanum.engine.state.NamedValue.Targets(item.targets[arcanum.engine.casting.Targets.splicedKey(at, slot.name)].orEmpty())) }
-                    part.replacements.mapIndexed { i, r -> own(r, named, "splice$at:$i") }
+                item.modes.flatMapIndexed { at, index ->
+                    val mode = instructions?.modes?.options?.getOrNull(index)?.instructions ?: return@flatMapIndexed emptyList()
+                    ofPart(mode.replacements, "mode$at", mode.targets to { name -> arcanum.engine.casting.targetKey(instructions, item.modes, at, name) })
+                } +
+                parts.flatMap { part ->
+                    val text = parts.first { it.position == part.text }
+                    ofPart(part.instructions.replacements, "splice${-1 - part.position}", text.instructions.targets to text::key, part.instructions.targets to part::key)
                 }
         }.orEmpty()
         val keys = Keys()

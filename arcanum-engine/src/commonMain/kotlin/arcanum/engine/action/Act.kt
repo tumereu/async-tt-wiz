@@ -67,6 +67,15 @@ internal class Asker(
         return given.removeAt(at).answer
     }
 
+    /** cr 54, CR 702.132a, 800.4f: what [player], who left the game since, had paid to assist with the spell [source]; null when it wasn't paid yet. */
+    fun assisted(player: arcanum.engine.state.PlayerId, source: arcanum.engine.state.ObjectId?): arcanum.engine.decision.Assisting? {
+        val at = given.indexOfFirst { it.spent != null && it.question.player == player && it.question.source == source }
+        if (at < 0) return null
+        val paid = given.removeAt(at)
+        val amount = (paid.question as Decision.ManaPayment).cost.symbols.sumOf { (it as? arcanum.api.ManaSymbol.Generic)?.amount ?: 0 }
+        return arcanum.engine.decision.Assisting(player, amount, emptyList(), paid.spent)
+    }
+
     fun ask(decision: (DecisionId) -> Decision): Answer {
         val id = nextId()
         val answer = answers.getOrNull(used) ?: throw NeedDecision(decision(id))
@@ -275,6 +284,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         // cr 49: what was asked, of the player who was to decide it, whoever answered
         recorder.asked?.add(Answer.Given(decision(id), answer))
         return answer
+    }
+
+    /** cr 54: [player]'s payment to assist with the spell [source] is made, with [spent]: noted with their answer ([Answer.Given.spent]). */
+    fun assisted(player: PlayerId, source: ObjectId?, spent: List<arcanum.engine.state.ManaUnit>) {
+        val asked = recorder.asked ?: return
+        val at = asked.indexOfLast { it.question is Decision.ManaPayment && it.question.player == player && it.question.source == source }
+        if (at >= 0) asked[at] = asked[at].copy(spent = spent)
     }
 
     private fun askNow(decision: (DecisionId) -> Decision): Answer {

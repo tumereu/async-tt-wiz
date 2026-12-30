@@ -300,6 +300,10 @@ internal object Casting {
         // cr 52, CR 800.4f: nor one asked to assist who has left since: what was answered can't be answered again
         fun blocked(why: String, plan: Plan? = null): ObjectId? = if (another() && plan?.assistingLeft != true) throw IllegalArgumentException(why) else cannot(why)
         while (true) {
+            // cr 54, CR 800.4f: a player who assisted and left since, once the spell was paid for: their part stays paid
+            Plan(act.state, c).takeIf { it.assistingLeft }?.let { plan ->
+                act.asker.assisted(c.choices.assist!!.player!!, plan.sourceId)?.let { c = c.copy(choices = c.choices.copy(assist = it)) }
+            }
             val plan = Plan(act.state, c)
             val q = plan.next()
             // isd: an unpayable cost (CR 118.6) can't be paid either

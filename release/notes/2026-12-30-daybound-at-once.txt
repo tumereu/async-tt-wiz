@@ -1,0 +1,1 @@
+3: Rules fix: werewolves with daybound and nightbound now transform the moment they should, even in the middle of a spell or as they phase in.

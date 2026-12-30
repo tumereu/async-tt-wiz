@@ -147,7 +147,7 @@ internal data class PlannedMove(
 }
 
 /** cr 20: [move]: the card components' own move (CR 731.3e); [then]: what follows in each "instead" that made it, which knows them by a name. */
-internal class CardsApart(val move: PlannedMove, val then: List<Triple<Replacement, TriggerEvent, arcanum.api.Effect.Move>>)
+internal class CardsApart(val move: PlannedMove, val then: List<Pair<Actions.GoesOn, TriggerEvent>>)
 
 /** cr 04: what [Actions.move] moved: old id → new id of each object, and the other cards a merged or melded permanent became ([parts], by the
  * permanent's old id). An effect that finds the new object finds [all] of them (CR 713.8c, 731.3c). */
@@ -265,10 +265,20 @@ internal object Actions {
             // rtr chunk 06: the proposed move names its cause, for "a spell or ability an opponent controls causes you to discard"
             val proposed = { m: PlannedMove -> Changes.move(act.state, listOf(m.id), m.to, meanings = m.meanings).let { c ->
                 if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) } }
+            // cr 57, CR 616.1, 731.3e: a replacement of a "card" that applies only to the components of a token that are cards is one of the choices
+            val withCards = o.zone == Zone.Battlefield && tokenWithCards(o)
+            val asCards by lazy { testedAsCards(act, pm.id) }
+            val toCards = mutableSetOf<String>()
+            fun cardsTested(m: PlannedMove) = withCards && m.cards == null && m.to != Zone.Battlefield
+            fun onlyCards(r: Replacement, m: PlannedMove) = cardsTested(m) && Replacements.matches(act, r, proposed(m)).isEmpty()
             Replacements.apply(
                 act, cause, pm, affected = act.controllerOf(pm.id) ?: o.owner, about = pm.id,
                 proposed = proposed,
                 modify = { m, r, instance ->
+                    if (onlyCards(r, m)) {
+                        toCards += r.key
+                        return@apply m.copy(cards = modifyMove(act, m, r, linked)?.let { moved -> CardsApart(moved, listOfNotNull(goingOn[r.key]?.let { it to instance })) })
+                    }
                     goingOn[r.key]?.moves?.add(m.id to instance)
                     // cr 54, CR 616.1c, d, f: whether it enters back face up at night is judged as the copy it enters as
                     modifyMove(act, m, r, linked, asEntering)?.let { now -> if (now.copyOf == m.copyOf || now.to != Zone.Battlefield) now
@@ -276,10 +286,10 @@ internal object Actions {
                 },
                 instead = { r, instance -> insteads += r to instance },
                 linked = linked,
-                board = asEntering,
+                board = { m -> if (cardsTested(m)) asCards else asEntering(m) },
                 // CR 701.19c: "can't be regenerated"
                 // cr 54, CR 707.2: entering as a copy it has none of its back face's either
-                skip = { r, m -> r.key.startsWith("back:") && (m.copyOf != null || !backUp(o, m)) || isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
+                skip = { r, m -> cardsTested(m) && r.mechanic.instead != null && goesOn(act, r, m.id) == null && onlyCards(r, m) || r.key.startsWith("back:") && (m.copyOf != null || !backUp(o, m)) || isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
                     m.to == Zone.Battlefield && !r.own && prohibited(m, prohibitions, asEntering) || lost(r, m) ||
@@ -299,7 +309,7 @@ internal object Actions {
                     } ?: r },
                 used = used,
                 // emn, CR 603.11, 702.35a: madness's "when this card is exiled this way" only if it is: another replacement may put it elsewhere after it
-                stands = { r, m -> sendsTo(r)?.let { it.to.zone == m?.to } ?: true },
+                stands = { r, m -> sendsTo(r)?.let { it.to.zone == (if (r.key in toCards) m?.cards?.move else m)?.to } ?: true },
             )?.let { m -> m.copy(cards = cardsApart(act, cause, o, m, proposed, linked, used, eventUses)) }
         } } finally { act.changingZones = outerChanging }
         Replacements.endEvent(act, eventUses)
@@ -386,33 +396,33 @@ internal object Actions {
 
     /**
      * CR 731.3e: [m] moves [o], a merged permanent that is a token: the replacements of a "card" being put into that zone, which don't apply to
-     * the permanent, applied to its components that are cards; null when none does. An "exile it instead" with more instructions moves them as
-     * its first instruction says, the rest following ([cardsMoved]).
+     * the permanent, applied to its components that are cards, on from what one chosen before those of the permanent made of it ([PlannedMove.cards]); null when
+     * none does. An "exile it instead" with more instructions moves them as its first instruction says, the rest following ([cardsMoved]).
      */
     private fun cardsApart(act: Act, cause: Cause?, o: GameObject, m: PlannedMove, proposed: (PlannedMove) -> Change, linked: MutableList<WaitingTrigger>,
         used: MutableSet<String>, eventUses: MutableSet<EffectId>): CardsApart? {
         if (o.zone != Zone.Battlefield || m.to == Zone.Battlefield || !tokenWithCards(o)) return null
-        val asCards = object : arcanum.engine.query.Board by act.board() {
-            override fun testedAsCard(id: ObjectId) = id == m.id
-        }
-        val then = mutableListOf<Triple<Replacement, TriggerEvent, arcanum.api.Effect.Move>>()
-        fun insteadMove(r: Replacement): arcanum.api.Effect.Move? = ((r.mechanic.instead?.steps?.firstOrNull() as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.Move)
-            ?.takeIf { it.objects == Objects.EventObject(arcanum.api.EventRole.Before) || it.objects == Objects.EventObject(arcanum.api.EventRole.Object) }
+        val asCards = testedAsCards(act, m.id)
+        val then = m.cards?.then.orEmpty().toMutableList()
+        val goes = HashMap<String, GoesOn>()
+        val start = m.cards?.move ?: m
         val moved = Replacements.apply(
-            act, cause, m, affected = act.controllerOf(m.id) ?: o.owner, about = m.id, proposed = proposed,
+            act, cause, start, affected = act.controllerOf(m.id) ?: o.owner, about = m.id, proposed = proposed,
             modify = { now, r, instance ->
-                val instead = insteadMove(r)
-                if (instead == null) modifyMove(act, now, r, linked)
-                else {
-                    then += Triple(r, instance, instead)
-                    modifyMove(act, now, r.copy(mechanic = r.mechanic.copy(modify = listOf(Modification.ChangeDestination(instead.to)))), linked)
-                }
+                goes[r.key]?.let { then += it to instance }
+                modifyMove(act, now, r, linked)
             },
             instead = { _, _ -> }, linked = linked, board = { asCards },
-            skip = { r, _ -> r.mechanic.instead != null && insteadMove(r) == null || Replacements.matches(act, r, proposed(m)).isNotEmpty() },
+            skip = { r, _ -> r.mechanic.instead != null && goesOn(act, r, m.id) == null || Replacements.matches(act, r, proposed(m)).isNotEmpty() },
+            adjust = { r, _ -> goesOn(act, r, m.id)?.let { on -> r.copy(mechanic = r.mechanic.copy(instead = null, modify = listOf(goes.getOrPut(r.key) { on }.to)), rest = on.rest) } ?: r },
             used = used, eventUses = eventUses, stands = { r, now -> sendsTo(r)?.let { it.to.zone == now?.to } ?: true },
-        ) ?: return null
+        ) ?: return m.cards
         return if (moved === m) null else CardsApart(moved, then)
+    }
+
+    /** The board on which [permanent], a merged permanent that is a token, is tested for its components that are cards (CR 731.3e). */
+    private fun testedAsCards(act: Act, permanent: ObjectId): arcanum.engine.query.Board = object : arcanum.engine.query.Board by act.board() {
+        override fun testedAsCard(id: ObjectId) = id == permanent
     }
 
     /** CR 731.3e: once the cards among [became] (what a merged permanent became) have moved by [cards]: they are remembered, and the rest of each
@@ -420,12 +430,8 @@ internal object Actions {
     private fun cardsMoved(act: Act, cards: CardsApart, became: List<ObjectId>) {
         val ids = became.filter { id -> act.state.obj(id)?.let { !it.isToken && it.zone == cards.move.to } == true }
         cards.move.rememberedBy.forEach { (keeper, key) -> ids.forEach { remember(act, keeper, key, it) } }
-        cards.then.forEach { (r, instance, instead) ->
-            val rest = r.mechanic.instead!!.steps.drop(1)
-            val scope = Scope(act, Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(r, r.mechanic.instead!!.steps)), r.names, instance)
-            instead.postBind?.let { scope.bind(it, NamedValue.Objects(ids)) }
-            if (act.replacing.add(r.key)) try { Steps.run(scope, rest) } finally { act.replacing.remove(r.key) }
-        }
+        cards.then.forEach { (on, instance) -> doInstead(act, on.r) { cause ->
+            listOf(Scope(act, cause, on.r.names, instance)).onEach { scope -> scope.bind(on.name, NamedValue.Objects(ids)); Steps.run(scope, on.rest) } } }
     }
 
     /** CR 731.3e: [move] of a merged permanent that is a token with its components that are cards moved by [cards] instead; the token components go
@@ -533,18 +539,23 @@ internal object Actions {
      * event (CR 603.2c).
      */
     private fun sagasEnter(act: Act, cause: Cause?, entered: List<ObjectId>) = act.recorder.countersTogether {
+        // cr 57, CR 101.4, 616.1: the active player says a number for each of theirs first, then each other player in turn order
+        val order = act.state.apnap()
         entered.filter { !lostAllAbilities(act.view()[it]) }.filter { act.state.obj(it)?.zone == Zone.Battlefield && act.view()[it]?.characteristics?.subtypes?.any { s -> s.name == "Saga" } == true }
-            .forEach { saga ->
+            .sortedBy { saga -> order.indexOf(act.controllerOf(saga)).let { if (it < 0) order.size else it } }
+            .map { saga ->
                 val chars = act.view()[saga]?.characteristics
                 val final = chars?.abilities.orEmpty().mapNotNull { ((it.ability as? arcanum.api.Ability.Triggered)?.trigger as? arcanum.api.Trigger.Chapter)
                     ?.chapters?.maxOrNull() }.maxOrNull()
                 val readAhead = chars?.hasKeyword(arcanum.api.Keyword.ReadAhead) == true && final != null && final > 1
                 val controller = act.controllerOf(saga) ?: act.state.objOrThrow(saga).owner
-                val lore = if (readAhead) act.chooseNumber(controller, saga, 1, final) else 1
+                Triple(saga, controller, if (readAhead) act.chooseNumber(controller, saga, 1, final) else null)
+            }.forEach { (saga, controller, number) ->
+                val lore = number ?: 1
                 // cr 52, CR 122.6a: its controller puts them, whoever controls the effect it enters by
                 val put = putCounters(act, cause ?: Cause(controller, saga, key = "enters:$saga"), TargetRef.Object(saga), CounterKind.Lore, lore, putter = controller)
                 val token = if (act.state.obj(saga)?.isToken == true) " token" else ""
-                act.recorder.notes += "Saga$token $saga (${chars?.name}) entered with $put lore counter(s) of $lore${if (readAhead) " chosen (read ahead)" else ""} " +
+                act.recorder.notes += "Saga$token $saga (${act.view()[saga]?.characteristics?.name}) entered with $put lore counter(s) of $lore${if (number != null) " chosen (read ahead)" else ""} " +
                     "(CR 715.3a, b)"
             }
     }
@@ -591,23 +602,27 @@ internal object Actions {
      * it can legally enchant that, else to the object or player its controller chooses as it enters, without targeting, among those
      * it can legally enchant (its enchant abilities, protection, not what enters with it); with nothing legal it doesn't enter. An
      * Equipment or Fortification that is not an Aura enters unattached unless it can legally be attached to what is named. Any other
-     * permanent enters unattached. [board] sees the entering permanent when it is a token not yet created.
+     * permanent enters unattached. [board] sees the entering permanent when it is a token not yet created. cr 57, CR 303.4f, 614.12: whether it is a
+     * creature, an Aura or an Equipment is judged as it will be [there], attached to the host given, with the continuous effects in force; null: as [face] says.
      */
     internal fun entering(
         act: Act, id: ObjectId, controller: PlayerId, face: arcanum.api.FaceDefinition, named: TargetRef?,
-        board: arcanum.engine.query.Board = act.board(),
+        board: arcanum.engine.query.Board = act.board(), there: (TargetRef?) -> arcanum.engine.view.Characteristics? = { null },
     ): Entering {
-        val aura = CardType.Enchantment in face.types && face.subtypes.any { it.name == "Aura" }
+        val will = if (named != null || face.subtypes.any { it.name == "Aura" }) there(named) else null
+        val types = will?.types ?: face.types
+        val subtypes = will?.subtypes ?: face.subtypes
+        val aura = CardType.Enchantment in types && subtypes.any { it.name == "Aura" }
         // cr 21, CR 303.4d, 301.5c, 301.6: one that's also a creature can't be attached, but for an Equipment with reconfigure; cr 30, CR 310.10:
         // nor any battle
-        val creature = CardType.Creature in face.types
-        val battle = CardType.Battle in face.types
+        val creature = CardType.Creature in types
+        val battle = CardType.Battle in types
         if (!aura) {
             if (named == null || battle) return Entering(true, null)
             val host = (named as? TargetRef.Object)?.id
             val hostChars = host?.let { act.view()[it]?.characteristics }
             val legal = host != null && host != id && act.state.obj(host)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true &&
-                arcanum.engine.sba.StateBasedActions.equipsOrFortifies(face.subtypes, creature, face.abilities.any { it is Keyword.Reconfigure }, hostChars) { face.abilities.any { a ->
+                arcanum.engine.sba.StateBasedActions.equipsOrFortifies(subtypes, creature, will?.hasKeyword(Keyword.Reconfigure) ?: face.abilities.any { it is Keyword.Reconfigure }, hostChars) { face.abilities.any { a ->
                     (a as? arcanum.api.Ability.Static)?.mechanics.orEmpty().any { m ->
                         m is Mechanic.CanAttachTo && Evaluator(board, Context(controller, id)).matches(m.what, host)
                     }
@@ -619,7 +634,9 @@ internal object Actions {
             return Entering(true, if (legal) named else null)
         }
         val enchant = face.abilities.filterIsInstance<Keyword.Enchant>().map { it.what }
-        fun legal(host: TargetRef) = !creature && !battle && arcanum.engine.sba.StateBasedActions.canEnchant(act, id, controller, enchant, host, board)
+        // one that is a creature only while it is unattached can be attached
+        fun legal(host: TargetRef) = !battle && arcanum.engine.sba.StateBasedActions.canEnchant(act, id, controller, enchant, host, board) &&
+            !(creature && (named != null || there(host)?.isType(CardType.Creature) != false))
         if (named != null) return if (legal(named)) Entering(true, named) else Entering(false, null)
         // vcube chunk 02: also cards of a zone its enchant ability names ("enchant creature card in a graveyard")
         val elsewhere = (arcanum.engine.sba.StateBasedActions.enchantedZones(enchant) - Zone.Battlefield)
@@ -645,7 +662,9 @@ internal object Actions {
         val undefined = m.attachTo == TargetRef.Object(m.id)
         if (o.zone == Zone.Stack && m.attachTo != null && !undefined) return m
         val face = enteringFace(act, o, m) ?: return if (undefined) m.copy(attachTo = null) else m
-        val r = entering(act, m.id, m.controller ?: o.owner, face, m.attachTo)
+        val r = entering(act, m.id, m.controller ?: o.owner, face, m.attachTo, there = { host -> entered(act, o, m)?.let { (scratch, id) ->
+            scratch._objects[id] = scratch.objOrThrow(id).copy(attachedTo = host.takeIf { !undefined })
+            arcanum.engine.Engine.view(scratch)[id]?.characteristics } })
         if (r.enters) return if (r.host == m.attachTo) m else m.copy(attachTo = r.host)
         return if (o.zone == Zone.Stack) m.copy(to = Zone.Graveyard, attachTo = null, controller = null) else null
     }
@@ -988,7 +1007,7 @@ internal object Actions {
 
     /** ogw chunk 02: a replacement [r] whose "instead" goes on with the moving object itself: [to] where, what its instructions call it there ([name]) and the
      * [rest] of them, for the [moves] of an event it changed (each object with its part of the event). */
-    private class GoesOn(val r: Replacement, val to: Modification.ChangeDestination, val name: String?, val rest: List<arcanum.api.Step>) {
+    internal class GoesOn(val r: Replacement, val to: Modification.ChangeDestination, val name: String?, val rest: List<arcanum.api.Step>) {
         val moves = mutableListOf<Pair<ObjectId, TriggerEvent>>()
     }
 
@@ -2455,7 +2474,7 @@ internal object Actions {
         val willExist = HashMap<List<Any?>, Pair<arcanum.engine.view.View, ObjectId>>()
         fun existing(s: TokenEntering): Pair<arcanum.engine.view.View, ObjectId> {
             val t = s.there()
-            return willExist.getOrPut(listOf(t.definition, t.face, t.controller, t.statuses, t.tapped, t.counters.map { it.kind to it.count }, t.linked, s.entersAs, s.form)) {
+            return willExist.getOrPut(listOf(t.definition, t.face, t.controller, t.statuses, t.tapped, t.counters.map { it.kind to it.count }, t.linked, t.attachedTo, s.entersAs, s.form)) {
                 val scratch = act.state.deepCopy()
                 var stamp = t.timestamp
                 if (s.form.isNotEmpty()) scratch.apply(Change.EffectAdded(formEffect("enters:form", s.form, t.id, t.controller, ++stamp, act)))
@@ -2625,7 +2644,8 @@ internal object Actions {
             val face = if (t.bestowed) arcanum.engine.view.Copiable.bestowed(printed) else printed
             // cr 48, CR 608.3f: a copy of an Aura spell becomes attached to what it was just found to target legally, as the spell itself does ([auraEntering])
             if (copy != null && t.attachedTo != null && face.subtypes.any { it.name == "Aura" }) return@mapNotNull t
-            val r = entering(act, t.id, t.controller ?: t.owner, face, t.attachedTo, proposedBoard())
+            val r = entering(act, t.id, t.controller ?: t.owner, face, t.attachedTo, proposedBoard()) { host ->
+                existing(TokenEntering(t.copy(attachedTo = host), entersAs = entersAs[t.id].orEmpty(), form = forms[t.id].orEmpty())).let { (view, id) -> view[id]?.characteristics } }
             if (!r.enters) null else if (r.host == t.attachedTo) t else t.copy(attachedTo = r.host)
         }
         // CR 310.9a, 310.12a, 111.6: as a battle token enters, its controller chooses its protector, as for a battle card ([commitMoves])

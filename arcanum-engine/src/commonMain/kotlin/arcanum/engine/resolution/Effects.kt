@@ -557,13 +557,14 @@ internal object Effects {
             Effect.EndTurn -> {
                 // CR 725.1a; an "until" return still waiting (CR 610.3) is no triggered ability
                 act.state.triggered.toList().let { waiting -> if (waiting.any { !it.oneShot }) act.record(Change.TriggersWaiting(waiting, waiting.filter { it.oneShot })) }
+                // cr 57, CR 725.1b, 603.2c: every spell on the Stack is exiled in one event, the resolving one too (it finishes resolving afterwards)
+                fun card(id: ObjectId) = act.state.obj(id) != null && act.state.stackItems[id]?.kind == arcanum.engine.state.StackItemKind.Spell
+                val spells = act.state.stack.filter(::card)
                 act.state.stack.filter { it != scope.cause.item?.id }.forEach { id ->
                     val item = act.state.stackItems[id] ?: return@forEach
-                    if (act.state.obj(id) != null && item.kind == arcanum.engine.state.StackItemKind.Spell) {
-                        act.record(Change.StackItemRemoved(item, null, listOf(arcanum.engine.change.Meaning.Exiled)))
-                        Actions.moveTo(act, cause, listOf(id), Zone.Exile, emptyList())
-                    } else act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(id), listOf(arcanum.engine.change.Meaning.Exiled)))
+                    act.record(Change.StackItemRemoved(item, if (card(id)) null else act.state.stack.indexOf(id), listOf(arcanum.engine.change.Meaning.Exiled)))
                 }
+                if (spells.isNotEmpty()) Actions.moveTo(act, cause, spells, Zone.Exile, listOf(arcanum.engine.change.Meaning.Exiled))
                 act.record(Changes.step(act.state, act.state.turn.copy(endingTurn = true)))
             }
             // vow: CR 732.1: it becomes day or night (from the other one, an event, CR 732.1a), and daybound and nightbound permanents transform as

@@ -117,7 +117,7 @@ internal object Triggers {
         val delayedFired = mutableListOf<arcanum.engine.state.DelayedTrigger>()
         delayedNow(state).forEach { dt ->
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
-            val instances = instancesOf(e, state, dt.trigger, change)
+            val instances = instancesOf(e, state, dt.trigger, if (dt.oneShot) EventMatcher.forUntil(change) else change)
             if (instances.isNotEmpty()) {
                 // CR 603.7a: its text is the creating ability's words for it (the trigger order and the Stack show it)
                 val ability = Ability.Triggered(dt.trigger, dt.instructions, text = dt.text, interveningIf = dt.interveningIf)

@@ -438,10 +438,12 @@ internal object Steps {
             controlNext = waiting, controlled = taken.lastOrNull(), controlledBefore = taken.dropLast(1),
             orderFrom = if (extra != null) orderFrom else null,
             upkeeps = s.turn.upkeeps,
-        ).begun(first)
+        )
         // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order, or an extra turn of theirs)
         val passedOver = (leftExtra + if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()).distinct()
-        recorder.record(Changes.step(s, turn, listOf(Meaning.TurnBegan, Meaning.StepBegan)))
+        // cr 57, CR 500.11, 611.2b: with the untap step skipped, what ends as the turn begins has ended before its first step begins (below)
+        val stepLater = first != TurnStep.Untap
+        recorder.record(Changes.step(s, turn, listOfNotNull(Meaning.TurnBegan, Meaning.StepBegan.takeIf { !stepLater })))
         // trk: "haven't begun an extra turn this game" (CR 500.7): the extra turn counts as begun with its untap step
         if (extra != null) {
             val before = s.ledgers[next]?.get(arcanum.engine.query.Evaluator.EXTRA_TURN_BEGUN) ?: 0
@@ -463,6 +465,11 @@ internal object Steps {
             recorder.state.objects.values.filter { goader in it.goadedBy }.forEach { o ->
                 recorder.record(Change.ObjectUpdated(o, (o.goadedBy - goader).let { by -> o.withStatus(arcanum.engine.state.ObjectStatus.Goaded(by).key, arcanum.engine.state.ObjectStatus.Goaded(by).takeIf { by.isNotEmpty() }) }))
             }
+        }
+        if (stepLater) {
+            // CR 702.30a: control that returned as the turn began changed before the upkeep did
+            arcanum.engine.sba.ControlChanges.notice(recorder)
+            recorder.record(Changes.step(recorder.state, recorder.state.turn.begun(first), listOf(Meaning.StepBegan)))
         }
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == first && untilStepMatches(recorder.state, d, you) }
         return passed

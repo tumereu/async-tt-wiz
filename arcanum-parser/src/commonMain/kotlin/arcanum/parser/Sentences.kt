@@ -10835,10 +10835,15 @@ internal class Sentences(
         return null
     }
 
-    /** aer: a target slot for lands only ("target land", "target nonbasic land an opponent controls"). */
-    private fun aerLandSlot(slot: TargetSlot): Boolean = (slot.what as? TargetKind.Objects)?.filter.let { filter ->
-        val land = ObjectFilter.Type(CardType.Land)
-        filter == land || (filter as? ObjectFilter.And)?.all?.contains(land) == true
+    /** aer: a target slot for lands only ("target land", "target nonbasic land an opponent controls"). ths chunk 09: also by land types ("target
+     * Mountain", "target Plains or Island"), which only lands have (CR 205.3d, 205.3i). */
+    private fun aerLandSlot(slot: TargetSlot): Boolean = (slot.what as? TargetKind.Objects)?.filter?.let(::onlyLands) == true
+
+    private fun onlyLands(filter: ObjectFilter): Boolean = when (filter) {
+        is ObjectFilter.And -> filter.all.any(::onlyLands)
+        is ObjectFilter.Or -> filter.any.isNotEmpty() && filter.any.all(::onlyLands)
+        is ObjectFilter.Sub -> (filter.subtype as? arcanum.api.SubtypeRef.Literal)?.subtype?.name in Filters.LAND_TYPES
+        else -> filter == ObjectFilter.Type(CardType.Land)
     }
 
     /** aer: single sentences; regexes in [Aer]. */

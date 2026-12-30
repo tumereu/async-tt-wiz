@@ -20014,6 +20014,8 @@ internal class Sentences(
             "can't attack" -> listOf(Mechanic.CantAttack())
             "can't attack or block" -> listOf(Mechanic.CantAttack(), Mechanic.CantBlock(attackers = ObjectFilter.Any))
             "loses all abilities" -> listOf(Mechanic.LoseAbilities())
+            // ths chunk 01: the object itself, damaged or not; "a creature dealt damage this way can't be ..." has its own rule (CR 701.19c)
+            "can't be regenerated" -> listOf(Mechanic.CantBeRegenerated)
             // dgm: "can attack this turn as though it didn't have defender" (CR 702.3b)
             "can attack as though it didn't have defender" -> listOf(Mechanic.CanAttackDespiteDefender)
             // dmu chunk 05 (CR 510.1c)

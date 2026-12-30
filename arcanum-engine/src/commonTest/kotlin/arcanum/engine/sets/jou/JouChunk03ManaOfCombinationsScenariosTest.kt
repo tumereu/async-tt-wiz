@@ -1,16 +1,25 @@
 package arcanum.engine.sets.jou
 
+import arcanum.api.Affected
 import arcanum.api.Color
+import arcanum.api.ManaCost
+import arcanum.api.Mechanic
+import arcanum.api.ObjectFilter
+import arcanum.api.CardType
+import arcanum.api.Players
 import arcanum.engine.cards.Cards
+import arcanum.engine.casting.Snapshot
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
 import arcanum.engine.decision.ManaUse
+import arcanum.engine.mana.Mana
 import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.ogw.castable
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -105,6 +114,23 @@ class JouChunk03ManaOfCombinationsScenariosTest {
         assertTrue(ways.all { it.size == 2 })
     }
 
+    // CR 106.1, 605.4a: two such Auras: each way of four colors once (seventy), whichever of them adds which; the suggested payment is one of those offered, and the colors named the other way about pay too
+    @Test
+    fun theSameManaOfTwoTriggersIsOfferedOnce() = scenario {
+        enchantedForest(revelry, nightRevelry)
+        alice.hand(fiveColors)
+        perform(Input.Cast(alice.id, card(fiveColors)))
+        val payment = decision<Decision.ManaPayment>()
+        val ways = payment.options.filterIsInstance<ManaUse.Ability>().map { use -> use.triggered.map { it!!.symbol }.sorted() }
+        assertEquals(70, ways.size)
+        assertEquals(70, ways.toSet().size)
+        assertTrue(payment.suggestion.isNotEmpty() && payment.options.containsAll(payment.suggestion))
+        val suggested = assertIs<ManaUse.Ability>(payment.suggestion.single())
+        answer(Answer.ManaPayment(listOf(suggested.copy(triggered = suggested.triggered.reversed()))))
+        assertEquals(1, state.stack.size)
+        assertEquals(emptyList(), colors())
+    }
+
     // CR 605.4a, 605.3b, 106.12a: outside a payment each color is asked at once, and nothing goes on the Stack
     @Test
     fun bothColorsAreAskedOutsideAPayment() = scenario {
@@ -134,5 +160,97 @@ class JouChunk03ManaOfCombinationsScenariosTest {
         answer(Answer.ColorChoice(Color.Red))
         assertEquals(listOf<Color?>(Color.Green, Color.Blue, Color.Red), carol.pool.map { it.color })
         assertEquals(0, alice.pool.size)
+    }
+
+    // ---- jou chunk 04: colors nothing in the payment tells apart are tried once; none that something does may be left out
+
+    /** Whether each of [costs] can be paid for an instant on the board [on] sets up: the hand's own check. */
+    private fun payable(vararg costs: Pair<String, Boolean>, creature: Boolean = false, on: Scenario.() -> Unit) = scenario {
+        val spells = costs.associate { (cost, pays) ->
+            val name = "Jou3 ${if (creature) "Being" else "Rite"} of ${cost.filter { it.isLetterOrDigit() || it == '/' }}"
+            (if (creature) Cards.invent(name, cost, "Creature — Elf", "", "1/1") else Cards.invent(name, cost, "Instant", "You gain 1 life.")) to pays
+        }
+        on()
+        alice.hand(*spells.keys.toTypedArray())
+        assertEquals(spells.filterValues { it }.keys.sorted(), castable().map { it!! }.sorted())
+    }
+
+    // CR 601.2g, 605.4a: five such Auras on one Forest: eleven mana, one of them green for sure, the other ten of any colors
+    @Test
+    fun fiveOfThemOnOneLand() {
+        val auras = arrayOf(revelry, nightRevelry, revelry("Jou3 Dawn Revelry"), revelry("Jou3 Noon Revelry"), revelry("Jou3 Dusk Revelry"))
+        payable("{W}{W}{U}{U}{B}{B}{R}{R}{G}{G}{G}" to true, "{W}{W}{U}{U}{B}{B}{R}{R}{R}{R}{R}" to false, "{7}{W}{U}{B}{R}{G}" to false, "{X}{U}{U}" to true, "{1}{C}" to false) {
+            enchantedForest(*auras)
+        }
+        scenario {
+            val great = rite("Greatest Prism", "{W}{W}{U}{U}{B}{B}{R}{R}{G}{G}{G}")
+            enchantedForest(*auras)
+            alice.hand(great)
+            alice.casts(great)
+            assertEquals(1, state.stack.size)
+            assertEquals(emptyList(), colors())
+        }
+    }
+
+    // CR 107.4b-h: hybrid, monocolored hybrid, Phyrexian, snow and colorless symbols, each paid by {G} and two of any colors or not
+    @Test
+    fun everyKindOfSymbolIsToldApart() {
+        payable("{G/U}{R/W}{B}" to true, "{U/B}{R/W}{B}" to false, "{2/G}{2/U}{2/R}" to true, "{2/U}{2/R}{2/W}" to false, "{U/P}{R/P}{W/P}" to true, "{C}" to false, "{S}" to false) { enchantedForest() }
+        // CR 119.4: with 1 life the third Phyrexian symbol can't be paid with life
+        payable("{U/P}{R/P}{W/P}" to false, "{G/P}{R/P}{W/P}" to true) { enchantedForest(); alice.life = 1 }
+        val snowwood = Cards.invent("Jou3 Snowwood", null, "Snow Land — Forest", "({T}: Add {G}.)")
+        payable("{S}{U}{R}" to true, "{S}{S}{R}" to false, "{S}{G}{R}" to true) { alice.battlefield(snowwood, revelry); attach(revelry, snowwood) }
+    }
+
+    // CR 602.2b, 605.3a: a color only another mana ability's own cost asks
+    @Test
+    fun aColorOnlyAnotherManaAbilityAsksIsMade() {
+        val vent = Cards.invent("Jou3 Dusk Vent", "{2}", "Artifact", "{B}, {T}: Add {C}{C}.")
+        payable("{G}{U}{C}{C}" to true, "{U}{R}{C}{C}" to false, "{C}{C}" to true) { enchantedForest(); alice.battlefield(vent) }
+    }
+
+    // CR 106.6: the land's own two colors only for creature spells, the Aura's two for anything; {1} of the Seal can't be paid with the land's
+    @Test
+    fun limitedManaIsToldFromTheRest() {
+        val grove = Cards.invent("Jou3 Herders' Grove", null, "Land", "{T}: Add two mana in any combination of colors. Spend this mana only to cast creature spells.")
+        fun Scenario.board() { alice.battlefield(grove, revelry); attach(revelry, grove) }
+        payable("{U}{U}{R}{R}" to true, "{W}{U}{B}{R}{G}" to false, creature = true) { board() }
+        payable("{U}{R}" to true, "{U}{R}{W}" to false) { board() }
+        payable("{U}{R}{W}" to true, "{U}{R}{B}" to false, "{U}{R}{W}{B}" to false) { board(); alice.battlefield(signet) }
+    }
+
+    // CR 609.4b: mana spent as though it were mana of any color, or of any type, for all or only some spells
+    @Test
+    fun manaSpentAsAnyColorPaysAnyOfThem() {
+        fun Scenario.spends(how: Mechanic.SpendManaAsAnyColor) { enchantedForest(); effect(alice, how, affects = Affected.Players(Players.You)) }
+        payable("{U}{R}{W}" to true, "{U}{C}" to false, "{U}{R}{W}{B}" to false) { spends(Mechanic.SpendManaAsAnyColor()) }
+        payable("{U}{C}{C}" to true) { spends(Mechanic.SpendManaAsAnyColor(anyType = true)) }
+        val creatures = Mechanic.SpendManaAsAnyColor(onlyFor = ObjectFilter.Type(CardType.Creature))
+        payable("{U}{R}{W}" to true, creature = true) { spends(creatures) }
+        payable("{U}{R}{W}" to false) { spends(creatures) }
+    }
+
+    // CR 609.4b, 106.1b: only colorless mana, or only mana from a snow source, as though it were of any color: a land that makes {G} or {C} makes {C} then, though neither pays {U} by itself
+    @Test
+    fun onlySomeManaSpentAsAnyColor() {
+        val pool = Cards.invent("Jou3 Mirror Pool", null, "Land", "{T}: Add one mana of any type that a land you control could produce.")
+        val gate = Cards.invent("Jou3 Grey Gate", null, "Land", "{T}: Add {C}.")
+        val snowwood = Cards.invent("Jou3 Snowwood", null, "Snow Land — Forest", "({T}: Add {G}.)")
+        fun Scenario.verdict(cost: String, any: Mana.AsAnyColor) = Mana.verdict(Snapshot(state), alice.id, ManaCost.parse(cost)!!, null, anyColor = any)
+        scenario {
+            alice.battlefield("Forest", gate, tapped = true)
+            alice.battlefield(pool, revelry)
+            attach(revelry, pool)
+            assertIs<Mana.Verdict.Found>(verdict("{C}{U}{R}", Mana.AsAnyColor.None))
+            assertIs<Mana.Verdict.Found>(verdict("{G}{U}{R}", Mana.AsAnyColor.None))
+            assertEquals(Mana.Verdict.None, verdict("{U}{R}{W}", Mana.AsAnyColor.None))
+            assertIs<Mana.Verdict.Found>(verdict("{U}{R}{W}", Mana.AsAnyColor.Colorless))
+            assertEquals(Mana.Verdict.None, verdict("{U}{R}{W}{B}", Mana.AsAnyColor.Colorless))
+        }
+        for ((land, any, pays) in listOf(Triple(snowwood, Mana.AsAnyColor.Snow, true), Triple("Forest", Mana.AsAnyColor.Snow, false))) scenario {
+            alice.battlefield(land, revelry)
+            attach(revelry, land)
+            assertEquals(pays, verdict("{U}{R}{W}", any) is Mana.Verdict.Found)
+        }
     }
 }

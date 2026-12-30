@@ -1160,7 +1160,7 @@ internal object Payment {
 
     /**
      * CR 605.3b: a mana ability resolves at once. What else it does ("Each opponent gains 1 life", "you may …", mana added only
-     * if something holds) happens right after its mana is added, as resolution steps would (CR 608.2c); what that asks stops the
+     * if something holds) happens in the order written, as resolution steps would (CR 608.2c); what that asks stops the
      * activation, which is redone with the answers so far (D29). The triggered mana abilities follow all of it (CR 605.4a).
      */
     private fun finishManaAbility(outer: Act, plan: Plan, costBound: Bindings, nested: Boolean, triggered: List<Color?>, order: List<Answer.Replacement>): Progress {
@@ -1176,40 +1176,20 @@ internal object Payment {
             val chosen = plan.choices.names[Plan.OBJECTS + Plan.MANA_CHOICE + i] as? NamedValue.Objects ?: return@fold b
             b.with(step.bind, chosen)
         }
+        // cr 59, CR 608.2c: its instructions are followed in the order written: what is added before the first of them that does something else ([Mana.actsAt]) is worked
+        // out from the game as the costs left it, what comes later from what those before it did
+        val steps = ability.instructions.steps
+        val acts = Mana.actsAt(steps)
         // dtk fixes 5: a number named for the mana is found once, before the mana is made (CR 107.3i, 608.2h)
-        val numbers = ability.instructions.steps.let { all -> all.take(all.indexOfLast { (it as? Step.Do)?.effect is Effect.AddMana } + 1) }.filterIsInstance<Step.BindValue>()
+        val numbers = steps.let { all -> all.take(minOf(acts, all.indexOfLast { (it as? Step.Do)?.effect is Effect.AddMana } + 1)) }.filterIsInstance<Step.BindValue>()
         val bound = numbers.fold(chosenFor) { b, step ->
             b.with(step.bind, NamedValue.Number(snap.evaluator(plan.player, self = plan.sourceId, names = plan.names.with(b)).value(step.value)))
         }
-        ability.instructions.steps.forEachIndexed { i, step ->
-            val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
-            val colors = (plan.choices.names[Plan.COLOR + i] as? NamedValue.Colors)?.colors.orEmpty()
-            val one = ability.copy(instructions = ability.instructions.copy(steps = listOf(Mana.withChosenColors(ability, step))))
-            // CR 608.2h: what a sacrificed or discarded object could produce is read as it last existed, before paying
-            val yields = if (add.mana.kind is arcanum.api.ManaKind.AsCouldProduce) Mana.produced(plan.snap, plan.player, plan.sourceId, one, plan.manaNames())
-                // one chunk 09: with the objects the cost bound ("an amount of {R} equal to the sacrificed artifact's mana value", CR 608.2h)
-                // thb chunk 07a: and with the colour chosen for it under its choice step's name ("equal to your devotion to that color", CR 605.3b)
-                else Mana.produced(snap, plan.player, plan.sourceId, one, plan.names.with(if (colors.size != 1) bound else
-                    ability.instructions.steps.filterIsInstance<Step.Choose>().filter { it.choice is arcanum.api.Choice.Color }
-                        .fold(bound) { b, s -> b.with(s.bind, NamedValue.Colors(colors)) }))
-            val combination = (add.mana.kind as? arcanum.api.ManaKind.Choose)?.combination == true
-            // In any combination of colours: one mana of each colour chosen
-            // snc fixes: the source as it produces the mana (CR 106.3)
-            val then = Mana.sourceThen(plan.snap, plan.sourceId)
-            val units = if (combination && colors.size > 1) yields.flatMap { y -> colors.take(y.amount).flatMap { Mana.units(y.copy(amount = 1), it, plan.sourceId, then) } }
-                // no colour: colorless was chosen, or there was no choice ([Mana.units])
-                else yields.flatMap { y -> Mana.units(y, colors.firstOrNull(), plan.sourceId, then) }
-            if (outer.producing?.add(plan.sourceId, plan.player, units) != true) addMana(recorder, plan.player, units)
-        }
-        recorder.record(Change.Happened(GameEvent.Activated(plan.player, plan.sourceId, plan.origin!!.key, manaAbility = true,
-            label = (plan.ability as? Ability.Activated)?.label)))
-        countActivation(recorder, plan.sourceId, plan.origin, loyalty = false)
-        if (!nested) Casting.keepPriority(recorder, plan.player)
         // ecl: "Add one mana of any color. This creature becomes that color": the colour chosen for the mana is what its
         // choice step binds, so that step isn't asked again (CR 605.3b: the ability resolves as a whole)
         var names = plan.names.with(bound)
         val answered = mutableSetOf<String>()
-        ability.instructions.steps.forEachIndexed { i, step ->
+        steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
             val colors = (plan.choices.names[Plan.COLOR + i] as? NamedValue.Colors)?.colors.orEmpty()
             if (colors.isEmpty()) return@forEachIndexed
@@ -1219,14 +1199,50 @@ internal object Payment {
             }
         }
         val chosenSteps = choiceSteps.map { it.second }.toSet()
-        val rest = ability.instructions.steps.filterNot {
-            (it is Step.Do && it.effect is Effect.AddMana) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
+        /** Adds the mana of the step [i], [add], read from [now] with [known]; false when its colours weren't all chosen as it was activated: they are asked as it is made. */
+        fun adds(i: Int, step: Step, add: Effect.AddMana, now: Snapshot, known: Bindings): Boolean {
+            val colors = (plan.choices.names[Plan.COLOR + i] as? NamedValue.Colors)?.colors.orEmpty()
+            val one = ability.copy(instructions = ability.instructions.copy(steps = listOf(Mana.withChosenColors(ability, step))))
+            // CR 608.2h: what a sacrificed or discarded object could produce is read as it last existed, before paying
+            val yields = if (add.mana.kind is arcanum.api.ManaKind.AsCouldProduce) Mana.produced(plan.snap, plan.player, plan.sourceId, one, plan.manaNames())
+                // one chunk 09: with the objects the cost bound ("an amount of {R} equal to the sacrificed artifact's mana value", CR 608.2h)
+                // thb chunk 07a: and with the colour chosen for it under its choice step's name ("equal to your devotion to that color", CR 605.3b)
+                else Mana.produced(now, plan.player, plan.sourceId, one, if (colors.size != 1) known else
+                    steps.filterIsInstance<Step.Choose>().filter { it.choice is arcanum.api.Choice.Color }
+                        .fold(known) { b, s -> b.with(s.bind, NamedValue.Colors(colors)) })
+            val combination = (add.mana.kind as? arcanum.api.ManaKind.Choose)?.combination == true
+            if (now !== snap && yields.any { it.choice } && (if (combination) colors.size < yields.sumOf { it.choices }
+                else plan.choices.names[Plan.COLOR + i] == null || yields.any { y -> y.choice && colors.firstOrNull() !in y.colors })) return false
+            // In any combination of colours: one mana of each colour chosen
+            // snc fixes: the source as it produces the mana (CR 106.3)
+            val then = Mana.sourceThen(plan.snap, plan.sourceId)
+            val units = if (combination && colors.size > 1) yields.flatMap { y -> colors.take(y.amount).flatMap { Mana.units(y.copy(amount = 1), it, plan.sourceId, then) } }
+                // no colour: colorless was chosen, or there was no choice ([Mana.units])
+                else yields.flatMap { y -> Mana.units(y, colors.firstOrNull(), plan.sourceId, then) }
+            if (outer.producing?.add(plan.sourceId, plan.player, units) != true) addMana(recorder, plan.player, units)
+            return true
+        }
+        steps.take(acts).forEachIndexed { i, step -> ((step as? Step.Do)?.effect as? Effect.AddMana)?.let { adds(i, step, it, snap, plan.names.with(bound)) } }
+        recorder.record(Change.Happened(GameEvent.Activated(plan.player, plan.sourceId, plan.origin!!.key, manaAbility = true,
+            label = (plan.ability as? Ability.Activated)?.label)))
+        countActivation(recorder, plan.sourceId, plan.origin, loyalty = false)
+        if (!nested) Casting.keepPriority(recorder, plan.player)
+        val rest = steps.withIndex().filterNot { (i, it) ->
+            (i < acts && it is Step.Do && it.effect is Effect.AddMana) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
                 (it is Step.Choose && it in chosenSteps) || it in numbers
         }
         if (rest.isNotEmpty()) {
             // What it asks is asked of its player (inside a payment, the payment's), the activation (or the payment) redone with the answer (D29)
             val cause = arcanum.engine.action.Cause(plan.player, plan.sourceId, key = "mana:${plan.sourceId}:${recorder.state.nextTimestamp()}")
-            arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(outer, cause, names, null), rest)
+            val scope = arcanum.engine.resolution.Scope(outer, cause, names, null)
+            val next = mutableListOf<Step>()
+            fun follow() { arcanum.engine.resolution.Steps.run(scope, next.toList()); next.clear() }
+            rest.forEach { (i, step) ->
+                val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: run { next += step; return@forEach }
+                follow()
+                if (!adds(i, step, add, recorder.snapshot(), scope.names)) next += step
+            }
+            follow()
         }
         outer.producing?.let { made ->
             outer.producing = null

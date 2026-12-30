@@ -8,6 +8,7 @@ import arcanum.api.ManaCost
 import arcanum.api.ManaSymbol
 import arcanum.api.Zone
 import arcanum.engine.action.Actions
+import arcanum.engine.action.PlannedMove
 import arcanum.engine.casting.snapshot
 import arcanum.engine.mana.Mana
 import arcanum.engine.change.Change
@@ -137,7 +138,7 @@ internal object Costs {
             is CostPart.Loyalty -> scope.value(part.amount) == 0 || scope.value(part.amount) > 0 &&
                 scope.self?.let { Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), arcanum.engine.state.TargetRef.Object(it), CounterKind.Loyalty) } != false ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)
-            is CostPart.Mill -> state.cardsIn(Zone.Library, payer).size >= scope.value(part.count)
+            is CostPart.Mill -> state.cardsIn(Zone.Library, payer).let { cards -> scope.leaving.let { gone -> cards.count { it !in gone } } } >= scope.value(part.count)
             // mkm fix: only a choice the source keeps can be revealed (CR 118.3)
             is CostPart.RevealChoice -> scope.self?.let { state.obj(it) }?.linked?.get(arcanum.engine.query.GrantedMemory.ownKey(scope.names, part.key)) != null
             is CostPart.OneOf -> part.options.any { canPay(scope, payer, it) }
@@ -561,7 +562,6 @@ internal object Costs {
     /** emn, CR 118.1, 608.2f: sacrifices or exiles one instruction names together ("exile this spell and four cards named … from your graveyard"): the
      * objects of each are chosen, none for two of them, then all are moved in one event. */
     private fun payTogether(scope: Scope, payer: PlayerId, parts: List<CostPart>, later: List<CostPart>) {
-        val act = scope.act
         val chosen = mutableListOf<List<ObjectId>>()
         parts.forEachIndexed { i, part ->
             val used = chosen.flatten().toSet()
@@ -575,14 +575,13 @@ internal object Costs {
         parts.forEachIndexed { i, part ->
             scope.bind((part as? CostPart.Sacrifice)?.preBind ?: (part as? CostPart.Exile)?.preBind, NamedValue.Objects(chosen[i]))
         }
-        val moved = if (parts.first() is CostPart.Sacrifice) Actions.sacrifice(act, scope.cause, chosen.flatten(), scope.causedBy)
-            else Actions.moveTo(act, scope.cause, chosen.flatten(), Zone.Exile, listOf(Meaning.Paid))
-        parts.forEachIndexed { i, part ->
+        fun named(moved: arcanum.engine.action.Moved) = parts.forEachIndexed { i, part ->
             // cr 45, CR 713.8c, 731.3c: a merged or melded permanent became all of its cards
             val after = moved.named(chosen[i])
             scope.bind((part as? CostPart.Sacrifice)?.postBind ?: (part as? CostPart.Exile)?.postBind, after)
             (part as? CostPart.Exile)?.remember?.let { keep(scope, it, after.ids) }
         }
+        if (parts.first() is CostPart.Sacrifice) sacrifice(scope, chosen.flatten(), ::named) else move(scope, chosen.flatten(), Zone.Exile, listOf(Meaning.Paid), then = ::named)
     }
 
     private fun pay(scope: Scope, payer: PlayerId, part: CostPart, later: List<CostPart>) {
@@ -614,42 +613,44 @@ internal object Costs {
             is CostPart.Sacrifice -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", later, extra = sacrificable(scope, payer))
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                val moved = Actions.sacrifice(act, cause, chosen, scope.causedBy)
                 // cr 45, CR 713.8c, 731.3c: a merged or melded permanent became all of its cards, here and for the costs below
-                scope.bind(part.postBind, moved.named(chosen))
+                sacrifice(scope, chosen) { scope.bind(part.postBind, it.named(chosen)) }
             }
             is CostPart.Discard -> {
                 val chosen = if (part.random) randomFromHand(scope, payer, count(scope, part.what))
                     else choose(scope, payer, part, part.what, Zone.Hand, "discard", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                scope.bind(part.postBind, NamedValue.Objects(Actions.discard(act, cause, chosen).values.toList()))
+                // CR 404.3: with others to choose before the cards move, those chosen are arranged with the choice
+                if (scope.batch != null && !part.random) act.arrangeAhead(payer, scope.self, chosen)
+                move(scope, chosen.filter { act.obj(it)?.zone == Zone.Hand }, Zone.Graveyard, listOf(Meaning.Discarded)) { scope.bind(part.postBind, it.named(chosen)) }
             }
             is CostPart.Exile -> {
                 val chosen = choose(scope, payer, part, part.what, part.from, "exile", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                val moved = Actions.moveTo(act, cause, chosen, Zone.Exile, listOf(Meaning.Paid))
-                val after = moved.named(chosen)
-                scope.bind(part.postBind, after)
-                // mh2: "as this enters, exile a card": kept as the permanent's memory (CR 607.2a), as a remembered choice is
-                part.remember?.let { key -> keep(scope, key, after.ids) }
+                move(scope, chosen, Zone.Exile, listOf(Meaning.Paid)) { moved ->
+                    val after = moved.named(chosen)
+                    scope.bind(part.postBind, after)
+                    // mh2: "as this enters, exile a card": kept as the permanent's memory (CR 607.2a), as a remembered choice is
+                    part.remember?.let { key -> keep(scope, key, after.ids) }
+                }
             }
             is CostPart.PutOnBottomOfLibrary -> {
                 val chosen = choose(scope, payer, part, part.what, part.from, "put on the bottom of your library", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 // CR 401.4: cards put on the bottom at once are arranged by their owner (first: topmost of them)
                 val ordered = if (chosen.size > 1) act.order(payer, scope.self, chosen, "Order on the bottom, first on top") else chosen
-                scope.bind(part.postBind, Actions.moveTo(act, cause, ordered, Zone.Library, position = Changes.Position.Bottom).named(ordered))
+                move(scope, ordered, Zone.Library, emptyList(), Changes.Position.Bottom) { scope.bind(part.postBind, it.named(ordered)) }
             }
             is CostPart.PutIntoGraveyard -> {
                 val several = (part.what as? CostObjects.Choose)?.let { count(scope, it) != 1 } == true
                 val chosen = choose(scope, payer, part, part.what, part.from, if (several) "put into their owners' graveyards" else "put into its owner's graveyard", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                scope.bind(part.postBind, Actions.moveTo(act, cause, chosen, Zone.Graveyard, listOf(Meaning.Paid)).named(chosen))
+                move(scope, chosen, Zone.Graveyard, listOf(Meaning.Paid)) { scope.bind(part.postBind, it.named(chosen)) }
             }
             is CostPart.ReturnToHand -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "return", later)
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                scope.bind(part.postBind, Actions.moveTo(act, cause, chosen, Zone.Hand, listOf(Meaning.ReturnedToHand)).named(chosen))
+                move(scope, chosen, Zone.Hand, listOf(Meaning.ReturnedToHand)) { scope.bind(part.postBind, it.named(chosen)) }
             }
             is CostPart.Reveal -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Hand, "reveal", later)
@@ -686,7 +687,9 @@ internal object Costs {
                 if (n > 0) Actions.putCounters(act, cause, TargetRef.Object(id), CounterKind.Loyalty, n, listOf(Meaning.Paid))
                 else Actions.removeCounters(act, TargetRef.Object(id), CounterKind.Loyalty, -n)
             }
-            is CostPart.Mill -> Actions.mill(act, cause, payer, scope.value(part.count))
+            is CostPart.Mill -> Actions.milling(act, cause, payer, scope.value(part.count), taken = scope.leaving).let { moves ->
+                scope.batch?.add(Batched(scope, moves, null)) ?: Actions.move(act, cause, moves)
+            }
             // mkm fix: the secret choice is revealed: no longer marked secret
             is CostPart.RevealChoice -> scope.self?.let { act.state.obj(it) }?.let { o ->
                 val key = arcanum.engine.state.Secrets.markerKey(arcanum.engine.query.GrantedMemory.ownKey(scope.names, part.key))
@@ -799,6 +802,7 @@ internal object Costs {
 
     private fun candidates(scope: Scope, payer: PlayerId, what: CostObjects, zone: Zone, extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
         val state = scope.act.state
+        val leaving = scope.leaving // cr 59: paying another cost of the same event already (CR 118.3)
         return when (what) {
             CostObjects.Self -> listOfNotNull(scope.self?.takeIf { state.obj(it)?.let { o -> o.zone == zone && !o.phasedOut } == true }) // reaudit cr 17: CR 702.26b
             is CostObjects.These -> scope.affected(what.objects).filter { state.obj(it)?.zone == zone }
@@ -807,8 +811,23 @@ internal object Costs {
                 // reaudit cr 07, CR 614.13a: not the object becoming the entering permanent, nor another entering or leaving a zone with it
                 pool(scope, payer, zone, what.filter).filter { e.matches(what.filter, it) && it !in scope.act.changingZones }
             }
-        }.filter(extra)
+        }.filter { it !in leaving && extra(it) }
     }
+
+    // cr 59
+    /**
+     * Moves [ids], what a cost takes, as one event; [then] names what they became. Where several players pay at the same time ("each opponent may sacrifice a
+     * creature") each decides and chooses in turn order, then all of it moves in one event with the others' (CR 101.4, 608.2e): it waits in [Scope.batch].
+     */
+    private fun move(scope: Scope, ids: List<ObjectId>, to: Zone, meanings: List<Meaning>, position: Changes.Position? = null, then: (arcanum.engine.action.Moved) -> Unit) {
+        val moves = ids.map { PlannedMove(it, to, position, meanings = meanings) }
+        val batch = scope.batch
+        if (batch != null) batch += Batched(scope, moves, null, then = then) else then(Actions.move(scope.act, scope.cause, moves))
+    }
+
+    /** Sacrifices [ids] for a cost (CR 701.21a), as [move]. */
+    private fun sacrifice(scope: Scope, ids: List<ObjectId>, then: (arcanum.engine.action.Moved) -> Unit) = move(scope,
+        ids.distinct().filter { scope.act.obj(it)?.zone == Zone.Battlefield && !Actions.cantBeSacrificed(scope.act, it, scope.causedBy) }, Zone.Graveyard, listOf(Meaning.Sacrificed), then = then)
 
     /** What [payer] may choose from for a cost in [zone]: their own permanents, or cards they own there; mh2: cards of any player there
      * when the filter names their owner ("exile a creature card from a graveyard"). */
@@ -862,7 +881,7 @@ internal object Costs {
     }
 
     private fun randomFromHand(scope: Scope, payer: PlayerId, n: Int): List<ObjectId> {
-        val hand = scope.act.state.cardsIn(Zone.Hand, payer)
+        val hand = scope.act.state.cardsIn(Zone.Hand, payer).let { cards -> scope.leaving.let { gone -> cards.filter { it !in gone } } }
         if (hand.size <= n) return hand
         return (scope.act.random(payer, scope.self, RandomKind.Objects(hand, n)) as Answer.RandomObjects).chosen
     }

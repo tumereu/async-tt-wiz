@@ -70,6 +70,10 @@ internal class Scope(
     val you: PlayerId get() = cause.controller
     val self: ObjectId? get() = cause.source
 
+    // cr 59
+    /** What already leaves its zone in the event being put together ([batch]): it can't be chosen for another part of it. */
+    val leaving: Set<ObjectId> get() = batch?.flatMapTo(HashSet()) { b -> b.moves.map { it.id } }.orEmpty()
+
     fun eval(dividedShare: Int? = null): Evaluator = Evaluator(entering?.let { m -> seen?.invoke(m) } ?: act.board(), Context(
         you = cause.controller, self = entering?.id ?: cause.source, names = names, event = event, stackItem = cause.item,
         dividedShare = dividedShare,
@@ -107,7 +111,25 @@ internal class Scope(
  * committed step ([arcanum.engine.action.NeedDecision]); it is redone from its start with the answers so far (D29).
  */
 internal object Steps {
-    fun run(scope: Scope, steps: List<Step>) = steps.forEachIndexed { i, step -> run(scope, step, steps.drop(i + 1)) }
+    fun run(scope: Scope, steps: List<Step>) = steps.forEachIndexed { i, step ->
+        val batch = scope.batch
+        val after = steps.drop(i + 1)
+        // cr 59, CR 608.2c: what a later one of these steps reads by the name it gets as it moves can't wait for the others' moves
+        if (batch != null && readLater(steps, i)) try { scope.batch = null; run(scope, step, after) } finally { scope.batch = batch }
+        else run(scope, step, after)
+    }
+
+    // cr 59
+    /** Whether a step after [steps]' step [i] names what that one moves as it is after the move. */
+    private fun readLater(steps: List<Step>, i: Int): Boolean {
+        if (i >= steps.lastIndex) return false
+        fun written(step: Step) = kotlinx.serialization.json.Json.encodeToString(Step.serializer(), step)
+        val names = POST_BIND.findAll(written(steps[i])).map { "\"${it.groupValues[1]}\"" }.toSet()
+        return names.isNotEmpty() && steps.drop(i + 1).any { later -> written(later).let { text -> names.any { it in text } } }
+    }
+
+    /** The names steps give what they moved, in their stored form. */
+    private val POST_BIND = Regex("\"postBind\":\"([^\"]+)\"")
 
     /** trk sweep: whether [step] chooses objects a step [after] it sacrifices ("each opponent sacrifices a creature"): one that
      * can't be sacrificed can't be chosen (CR 701.21a). */
@@ -748,13 +770,16 @@ internal object Steps {
             else {
                 val mark = act.recorder.changes.size
                 val begun = act.actionsBegun
+                // cr 59: what moves with the other players' objects is recorded only once all of them have decided (CR 101.4)
+                val waiting = scope.batch?.size ?: 0
                 val chosenBefore = step.steps.filterIsInstance<Step.Choose>().associate { it.bind to scope.names[it.bind] }
                 withActor(scope, payer) { run(scope, step.steps) }
                 // CR 608.2c: "if you do" asks whether the action was performed, not whether it was chosen: steps that made no
                 // event (what they move or sacrifice is gone) and chose nothing weren't done. cr 05: a draw is done once begun, from an
                 // empty library or replaced too (CR 121.3, 118.11, 118.12); grn fixes: so is damage the player had the source deal, prevented
                 // or replaced too ("Target opponent may have this deal 4 damage to them. If they don't, …", CR 118.12, 615.1)
-                if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.actionsBegun > begun) PayOutcome.Paid
+                if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.actionsBegun > begun ||
+                    scope.batch.orEmpty().drop(waiting).any { it.moves.isNotEmpty() || it.tokens.isNotEmpty() }) PayOutcome.Paid
                 else PayOutcome.CouldNotPay
             }
         }

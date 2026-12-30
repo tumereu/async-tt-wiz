@@ -1,0 +1,1 @@
+3: Rules fix: when each opponent mills cards, or may sacrifice or discard something, it now happens for all of them at the same time, so creatures that die together see each other die.

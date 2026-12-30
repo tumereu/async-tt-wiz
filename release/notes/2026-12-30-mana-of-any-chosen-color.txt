@@ -1,0 +1,1 @@
+2: Mana that depends on the color you choose, such as an amount equal to your devotion to that color, can now pay for a spell in any of those colors, not only the one that makes the most.

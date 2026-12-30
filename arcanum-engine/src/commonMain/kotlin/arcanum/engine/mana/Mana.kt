@@ -541,7 +541,7 @@ internal object Mana {
      * Orchard: what your lands could), each object read once, so a loop of them adds nothing. */
     fun couldProduce(snap: Snapshot, eval: Evaluator, filter: ObjectFilter): List<Color?> = couldProduce(snap, eval, eval.each(filter))
 
-    /** The types of mana (null: colorless) [objects] could produce (CR 106.7). */
+    /** The types of mana (null: colorless) [objects] could produce (CR 106.7); cr 53: with any ability of theirs, not only a mana ability ([AddedMana]). */
     fun couldProduce(snap: Snapshot, eval: Evaluator, objects: List<ObjectId>): List<Color?> {
         val types = LinkedHashSet<Color?>()
         val read = HashSet<ObjectId>()
@@ -555,6 +555,15 @@ internal object Mana {
                 val further = a.instructions.steps.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind as? ManaKind.AsCouldProduce }
                 if (further.isEmpty()) yieldsEach(snap, controller, id, a).forEach { (_, made) -> made.forEach { types += it.colors } }
                 else snap.evaluator(controller, self = id).let { its -> further.filter { its.value(it.amount) > 0 }.forEach { queue += its.each(it.filter) } }
+            }
+            AddedMana.others(snap.view[id]?.characteristics?.abilities.orEmpty().map { it.ability }).let { others ->
+                if (others.isEmpty()) return@let
+                val its = snap.evaluator(controller, self = id)
+                others.flatMap { AddedMana.of(it, its) }.forEach { made ->
+                    val through = made.kind as? ManaKind.AsCouldProduce
+                    if (through == null) yieldsOf(snap, its, made, snow = false).forEach { types += it.colors }
+                    else if (its.value(through.amount) > 0) queue += its.each(through.filter)
+                }
             }
         }
         return types.toList()

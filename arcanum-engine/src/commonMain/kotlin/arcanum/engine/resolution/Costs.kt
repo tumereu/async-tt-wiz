@@ -49,17 +49,25 @@ internal object Costs {
      * added up, since they must be there together (CR 702.24a, 118.3, 119.4). */
     fun spelledOut(scope: Scope, cost: Cost): Cost {
         if (cost.parts.none { it is CostPart.Repeated }) return cost
-        fun total(amount: arcanum.api.Value, n: Int) = arcanum.api.Value.Fixed(scope.value(amount).coerceAtLeast(0) * n)
         return Cost(cost.parts.flatMap { part ->
             if (part !is CostPart.Repeated) return@flatMap listOf(part)
             val n = scope.value(part.times).coerceAtLeast(0)
-            spelledOut(scope, part.cost).parts.flatMap { p -> when (p) {
-                is CostPart.PayLife -> listOf(p.copy(amount = total(p.amount, n)))
-                is CostPart.PayEnergy -> listOf(p.copy(amount = total(p.amount, n)))
-                is CostPart.Mill -> listOf(p.copy(count = total(p.count, n)))
-                else -> List(n) { p }
-            } }
+            spelledOut(scope, part.cost).parts.flatMap { copies(scope, it, n) }
         })
+    }
+
+    /** [part] to be paid [n] times: amounts of one thing (mana, life, energy, milled cards) as one part, any other listed [n] times. */
+    private fun copies(scope: Scope, part: CostPart, n: Int): List<CostPart> {
+        fun total(amount: arcanum.api.Value) = arcanum.api.Value.Fixed(scope.value(amount).coerceAtLeast(0) * n)
+        return when {
+            n <= 1 -> List(n) { part }
+            part is CostPart.Mana && part.timesChosenAs == null && unknownX(part.cost, part.x).isEmpty() ->
+                listOf(part.copy(times = total(part.times ?: arcanum.api.Value.Fixed(1))))
+            part is CostPart.PayLife -> listOf(part.copy(amount = total(part.amount)))
+            part is CostPart.PayEnergy -> listOf(part.copy(amount = total(part.amount)))
+            part is CostPart.Mill -> listOf(part.copy(count = total(part.count)))
+            else -> List(n) { part }
+        }
     }
 
     /** Whether [payer] can pay all of [cost] (CR 118.3): each part, and (aer sweep) all of them together, each object paying one part. */
@@ -296,9 +304,37 @@ internal object Costs {
     /** Whether [parts] can be paid together: each with objects of its own, and the mana without what the others need (CR 118.3). */
     private fun together(scope: Scope, payer: PlayerId, parts: List<CostPart>): Boolean {
         val order = inOrder(parts)
-        return apart(scope, order.mapNotNull { use(scope, payer, it) }) && order.withIndex().all { (i, part) ->
+        return amountsSuffice(scope, payer, order) && apart(scope, order.mapNotNull { use(scope, payer, it) }) && order.withIndex().all { (i, part) ->
             !isMana(part) || manaWith(scope, payer, order.take(i) + order.drop(i + 1)) { manaPayable(scope, payer, part, it) } != null
+        } && allMana(scope, payer, order)
+    }
+
+    // cr 53
+    /** Whether [payer] has as much life, energy, cards to mill and counters to remove as all of [parts] take together (CR 118.3, 119.4). */
+    private fun amountsSuffice(scope: Scope, payer: PlayerId, parts: List<CostPart>): Boolean {
+        fun <P : CostPart> total(of: List<P>, amount: (P) -> arcanum.api.Value): Int = if (of.size < 2) 0 else of.sumOf { scope.value(amount(it)).coerceAtLeast(0) }
+        val state = scope.act.state
+        // (with mana to pay, what its mana abilities may gain counts too: asked with the mana, [manaWith])
+        if (parts.none(::isMana) && total(parts.filterIsInstance<CostPart.PayLife>()) { it.amount }.let { it > 0 && state.player(payer).life < it }) return false
+        if (total(parts.filterIsInstance<CostPart.PayEnergy>()) { it.amount } > state.player(payer).counters(CounterKind.Energy)) return false
+        if (total(parts.filterIsInstance<CostPart.Mill>()) { it.count } > state.cardsIn(Zone.Library, payer).size) return false
+        // The same counters pay only once: each object has enough for some of the parts alike, and gives to one of them once
+        return parts.filterIsInstance<CostPart.RemoveCounters>().groupingBy { it }.eachCount().all { (part, times) ->
+            val each = scope.value(part.amount)
+            if (times < 2 || each <= 0) return@all true
+            val use = use(scope, payer, part)!!
+            if (part.distributed) use.options.sumOf { countersOn(scope, it, part.kind) } >= each * times
+            else use.options.sumOf { minOf(times, countersOn(scope, it, part.kind) / each) } >= use.least * times
         }
+    }
+
+    /** Whether the mana of all of [parts] can be paid, not only that of each (CR 118.3). */
+    private fun allMana(scope: Scope, payer: PlayerId, parts: List<CostPart>): Boolean {
+        val (mana, rest) = parts.partition { it == CostPart.ItsManaCost || it is CostPart.Mana && it.timesChosenAs == null }
+        if (mana.size < 2) return true
+        val costs = mana.map { part -> (if (part is CostPart.Mana) manaCost(scope, part, unknownX(part.cost, part.x).associateWith { 0 }) else itsManaCost(scope)) ?: return false }
+        val all = ManaCost(costs.flatMap { it.symbols })
+        return manaWith(scope, payer, rest) { mayPay(scope, payer, all, xCost = mana.any { it is CostPart.Mana && hasX(it.cost) }, reserved = it) } != null
     }
 
     private fun isMana(part: CostPart): Boolean =
@@ -487,11 +523,39 @@ internal object Costs {
 
     /** [payer] pays [cost], which they can ([canPay]); [later]: the parts of a cost it is a way to pay a part of, paid after it. */
     fun pay(scope: Scope, payer: PlayerId, cost: Cost, later: List<CostPart> = emptyList()) {
+        // cr 53, CR 702.24a: with several choices between ways to pay, each is made first, then all of it is paid
+        if (cost.parts.count { it is CostPart.OneOf } > 1) return pay(scope, payer, chosenWays(scope, payer, cost, later), later)
         val events = arcanum.engine.casting.Costs.events(inOrder(chooseAmountX(scope, payer, cost, later).parts)) { it }
         events.forEachIndexed { i, parts ->
             val rest = events.drop(i + 1).flatten() + later
             if (parts.size == 1) pay(scope, payer, parts.single(), rest) else payTogether(scope, payer, parts, rest)
         }
+    }
+
+    /** [cost] with the way [payer] chooses for each [CostPart.OneOf] in it, alike ones added up ([copies]). */
+    private fun chosenWays(scope: Scope, payer: PlayerId, cost: Cost, later: List<CostPart>): Cost {
+        var parts = cost.parts
+        while (true) {
+            val i = parts.indexOfFirst { it is CostPart.OneOf }
+            if (i < 0) break
+            parts = parts.take(i) + chooseWay(scope, payer, parts[i] as CostPart.OneOf, parts.take(i) + parts.drop(i + 1) + later).parts + parts.drop(i + 1)
+        }
+        return Cost(parts.groupingBy { it }.eachCount().flatMap { (part, times) -> copies(scope, part, times) })
+    }
+
+    /** The way [payer] chooses to pay [part], among those that leave [others], the rest of the cost, payable (aer sweep, CR 118.3). */
+    private fun chooseWay(scope: Scope, payer: PlayerId, part: CostPart.OneOf, others: List<CostPart>): Cost {
+        val payable = part.options.filter { canPay(scope, payer, Cost(it.parts + others)) }.ifEmpty { part.options.filter { canPay(scope, payer, it) } }
+        // blb: the question says what foraging is (CR 701.61a), so its two ways read as a choice of how to forage
+        val forage = part == arcanum.engine.casting.Costs.forage
+        // CR 118.12: each way says what it takes ("sacrifice a creature", "pay 5 life"), and ways that read alike are told apart, so the
+        // one chosen is the one paid
+        val ways = arcanum.engine.decision.Texts.toldApart(payable.map { way ->
+            val words = if (forage) null else arcanum.engine.decision.CostWords.of(way) { scope.value(it) }
+            words?.replaceFirstChar { it.lowercase() } ?: describe(way)
+        })
+        val chosen = scope.act.chooseOption(payer, scope.self, ways, text = if (forage) FORAGE_TEXT else null)
+        return payable[ways.indexOf(chosen).also { require(it >= 0) { "Not one of the ways to pay" } }]
     }
 
     /** emn, CR 118.1, 608.2f: sacrifices or exiles one instruction names together ("exile this spell and four cards named … from your graveyard"): the
@@ -628,20 +692,7 @@ internal object Costs {
                 val key = arcanum.engine.state.Secrets.markerKey(arcanum.engine.query.GrantedMemory.ownKey(scope.names, part.key))
                 o.linked[key]?.let { act.record(Change.Memory(o.id, key, it, null)) }
             }
-            is CostPart.OneOf -> {
-                // aer sweep: only the ways that leave the rest of the cost payable (CR 118.3)
-                val payable = part.options.filter { canPay(scope, payer, Cost(it.parts + later)) }.ifEmpty { part.options.filter { canPay(scope, payer, it) } }
-                // blb: the question says what foraging is (CR 701.61a), so its two ways read as a choice of how to forage
-                val forage = part == arcanum.engine.casting.Costs.forage
-                // CR 118.12: each way says what it takes ("sacrifice a creature", "pay 5 life"), and ways that read alike are told apart, so the
-                // one chosen is the one paid
-                val ways = arcanum.engine.decision.Texts.toldApart(payable.map { way ->
-                    val words = if (forage) null else arcanum.engine.decision.CostWords.of(way) { scope.value(it) }
-                    words?.replaceFirstChar { it.lowercase() } ?: describe(way)
-                })
-                val chosen = act.chooseOption(payer, scope.self, ways, text = if (forage) FORAGE_TEXT else null)
-                ways.indexOf(chosen).takeIf { it >= 0 }?.let { pay(scope, payer, payable[it], later) }
-            }
+            is CostPart.OneOf -> pay(scope, payer, chooseWay(scope, payer, part, later), later)
             is CostPart.Action -> {
                 // mkm sweep: what a keyword action as a cost exiles is kept as this object's memory too, as the casting path keeps it
                 // (CR 607.2a: "you may collect evidence 1" in a triggered ability, then "each card exiled with it")
@@ -801,6 +852,12 @@ internal object Costs {
         what.shared?.let { q -> require(chosen.all { a -> chosen.all { b -> a == b || e.shares(q, a, b) } }) { "The chosen objects must share $q" } }
         what.distinct?.let { d -> require(distinctEnough(scope, what, chosen)) { "They must have ${d.atLeast} or more different ${d.quality} among them" } }
         if (judged && chosen.size > 1 && chosen.size < sharing.size) require(leavesRest(chosen)) { NOTHING_LEFT }
+        // cr 53: what this removes counters from leaves enough for the same again (CR 118.3)
+        if (part is CostPart.RemoveCounters && !part.distributed && chosen.size < options.size) {
+            val again = later.count { it == part }
+            val each = scope.value(part.amount)
+            if (again > 0 && each > 0) require(options.sumOf { id -> minOf(again, (countersOn(scope, id, part.kind) - (if (id in chosen) each else 0)) / each) } >= count(scope, what) * again) { NOTHING_LEFT }
+        }
         return chosen
     }
 

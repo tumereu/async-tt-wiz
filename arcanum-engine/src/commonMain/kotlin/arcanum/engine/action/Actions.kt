@@ -2219,7 +2219,8 @@ internal object Actions {
                 // reaudit cr 07, CR 614.1d: "Lands you control enter untapped"; cr 41, CR 616.1e: with "enters tapped", the last one applied decides
                 Modification.EntersUntapped -> now.copy(o = o.copy(tapped = false))
                 is Modification.EntersWithCounters -> if (mod.ifEntersAs.let { it != null && !e.matches(it, o.id) }) now
-                    else now.copy(o = o.copy(counters = o.counters + CounterEntry(mod.kind, e.value(mod.amount), o.timestamp)))
+                    // cr 53, CR 107.1b: a negative number of them is none, and takes nothing from the others it enters with
+                    else e.value(mod.amount).let { n -> if (n <= 0) now else now.copy(o = o.copy(counters = o.counters + CounterEntry(mod.kind, n, o.timestamp))) }
                 Modification.Skip -> return null
                 // ori: "if a creature would enter and it wasn't cast, exile it instead" (CR 701.7b, 614.6): it never enters the battlefield, and a
                 // token anywhere else ceases to exist (CR 704.5d), so none is made

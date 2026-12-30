@@ -464,8 +464,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return said + (ask { Decision.ChooseColors(it, player, source, rest, least - said.size, most - said.size) } as Answer.Colors).chosen
     }
 
-    fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int =
-        if (max == min && !(max > 0 && asksEvery(player))) min else (ask { Decision.ChooseNumber(it, player, source, min, max) } as Answer.Number).value
+    /** A number from [min] to [max] (null: any), never a negative one (CR 107.1b): cr 53: where the most there is would be less than the least, the least
+     * is the only choice ("pay any amount of life" with a life total below 0: 0, CR 119.4b). */
+    fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int {
+        val least = min.coerceAtLeast(0)
+        val most = max?.coerceAtLeast(least)
+        return if (most == least && !(most > 0 && asksEvery(player))) least else (ask { Decision.ChooseNumber(it, player, source, least, most) } as Answer.Number).value
+    }
 
     fun choosePlayer(player: PlayerId, source: ObjectId?, options: List<PlayerId>): PlayerId? = when {
         options.isEmpty() -> null

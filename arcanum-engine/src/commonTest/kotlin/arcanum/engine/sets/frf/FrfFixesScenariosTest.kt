@@ -179,7 +179,8 @@ class FrfFixesScenariosTest {
         playOut()
         alice.casts(fell, target = Plain.bear)
         playOut()
-        applies("Regenerate it", "Regenerate it", "Exile it instead")
+        val regenerate = "Regenerate it: tap it, remove all damage from it and remove it from combat"
+        applies(regenerate, regenerate, "Exile it instead")
         expect { alice.battlefield has Plain.bear }
     }
 }

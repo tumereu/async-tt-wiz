@@ -91,7 +91,9 @@ object Host {
      * of these and nothing of the rest: of the others' cards, of [GameState.pending] decisions of other players over
      * cards not among these, and of [arcanum.engine.change.Change.Shown]s to other players. While [player] controls
      * another player ([decider]), also what that player may see of objects in the game, those [arcanum.engine.change.Change.Shown] to them included
-     * (CR 724.4).
+     * (CR 724.4). A merged permanent's other cards are among them by their ids there ([arcanum.engine.state.MergedPart.id]), each while the player may know it (one lying
+     * face down only for the permanent's controller or whoever may look at it, CR 708.5, 731.2e); its own card, while it lies face down under a face-up one,
+     * by [arcanum.engine.state.GameObject.coveredCard]: its id says the player sees the permanent ([arcanum.engine.state.cardsSeen]: the cards they know).
      */
     fun visible(state: GameState, player: PlayerId): Set<arcanum.engine.state.ObjectId> =
         arcanum.engine.action.Knowledge.visible(state, Engine.view(state), player)

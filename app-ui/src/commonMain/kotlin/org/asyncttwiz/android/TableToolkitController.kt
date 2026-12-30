@@ -438,8 +438,12 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
             AppLog.info("table", "Inspect of ${first.take(32)} refused: not on the shown board" +
                 (if (play !== current()) " (timeline mode's or the board's steps, not the live one)" else ""))
         }
-        return ManualInspection(play.gameId, play.playId, first,
-            ManualDisclosure.permittedFaces(play.board, play.definitions, card, viewer, inspecting = true).map { it.faceId },
+        val faces = play.inspectableFaces(card, viewer)
+        // TBL-255 (logging rule): a face-down card held, whose it is and whether the player may see its front
+        if (ManualDisclosure.faceDownOutsideHiddenZones(play.board, card)) AppLog.info("inspect", "Inspect of face-down ${card.id} " +
+            "(${if (ManualDisclosure.ownRegion(play.board, card, viewer)) "own" else "another player's"} ${play.board.containers.firstOrNull { it.id == card.containerId }?.zone}): " +
+            if (faces.isEmpty()) "covered, ${viewer.take(8)} may not look at it" else "its front ${faces.first().name} shown to ${viewer.take(8)}, who may look at it")
+        return ManualInspection(play.gameId, play.playId, first, faces.map { it.faceId },
             stackEntryId = first.takeIf { it in CombatStackRules.stack(play.board).cards }, group = group.orEmpty().drop(1))
     }
     var error by mutableStateOf<String?>(null); private set

@@ -25,6 +25,7 @@ import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TurnState
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * One MTG-level change to a [arcanum.engine.state.GameState] (D56, D59): a zone change, a tap, counters, life, mana,
@@ -467,9 +468,14 @@ data class Move(
 @Serializable
 data class CountersPutBy(val kind: arcanum.api.CounterKind, val count: Int, val player: PlayerId)
 
-/** An object and its position in its zone. cr 44: [countersBy], cr 46: [entered]: as [Move.countersBy] and [Move.entered], of a token created. */
+/** An object and its position in its zone. cr 44: [countersBy], cr 46: [entered]: as [Move.countersBy] and [Move.entered], of a token created.
+ * m15 chunk 10: [entersSilently] only as triggers are looked for, never in a recorded change: the token's entering doesn't cause abilities to trigger
+ * ("Creatures entering don't cause abilities to trigger", CR 603.6a), while its creation still does (CR 701.7a). */
 @Serializable
-data class Placed(val obj: GameObject, val index: Int, val countersBy: List<CountersPutBy> = emptyList(), val entered: arcanum.engine.view.Characteristics? = null)
+data class Placed(
+    val obj: GameObject, val index: Int, val countersBy: List<CountersPutBy> = emptyList(), val entered: arcanum.engine.view.Characteristics? = null,
+    @Transient val entersSilently: Boolean = false,
+)
 
 /** [amount] damage from [source] to [recipient] (CR 120); [combat] for combat damage (CR 510). */
 @Serializable

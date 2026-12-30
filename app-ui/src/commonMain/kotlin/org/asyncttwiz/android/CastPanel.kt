@@ -1185,7 +1185,7 @@ fun targetName(flow: FlowQuestions, play: TableBoard, names: Map<String, String>
 fun objectName(flow: FlowQuestions, play: TableBoard, id: ObjectId): String =
     if (!flow.shown(id)) "A hidden card"
     // D8 (owner 2026-11-19): a permanent that became a copy is named as the copied card its board card shows (CR 707.2)
-    else copiedName(flow, play, id) ?: flow.engine?.obj(id)?.let { it.definition?.faces?.getOrNull(it.face)?.name }
+    else copiedName(flow, play, id) ?: flow.engine?.obj(id)?.shownFace?.name
         ?: flow.engine?.let { stackItemName(flow, play, it, id) }
         ?: flow.engine?.let { arcanum.engine.Inspect.lastKnown(it, id) }?.characteristics?.name
         ?: flow.atwCard(id)?.let { CastController.cardName(play, it) }
@@ -1209,7 +1209,7 @@ private fun stackItemName(flow: FlowQuestions, play: TableBoard, state: arcanum.
     }
     // Its source as the viewer may see it: a hidden source stays hidden (I-D27)
     val name = org.asyncttwiz.automatum.ShownNames.of(state, item) { source ->
-        source?.let { if (!flow.shown(it)) "a hidden card" else state.obj(it)?.let { o -> o.definition?.faces?.getOrNull(o.face)?.name }
+        source?.let { if (!flow.shown(it)) "a hidden card" else state.obj(it)?.shownFace?.name
             ?: arcanum.engine.Inspect.lastKnown(state, it)?.characteristics?.name ?: flow.atwCard(it)?.let { card -> CastController.cardName(play, card) } }
     } ?: return null
     if (state.stackItems[stackId] == null) AppLog.info("cast-panel", "Named $id by its last known record: $name")

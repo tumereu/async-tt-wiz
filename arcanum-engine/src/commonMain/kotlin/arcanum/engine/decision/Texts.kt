@@ -94,23 +94,22 @@ internal object Texts {
     private val STEP_WORDS = Regex("\\bat the beginning of\\b|\\bat end of combat\\b", RegexOption.IGNORE_CASE)
     private val EVENT_WORDS = Regex("\\b(?:when|whenever|the next time)\\b", RegexOption.IGNORE_CASE)
 
+    // ktk fixes, frf fixes
     /**
-     * frf fixes: the words of the one of [abilities] whose instructions make a replacement effect of [event] (else any one): its
-     * effect's sentences saying "would", "instead" or "the next time" (with an "If you do, …" after one), else those saying how something enters, else the whole
-     * effect (a modal one's mode). Its own trigger condition and an activated ability's cost are left out. Null without printed text.
+     * The words of what [cause] does (a spell or ability creating a replacement or prevention effect as it resolves, CR 614, 615) that say that effect: its
+     * sentences about what "would" happen ("The next time target creature would deal damage this turn, prevent that damage."), else those saying "instead"
+     * or "the next time", each with an "If you do, …" after it, else those saying how something enters, else all of them; of its chosen modes if it is
+     * modal, without a triggered ability's own condition or an activated ability's cost. Null without printed text.
      */
-    fun replacement(abilities: List<Ability>, event: arcanum.api.EventPattern): String? {
-        val made = "Replacement(event="
-        fun making(what: String): Pair<Ability, String?>? = abilities.firstNotNullOfOrNull { ability ->
-            val instructions = instructionsOf(ability)?.takeIf { what in it.toString() } ?: return@firstNotNullOfOrNull null
-            ability to instructions.modes?.options?.firstOrNull { what in it.instructions.toString() }?.text
-        }
-        val (ability, mode) = making("$made$event") ?: making(made) ?: return null
-        val effect = mode ?: effectText(ability) ?: return null
-        val all = sentences(effect)
-        // frf sweep: with what it does then ("exile that card instead …. If you do, return it to your hand …"), which another "exile it" doesn't
-        val said = all.filterIndexed { i, it -> REPLACES.containsMatchIn(it) || AFTER.containsMatchIn(it) && i > 0 && REPLACES.containsMatchIn(all[i - 1]) }.ifEmpty { all.filter { ENTERS.containsMatchIn(it) } }.ifEmpty { all }
-        return said.joinToString(" ") { it.replaceFirstChar(Char::uppercase) }.takeIf { it.isNotEmpty() }
+    fun replacement(cause: arcanum.engine.action.Cause): String? {
+        val ability = cause.words
+        val options = instructionsOf(ability)?.modes?.options.orEmpty()
+        val chosen = cause.item?.modes.orEmpty().distinct().mapNotNull { options.getOrNull(it)?.text }.flatMap(::sentences)
+        val other = options.mapNotNull { it.text }.flatMap(::sentences).toSet() - chosen.toSet()
+        val all = (chosen + sentences(ability?.let(::effectText) ?: return null)).distinct().filter { it !in other }
+        fun saying(what: Regex) = all.filterIndexed { i, it -> what.containsMatchIn(it) || AFTER.containsMatchIn(it) && i > 0 && what.containsMatchIn(all[i - 1]) }
+        val said = saying(WOULD).ifEmpty { saying(INSTEAD) }.ifEmpty { all.filter { ENTERS.containsMatchIn(it) } }.ifEmpty { chosen }.ifEmpty { all }
+        return said.joinToString(" ") { it.replaceFirstChar(Char::uppercase) }.ifEmpty { null }
     }
 
     /** What [ability]'s printed text has it do: without its trigger condition or its cost. */
@@ -122,15 +121,10 @@ internal object Texts {
         }.trim()
     }?.takeIf { it.isNotEmpty() }
 
-    private val REPLACES = Regex("\\b(?:would|instead|the next time)\\b", RegexOption.IGNORE_CASE)
+    private val WOULD = Regex("\\bwould\\b", RegexOption.IGNORE_CASE)
+    private val INSTEAD = Regex("\\b(?:instead|the next time)\\b", RegexOption.IGNORE_CASE)
     private val AFTER = Regex("^(?:If|When) you do\\b", RegexOption.IGNORE_CASE)
     private val ENTERS = Regex("\\benters?\\b", RegexOption.IGNORE_CASE)
-
-    /** Plain words for what [replacement] does, for one no card's words say (hand-made definitions). */
-    fun describe(replacement: arcanum.api.Mechanic.Replacement): String {
-        val does = replacement.instead?.let { describe(it.steps) } ?: replacement.modify.joinToString("; ") { words(className(it) ?: "change it") }
-        return if (replacement.instead != null) "$does instead" else does.ifEmpty { "it doesn't happen" }
-    }
 
     /** The sentences of [text], one line or sentence each, a mode's bullet left out. */
     fun sentences(text: String): List<String> =

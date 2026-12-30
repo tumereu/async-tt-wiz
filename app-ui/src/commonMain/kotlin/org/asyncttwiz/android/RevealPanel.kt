@@ -65,6 +65,11 @@ fun libraryLookTitle(name: String, whose: String, count: Int, top: Boolean): Str
     return "$name look${if (name == "You") "" else "s"} at $what of $whose library"
 }
 
+/** ZON-145: the panel's title for the viewer's own look at [count] face-down creatures: "You look at Bob's face-down creature"; [whose] as
+ * [libraryExileTitle]'s. */
+fun faceDownLookTitle(name: String, whose: String, count: Int): String =
+    "$name look${if (name == "You") "" else "s"} at $whose ${if (count == 1) "face-down creature" else "$count face-down creatures"}"
+
 /**
  * HIS-252, STK-181 (owner 2026-11-25): the whole text of what made [reveal], shown under the reveal panel's title as a choice shows its
  * source's: an ability's whole text (a keyword's trigger as its keyword's printed line; public, also when its source can't be
@@ -131,7 +136,9 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
     val locate = LocalBoardLocate.current
     val source = reveal.source?.let { choiceCard(play, viewer, "reveal-source/${it.value}", it.value, true, reveal.sourceName ?: "") }
     val sourceName = reveal.sourceName ?: source?.name?.takeIf { source.cardId != null }
-    val cards = reveal.cards.mapIndexed { i, card -> choiceCard(play, viewer, "reveal/$i/${card.value}", card.value, true, "A card") }
+    // ZON-145: a looked-at face-down creature shows what its front prints, not the 2/2 it is on the table
+    val cards = reveal.cards.mapIndexed { i, card -> choiceCard(play, viewer, "reveal/$i/${card.value}", (play.engine?.pictured(card) ?: card).value, true, "A card",
+        printed = reveal.looked?.zone == arcanum.api.Zone.Battlefield) }
     val title = revealTitle(viewer, reveal, name, ownerName, cards.map { it.name }, sourceName)
     // HIS-252, STK-230 (owner 2026-11-25): the source's whole text under the title, the sentence that did it highlighted when exactly one
     // sentence of it says so
@@ -198,7 +205,11 @@ fun revealTitle(viewer: String, reveal: GameDevice.Reveal, name: String, ownerNa
         }
         ?: reveal.looked?.let { look ->
             val yours = look.owner.value == viewer
-            if (look.zone == arcanum.api.Zone.Library) libraryLookTitle(name, if (yours) "your" else "$ownerName's", cardNames.size, look.top)
-            else lookTitle(name, ownerName, yours)
+            val whose = if (yours) "your" else "$ownerName's"
+            when (look.zone) {
+                arcanum.api.Zone.Library -> libraryLookTitle(name, whose, cardNames.size, look.top)
+                arcanum.api.Zone.Battlefield -> faceDownLookTitle(name, whose, cardNames.size)
+                else -> lookTitle(name, ownerName, yours)
+            }
         }
         ?: ("$name revealed" + (sourceName?.let { " · $it" } ?: ""))

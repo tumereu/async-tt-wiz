@@ -343,6 +343,7 @@ class SpmChunk06CopiesAndElsewhereTest {
                 chooser = Players.You,
             ),
             doing(Effect.Move(objects = Objects.Bound("chosen"), to = Destination(zone = Zone.Exile, faceDown = true), postBind = "exiled")),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)), // CR 406.3
             doing(Effect.Move(
                     objects = Objects.Except(base = Objects.Bound("seen"), minus = Objects.Bound("chosen")),
                     to = Destination(zone = Zone.Library, libraryPosition = -1, randomOrder = true),

@@ -747,7 +747,9 @@ number	item	screenshot	catalog	decisions	sequence
 1160	The same with three mana: "Put into hand {3}" can be used	companion/hand-row.png	ZON-146 ZON-147		Companion
 1161	The other player's companion in the list of their cards playable from other zones	companion/other-player.png	ZON-148 ZON-136		Companion
 1162	A Random game's companion dialog on the table: the same rows, no Cancel, the dealt hand behind it	companion/dealt.png	LOB-297		Companion
-1163	Choosing the other player's blocks: the chooser's block screen, with their creatures	chosen-blocks/1-choosing-alice.png	CMB-108 CMB-034		Chosen blocks
-1164	The same moment for the player whose creatures they are: waiting, nothing to declare	chosen-blocks/1-waiting-bob.png	CMB-108 TRN-151		Chosen blocks
-1165	Both of the other player's creatures placed on one attacker	chosen-blocks/2-placed-alice.png	CMB-108 CMB-031		Chosen blocks
-1166	The blocks being chosen, as the waiting player sees them	chosen-blocks/2-placed-bob.png	CMB-108 CMB-043		Chosen blocks
+1163	A look at a face-down creature ("Look at target face-down creature.") shows its front in a panel, to its looker alone	engine/face-down-look.png	ZON-145 ZON-144		Face-down creatures looked at
+1164	Inspect of the other player's face-down creature that a card lets you look at any time: its front, marked "Face down"	engine/face-down-inspect.png	TBL-255 TBL-109		Face-down creatures looked at
+1165	Choosing the other player's blocks: the chooser's block screen, with their creatures	chosen-blocks/1-choosing-alice.png	CMB-108 CMB-034		Chosen blocks
+1166	The same moment for the player whose creatures they are: waiting, nothing to declare	chosen-blocks/1-waiting-bob.png	CMB-108 TRN-151		Chosen blocks
+1167	Both of the other player's creatures placed on one attacker	chosen-blocks/2-placed-alice.png	CMB-108 CMB-031		Chosen blocks
+1168	The blocks being chosen, as the waiting player sees them	chosen-blocks/2-placed-bob.png	CMB-108 CMB-043		Chosen blocks

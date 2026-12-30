@@ -152,6 +152,7 @@ internal object Perform {
                 is TurnAction.CombatDamage -> Combat.resume(recorder, continuation, answer)
                 is TurnAction.CleanupDiscard -> Steps.resumeCleanup(recorder, continuation.action, answer)
                 is TurnAction.Untap -> Steps.resumeUntap(recorder, continuation.action, answer)
+                is TurnAction.Skip -> Steps.resumeSkip(recorder, continuation.action, answer)
             }
             is Continuation.Setup -> Setup.resume(recorder, continuation, requireNotNull(answer))
             is Continuation.Loop -> Loops.resume(recorder, requireNotNull(answer))

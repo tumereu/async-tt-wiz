@@ -794,7 +794,7 @@ internal object Steps {
 
     /** Runs "as enters" [steps] of replacement [r] for [move] (CR 614.12); null when it no longer enters. */
     fun asEnters(act: Act, r: Replacement, move: PlannedMove, steps: List<Step>, seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
-        val cause = Cause(r.controller, move.id, key = "enters:${move.id}", says = arcanum.engine.action.Replacements.says(act, r, steps))
+        val cause = Cause(r.controller, move.id, key = "enters:${move.id}", says = arcanum.engine.action.Replacements.says(r, steps))
         val scope = Scope(act, cause, r.names, null, entering = move, seen = seen)
         run(scope, steps)
         return scope.entering

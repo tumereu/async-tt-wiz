@@ -1,0 +1,1 @@
+2: When a shield counter and another effect could each prevent the same damage, you choose which one is used up.

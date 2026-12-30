@@ -388,7 +388,7 @@ internal object Actions {
         cards.move.rememberedBy.forEach { (keeper, key) -> ids.forEach { remember(act, keeper, key, it) } }
         cards.then.forEach { (r, instance, instead) ->
             val rest = r.mechanic.instead!!.steps.drop(1)
-            val scope = Scope(act, Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(act, r, r.mechanic.instead!!.steps)), r.names, instance)
+            val scope = Scope(act, Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(r, r.mechanic.instead!!.steps)), r.names, instance)
             instead.postBind?.let { scope.bind(it, NamedValue.Objects(ids)) }
             if (act.replacing.add(r.key)) try { Steps.run(scope, rest) } finally { act.replacing.remove(r.key) }
         }
@@ -824,7 +824,7 @@ internal object Actions {
     /** Names a regeneration shield keeps its creature under (D26). */
     const val REGENERATED = "\$regenerated"
 
-    internal fun isRegeneration(r: Replacement): Boolean = r.names[REGENERATED] != null
+    fun isRegeneration(r: Replacement): Boolean = r.names[REGENERATED] != null
 
     private fun modifyMove(act: Act, m: PlannedMove, r: Replacement, linked: MutableList<WaitingTrigger>,
                            seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
@@ -874,7 +874,7 @@ internal object Actions {
                         val bind = mod.bind
                         val then = r.mechanic.whenApplied
                         val trigger = if (bind == null || then == null) null else WaitingTrigger(controller = r.controller,
-                            ability = Replacements.whenApplied(act, r, then), origin = null, source = r.source,
+                            ability = Replacements.whenApplied(r, then), origin = null, source = r.source,
                             names = r.names.with(bind, NamedValue.Objects(listOf(of))))
                         asCopy(act, move, of, mod, e, r.controller).copy(copyTrigger = trigger)
                     } ?: move
@@ -923,7 +923,7 @@ internal object Actions {
 
     /** Runs what [r] does instead: [run], which returns the scopes it used. */
     private fun doInstead(act: Act, r: Replacement, run: (Cause) -> List<Scope>) {
-        val cause = Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(act, r, r.mechanic.instead?.steps.orEmpty()))
+        val cause = Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(r, r.mechanic.instead?.steps.orEmpty()))
         // CR 614.5: it doesn't apply again to the events its own instructions make
         val added = act.replacing.add(r.key)
         try {
@@ -1084,8 +1084,11 @@ internal object Actions {
         act.record(Change.ZoneChange(placedAsArranged(all, arranged)))
         // cr 04, CR 708.9: a face-down permanent leaving the battlefield, or a face-down spell leaving the Stack other than onto the battlefield, is
         // revealed by its owner as it moves; face up in a public zone everyone sees it anyway
-        all.filter { it.before.faceDown && (it.before.zone == Zone.Battlefield || it.before.zone == Zone.Stack) && it.after.zone != Zone.Battlefield &&
-            it.after.zone != Zone.Stack && !Knowledge.public(it.after) }.flatMap { mv -> listOf(mv.after) + mv.parts.map { it.obj } }.filterNot { it.isToken }
+        // ktk fixes 3: and so is a face-down component of a merged permanent, face up or down; a face-up one was seen all along (CR 731.2e)
+        all.filter { (it.before.zone == Zone.Battlefield || it.before.zone == Zone.Stack) && it.after.zone != Zone.Battlefield && it.after.zone != Zone.Stack }
+            .flatMap { mv -> val hidden = mv.before.faceDownCards.map { it.next() }
+                if (hidden.isEmpty()) emptyList() else (listOf(mv.after) + mv.parts.map { it.obj }).filter { it.id in hidden && !Knowledge.public(it) } }
+            .filterNot { it.isToken }
             .groupBy({ it.owner }, { it.id }).forEach { (owner, ids) -> act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(owner, ids))) }
         // rvr: put onto the battlefield blocking an attacking creature (CR 509.4): blocking only if that creature still attacks and its
         // controller is the defending player for it (CR 509.4a); the attacker is blocked (CR 509.1h). Recorded once it is on the
@@ -1708,7 +1711,7 @@ internal object Actions {
         act.view().objects.values.filter { o -> act.obj(o.id)?.counters.orEmpty().any { it.kind == CounterKind.Shield } }.map { o ->
             Replacement(Mechanic.Replacement(arcanum.api.EventPattern.Damage(arcanum.api.ObjectFilter.Any, arcanum.api.RecipientFilter())),
                 o.controller ?: act.obj(o.id)!!.owner, o.id, Bindings.EMPTY, null, own = false, key = "shield-counter:${o.id}",
-                prevention = Prevention.ShieldCounter(TargetRef.Object(o.id)))
+                prevention = Prevention.ShieldCounter(TargetRef.Object(o.id)), text = "Prevent that damage and remove a shield counter")
         }
 
     /** The prevention effects in force (CR 615), as candidates among the replacements of a damage event (CR 616.1):
@@ -1737,12 +1740,15 @@ internal object Actions {
             Replacement(Mechanic.Replacement(m.event), applied.controller, applied.source, applied.names, applied.effect, own = false,
                 key = keys.of("prevent:${applied.effect?.value ?: applied.source}:${applied.origin?.key}/${m.hashCode()}"),
                 prevention = Prevention.Amount(m.each, m.additional, m.bind),
-                text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { view[it]?.characteristics }))
+                text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { view[it]?.characteristics }),
+                said = applied.effect?.let { act.state.effects[it]?.text })
         }
         val shields = act.state.effects.values.filter { it.amountLeft != null }.sortedBy { it.timestamp }.mapNotNull { shield ->
             val m = shield.mechanics.filterIsInstance<Mechanic.Prevention>().firstOrNull() ?: return@mapNotNull null
             Replacement(Mechanic.Replacement(m.event), shield.controller, shield.source, shield.names, null, own = false,
-                key = "shield:${shield.id.value}", prevention = Prevention.Shield(shield.id, m.redirectTo))
+                key = "shield:${shield.id.value}", prevention = Prevention.Shield(shield.id, m.redirectTo),
+                // ktk sweep: what a choice among them says (CR 616.1e)
+                text = "${if (m.redirectTo == null) "Prevent" else "Redirect"} the next ${shield.amountLeft} damage")
         }
         return protection + effects + shields
     }
@@ -1790,7 +1796,7 @@ internal object Actions {
             // of damage that can't be prevented (CR 615.12), and its "that much" is the damage prevented
             val reflexive = steps.isNotEmpty() && steps.all { ((it as? arcanum.api.Step.Do)?.effect) is arcanum.api.Effect.ReflexiveTrigger }
             if (first) afterwards += {
-                val c = Cause(r.controller, r.source, key = "prevented:${act.state.nextTimestamp()}", says = Replacements.says(act, r, steps))
+                val c = Cause(r.controller, r.source, key = "prevented:${act.state.nextTimestamp()}", says = Replacements.says(r, steps))
                 val amount = when {
                     reflexive -> if (once) prevented[preventedKey] ?: actually else actually
                     once -> prevented[r.key] ?: d.amount
@@ -2459,7 +2465,7 @@ internal object Actions {
                     val bind = mod.bind
                     val then = r.mechanic.whenApplied
                     copyTrigger = if (bind == null || then == null) null else WaitingTrigger(controller = r.controller,
-                        ability = Replacements.whenApplied(act, r, then), origin = null, source = r.source,
+                        ability = Replacements.whenApplied(r, then), origin = null, source = r.source,
                         names = r.names.with(bind, NamedValue.Objects(listOf(of))))
                 }
                 act.recorder.notes += "Token ${shaped.id} enters as a copy of $of (CR 614.1c, 616.1c)"

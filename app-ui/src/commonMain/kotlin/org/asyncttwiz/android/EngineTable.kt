@@ -832,7 +832,7 @@ private fun sourceName(play: TableBoard, id: ObjectId): String? {
         is ObjectId.Card -> state.objects[id]
         is ObjectId.StackItem -> state.stackItems[id]?.source?.let { state.objects[it] }
     }
-    if (obj != null) return if (!view.visible(obj.id) || obj.faceDown) "a card" else obj.definition?.faces?.getOrNull(obj.face)?.name
+    if (obj != null) return if (!view.visible(obj.id) || obj.faceDown) "a card" else obj.shownFace?.name
     return state.stackItems[id]?.snapshots?.firstOrNull()?.characteristics?.name
 }
 

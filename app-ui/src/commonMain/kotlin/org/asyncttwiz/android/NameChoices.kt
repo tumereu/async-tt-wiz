@@ -175,7 +175,9 @@ fun gameNames(state: GameState, viewer: String, decision: Decision.ChooseCardNam
     val me = state.players.firstOrNull { it.id.value == viewer } ?: return emptyList()
     val own = me.library.toSet()
     val library = names(own)
-    val seen = names(arcanum.engine.Host.visible(state, me.id).filter { it !in own }) - library.toSet()
+    // (CR 731.2e: a card face down under a creature merged on top of it only to who may look at it)
+    val visible = arcanum.engine.Host.visible(state, me.id)
+    val seen = names(visible.filter { it !in own && state.obj(it)?.ownCardSeen(visible) == true }) - library.toSet()
     return library.map { NameSuggestion(it, NameSource.Library) } + seen.map { NameSuggestion(it, NameSource.Seen) }
 }
 

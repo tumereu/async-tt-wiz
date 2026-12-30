@@ -113,10 +113,13 @@ sealed interface Mechanic {
         override val stacking: Stacking get() = Stacking.Independent
     }
     /** Lose all abilities, or the keyword [keyword] ("loses flying"). rix chunk 03: [exceptMana], "lose all abilities except mana
-     * abilities": the mana abilities stay (CR 605.1a, 605.1b, 613.1f). */
+     * abilities": the mana abilities stay (CR 605.1a, 605.1b, 613.1f). m15 fixes: [quality], only those abilities of [keyword] that are of this
+     * quality ([Keyword.quality]): "loses protection from black" leaves its other protections, those "protection from each color" stands for
+     * included (CR 702.16g, h); "lose islandwalk" its other landwalks (CR 702.14a). */
     @Serializable @SerialName("lose-abilities") data class LoseAbilities(
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
         val exceptMana: Boolean = false,
+        val quality: ObjectFilter? = null,
     ) : Mechanic {
         override val layer: Layer get() = Layer.Ability
         override val stacking: Stacking get() = Stacking.Independent
@@ -164,7 +167,7 @@ sealed interface Mechanic {
     /** Protection from objects matching [from] (CR 702.16: can't be damaged, enchanted/equipped, blocked or targeted
      * by them). For an ability, [from] is matched against its source (CR 702.16b); a card type means permanents of
      * that type, and sources not on the battlefield of that type (702.16a). "Protection from red and from blue" is two
-     * keywords (702.16g). Auras matching [sparing] that are attached to what this protects aren't put into their owners' graveyards
+     * keywords (702.16g), "protection from each color" five (702.16h). Auras matching [sparing] that are attached to what this protects aren't put into their owners' graveyards
      * by this instance as a state-based action (CR 702.16n, 704.5m); in everything else, attaching them included, it protects from them too. */
     @Serializable @SerialName("protection") data class Protection(val from: ObjectFilter, val sparing: ObjectFilter? = null) : KeywordOnly
     /** Can't be the target of spells or abilities matching [by], matched against the spell or ability itself (its

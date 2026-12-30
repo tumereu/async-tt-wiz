@@ -34,7 +34,8 @@ internal object TextChange {
 
     private fun rewrite(e: JsonElement, from: Word, to: Word): JsonElement = when (e) {
         is JsonObject -> {
-            val literal = (e["type"] as? JsonPrimitive)?.content == "literal"
+            // m15 fixes: not a colour the text doesn't write ([arcanum.api.ColorRef.Literal.word], CR 612.2)
+            val literal = (e["type"] as? JsonPrimitive)?.content == "literal" && (e["word"] as? JsonPrimitive)?.content != "false"
             JsonObject(e.mapValues { (key, value) ->
                 when {
                     // CR 612.2: mana symbols aren't words

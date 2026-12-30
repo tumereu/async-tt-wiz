@@ -26,6 +26,7 @@ class NeoChunk10EffectsAndTriggersTest {
         doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(5), fromTop = true), Players.You, bind = "seen")),
         Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
         doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+        doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)), // CR 406.3
         doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
         Step.Pay(steps = listOf(doing(Effect.Cast(exiled, PlayKind.Cast, withoutPaying = true, caster = Players.You,
             resultingSpell = and(instant, ObjectFilter.Category(ObjectCategory.Spell), manaValue(Comparison.AtMost, 2))))), payer = Players.You, bind = "cast"),

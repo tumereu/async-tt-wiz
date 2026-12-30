@@ -1,6 +1,7 @@
 package arcanum.parser.sets.mh3
 
 import arcanum.api.Ability
+import arcanum.api.Affected
 import arcanum.api.AttackTarget
 import arcanum.api.CardType
 import arcanum.api.Choice
@@ -286,6 +287,7 @@ class Mh3Chunk12EffectsAndTriggersTest {
         chapter(1,
             search(cardFilter),
             Step.Do(Effect.Move(found, Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)), // CR 406.3
             Step.Do(Effect.Remember("exiled", Objects.Bound("exiled"))),
             shuffle),
         chapter(2,

@@ -29,8 +29,6 @@ internal object Frf {
         Regex("""[Tt]he next time you cast an? ([^,.]*spell) from your hand this turn, put that card into your hand instead of into your graveyard as it resolves\.""")
     // frf chunk 04b: Grim Contest, after "Choose target creature you control and target creature an opponent controls."
     val EACH_OF_THOSE_DEALS_TO_THE_OTHER = Regex("""Each of those (?:creatures|permanents) deals damage equal to its (power|toughness) to the other\.""")
-    // frf chunk 04b: Humble Defector: "Target opponent gains control of this creature."
-    val TARGET_PLAYER_GAINS_CONTROL_OF_SELF = Regex("""(Target opponent|Target player) gains control of ([^.]+)\.""")
     // frf chunk 04b: Friendly Fire: "Target creature's controller reveals a card at random from their hand."
     val TARGETS_CONTROLLER_REVEALS_AT_RANDOM = Regex("""Target ([^.]+?)'s controller reveals a card at random from their hand\.""")
     // frf chunk 04b: Channel Harm: "Prevent all damage that would be dealt to … . If damage is prevented this way, you may have Channel Harm deal

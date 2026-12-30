@@ -29,7 +29,7 @@ internal object Ltr {
     // ltr chunk 02
     val ATTACH_TARGET_TO_SELF = Regex("""[Aa]ttach (target .+?) to (.+)\.""")
     val FOR_AS_LONG_AS_YOU_CONTROL = Regex("""(.+) for as long as you control (.+)\.""")
-    val CHOOSE_TARGET = Regex("""[Cc]hoose (up to one (?:other )?target .+|up to two (?:other )?target (?!.+ that were put there ).+)\.""")
+    val CHOOSE_TARGET = Regex("""[Cc]hoose (up to one (?:other )?target .+|up to two (?:other )?target (?!.+ that were put there ).+|any number of target (?!players|opponents).+)\.""")
     val EXILE_THEN_RETURN_UNDER_YOUR_CONTROL = Regex("""[Ee]xile (up to one target .+?|target .+?), then return (?:it|that card) to the battlefield under your control\.""") // inr chunk 09: that card
     // lci chunk 03: "Then destroy all other creatures if its power is exactly 20."
     // dom chunk 03: also "if it's legendary", "if it's a <noun>" (group 7)
@@ -59,7 +59,7 @@ internal object Ltr {
     val IF_IT_HAD_N_OR_MORE_COUNTERS = Regex("""If it had (\w+) or more (\S+) counters on it, (.+)""")
     val COPY_IT_NOT_LEGENDARY_NEW_TARGETS = Regex("""Copy it, except the copy isn't legendary\. You may choose new targets for the copy\.""")
     val TAP_UP_TO_X_TARGET = Regex("""Tap up to X target (.+)\.""")
-    val GAIN_CONTROL_OF_UP_TO_ONE_UNTIL_EOT = Regex("""Gain control of (up to one target .+?) until end of turn\.""")
+    val GAIN_CONTROL_OF_UP_TO_ONE_UNTIL_EOT = Regex("""Gain control of ((?:up to one|any number of) target .+?) until end of turn\.""")
     val DRAW_FOR_EACH_TARGET_OPPONENT_CONTROLS = Regex("""Draw a card for each (.+?) target opponent controls\.""")
     // ltr chunk 05
     val YOUR_OPPONENTS_CANT_GAIN_LIFE = Regex("""Your opponents can't gain life\.""")

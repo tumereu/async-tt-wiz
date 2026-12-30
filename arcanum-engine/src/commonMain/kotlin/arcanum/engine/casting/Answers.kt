@@ -140,7 +140,8 @@ internal object Answers {
             is Question.Assist -> {
                 val chosen = (answer as? Answer.Option)?.chosen ?: refuse("Expected an option")
                 if (chosen == Plan.NOBODY) c.copy(assist = arcanum.engine.decision.Assisting(null))
-                else q.among.firstOrNull { it.value == chosen }?.let { c.copy(assist = arcanum.engine.decision.Assisting(it)) }
+                // cr 52: or the player chosen before they left the game ([Plan.assistingLeft])
+                else (q.among + plan.snap.state.players.filter { it.lost }.map { it.id }).firstOrNull { it.value == chosen }?.let { c.copy(assist = arcanum.engine.decision.Assisting(it)) }
                     ?: refuse("Not a player to choose: $chosen")
             }
             is Question.AssistAmount -> {

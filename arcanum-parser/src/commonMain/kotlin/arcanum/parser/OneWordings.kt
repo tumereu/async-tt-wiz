@@ -155,6 +155,10 @@ internal object OnePhrases {
         // iko chunk 05a: a keyword with a cost named alone ("if it has mutate": any mutate cost, CR 702.140)
         ?: arcanum.api.KeywordKind.byId(word)?.takeIf { it.text.equals(word, ignoreCase = true) }
 
+    /** m15 sweep: having the keyword named [word] ([keywordKind]): "it has islandwalk" is no other landwalk (CR 702.14a). */
+    fun hasKeyword(word: String): ObjectFilter? = OracleParser.keyword(word.replaceFirstChar { it.uppercase() })?.let(Filters::hasKeyword)
+        ?: keywordKind(word)?.let { ObjectFilter.HasKeyword(it) }
+
     fun condition(text: String, self: Set<String>): Condition? {
         DIFFERENT_NAMES_AMONG.matchEntire(text)?.takeIf { it.groupValues[2] == it.groupValues[4] }?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
@@ -197,8 +201,7 @@ internal object OnePhrases {
                 if (m.groupValues[3] == "more") Condition.Exists(cards, atLeast = n) else Condition.Not(Condition.Exists(cards, atLeast = n + 1))), atLeast = 1)
         }
         ATTACHED_HAS_KEYWORD.matchEntire(text)?.let { m ->
-            val kind = keywordKind(m.groupValues[1]) ?: return null
-            return Condition.ObjectMatches(Objects.AttachedTo(Objects.Self), ObjectFilter.HasKeyword(kind))
+            return Condition.ObjectMatches(Objects.AttachedTo(Objects.Self), hasKeyword(m.groupValues[1]) ?: return null)
         }
         SOMEONE_HAS_COUNTERS.matchEntire(text)?.let { m ->
             val has = "has " + m.groupValues[2]

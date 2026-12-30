@@ -134,7 +134,9 @@ class EngineWorkCountTest {
         // CR 702.30a (reaudit CR fixes 17): the upkeep count in the checkpoint's turn states (TurnState.upkeeps, 6 of 53 bytes): 173,563 to 173,881
         // CR 103.8a (reaudit CR fixes 29): turn 1 has no draw step, so the game before has one step and its passes fewer:
         // 27,817 to 27,806 and 173,881 to 173,405
-        assertWork(Work(layers = 749, copies = 1_008, searches = 12, eventBytes = 27_806, checkpointBytes = 173_405), work)
+        // CR 608.2i (reaudit CR fixes 52): damage keeps what the creature it was dealt to was then (DamageDealt.recipientSeen, the Brute's controller and
+        // characteristics), 612 bytes in its event and in the checkpoint's log: 27,806 to 28,418 and 173,405 to 174,017
+        assertWork(Work(layers = 749, copies = 1_008, searches = 12, eventBytes = 28_418, checkpointBytes = 174_017), work)
     }
 
     // MassDeathTriggersScenariosTest's 30-creature board wipe: Alice with four Plains, a Ledger of Debts and 15 creatures,

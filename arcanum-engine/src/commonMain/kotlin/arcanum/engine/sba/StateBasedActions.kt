@@ -191,8 +191,12 @@ internal object StateBasedActions {
             }
         }
 
+        // cr 52, CR 101.4, 704.3: the choices this check asks for, each player's: they are made in APNAP order, whatever they are about
+        val choices = mutableListOf<Pair<PlayerId, () -> Unit>>()
         // CR 704.5x, y: battles without an appropriate protector get one; with none possible, they go to the graveyard
-        toGraveyard += arcanum.engine.combat.Battles.checkProtectors(act, view, battlefield)
+        arcanum.engine.combat.Battles.protectorChoices(act, view, battlefield).forEach { c ->
+            choices += c.controller to { if (!c.choose()) toGraveyard += c.battle }
+        }
 
         // woe chunk 01: CR 303.7a, 704.5z: of the Roles one player controls attached to one permanent, all but the one with the newest
         // timestamp go to their owners' graveyards (an Aura gets a new timestamp as it becomes attached, CR 613.7e)
@@ -212,13 +216,15 @@ internal object StateBasedActions {
             view[it]?.has { m -> m == Mechanic.LegendRuleDoesntApply } != true }
             .groupBy { view[it]?.controller ?: state.objOrThrow(it).owner }
             .flatMap { (player, legends) -> sameNamed(legends) { view[it]?.characteristics?.name }.map { (name, ids) -> (player to name) to ids } }
-            // cr 29, CR 101.4: the active player chooses first, then the others in turn order, each knowing the choices before
-            .sortedBy { (key, _) -> state.apnap().indexOf(key.first) }
             .forEach { (key, ids) ->
-                val kept = (act.ask { Decision.LegendRule(it, key.first, null, key.second, ids) } as Answer.Keep).kept
-                require(kept in ids) { "Keep one of $ids" }
-                toGraveyard += ids.filter { it != kept }
+                choices += key.first to {
+                    val kept = (act.ask { Decision.LegendRule(it, key.first, null, key.second, ids) } as Answer.Keep).kept
+                    require(kept in ids) { "Keep one of $ids" }
+                    toGraveyard += ids.filter { it != kept }
+                }
             }
+        // cr 29, CR 101.4: the active player chooses first, then the others in turn order, each knowing the choices before
+        choices.sortedBy { (player, _) -> state.apnap().indexOf(player) }.forEach { (_, choose) -> choose() }
 
         // aer chunk 02: CR 614.1a, 704.7: "If you would lose the game, instead exile this creature and …": one replacement for every reason the
         // player would lose now. Its instructions run first; an object they moved isn't there for this check's other actions (a creature with

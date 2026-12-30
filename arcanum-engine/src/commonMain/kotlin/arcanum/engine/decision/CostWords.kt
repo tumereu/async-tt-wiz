@@ -30,9 +30,15 @@ import arcanum.engine.resolution.Effects
  * an asker then names the way as it names a cost elsewhere.
  */
 internal object CostWords {
-    /** "flying", "islandwalk": the keyword [filter] asks for. */
-    fun keywordWord(filter: ObjectFilter.HasKeyword): String =
-        (((filter.landwalk as? ObjectFilter.Sub)?.subtype as? SubtypeRef.Literal)?.subtype?.name?.lowercase()?.plus("walk")) ?: filter.keyword.id.replace('-', ' ')
+    /** "flying", "islandwalk", "protection from black": the keyword [filter] asks for. */
+    fun keywordWord(filter: ObjectFilter.HasKeyword): String {
+        val word = filter.keyword.id.replace('-', ' ')
+        return when (val quality = filter.quality) {
+            is ObjectFilter.Sub -> (quality.subtype as? SubtypeRef.Literal)?.subtype?.name?.takeIf { filter.keyword == arcanum.api.Keyword.Landwalk.Kind }?.lowercase()?.plus("walk")
+            is ObjectFilter.OfColor -> color(quality)?.let { "$word from $it" }
+            else -> null
+        } ?: word
+    }
 
     /** [cost] in words; [value] is an amount's value where it is paid. */
     fun of(cost: Cost, value: (Value) -> Int): String? {

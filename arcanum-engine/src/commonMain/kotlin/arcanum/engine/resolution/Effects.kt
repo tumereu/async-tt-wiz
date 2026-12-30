@@ -628,11 +628,7 @@ internal object Effects {
                 // neither "You can't lose the game" nor "If you would lose the game, instead …" stops it
                 act.state.players.filter { it.id != winner && !it.lost }.forEach { act.record(Change.Lost(it.id, null, lossReason(scope))) }
             }
-            is Effect.LoseGame -> {
-                // cr 29, CR 104.5, 800.4a: those who lost together leave the game at once, before the next instruction (not a state-based action)
-                val lost = scope.players(effect.players).filter { lose(scope, it) }
-                if (!arcanum.engine.setup.GameEnd.over(act.state)) lost.forEach { arcanum.engine.setup.GameEnd.leave(act.recorder, it) }
-            }
+            is Effect.LoseGame -> loseGame(listOf(scope), effect)
             is Effect.Cast -> Casts.castByEffect(scope, effect)
             // CR 603.12: "when you do" triggers now and goes on the Stack the next time a player would get priority; as a delayed trigger does, it
             // counts from now for transforming its source (CR 701.27g)
@@ -854,6 +850,16 @@ internal object Effects {
     }
 
     /** [player] loses the game by an effect, when nothing stops or replaces it (true); leaving it is the caller's part. */
+    // cr 52
+    /** The players [effect] names in any of [scopes] lose the game (CR 104.3e), as one action. cr 29, CR 104.5, 800.4a: those who lost together leave the
+     * game at once, before the next instruction (not a state-based action). */
+    fun loseGame(scopes: List<Scope>, effect: Effect.LoseGame) {
+        val losing = scopes.flatMap { sc -> sc.players(effect.players).map { sc to it } }.distinctBy { it.second }
+        val lost = losing.filter { (sc, player) -> lose(sc, player) }.map { it.second }
+        val act = scopes.firstOrNull()?.act ?: return
+        if (!arcanum.engine.setup.GameEnd.over(act.state)) lost.forEach { arcanum.engine.setup.GameEnd.leave(act.recorder, it) }
+    }
+
     private fun lose(scope: Scope, player: PlayerId): Boolean {
         val act = scope.act
         if (act.state.player(player).lost) return false
@@ -1577,8 +1583,11 @@ internal object Effects {
         val count = e.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
         val attachTo = effect.attachedTo?.let { recipients(scope, it).firstOrNull() }
         // woe chunk 01: an Aura token to be created attached to an object or player that is undefined (no target chosen, or the target
-        // became illegal) isn't created (CR 303.4i)
-        if (effect.attachedTo != null && attachTo == null) { scope.bind(effect.bind, NamedValue.Objects(emptyList())); return }
+        // became illegal) isn't created (CR 303.4i); m15 sweep: any other token is, unattached (CR 301.5e, 303.4h)
+        if (effect.attachedTo != null && attachTo == null && values.faces.getOrNull(values.up)?.subtypes.orEmpty().any { it.name == "Aura" }) {
+            scope.bind(effect.bind, NamedValue.Objects(emptyList()))
+            return
+        }
         // CR 608.2f: "each player creates …" creates every player's tokens at once, one event
         // afr chunk 08: counters the tokens enter with, by the effect itself (CR 122.6)
         val withCounters = effect.counters.map { it.kind to e.value(it.amount) }.filter { it.second > 0 }
@@ -2484,6 +2493,9 @@ internal object Effects {
      * [KeywordAction.Foretell] with the card as it is in exile (CR 702.143c).
      */
     private fun keywordAction(scope: Scope, action: KeywordAction, bind: String?) {
+        // cr 52, CR 107.1b, 608.2h: "discover X" with a negative X is discover 0; X is worked out once
+        if (action is KeywordAction.Discover && action.count !is Value.Fixed)
+            return keywordAction(scope, action.copy(count = Value.Fixed(scope.value(action.count).coerceAtLeast(0))), bind)
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
         if (action is KeywordAction.Connive) return connive(scope, action)
         // cr 24: several permanents endure together, each its controller's choice (CR 701.63a)

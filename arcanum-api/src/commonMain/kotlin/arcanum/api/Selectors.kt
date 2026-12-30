@@ -181,12 +181,13 @@ sealed interface ObjectFilter {
     /** Has the card name kept as card memory under [key] ("the chosen name" of a permanent). */
     @Serializable @SerialName("remembered-name") data class RememberedName(val key: String) : ObjectFilter
 
-    /** Has the keyword ability [keyword] ("creatures with flying"), including typecycling for cycling (CR 702.29f). With [landwalk], [keyword] is
-     * landwalk and only that of this kind of land counts ("creatures without flying or islandwalk", CR 702.14a). */
+    /** Has the keyword ability [keyword] ("creatures with flying"), including typecycling for cycling (CR 702.29f). With [quality], only
+     * an ability of [keyword] of that quality counts ([Keyword.quality]): "creatures without flying or islandwalk" (CR 702.14a), "a creature without
+     * protection from black" (CR 702.16a), which one of the five "protection from each color" stands for is (CR 702.16h). */
     @Serializable @SerialName("has-keyword") data class HasKeyword(
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind,
-        // m15 chunk 04
-        val landwalk: ObjectFilter? = null,
+        // m15 chunk 04, sweep
+        val quality: ObjectFilter? = null,
     ) : ObjectFilter
     /** Has at least one ability of [kind] ("creatures with activated abilities"); with [except], one of [kind] that isn't also of
      * [except] (rna: "a land with an activated ability that isn't a mana ability", CR 605.1a). */

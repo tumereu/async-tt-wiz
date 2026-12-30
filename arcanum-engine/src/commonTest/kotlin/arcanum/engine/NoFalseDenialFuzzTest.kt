@@ -63,6 +63,8 @@ class NoFalseDenialFuzzTest {
             abilities = listOf(static.copy(mechanics = listOf(m.copy(what = arcanum.api.ObjectFilter.And(listOf(m.what, big))))))))))
     }
     private val fertile = Cards.invent("Deny Fertile", "{0}", "Enchantment — Aura", "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional one mana of any color.")
+    // jou chunk 03
+    private val festive = Cards.invent("Deny Festive", "{0}", "Enchantment — Aura", "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional two mana in any combination of colors.")
     private val creatures = listOf(
         Cards.invent("Deny Bear", "{1}{G}", "Creature — Bear", "", "2/2"),
         Cards.invent("Deny Ox", "{2}{G}", "Creature — Ox Beast", "", "3/3"),
@@ -108,6 +110,31 @@ class NoFalseDenialFuzzTest {
         Cards.invent("Deny Grey Red", "{C}{R}", "Sorcery", "Draw a card."),
         Cards.invent("Deny Red Two", "{1}{R}", "Sorcery", "Draw a card."),
         Cards.invent("Deny Big Bear", "{3}{G}", "Creature — Bear", "", "4/4"),
+    )
+    // jou chunk 04
+    /** What tells the colours of mana "in any combination of colors" apart: every kind of symbol, limited mana, the own costs of other mana abilities. */
+    private val combinationSources = listOf(
+        Cards.invent("Deny Signet", "{2}", "Artifact", "{1}, {T}: Add {W}{U}."),
+        Cards.invent("Deny Dusk Vent", "{2}", "Artifact", "{B}, {T}: Add {C}{C}."),
+        "Deny Filter Land", "Plains",
+    )
+    private val enchantable = listOf(
+        "Forest", "Island",
+        Cards.invent("Deny Snowwood", null, "Snow Land — Forest", "({T}: Add {G}.)"),
+        Cards.invent("Deny Grey Hall", null, "Land", "{T}: Add {C}."),
+        Cards.invent("Deny Herd Grove", null, "Land", "{T}: Add two mana in any combination of colors. Spend this mana only to cast creature spells."),
+    )
+    private val combinationSpells = listOf("{G/U}{R/W}{B}", "{2/U}{2/R}{2/W}", "{U/P}{R/P}{W/P}", "{S}{U}{R}", "{C}{U}", "{X}{U}{R}", "{U}{R}{W}", "{W}{U}{B}{R}{G}", "{G}{U}{C}{C}")
+        .mapIndexed { i, cost -> Cards.invent("Deny Combination $i", cost, "Sorcery", "Draw a card.") } + Cards.invent("Deny Combined Elk", "{U}{U}{R}{R}", "Creature — Elk", "", "3/3")
+    /** Spells whose targets are chosen before their cost is known, each creature taking {1} off (CR 601.2c, 601.2f): some of them targeted twice, by a mode, any number of them, as many as X. */
+    private val perCreature = Cards.invent("Deny Thaumaturge", "{1}{U}", "Creature — Human Wizard", "Each instant and sorcery spell you cast costs {1} less to cast for each creature it targets.", "2/1")
+    private val targetingSpells = listOf("Deny Banishing", "Deny Burst", "Deny Many Targets",
+        Cards.invent("Deny Twin Vigor", "{3}{W}", "Instant", "Up to two target creatures each get +1/+1 until end of turn."),
+        Cards.invent("Deny Twofold", "{3}{G}", "Instant", "Target creature gains flying until end of turn. Target creature gets +2/+0 until end of turn."),
+        Cards.invent("Deny Spark Pair", "{3}{R}", "Sorcery", "Deny Spark Pair deals 1 damage to target creature and 1 damage to target player."),
+        Cards.invent("Deny Command", "{3}{G}", "Instant", "Choose two —\n• Put a +1/+1 counter on target creature.\n• Tap target creature.\n• You gain 2 life."),
+        Cards.invent("Deny X Rally", "{X}{2}{W}", "Sorcery", "Tap X target creatures."),
+        Cards.invent("Deny Strive", "{2}{G}", "Instant", "Strive — This spell costs {1}{G} more to cast for each target beyond the first.\nAny number of target creatures each get +1/+1 until end of turn."),
     )
     /** These read a creature's being tapped: floating first (tapping it) may make them castable where they weren't, which isn't a false denial
      * (castability §1.2). */
@@ -157,7 +184,7 @@ class NoFalseDenialFuzzTest {
         }
         val basics = listOf("Plains", "Island", "Swamp", "Mountain", "Forest").shuffled(rnd).take(rnd.nextInt(4))
         if (basics.isNotEmpty()) alice.battlefield(*basics.toTypedArray())
-        if (basics.isNotEmpty() && rnd.nextInt(4) == 0) { alice.battlefield(fertile); attach(fertile, basics.first()) }
+        if (basics.isNotEmpty() && rnd.nextInt(4) == 0) (if (seed % 2 == 0L) festive else fertile).let { alice.battlefield(it); attach(it, basics.first()) }
         sources.shuffled(rnd).take(rnd.nextInt(5)).forEach { alice.battlefield(it) }
         creatures.shuffled(rnd).take(rnd.nextInt(3)).forEach { alice.battlefield(it) }
         bob.battlefield(creatures.random(rnd), tapped = rnd.nextBoolean())
@@ -174,12 +201,42 @@ class NoFalseDenialFuzzTest {
         alice.hand(*otherSpells.shuffled(rnd).take(3).toTypedArray())
     }
 
+    private fun Scenario.combinationBoard(seed: Long) {
+        val rnd = Random(seed)
+        alice.life = listOf(1, 3, 20).random(rnd)
+        val land = enchantable.random(rnd)
+        val auras = if (rnd.nextInt(3) == 0 && "Grove" !in land) listOf(festive, fertile) else listOf(festive)
+        alice.battlefield(land, *auras.toTypedArray())
+        auras.forEach { attach(it, land) }
+        alice.battlefield(*combinationSources.shuffled(rnd).take(rnd.nextInt(3)).toTypedArray())
+        // CR 609.4b: mana spent as though it were mana of any color, or of any type
+        if (rnd.nextInt(4) == 0) effect(alice, Mechanic.SpendManaAsAnyColor(anyType = rnd.nextBoolean()), affects = arcanum.api.Affected.Players(Players.You))
+        alice.hand(*combinationSpells.shuffled(rnd).take(4).toTypedArray())
+    }
+
+    private fun Scenario.targetingBoard(seed: Long) {
+        val rnd = Random(seed)
+        repeat(1 + rnd.nextInt(2)) { alice.battlefield(perCreature) }
+        alice.battlefield(*List(rnd.nextInt(4)) { listOf("Plains", "Mountain", "Forest").random(rnd) }.toTypedArray())
+        repeat(rnd.nextInt(2)) { alice.battlefield(creatures.random(rnd)) }
+        if (rnd.nextBoolean()) bob.battlefield(creatures.random(rnd), tapped = rnd.nextBoolean())
+        alice.hand(*targetingSpells.shuffled(rnd).take(4).toTypedArray())
+    }
+
     @Test
     fun aCardLeftOutHasNoWayToBeCast() = nothingLeftOutCanBeCast(BOARDS) { board(it) }
 
     // CR 106.6, 601.2g, 605.3a, 702.33d, 702.51a: mana for some spells only, sources used twice, creatures that several things could use
     @Test
     fun aCardLeftOutHasNoWayToBeCastWithManaOfOtherKinds() = nothingLeftOutCanBeCast(OTHER_BOARDS) { otherBoard(it) }
+
+    // jou chunk 04. CR 106.1, 106.6, 107.4, 601.2g, 605.4a, 609.4b: mana in any combination of colors, with all that tells its colors apart
+    @Test
+    fun aCardLeftOutHasNoWayToBeCastWithManaInAnyCombination() = nothingLeftOutCanBeCast(COMBINATION_BOARDS) { combinationBoard(it) }
+
+    // jou chunk 04. CR 601.2c, 601.2f: a reduction for each creature the spell targets, before they are chosen
+    @Test
+    fun aCardLeftOutHasNoWayToBeCastForLessPerCreatureTargeted() = nothingLeftOutCanBeCast(TARGETING_BOARDS) { targetingBoard(it) }
 
     // CR 601.2g, 605.3a: on those boards, whatever is chosen before, Autotap's suggestion pays
     @Test
@@ -364,6 +421,8 @@ class NoFalseDenialFuzzTest {
     private companion object {
         const val BOARDS = 200
         const val OTHER_BOARDS = 100
+        const val COMBINATION_BOARDS = 80
+        const val TARGETING_BOARDS = 80
         const val FLOATS = 150
         const val PAYMENTS = 60
         /** Floating first is the slow part: every so many boards. */

@@ -1,0 +1,1 @@
+3: Rules fix: a card that looks for one kind of protection or landwalk, such as "without protection from black", no longer counts the other kinds.

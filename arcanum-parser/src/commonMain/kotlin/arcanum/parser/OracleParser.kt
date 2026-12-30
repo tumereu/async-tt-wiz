@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 400
+    const val VERSION: Int = 402
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -250,8 +250,6 @@ object OracleParser {
         // mh3 chunk 08: "kicked with its {1}{U} kicker" names one of the costs of "Kicker {G} and/or {1}{U}" (CR 702.33f)
         sentences.hasKicker = Emn.KICKER_LINE.containsMatchIn(text)
         sentences.kickerCosts = text.lines().firstNotNullOfOrNull { KICKER_AND_OR.matchEntire(it.trim()) }?.let { listOf(it.groupValues[1], it.groupValues[2]) }.orEmpty()
-        // mkm chunk 02: "for each target beyond the first" counts the card's "any number of target players"
-        sentences.anyNumberOfTargets = ANY_NUMBER_OF_TARGET.find(text)?.groupValues?.get(1)
         sentences.exiledCard = when {
             text.lines().any { it.trim().startsWith("Hideaway ") } -> arcanum.api.Objects.LinkedTo(Keyword.Hideaway.Kind)
             // mh3 chunk 10: "Imprint — When this land enters, you may exile a … card from your hand.": the card it remembers as imprinted is "the
@@ -1244,7 +1242,6 @@ object OracleParser {
     // chunk 55
     private val LEVEL_PT = Regex("""(\d+)/(\d+)""")
     // blb chunk 06
-    private val ANY_NUMBER_OF_TARGET = Regex("""any number of target (\w+)""")
     private val PAWPRINT_CHOOSE = Regex("""Choose up to (\w+) \{P\} worth of modes\. You may choose the same mode more than once\.""")
     private val PAWPRINT_MODE = Regex("""((?:\{P\})+) — (.+)""")
     // blb chunk 05

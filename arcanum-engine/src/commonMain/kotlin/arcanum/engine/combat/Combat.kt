@@ -181,7 +181,7 @@ internal object Combat {
         // afr pack tactics ("if you attacked with creatures with total power 6 or greater this combat") reads their power as
         // declared: from the view of the game now, the one the attack triggers were just detected in (no extra layer run)
         val view = Snapshot(state).view
-        attacks.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0))) }
+        attacks.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0, seen(view, it.attacker)))) }
         // CR 702.154a, c: "When you do" (the linked trigger, 607.2h) sees each creature an attacker enlisted
         // cr 28, CR 702.154d: each for one of the attacker's enlist abilities, which are all alike
         attacks.filter { it.enlisted.isNotEmpty() }.forEach { a ->
@@ -251,8 +251,13 @@ internal object Combat {
         val blocked = blockers.flatMap { it.attackers }.toSet()
         record(Change.Combat(combat, decided(snap, combat.copy(
             attackers = combat.attackers.map { if (it.id in blocked) it.copy(blockersDeclared = true) else it }, blockers = combat.blockers + blockers,
-            blockersDeclaredBy = combat.blockersDeclaredBy + player)), listOf(Meaning.BlockersDeclared)))
+            blockersDeclaredBy = combat.blockersDeclaredBy + player)), listOf(Meaning.BlockersDeclared),
+            seen = (blockers.map { it.id } + blocked).mapNotNull { seen(snap.view, it) }))
     }
+
+    /** cr 52: [id] as [view] shows it now, for what looks back at the declaration later (CR 608.2i). */
+    private fun seen(view: arcanum.engine.view.View, id: ObjectId): arcanum.engine.change.SeenThen? =
+        view[id]?.let { arcanum.engine.change.SeenThen(id, it.controller, it.characteristics) }
 
     /** reaudit cr 16, CR 800.4a, 509.1h: a player left the game during the declare blockers step: when the other defending players have all
      * declared blockers, their declarations stand and the attackers become blocked or unblocked now. */

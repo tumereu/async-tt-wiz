@@ -175,4 +175,21 @@ class ChangeChipsTest {
         for (kind in listOf(TableChangeKind.TEXT_MARK, TableChangeKind.PLAYER_STATE, TableChangeKind.DAY_NIGHT, TableChangeKind.COUNTER,
                 TableChangeKind.PLAYER_COUNTER)) assertTrue(kind in EngineChanges.STEPPED, "$kind")
     }
+
+    // HIS-062, HIS-031, HIS-285, CR 400.7, 701.58e (set frf): creatures exiled in a shuffled face-down pile and cloaked: no "-1/-1", counter,
+    // state or flip chip compares a face-down card with the creature it was, which would tell which card it is; each one's own new
+    // state still shows. A creature turned face down where it lies is the same object: its P/T's change shows
+    @Test fun aCardHiddenAsANewObjectIsntComparedWithWhatItWas() {
+        fun table(zoneChanges: Int, covered: Boolean) = TableBoard("g", "p", "n", board().copy(
+            cards = listOf(PlayCard(room, "d", "alice", "bf-alice", "f", covered = covered, zoneChanges = zoneChanges)),
+            containers = listOf(PlayContainer("bf-alice", PlayZone.BATTLEFIELD, "alice", listOf(room)))), emptyList())
+        fun kinds(after: TableBoard) = EngineChanges.between(table(1, false), after, mapOf(room to (3 to 3)), mapOf(room to (2 to 2)), emptyList())
+            .map { it.key.kind }
+        assertEquals(emptyList(), kinds(table(3, true)))
+        assertEquals(listOf(TableChangeKind.CORNER, TableChangeKind.FACE), kinds(table(1, true)))
+        val was = ChipFacts(mapOf(room to card("Cloaked", counters = mapOf("charge" to 2))))
+        val now = ChipFacts(mapOf(room to card("Cloaked")))
+        assertEquals(listOf("Cloaked"), EngineChanges.chips(table(1, false).board, table(3, true).board, was, now).map { it.text })
+        assertEquals(listOf(TableChangeKind.COUNTER), EngineChanges.chips(table(1, false).board, table(1, true).board, was, now).map { it.key.kind })
+    }
 }

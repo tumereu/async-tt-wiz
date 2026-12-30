@@ -566,6 +566,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             // HIS-288 (problem report 6QKG9L): the answers the board's last event gave, before the decision open next
             line.lastOrNull()?.let { gameLog.answers(it, state) }?.let { AppLog.info("decision", it) }
             gameLog.decision(state)?.let { AppLog.info("decision", it) }
+            gameLog.chosenBlocks(state)?.let { AppLog.info("combat", it) }
             // HIS-110: what a reveal panel shows reaches the report, once per panel
             device.reveal?.takeIf { it != loggedReveal }?.let { loggedReveal = it; AppLog.info("game", gameLog.reveal(state, it)) }
         }

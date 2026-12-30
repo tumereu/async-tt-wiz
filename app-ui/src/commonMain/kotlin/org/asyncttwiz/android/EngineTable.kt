@@ -662,7 +662,7 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
 
     /** The wait of [othersChoice], or null: the other player is choosing, declaring blockers or deciding on a mulligan. */
     private fun choiceWait(): GameDevice.Wait? = (status() as? GameDevice.Status.Waiting)?.reason
-        ?.takeIf { it is GameDevice.Wait.Choosing || it == GameDevice.Wait.Blockers || it == GameDevice.Wait.Keep }
+        ?.takeIf { it is GameDevice.Wait.Choosing || it == GameDevice.Wait.Blockers || it == GameDevice.Wait.YourBlocks || it == GameDevice.Wait.Keep }
 
     override fun othersChoice(): Boolean = choiceWait() != null
 
@@ -779,6 +779,7 @@ const val NOT_TAKEN = "That wasn't taken: the game moved on first. The table sho
 fun quietWaitText(wait: GameDevice.Wait, opponent: String): String? = when (wait) {
     is GameDevice.Wait.Respond, is GameDevice.Wait.MayAct, is GameDevice.Wait.HeldBack -> "$opponent's answer…"
     GameDevice.Wait.Blockers -> "$opponent is blocking…"
+    GameDevice.Wait.YourBlocks -> "$opponent is choosing…"
     GameDevice.Wait.Keep -> "$opponent's mulligan…"
     is GameDevice.Wait.Choosing -> "$opponent is choosing…"
     GameDevice.Wait.TheirTurn -> "$opponent's move…"
@@ -790,6 +791,7 @@ fun waitingText(wait: GameDevice.Wait, play: TableBoard, opponent: String): Stri
     is GameDevice.Wait.Respond -> "$opponent may respond to ${engineName(play, wait.to) ?: "your spell"}"
     is GameDevice.Wait.MayAct -> "$opponent may act · ${org.asyncttwiz.automatum.EngineProjection.position(wait.step).label}"
     GameDevice.Wait.Blockers -> "$opponent is declaring blockers"
+    GameDevice.Wait.YourBlocks -> "$opponent is choosing your blocks"
     GameDevice.Wait.Keep -> "$opponent is deciding on a mulligan"
     is GameDevice.Wait.Choosing -> "$opponent is choosing" + (wait.source?.let { engineName(play, it) }?.let { " · $it" } ?: "")
     GameDevice.Wait.TheirTurn -> "Waiting for $opponent"

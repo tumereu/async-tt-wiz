@@ -231,7 +231,7 @@ internal object Steps {
             act.voting = arcanum.engine.decision.Voting(voters, votes.toList())
             // The card's "you" is the player it works for, another than the voter then
             val theirs = voter != scope.you
-            val chosen = act.chooseObjects(voter, scope.self, options, 1, 1, arcanum.engine.decision.ChoiceQuestion.vote(scope.cause.item?.ability, theirs),
+            val chosen = act.chooseObjects(voter, scope.self, options, 1, 1, arcanum.engine.decision.ChoiceQuestion.vote(scope.cause.words, theirs),
                 they = if (theirs) listOf(scope.you) else emptyList()).single()
             votes += arcanum.engine.decision.Vote(voter, chosen)
         }
@@ -258,7 +258,7 @@ internal object Steps {
     private fun mayText(scope: Scope, step: Step): String {
         // frf chunk 04b: asked after the spell that says it has resolved (a prevention effect's "you may", CR 615.5): the step has its words
         (step as? Step.May)?.text?.let { return it }
-        val ability = scope.cause.item?.ability
+        val ability = scope.cause.words
         // A printed "you may cast" of an ability without text of its own (an overloaded spell's "each" version) names the card too, never
         // the stand-in "You may: cast"
         if (!arcanum.engine.decision.Texts.printedMay(ability, step) || arcanum.engine.decision.Texts.of(ability) == null)
@@ -575,7 +575,7 @@ internal object Steps {
             is Choice.CardName -> NamedValue.Name(choice.from?.let { among ->
                 val cards = e.objects(among)
                 val (options, others) = cards.partition { e.matches(choice.filter, it) }
-                val card = act.chooseObjects(chooser, source, options, 1, 1, step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, step),
+                val card = act.chooseObjects(chooser, source, options, 1, 1, step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause, step),
                     others = others, among = true).singleOrNull() ?: return
                 act.chooseOption(chooser, source, e.namesOf(card).ifEmpty { return })
             } ?: act.chooseCardName(chooser, source, choice.filter))
@@ -610,7 +610,7 @@ internal object Steps {
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options && !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     act.state.obj(it)?.zone.let { z -> z != null && z != arcanum.api.Zone.Battlefield && z != arcanum.api.Zone.Stack } }.distinct()
                 val chosen = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
-                    step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, step), hidden, others, among = from != null,
+                    step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause, step), hidden, others, among = from != null,
                     // iko: "they" in the question's words is another player than the chooser (Mythic Reckoning's "you choose … for each player")
                     they = step.they?.let { scope.players(it) }.orEmpty())
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }
@@ -702,7 +702,7 @@ internal object Steps {
         val cost = step.cost?.let { Costs.spelledOut(scope, it) }
         step.payerBind?.let { scope.bind(it, NamedValue.Players(listOf(payer))) }
         return if (cost != null) {
-            val text = arcanum.engine.decision.Texts.pay(scope.cause.item?.ability, "Pay ${Costs.describe(cost)}?")
+            val text = arcanum.engine.decision.Texts.pay(scope.cause.words, "Pay ${Costs.describe(cost)}?")
             // I-D18: whether cards only the payer sees decide if it can be paid (filled in first when unknown)
             val hidden = Costs.hiddenDecides(scope, payer, cost)
             val payable = Costs.canPay(scope, payer, cost)
@@ -817,7 +817,7 @@ internal object Steps {
 
     /** Runs "as enters" [steps] of replacement [r] for [move] (CR 614.12); null when it no longer enters. */
     fun asEnters(act: Act, r: Replacement, move: PlannedMove, steps: List<Step>, seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
-        val cause = Cause(r.controller, move.id, key = "enters:${move.id}")
+        val cause = Cause(r.controller, move.id, key = "enters:${move.id}", says = arcanum.engine.action.Replacements.says(r, steps))
         val scope = Scope(act, cause, r.names, null, entering = move, seen = seen)
         run(scope, steps)
         return scope.entering

@@ -53,11 +53,14 @@ sealed interface PlannedEvent {
         override val controller: PlayerId, override val source: ObjectId? = null,
     ) : PlannedEvent
 
-    /** [controller] pays the total cost to block (CR 509.1d–f), then [blocks] become blocking creatures (CR 509.1g). */
+    /** [controller] pays the total cost to block (CR 509.1d–f), then [blocks] become blocking creatures (CR 509.1g). frf chunk 10h: with
+     * [chosenBy], another player who chose the blocks ([arcanum.api.Mechanic.YouChooseTheirBlocks]), [controller] first says of each creature with a cost
+     * whether they pay it (CR 509.1c: nobody has to); the first they don't pay for ends the declaration, which is chosen again without it. */
     @Serializable @SerialName("declare-blockers")
     data class DeclareBlockers(
         val blocks: List<arcanum.engine.input.Block>,
         override val controller: PlayerId, override val source: ObjectId? = null,
+        val chosenBy: PlayerId? = null,
     ) : PlannedEvent
 
     /** [ids] move to [to] as one event; onto the battlefield under [under]'s control. */
@@ -135,6 +138,13 @@ internal object Events {
             }
             is PlannedEvent.DeclareBlockers -> {
                 val costs = arcanum.engine.combat.CombatRules.blockCosts(arcanum.engine.casting.Snapshot(act.state), event.blocks)
+                if (event.chosenBy != null) costs.groupBy { it.creature }.forEach { (creature, asked) ->
+                    val cost = arcanum.api.Cost(asked.flatMap { it.cost.parts })
+                    if (!act.yesNo(event.controller, creature, "Pay the cost for this creature to block?", cost)) {
+                        arcanum.engine.combat.Combat.declinedToPay(act.state, act::record, creature)
+                        return
+                    }
+                }
                 arcanum.engine.combat.Combat.payCosts(act, event.controller, costs)
                 arcanum.engine.combat.Combat.block(act.state, act::record, event.controller, event.blocks)
             }

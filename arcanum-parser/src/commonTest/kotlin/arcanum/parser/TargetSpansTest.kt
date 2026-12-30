@@ -38,6 +38,10 @@ class TargetSpansTest {
     @Test fun twoTargetsInTheOrderTheTextNamesThem() = assertEquals(listOf("Target creature you control", "target creature you don't control"),
         phrases("Ember Brawl", "Sorcery", "Target creature you control fights target creature you don't control.", cost = "{G}"))
 
+    // frf, CR 115.1, 105.2: players read the phrase ("target creature"), never the slot's name ("permanent")
+    @Test fun aCreatureThatsOneOrMoreColors() = assertEquals(listOf("target creature"),
+        phrases("Grasp of Gloom", "Instant", "Destroy target creature that's one or more colors.", cost = "{4}{B}"))
+
     @Test fun upToNTargets() = assertEquals(listOf("up to two target creatures"),
         phrases("Frost Snare", "Instant", "Tap up to two target creatures.", cost = "{U}"))
 

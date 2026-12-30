@@ -1,0 +1,1 @@
+2: Cards that let you choose how your opponent's creatures block (Brutal Hordechief) now work: you place their blocks on the table, and they see that you are choosing.

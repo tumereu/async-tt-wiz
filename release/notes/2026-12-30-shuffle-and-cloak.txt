@@ -1,0 +1,1 @@
+3: Cards put on the top or bottom of your library stay there when another card is shuffled in at the same time, and cloaked creatures have ward from the moment they enter.

@@ -2845,10 +2845,8 @@ internal object Effects {
         val act = scope.act
         return (1..count).mapNotNull {
             val top = act.state.cardsIn(Zone.Library, scope.actor).firstOrNull() ?: return@mapNotNull null
-            val moved = Actions.move(act, scope.cause, listOf(PlannedMove(top, Zone.Battlefield, controller = scope.actor, faceDown = true)))[top]
-                ?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield } ?: return@mapNotNull null
-            Actions.tapStatus(act, moved, StatusFlag.Marked(mark), true)
-            moved
+            Actions.move(act, scope.cause, listOf(PlannedMove(top, Zone.Battlefield, controller = scope.actor, faceDown = true, marks = listOf(mark))))[top]
+                ?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }
         }
     }
 
@@ -2862,10 +2860,10 @@ internal object Effects {
         val there = cards.distinct().filter { id -> act.state.obj(id)?.let { it.zone != Zone.Battlefield && it.zone != Zone.Stack } == true }
         fun planned(id: ObjectId): PlannedMove {
             val o = act.state.objOrThrow(id)
-            return PlannedMove(id, Zone.Battlefield, controller = if (o.zone == Zone.Hand) o.owner else scope.actor, faceDown = true)
+            return PlannedMove(id, Zone.Battlefield, controller = if (o.zone == Zone.Hand) o.owner else scope.actor, faceDown = true, marks = listOf(mark))
         }
         fun arrived(card: ObjectId, moved: arcanum.engine.action.Moved): ObjectId? =
-            moved[card]?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }?.also { Actions.tapStatus(act, it, StatusFlag.Marked(mark), true) }
+            moved[card]?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }
         val (fromLibrary, others) = there.partition { act.state.objOrThrow(it).zone == Zone.Library }
         val single = fromLibrary.mapNotNull { arrived(it, Actions.move(act, scope.cause, listOf(planned(it)))) }
         fun finish(moved: arcanum.engine.action.Moved?) =
@@ -2892,10 +2890,9 @@ internal object Effects {
         act.show(player, top)
         val chosen = act.chooseObjects(player, scope.self, top, 1, 1, "Manifest which card?")
         val moved = if (chosen.isEmpty()) emptyMap() else Actions.move(act, scope.cause, chosen.map {
-            PlannedMove(it, Zone.Battlefield, controller = player, faceDown = true)
+            PlannedMove(it, Zone.Battlefield, controller = player, faceDown = true, marks = listOf(ObjectMark.Manifested))
         })
         val manifested = chosen.firstOrNull()?.let { moved[it] }?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }
-        manifested?.let { Actions.tapStatus(act, it, StatusFlag.Marked(ObjectMark.Manifested), true) }
         // cr 24, CR 701.62a, 701.40f: the cards not manifested: also the chosen one, when it can't enter the battlefield
         val rest = top.filter { act.state.obj(it)?.zone == Zone.Library }
         // only cards really put there are "put into your graveyard this way": not one exiled instead (CR 614.6)

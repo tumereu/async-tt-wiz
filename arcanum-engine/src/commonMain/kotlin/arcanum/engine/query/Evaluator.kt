@@ -954,8 +954,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     private fun facts(id: ObjectId) = state.obj(id)?.cast ?: board.castFacts(id) ?: copyFacts(id) ?: lki(id)?.cast
 
     /** cr 18: whether [paid] counts for the ability being read: a keyword's own ability counts only the payments made for that instance of the
-     * keyword (CR 702.56b, 702.157b); any other ability ("if its offspring cost was paid") counts all of them. */
-    private fun ofThisInstance(paid: arcanum.engine.state.PaidCost): Boolean {
+     * keyword (CR 702.56b, 702.157b); any other ability ("if its offspring cost was paid") counts all of them. cr 50, CR 607.2i, 607.5, 702.33e: one that
+     * [id], its own object, has as a copy counts no additional cost and no instance's payment: they were made for the abilities the object was cast with. */
+    private fun ofThisInstance(paid: arcanum.engine.state.PaidCost, id: ObjectId): Boolean {
+        if (id == ctx.self && GrantedMemory.ofACopy(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
         val instance = paid.instance ?: return true
         val from = ((ctx.origin ?: ctx.stackItem?.origin) as? arcanum.engine.view.AbilityOrigin.Expansion)?.keyword?.key ?: return true
         return from == instance
@@ -1272,7 +1274,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             }
         }
         is Value.TimesPaid -> objects(value.of).sumOf { id ->
-            facts(id)?.paid.orEmpty().filter { it.keyword == value.keyword && ofThisInstance(it) }.sumOf { it.times }
+            facts(id)?.paid.orEmpty().filter { it.keyword == value.keyword && ofThisInstance(it, id) }.sumOf { it.times }
         }
         is Value.AbilityUsesThisTurn -> boundNumber(ctx.names[if (value.resolved) USES_RESOLVED else USES_ACTIVATED])
         is Value.Excess -> boundNumber(ctx.names[EXCESS_PREFIX + value.name])
@@ -1524,7 +1526,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // stx chunk 03: an alternative cost without a keyword only when the condition names it so ("If the {2}{U} cost was paid")
             val paid = (if (condition.alternative) listOfNotNull(facts.alternative)
                 else facts.paid + listOfNotNull(facts.alternative?.takeIf { condition.keyword != null }))
-                .filter { it.keyword == condition.keyword && (condition.costIndex == null || it.costIndex == condition.costIndex) && ofThisInstance(it) }
+                .filter { it.keyword == condition.keyword && (condition.costIndex == null || it.costIndex == condition.costIndex) && ofThisInstance(it, id) }
                 // cr 14, CR 702.138b, 707.10: it escaped only when it was cast from a graveyard; a copy of an escaped spell wasn't cast
                 .filter { it.keyword != Keyword.Escape.Kind || facts.castFrom == Zone.Graveyard }
             paid.sumOf { it.times } >= condition.times

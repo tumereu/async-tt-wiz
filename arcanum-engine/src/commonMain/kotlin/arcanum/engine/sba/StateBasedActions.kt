@@ -171,7 +171,8 @@ internal object StateBasedActions {
                 // CR 704.5n, p: Equipment or Fortification attached illegally, or anything else attached, becomes unattached
                 val host = (o.attachedTo as? TargetRef.Object)?.id
                 val hostChars = host?.let { view[it]?.characteristics }
-                val legal = host != null && state.obj(host)?.zone == Zone.Battlefield && !unattachable &&
+                // cr 50, CR 301.5c, 702.26b: nor to a phased-out permanent, which is treated as though it didn't exist
+                val legal = host != null && state.obj(host)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true && !unattachable &&
                     equipsOrFortifies(c.subtypes, creature = false, reconfigure = false, hostChars) { canAttachTo(act, id, host) } && allowedOnto(act, id, host) && !protectedFrom(act, TargetRef.Object(host), id)
                 if (!legal) unattach += id
             }

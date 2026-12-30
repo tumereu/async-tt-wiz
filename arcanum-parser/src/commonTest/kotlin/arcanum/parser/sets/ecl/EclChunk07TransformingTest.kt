@@ -89,7 +89,7 @@ class EclChunk07TransformingTest {
             Keyword.Flying,
             Keyword.Lifelink,
             // CR 702.51a: convoke works while the spell is on the Stack
-            static(has(Keyword.Convoke), affects = Objects.Each(and(creature, spellFilter, you))),
+            static(has(Keyword.Convoke), affects = Objects.Each(and(creature, spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
             mayPayToTransform("{B}"),
         ),
         card(

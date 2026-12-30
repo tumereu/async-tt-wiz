@@ -285,7 +285,8 @@ class BlbChunk15LastLegendsTest {
                     affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(
                         ObjectFilter.Or(listOf(ObjectFilter.Type(CardType.Instant), ObjectFilter.Type(CardType.Sorcery))),
                         spell,
-                        you,
+                        // cr 50, CR 601.2i, 707.10: cast by you
+                        ObjectFilter.WasCast(by = PlayerFilter.You),
                     )))),
                 )),
                 players = Players.You,

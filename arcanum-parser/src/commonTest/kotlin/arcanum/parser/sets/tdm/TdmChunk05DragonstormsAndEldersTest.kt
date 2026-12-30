@@ -489,6 +489,7 @@ class TdmChunk05DragonstormsAndEldersTest {
         ),
     )
 
+    // cr 50, CR 601.2i, 707.10: "spells you cast" are the ones you cast, copies not among them
     @Test
     fun ilmarJudgeOfVirtue() = card(
         name = "Ilmar, Judge of Virtue",
@@ -505,7 +506,7 @@ class TdmChunk05DragonstormsAndEldersTest {
         Keyword.Lifelink,
         Ability.Static(
             mechanics = listOf(Mechanic.GainAbilities(abilities = listOf(Keyword.Delve))),
-            affects = Affected.Objects(objects = Objects.Each(filter = and(spellFilter, you))),
+            affects = Affected.Objects(objects = Objects.Each(filter = and(spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
         ),
         Ability.Triggered(
             trigger = Trigger.On(events = listOf(EventPattern.Cast(spell = ObjectFilter.Any, by = PlayerFilter.You))),

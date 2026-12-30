@@ -49,7 +49,8 @@ import kotlin.test.Test
  * activation conditions, a cost reduced by counters (CR 601.2f), Grandeur, a self-returning sorcery and a cost reduced by total toughness.
  */
 class SosChunk11CastingAndCopyingTest {
-    private val yourInstantAndSorcerySpells = and(instantOrSorcery, spellFilter, you)
+    // cr 50, CR 601.2i, 707.10: the ones you cast, copies not among them
+    private val yourInstantAndSorcerySpells = and(instantOrSorcery, spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You))
     private val page = arcanum.api.CounterKind.Named("page")
     private val copyInstantOrSorcery = Mode(Instructions(targets = listOf(slot("spell", and(instantOrSorcery, spellFilter, you))),
         steps = listOf(doing(Effect.CopySpell(target("spell"), Players.You, newTargets = true)))))
@@ -217,7 +218,7 @@ class SosChunk11CastingAndCopyingTest {
         Keyword.Flying,
         Keyword.Trample,
         Keyword.Cascade,
-        static(has(Keyword.Cascade), affects = Objects.Each(and(yourInstantAndSorcerySpells, ObjectFilter.WasCast(from = Zone.Hand),
+        static(has(Keyword.Cascade), affects = Objects.Each(and(instantOrSorcery, spellFilter, ObjectFilter.WasCast(from = Zone.Hand, by = PlayerFilter.You),
             ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 

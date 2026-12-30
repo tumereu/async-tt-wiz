@@ -58,7 +58,7 @@ class DskChunk01WhiteBlueRoomsTest {
     private fun slot(name: String, filter: ObjectFilter, min: Int = 1, max: Int = 1) =
         TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(min), max = Value.Fixed(max))
 
-    /** "Creature spells you cast have convoke": a spell's controller is the player who cast it (CR 112.2). Untapping
+    /** "Creature spells you cast have convoke": those you cast (cr 50, CR 601.2i; a copy isn't cast, 707.10). Untapping
      * during other players' untap steps (CR 502.3). */
     @Test
     fun gildedPlayhouseCostumeLoft() = room(
@@ -69,7 +69,7 @@ class DskChunk01WhiteBlueRoomsTest {
         ) to abilities(
             Ability.Static(
                 mechanics = listOf(Mechanic.GainAbilities(listOf(Keyword.Convoke))),
-                affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(creature, ObjectFilter.Category(ObjectCategory.Spell), youControl)))),
+                affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(creature, ObjectFilter.Category(ObjectCategory.Spell), ObjectFilter.WasCast(by = PlayerFilter.You))))),
             ),
         ),
         door(

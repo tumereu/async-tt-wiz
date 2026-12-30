@@ -772,6 +772,19 @@ internal object Filters {
     fun all(vararg filters: ObjectFilter): ObjectFilter =
         permanentOutsideBattlefield(ObjectFilter.And(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) }))
 
+    /** cr 50: [spells] "you cast", read as spells you control, as the spells you cast (CR 601.2i): not a copy of one (CR 707.10), nor a spell another player
+     * cast that you gained control of. */
+    fun castByYou(spells: ObjectFilter): ObjectFilter {
+        val parts = (spells as? ObjectFilter.And)?.all ?: return spells
+        if (ObjectFilter.ControlledBy(PlayerFilter.You) !in parts || parts.none { it is ObjectFilter.Category && it.category == arcanum.api.ObjectCategory.Spell }) return spells
+        val from = parts.filterIsInstance<ObjectFilter.WasCast>().firstOrNull()
+        return ObjectFilter.And(parts.mapNotNull { when (it) {
+            ObjectFilter.ControlledBy(PlayerFilter.You) -> ObjectFilter.WasCast(from?.from, PlayerFilter.You)
+            from -> null
+            else -> it
+        } })
+    }
+
     /** xln fixes: [spell] cast from a hand, graveyard or library of [owner]'s ("you cast a spell from your hand", "from their hand"): a card
      * there is in its owner's (CR 400.3), so not one cast from another player's. */
     fun castFromOwn(spell: ObjectFilter, owner: PlayerFilter = PlayerFilter.You): ObjectFilter =

@@ -198,7 +198,7 @@ class MomChunk14TransformTest {
             pt = "3/3",
             colorIndicator = "U",
         ) to abilities(
-            static(has(Keyword.Convoke), affects = Objects.Each(and(not(creature), spellFilter, you))),
+            static(has(Keyword.Convoke), affects = Objects.Each(and(not(creature), spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
             triggered(yourEndStep, untapIt(target("creature")), targets = listOf(slot("creature", creature, min = 0, max = 4))),
         ),
     )

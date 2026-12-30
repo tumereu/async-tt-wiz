@@ -1054,7 +1054,8 @@ internal object Legality {
         if (!ability.rules.once || activationsEver(snap, source, instance.origin.key) < 1 + additionalUses(snap, source, ability)) return false
         if (begun == label || !asThoughNotActivated(snap, source, ability)) return false
         val controller = snap.board.controller(source)
-        return snap.state.stackItems.values.none { it.controller == controller && (it.ability as? Ability.Activated)?.label == label }
+        // cr 50, CR 707.10: a copy of such an ability wasn't activated
+        return snap.state.stackItems.values.none { it.controller == controller && it.copyOf == null && (it.ability as? Ability.Activated)?.label == label }
     }
 
     /** dft: a rule lets its [ability] be activated as though it hadn't been (CR 702.177b). */

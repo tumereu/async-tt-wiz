@@ -39,7 +39,7 @@ internal object NextSpells {
                 val after = (spell as? ObjectId.Card)?.next()
                 arcanum.engine.state.EffectObject(EffectId("next:${o.id.value}:$spell"), gets, affects = null, locked = listOfNotNull(spell, after),
                     source = o.source, controller = o.controller, timestamp = t, createdTurn = state.turn.number, duration = arcanum.api.Duration.Indefinitely,
-                    names = arcanum.engine.state.Bindings(mapOf(arcanum.engine.resolution.Effects.FOLLOWS_SPELL to arcanum.engine.state.NamedValue.Objects(listOfNotNull(spell, after)))))
+                    names = arcanum.engine.state.Bindings(mapOf(arcanum.engine.resolution.Effects.FOLLOWS_SPELL to arcanum.engine.state.NamedValue.Objects(listOfNotNull(spell, after)))), text = o.text)
             })
             val left = (o.usesLeft ?: next.count) - 1
             if (left <= 0) recorder.record(Change.EffectRemoved(o))

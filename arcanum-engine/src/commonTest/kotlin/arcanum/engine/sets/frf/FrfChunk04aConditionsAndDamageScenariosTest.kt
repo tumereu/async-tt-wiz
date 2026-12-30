@@ -417,6 +417,8 @@ class FrfChunk04aConditionsAndDamageScenariosTest {
         assertEquals(bob.id, choice.player)
         assertEquals(setOf(card(Plain.ogre), card(Plain.giant), card(Plain.turtle)), choice.options.toSet())
         assertEquals(0 to 2, choice.min to choice.max)
+        // it says what becomes of the others
+        assertEquals("Choose up to two creatures you control, then sacrifice the rest.", choice.text)
         bob.chooses(Plain.ogre, Plain.turtle)
         resolveAll()
         expect {

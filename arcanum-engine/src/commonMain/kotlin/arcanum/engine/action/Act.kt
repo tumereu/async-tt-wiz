@@ -90,14 +90,19 @@ internal class Asker(
 
 /**
  * Who does something (D19): [controller] is "you", [source] the object it comes from, [item] the Stack item being
- * resolved (its own replacements apply first, CR 614.15), [key] what token ids are made from (D35, D42).
+ * resolved (its own replacements apply first, CR 614.15), [key] what token ids are made from (D35, D42). frf sweep: [says], with no
+ * [item], the ability whose words its questions are asked in (a replacement effect's "instead", "as this enters").
  */
 internal data class Cause(
     val controller: PlayerId,
     val source: ObjectId?,
     val item: StackItem? = null,
     val key: String,
-)
+    val says: arcanum.api.Ability? = null,
+) {
+    /** The ability a question asked now is of (CR 608.2d). */
+    val words: arcanum.api.Ability? get() = item?.ability ?: says
+}
 
 // ogw fixes
 /** The mana an ability of [source] has made so far, held back until all of it is known, for what replaces it as [source] is tapped for mana (CR 106.12b). */

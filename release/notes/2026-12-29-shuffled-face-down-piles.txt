@@ -1,0 +1,1 @@
+2: Creatures exiled in a shuffled face-down pile and put back face down no longer give away which card is which: their moves and change tags do not follow the old cards.

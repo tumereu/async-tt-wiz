@@ -282,14 +282,14 @@ internal object Actions {
                         m.position == it.to.libraryPosition?.let { p -> libraryPosition(p) } && m.reveal == it.reveal && it.remember == null } == true ||
                     r.source == m.id && r.effect == null && !r.own && !r.key.startsWith(REJUDGED) && !r.key.startsWith(GRANTED) && underAnother(m) &&
                         selfEntering(r.mechanic.event) && conditional.any { it.origin.key == r.origin } },
-                extra = backOwn + shieldCounterReplacement(act, pm),
+                extra = backOwn + shieldCounterReplacement(act, pm) + asItResolves(act, pm),
                 more = { m -> copiedOwn(act, o, m) + granted(m) + rejudged(m) + regained(act, o, m) { existing(m) } },
                 eventUses = eventUses,
                 // cr 03, CR 614.12, 110.2: its own replacements of its entering are applied by the player it enters under (tribute's "choose an
                 // opponent", a Clone's "you may"), not by its owner where it is now
                 adjust = { r, m -> if (m.to == Zone.Battlefield && m.controller != null && r.source == m.id && r.effect == null && !r.own)
                     r.copy(controller = m.controller) else goesOn(act, r, m.id)?.let { on ->
-                        r.copy(mechanic = r.mechanic.copy(instead = null, modify = listOf(goingOn.getOrPut(r.key) { on }.to)))
+                        r.copy(mechanic = r.mechanic.copy(instead = null, modify = listOf(goingOn.getOrPut(r.key) { on }.to)), rest = on.rest)
                     } ?: r },
                 used = used,
                 // emn, CR 603.11, 702.35a: madness's "when this card is exiled this way" only if it is: another replacement may put it elsewhere after it
@@ -413,7 +413,7 @@ internal object Actions {
         cards.move.rememberedBy.forEach { (keeper, key) -> ids.forEach { remember(act, keeper, key, it) } }
         cards.then.forEach { (r, instance, instead) ->
             val rest = r.mechanic.instead!!.steps.drop(1)
-            val scope = Scope(act, Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}"), r.names, instance)
+            val scope = Scope(act, Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(r, r.mechanic.instead!!.steps)), r.names, instance)
             instead.postBind?.let { scope.bind(it, NamedValue.Objects(ids)) }
             if (act.replacing.add(r.key)) try { Steps.run(scope, rest) } finally { act.replacing.remove(r.key) }
         }
@@ -903,7 +903,7 @@ internal object Actions {
                         val bind = mod.bind
                         val then = r.mechanic.whenApplied
                         val trigger = if (bind == null || then == null) null else WaitingTrigger(controller = r.controller,
-                            ability = arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), then), origin = null, source = r.source,
+                            ability = Replacements.whenApplied(r, then), origin = null, source = r.source,
                             names = r.names.with(bind, NamedValue.Objects(listOf(of))))
                         asCopy(act, move, of, mod, e, r.controller).copy(copyTrigger = trigger)
                     } ?: move
@@ -952,7 +952,7 @@ internal object Actions {
 
     /** Runs what [r] does instead: [run], which returns the scopes it used. */
     private fun doInstead(act: Act, r: Replacement, run: (Cause) -> List<Scope>) {
-        val cause = Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}")
+        val cause = Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}", says = Replacements.says(r, r.mechanic.instead?.steps.orEmpty()))
         // CR 614.5: it doesn't apply again to the events its own instructions make
         val added = act.replacing.add(r.key)
         try {
@@ -1336,6 +1336,44 @@ internal object Actions {
         return listOf(Replacement(mechanic, act.controllerOf(pm.id) ?: o.owner, pm.id, Bindings.EMPTY, null, own = false,
             key = "shield-counter-destroy:${pm.id}", text = "Remove a shield counter instead"))
     }
+
+    /** frf fixes: whether [o], a spell, is one its own rules send elsewhere than its owner's graveyard as it resolves ([asItResolves]). */
+    internal fun replacesItsGraveyard(o: GameObject): Boolean = o.zone == Zone.Stack && o.face == 1 &&
+        (o.definition.layout == arcanum.api.Layout.Adventure || o.definition.layout == arcanum.api.Layout.Omen)
+
+    /**
+     * frf fixes, CR 716.3d, 721.3d: "instead of putting a spell that was cast as an Adventure into its owner's graveyard as it resolves, its
+     * controller exiles it", and that player may play it while it stays exiled, not as an Adventure (fin: a land card, a Town, is played
+     * as a land); an Omen's controller shuffles it into its owner's library instead. Each is one of the event's replacements, so beside
+     * another ("put that card into your hand instead", flashback's exile) the spell's controller chooses which applies first (CR 616.1e).
+     */
+    private fun asItResolves(act: Act, pm: PlannedMove): List<Replacement> {
+        if (pm.to != Zone.Graveyard || Meaning.Resolved !in pm.meanings) return emptyList()
+        val o = act.obj(pm.id)?.takeIf(::replacesItsGraveyard) ?: return emptyList()
+        val adventure = o.definition.layout == arcanum.api.Layout.Adventure
+        val play = if (CardType.Land in o.definition.faces.first().types) arcanum.api.PlayKind.Play else arcanum.api.PlayKind.Cast
+        fun step(effect: arcanum.api.Effect) = arcanum.api.Step.Do(effect)
+        val exiled = Objects.Bound(EXILED_ADVENTURE)
+        val steps = if (adventure) listOf(step(arcanum.api.Effect.Move(Objects.Self, arcanum.api.Destination(Zone.Exile), postBind = EXILED_ADVENTURE)),
+            // "For as long as that card remains exiled": not one yet another replacement put elsewhere
+            arcanum.api.Step.If(arcanum.api.Condition.ObjectMatches(exiled, arcanum.api.ObjectFilter.InZone(Zone.Exile)), listOf(step(arcanum.api.Effect.ApplyMechanics(
+                listOf(Mechanic.MayPlay(Zone.Exile, play, holder = arcanum.api.PlayerFilter.You,
+                    resultingSpell = arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype("Adventure"))))),
+                arcanum.api.Affected.Objects(exiled), Duration.Indefinitely)))))
+            // CR 701.24c: that library is shuffled wherever the card went
+            else listOf(step(arcanum.api.Effect.Move(Objects.Self, arcanum.api.Destination(Zone.Library))),
+                step(arcanum.api.Effect.Shuffle(arcanum.api.Players.OwnerOf(Objects.Self))))
+        val mechanic = Mechanic.Replacement(arcanum.api.EventPattern.ZoneChange(arcanum.api.ObjectFilter.Is(Objects.Self), from = Zone.Stack,
+            to = Zone.Graveyard, resolving = true), instead = arcanum.api.Instructions(steps = steps))
+        return listOf(Replacement(mechanic, act.controllerOf(pm.id) ?: o.owner, pm.id, Bindings.EMPTY, null, own = false,
+            key = "as-it-resolves:${pm.id}", text = when {
+                !adventure -> "Shuffle it into its owner's library"
+                play == arcanum.api.PlayKind.Play -> "Exile it. You may play it later from exile."
+                else -> "Exile it. You may cast it later from exile."
+            }))
+    }
+
+    private const val EXILED_ADVENTURE = "\$adventure"
 
     /** Sacrifices [ids] (CR 701.21): only permanents, and not those that can't be sacrificed; [by] is the controller of the spell or ability
      * causing it, a cost it contains included (CR 118.1); null: none. */
@@ -1793,7 +1831,7 @@ internal object Actions {
             // of damage that can't be prevented (CR 615.12), and its "that much" is the damage prevented
             val reflexive = steps.isNotEmpty() && steps.all { ((it as? arcanum.api.Step.Do)?.effect) is arcanum.api.Effect.ReflexiveTrigger }
             if (first) afterwards += {
-                val c = Cause(r.controller, r.source, key = "prevented:${act.state.nextTimestamp()}")
+                val c = Cause(r.controller, r.source, key = "prevented:${act.state.nextTimestamp()}", says = Replacements.says(r, steps))
                 val amount = when {
                     reflexive -> if (once) prevented[preventedKey] ?: actually else actually
                     once -> prevented[r.key] ?: d.amount
@@ -2476,7 +2514,7 @@ internal object Actions {
                     val bind = mod.bind
                     val then = r.mechanic.whenApplied
                     copyTrigger = if (bind == null || then == null) null else WaitingTrigger(controller = r.controller,
-                        ability = arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), then), origin = null, source = r.source,
+                        ability = Replacements.whenApplied(r, then), origin = null, source = r.source,
                         names = r.names.with(bind, NamedValue.Objects(listOf(of))))
                 }
                 act.recorder.notes += "Token ${shaped.id} enters as a copy of $of (CR 614.1c, 616.1c)"

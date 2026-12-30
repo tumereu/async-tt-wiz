@@ -459,6 +459,9 @@ object TestCards {
     /** CMB-098 (CR 509.1d): a free 2/3 with haste whose attack makes each blocker cost {1}, paid in the costs panel. */
     val tollward = card("Ember Tollward", "Creature — Elemental Angel", "{0}",
         "Haste\nAs long as this creature is attacking, creatures can't block unless their controller pays {1} for each of those creatures.", "2", "3")
+    /** CMB-108 (CR 509.1a): a free sorcery whose caster chooses the other player's blocks this turn, each creature if able. */
+    val drill = card("Ember Drill", "Sorcery", "{0}",
+        "Creatures your opponents control block this turn if able, and you choose how those creatures block.")
     /** A free Aura (D1: an enchanted creature beside an identical one, told apart on the table). */
     val mantle = card("Ember Mantle", "Enchantment — Aura", "{0}", "Enchant creature\nEnchanted creature gets +1/+1.")
     /** A free edict (D1: the other player picks their creature to sacrifice on the table). */

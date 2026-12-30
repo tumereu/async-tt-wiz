@@ -219,7 +219,7 @@ class WarChunk06TriumphsAndWalkersTest {
             spell(
                 Step.ForEach(Each.Players(Players.Each(PlayerFilter.Any)), "player", together = true, steps = listOf(
                     Step.Choose(Choice.Objects(theirs, n(1), n(1)), bind = "kept", chooser = Players.Bound("player"),
-                        text = "Choose a creature or planeswalker you control."),
+                        text = "Choose a creature or planeswalker you control, then sacrifice the rest."),
                     doing(Effect.Sacrifice(Objects.Except(Objects.Each(theirs), Objects.Bound("kept")))))),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantCast(and(or(creature, planeswalker), spellFilter))), Affected.Players(Players.Each(PlayerFilter.Any)),
                     Duration.UntilEndOfYourNextTurn))),

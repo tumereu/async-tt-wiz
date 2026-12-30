@@ -170,7 +170,7 @@ internal object Triggers {
                 // CR 603.4: an intervening "if" is checked again as it resolves
                 if (ability.interveningIf?.let { act.evaluator(Context(t.controller, t.source, t.names, event = t.event, origin = t.origin)).holds(it) } == false) return@forEach
                 val scope = arcanum.engine.resolution.Scope(act, arcanum.engine.action.Cause(t.controller, t.source, null,
-                    "mana-trigger@${recorder.state.nextTimestamp()}"), t.names, t.event)
+                    "mana-trigger@${recorder.state.nextTimestamp()}", says = t.ability), t.names, t.event)
                 val steps = ability.instructions.steps
                 steps.indices.forEach { i ->
                     if (ability.actionOncePerTurn) arcanum.engine.resolution.Resolution.runCounted(scope, steps, i, t.source, t.origin, t.controller) else arcanum.engine.resolution.Steps.run(scope, steps[i])
@@ -733,7 +733,7 @@ internal object Triggers {
         // the first step returns the cards; the rest ("When an exiled card enters under your control this way", snc) follow the returns
         val steps = due.map { t -> (t.ability as? Ability.Triggered)?.instructions?.steps.orEmpty() }
         val scopes = due.mapIndexed { i, t ->
-            val cause = arcanum.engine.action.Cause(t.controller, t.source, key = "until@${act.state.nextTimestamp()}")
+            val cause = arcanum.engine.action.Cause(t.controller, t.source, key = "until@${act.state.nextTimestamp()}", says = t.ability)
             arcanum.engine.resolution.Scope(act, cause, t.names, t.event, batch = batch).also { scope ->
                 arcanum.engine.resolution.Steps.run(scope, steps[i].take(1))
                 scope.batch = null

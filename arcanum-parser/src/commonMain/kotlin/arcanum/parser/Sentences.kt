@@ -5466,11 +5466,29 @@ internal class Sentences(
                     if (!single) return null
                     (effect.postBind ?: "put $from").let { effect.copy(postBind = it) to it }
                 }
+                // frf sweep: one creature token, in a trigger about this object itself or about none and in a spell or activated ability: nothing else named
+                // so far is "that creature"
+                is Effect.CreateToken -> {
+                    val creature = (effect.token as? arcanum.api.TokenSpec.Defined)?.face?.types?.contains(arcanum.api.CardType.Creature) == true
+                    if (!one(effect.count) || !creature || !onlyThisNamed(context)) return null
+                    (effect.bind ?: CREATED_TOKEN).let { effect.copy(bind = it) to it }
+                }
                 else -> continue
             }
             return steps.toMutableList().also { it[at] = Step.Do(named) } to Objects.Bound(name)
         }
         return null
+    }
+
+    /** frf sweep: whether "that creature" would be this object, the only one named so far (its own trigger's), or nothing. */
+    private fun onlyThisNamed(context: Context): Boolean = when (context.that) {
+        null, Objects.Self -> true
+        is Objects.EventObject -> when (val event = context.event) {
+            is EventPattern.ZoneChange -> event.objects == ObjectFilter.Is(Objects.Self)
+            is EventPattern.Attack -> event.attacker == ObjectFilter.Is(Objects.Self)
+            else -> false
+        }
+        else -> false
     }
 
     /** rvr chunk 07: a delayed trigger returning "the exiled card" that this same ability exiled holds the card as a bound object (CR 603.7c),
@@ -7398,6 +7416,16 @@ internal class Sentences(
 
     /** frf: single-sentence effects; regexes in [Frf]. */
     private fun frfEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 10h: a requirement on every such creature while the turn lasts (CR 509.1c, 611.2c), and who chooses their blocks (CR 509.1a): said
+        // only of all the creatures of the players named, so that one player chooses a whole declaration
+        Frf.CREATURES_BLOCK_THIS_TURN_IF_ABLE.matchEntire(sentence)?.let { m ->
+            val group = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
+            val block = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustBlock(ObjectFilter.Any)), Affected.Objects(Objects.Each(group)), arcanum.api.Duration.EndOfTurn))
+            if (m.groupValues[2].isEmpty()) return listOf(block)
+            if (group != Filters.noun("creatures your opponents control")) return null
+            return listOf(block, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.YouChooseTheirBlocks), Affected.Players(Players.Each(PlayerFilter.Opponent)),
+                arcanum.api.Duration.EndOfTurn)))
+        }
         // chunk 01: Cloudform: no duration, so for as long as it stays (CR 611.2a); still an enchantment (CR 205.3h)
         Frf.BECOMES_AN_AURA.matchEntire(sentence)?.takeIf { m ->
             isSelf(m.groupValues[1]) || m.groupValues[1].equals("it", ignoreCase = true) && (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self)
@@ -9233,7 +9261,7 @@ internal class Sentences(
             val theirs = Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             val steps = listOf(
                 Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(min), Value.Fixed(max)), bind = "kept", chooser = player,
-                    text = "Choose ${m.groupValues[2]} ${m.groupValues[4]} you control."),
+                    text = "Choose ${m.groupValues[2]} ${m.groupValues[4]} you control, then sacrifice the rest."),
                 Step.Do(Effect.Sacrifice(Objects.Except(Objects.Each(theirs), Objects.Bound("kept")))))
             return if (each == null) steps else listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(each)), "player", together = true, steps = steps))
         }

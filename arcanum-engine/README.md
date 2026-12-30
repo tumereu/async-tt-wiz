@@ -481,6 +481,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   loyalty or defense (CR 306.5b, 310.4b); Sagas get lore counters as they enter and after the
   draw step (CR 715.3); levelers' level abilities count level counters (CR 711). A step that needs a decision is
   taken back and redone with the answers so far (D29); earlier steps stay done (D31).
+  A card drawn while a spell is being cast or an ability activated is face down in the hand, in nobody's `Host.visible`, until that is done; then it is
+  turned up (`Change.Status`) and what reveals it as it is drawn (miracle) asks or happens, the spell cast whatever is answered (`PlannedEvent.RevealDrawn`,
+  CR 121.8). `Input.Cancel` isn't offered, and is refused, once the payment has shown a card from a library (CR 734.1).
   Triggers: detection as each event is recorded, looking back for CR 603.10a events (objects new with such an event
   see only its parts that don't look back, and "from anywhere" abilities the others' moves, CR 603.6c; permanents there before
   and after see both, each part on its own board), batches,

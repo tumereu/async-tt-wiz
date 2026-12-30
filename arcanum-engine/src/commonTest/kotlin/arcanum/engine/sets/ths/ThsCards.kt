@@ -1,6 +1,9 @@
 package arcanum.engine.sets.ths
 
+import arcanum.api.TurnStep
 import arcanum.engine.cards.Cards
+import arcanum.engine.decision.Decision
+import arcanum.engine.scenario.Scenario
 
 /** Plain supporting cards shared by the Theros (THS) card scenarios (invented, D15). */
 internal object ThsPlain {
@@ -14,4 +17,17 @@ internal object ThsPlain {
     val salve = Cards.invent("Barkmend Salve", "{G}", "Instant", "Regenerate target creature.")
     val veil = Cards.invent("Veil of Meletia", "{W}", "Instant", "Prevent all damage that would be dealt to target creature this turn.")
     val unmaking = Cards.invent("Plain Unmaking", "{1}{B}", "Instant", "Destroy target creature.")
+}
+
+/** Players pass, without further attacks or blocks and dividing damage as suggested, until combat's last step or a decision of another kind. */
+internal fun Scenario.fightOut() {
+    var guard = 60
+    while (state.turn.step != TurnStep.EndOfCombat && guard-- > 0) {
+        when {
+            pending is Decision.Divide -> divideAsSuggested()
+            pending != null -> return
+            state.priority.holder == null -> declareNone()
+            else -> passPriority()
+        }
+    }
 }

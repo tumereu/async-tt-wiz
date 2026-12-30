@@ -83,6 +83,14 @@ sealed interface ObjectStatus {
         override val key: String get() = "face-down-pile"
     }
 
+    // cr 61
+    /** Exiled face down, and [players] were allowed to look at it by something that may stop applying ("You may look at cards exiled with this creature."): they may
+     * go on looking at it until it leaves exile (CR 406.3), in the order they were first allowed to. */
+    @Serializable @SerialName("looked-at-by") data class LookedAtBy(val players: List<PlayerId>) : ObjectStatus {
+        override val key: String get() = KEY
+        companion object { const val KEY = "looked-at-by" }
+    }
+
     /** It has dealt combat damage since it became this object ("as long as they haven't dealt combat damage yet"). */
     @Serializable @SerialName("dealt-combat-damage") data object DealtCombatDamage : ObjectStatus { override val key: String get() = "dealt-combat-damage" }
 
@@ -279,6 +287,7 @@ internal val GameObject.gainedInCopying: List<Ability> get() = statuses.status<O
 internal val GameObject.createdBy: ObjectId? get() = statuses.status<ObjectStatus.CreatedBy>()?.source
 internal val GameObject.faceParts: List<arcanum.api.CardDefinition> get() = statuses.status<ObjectStatus.FaceParts>()?.faces.orEmpty()
 internal val GameObject.fixedCopies: List<FixedCopy> get() = statuses.status<ObjectStatus.FixedCopies>()?.copies.orEmpty()
+internal val GameObject.lookedAtBy: List<PlayerId> get() = statuses.status<ObjectStatus.LookedAtBy>()?.players.orEmpty()
 internal val GameObject.dealtCombatDamage: Boolean get() = statuses.status<ObjectStatus.DealtCombatDamage>() != null
 internal val GameObject.dealtDamage: Boolean get() = statuses.status<ObjectStatus.DealtDamage>() != null
 internal val GameObject.heldPhasedOut: Boolean get() = statuses.status<ObjectStatus.HeldPhasedOut>() != null

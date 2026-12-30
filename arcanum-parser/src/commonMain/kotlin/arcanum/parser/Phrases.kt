@@ -936,6 +936,9 @@ internal object Filters {
      * "legendary" ("a legendary creature or planeswalker" is a legendary creature or a legendary planeswalker, CR 205.4e) and "nonlegendary". */
     private val LEADING_OVER_OR = setOf("tapped", "untapped", "attacking", "blocking", "token", "snow", "legendary", "nonlegendary")
     val BASIC_LAND_TYPES = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
+    /** The land types (CR 205.3i). */
+    val LAND_TYPES = setOf("Cave", "Desert", "Forest", "Gate", "Island", "Lair", "Locus", "Mine", "Mountain", "Plains", "Planet", "Power-Plant",
+        "Sphere", "Swamp", "Tower", "Town", "Urza's")
     /** Plural creature types as printed ("Elves you control"); regular plurals are only read where the text needs them. */
     // thb chunk 08b: an alternative that is definite or has an article
     private val INDEFINITE_ATTACHED = Regex("""an ((?:enchanted|equipped) .+)""")

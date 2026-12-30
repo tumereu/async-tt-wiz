@@ -450,7 +450,8 @@ internal object Triggers {
             o.tapped, o.isToken, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o),
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(board.state, o),
             stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
-            cantBeCopied = v?.has { it == arcanum.api.Mechanic.CantBeCopied } == true).inCombatOf(board.state)
+            cantBeCopied = v?.has { it == arcanum.api.Mechanic.CantBeCopied } == true,
+            basePower = v?.modifiedBasePower).inCombatOf(board.state)
     }
 
     /** "Triggers only once each turn" (CR 603.2): counted on the source object per turn number (D41) once put on the

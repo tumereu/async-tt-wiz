@@ -89,6 +89,9 @@ data class ObjectView(
     val name: String? get() = characteristics?.name
     val power: Int? get() = characteristics?.power
     val toughness: Int? get() = characteristics?.toughness
+    // cr 61
+    /** Its [basePower] when that isn't its [power], for last known information ([arcanum.engine.state.ObjectSnapshot.basePower]). */
+    internal val modifiedBasePower: Int? get() = basePower?.takeIf { it != (power ?: 0) }
     /** The number lethal damage is measured against (CR 120.6, 704.5g): its toughness, or its power under
      * [Mechanic.LethalDamageByPower] ("lethal damage dealt to creatures you control is determined by their power"). */
     val lethalDamageMeasure: Int? get() = if (has { it == Mechanic.LethalDamageByPower }) power else toughness

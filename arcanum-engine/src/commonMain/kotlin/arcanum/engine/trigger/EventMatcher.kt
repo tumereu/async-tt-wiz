@@ -685,7 +685,7 @@ internal object EventMatcher {
 
     /** The defending player of an attack on [target] (CR 506.2, 310.9d): a battle's protector, a planeswalker's controller. */
     private fun defendingPlayer(e: Evaluator, target: TargetRef): PlayerId? =
-        arcanum.engine.combat.Battles.defender(e.board.state, { e.controllerOf(it) }, target)
+        arcanum.engine.combat.Battles.defender(e.board.state, e.board, target)
 
     private fun attacks(now: Evaluator, change: Change, pattern: EventPattern.Attack, history: Boolean): List<TriggerEvent> {
         val c = change as? Change.Combat ?: return emptyList()

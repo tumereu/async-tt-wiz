@@ -36,6 +36,8 @@ internal class ViewBoard(override val state: GameState, val view: View) : Board 
     }
     override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean =
         if (state.obj(id) == null && view[id] == null) snapshot(id)?.ruledBy(mechanic) == true else view[id]?.has(mechanic) == true
+    // cr 61, CR 208.4b
+    override fun basePower(id: ObjectId): Int? = view[id]?.basePower ?: if (state.obj(id) == null && view[id] == null) snapshot(id)?.basePower else null
     override fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = view[id]?.mechanics.orEmpty()
     override fun appliedMechanicsOf(player: PlayerId): List<arcanum.engine.view.AppliedMechanic> = view.players[player]?.mechanics.orEmpty()
     override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = view.devotionAbilities[id].orEmpty()
@@ -88,6 +90,7 @@ internal class Snapshot(
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
             stationsWithToughness = view[id]?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
             cantBeCopied = view[id]?.has { it == arcanum.api.Mechanic.CantBeCopied } == true,
+            basePower = view[id]?.modifiedBasePower,
         ).inCombatOf(state)
     }
 }

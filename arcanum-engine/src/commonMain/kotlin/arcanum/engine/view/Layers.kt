@@ -236,7 +236,9 @@ internal class WorkBoard(
     /** lci: each creature's base power, once layer 7b is done (CR 208.4b). */
     var basePowers: Map<ObjectId, Int> = emptyMap()
 
+    // cr 61: of one that left its zone, as it last was there (CR 608.2h)
     override fun basePower(id: ObjectId): Int? = basePowers[id]
+        ?: if (state.obj(id) == null && id !in work && id !in state.stackItems) { readingLog(); snapshot(id)?.basePower } else null
 
     /** thb fixes: the devotion-modifying abilities as layer 3 left them, once it is done (CR 700.5a). */
     var devotionAbilities: Map<ObjectId, List<AbilityInstance>>? = null

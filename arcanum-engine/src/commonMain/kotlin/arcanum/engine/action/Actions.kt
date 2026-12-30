@@ -323,7 +323,8 @@ internal object Actions {
                     entered(act, act.state.objOrThrow(it.id), it)?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch)[id] } } } } }
             .filterNot { underLeftPlayer(act, it) }
             .mapNotNull { pm -> act.state.objOrThrow(pm.id).let { o -> faceEntering(pm, o)?.let { atNight(act, o, it) } } }
-            .mapNotNull { auraEntering(act, it) }
+            // cr 61, CR 303.4f, 101.4: the player each Aura enters under chooses, the active player first, then the others in turn order
+            .let { moves -> inChoosingOrder(act, moves, asked = { it.controller }) { auraEntering(act, it) } }
             .let { arrangeInLibraries(act, cause, planned, it) }
         // cr 03, CR 701.3d, 702.103f: a bestowed Aura attached to a permanent that leaves the battlefield becomes unattached as it leaves and
         // ceases to be bestowed at once, not at the next check of state-based actions
@@ -673,10 +674,14 @@ internal object Actions {
     }
 
     /** [entering] for the card [o] that [m] moves with [face] up, attached to [named]. */
-    private fun enters(act: Act, o: GameObject, m: PlannedMove, face: arcanum.api.FaceDefinition, named: TargetRef?, choose: Boolean = true): Entering =
-        entering(act, m.id, m.controller ?: o.owner, face, named, choose = choose, there = { host -> entered(act, o, m)?.let { (scratch, id) ->
+    private fun enters(act: Act, o: GameObject, m: PlannedMove, face: arcanum.api.FaceDefinition, named: TargetRef?, choose: Boolean = true): Entering {
+        val player = m.controller ?: o.owner
+        // cr 61, CR 303.4f, 614.12, 702.16c: what it may enchant, protection included, is judged of the Aura it will be there (a copy's colours, its controller)
+        val board = EnteringBoard(act.board(), m.id, player) { entered(act, o, m)?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch)[id] } }
+        return entering(act, m.id, player, face, named, board, choose = choose, there = { host -> entered(act, o, m)?.let { (scratch, id) ->
             scratch._objects[id] = scratch.objOrThrow(id).copy(attachedTo = host.takeIf { it != TargetRef.Object(m.id) })
             arcanum.engine.Engine.view(scratch)[id]?.characteristics } })
+    }
 
     // m14 sweep
     /** [entering] ([enters], given what it is attached to) for what an effect attaches to [named], or to the several of [among]: its controller chooses one of
@@ -1209,7 +1214,7 @@ internal object Actions {
             val combat = act.state.combat ?: return@forEach
             val after = all.first { it.before.id == m.id }.after.id
             act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
-                listOf(arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, after, m.attacking!!)))))
+                listOf(arcanum.engine.combat.Combat.attacker(act.state, act.board(), after, m.attacking!!)))))
         }
         act.record(Change.ZoneChange(placedAsArranged(all, arranged)))
         // cr 04, CR 708.9: a face-down permanent leaving the battlefield, or a face-down spell leaving the Stack other than onto the battlefield, is
@@ -1229,7 +1234,7 @@ internal object Actions {
             val moved = all.first { it.before.id == m.id }.after
             val controller = m.controller ?: act.state.obj(m.id)?.owner
             val board = act.board()
-            if (controller == null || (attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, { board.controller(it) }, attacker.target)) != controller) return@forEach
+            if (controller == null || (attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, board, attacker.target)) != controller) return@forEach
             // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
             val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(moved.id, listOf(attacker.id), controller))
             act.record(Change.Combat(combat, combat.copy(
@@ -2334,7 +2339,7 @@ internal object Actions {
         if (act.state.combat == null) return
         fun attack(token: GameObject, target: (PlayerId) -> TargetRef?): arcanum.engine.state.Attacker? =
             target(token.controller ?: token.owner)?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }
-                ?.let { arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, token.id, it) }
+                ?.let { arcanum.engine.combat.Combat.attacker(act.state, act.board(), token.id, it) }
         val attackers = prepared.tokens.filter { it.id in prepared.entersAttacking }
             .mapNotNull { t -> attack(t) { arcanum.engine.resolution.Effects.chosenAttackTarget(act, it, cause.source) } } +
             (if (attacking == null) emptyList() else prepared.tokens.filter { it.id !in prepared.entersAttacking }.mapNotNull { attack(it, attacking) })

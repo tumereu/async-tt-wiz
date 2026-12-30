@@ -1,0 +1,1 @@
+3: Rules fix: effects that compare a creature's power with its base power now work while choosing targets and for creatures that have died.

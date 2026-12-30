@@ -162,7 +162,7 @@ internal object Impossible {
         fun players(who: arcanum.api.Players, able: (PlayerId) -> Boolean) = scope.players(who).let { it.isNotEmpty() && it.none(able) }
         fun rules(player: PlayerId, rule: Mechanic) = act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == rule }
         return when (effect) {
-            is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { state.obj(it) != null }
+            is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { Casts.canBeOnStack(state, it) }
             is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
             is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).none { state.obj(it) != null || it in state.stackItems }
             is Effect.Destroy -> permanents(effect.objects).isEmpty()

@@ -303,15 +303,31 @@ sealed interface Decision {
      * and the defending player or planeswalker may be among [among] for trample; [suggested] is a legal division to
      * offer first (combat: lethal damage to each in turn, the rest to the defender with trample, else to the first). [most]: the most each may
      * get (none listed: any amount); [prompt]: what is divided, when it isn't what the source's text says it divides: a prevention shield's
-     * [amount] among the sources of simultaneous damage, no more than each deals (CR 615.7). */
+     * [amount] among the sources of simultaneous damage, no more than each deals (CR 615.7). [unblocked]: how combat damage may also be assigned, whatever
+     * the blockers get, "as though it weren't blocked"; null: it may not. */
     @Serializable @SerialName("divide")
     data class Divide(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val amount: Int, val among: List<TargetRef>, val minEach: Int, val lethal: List<Share> = emptyList(),
         val suggested: List<Share> = emptyList(), val most: List<Share> = emptyList(), val prompt: String? = null,
+        val unblocked: AsUnblocked? = null,
     ) : Decision {
         /** The most [target] may get. */
         fun most(target: TargetRef): Int = most.firstOrNull { it.target == target }?.amount ?: amount
+    }
+
+    // cr 58
+    /** An attacker's combat damage assigned "as though it weren't blocked" (CR 510.1b, c): all of it to those of [least], in their order, each with the
+     * least it gets before the next can get any (the attacked planeswalker's loyalty before its controller, with trample over planeswalkers, CR 702.19c).
+     * [only]: nothing gets past the blockers any other way (it has no trample, or no more than lethal damage for them). */
+    @Serializable
+    data class AsUnblocked(val least: List<Share>, val only: Boolean) {
+        /** Whether [given], the shares of all the damage, are such an assignment. */
+        fun allows(given: List<Share>): Boolean {
+            val got = least.map { l -> given.filter { it.target == l.target }.sumOf { it.amount } }
+            return given.all { g -> g.amount == 0 || least.any { it.target == g.target } } &&
+                least.indices.all { i -> got.drop(i + 1).sum() == 0 || got[i] >= least[i].amount }
+        }
     }
 
     /** Order triggered abilities that triggered at once (CR 603.3b): the first in [Answer.Order] goes on the Stack first. */

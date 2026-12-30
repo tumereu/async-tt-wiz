@@ -259,8 +259,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (!e.matches(m.onto, itemId)) return@mapNotNull null
             val own = c.abilities.mapNotNull { (it.ability as? Ability.Spell)?.instructions }
             if (own.isEmpty()) return@mapNotNull null
-            val text = if (!overloaded || own.all { it.targets.isEmpty() }) own
-                else listOf(c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded } ?: return@mapNotNull null)
+            // (cr 58: also where only a "When you do" trigger or a mode of it targets)
+            val text = if (!overloaded) own
+                else c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded }?.let { listOf(it) } ?: own.takeIf { it.none(::hasTargets) }
+                ?: return@mapNotNull null
             val whole = inOrder(text)
             // cr 54: of its modes, those chosen (CR 700.2c, d)
             val chosen = splicedModes(id).mapNotNull { whole.modes?.options?.getOrNull(it) }
@@ -270,6 +272,17 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             Spliceable(id, c.name ?: "", m, added, whole.modes,
                 other = c.abilities.filter { it.origin is AbilityOrigin.Printed && it.ability !is Ability.Spell }.map { it.ability })
         }
+    }
+
+    // cr 58
+    /** Whether something in [text] targets: itself, a mode of it, or an ability it makes (a "When you do" trigger, one it gives). */
+    private fun hasTargets(text: Instructions): Boolean {
+        fun slots(e: kotlinx.serialization.json.JsonElement): Boolean = when (e) {
+            is kotlinx.serialization.json.JsonObject -> (e["targets"] as? kotlinx.serialization.json.JsonArray)?.isNotEmpty() == true || e.values.any(::slots)
+            is kotlinx.serialization.json.JsonArray -> e.any(::slots)
+            else -> false
+        }
+        return text.targets.isNotEmpty() || slots(kotlinx.serialization.json.Json.encodeToJsonElement(Instructions.serializer(), text))
     }
 
     fun spliceKey(card: ObjectId) = "splice:$card"

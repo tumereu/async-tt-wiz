@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 406
+    const val VERSION: Int = 407
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -65,15 +65,20 @@ object OracleParser {
             (isSpell && ADDITIONAL_COST_X.containsMatchIn(card.text))
         if (hasX) abilities = abilities.map { if (it is Ability.Spell) it.copy(instructions = it.instructions.copy(announced = listOf("X"))) else it }
         // Overload (CR 702.96b): the spell's text with "target" replaced by "each". Splice: the same for a text with targets, as it is spliced
-        // onto an overloaded spell (CR 702.47c, 613.8a).
-        val splicesTargets = abilities.any { it is Keyword.Splice } && abilities.any { it is Ability.Spell && it.instructions.targets.isNotEmpty() }
+        // onto an overloaded spell (CR 702.47c, 613.8a); cr 58: wherever in its text the word is ("When you do, … target creature.", a mode's)
+        val splicesTargets = abilities.any { it is Keyword.Splice } &&
+            abilities.any { it is Ability.Spell && (it.instructions.targets.isNotEmpty() || (it.text ?: card.text).contains("target", ignoreCase = true)) }
         if (splicesTargets || abilities.any { it is Keyword.Overload }) {
             // rtr chunk 03: the spell ability's own text, not its static lines ("This spell can't be countered.")
-            val spellText = abilities.filterIsInstance<Ability.Spell>().singleOrNull()?.text?.replace("\n", " ")
+            val printedText = abilities.filterIsInstance<Ability.Spell>().singleOrNull()?.text
+            val spellText = printedText?.replace("\n", " ")
                 ?: card.text.split('\n').map { REMINDER.replace(it, "").trim() }
                     .filter { it.isNotEmpty() && keywordLine(it) == null }.joinToString(" ")
             // rtr chunk 08: a sentence starting with "Target" becomes "Each"
-            val overloaded = Sentences(self, isSpell).instructions(spellText.replace("target ", "each ").replace("Target ", "Each "))
+            fun toEach(text: String) = text.replace("target ", "each ").replace("Target ", "Each ")
+            val overloaded = (Sentences(self, isSpell).instructions(toEach(spellText))
+                // cr 58: a modal text line by line
+                ?: printedText?.takeIf { '\n' in it }?.let { text -> (abilities(toEach(text), self, isSpell).singleOrNull() as? Ability.Spell)?.instructions })
                 // rtr chunk 03: X announced for the overloaded spell as for the spell (CR 107.3a)
                 ?.let { if (hasX) it.copy(announced = listOf("X")) else it }
             abilities = abilities.map {

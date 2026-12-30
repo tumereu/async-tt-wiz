@@ -222,10 +222,13 @@ internal object Filters {
         }
         // dsk chunk 01: "a Room card that doesn't have the same name as a Room you control" (CR 709.4a: either name)
         NOT_SAME_NAME_AS.matchEntire(phrase)?.let { m ->
+            // cr 58, CR 201.2c: what has no name has no different name than anything, though it doesn't have the same name either
+            if (m.groupValues[2] == "with a different name than each") return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasName,
+                ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[3].removeArticle()) ?: return null))))
             // woe chunk 05: "another permanent you control": any permanent but the one tested (CR 201.2a)
-            if (m.groupValues[2].startsWith("another ")) return all(noun(m.groupValues[1]) ?: return null,
-                ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removePrefix("another ")) ?: return null), other = true)))
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removeArticle()) ?: return null))))
+            if (m.groupValues[3].startsWith("another ")) return all(noun(m.groupValues[1]) ?: return null,
+                ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[3].removePrefix("another ")) ?: return null), other = true)))
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[3].removeArticle()) ?: return null))))
         }
         // m20 chunk 03c: Pattern Matcher: "a card with the same name as another creature you control" (shares a name with one of them, CR 201.2)
         SAME_NAME_AS_ONE.matchEntire(phrase)?.let { m ->
@@ -893,7 +896,7 @@ internal object Filters {
     private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with this (?:creature|planeswalker|artifact|enchantment|permanent|land)""")
     private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
-    private val NOT_SAME_NAME_AS = Regex("""(.+) (?:that doesn't have the same name as|with a different name than each) (.+)""")
+    private val NOT_SAME_NAME_AS = Regex("""(.+) (that doesn't have the same name as|with a different name than each) (.+)""")
     // (also "Kithkin or Soldier spells you cast": "you cast" belongs to every alternative, CR 601.2f)
     private val SPELLS_YOU_CAST_FROM = Regex("""(.+ spells you cast) from (exile|your hand|your graveyard)""")
     private val SPELLS_YOU_CAST = Regex("""([\w-]+(?:(?:,| or|, or) [\w-]+)*) spells you cast""")

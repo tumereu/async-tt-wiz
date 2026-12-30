@@ -52,6 +52,7 @@ internal object Legality {
         }
         // rvr: "Your opponents can't play land cards from graveyards" (CR 101.2)
         if (cantPlayLandBy(snap, player, card, face)) return "an effect says this player can't play that land (CR 101.2)"
+        if (arcanum.engine.action.Actions.cantEnterAsPlayed(snap, player, card, face)) return "an effect says that land can't enter the battlefield (CR 101.2, 116.2a)"
         // cr 25, CR 702.8a: with flash, any time its player could cast an instant, on their own turn only (CR 305.3)
         if (!sorceryTiming(snap, player) && !(snap.state.turn.active == player && hasPriority(snap, player) && landHasFlash(snap, player, card, face)))
             return "lands are played in your main phase with an empty Stack (CR 305.1)"
@@ -76,12 +77,13 @@ internal object Legality {
     // cr 42
     /** The faces [card] can be played as as a land while a spell or ability resolves (CR 608.2g): either face of a modal double-faced card (CR 712.9), any other
      * card as it is (an Adventure's land, CR 716.3), each a land. None on another player's turn or with no land play left (CR 305.2b, 305.3), or when an
-     * effect says [player] can't play that land (CR 101.2). */
+     * effect says [player] can't play that land or it can't enter the battlefield (CR 101.2, 116.2a). */
     fun landFacesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): List<Int> {
         val o = snap.state.obj(card) ?: return emptyList()
         val turn = snap.state.turn
         if (turn.active != player || (turn.landsPlayed[player] ?: 0) >= landPlays(snap, player)) return emptyList()
-        return playableFaces(o).filter { isLandAsPlayed(snap, o, it) && !cantPlayLandBy(snap, player, card, it) }
+        return playableFaces(o).filter { isLandAsPlayed(snap, o, it) && !cantPlayLandBy(snap, player, card, it) &&
+            !arcanum.engine.action.Actions.cantEnterAsPlayed(snap, player, card, it) }
     }
 
     /** Whether the land [card], played with its [face] up, has flash there (CR 702.8a, 712.8c). */

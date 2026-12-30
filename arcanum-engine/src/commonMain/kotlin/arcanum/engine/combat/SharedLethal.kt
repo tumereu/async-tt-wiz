@@ -14,8 +14,9 @@ import arcanum.engine.state.TargetRef
  * another: an assignment stands when those left ([Helper]) can still make it legal, and theirs then have to ([completes]).
  */
 internal object SharedLethal {
-    /** An attacker still to assign [amount] of damage: to its [blockers], or to the [walker] it attacks once they all have lethal damage. */
-    class Helper(val amount: Int, val blockers: List<ObjectId>, val walker: ObjectId?, val deathtouch: Boolean)
+    /** An attacker still to assign [amount] of damage: to its [blockers], or to the [walker] it attacks once they all have lethal damage; cr 58: or all of it to
+     * the planeswalker it attacks "as though it weren't blocked" ([direct]). */
+    class Helper(val amount: Int, val blockers: List<ObjectId>, val walker: ObjectId?, val deathtouch: Boolean, val direct: ObjectId? = null)
 
     /** The attackers among [later] whose damage [by] assigns. */
     fun helpers(snap: Snapshot, later: List<ObjectId>, by: PlayerId): List<Helper> =
@@ -24,9 +25,12 @@ internal object SharedLethal {
     fun helper(snap: Snapshot, id: ObjectId, amount: Int): Helper? {
         val attack = snap.state.combat!!.attackers.firstOrNull { it.id == id }?.takeIf { amount > 0 } ?: return null
         val blockers = Combat.blockersOf(snap, attack)
-        val walker = (attack.target as? TargetRef.Object)?.id
-            ?.takeIf { (!attack.blocked || Combat.trample(snap, id)) && !attack.targetRemoved && Combat.stillAttackable(snap, attack.target) && Combat.isWalker(snap, it) }
-        return Helper(amount, blockers, walker, Combat.has(snap, id, Mechanic.Deathtouch)).takeIf { blockers.isNotEmpty() || walker != null }
+        val attacked = (attack.target as? TargetRef.Object)?.id
+            ?.takeIf { !attack.targetRemoved && Combat.stillAttackable(snap, attack.target) && Combat.isWalker(snap, it) }
+        val asUnblocked = Combat.has(snap, id, Mechanic.AssignsDamageAsThoughUnblocked)
+        val walker = attacked?.takeIf { !attack.blocked || Combat.trample(snap, id) || asUnblocked && blockers.isEmpty() }
+        return Helper(amount, blockers, walker, Combat.has(snap, id, Mechanic.Deathtouch), attacked?.takeIf { asUnblocked && blockers.isNotEmpty() })
+            .takeIf { blockers.isNotEmpty() || walker != null }
     }
 
     /** Whether [assigned], of [by]'s attackers, is legal once [helpers] have assigned theirs: each blocker and planeswalker one of them tramples over
@@ -40,7 +44,7 @@ internal object SharedLethal {
         val open = Combat.need(snap, target, assigned.filter { it.source != source }, blocker, walker)
         val deathtouch = Combat.has(snap, source, Mechanic.Deathtouch)
         val lethal = open.from(deathtouch)
-        if (lethal == 0 || helpers.none { target in it.blockers || target == it.walker }) return lethal
+        if (lethal == 0 || helpers.none { target in it.blockers || target == it.walker || target == it.direct }) return lethal
         fun enough(n: Int) = n >= lethal || cover(snap, mapOf(target to open.after(n, deathtouch)), assigned, helpers) != null
         var low = 0
         var high = lethal
@@ -63,9 +67,11 @@ internal object SharedLethal {
             val attack = snap.state.combat!!.attackers.firstOrNull { it.id == source }?.takeIf { Combat.assigner(snap, source) == by } ?: return@forEach
             val blockers = Combat.blockersOf(snap, attack)
             val beyond = shares.map { it.target }.filter { t -> blockers.none { TargetRef.Object(it) == t } }
-            // "as though it weren't blocked" (CR 510.1c): all of it to what it attacks
-            if (beyond.isEmpty() || shares.size == 1 && beyond.single() == Combat.struck(snap, attack) && Combat.has(snap, source, Mechanic.AssignsDamageAsThoughUnblocked)) return@forEach
-            over += blockers
+            if (beyond.isEmpty()) return@forEach
+            // "as though it weren't blocked" (CR 510.1c): its blockers need none
+            val asUnblocked = Combat.has(snap, source, Mechanic.AssignsDamageAsThoughUnblocked) &&
+                Combat.unblockedTargets(snap, attack).let { open -> shares.all { it.target in open } }
+            if (!asUnblocked) over += blockers
             Combat.trampledWalker(snap, attack)?.takeIf { w -> beyond.any { it != TargetRef.Object(w) } }?.let { walkers += it }
         }
         return (over + walkers).associateWith { Combat.need(snap, it, assigned, blocker = it in over, walker = it in walkers) }.filterValues { it.amount > 0 }
@@ -79,12 +85,17 @@ internal object SharedLethal {
         // Blocked, it reaches the planeswalker only once its own blockers have lethal damage too (CR 702.19c); of very many such, those with the most to spare
         val through = helpers.indices.filter { i -> helpers[i].let { it.blockers.isNotEmpty() && it.walker != null && it.walker in needs } }
             .sortedByDescending { i -> helpers[i].amount - helpers[i].blockers.sumOf { lethal(snap, it, assigned) } }.take(MOST_THROUGH)
-        for (mask in 0 until (1 shl through.size)) {
+        // cr 58: or it assigns all of it to the planeswalker "as though it weren't blocked", whatever its blockers have
+        val direct = helpers.indices.filter { i -> helpers[i].direct.let { it != null && it in needs } }.take(MOST_THROUGH)
+        for (mask in 0 until (1 shl through.size)) for (past in 0 until (1 shl direct.size)) {
             val going = through.filterIndexed { bit, _ -> mask and (1 shl bit) != 0 }
+            val unblocked = direct.filterIndexed { bit, _ -> past and (1 shl bit) != 0 }
+            if (going.any { it in unblocked }) continue
             // (cr 53: such a blocker that is the planeswalker attacked too may need both, lethal damage and its loyalty)
             val all = needs + going.flatMap { helpers[it].blockers }.distinct().filter { needs[it].let { n -> n == null || n.lethal == 0 } }
                 .associateWith { Combat.Need(lethal(snap, it, assigned), needs[it]?.loyalty ?: 0) }.filterValues { it.amount > 0 }
-            val sources = helpers.mapIndexed { i, h -> Source(i, h.amount, h.blockers + listOfNotNull(h.walker.takeIf { h.blockers.isEmpty() || i in going }), h.deathtouch) }
+            val sources = helpers.mapIndexed { i, h -> Source(i, h.amount, if (i in unblocked) listOf(h.direct!!)
+                else h.blockers + listOfNotNull(h.walker.takeIf { h.blockers.isEmpty() || i in going }), h.deathtouch) }
             divide(all, sources)?.let { found -> return helpers.indices.map { found[it].orEmpty() } }
         }
         return null

@@ -37,7 +37,14 @@ internal class Batched(
     val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
     /** cr 32: a destruction's name for the permanents destroyed "this way", as they were: only those that moved (CR 608.2c, 702.12b). */
     val destroyed: String? = null,
-)
+) {
+    // cr 58
+    /** Whose investigation makes these tokens and how many times that player investigated before in the same batch: each time is an event of its own,
+     * after the one before (CR 701.16a). */
+    var investigated: Pair<PlayerId, Int>? = null
+    /** What is done with the tokens once they are created. */
+    var created: ((List<ObjectId>) -> Unit)? = null
+}
 
 /**
  * Where a resolution (or a replacement's instructions, or "as enters" steps) is: [cause] says who "you" and "this"
@@ -298,14 +305,15 @@ internal object Steps {
     fun flush(act: Act, cause: Cause, batch: List<Batched>) {
         if (batch.isEmpty()) return
         // CR 608.2f: the tokens "for each" creates are created at once, one event ("one or more tokens enter" triggers once)
-        val creating = batch.filter { it.tokens.isNotEmpty() }
-        if (creating.isNotEmpty()) {
+        // cr 58, CR 701.16a, 608.2f: but the Clues of players who each investigate twice are created one time after another, each time for all of them
+        batch.filter { it.tokens.isNotEmpty() }.groupBy { it.investigated?.second ?: 0 }.entries.sortedBy { it.key }.forEach { (_, creating) ->
             val created = Actions.createTokensTogether(act, cause, creating.flatMap { it.tokens })
             var at = 0
             creating.forEach { b ->
                 val ids = created.subList(at, at + b.tokens.size).flatten()
                 at += b.tokens.size
                 Effects.tokensCreated(b.scope, ids, b.attacking, b.tokenBind, b.attackChosen)
+                b.created?.invoke(ids)
             }
         }
         val moving = batch.filter { it.tokens.isEmpty() }

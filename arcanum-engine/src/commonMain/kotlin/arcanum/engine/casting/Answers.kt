@@ -279,7 +279,7 @@ internal object Answers {
      * asked all the same (I-D18). */
     fun automatic(plan: Plan, q: Question, prefs: arcanum.engine.Preferences): Answer? = when (q) {
         is Question.OneOf -> {
-            val payable = q.part.options.indices.filter { i -> payable(plan, q.part.options[i].parts) }
+            val payable = q.part.options.indices.filter { i -> plan.canPay(q, i) }
             payable.singleOrNull()?.takeIf { i -> !askedAnyway(q.part.options[i].parts) }?.let { i -> Answer.Option(q.labels[i]) }
         }
         is Question.Modes -> if (noModes(plan, q)) Answer.Modes(emptyList()) else null

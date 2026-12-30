@@ -188,8 +188,8 @@ class EclChunk07TransformingTest {
             colorIndicator = "W",
         ) to abilities(
             static(Mechanic.CantBeBlocked),
-            // CR 702.16: protection from each colour is protection from every object that has a colour
-            triggered(transformsInto("Tellis, Brinewalk Guard"), doing(Effect.ApplyMechanics(listOf(has(Keyword.Protection(not(ObjectFilter.Colorless)))),
+            // CR 702.16h: protection from each colour is five protection abilities
+            triggered(transformsInto("Tellis, Brinewalk Guard"), doing(Effect.ApplyMechanics(listOf(has(*arcanum.parser.sets.m15.protectionFromEachColor())),
                 arcanum.api.Affected.Objects(target("creature")), Duration.UntilYourNextTurn)), targets = listOf(slot("creature", creatureYouControl))),
             mayPayToTransform("{U}"),
         ),

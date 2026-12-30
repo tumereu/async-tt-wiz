@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 395
+    const val VERSION: Int = 396
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -87,7 +87,32 @@ object OracleParser {
         // spm chunk 06: "It gains this card's other abilities." (CR 113.10): the face's other abilities written into the effect
         abilities = abilities.map { a -> if (a is Ability.Activated && a.text?.contains("this card's other abilities") == true) withOtherAbilities(a, abilities.filter { it !== a }) else a }
         // eoe chunk 01: a station card's P/T box (CR 722.2b)
-        return withStationPowerToughness(face.copy(abilities = abilities), card.text)
+        return withStationPowerToughness(face.copy(abilities = separateProtections(abilities, card.text)), card.text)
+    }
+
+    /**
+     * m15 fixes, CR 702.16h: "protection from each color" is five protection abilities ("loses protection from black" takes one of them), wherever
+     * one stands in [abilities]. It is read as one keyword, from what has a color; here, through the JSON form, each list that holds it holds the
+     * five instead. Their colors aren't words of the text (CR 612.2).
+     */
+    private fun separateProtections(abilities: List<Ability>, text: String): List<Ability> {
+        if (!text.contains("from each color")) return abilities
+        val json = kotlinx.serialization.json.Json
+        fun enc(f: arcanum.api.ObjectFilter) = json.encodeToJsonElement(arcanum.api.ObjectFilter.serializer(), f)
+        val type = kotlinx.serialization.json.JsonPrimitive(Keyword.Protection.serializer().descriptor.serialName)
+        val colored = enc(arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Colorless))
+        val each = arcanum.api.Color.all.map { enc(arcanum.api.ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(it, word = false))) }
+        fun walk(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+            is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { walk(it.value) })
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.flatMap { item ->
+                if (item is kotlinx.serialization.json.JsonObject && item["type"] == type && item["from"] == colored)
+                    each.map { kotlinx.serialization.json.JsonObject(item + ("from" to it)) }
+                else listOf(walk(item))
+            })
+            else -> e
+        }
+        val list = kotlinx.serialization.builtins.ListSerializer(Ability.serializer())
+        return json.decodeFromJsonElement(list, walk(json.encodeToJsonElement(list, abilities)))
     }
 
     /** spm: [ability] with the empty "gains abilities" its "this card's other abilities" was read as filled with [others]. */
@@ -98,7 +123,7 @@ object OracleParser {
                 if (m is arcanum.api.Mechanic.GainAbilities && m.abilities.isEmpty()) arcanum.api.Mechanic.GainAbilities(others) else m }))
         }))
 
-    fun parse(name: String, text: String): FaceDefinition = FaceDefinition(name = name, abilities = abilities(text, setOf(name)))
+    fun parse(name: String, text: String): FaceDefinition = FaceDefinition(name = name, abilities = separateProtections(abilities(text, setOf(name)), text))
 
     /**
      * chunk 56: a whole card: each printed face (a split card's halves, a double-faced card's faces, an adventurer card's
@@ -1078,7 +1103,7 @@ object OracleParser {
                 "multicolored" -> arcanum.api.ObjectFilter.Multicolored
                 "monocolored" -> arcanum.api.ObjectFilter.Monocolored
                 "everything" -> arcanum.api.ObjectFilter.Any
-                // m15 chunk 02: from every object that has a colour (CR 702.16h, 105.2)
+                // m15 chunk 02: from every object that has a colour (CR 702.16h, 105.2); [separateProtections] makes it one ability for each colour
                 "each color" -> arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Colorless)
                 // dmr chunk 06: "protection from the chosen color" (the color chosen as this permanent entered, CR 607.2a)
                 "the chosen color" -> arcanum.api.ObjectFilter.OfColor(arcanum.api.ColorRef.Remembered("color"))

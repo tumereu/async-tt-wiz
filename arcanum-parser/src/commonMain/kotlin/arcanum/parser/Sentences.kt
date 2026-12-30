@@ -1223,7 +1223,7 @@ internal class Sentences(
             val kinds = m.groupValues[1].split(" and ").map { Filters.noun(it) ?: return null }
             val all = Objects.Each(if (kinds.size == 1) kinds.single() else ObjectFilter.Or(kinds))
             val keyword = OracleParser.keyword(m.groupValues[2]) ?: return null
-            val lose = dftUntilEndOfTurn(all, listOf(Mechanic.LoseAbilities(keyword.kind)))
+            val lose = dftUntilEndOfTurn(all, listOf(losing(keyword)))
             return if (m.groupValues[3].isEmpty()) listOf(lose) else listOf(lose, Step.Do(Effect.Destroy(all)))
         }
         // dft chunk 10: "create X 1/1 colorless Pilot creature tokens with "…"" (X read by the ability, CR 107.3)
@@ -7426,11 +7426,6 @@ internal class Sentences(
             return listOf(Step.ForEach(arcanum.api.Each.Objects(both), bind = "source", together = true, steps = listOf(
                 Step.Do(Effect.DealDamage(Recipients(objects = Objects.Except(both, source)), Value.Of(number, source, arcanum.api.Combine.Single), source)))))
         }
-        // chunk 04b: Humble Defector: for good, whoever controls it later (CR 611.2a, 613.1b)
-        Frf.TARGET_PLAYER_GAINS_CONTROL_OF_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val player = if (m.groupValues[1] == "Target opponent") context.targetOpponent() else context.targetPlayer()
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(player)), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
-        }
         // chunk 04b: Friendly Fire: its controller as this resolves (CR 608.2h), "that player" afterwards
         Frf.TARGETS_CONTROLLER_REVEALS_AT_RANDOM.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return@let
@@ -7443,7 +7438,8 @@ internal class Sentences(
 
     /** m15: single-sentence effects; regexes in [M15]. */
     private fun m15Effect(sentence: String, context: Context): List<Step>? {
-        // chunk 03: Avarice Amulet: control of this permanent for a target player, no duration (CR 611.2a)
+        // chunk 03: Avarice Amulet, frf's Humble Defector: control of this permanent for a target player, for good, whoever controls it later
+        // (CR 611.2a, 613.1b)
         M15.TARGET_PLAYER_GAINS_CONTROL_OF_THIS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             val player = playersIn(m.groupValues[1], context) ?: return@let
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(player)), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
@@ -14537,7 +14533,7 @@ internal class Sentences(
             }
             val keywords = m.groupValues[5].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) }
             // dsk chunk 09: "loses flying", "until your next turn"
-            val change = if (m.groupValues[4] == "loses") keywords.singleOrNull()?.let { Mechanic.LoseAbilities(it.kind) } else Mechanic.GainAbilities(keywords.filterNotNull())
+            val change = if (m.groupValues[4] == "loses") keywords.singleOrNull()?.let(::losing) else Mechanic.GainAbilities(keywords.filterNotNull())
             val duration = if (m.groupValues[6] == "your next turn") arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn
             if (objects != null && keywords.all { it != null } && change != null) return listOf(Step.Do(Effect.ApplyMechanics(
                 listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[2]) ?: return null, ptChange(m.groupValues[3]) ?: return null),
@@ -19936,6 +19932,9 @@ internal class Sentences(
             ?: text.takeIf { it.startsWith("Each ") }?.let { Filters.noun(it.removePrefix("Each ")) })?.let { Objects.Each(it) }
     }
 
+    /** m15 fixes: "loses [keyword]": of a keyword with a quality ("protection from black", "islandwalk") only that one (CR 702.16g, 702.14a). */
+    private fun losing(keyword: arcanum.api.Keyword): Mechanic = Mechanic.LoseAbilities(keyword.kind, quality = keyword.quality)
+
     /** gtc chunk 01: the rules a continuous effect gives ("gains flying", "gets +2/+0", "can't block", "can't be blocked
      * by creature tokens"). */
     private fun gtcPredicate(text: String): List<Mechanic>? {
@@ -19944,7 +19943,7 @@ internal class Sentences(
             return listOf(Mechanic.GainAbilities(keywords))
         }
         // mkm chunk 09: "loses defender" (layer 6, CR 613.1f)
-        Gtc.LOSE_KEYWORD.matchEntire(text)?.let { m -> OracleParser.keyword(m.groupValues[1])?.let { return listOf(Mechanic.LoseAbilities(it.kind)) } }
+        Gtc.LOSE_KEYWORD.matchEntire(text)?.let { m -> OracleParser.keyword(m.groupValues[1])?.let { return listOf(losing(it)) } }
         Gtc.GET_PT.matchEntire(text)?.let { m ->
             return listOf(Mechanic.ModifyPowerToughness(xOrChange(m.groupValues[1]) ?: return null, xOrChange(m.groupValues[2]) ?: return null))
         }
@@ -19957,7 +19956,7 @@ internal class Sentences(
         // isd chunk 06: "loses defender" (CR 613.1f)
         Isd.LOSES_KEYWORDS.matchEntire(text)?.let { m ->
             val keywords = m.groupValues[1].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) }
-            if (keywords.all { it != null }) return keywords.map { Mechanic.LoseAbilities(it!!.kind) }
+            if (keywords.all { it != null }) return keywords.map { losing(it!!) }
         }
         // rna chunk 01: "can block an additional creature this turn" (CR 509.1a)
         Rna.CAN_BLOCK_ADDITIONAL.matchEntire(text)?.let { m ->
@@ -21376,7 +21375,7 @@ internal class Sentences(
             if (has?.contains(null) == true || loses?.contains(null) == true) return null
             val mechanics = listOfNotNull<Mechanic>(bonus?.let { Mechanic.ModifyPowerToughness(Value.Fixed(it.toInt()), Value.Fixed(m.groupValues[2].toInt())) }) +
                 listOfNotNull(has?.let { Mechanic.GainAbilities(it.filterNotNull()) }) +
-                loses.orEmpty().filterNotNull().map { Mechanic.LoseAbilities(it.kind) }
+                loses.orEmpty().filterNotNull().map(::losing)
             return Ability.Static(mechanics, affects = Affected.Objects(Objects.AttachedTo(of = Objects.Self)))
         }
         // blb chunk 02: "You control enchanted creature." (layer 2, CR 613.1b)
@@ -26875,7 +26874,7 @@ internal class Sentences(
             val filter = Filters.all(Filters.noun(m.groupValues[1].removeSuffix("s").lowercase()) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             // otj chunk 12: "lose first strike and double strike" (each keyword lost, CR 613.1f)
             val mechanics = if (m.groupValues[5].isNotEmpty()) m.groupValues[5].split(LazyRegexes.AND_LIST).map { k ->
-                Mechanic.LoseAbilities((OracleParser.keyword(k.trim()) ?: return null).kind)
+                losing(OracleParser.keyword(k.trim()) ?: return null)
             } else listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[3]) ?: return null, ptChange(m.groupValues[4]) ?: return null))
             return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Each(filter)), arcanum.api.Duration.EndOfTurn)))
         }
@@ -28260,8 +28259,8 @@ internal class Sentences(
         // "Permanents your opponents control lose hexproof and indestructible until end of turn." (layer 6)
         Tla.LOSE_KEYWORDS_UNTIL_EOT.matchEntire(sentence)?.let { m ->
             val objects = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
-            val kinds = m.groupValues[2].split(" and ").map { OracleParser.keyword(it)?.kind ?: return null }
-            return listOf(tlaUntilEndOfTurn(Objects.Each(objects), *kinds.map { Mechanic.LoseAbilities(it) }.toTypedArray()))
+            val lost = m.groupValues[2].split(" and ").map { losing(OracleParser.keyword(it) ?: return null) }
+            return listOf(tlaUntilEndOfTurn(Objects.Each(objects), *lost.toTypedArray()))
         }
         // "create a 2/1 colorless Construct artifact creature token with flying named Ballistic Boulder that's tapped and attacking. Sacrifice that
         // token at the beginning of the next end step." (CR 111.4, 508.4, 603.7)
@@ -31037,9 +31036,9 @@ internal class Sentences(
         // bro chunk 08: Surge Engine, 'This creature loses defender and gains "This creature can't be blocked."' (no end: for as long as it is
         // on the battlefield, CR 611.2a)
         Bro.LOSES_KEYWORD_AND_GAINS_QUOTED.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val lost = OracleParser.keyword(m.groupValues[2])?.kind ?: return@let
+            val lost = OracleParser.keyword(m.groupValues[2])?.let(::losing) ?: return@let
             val granted = Sentences(setOf("this creature", "this permanent")).line(m.groupValues[3]) ?: return@let
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.LoseAbilities(lost), Mechanic.GainAbilities(listOf(granted))),
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(lost, Mechanic.GainAbilities(listOf(granted))),
                 arcanum.api.Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
         }
         // bro chunk 08: "This creature becomes blue and has base power and toughness 5/4." (layers 5 and 7b, CR 613.1e, 613.4b; no end)
@@ -47208,7 +47207,7 @@ internal class Sentences(
         Ltr.THAT_CREATURE_LOSES_UNTIL_EOT.matchEntire(sentence)?.let { m ->
             val target = context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: return@let
             val keyword = OracleParser.keyword(m.groupValues[1].replaceFirstChar { it.uppercase() }) ?: return@let
-            return listOf(ltrUntilEndOfTurn(target, Mechanic.LoseAbilities(keyword.kind)))
+            return listOf(ltrUntilEndOfTurn(target, losing(keyword)))
         }
         // ltr chunk 08: "create fourteen Treasure tokens" (a count the other rules don't read)
         Ltr.CREATE_N_PREDEFINED_TOKENS.matchEntire(sentence)?.let { m ->

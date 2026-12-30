@@ -241,6 +241,10 @@ data class Attacker(
     /** While defending players still have to declare blockers: creatures were declared as blockers for it, so it becomes blocked though they
      * leave combat before the last declaration (CR 509.1h, 802.4). */
     val blockersDeclared: Boolean = false,
+    // cr 53
+    /** What it began attacking was a planeswalker: once that is removed from combat, a creature with trample over planeswalkers may deal its damage to
+     * [defender] instead (CR 702.19e). */
+    val atPlaneswalker: Boolean = false,
 )
 
 /** [id] blocks [attackers]; [player] is the defending player who declared it (CR 509.1g), null when unknown. */

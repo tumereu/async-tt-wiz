@@ -368,7 +368,14 @@ internal object Steps {
             // dtk fixes 5: a number named before the tokens ([Step.BindValue]) is found with their number
             val creating = step.steps.takeWhile { createsToken(it) || it is Step.BindValue }.dropLastWhile { it is Step.BindValue }
             if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
-            val rest = step.steps.drop(creating.size)
+            // cr 53, CR 608.2f, h, 603.2c: counters put on each are put on them all at once, as one event, every number worked out before any is put
+            val putting = step.steps.drop(creating.size).takeWhile(::putsCounters)
+            putting.forEach { s ->
+                val there = scopes.filterNot { gone(it, step) }
+                val each = there.map { sc -> (if (s is Step.If) (if (sc.holds(s.condition)) s.then else s.otherwise) else listOf(s)).map { Effects.asResolvesNow(sc, it) } }
+                scope.act.recorder.countersTogether { there.forEachIndexed { i, sc -> askingFor(sc, step.bind, scopes) { run(sc, each[i]) } } }
+            }
+            val rest = step.steps.drop(creating.size + putting.size)
             // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it
             val first = rest.firstOrNull()?.let { s -> scopes.map { Effects.asResolvesNow(it, s) } }.orEmpty()
             if (rest.isNotEmpty()) scopes.forEachIndexed { i, sc ->
@@ -388,6 +395,13 @@ internal object Steps {
     /** cr 29, CR 104.5, 800.4a: whether the player this [scope] of the loop [step] over players is for has lost, and so left, since it began. */
     private fun gone(scope: Scope, step: Step.ForEach): Boolean = step.each is Each.Players &&
         (scope.names[step.bind] as? NamedValue.Players)?.ids?.singleOrNull()?.let { scope.act.state.player(it).lost } == true
+
+    /** Whether [step] is one instruction to put counters, or that where a condition holds. */
+    private fun putsCounters(step: Step): Boolean = when (step) {
+        is Step.Do -> step.effect is Effect.PutCounters
+        is Step.If -> (step.then + step.otherwise).isNotEmpty() && listOf(step.then, step.otherwise).all { it.size <= 1 && it.all { s -> (s as? Step.Do)?.effect is Effect.PutCounters } }
+        else -> false
+    }
 
     /** Whether [step] only creates tokens, or only may. */
     private fun createsToken(step: Step): Boolean = when (step) {

@@ -685,7 +685,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.OwnedBy -> ownerOf(id)?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
             // emn chunk 01: "a creature card put into a graveyard this way" is never a token put there with it (CR 108.2b, 109.2a)
-            is ObjectFilter.InZone -> zoneOf(id) == filter.zone && (filter.zone != Zone.Graveyard || state.isCard(id))
+            // cr 53, CR 702.26b, d: a phased-out permanent isn't on the battlefield as far as anything can tell
+            is ObjectFilter.InZone -> zoneOf(id) == filter.zone && (filter.zone != Zone.Graveyard || state.isCard(id)) &&
+                (filter.zone != Zone.Battlefield || state.obj(id)?.phasedOut != true)
             is ObjectFilter.Named -> filter.name in names(c)
             // CR 708.2a: a face-down permanent has no name
             ObjectFilter.HasName -> names(c).isNotEmpty()
@@ -1134,10 +1136,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
         val colorless = symbol is arcanum.api.ManaSymbol.Colorless
         return c.abilities.any { inst ->
-            val a = inst.ability as? arcanum.api.Ability.Activated ?: return@any false
-            if (!a.isManaAbility()) return@any false
-            a.instructions.steps.mapNotNull { (it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana }.any { add ->
-                when (val kind = add.mana.kind) {
+            addedBy(inst.ability).any { made ->
+                when (val kind = made.kind) {
                     is arcanum.api.ManaKind.Fixed -> kind.mana.symbols.any { s ->
                         (colorless && (s is arcanum.api.ManaSymbol.Colorless || s is arcanum.api.ManaSymbol.Generic)) ||
                             (color != null && s is arcanum.api.ManaSymbol.Colored && s.color == color)
@@ -1153,6 +1153,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
     }
 
+    // cr 53
+    /** The mana [ability] adds: an activated mana ability's own steps', any other ability's as it would resolve now (CR 106.7). */
+    private fun addedBy(ability: arcanum.api.Ability): List<arcanum.api.ManaProduction> =
+        if (ability is arcanum.api.Ability.Activated && ability.isManaAbility()) ability.instructions.steps.mapNotNull { ((it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana }
+        else arcanum.engine.mana.AddedMana.of(ability, this)
+
     /** rna chunk 04: whether an object [filter] matches, read as [reader]'s controller, could produce [mana], through another such "could
      * produce" ability among them too (read as its own controller: an opponent's Exotic Orchard reads your lands), each object read once,
      * so a loop of them adds nothing (CR 106.7). */
@@ -1166,10 +1172,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val c = characteristics(id) ?: continue
             if (couldProduceNow(id, mana) ?: couldProduce(c, mana)) return true
             c.abilities.forEach { inst ->
-                val a = inst.ability as? arcanum.api.Ability.Activated ?: return@forEach
-                if (!a.isManaAbility()) return@forEach
-                a.instructions.steps.mapNotNull { ((it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana?.kind as? arcanum.api.ManaKind.AsCouldProduce }
-                    .forEach { queue += readAs(id).each(it.filter) }
+                readAs(id).addedBy(inst.ability).mapNotNull { it.kind as? arcanum.api.ManaKind.AsCouldProduce }.forEach { queue += readAs(id).each(it.filter) }
             }
         }
         return false

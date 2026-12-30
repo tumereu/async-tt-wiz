@@ -1,0 +1,1 @@
+3: "Any type of mana that a land you control could produce" now counts what the land's other abilities would add, such as one that adds mana when it enters.

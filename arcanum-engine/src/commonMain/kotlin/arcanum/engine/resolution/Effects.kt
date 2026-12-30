@@ -2131,6 +2131,10 @@ internal object Effects {
     fun asResolvesNow(scope: Scope, step: arcanum.api.Step): arcanum.api.Step {
         // dtk fixes 5: and a number each of them names
         if (step is arcanum.api.Step.BindValue) return step.copy(value = Value.Fixed(scope.value(step.value)))
+        // cr 53, CR 608.2h: and how many counters each gets (a share of what is divided stays each target's own)
+        ((step as? arcanum.api.Step.Do)?.effect as? Effect.PutCounters)?.let { put ->
+            return if (scope.cause.item?.divided.orEmpty().isNotEmpty()) step else step.copy(effect = put.copy(amount = fixValue(scope.eval(), put.amount)))
+        }
         val effect = (step as? arcanum.api.Step.Do)?.effect as? Effect.ApplyMechanics ?: return step
         if (effect.mechanics.none { it is Mechanic.ModifyPowerToughness || it is Mechanic.SetPowerToughness }) return step
         val e = scope.eval()

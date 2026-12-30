@@ -224,7 +224,7 @@ class XlnChunk12PtMoveCountersSearchTapTest {
             doing(Effect.Move(target("permanent"), Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled")),
             Step.Do(Effect.Remember("exiled", Objects.Bound("exiled"))),
             targets = listOf(slot("permanent", and(not(land), permanentFilter, opponents)))),
-        playerStatic(Mechanic.CantCast(and(spellFilter, ObjectFilter.SameNameAs(Objects.Remembered("exiled")))),
+        playerStatic(Mechanic.CantCast(and(spellFilter, ObjectFilter.SameNameAs(Objects.Where(Objects.Remembered("exiled"), ObjectFilter.InZone(Zone.Exile))))),
             players = Players.Each(PlayerFilter.Opponent)),
     )
 

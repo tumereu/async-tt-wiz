@@ -2070,8 +2070,20 @@ internal object Effects {
                 is arcanum.api.CostChange.More -> c.copy(times = fixValue(e, c.times))
             })
         // "Protection from the color of your choice": the colour chosen now (CR 608.2h), not looked up later
-        is Mechanic.GainAbilities -> Mechanic.GainAbilities(mechanic.abilities.map { a ->
-            if (a is arcanum.api.Keyword.Protection) a.copy(from = fixColors(e, a.from)) else a
+        is Mechanic.GainAbilities -> Mechanic.GainAbilities(mechanic.abilities.flatMap { a ->
+            // m15 fixes: several colours are one protection from each, separate abilities (CR 702.16h, i): "each of that creature's colors" too, those
+            // it has now or last had (CR 608.2h)
+            val from = (a as? arcanum.api.Keyword.Protection)?.from
+            val each = when {
+                from is ObjectFilter.OfColor && from.color is arcanum.api.ColorRef.Chosen -> from.color
+                from is ObjectFilter.Shares && from.quality == arcanum.api.SharedQuality.Color && !from.each -> arcanum.api.ColorRef.Of(from.objects)
+                else -> null
+            }
+            when {
+                a !is arcanum.api.Keyword.Protection -> listOf(a)
+                each != null -> e.colors(each).map { a.copy(from = ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(it))) }
+                else -> listOf(a.copy(from = fixColors(e, a.from)))
+            }
         })
         else -> mechanic
     }

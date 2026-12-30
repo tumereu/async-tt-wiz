@@ -234,3 +234,8 @@ val enchanted: Objects = Objects.AttachedTo(Objects.Self)
 
 /** The convoke line with its reminder text, as printed. */
 const val CONVOKE_TEXT: String = "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)"
+
+// m15 fixes
+/** "Protection from each color": five abilities (CR 702.16h), whose colors aren't words of the text (CR 612.2). */
+fun protectionFromEachColor(sparing: ObjectFilter? = null): Array<Ability> =
+    Color.all.map { Keyword.Protection(ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(it, word = false)), sparing) }.toTypedArray()

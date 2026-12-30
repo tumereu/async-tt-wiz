@@ -40,14 +40,14 @@ class M15Chunk02EnchantTest {
             CostChange.More(ManaCost.parse("{3}")!!, n(1)))),
     )
 
-    // CR 702.16h (from each color: from what has a color), 702.16n (Auras stay)
+    // CR 702.16h (from each color: one ability for each), 702.16n (Auras stay)
     @Test
     fun spectraWard() = aura("Prismatic Aegis Ward", "{3}{W}{W}", """
         Enchant creature
         Enchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras. (It can't be blocked, targeted, or dealt damage by anything that's white, blue, black, red, or green.)
     """) parsesTo abilities(
         enchant(creature),
-        static(pt(2, 2), has(Keyword.Protection(not(ObjectFilter.Colorless), sparing = sub("Aura"))), affects = enchanted),
+        static(pt(2, 2), has(*protectionFromEachColor(sparing = sub("Aura"))), affects = enchanted),
     )
 
     // CR 702.16c: without the second sentence the protection removes Auras too
@@ -55,7 +55,7 @@ class M15Chunk02EnchantTest {
     fun protectionFromEachColorAlone() = card(
         name = "Sunlit Verdancer", cost = "{2}{W}", type = "Creature — Human Cleric", pt = "2/2",
         text = "Protection from each color",
-    ) parsesTo abilities(Keyword.Protection(not(ObjectFilter.Colorless)))
+    ) parsesTo abilities(*protectionFromEachColor())
 
     @Test
     fun battleMastery() = aura("Twinned Blademastery", "{2}{W}", """

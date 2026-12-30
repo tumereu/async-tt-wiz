@@ -301,7 +301,8 @@ private sealed interface Op {
     }
     data class Gain(val abilities: List<AbilityInstance>) : Op
     /** rix chunk 03: [exceptMana], all but the mana abilities (CR 605.1a, 605.1b). */
-    data class Lose(val keyword: KeywordKind?, val exceptMana: Boolean = false) : Op
+    /** m15 fixes: [quality], only those of [keyword] of this quality (CR 702.16g, h). */
+    data class Lose(val keyword: KeywordKind?, val exceptMana: Boolean = false, val quality: arcanum.api.ObjectFilter? = null) : Op
     data class CantHave(val keyword: KeywordKind) : Op
     data class SetPT(val power: Int?, val toughness: Int?) : Op
     data class ModifyPT(val power: Int, val toughness: Int) : Op
@@ -542,7 +543,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     /** Whether applying [resolved] would change any object's characteristics or controller on [board]. */
     private fun changesBoard(board: WorkBoard, resolved: Resolved): Boolean = resolved.ops.any { (id, ops) ->
         val partial = board.work[id] ?: return@any false
-        ops.isNotEmpty() && ops.fold(partial) { p, op -> applyOp(p, op) } != partial
+        ops.isNotEmpty() && ops.fold(partial) { p, op -> applyOp(board, id, p, op) } != partial
     }
 
     private fun Resolved.isPowerToughnessOnly(): Boolean =
@@ -735,7 +736,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                     .map { AbilityInstance(limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn), AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
                 // frf chunk 02: a keyword gained this way does all it means, as one of GainAbilities (haste attacks at once, CR 702.10b; flying evades, 702.9b)
             }.let { if (mechanic.onlyKeywords == null) it else Copiable.expand(it) })
-            is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana)
+            is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana, mechanic.quality?.let { withColors(ev, it) })
             is Mechanic.CantHaveAbility -> Op.CantHave(mechanic.keyword)
             is Mechanic.SetPowerToughness -> Op.SetPT(mechanic.power?.let { ev.value(it) }, mechanic.toughness?.let { ev.value(it) })
             is Mechanic.ModifyPowerToughness -> Op.ModifyPT(ev.modifier(mechanic.power, mechanic.multiplied), ev.modifier(mechanic.toughness, mechanic.multiplied))
@@ -773,11 +774,11 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     private fun apply(board: WorkBoard, resolved: Resolved) {
         resolved.ops.forEach { (id, ops) ->
             val partial = board.work[id] ?: return@forEach
-            board.work[id] = ops.fold(partial) { p, op -> applyOp(p, op) }
+            board.work[id] = ops.fold(partial) { p, op -> applyOp(board, id, p, op) }
         }
     }
 
-    private fun applyOp(p: Partial, op: Op): Partial {
+    private fun applyOp(board: WorkBoard, id: ObjectId, p: Partial, op: Op): Partial {
         val c = p.chars
         return when (op) {
             is Op.Control -> p.copy(controller = op.player)
@@ -815,6 +816,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) ||
                 keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
             is Op.Lose -> p.copy(chars = c.copy(abilities = when {
+                op.keyword != null && op.quality != null -> c.abilities.withoutThose { inst ->
+                    val keyword = inst.ability as? Keyword
+                    keyword?.kind == op.keyword && keyword.quality?.let { withColors(qualityEvaluator(board, id, p, inst), it) } == op.quality
+                }
                 op.keyword != null -> c.abilities.without(op.keyword)
                 op.exceptMana -> c.abilities.filter { it.ability.isManaAbility() }
                 else -> emptyList()
@@ -1094,9 +1099,22 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         kinds.isNotEmpty() && (ability as? Keyword)?.kind in kinds
 
     /** Without keyword [kind] and the abilities of its expansion. */
-    private fun List<AbilityInstance>.without(kind: KeywordKind): List<AbilityInstance> {
-        val removed = filter { (it.ability as? Keyword)?.kind == kind }.map { it.origin }.toSet()
-        return filterNot { it.origin.comesFrom(removed) }
+    private fun List<AbilityInstance>.without(kind: KeywordKind): List<AbilityInstance> = withoutThose { (it.ability as? Keyword)?.kind == kind }
+
+    /** Without the keywords [lost] says and the abilities of their expansions. */
+    private fun List<AbilityInstance>.withoutThose(lost: (AbilityInstance) -> Boolean): List<AbilityInstance> {
+        val removed = filter(lost).map { it.origin }.toSet()
+        return if (removed.isEmpty()) this else filterNot { it.origin.comesFrom(removed) }
+    }
+
+    /** m15 fixes: reads the quality of [inst], a keyword of [id], as its own ability does: "the chosen color" is the choice of what gave it (CR 607.2d). */
+    private fun qualityEvaluator(board: WorkBoard, id: ObjectId, p: Partial, inst: AbilityInstance): Evaluator = Evaluator(board, Context(
+        you = p.controller ?: state.objOrThrow(id).owner, self = id, names = arcanum.engine.query.GrantedMemory.names(state, id, inst.origin), origin = inst.origin))
+
+    /** m15 fixes: [quality] with a colour chosen or remembered as that colour, so two that are the same quality now are equal. */
+    private fun withColors(e: Evaluator, quality: arcanum.api.ObjectFilter): arcanum.api.ObjectFilter = when (quality) {
+        is arcanum.api.ObjectFilter.OfColor -> e.colors(quality.color).singleOrNull()?.let { arcanum.api.ObjectFilter.OfColor(it) } ?: quality
+        else -> quality
     }
 
     /** This origin is one of [origins] or part of the expansion of one. */

@@ -493,7 +493,7 @@ internal object EventMatcher {
         // reaudit cr 17, CR 603.6c, 702.26k: a phased-out permanent leaves only as a player leaves the game, and that isn't a zone change
         // to any ability
         is Change.ZoneChange -> if (change.moves.none(::phasedOutLeaving)) change.moves else change.moves.filterNot(::phasedOutLeaving)
-        is Change.Created -> change.objects.map { p ->
+        is Change.Created -> change.objects.filterNot { it.entersSilently }.map { p ->
             // A created token comes from nowhere; its "before" is itself, never matched as a leaving object.
             Move(p.obj.copy(zone = Zone.Outside), p.obj, -1, p.index, change.meanings + Meaning.Entered, countersBy = p.countersBy, entered = p.entered)
         }

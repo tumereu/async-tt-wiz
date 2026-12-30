@@ -392,7 +392,9 @@ sealed interface CardTypeRef {
  * cards"). */
 @Serializable
 sealed interface ColorRef {
-    @Serializable @SerialName("literal") data class Literal(val color: Color) : ColorRef
+    /** [word] false: a color the text doesn't write, one of those "protection from each color" stands for (CR 702.16h): a text-changing effect
+     * changes only words (CR 612.2). */
+    @Serializable @SerialName("literal") data class Literal(val color: Color, val word: Boolean = true) : ColorRef
     @Serializable @SerialName("chosen") data class Chosen(val name: String) : ColorRef
     @Serializable @SerialName("remembered") data class Remembered(val key: String) : ColorRef
     /** Each colour of [objects]; for mana and colour-setting only (a filter for "shares a colour with" is

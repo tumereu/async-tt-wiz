@@ -685,7 +685,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.OwnedBy -> ownerOf(id)?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
             // emn chunk 01: "a creature card put into a graveyard this way" is never a token put there with it (CR 108.2b, 109.2a)
-            is ObjectFilter.InZone -> zoneOf(id) == filter.zone && (filter.zone != Zone.Graveyard || state.isCard(id))
+            // cr 53, CR 702.26b, d: a phased-out permanent isn't on the battlefield as far as anything can tell
+            is ObjectFilter.InZone -> zoneOf(id) == filter.zone && (filter.zone != Zone.Graveyard || state.isCard(id)) &&
+                (filter.zone != Zone.Battlefield || state.obj(id)?.phasedOut != true)
             is ObjectFilter.Named -> filter.name in names(c)
             // CR 708.2a: a face-down permanent has no name
             ObjectFilter.HasName -> names(c).isNotEmpty()
@@ -704,7 +706,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 }
             is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) && filter.except?.let { e -> it.ability.isKind(e) } != true }
             // otj: a spell ability with modes (CR 700.2)
-            ObjectFilter.Modal -> c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Ability.Spell)?.instructions?.modes != null }
+            // cr 54: a spell with a modal text spliced onto it too (CR 702.47c)
+            ObjectFilter.Modal -> c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Ability.Spell)?.instructions?.modes != null } ||
+                (state.stackItems[id]?.ability as? arcanum.api.Ability.Spell)?.instructions?.spliced.orEmpty().any { it.modes != null }
             ObjectFilter.HasTapAbility -> c?.abilities.orEmpty().any { a -> (a.ability as? Ability.Activated)?.cost?.parts?.any { it == CostPart.TapSelf } == true } // rvr
             is ObjectFilter.HasMechanic -> board.mechanicsOf(id).any { it == filter.mechanic } // trk
             is ObjectFilter.AttachableBy -> objects(filter.attachment).any { attachable(it, id) } // rvr
@@ -1134,10 +1138,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
         val colorless = symbol is arcanum.api.ManaSymbol.Colorless
         return c.abilities.any { inst ->
-            val a = inst.ability as? arcanum.api.Ability.Activated ?: return@any false
-            if (!a.isManaAbility()) return@any false
-            a.instructions.steps.mapNotNull { (it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana }.any { add ->
-                when (val kind = add.mana.kind) {
+            addedBy(inst.ability).any { made ->
+                when (val kind = made.kind) {
                     is arcanum.api.ManaKind.Fixed -> kind.mana.symbols.any { s ->
                         (colorless && (s is arcanum.api.ManaSymbol.Colorless || s is arcanum.api.ManaSymbol.Generic)) ||
                             (color != null && s is arcanum.api.ManaSymbol.Colored && s.color == color)
@@ -1153,6 +1155,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
     }
 
+    // cr 53
+    /** The mana [ability] adds: an activated mana ability's own steps', any other ability's as it would resolve now (CR 106.7). */
+    private fun addedBy(ability: arcanum.api.Ability): List<arcanum.api.ManaProduction> =
+        if (ability is arcanum.api.Ability.Activated && ability.isManaAbility()) ability.instructions.steps.mapNotNull { ((it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana }
+        else arcanum.engine.mana.AddedMana.of(ability, this)
+
     /** rna chunk 04: whether an object [filter] matches, read as [reader]'s controller, could produce [mana], through another such "could
      * produce" ability among them too (read as its own controller: an opponent's Exotic Orchard reads your lands), each object read once,
      * so a loop of them adds nothing (CR 106.7). */
@@ -1166,10 +1174,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val c = characteristics(id) ?: continue
             if (couldProduceNow(id, mana) ?: couldProduce(c, mana)) return true
             c.abilities.forEach { inst ->
-                val a = inst.ability as? arcanum.api.Ability.Activated ?: return@forEach
-                if (!a.isManaAbility()) return@forEach
-                a.instructions.steps.mapNotNull { ((it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana?.kind as? arcanum.api.ManaKind.AsCouldProduce }
-                    .forEach { queue += readAs(id).each(it.filter) }
+                readAs(id).addedBy(inst.ability).mapNotNull { it.kind as? arcanum.api.ManaKind.AsCouldProduce }.forEach { queue += readAs(id).each(it.filter) }
             }
         }
         return false
@@ -1200,9 +1205,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ctx.prospectiveX?.takeIf { id == ctx.tested } ?: facts(id)?.x ?: ctx.stackItem?.takeIf { it.id == id }?.announced?.get("X")
         } ?: 0
         is Value.SpellsCastBefore -> History.spellsCastBefore(this, objects(value.of), value.spells, value.caster)
-        Value.ModesChosen -> ctx.stackItem?.modes?.size ?: 0
+        Value.ModesChosen -> ctx.stackItem?.let(::modesChosen) ?: 0
         // otj: that spell's modes, each time chosen (CR 700.2)
-        is Value.ModesChosenFor -> objects(value.of).firstNotNullOfOrNull { id -> (state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id })?.modes?.size } ?: 0
+        is Value.ModesChosenFor -> objects(value.of).firstNotNullOfOrNull { id -> (state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id })?.let(::modesChosen) } ?: 0
         // neo: every target of the spell or ability, each instance counted (CR 115.1, 601.2f)
         is Value.TargetsOf -> objects(value.of).sumOf { id -> (state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id })?.targets?.values?.sumOf { it.size } ?: 0 }
         Value.EventAmount -> ctx.event?.amount ?: 0
@@ -1310,6 +1315,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         value is Value.If -> modifier(if (holds(value.condition)) value.then else value.otherwise)
         else -> value(value).coerceAtLeast(0)
     }
+
+    // cr 54
+    /** How many modes were chosen for [item] (CR 700.2), with those of the cards spliced onto it (CR 702.47b). */
+    private fun modesChosen(item: arcanum.engine.state.StackItem): Int = item.modes.size + arcanum.engine.casting.Targets.splicedModes(item)
 
     private fun boundNumber(value: NamedValue?): Int = when (value) {
         is NamedValue.Number -> value.value
@@ -1569,7 +1578,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Condition.ModeChosen -> ctx.stackItem?.modes?.contains(condition.index) == true
         // Checked by resolution against the Stack item's targets (CR 608.2b).
         is Condition.TargetsLegal ->
-            (ctx.names[TARGETS_LEGAL_PREFIX + condition.slots.joinToString(",")] as? NamedValue.Number)?.value != 0
+            condition.slots.all { slot -> (ctx.names[TARGETS_LEGAL_PREFIX + slot] as? NamedValue.Number)?.value != 0 }
         is Condition.Searched -> ctx.names[SEARCHED_PREFIX + condition.name + ":" + condition.zone] != null
         // A Class's level is its status (CR 717); a leveler's is its level counters (CR 711.2)
         is Condition.ClassLevelAtLeast -> {

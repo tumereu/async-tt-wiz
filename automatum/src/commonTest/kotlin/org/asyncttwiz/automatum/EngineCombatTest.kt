@@ -170,6 +170,31 @@ class EngineCombatTest {
         assertEquals(inOrder, open.suggested)
     }
 
+    // STK-033 (CR 702.19b, c): a planeswalker that is a creature blocking the attacker trampling over it gets damage as any blocker does, before the
+    // others have lethal damage
+    @Test fun aPlaneswalkerBlockingItsAttackerIsDividedToAsABlocker() {
+        Cards.invent("Lone Vigilant", "{4}{W}", "Planeswalker — Keeper", "[+1]: You gain 1 life.", loyalty = "2")
+        // "Planeswalkers you control are 4/4 creatures in addition to their other types."
+        Cards.define("Vigil Awakening", arcanum.api.CardDefinition(arcanum.api.Layout.Normal, listOf(arcanum.api.FaceDefinition("Vigil Awakening",
+            types = listOf(arcanum.api.CardType.Enchantment), abilities = listOf(Ability.Static(listOf(Mechanic.SetTypes(add = listOf(arcanum.api.CardType.Creature)),
+                Mechanic.SetPowerToughness(arcanum.api.Value.Fixed(4), arcanum.api.Value.Fixed(4))), affects = Affected.Objects(Objects.Each(arcanum.api.ObjectFilter.And(listOf(
+                    arcanum.api.ObjectFilter.Type(arcanum.api.CardType.Planeswalker), arcanum.api.ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.You)))))))))))
+        Cards.invent("Horned Trampler", "{4}{G}", "Creature — Beast",
+            "Trample over planeswalkers (This creature can deal excess combat damage to the controller of the planeswalker it's attacking.)", "8/8")
+        val (charger) = table.put(alice, Zone.Battlefield, "Horned Trampler")
+        val (ogre, keeper) = table.put(bob, Zone.Battlefield, "Hill Ogre", "Lone Vigilant", "Vigil Awakening")
+        table.update(keeper) { it.copy(counters = listOf(CounterEntry(CounterKind.Loyalty, 2, 1))) }
+        val blocking = toBlockers(declaredAttackers(listOf(LaneAttack(charger, keeper))))
+        val declared = run(blocking).also { CombatFlow.declareBlockers(it, listOf(LaneBlock(ogre, charger), LaneBlock(keeper, charger))) }.working
+        val open = assertNotNull(CombatFlow.division(run(passUntil(declared) { it.pending != null })))
+        val blocker = MtgRef.Card(ogre, 0)
+        val walker = open.lethal.keys.single { (it as? MtgRef.Card)?.cardId == keeper }
+        assertNull(open.walker)
+        assertEquals(mapOf(blocker to 3, walker to 4), open.lethal)
+        assertNull(Divisions.refusal(open, mapOf(blocker to 2, walker to 6)))
+        assertNotNull(Divisions.refusal(open, mapOf(blocker to 2, walker to 5, MtgRef.Player(bob) to 1)))
+    }
+
     // CMB-050, CMB-088, CMB-089 (owner playtest 2026-11-10; CR 510.2, 702.15b): the combat damage dealt stays readable until the combat ends:
     // the defending player's net total (life lost to it minus life gained at the same moment), what each attacker dealt to
     // its own target (not to its blockers), and the life each player gained with it

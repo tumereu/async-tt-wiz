@@ -87,7 +87,7 @@ class ThbChunk07aEffectsTest {
         Keyword.Flash,
         triggered(entersSelf, move(target("spell"), Zone.Exile, postBind = "exiled"), Step.Do(Effect.Remember("exiled", Objects.Bound("exiled"))),
             targets = listOf(slot("spell", spellFilter))),
-        playerStatic(Mechanic.CantCast(and(spellFilter, ObjectFilter.SameNameAs(Objects.Remembered("exiled")))), players = Players.Each(PlayerFilter.Opponent)),
+        playerStatic(Mechanic.CantCast(and(spellFilter, ObjectFilter.SameNameAs(Objects.Where(Objects.Remembered("exiled"), ObjectFilter.InZone(Zone.Exile))))), players = Players.Each(PlayerFilter.Opponent)),
         triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield)), move(Objects.Remembered("exiled"), Zone.Hand)),
     )
 

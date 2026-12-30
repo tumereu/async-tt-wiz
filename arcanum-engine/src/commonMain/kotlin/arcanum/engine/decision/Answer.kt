@@ -63,6 +63,7 @@ sealed interface Answer {
     // cr 49
     /** The engine's own, never an answer a host sends: [answer], given to [question] before a player left the game (CR 800.4), kept in the
      * [Continuation] that was waiting. Its flow is redone without that player, and may no longer ask the same questions in the same places: a
-     * question takes the answer given to that question. */
-    @Serializable @SerialName("given") data class Given(val question: Decision, val answer: Answer) : Answer
+     * question takes the answer given to that question. [spent]: the mana an assisting player's payment (CR 702.132a) spent, once the spell was paid for:
+     * paid it stays, though they left since. */
+    @Serializable @SerialName("given") data class Given(val question: Decision, val answer: Answer, val spent: List<arcanum.engine.state.ManaUnit>? = null) : Answer
 }

@@ -127,7 +127,9 @@ internal object Payment {
         // CR 702.132a: the assisting player pays their part of the generic mana first, with their own mana
         // (CR 106.6: spent to cast this spell, so mana restricted to such spells pays; CR 800.4f: not paid by a player who left)
         val assisted = plan.choices.assist?.let { a ->
-            if (a.player != null && plan.assistPaid > 0) Assisted(a.player, payAssist(act, plan, a.player, a.uses ?: refuse("The assisting player hasn't paid"))) else null
+            if (a.player == null || plan.assistPaid <= 0) return@let null
+            // cr 54, CR 800.4f: what they paid before they left the game stays paid
+            Assisted(a.player, a.spent ?: payAssist(act, plan, a.player, a.uses ?: refuse("The assisting player hasn't paid")).also { act.assisted(a.player, plan.sourceId, it) })
         }
         if (total.hasMana && plan.manaToPay.symbols.isEmpty() && uses.isNotEmpty()) refuse("Nothing left to pay with mana")
         if (total.hasMana && plan.manaToPay.symbols.isNotEmpty()) {

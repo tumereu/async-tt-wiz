@@ -19,7 +19,8 @@ object MayTitles {
         // asks of the drawn card itself)
         PAY_KEYWORD.matchEntire(text)?.let { m -> m.groupValues[1].takeIf { it != "optional" }?.let { return it } }
         if (SPLICE.matches(text)) return "Splice"
-        if (text == MIRACLE) return "Miracle"
+        // The question of a card with several miracles names the one it is about, with its cost
+        if (text.startsWith(MIRACLE)) return text.removePrefix(MIRACLE).trim().removeSurrounding("(", ")").ifEmpty { "Miracle" }
         val asked = text.replace(APPLY, "").removeSuffix("?").trim()
         if (asked.length <= KEYWORD_LENGTH) keywordOf(asked)?.let { return asked }
         // "Counter target spell unless its controller pays {2}.": only the paying is theirs to choose

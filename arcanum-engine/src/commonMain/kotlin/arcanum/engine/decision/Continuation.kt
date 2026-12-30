@@ -200,9 +200,10 @@ data class Choices(
 )
 
 /** Assist (CR 702.132a): [player] chosen to help pay (null: nobody), the [amount] of generic mana they pay (once they chose), and
- * the mana abilities and pool mana they pay it with ([uses], once paid). */
+ * the mana abilities and pool mana they pay it with ([uses], once paid). [spent]: the mana they had paid it with before they left the game, as the
+ * resolution the spell was cast in is redone without them (cr 54). */
 @Serializable
-data class Assisting(val player: PlayerId?, val amount: Int? = null, val uses: List<ManaUse>? = null)
+data class Assisting(val player: PlayerId?, val amount: Int? = null, val uses: List<ManaUse>? = null, val spent: List<arcanum.engine.state.ManaUnit>? = null)
 
 /** A payment being redone with its [uses] and the [answers] to the decisions it asked so far (D29). jou fixes: [seen]: before it asked, it took a card
  * from a library to where a player sees it, or revealed one, so it can't be taken back any more (CR 734.1). */

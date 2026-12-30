@@ -5,6 +5,7 @@ import arcanum.api.Effect
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.Step
+import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.engine.Engine
 import arcanum.engine.Host
@@ -288,5 +289,66 @@ class JouFixesDrawnWhileCastingScenariosTest {
         assertTrue(cast in 0 until revealedAt(made, drawn))
         assertTrue(made.filterIsInstance<Change.ZoneChange>().flatMap { it.moves }.single { Meaning.Drew in it.meanings }.after.faceDown)
         expect { stack has rant }
+    }
+
+    // ---- Several reveals of one card drawn, with what CR fixes 54 made of two miracles
+
+    private val sage = Cards.invent("Mirewater Sage", "{3}{U}{R}", "Creature — Human Wizard", "Each instant and sorcery card in your hand has miracle {2}.", "4/4")
+    private val teller = Cards.invent("Mirewater Teller", "{1}{U}", "Creature — Human Wizard",
+        "Reveal the first card you draw on each of your turns. Whenever you reveal a nonland card this way, you gain 2 life.", "1/1")
+
+    /** Alice draws [epiphany] as she casts [dirge], or in her draw step. */
+    private fun Scenario.drawsEpiphany(casting: Boolean) {
+        players.forEach { it.library("Island", "Island") }
+        alice.library(epiphany, "Island")
+        if (casting) {
+            alice.battlefield(mire, "Swamp")
+            alice.hand(dirge)
+            alice.casts(dirge)
+        } else advanceTo(TurnStep.Draw, turn = 1 + players.size)
+    }
+
+    // CR 702.94a, 607.5, 121.8: of two miracles each asks with its own cost, also of a card drawn while casting and turned up since, and only the one it was
+    // revealed by triggers
+    @Test
+    fun eachOfTwoMiraclesAsksOnceTheSpellIsCast() {
+        for (casting in listOf(true, false)) for ((first, second) in listOf(true to false, false to true, true to true)) scenario(players = 3) {
+            alice.battlefield(sage)
+            drawsEpiphany(casting)
+            val before = state.stack.size
+            assertEquals(if (casting) 1 else 0, before)
+            assertEquals("You may reveal this card as you draw it. (Miracle {0})", decision<Decision.May>().text)
+            may(first)
+            assertEquals("You may reveal this card as you draw it. (Miracle {2})", decision<Decision.May>().text)
+            may(second)
+            (pending as? Decision.OrderTriggers)?.let { answer(Answer.Order(it.triggers.indices.toList())) }
+            assertNull(pending)
+            assertEquals(before + listOf(first, second).count { it }, state.stack.size)
+            if (first && second) return@scenario
+            // {0} is cast for nothing; {2} can't be paid
+            allPass()
+            if (pending != null) may(first)
+            resolveAll()
+            assertEquals(20 + (if (casting) 2 else 0) + (if (first) 5 else 0), alice.life)
+        }
+    }
+
+    // CR 701.20a, 702.94a, 607.2h: a mandatory reveal isn't asked beside the miracle's own, and each reveal triggers only what is linked to it
+    @Test
+    fun aMiracleBesideAMandatoryReveal() {
+        for (casting in listOf(true, false)) for (yes in listOf(true, false)) scenario(players = 3) {
+            alice.battlefield(teller)
+            drawsEpiphany(casting)
+            val drawn = state.objects.values.first { it.definition == Cards.definition(epiphany) }.id
+            assertEquals("You may reveal this card as you draw it.", decision<Decision.May>().text)
+            may(yes)
+            (pending as? Decision.OrderTriggers)?.let { answer(Answer.Order(it.triggers.indices.toList())) }
+            assertNull(pending)
+            assertEquals((if (casting) 1 else 0) + 1 + (if (yes) 1 else 0), state.stack.size)
+            val card = ((state.objects[drawn]?.id ?: drawn) as ObjectId.Card).card
+            val by = applied.filterIsInstance<Change.Happened>().filter { c -> (c.event as? GameEvent.Revealed)?.ids.orEmpty().any { (it as? ObjectId.Card)?.card == card } }.map { it.by?.name }
+            assertEquals(listOfNotNull(epiphany.takeIf { yes }, teller), by)
+            if (casting) assertTrue(castAt(applied) < revealedAt(applied, card))
+        }
     }
 }

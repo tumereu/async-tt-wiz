@@ -89,9 +89,11 @@ sealed interface PlannedEvent {
 @Serializable
 data class DrawnFaceDown(val player: PlayerId, val drawn: ObjectId, val card: ObjectId, val first: Boolean, val reveals: List<DrawReveal> = emptyList())
 
-/** An ability that reveals a card as it is drawn: [reveal] of [source], named [name] as the card was drawn (it may have left since). */
+/** An ability that reveals a card as it is drawn: [reveal] of [source], named [name] as the card was drawn (it may have left since). [ability]: which of its
+ * abilities, for the one linked to it (CR 607.2h, 607.5); [which]: how the question tells it from the card's others (one miracle of several). */
 @Serializable
-data class DrawReveal(val reveal: arcanum.api.Mechanic.RevealFirstDraw, val source: ObjectId, val name: String? = null)
+data class DrawReveal(val reveal: arcanum.api.Mechanic.RevealFirstDraw, val source: ObjectId, val name: String? = null,
+    val ability: arcanum.engine.view.AbilityOrigin? = null, val which: String? = null)
 
 /** mid chunk 09: [player] draws [count] cards as part of a [PlannedEvent.Draw]. */
 @Serializable

@@ -43,7 +43,7 @@ The definition model (overview in `Definitions.kt`):
   An effect that makes a card foretold may give it a foretell cost (`Effect.Mark.cost`, CR 702.143d), and a foretell cost may be "its mana cost
   reduced by {2}" (`CostPart.ItsManaCostLess`, also in a granted `Keyword.Foretell`); the parser reads neither wording yet.
 - `CostPart.Repeated`: a cost paid a number of times, each choice made separately, all or nothing (cumulative upkeep, CR 702.24a).
-- `Instructions.spliced`: the texts of the cards spliced onto a spell, each with its own targets and names (CR 702.47), set by the engine as it is cast, never by a definition.
+- `Instructions.spliced`: the texts of the cards spliced onto a spell, each with its own targets and names (CR 702.47), a modal text's `modes` only those chosen; `Instructions.splicedAbilities`: those cards' other abilities; both set by the engine as it is cast, never by a definition.
 - Building blocks: `Cost`/`CostPart`, `Trigger`/`EventPattern`, `Objects`/
   `ObjectFilter`, `Players`/`PlayerFilter`, `Value`, `Condition`, `Duration`,
   `ManaProduction`, `TokenSpec`, `KeywordAction`.

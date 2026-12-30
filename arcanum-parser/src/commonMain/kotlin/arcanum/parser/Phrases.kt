@@ -1711,6 +1711,11 @@ internal object Events {
     /** ecl: [subject] for the set's phrases ([EclPhrases]). */
     fun subjectOf(text: String, self: Set<String>): ObjectFilter? = subject(text, self)
 
+    /** "this creature or equipped creature", "this creature or enchanted creature": this object, or the one it is attached to. */
+    fun selfOrAttached(text: String, self: Set<String>): ObjectFilter? = SELF_OR_ATTACHED.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
+        ObjectFilter.Or(listOf(ObjectFilter.Is(Objects.Self), ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))))
+    }
+
     private fun subject(text: String, self: Set<String>): ObjectFilter? {
         if (text in self || text.replaceFirstChar { it.lowercase() } in self) return ObjectFilter.Is(Objects.Self)
         // chunk 20
@@ -1724,9 +1729,7 @@ internal object Events {
         // rvr chunk 01: "enchanted Forest" (an Aura with "Enchant Forest")
         if (text == "enchanted land" || ENCHANTED_SUBTYPE.matches(text)) return ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))
         // neo chunk 04: "this creature or equipped creature" (a reconfigure Equipment: itself, or the creature it is attached to)
-        SELF_OR_ATTACHED.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
-            return ObjectFilter.Or(listOf(ObjectFilter.Is(Objects.Self), ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))))
-        }
+        selfOrAttached(text, self)?.let { return it }
         SELF_OR_ANOTHER.matchEntire(text)?.let { m ->
             if (m.groupValues[1] !in self) return null
             val other = Filters.noun(m.groupValues[2]) ?: return null

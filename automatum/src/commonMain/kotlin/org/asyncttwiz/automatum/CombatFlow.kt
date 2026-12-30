@@ -909,7 +909,9 @@ object CombatFlow {
         val trample = d.among.firstOrNull { t -> d.lethal.none { it.target == t } }
         return DamageDivision(d.player.value, ids.atw(source.card), d.amount, d.among.map(ids::ref), lethal,
             d.suggested.associate { ids.ref(it.target) to it.amount }, trample?.let(ids::ref), s.combat?.firstStrikeStep == true,
-            walker = s.combat?.attackers?.firstOrNull { it.id == source }?.target?.let(ids::ref)?.takeIf { it in lethal })
+            // (not one that is also a creature blocking it: that gets damage as any blocker does, CR 702.19b)
+            walker = s.combat?.attackers?.firstOrNull { it.id == source }?.target
+                ?.takeIf { t -> s.combat?.blockers.orEmpty().none { b -> source in b.attackers && TargetRef.Object(b.id) == t } }?.let(ids::ref)?.takeIf { it in lethal })
     }
 
 }

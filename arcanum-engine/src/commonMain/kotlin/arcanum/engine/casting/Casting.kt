@@ -251,6 +251,12 @@ internal object Casting {
         val ways = waysByEffect(act, snap, player, o, terms, if (castTransformed) listOf(1) else Legality.castableFaces(o), onlyFaces,
             fused = fusedAllowed && !castTransformed, prototyped = prototypedAllowed && !castTransformed, bestowed = bestowedAllowed, faceDown = faceDownAllowed)
         if (ways.isEmpty()) return null
+        // cr 54, CR 800.4f, 702.132a: what a player who assisted with it and left since had paid stays paid; nobody else is asked to
+        val helped = act.asker.assisted.firstOrNull { it.question.source == (card as? ObjectId.Card)?.next() }
+        val assist = helped?.let { paid ->
+            val cost = (paid.question as arcanum.engine.decision.Decision.ManaPayment).cost
+            arcanum.engine.decision.Assisting(paid.question.player, cost.symbols.sumOf { (it as? arcanum.api.ManaSymbol.Generic)?.amount ?: 0 }, emptyList(), paid.spent)
+        }
         /** CR 601.2a: the card moves to the Stack with the face cast up. */
         fun begin(recorder: Recorder, offered: Offered): Continuation.Announcing {
             val way = offered.way
@@ -272,6 +278,7 @@ internal object Casting {
                 AnnounceStage.Modes, if (faceDown) Choices(names = Bindings.EMPTY.with(FACE_DOWN, NamedValue.Option(offered.alternative?.keyword?.id ?: "morph")), from = o.zone)
                     else if (!way.fused) Choices(from = o.zone)
                     else Choices(names = Bindings.EMPTY.with(Plan.MODES_ASKED, NamedValue.Number(1)), modes = listOf(0, 1), from = o.zone))
+                .let { c -> if (assist == null) c else c.copy(choices = c.choices.copy(assist = assist)) }
         }
         // Of several, only those the spell can be cast in are offered (CR 601.2c, 601.2h, 608.2d): they can't take the choice back, and in another the spell wouldn't be cast
         val open = if (ways.size == 1) ways else ways.filter { offered ->
@@ -298,6 +305,8 @@ internal object Casting {
             return null
         }
         var c = begin(act.recorder, offered)
+        // for another player leaving in the same resolution
+        helped?.let { act.recorder.asked?.add(it) }
         val onStack = (card as ObjectId.Card).next()
         // Whether the last question asked has an answer known to get the spell cast ([look]): one that doesn't is then refused (CR 601.2, 734.1), for they can still give
         // that one. Else the spell isn't cast, as when it is blocked from the start: they can't cancel it, as a cast with priority, and would be left with a question

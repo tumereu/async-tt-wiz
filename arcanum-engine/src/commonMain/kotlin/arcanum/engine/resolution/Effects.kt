@@ -1767,8 +1767,9 @@ internal object Effects {
                 if (x is arcanum.api.CopyException.Loyalty && x.loyalty !is Value.Fixed) arcanum.api.CopyException.Loyalty(Value.Fixed(scope.value(x.loyalty))) else x
             }
             StackItemKind.SpellCopy(copied, (original.kind as? StackItemKind.SpellCopy)?.except.orEmpty() + except,
-                // CR 707.10g, 709.5b: its faces, for the token it becomes even if that spell has left the Stack by then
-                values = (arcanum.engine.view.Copiable(act.state).values(copied) ?: (original.kind as? StackItemKind.SpellCopy)?.values)?.takeIf { it.faces.size > 1 })
+                // CR 707.10g, 709.5b: its faces, for the token it becomes even if that spell has left the Stack by then; cr 54, CR 608.2h: or already has
+                values = (arcanum.engine.view.Copiable(act.state).let { c -> c.values(copied) ?: (original.kind as? StackItemKind.SpellCopy)?.values ?: c.lastKnown(copied) })
+                    ?.takeIf { it.faces.size > 1 })
         } else original.kind
         val snapshots = (original.snapshots + listOfNotNull(act.snapshot(id) ?: arcanum.engine.query.Lki.find(act.state, id))).let { all ->
             // cr 34, CR 707.2: with the spell's own copiable values, for when it has left the Stack
@@ -2131,6 +2132,10 @@ internal object Effects {
     fun asResolvesNow(scope: Scope, step: arcanum.api.Step): arcanum.api.Step {
         // dtk fixes 5: and a number each of them names
         if (step is arcanum.api.Step.BindValue) return step.copy(value = Value.Fixed(scope.value(step.value)))
+        // cr 53, CR 608.2h: and how many counters each gets (a share of what is divided stays each target's own)
+        ((step as? arcanum.api.Step.Do)?.effect as? Effect.PutCounters)?.let { put ->
+            return if (scope.cause.item?.divided.orEmpty().isNotEmpty()) step else step.copy(effect = put.copy(amount = fixValue(scope.eval(), put.amount)))
+        }
         val effect = (step as? arcanum.api.Step.Do)?.effect as? Effect.ApplyMechanics ?: return step
         if (effect.mechanics.none { it is Mechanic.ModifyPowerToughness || it is Mechanic.SetPowerToughness }) return step
         val e = scope.eval()

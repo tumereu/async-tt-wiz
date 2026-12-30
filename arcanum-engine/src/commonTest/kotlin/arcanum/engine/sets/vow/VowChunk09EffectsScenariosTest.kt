@@ -5,6 +5,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
+import arcanum.engine.change.Changes
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
@@ -292,5 +293,25 @@ class VowChunk09EffectsScenariosTest {
         bob.casts(thrall)
         playOut()
         expect { alice.life shouldBe 22 }
+    }
+
+    // CR 607.2a, 400.7: once the card has left exile, no card is exiled with the enchantment, and the spell's name matches nothing
+    @Test
+    fun theExiledNameCountsOnlyWhileTheCardIsInExile() = scenario {
+        alice.battlefield("Plains", "Plains")
+        alice.hand(circle)
+        bob.battlefield(thrall, "Swamp", "Swamp")
+        bob.hand(thrall)
+        bob.library("Swamp")
+        alice.casts(circle)
+        playOut()
+        change(Changes.move(state, listOf(card(thrall, zone = Zone.Exile)), Zone.Graveyard))
+        advanceTo(TurnStep.PrecombatMain, turn = 2)
+        bob.casts(thrall)
+        playOut()
+        expect {
+            bob.battlefield has thrall
+            alice.life shouldBe 20
+        }
     }
 }

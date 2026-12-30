@@ -72,6 +72,9 @@ internal data class PlannedMove(
     val meanings: List<Meaning> = emptyList(),
     val attachTo: TargetRef? = null,
     val transformed: Boolean = false,
+    // cr 54
+    /** [transformed] only because it is night and it has daybound as it enters (CR 702.145b): judged again once it enters as a copy (CR 616.1c, d, f). */
+    val byNight: Boolean = false,
     val attacking: TargetRef? = null,
     /** rvr: the attacking creature it enters blocking (CR 509.4). */
     val blocking: ObjectId? = null,
@@ -267,13 +270,16 @@ internal object Actions {
                 proposed = proposed,
                 modify = { m, r, instance ->
                     goingOn[r.key]?.moves?.add(m.id to instance)
-                    modifyMove(act, m, r, linked, asEntering)
+                    // cr 54, CR 616.1c, d, f: whether it enters back face up at night is judged as the copy it enters as
+                    modifyMove(act, m, r, linked, asEntering)?.let { now -> if (now.copyOf == m.copyOf || now.to != Zone.Battlefield) now
+                        else atNight(act, o, if (now.byNight) now.copy(transformed = false, byNight = false) else now) }
                 },
                 instead = { r, instance -> insteads += r to instance },
                 linked = linked,
                 board = asEntering,
                 // CR 701.19c: "can't be regenerated"
-                skip = { r, m -> isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
+                // cr 54, CR 707.2: entering as a copy it has none of its back face's either
+                skip = { r, m -> r.key.startsWith("back:") && (m.copyOf != null || !backUp(o, m)) || isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
                     m.to == Zone.Battlefield && !r.own && prohibited(m, prohibitions, asEntering) || lost(r, m) ||
@@ -362,14 +368,17 @@ internal object Actions {
         return try { move(alone, cause, listOf(m)); null } catch (asks: NeedDecision) { asks.decision.player }
     }
 
-    /** CR 702.145b: [m] with [o], a daybound double-faced card entering the battlefield at night, entering transformed; not one that won't have daybound
-     * there ("Creatures lose all abilities", CR 614.12). */
-    private fun atNight(act: Act, o: GameObject, m: PlannedMove): PlannedMove = when {
-        m.to != Zone.Battlefield || m.faceDown || m.transformed || m.meldingWith != null || !arcanum.engine.turn.DayNight.entersTransformed(act.state, o) -> m
-        stripsEntering(act, o.definition, m.entersAs) && entered(act, o, m)?.let { (scratch, id) ->
-            arcanum.engine.Engine.view(scratch)[id]?.characteristics?.abilities.orEmpty().none { it.ability == Keyword.Daybound } } == true -> m
-        else -> m.copy(transformed = true)
+    /** CR 702.145b: [m] with [o], a double-faced card entering the battlefield at night, entering transformed if it has daybound there (CR 614.12): not one that
+     * won't ("Creatures lose all abilities", cr 54: a copy of something without it), but one that enters as a copy of something with it. */
+    private fun atNight(act: Act, o: GameObject, m: PlannedMove): PlannedMove {
+        if (m.to != Zone.Battlefield || m.faceDown || m.transformed || m.meldingWith != null || !arcanum.engine.turn.DayNight.mayEnterTransformed(act.state, o)) return m
+        val daybound = if (m.copyOf == null && (!stripsEntering(act, o.definition, m.entersAs) || !printsDaybound(o))) printsDaybound(o)
+            else entered(act, o, m)?.let { (scratch, id) ->
+                arcanum.engine.Engine.view(scratch)[id]?.characteristics?.abilities.orEmpty().any { it.ability == Keyword.Daybound } } ?: printsDaybound(o)
+        return if (daybound) m.copy(transformed = true, byNight = true) else m
     }
+
+    private fun printsDaybound(o: GameObject): Boolean = o.definition.faces.firstOrNull()?.abilities.orEmpty().any { it == Keyword.Daybound }
 
     // cr 20
     /** Whether [o] is a merged permanent that is a token with components that are cards (CR 731.2d, 731.3e). */
@@ -1074,6 +1083,9 @@ internal object Actions {
                     after = arcanum.engine.state.ObjectStatus.FaceDownAs(face).let { after.withStatus(it.key, it) }
                 }
                 if (m.faceDownMarks.isNotEmpty()) after = after.copy(marks = after.marks + m.faceDownMarks)
+                // bng chunk 03, CR 603.4, 614.12, 702.104b: a mark that only conditions read ("tribute paid") is there as it enters, so "if tribute wasn't
+                // paid" is false as its enters trigger would trigger
+                if (toBattlefield) after = after.copy(marks = (after.marks + m.marks.filterIsInstance<arcanum.api.ObjectMark.Named>()).distinct())
                 if (toBattlefield && m.attachTo != null) after = after.copy(attachedTo = m.attachTo)
                 if (toBattlefield && backUp(before, m)) after = after.copy(face = 1)
                 if (toBattlefield) partners[m.meldingWith]?.let { after = melded(after, it) }
@@ -1143,7 +1155,7 @@ internal object Actions {
         // fra: marks it enters with; becoming prepared makes its prepare spell's copy (CR 723.3a, c)
         moves.filter { it.marks.isNotEmpty() && it.to == Zone.Battlefield }.forEach { m ->
             val after = all.first { it.before.id == m.id }.after.id
-            m.marks.distinct().forEach { mark ->
+            m.marks.distinct().filterNot { it is arcanum.api.ObjectMark.Named }.forEach { mark ->
                 setMark(act, after, mark, true)
             }
         }
@@ -2264,7 +2276,8 @@ internal object Actions {
                 // reaudit cr 07, CR 614.1d: "Lands you control enter untapped"; cr 41, CR 616.1e: with "enters tapped", the last one applied decides
                 Modification.EntersUntapped -> now.copy(o = o.copy(tapped = false))
                 is Modification.EntersWithCounters -> if (mod.ifEntersAs.let { it != null && !e.matches(it, o.id) }) now
-                    else now.copy(o = o.copy(counters = o.counters + CounterEntry(mod.kind, e.value(mod.amount), o.timestamp)))
+                    // cr 53, CR 107.1b: a negative number of them is none, and takes nothing from the others it enters with
+                    else e.value(mod.amount).let { n -> if (n <= 0) now else now.copy(o = o.copy(counters = o.counters + CounterEntry(mod.kind, n, o.timestamp))) }
                 Modification.Skip -> return null
                 // ori: "if a creature would enter and it wasn't cast, exile it instead" (CR 701.7b, 614.6): it never enters the battlefield, and a
                 // token anywhere else ceases to exist (CR 704.5d), so none is made
@@ -2689,8 +2702,8 @@ internal object Actions {
     /** war fixes: [card], just drawn into [player]'s hand ([drawn]: the card as it was in the library), as it is drawn: if it's the first card
      * they draw in this turn, each [Mechanic.RevealFirstDraw] that applies reveals it, if they choose to (CR 701.20a, 701.20c; jou: without
      * asking when it is mandatory, and one of their own turns only not in another player's), as that
-     * ability's object's reveal ([arcanum.engine.change.CausedBy.source]: only that object's "Whenever you reveal … this way" triggers on it,
-     * CR 607.2h): the card's own, working in the hand (miracle, CR 702.94a), then those on the player (God-Eternal Kefnet). A draw outside a
+     * ability's reveal ([arcanum.engine.change.CausedBy.source] and ability: only that object's "Whenever you reveal … this way" linked to it triggers on
+     * it, CR 607.2h; of two miracles each one's own, CR 607.5): the card's own, working in the hand (miracle, CR 702.94a), then those on the player (God-Eternal Kefnet). A draw outside a
      * turn (the opening hand, CR 103.5) or one a replacement sent elsewhere reveals nothing. Each is asked as a yes or no about the card as it
      * was in the library, an object of the position the decision waits in (the draw is redone once answered, D29): only that one card can be
      * offered, cards being drawn one at a time (CR 121.2); miracle's of the card itself (its source), another's of its ability's object about
@@ -2701,28 +2714,34 @@ internal object Actions {
         if (reveals.isNotEmpty() && drawsThisTurn(act, player) == 1) offerReveals(act, player, card, reveals, asked = drawn)
     }
 
-    /** The abilities of [card] itself, working in the hand, that reveal it as it is drawn (miracle, CR 702.94a). */
-    private fun revealsItself(act: Act, card: ObjectId): List<DrawReveal> = act.view()[card]?.characteristics.let { c ->
-        c?.abilities.orEmpty().mapNotNull { it.ability as? arcanum.api.Ability.Static }.filter { it.functionsIn?.contains(Zone.Hand) == true }
-            .flatMap { a -> a.mechanics.filterIsInstance<Mechanic.RevealFirstDraw>()
-                .filter { !it.yourTurnsOnly || act.state.turn.active == act.obj(card)?.owner }.map { DrawReveal(it, card, c?.name) } }
+    /** The abilities of [card] itself, working in the hand, that reveal it as it is drawn (miracle, CR 702.94a). cr 54: of several miracles each asks with its
+     * own cost, for only the one that revealed it triggers. */
+    private fun revealsItself(act: Act, card: ObjectId): List<DrawReveal> {
+        val c = act.view()[card]?.characteristics ?: return emptyList()
+        val own = c.abilities.flatMap { a -> (a.ability as? arcanum.api.Ability.Static)?.takeIf { it.functionsIn?.contains(Zone.Hand) == true }?.mechanics.orEmpty()
+            .filterIsInstance<Mechanic.RevealFirstDraw>().filter { !it.yourTurnsOnly || act.state.turn.active == act.obj(card)?.owner }.map { it to a.origin } }
+        return own.map { (reveal, origin) ->
+            val miracle = if (own.size < 2) null else (origin as? arcanum.engine.view.AbilityOrigin.Expansion)?.keyword
+                ?.let { k -> c.abilities.firstOrNull { it.origin == k }?.ability as? Keyword.Miracle }
+            DrawReveal(reveal, card, c.name, origin, miracle?.let { "${it.kind.text} ${arcanum.engine.resolution.Costs.describe(it.cost)}" })
+        }
     }
 
     /** The abilities on [player] that reveal the first card they draw in this turn. */
     private fun revealsGiven(act: Act, player: PlayerId): List<DrawReveal> = act.view().let { view ->
         view.players[player]?.mechanics.orEmpty().mapNotNull { m -> (m.mechanic as? Mechanic.RevealFirstDraw)?.let { r ->
-            m.source?.takeIf { !r.yourTurnsOnly || act.state.turn.active == player }?.let { DrawReveal(r, it, view[it]?.characteristics?.name) } } }
+            m.source?.takeIf { !r.yourTurnsOnly || act.state.turn.active == player }?.let { DrawReveal(r, it, view[it]?.characteristics?.name, m.origin) } } }
     }
 
     /** Each of [reveals] reveals [card], just drawn, if [player] chooses to or it is mandatory; [asked]: the card as the object of the position the
      * question waits in. */
-    private fun offerReveals(act: Act, player: PlayerId, card: ObjectId, reveals: List<DrawReveal>, asked: ObjectId) = reveals.forEach { (reveal, source, name) ->
+    private fun offerReveals(act: Act, player: PlayerId, card: ObjectId, reveals: List<DrawReveal>, asked: ObjectId) = reveals.forEach { (reveal, source, name, ability, which) ->
         val itself = source == card
         // The ability's own "you may" sentence (miracle's, CR 702.94a, as it asks of this one card)
-        val text = if (itself) "You may reveal this card as you draw it." else "You may reveal the first card you draw each turn as you draw it."
+        val text = if (itself) "You may reveal this card as you draw it.${which?.let { " ($it)" }.orEmpty()}" else "You may reveal the first card you draw each turn as you draw it."
         if (!reveal.mandatory && !act.yesNo(player, if (itself) asked else source, text, about = if (itself) emptyList() else listOf(asked))) return@forEach
         act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(player, listOf(card)),
-            arcanum.engine.change.CausedBy(source, act.view()[source]?.characteristics?.name ?: name, player)))
+            arcanum.engine.change.CausedBy(source, act.view()[source]?.characteristics?.name ?: name, player, ability = ability)))
     }
 
     // jou fixes

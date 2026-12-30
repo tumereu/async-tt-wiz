@@ -204,9 +204,10 @@ data class Choices(
 @Serializable
 data class Assisting(val player: PlayerId?, val amount: Int? = null, val uses: List<ManaUse>? = null)
 
-/** A payment being redone with its [uses] and the [answers] to the decisions it asked so far (D29). */
+/** A payment being redone with its [uses] and the [answers] to the decisions it asked so far (D29). jou fixes: [seen]: before it asked, it took a card
+ * from a library to where a player sees it, or revealed one, so it can't be taken back any more (CR 734.1). */
 @Serializable
-data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList())
+data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList(), val seen: Boolean = false)
 
 /** A triggered ability that triggered and waits to be put on the Stack (CR 603.3), with its controller (CR 109.4b),
  * a copy of the ability (D23), its source's last known information and the event it triggered on; a delayed trigger's

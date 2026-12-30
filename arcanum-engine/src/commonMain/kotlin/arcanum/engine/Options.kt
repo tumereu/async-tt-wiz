@@ -433,7 +433,7 @@ internal object Options {
                 tries(snap, pending).filter { a -> hidden.isEmpty() || objectsOf(d, a).none { it in hidden } }.take(LOOKAHEAD)
                     .firstOrNull { accepted(snap, Input.Answer(d.id, it)) }?.let { listOf(it) }.orEmpty()
             else found
-        val cancel = (pending.continuation as? Continuation.Announcing)?.takeIf { it.player == player }?.let { Input.Cancel(player) }
+        val cancel = (pending.continuation as? Continuation.Announcing)?.takeIf { it.player == player && arcanum.engine.casting.Casting.canCancel(it) }?.let { Input.Cancel(player) }
         return working.map { Input.Answer(d.id, it) } + listOfNotNull(cancel)
     }
 

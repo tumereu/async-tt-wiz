@@ -35,7 +35,9 @@ internal object Knowledge {
         public(o) -> true
         // CR 103.2b, 702.139a: a companion revealed as the game began, still outside the game
         o.zone == Zone.Outside && arcanum.engine.state.ObjectStatus.RevealedCompanion in o.statuses -> true
-        o.zone == Zone.Hand || o.zone == Zone.Outside -> o.owner == player
+        // jou fixes, CR 121.8: not one drawn while a spell is being cast or an ability activated, until it is
+        o.zone == Zone.Hand -> o.owner == player && !o.faceDown
+        o.zone == Zone.Outside -> o.owner == player
         o.faceDown && (o.zone == Zone.Battlefield || o.zone == Zone.Stack) -> controller == player
         // CR 702.106b: a face-down conspiracy in the command zone, its owner's
         o.faceDown && o.zone == Zone.Command -> o.owner == player
@@ -113,6 +115,19 @@ internal object Knowledge {
     fun revealsSince(recorder: arcanum.engine.change.Recorder, mark: Int): List<Change.Happened> =
         recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size)
             .filterIsInstance<Change.Happened>().filter { it.event is GameEvent.Revealed }
+
+    // jou fixes
+    /** Whether what [recorder] recorded since [mark] moved a card from a library to where a player sees it (not one drawn face down, CR 121.8), or
+     * revealed or showed one: an action that did can't be reversed (CR 734.1). */
+    fun libraryCardsSeen(recorder: arcanum.engine.change.Recorder, mark: Int): Boolean {
+        val made = recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size)
+        val moves = made.filterIsInstance<Change.ZoneChange>().flatMap { it.moves }.filter { it.before.zone == Zone.Library && it.after.zone != Zone.Library }
+        fun ofLibrary(id: ObjectId) = recorder.state.obj(id)?.zone == Zone.Library || moves.any { it.before.id == id }
+        // drawn face down and turned up since, once the ability it was drawn for was activated
+        val turnedUp = made.filterIsInstance<Change.Status>().filter { it.flag == arcanum.engine.state.StatusFlag.FaceDown && !it.after }.map { it.id }.toSet()
+        return moves.any { !it.after.faceDown || it.after.id in turnedUp } || made.any { c ->
+            (c as? Change.Shown)?.ids?.any(::ofLibrary) == true || ((c as? Change.Happened)?.event as? GameEvent.Revealed)?.ids?.any(::ofLibrary) == true }
+    }
 
     /** CR 701.20a, 701.20e: the hidden cards a resolution's committed steps showed ([arcanum.engine.decision.Continuation.Resolving.shown]):
      * [before] and what [recorder] recorded since [mark], each card while it is the same object (one moved or shuffled away is a new one,

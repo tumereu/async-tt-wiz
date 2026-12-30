@@ -1058,7 +1058,9 @@ internal object Actions {
             val toBattlefield = m.to == Zone.Battlefield
             val zc = Changes.move(
                 scratch, listOf(m.id), m.to, position = m.position ?: if (m.to == Zone.Library) Changes.Position.Top else Changes.Position.Bottom,
-                controller = m.defaultController ?: m.controller, tapped = m.tapped && toBattlefield, faceDown = m.faceDown, meanings = m.meanings,
+                controller = m.defaultController ?: m.controller, tapped = m.tapped && toBattlefield, meanings = m.meanings,
+                // jou fixes, CR 121.8: a card drawn while a spell is being cast or an ability activated is kept face down
+                faceDown = m.faceDown || act.underway > 0 && m.to == Zone.Hand && Meaning.Drew in m.meanings,
                 counters = if (toBattlefield || m.to == Zone.Exile) m.counters.filter { it.second > 0 } else emptyList(),
             )
             val moved = zc.moves.single().let { mv ->
@@ -2655,7 +2657,8 @@ internal object Actions {
 
     /**
      * [player] draws [count] cards, one at a time (CR 121.2), each after replacements ("skip that draw", dredge, CR
-     * 121.6). Drawing from an empty library is remembered for the state-based action (CR 704.5b). Returns the cards drawn.
+     * 121.6). Drawing from an empty library is remembered for the state-based action (CR 704.5b). A card drawn while a spell is being cast or an
+     * ability activated ([Act.underway]) is kept face down (CR 121.8). Returns the cards drawn.
      */
     fun draw(act: Act, cause: Cause?, player: PlayerId, count: Int): Map<ObjectId, ObjectId> {
         val drawn = LinkedHashMap<ObjectId, ObjectId>()
@@ -2675,7 +2678,10 @@ internal object Actions {
             }
             val moved = move(act, cause, listOf(PlannedMove(top, Zone.Hand, meanings = listOf(Meaning.Drew))))
             drawn += moved
-            moved[top]?.let { revealAsDrawn(act, player, top, it) }
+            moved[top]?.let { card ->
+                if (act.obj(card)?.let { it.zone == Zone.Hand && it.faceDown } != true) revealAsDrawn(act, player, top, card)
+                else drawsThisTurn(act, player).let { n -> act.drawnFaceDown += DrawnFaceDown(player, top, card, first = n == 1, reveals = if (n == 1) revealsGiven(act, player) else emptyList()) }
+            }
         }
         return drawn
     }
@@ -2691,21 +2697,51 @@ internal object Actions {
      * the card ([Decision.May.about]); no text names it. */
     private fun revealAsDrawn(act: Act, player: PlayerId, drawn: ObjectId, card: ObjectId) {
         if (act.state.turn.number < 1 || act.state.obj(card)?.zone != Zone.Hand) return
-        val view = act.view()
-        val own = view[card]?.characteristics?.abilities.orEmpty().mapNotNull { it.ability as? arcanum.api.Ability.Static }
-            .filter { it.functionsIn?.contains(Zone.Hand) == true }
-            .flatMap { a -> a.mechanics.filterIsInstance<Mechanic.RevealFirstDraw>().map { it to card } }
-        val given = view.players[player]?.mechanics.orEmpty().mapNotNull { m -> (m.mechanic as? Mechanic.RevealFirstDraw)?.let { r -> m.source?.let { r to it } } }
-        val reveals = (own + given).filter { (reveal, _) -> !reveal.yourTurnsOnly || act.state.turn.active == player }
-        if (reveals.isEmpty() || drawsThisTurn(act, player) != 1) return
-        reveals.forEach { (reveal, source) ->
-            val itself = source == card
-            // The ability's own "you may" sentence (miracle's, CR 702.94a, as it asks of this one card)
-            val text = if (itself) "You may reveal this card as you draw it." else "You may reveal the first card you draw each turn as you draw it."
-            if (!reveal.mandatory && !act.yesNo(player, if (itself) drawn else source, text, about = if (itself) emptyList() else listOf(drawn))) return@forEach
-            act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(player, listOf(card)),
-                arcanum.engine.change.CausedBy(source, act.view()[source]?.characteristics?.name, player)))
-        }
+        val reveals = revealsItself(act, card) + revealsGiven(act, player)
+        if (reveals.isNotEmpty() && drawsThisTurn(act, player) == 1) offerReveals(act, player, card, reveals, asked = drawn)
+    }
+
+    /** The abilities of [card] itself, working in the hand, that reveal it as it is drawn (miracle, CR 702.94a). */
+    private fun revealsItself(act: Act, card: ObjectId): List<DrawReveal> = act.view()[card]?.characteristics.let { c ->
+        c?.abilities.orEmpty().mapNotNull { it.ability as? arcanum.api.Ability.Static }.filter { it.functionsIn?.contains(Zone.Hand) == true }
+            .flatMap { a -> a.mechanics.filterIsInstance<Mechanic.RevealFirstDraw>()
+                .filter { !it.yourTurnsOnly || act.state.turn.active == act.obj(card)?.owner }.map { DrawReveal(it, card, c?.name) } }
+    }
+
+    /** The abilities on [player] that reveal the first card they draw in this turn. */
+    private fun revealsGiven(act: Act, player: PlayerId): List<DrawReveal> = act.view().let { view ->
+        view.players[player]?.mechanics.orEmpty().mapNotNull { m -> (m.mechanic as? Mechanic.RevealFirstDraw)?.let { r ->
+            m.source?.takeIf { !r.yourTurnsOnly || act.state.turn.active == player }?.let { DrawReveal(r, it, view[it]?.characteristics?.name) } } }
+    }
+
+    /** Each of [reveals] reveals [card], just drawn, if [player] chooses to or it is mandatory; [asked]: the card as the object of the position the
+     * question waits in. */
+    private fun offerReveals(act: Act, player: PlayerId, card: ObjectId, reveals: List<DrawReveal>, asked: ObjectId) = reveals.forEach { (reveal, source, name) ->
+        val itself = source == card
+        // The ability's own "you may" sentence (miracle's, CR 702.94a, as it asks of this one card)
+        val text = if (itself) "You may reveal this card as you draw it." else "You may reveal the first card you draw each turn as you draw it."
+        if (!reveal.mandatory && !act.yesNo(player, if (itself) asked else source, text, about = if (itself) emptyList() else listOf(asked))) return@forEach
+        act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(player, listOf(card)),
+            arcanum.engine.change.CausedBy(source, act.view()[source]?.characteristics?.name ?: name, player)))
+    }
+
+    // jou fixes
+    /** CR 121.8: turns up the cards drawn and kept face down since the spells and abilities now cast or activated began to be ([Act.underway]), all at
+     * once; none while another is still being cast or activated. Returns those still in their owners' hands: what reveals them as they are drawn does
+     * it after this ([revealDrawn]). One a cost took from the hand meanwhile was face up from then on, where it went. */
+    fun turnUpDrawn(act: Act): List<DrawnFaceDown> {
+        if (act.underway > 0 || act.drawnFaceDown.isEmpty()) return emptyList()
+        val cards = act.drawnFaceDown.filter { act.obj(it.card)?.zone == Zone.Hand }
+        act.drawnFaceDown.clear()
+        cards.forEach { act.record(Change.Status(it.card, StatusFlag.FaceDown, before = true, after = false)) }
+        return cards
+    }
+
+    /** CR 121.8: "it's revealed after the spell becomes cast or the ability becomes activated": the reveals of [cards] ([turnUpDrawn]) as they were
+     * drawn, in that order: the abilities on their players then, and the cards' own, which they have again face up. [committed]: the
+     * draws are done whatever is asked; else a question is redone from before them (D29), where the card is still in the library. */
+    fun revealDrawn(act: Act, cards: List<DrawnFaceDown>, committed: Boolean = true) = cards.filter { it.first && act.obj(it.card)?.zone == Zone.Hand }.forEach {
+        offerReveals(act, it.player, it.card, revealsItself(act, it.card) + it.reveals, asked = if (committed) it.card else it.drawn)
     }
 
     /** eoe: replacements that refer to the number of cards drawn ("you draw that many cards plus one instead") modify an instruction to

@@ -1,0 +1,1 @@
+3: Rules fix: a card you draw while casting a spell or activating an ability, for example from a land you tap for mana, stays face down until the spell is cast or the ability is activated; only then can you see it, or reveal it for its miracle cost.

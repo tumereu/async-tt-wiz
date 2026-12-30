@@ -1,0 +1,292 @@
+package arcanum.engine.sets.jou
+
+import arcanum.api.Ability
+import arcanum.api.Effect
+import arcanum.api.PlayerFilter
+import arcanum.api.Players
+import arcanum.api.Step
+import arcanum.api.Value
+import arcanum.engine.Engine
+import arcanum.engine.Host
+import arcanum.engine.cards.Cards
+import arcanum.engine.change.Change
+import arcanum.engine.change.GameEvent
+import arcanum.engine.change.Meaning
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
+import arcanum.engine.decision.ManaUse
+import arcanum.engine.input.Input
+import arcanum.engine.scenario.Scenario
+import arcanum.engine.scenario.ScenarioPlayer
+import arcanum.engine.scenario.scenario
+import arcanum.engine.sets.blb.may
+import arcanum.engine.sets.ltr.resolveAll
+import arcanum.engine.sets.tdm.Plain
+import arcanum.engine.state.CardId
+import arcanum.engine.state.ObjectId
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** JOU fixes: cards drawn while a spell is being cast or an ability activated (CR 121.8): face down in the hand, seen by nobody and without characteristics, until it is
+ * cast or activated; what reveals them as they are drawn (miracle, "you may reveal the first card you draw", "reveal the first card you draw") happens only then, when the
+ * spell can't be taken back any more. Here a triggered mana ability draws (CR 605.1b); a mana ability that has resolved on its own showed its card at once. */
+class JouFixesDrawnWhileCastingScenariosTest {
+    /** "Whenever you tap a Swamp for mana, add an additional {B} and [players] draw a card": made from the wording that gains 1 life. */
+    private fun drawing(name: String, players: Players = Players.You): String {
+        val read = Cards.definition(Cards.invent("$name Pattern", "{2}", "Enchantment", "Whenever you tap a Swamp for mana, add an additional {B} and you gain 1 life."))
+        val draw = Step.Do(Effect.Draw(players, Value.Fixed(1)))
+        return Cards.define(name, read.copy(faces = read.faces.map { f -> f.copy(name = name, abilities = f.abilities.map { a ->
+            (a as Ability.Triggered).copy(text = null, instructions = a.instructions.copy(steps = a.instructions.steps.map { if ((it as? Step.Do)?.effect is Effect.GainLife) draw else it }
+                .also { check(draw in it) { "No life gained by $a" } })) }) }))
+    }
+    private val mire = drawing("Whispering Mire Rite")
+    private val sharedMire = drawing("Shared Mire Rite", Players.Each(PlayerFilter.Any))
+    private val dirge = Cards.invent("Mire Dirge", "{B}{B}", "Sorcery", "You gain 2 life.")
+    private val epiphany = Cards.invent("Mire Epiphany", "{4}{U}", "Sorcery", "You gain 5 life.\nMiracle {0}")
+    private val idol = Cards.invent("Tidemark Idol", "{1}", "Artifact", "{1}: You gain 1 life.")
+    private val adept = Cards.invent("Mirewater Adept", "{1}{U}", "Creature — Human Wizard",
+        "You may reveal the first card you draw each turn as you draw it. Whenever you reveal a creature card this way, you gain 2 life.", "1/1")
+    private val herald = Cards.invent("Mirewater Herald", "{1}{U}", "Creature — Human Wizard",
+        "Reveal the first card you draw on each of your turns. Whenever you reveal a creature card this way, you gain 2 life.", "1/1")
+    private val offering = Cards.invent("Mire Offering", "{B}", "Sorcery", "As an additional cost to cast this spell, sacrifice a creature.\nYou gain 4 life.")
+    private val gambler = Cards.invent("Mire Gambler", "{1}", "Artifact", "{1}, Discard a card at random: You gain 1 life.")
+    private val prism = Cards.invent("Mire Prism", "{1}", "Artifact", "{1}, {T}: Add {U}{U}.")
+    private val landEater = Cards.invent("Mire Land-Eater", "{1}", "Artifact", "Discard a land card: Add {R}.")
+    private val eater = Cards.invent("Mire Card-Eater", "{1}", "Artifact", "Discard a card: Add {R}.")
+    private val emberRite = Cards.invent("Ember Mire Chant", "{B}{B}{R}", "Sorcery", "You gain 3 life.")
+    private val rant = Cards.invent("Mire Rant", "{5}{B}", "Instant", "You gain 6 life.\nMadness {B}")
+    private val purge = Cards.invent("Mire Purge", "{1}", "Artifact", "{0}: Discard a card.")
+
+    private fun castAt(changes: List<Change>) = changes.indexOfFirst { it is Change.StackItemAdded && (Meaning.Cast in it.meanings || Meaning.Activated in it.meanings) }
+    private fun revealedAt(changes: List<Change>, card: CardId) = changes.indexOfFirst { c ->
+        ((c as? Change.Happened)?.event as? GameEvent.Revealed)?.ids.orEmpty().any { (it as? ObjectId.Card)?.card == card } }
+    private fun Scenario.top(player: ScenarioPlayer = alice): CardId = (state.player(player.id).library.first() as ObjectId.Card).card
+    private fun Scenario.inHand(card: CardId, player: ScenarioPlayer = alice): ObjectId = state.player(player.id).hand.first { (it as ObjectId.Card).card == card }
+
+    /** What each player sees of [card] after every change of [move], begun on the state as it is now, as (who sees it, whether the spell or ability is cast by then). */
+    private fun Scenario.sights(card: CardId, move: () -> Unit): List<Pair<List<String>, Boolean>> {
+        val replay = state.deepCopy()
+        val from = applied.size
+        move()
+        var cast = false
+        return applied.drop(from).map { c ->
+            replay.apply(c)
+            if (castAt(listOf(c)) == 0) cast = true
+            players.filter { p -> Host.visible(replay, p.id).any { (it as? ObjectId.Card)?.card == card } }.map { it.id.value } to cast
+        }
+    }
+
+    // CR 121.8, 601.2i: in the hand and face down until the spell becomes cast, then its owner's alone to see
+    @Test
+    fun aCardDrawnWhileCastingIsSeenOnlyOnceTheSpellIsCast() = scenario(players = 3) {
+        alice.battlefield(mire, "Swamp")
+        alice.hand(dirge)
+        alice.library(Plain.bear, "Island")
+        val bear = top()
+        val seen = sights(bear) { alice.casts(dirge) }
+        assertTrue(seen.none { (who, cast) -> who.isNotEmpty() && !cast }, "$seen")
+        assertEquals(listOf("alice"), seen.last().first)
+        val drawn = applied.filterIsInstance<Change.ZoneChange>().flatMap { it.moves }.single { Meaning.Drew in it.meanings }
+        assertTrue(drawn.after.faceDown)
+        assertNull(pending)
+        expect {
+            alice.hand.names shouldBe listOf(Plain.bear)
+            stack.names shouldBe listOf(dirge)
+        }
+        assertFalse(state.objOrThrow(inHand(bear)).faceDown)
+        resolveAll()
+        expect { alice.life shouldBe 22 }
+    }
+
+    // CR 121.8, 702.94a: the miracle card is offered once the spell is cast, which can't be taken back then; its trigger is put on the Stack above the spell
+    @Test
+    fun miracleWaitsUntilTheSpellIsCast() {
+        for (yes in listOf(true, false)) scenario {
+            alice.battlefield(mire, "Swamp")
+            alice.hand(dirge)
+            alice.library(epiphany, "Island")
+            val drawn = top()
+            alice.casts(dirge)
+            assertEquals(inHand(drawn), decision<Decision.May>().source)
+            expect { stack.names shouldBe listOf(dirge) }
+            assertEquals(listOf(true, false), listOf(alice, bob).map { inHand(drawn) in Host.visible(state, it.id) })
+            assertFalse(Input.Cancel(alice.id) in Engine.options(state, alice.id))
+            assertFailsWith<IllegalArgumentException> { perform(Input.Cancel(alice.id)) }
+            may(yes)
+            assertEquals(yes, inHand(drawn) in Host.visible(state, bob.id))
+            expect { stack.size shouldBe if (yes) 2 else 1 }
+            if (yes) {
+                assertTrue(castAt(applied) < revealedAt(applied, drawn))
+                allPass()
+                may(true)
+                resolveAll()
+            } else resolveAll()
+            assertNull(pending)
+            expect { alice.life shouldBe if (yes) 27 else 22 }
+        }
+    }
+
+    // CR 121.8: "the same is true with relation to another ability being activated"; 701.20a: a reveal that is mandatory waits too
+    @Test
+    fun aMandatoryRevealWaitsUntilTheAbilityIsActivated() = scenario {
+        alice.battlefield(mire, "Swamp", idol, herald)
+        alice.library(Plain.bear, "Island")
+        val drawn = top()
+        val seen = sights(drawn) { alice.activates(idol) }
+        assertTrue(seen.none { (who, cast) -> who.isNotEmpty() && !cast }, "$seen")
+        assertTrue(castAt(applied) < revealedAt(applied, drawn))
+        assertEquals(listOf("alice", "bob"), seen.last().first)
+        assertNull(pending)
+        resolveAll()
+        expect { alice.life shouldBe 23 }
+    }
+
+    // CR 121.8, 121.2c: every player's card drawn meanwhile, whoever casts; each reveals theirs afterwards by their own ability
+    @Test
+    fun otherPlayersCardsAreKeptFaceDownToo() = scenario(players = 3) {
+        alice.battlefield(sharedMire, "Swamp")
+        carol.battlefield(adept)
+        alice.hand(dirge)
+        players.forEach { it.library(Plain.bear, "Island") }
+        val theirs = top(carol)
+        val bobs = top(bob)
+        val seen = sights(theirs) { alice.casts(dirge) }
+        assertTrue(seen.none { (who, cast) -> who.isNotEmpty() && !cast }, "$seen")
+        assertEquals(listOf("carol"), seen.last().first)
+        assertEquals(listOf(carol.id, card(adept)), decision<Decision.May>().let { listOf(it.player, it.source) })
+        assertEquals(listOf(inHand(theirs, carol)), decision<Decision.May>().about)
+        may(true)
+        assertTrue(players.all { inHand(theirs, carol) in Host.visible(state, it.id) })
+        assertEquals(listOf(false, true, false), players.map { inHand(bobs, bob) in Host.visible(state, it.id) })
+        resolveAll()
+        expect { listOf(alice.life, bob.life, carol.life) shouldBe listOf(22, 20, 22) }
+    }
+
+    // CR 121.8, 601.2h: the ability let its player reveal the card as it was drawn; sacrificed for the spell since, it triggers on nothing any more (CR 603.2)
+    @Test
+    fun whatMayRevealItIsKnownAsItIsDrawn() = scenario {
+        alice.battlefield(mire, "Swamp", adept)
+        alice.hand(offering)
+        alice.library(Plain.bear, "Island")
+        val drawn = top()
+        alice.casts(offering, choosing = listOf(adept))
+        expect { alice.graveyard has adept }
+        may(true)
+        assertTrue(revealedAt(applied, drawn) > castAt(applied))
+        resolveAll()
+        expect { alice.life shouldBe 24 }
+    }
+
+    // CR 121.8, 734.1: a cost asks something after the draw: the player hasn't seen the card and can take the activation back, the card on top of the library again,
+    // unknown; paid, the random card may be the one drawn, which then never was seen in the hand
+    @Test
+    fun aQuestionAfterTheDrawShowsNothing() {
+        for (discard in listOf(true, false)) scenario {
+            alice.battlefield(mire, "Swamp", gambler)
+            alice.hand(Plain.ogre)
+            alice.library(epiphany, "Island")
+            val drawn = top()
+            val before = state.deepCopy()
+            val ability = view()[card(gambler)]!!.characteristics!!.abilities.first { it.ability is Ability.Activated }.origin
+            fun Scenario.step(input: Input) = Engine.perform(state, input).changes.forEach { change(it) }
+            step(Input.Activate(alice.id, card(gambler), ability))
+            (pending as? Decision.ManaPayment)?.let { step(Input.Answer(it.id, Answer.ManaPayment(it.suggestion))) }
+            val asked = decision<Decision.Random>()
+            assertTrue(players.none { p -> Host.visible(state, p.id).any { (it as? ObjectId.Card)?.card == drawn } })
+            assertTrue(Input.Cancel(alice.id) in Engine.options(state, alice.id))
+            val back = state.deepCopy().also { s -> Engine.perform(s, Input.Cancel(alice.id)).changes.forEach(s::apply) }
+            assertEquals(before.player(alice.id).library, back.player(alice.id).library)
+            assertEquals(before.player(alice.id).hand, back.player(alice.id).hand)
+            val among = (asked.what as arcanum.engine.decision.RandomKind.Objects).among
+            assertEquals(2, among.size)
+            step(Input.Answer(asked.id, Answer.RandomObjects(listOf(among.first { ((it as ObjectId.Card).card == drawn) == discard }))))
+            // gone from the hand it is no miracle; still there it is
+            if (discard) assertNull(pending) else may(false)
+            expect { alice.graveyard.names shouldBe listOf(if (discard) epiphany else Plain.ogre) }
+        }
+    }
+
+    // CR 121.8: face down it has no characteristics: it is no land card for "Discard a land card", but a card for "Discard a card" (whichever it is)
+    @Test
+    fun aFaceDownCardPaysOnlyWhatAsksForNoCharacteristics() {
+        for (eats in listOf(landEater, eater)) scenario {
+            alice.battlefield(mire, "Swamp", eats)
+            alice.hand(emberRite, "Mountain")
+            alice.library("Island", Plain.bear)
+            val drawn = (state.player(alice.id).library.first() as ObjectId.Card).next()
+            perform(Input.Cast(alice.id, card(emberRite)))
+            val pay = decision<Decision.ManaPayment>()
+            fun use(name: String) = pay.options.filterIsInstance<ManaUse.Ability>().first { it.source == card(name) }
+            val uses = listOf(use("Swamp"), use(eats).copy(answers = listOf(Answer.Objects(listOf(drawn)))))
+            if (eats == landEater) assertFailsWith<IllegalArgumentException> { answer(Answer.ManaPayment(uses)) } else {
+                answer(Answer.ManaPayment(uses))
+                expect {
+                    alice.graveyard has "Island"
+                    alice.hand.names shouldBe listOf("Mountain")
+                    stack.names shouldBe listOf(emberRite)
+                }
+            }
+        }
+    }
+
+    // CR 605.3b, 602.2b, 121.8: drawn while a mana ability was being activated, shown once it is: it has resolved in part, so it can't be taken back (CR 734.1)
+    @Test
+    fun aManaAbilityBeingActivatedCountsToo() = scenario {
+        alice.battlefield(mire, "Swamp", prism)
+        alice.library(epiphany, "Island")
+        val drawn = top()
+        alice.activates(prism)
+        decision<Decision.May>()
+        assertFalse(Input.Cancel(alice.id) in Engine.options(state, alice.id))
+        assertFailsWith<IllegalArgumentException> { perform(Input.Cancel(alice.id)) }
+        may(true)
+        val activated = applied.indexOfFirst { it is Change.Status && it.id == card(prism) }
+        assertTrue(activated in 0 until revealedAt(applied, drawn))
+        assertEquals(1, state.stack.size)
+        assertEquals(3, alice.pool.size)
+    }
+
+    // CR 605.4a, 702.94a, 734.1: no spell being cast and no other ability activated: the card is seen, and revealed, as it is drawn, and stays drawn
+    @Test
+    fun tappedForManaAloneItIsSeenAtOnce() = scenario {
+        alice.battlefield(mire, "Swamp")
+        alice.library(epiphany, "Island")
+        alice.activates("Swamp")
+        decision<Decision.May>()
+        assertFalse(Input.Cancel(alice.id) in Engine.options(state, alice.id))
+        assertFailsWith<IllegalArgumentException> { perform(Input.Cancel(alice.id)) }
+        may(false)
+        expect { alice.hand.names shouldBe listOf(epiphany) }
+        assertTrue(applied.none { it is Change.Status && it.flag == arcanum.engine.state.StatusFlag.FaceDown })
+        assertEquals(2, alice.pool.size)
+    }
+
+    // CR 608.2g, 121.8, 702.35a: a spell cast while an ability resolves (madness) keeps it face down too
+    @Test
+    fun aSpellCastWhileSomethingResolves() = scenario {
+        alice.battlefield(mire, "Swamp", purge)
+        alice.hand(rant)
+        alice.library(epiphany, "Island")
+        val drawn = top()
+        alice.activates(purge)
+        var guard = 20
+        while (guard-- > 0) when (val d = pending) {
+            null -> if (state.stack.isEmpty()) break else passPriority()
+            is Decision.May -> if ((d.source as? ObjectId.Card)?.card == drawn) break else may(true)
+            is Decision.ManaPayment -> answer(Answer.ManaPayment(d.suggestion))
+            is Decision.ChooseObjects -> alice.chooses(rant)
+            else -> error("$d")
+        }
+        assertEquals(drawn, (decision<Decision.May>().source as ObjectId.Card).card)
+        may(true)
+        val made = applied.toList()
+        val cast = made.indexOfLast { it is Change.StackItemAdded && Meaning.Cast in it.meanings }
+        assertTrue(cast in 0 until revealedAt(made, drawn))
+        assertTrue(made.filterIsInstance<Change.ZoneChange>().flatMap { it.moves }.single { Meaning.Drew in it.meanings }.after.faceDown)
+        expect { stack has rant }
+    }
+}

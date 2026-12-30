@@ -136,7 +136,7 @@ fun cardPanels(scene: TableScene, play: TableBoard, viewer: String, panels: List
             artwork = art,
             corner = if (!row.entry.faceVisible) "" else values?.let { it.corner.orEmpty() } ?: card.corner,
             damage = if (row.entry.faceVisible) card.damage else "",
-            copies = row.copies, token = card.token,
+            copies = row.copies, token = card.token, zoneChanges = card.zoneChanges,
             // ZON-094: the state a card has in exile first, as on the battlefield (TBL-133)
             automatumMarks = exileStates[card.id].orEmpty(), counterBubbles = counters,
             typeIcon = if (row.entry.faceVisible) TablePresentation.cardTypeIcon(face?.typeLine.orEmpty()) else "",

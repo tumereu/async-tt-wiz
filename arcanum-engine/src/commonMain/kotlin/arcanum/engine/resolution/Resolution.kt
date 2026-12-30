@@ -62,9 +62,8 @@ internal object Resolution {
             finish(act, item, fizzled = true)
             return Progress.Done
         }
-        val to = leavesTo(act, item)
         recorder.record(Change.StackItemRemoved(item, null, listOf(Meaning.Fizzled)))
-        return Events.run(recorder, arcanum.engine.action.PlannedEvent.Move(listOf(item.id), to, listOf(Meaning.Fizzled),
+        return Events.run(recorder, arcanum.engine.action.PlannedEvent.Move(listOf(item.id), Zone.Graveyard, listOf(Meaning.Fizzled),
             controller = item.controller, source = item.id))
     }
 
@@ -80,7 +79,7 @@ internal object Resolution {
     fun stepsOf(item: StackItem): List<Step> {
         val instructions = Replacements.instructionsOf(item.ability) ?: return emptyList()
         return instructions.stepsBeforeModes + item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } +
-            instructions.steps + instructions.spliced.flatMap { it.steps }
+            instructions.steps + arcanum.engine.casting.Targets.splicedSteps(instructions).flatMap { it.steps }
     }
 
     fun causeOf(act: Act, item: StackItem) = Cause(controllerOf(act, item), selfOf(item), item, item.id.toString())
@@ -106,8 +105,12 @@ internal object Resolution {
         if (instructions.modes == null && instructions.spliced.isEmpty()) return names
         val slots = arcanum.engine.casting.Targets.slots(instructions, item.modes)
         /** [n] with the targets of the part at [position] under their slots' names; none for a slot nothing was chosen for. */
-        fun bound(n: Bindings, position: Int): Bindings = slots.filter { it.modePosition == position && it.key != it.slot.name }
-            .fold(n) { all, of -> all.with(of.slot.name, names[of.key] ?: NamedValue.Targets(emptyList())) }
+        fun bound(n: Bindings, position: Int?): Bindings = slots.filter { position != null && it.modePosition == position && it.key != it.slot.name }
+            .fold(n) { all, of -> all.with(of.slot.name, names[of.key] ?: NamedValue.Targets(emptyList())).let { now ->
+                // whether they were all legal still, of this part's slot too
+                val legal = Evaluator.TARGETS_LEGAL_PREFIX
+                if (names[legal + of.key] == null && now[legal + of.slot.name] == null) now
+                else now.with(legal + of.slot.name, names[legal + of.key] ?: NamedValue.Number(1)) } }
         var start = instructions.stepsBeforeModes.size
         item.modes.forEachIndexed { position, index ->
             val steps = instructions.modes?.options?.getOrNull(index)?.instructions?.steps ?: return names
@@ -122,13 +125,15 @@ internal object Resolution {
         if (step == start && instructions.steps.isNotEmpty())
             return instructions.targets.fold(names) { n, own -> names[OWN_TARGETS + own.name]?.let { n.with(own.name, it) } ?: n }
         start += instructions.steps.size
-        instructions.spliced.forEachIndexed { i, part ->
-            if (step == start && part.steps.isNotEmpty()) {
+        arcanum.engine.casting.Targets.splicedSteps(instructions).forEach { section ->
+            if (step == start) {
                 val asBegun = item.names.values.keys + item.announced.keys + slots.map { it.key }
-                return bound(item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") })) { n, (k, v) -> n.with(k, v) },
-                    arcanum.engine.casting.Targets.splicedPosition(i))
+                val from = if (!section.begins) names
+                    else item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") })) { n, (k, v) -> n.with(k, v) }
+                // cr 54: a mode of the text reads the text's own targets besides its own
+                return bound(bound(from, section.part.text), section.part.position.takeIf { it != section.part.text })
             }
-            start += part.steps.size
+            start += section.steps.size
         }
         return names
     }
@@ -144,7 +149,7 @@ internal object Resolution {
         val slots = arcanum.engine.casting.Targets.slots(instructions, item.modes)
         var start = instructions.stepsBeforeModes.size
         val sizes = item.modes.mapIndexed { p, index -> p to (instructions.modes?.options?.getOrNull(index)?.instructions?.steps?.size ?: 0) } +
-            (null to instructions.steps.size) + instructions.spliced.mapIndexed { i, s -> arcanum.engine.casting.Targets.splicedPosition(i) to s.steps.size }
+            (null to instructions.steps.size) + arcanum.engine.casting.Targets.splicedSteps(instructions).map { it.part.position to it.steps.size }
         val part = if (step < start) null else sizes.firstOrNull { (_, size) -> start += size; step < start }?.first
         val own = slots.filter { it.modePosition == part }.map { it.key }
         return item.copy(divided = item.divided.filter { it.slot in own })
@@ -274,6 +279,8 @@ internal object Resolution {
             }
             if (legal.isNotEmpty()) anyLegal = true
             names = names.with(slotName, NamedValue.Targets(legal))
+            // cr 54, CR 608.2b, c: "if both targets are still legal"
+            if (legal.size < chosen.size) names = names.with(Evaluator.TARGETS_LEGAL_PREFIX + slotName, NamedValue.Number(0))
             if (baseName != slotName && names[baseName] == null) names = names.with(baseName, NamedValue.Targets(legal))
         }
         // cr 03, CR 702.103c: a copy of a bestowed Aura spell is one too, by its own cast facts (it has no card)
@@ -473,38 +480,9 @@ internal object Resolution {
             Actions.move(act, cause, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(meaning))))
             return
         }
-        // CR 716.3d: a resolving Adventure is exiled instead, and its controller may play the card from exile later (fin: a land card, a Town,
-        // is played as a land)
-        if (!fizzled && card.definition.layout == arcanum.api.Layout.Adventure && card.face == 1) {
-            val land = arcanum.api.CardType.Land in card.definition.faces.first().types
-            val exiled = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(meaning))))[item.id]
-            if (exiled != null && act.state.obj(exiled)?.zone == Zone.Exile) act.record(arcanum.engine.change.Changes.effect(act.state) { ts ->
-                arcanum.engine.state.EffectObject(
-                    id = arcanum.engine.state.EffectId("E$ts"),
-                    mechanics = listOf(Mechanic.MayPlay(Zone.Exile, if (land) arcanum.api.PlayKind.Play else arcanum.api.PlayKind.Cast, holder = arcanum.api.PlayerFilter.You,
-                        resultingSpell = arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype("Adventure"))))),
-                    affects = arcanum.api.Affected.Objects(arcanum.api.Objects.Self), locked = listOf(exiled), source = exiled,
-                    controller = cause.controller, timestamp = ts, createdTurn = act.state.turn.number,
-                    duration = arcanum.api.Duration.Indefinitely,
-                )
-            })
-            return
-        }
-        // tdm: CR 721.3d: a resolving Omen spell is shuffled into its owner's library instead
-        if (!fizzled && card.definition.layout == arcanum.api.Layout.Omen && card.face == 1) {
-            Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Library, meanings = listOf(meaning))))
-            Actions.shuffle(act, card.owner)
-            return
-        }
-        Actions.move(act, null, listOf(PlannedMove(item.id, leavesTo(act, item), meanings = listOf(meaning))))
-    }
-
-    /** Where a resolved or fizzled spell's card goes: its owner's graveyard, unless the permission it was cast with says it goes elsewhere
-     * whenever it leaves the Stack (flashback: exile, CR 702.34a); one it was cast without has no say (CR 702.138a). */
-    private fun leavesTo(act: Act, item: StackItem): Zone {
-        val instead = act.state.effects[arcanum.engine.casting.Payment.leavesStackId(item.id)]?.mechanics.orEmpty().filterIsInstance<Mechanic.Replacement>()
-            .firstOrNull { (it.event as? arcanum.api.EventPattern.ZoneChange)?.to == null }
-        return instead?.modify.orEmpty().filterIsInstance<arcanum.api.Modification.ChangeDestination>().firstOrNull()?.to?.zone ?: Zone.Graveyard
+        // CR 608.2n, frf sweep: it sets out for its owner's graveyard, and flashback's exile (CR 702.34a), an Adventure's ([Actions.asItResolves]) and any
+        // other effect sending it elsewhere are replacements its controller orders (CR 616.1e)
+        Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Graveyard, meanings = listOf(meaning))))
     }
 
     private val PERMANENT_TYPES = listOf<CardType>(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment,

@@ -358,7 +358,9 @@ internal object EventMatcher {
         is EventPattern.FaceDilemma -> (change as? Change.StackItemAdded)
             ?.takeIf { it.meanings.any { m -> m == Meaning.Cast || m == Meaning.Activated || m == Meaning.Triggered } }
             // the player who chose the modes faces it, the controller unless another player chose them (CR 700.2e)
-            ?.takeIf { c -> c.item.modes.isNotEmpty() && e.board.state.obj(c.item.id)?.cast?.fused != true && e.matches(pattern.players, c.item.modesChooser ?: c.item.controller) }
+            // cr 54: so are those of a card spliced onto the spell (CR 702.47b)
+            ?.takeIf { c -> (c.item.modes.isNotEmpty() && e.board.state.obj(c.item.id)?.cast?.fused != true || arcanum.engine.casting.Targets.splicedModes(c.item) > 0) &&
+                e.matches(pattern.players, c.item.modesChooser ?: c.item.controller) }
             ?.let { listOf(TriggerEvent(players = listOf(it.item.modesChooser ?: it.item.controller))) }.orEmpty()
         is EventPattern.Attach -> {
             fun attached(id: ObjectId, onto: TargetRef): TriggerEvent? {

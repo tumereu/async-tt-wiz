@@ -377,6 +377,14 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             val faces = copiable.faces(item.id) ?: return@forEach
             work[item.id] = Partial(Copiable.initial(null, faces, item.timestamp), item.controller)
         }
+        // cr 54, CR 702.47c, 612.10: a spell (a copy of it too, CR 707.10) has the text of the cards spliced onto it, not a copiable value; the abilities
+        // besides its instructions
+        state.stackItems.values.forEach { item ->
+            val spliced = (item.ability as? arcanum.api.Ability.Spell)?.instructions?.splicedAbilities.orEmpty().ifEmpty { return@forEach }
+            val p = work[item.id] ?: return@forEach
+            work[item.id] = p.copy(chars = p.chars.copy(abilities = p.chars.abilities +
+                Copiable.expand(spliced.mapIndexed { i, a -> AbilityInstance(a, AbilityOrigin.Spliced(i), item.timestamp) })))
+        }
         return work
     }
 
@@ -1089,7 +1097,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         mechanic.abilities.all { a -> a is Keyword && arcanum.api.KeywordExpansions.expand(a).orEmpty().any { e -> e is Ability.Static && e.mechanics.any { it is Mechanic.AlternativeCost } } }
 
     private fun AbilityOrigin.isOwn(): Boolean = when (root) {
-        is AbilityOrigin.Printed, is AbilityOrigin.LandType -> true
+        is AbilityOrigin.Printed, is AbilityOrigin.LandType, is AbilityOrigin.Spliced -> true
         else -> false
     }
 

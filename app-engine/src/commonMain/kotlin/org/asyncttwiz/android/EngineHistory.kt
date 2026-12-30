@@ -168,7 +168,12 @@ object EngineEventText {
             // and your Ember Sage with 1"
             is Input.DeclareAttackers -> if (input.attacks.isEmpty()) "${who(input.player)}: no attack"
                 else "${who(input.player)} attacked " + listed(attacked(input, state, viewer, names, departed, sight, event.id).map { (target, count) -> "${target.text} with $count" })
-            is Input.DeclareBlockers -> if (input.blocks.isEmpty()) "${who(input.player)}: no blocks$assumed" else "${who(input.player)} blocked with ${input.blocks.size}$assumed"
+            is Input.DeclareBlockers -> {
+                // CMB-108: another player chose them ("you choose how those creatures block")
+                val by = if (step?.assumedBy == null && event.author != input.player.value)
+                    " (chosen by ${who(PlayerId(event.author)).let { if (it == "You") "you" else it }})" else ""
+                if (input.blocks.isEmpty()) "${who(input.player)}: no blocks$assumed$by" else "${who(input.player)} blocked with ${input.blocks.size}$assumed$by"
+            }
             is Input.SetupAnswer -> when (input.answer) {
                 Answer.Option("Keep") -> "${who(input.player)} kept$assumed"
                 Answer.Option("Mulligan") -> "${who(input.player)} took a mulligan"
@@ -1322,8 +1327,10 @@ object EngineChanges {
         playerChips: Map<String, List<String>> = emptyMap()): List<TableChange> = buildList {
         val controllers = after.containers.associate { it.id to it.accountId }
         val owners = after.cards.associate { it.id to controllers[it.containerId] }
+        // HIS-062, CR 400.7: a card that lies there hidden as another object than before is a new one: nothing of the old is compared
+        val hiddenAnew = hiddenAnew(before, after)
         for ((card, facts) in now.cards) {
-            val old = was.cards[card]
+            val old = was.cards[card]?.takeIf { card !in hiddenAnew }
             if (old != null) for (name in (old.counters.keys + facts.counters.keys)) {
                 val delta = (facts.counters[name] ?: 0) - (old.counters[name] ?: 0)
                 if (delta == 0) continue
@@ -1379,6 +1386,18 @@ object EngineChanges {
             now[id] == org.asyncttwiz.protocol.PlayZone.GRAVEYARD }.keys
     }
 
+    /**
+     * HIS-062, CR 400.7, 701.40e (set frf): the cards that lie hidden (face down) on [after]'s battlefield as another object than on
+     * [before], such as those exiled in a shuffled face-down pile and manifested or cloaked: which of them is which card isn't
+     * known to the other player, so no change chip compares them with what they were.
+     */
+    fun hiddenAnew(before: org.asyncttwiz.protocol.BoardState, after: org.asyncttwiz.protocol.BoardState): Set<String> {
+        val was = before.cards.associate { it.id to it.zoneChanges }
+        val battlefield = after.containers.filter { it.zone == PlayZone.BATTLEFIELD }.mapTo(HashSet()) { it.id }
+        return after.cards.filter { it.covered && it.containerId in battlefield && (was[it.id] ?: it.zoneChanges) != it.zoneChanges }
+            .mapTo(HashSet()) { it.id }
+    }
+
     /** P/T of the battlefield's creatures by card id, as the table shows them: from [model]'s view (worked out once per
      * state). */
     fun powerToughness(model: org.asyncttwiz.protocol.game.GameModel): Map<String, Pair<Int, Int>> {
@@ -1399,7 +1418,10 @@ object EngineChanges {
             val new = p.life.toBigIntegerOrNull() ?: continue
             if (old != new) add(TableChange(TableChangeKey(p.accountId, TableChangeKind.LIFE), listOf(new - old)))
         }
+        // HIS-062: a "-1/-1" by a creature just manifested from a shuffled pile would tell which card it is
+        val hiddenAnew = hiddenAnew(before.board, after.board)
         for ((card, pt) in ptAfter) {
+            if (card in hiddenAnew) continue
             val old = ptBefore[card] ?: continue
             if (old != pt) add(TableChange(TableChangeKey(card, TableChangeKind.CORNER),
                 listOf(bigIntegerOf((pt.first - old.first).toLong()), bigIntegerOf((pt.second - old.second).toLong()))))
@@ -1409,7 +1431,7 @@ object EngineChanges {
         val beforeCards = before.board.cards.associateBy { it.id }
         val battlefield = after.board.containers.filter { it.zone == PlayZone.BATTLEFIELD }.map { it.id }.toSet()
         for (card in after.board.cards) {
-            val old = beforeCards[card.id] ?: continue
+            val old = beforeCards[card.id]?.takeIf { card.id !in hiddenAnew } ?: continue
             if (card.containerId in battlefield && old.containerId in battlefield && card.containerId != old.containerId)
                 add(TableChange(TableChangeKey(card.id, TableChangeKind.OWNER), owner = card.controllerOf(after)))
             if (old.containerId == card.containerId && (old.faceId != card.faceId || old.covered != card.covered))

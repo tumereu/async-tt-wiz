@@ -72,7 +72,7 @@ internal object Casts {
             if (options.isEmpty() && tried.isNotEmpty() && !act.asksAnyway(caster, hidden)) return emptyList()
             val others = if (!group) emptyList() else all.filter { id -> id is ObjectId.Card && id !in options &&
                 act.state.obj(id)?.let { o -> o.zone != Zone.Battlefield && o.zone != Zone.Stack && (!o.faceDown || id in seen) } == true }
-            return act.chooseObjects(caster, scope.self, options, 0, max, arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, effect), hidden, others,
+            return act.chooseObjects(caster, scope.self, options, 0, max, arcanum.engine.decision.ChoiceQuestion.of(scope.cause, effect), hidden, others,
                 among = group)
         }
         // reaudit fixes 12: "up to two … spells with total mana value 6 or less": one at a time, in the order the caster chooses (CR 608.2g),
@@ -202,7 +202,9 @@ internal object Casts {
      * the game, where a question means the cast goes on. */
     private fun canBeCast(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): Boolean {
         val act = scope.act
-        val copy = Act(arcanum.engine.change.Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs), arcanum.engine.action.Asker.NONE)
+        val copy = Act(arcanum.engine.change.Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs),
+            // cr 54: with what players who left had paid to assist with it
+            if (act.asker.assisted.isEmpty()) arcanum.engine.action.Asker.NONE else arcanum.engine.action.Asker(act.asker.assisted, "none"))
         return try {
             castAs(copy, scope, effect, caster, id, ways) != null
         } catch (asks: arcanum.engine.action.NeedDecision) {

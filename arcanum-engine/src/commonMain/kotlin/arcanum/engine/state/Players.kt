@@ -201,6 +201,10 @@ data class CombatState(
     /** A creature was declared as an attacker or put onto the battlefield attacking in this combat, though it may since have left
      * it: the declare blockers and combat damage steps happen (CR 508.8). */
     val hadAttackers: Boolean = false,
+    // frf chunk 10h
+    /** Creatures whose controller declined to pay their cost to block when another player chose that they block
+     * ([arcanum.api.Mechanic.YouChooseTheirBlocks], CR 509.1c, d): they can't be chosen again in this combat. */
+    val blockCostsDeclined: List<ObjectId> = emptyList(),
 ) {
     /** [id] is a blocking creature (CR 509.1g), also once each creature it blocked has left combat. */
     internal fun isBlocking(id: ObjectId): Boolean = blockers.any { it.id == id }
@@ -237,6 +241,10 @@ data class Attacker(
     /** While defending players still have to declare blockers: creatures were declared as blockers for it, so it becomes blocked though they
      * leave combat before the last declaration (CR 509.1h, 802.4). */
     val blockersDeclared: Boolean = false,
+    // cr 53
+    /** What it began attacking was a planeswalker: once that is removed from combat, a creature with trample over planeswalkers may deal its damage to
+     * [defender] instead (CR 702.19e). */
+    val atPlaneswalker: Boolean = false,
 )
 
 /** [id] blocks [attackers]; [player] is the defending player who declared it (CR 509.1g), null when unknown. */

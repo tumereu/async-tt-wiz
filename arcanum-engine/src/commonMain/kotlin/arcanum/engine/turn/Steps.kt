@@ -71,6 +71,7 @@ internal object Steps {
         var again = afterPriority && recorder.state.turn.step == TurnStep.Cleanup
         while (true) {
             leave(recorder)
+            atOnce(recorder)
             if (again) begin(recorder, TurnStep.Cleanup) else moveOn(recorder)?.let { return it }
             again = false
             when (val n = turnBasedActions(recorder)) {
@@ -78,6 +79,17 @@ internal object Steps {
                 is Next.Wait -> return n.progress
                 Next.GoOn -> Unit
             }
+        }
+    }
+
+    /** cr 54, CR 702.145c, f: what the end of an effect with the step leaves with the wrong face up for day or night transforms before anything else begins;
+     * one that asks something as it does waits for the check of state-based actions. */
+    private fun atOnce(recorder: Recorder) {
+        val mark = recorder.changes.size
+        try {
+            DayNight.atOnce(arcanum.engine.action.Act(recorder, arcanum.engine.action.Asker.NONE))
+        } catch (n: arcanum.engine.action.NeedDecision) {
+            recorder.rollback(mark)
         }
     }
 
@@ -464,6 +476,11 @@ internal object Steps {
         return d.step != TurnStep.Untap || whose(s, d.whose, e.controller, e.names, e.source)
     }
 
+    // cr 53
+    /** Whether [applied], a "doesn't untap", is about the next untap step of a player it names, not about its controller's each time. */
+    private fun namesUntapStep(s: GameState, applied: arcanum.engine.view.AppliedMechanic): Boolean =
+        (applied.effect?.let { s.effects[it] }?.duration as? Duration.ThroughNextStep)?.step == TurnStep.Untap
+
     /** The players who left the game seated after [from] and before [to] in turn order: the ones a turn going from
      * [from] to [to] passes over. */
     private fun leftPlayersBetween(s: GameState, from: PlayerId, to: PlayerId): List<PlayerId> {
@@ -572,6 +589,8 @@ internal object Steps {
             return Progress.Waiting(Pending(n.decision, Continuation.TurnBased(TurnAction.Untap(answers))))
         }
         try {
+            // cr 54, CR 702.145c, f: what phased in with the wrong face up for day or night transforms at once
+            DayNight.atOnce(act)
             // cr 36: with the permanents that transform as it does (CR 702.145b, e), which may ask something ("as this creature transforms into …")
             previousTurnsPlayer(recorder.state)?.let { DayNight.untapCheck(act, it, recorder.state.turn.number - 1) }
         } catch (n: arcanum.engine.action.NeedDecision) {
@@ -584,9 +603,10 @@ internal object Steps {
             if (!o.tapped || o.phasedOut) return@filter false
             val own = after.board.controller(id) == active
             if (!own && after.view[id]?.has { it == Mechanic.UntapsDuringOtherUntapSteps } != true) return@filter false
-            // reaudit cr 01: "doesn't untap during its controller's untap step" doesn't hold another player's permanent in this one
+            // reaudit cr 01: "doesn't untap during its controller's untap step" doesn't hold another player's permanent in this one;
+            // cr 53, CR 701.43a: "during your next untap step" (exert's) does, whoever controls the permanent by then
             after.view[id]?.mechanics.orEmpty().none { it.mechanic == Mechanic.CantBecomeUntapped ||
-                own && it.mechanic == Mechanic.DoesntUntap && holdsInUntapStep(recorder.state, it) }
+                it.mechanic == Mechanic.DoesntUntap && (own || namesUntapStep(recorder.state, it)) && holdsInUntapStep(recorder.state, it) }
         }
         // reaudit cr 01: CR 502.3: the active player determines which of the permanents they control untap; the choices and limits of
         // their untap step are about those

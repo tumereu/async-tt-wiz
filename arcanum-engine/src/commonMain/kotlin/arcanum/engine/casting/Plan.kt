@@ -74,7 +74,8 @@ internal sealed interface Question {
         is AssistPay -> "AssistPay"
     }
 
-    data class Modes(val modes: arcanum.api.Modes) : Question { override val stage get() = AnnounceStage.Modes }
+    /** [splice]: the card spliced onto the spell whose text has these modes (CR 702.47b); null for its own. */
+    data class Modes(val modes: arcanum.api.Modes, val splice: ObjectId? = null) : Question { override val stage get() = AnnounceStage.Modes }
     data class OptionalCost(val key: String, val mechanic: Mechanic.AdditionalCost) : Question { override val stage get() = AnnounceStage.Modes }
     /** Whether to splice [splice] onto the spell (CR 702.47a). */
     data class Splice(val key: String, val splice: Plan.Spliceable) : Question { override val stage get() = AnnounceStage.Modes }
@@ -236,14 +237,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /** Cast for its mutate cost: a mutating creature spell (CR 702.140a). */
     val mutating = alternative?.second?.keyword == Keyword.Mutate.Kind
 
-    /** A card in the caster's hand with "splice onto [quality]" that matches this spell (CR 702.47a): its mechanic and
-     * the instructions it would add. */
-    data class Spliceable(val card: ObjectId, val name: String, val mechanic: Mechanic.SpliceOnto, val instructions: Instructions)
+    /** A card in the caster's hand with "splice onto [quality]" that matches this spell (CR 702.47a): its mechanic, the [instructions] it would add, those of
+     * its [modes] chosen so far only, and the [other] abilities of its rules text (CR 702.47c). */
+    data class Spliceable(val card: ObjectId, val name: String, val mechanic: Mechanic.SpliceOnto, val instructions: Instructions, val modes: arcanum.api.Modes?,
+                          val other: List<Ability>)
 
     /**
      * The cards that can be spliced onto this spell, in hand order (CR 702.47a): each only once (702.47b), also onto one an
-     * effect casts (CR 608.2g). Its text is a part of the spell of its own ([Instructions.spliced]), whatever its targets are called. One whose
-     * text has modes isn't offered: a spell's modes are those of one text. Overloading changes "target" to "each" in the spliced text too: its
+     * effect casts (CR 608.2g). Its text is a part of the spell of its own ([Instructions.spliced]), whatever its targets are called, with modes of
+     * its own chosen for it (CR 601.2b). Overloading changes "target" to "each" in the spliced text too: its
      * text change depends on splice's (CR 613.8a, 702.47c, 702.96a), so the spell has no targets (702.96b); a card whose text can't be read so isn't offered.
      */
     val spliceable: List<Spliceable> by lazy {
@@ -259,15 +261,45 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (own.isEmpty()) return@mapNotNull null
             val text = if (!overloaded || own.all { it.targets.isEmpty() }) own
                 else listOf(c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded } ?: return@mapNotNull null)
-            val added = Instructions(targets = text.flatMap { it.targets }, steps = text.flatMap { it.steps },
-                announced = text.flatMap { it.announced }.distinct(), replacements = text.flatMap { it.replacements },
-                announcedChoices = text.flatMap { it.announcedChoices })
-            if (text.any { it.modes != null }) return@mapNotNull null
-            Spliceable(id, c.name ?: "", m, added)
+            val whole = inOrder(text)
+            // cr 54: of its modes, those chosen (CR 700.2c, d)
+            val chosen = splicedModes(id).mapNotNull { whole.modes?.options?.getOrNull(it) }
+            val added = whole.copy(modes = whole.modes?.copy(options = chosen),
+                announced = (whole.announced + chosen.flatMap { it.instructions.announced }).distinct(),
+                announcedChoices = (whole.announcedChoices + chosen.flatMap { it.instructions.announcedChoices }).distinct())
+            Spliceable(id, c.name ?: "", m, added, whole.modes,
+                other = c.abilities.filter { it.origin is AbilityOrigin.Printed && it.ability !is Ability.Spell }.map { it.ability })
         }
     }
 
     fun spliceKey(card: ObjectId) = "splice:$card"
+
+    // cr 54
+    /** Where the modes chosen for the text of [card], spliced onto the spell, are kept in [Choices.costs]: their numbers as names. */
+    fun splicedModesKey(card: ObjectId) = "splice-modes:$card"
+
+    /** The modes chosen for the text of [card] spliced onto the spell, in the order they are followed (CR 601.2b, 700.2d). */
+    fun splicedModes(card: ObjectId): List<Int> = (choices.costs[splicedModesKey(card)] as? NamedValue.Names)?.names.orEmpty().map { it.toInt() }
+
+    /** Whether [splice]'s text has modes still to be chosen. */
+    private fun modesOpen(splice: Spliceable): Boolean = splice.modes != null && choices.costs[splicedModesKey(splice.card)] == null
+
+    /** The abilities [all] of one text as one, followed in the order written. */
+    private fun inOrder(all: List<Instructions>): Instructions {
+        // reaudit cr 27, CR 608.2c: the instructions are followed in the order written: what is before the modal ability (ascend, CR 702.131a)
+        // before its chosen modes, what is after it after them
+        val modal = all.indexOfFirst { it.modes != null }
+        return when (all.size) {
+            0 -> Instructions()
+            1 -> all.single()
+            else -> Instructions(
+                targets = all.flatMap { it.targets }, modes = all.getOrNull(modal)?.modes,
+                stepsBeforeModes = if (modal < 0) emptyList() else all.take(modal).flatMap { it.steps } + all[modal].stepsBeforeModes,
+                steps = all.drop(maxOf(modal, 0)).flatMap { it.steps }, announced = all.flatMap { it.announced }.distinct(),
+                replacements = all.flatMap { it.replacements }, announcedChoices = all.flatMap { it.announcedChoices }.distinct(),
+            )
+        }
+    }
 
     /** The cards chosen to be spliced onto it so far, in the order their effects happen once that is chosen (CR 702.47b), till then in hand order. */
     val spliced: List<Spliceable> get() {
@@ -278,8 +310,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     private val spliceOrder: List<ObjectId>? get() = (choices.costs[SPLICE_ORDER] as? NamedValue.Objects)?.ids
 
-    /** cr 34, CR 702.47b: a splice ability can't be used when a target its card's text needs can't be chosen. */
-    private fun canChooseFor(splice: Spliceable): Boolean = !modeWithoutTargets(arcanum.api.Mode(splice.instructions))
+    /** cr 34, CR 702.47b: a splice ability can't be used when a target or (cr 54) enough of the modes its card's text needs can't be chosen. */
+    private fun canChooseFor(splice: Spliceable): Boolean = !modeWithoutTargets(arcanum.api.Mode(splice.instructions)) && splice.modes?.let { modes ->
+        val d = decision(Question.Modes(modes, splice.card), DecisionId("check")) as Decision.Modes
+        val there = d.options.count { it.available }
+        d.min <= 0 || (if (d.repeatable) there > 0 else there >= d.min)
+    } != false
 
     /** What it does: the spell abilities of the face cast (overload's own when overloaded, CR 702.96b), or the
      * ability's; an Aura spell's enchant target (CR 303.4a, bestow 702.103b) is the slot [ENCHANT_SLOT]. */
@@ -308,7 +344,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         targetPlayers = targetPlayers(),
         divided = choices.divided,
         modes = choices.modes,
-        modesChooser = if (choices.names[MODES_ASKED] != null) modesChooser().takeIf { it != player } else null,
+        modesChooser = (if (choices.names[MODES_ASKED] != null) modesChooser()
+            else spliced.firstOrNull { it.modes != null && !modesOpen(it) }?.let { modesChooser(it.modes, it.card) })?.takeIf { it != player },
         announced = choices.announced,
         names = publicNames(choices.names).let { if (isSpell) it else it.with(arcanum.engine.query.GrantedMemory.names(base, sourceId, origin)) },
         snapshots = choices.snapshots,
@@ -412,7 +449,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val own = ownInstructions()
         val added = spliced.map { it.instructions }
         return if (added.isEmpty()) own else own.copy(announced = (own.announced + added.flatMap { it.announced }).distinct(),
-            announcedChoices = (own.announcedChoices + added.flatMap { it.announcedChoices }).distinct(), spliced = added)
+            announcedChoices = (own.announcedChoices + added.flatMap { it.announcedChoices }).distinct(), spliced = added,
+            splicedAbilities = spliced.flatMap { it.other })
     }
 
     private fun ownInstructions(): Instructions {
@@ -428,20 +466,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         }
         // cr 19, CR 702.174j: a gift happens before any other spell ability of the card, its chosen modes too
         val (gifts, others) = spellAbilities().partition(::isGift)
-        val all = (gifts + others).map { (it.ability as Ability.Spell).instructions }
-        // reaudit cr 27, CR 608.2c: the instructions are followed in the order written: what is before the modal ability (ascend, CR 702.131a)
-        // before its chosen modes, what is after it after them
-        val modal = all.indexOfFirst { it.modes != null }
-        return when (all.size) {
-            0 -> Instructions()
-            1 -> all.single()
-            else -> Instructions(
-                targets = all.flatMap { it.targets }, modes = all.getOrNull(modal)?.modes,
-                stepsBeforeModes = if (modal < 0) emptyList() else all.take(modal).flatMap { it.steps } + all[modal].stepsBeforeModes,
-                steps = all.drop(maxOf(modal, 0)).flatMap { it.steps }, announced = all.flatMap { it.announced }.distinct(),
-                replacements = all.flatMap { it.replacements }, announcedChoices = all.flatMap { it.announcedChoices }.distinct(),
-            )
-        }
+        return inOrder((gifts + others).map { (it.ability as Ability.Spell).instructions })
     }
 
     /** Whether spell ability [inst] is the gift keyword's (CR 702.174b). */
@@ -565,7 +590,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 instructions.modes?.options?.getOrNull(index)?.extraCost?.let { add(Costs.Contribution("mode:$p", it)) }
             }
             // CR 702.47a: each splice cost is an additional cost
-            spliced.forEach { add(Costs.Contribution(spliceKey(it.card), it.mechanic.cost)) }
+            spliced.forEach { splice ->
+                add(Costs.Contribution(spliceKey(splice.card), splice.mechanic.cost))
+                // cr 54, CR 700.2h: what the modes chosen for its text cost more
+                splice.instructions.modes?.options.orEmpty().forEachIndexed { p, mode ->
+                    mode.extraCost?.let { add(Costs.Contribution("mode:${splice.card}:$p", it)) } }
+            }
             permission?.first?.additionalCost?.let { add(Costs.Contribution(PERMISSION, it)) }
             // otj: a cost increase other objects give it that isn't mana ("cost an additional 3 life", CR 601.2f)
             snap.view.game.rules.forEachIndexed { i, applied ->
@@ -760,6 +790,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /** The costs that what isn't chosen yet may add (CR 601.2b): the optional ones, those of cards that may be spliced onto it, what a mode costs more, each option of an "A or B". */
     private fun undecidedCosts(): List<Cost> = additionalCosts.filter { (inst, m) -> m.optional && optionalTimes(inst) == null }.map { it.second.cost } +
         spliceable.filter { choices.costs[spliceKey(it.card)] == null && canChooseFor(it) }.map { it.mechanic.cost } +
+        spliceable.filter { modesOpen(it) && (choices.costs[spliceKey(it.card)] as? NamedValue.Number)?.value != 0 }
+            .flatMap { it.modes?.options.orEmpty().mapNotNull { mode -> mode.extraCost } } +
         (if (choices.names[MODES_ASKED] != null) emptyList() else instructions.modes?.options.orEmpty().mapNotNull { it.extraCost }) +
         total.parts.mapNotNull { it.part as? CostPart.OneOf }.flatMap { it.options }
 
@@ -912,7 +944,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val any = assistable > 0 || ownCostChange != null ||
             withGrantedAsSpell().any { inst -> (inst.ability as? Ability.Static)?.mechanics.orEmpty().any(::change) } ||
             snap.view.game.rules.any { change(it.mechanic) } ||
-            instructions.modes?.options.orEmpty().any { it.extraCost != null } || additionalCosts.any { it.second.keyword == Keyword.Entwine.Kind || it.second.times != null || it.second.reducesBy != null } ||
+            (instructions.modes?.options.orEmpty() + spliceable.flatMap { it.modes?.options.orEmpty() }).any { it.extraCost != null } || additionalCosts.any { it.second.keyword == Keyword.Entwine.Kind || it.second.times != null || it.second.reducesBy != null } ||
             contributions.any { c -> c.cost.parts.any { it is CostPart.OneOf } } ||
             // Mana that rises with what is chosen ("{B}{B} for each creature type among them" read by a value)
             contributions.any { c -> c.cost.parts.any { it is CostPart.Mana && (it.times != null || it.x != null) } }
@@ -1054,17 +1086,19 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /** CR 700.2e: when another player chooses the modes ("an opponent chooses one —") and several could, the controller first
      * picks which one. */
-    private fun modesChooserQuestion(modes: arcanum.api.Modes): Question? {
-        if (modes.chooser == arcanum.api.Players.You || choices.names[PLAYER + CHOOSER + MODES_ASKED] != null) return null
-        val among = eval.players(modes.chooser)
-        return if (among.size > 1 && !Answers.noModes(this, modes)) Question.Player(CHOOSER + MODES_ASKED, among, AnnounceStage.Modes) else null
+    private fun modesChooserQuestion(q: Question.Modes): Question? {
+        if (q.modes.chooser == arcanum.api.Players.You || choices.names[PLAYER + modesChooserKey(q.splice)] != null) return null
+        val among = eval.players(q.modes.chooser)
+        return if (among.size > 1 && !Answers.noModes(this, q)) Question.Player(modesChooserKey(q.splice), among, AnnounceStage.Modes) else null
     }
 
-    /** Who chooses the modes (CR 700.2a, 700.2e): the controller unless the modes name another player. */
-    fun modesChooser(): PlayerId {
-        val modes = instructions.modes ?: return player
-        if (modes.chooser == arcanum.api.Players.You) return player
-        return (choices.names[PLAYER + CHOOSER + MODES_ASKED] as? NamedValue.Players)?.ids?.firstOrNull()
+    private fun modesChooserKey(splice: ObjectId?): String = CHOOSER + MODES_ASKED + (splice?.let { ":$it" } ?: "")
+
+    /** Who chooses [modes], the spell's or ability's own or those of the text of the card [splice] (CR 700.2a, 700.2e): the controller unless the modes
+     * name another player. */
+    fun modesChooser(modes: arcanum.api.Modes? = instructions.modes, splice: ObjectId? = null): PlayerId {
+        if (modes == null || modes.chooser == arcanum.api.Players.You) return player
+        return (choices.names[PLAYER + modesChooserKey(splice)] as? NamedValue.Players)?.ids?.firstOrNull()
             ?: eval.players(modes.chooser).singleOrNull() ?: player
     }
 
@@ -1074,10 +1108,16 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         // CR 601.2b: modes, optional and additional costs, announced values; ecl: optional costs first when how many modes may be
         // chosen depends on them ("If this spell's additional cost was paid, choose both instead")
         val modesFirst = instructions.modes?.maxIf == null
-        if (modesFirst) instructions.modes?.let { modes -> if (choices.names[MODES_ASKED] == null) return modesChooserQuestion(modes) ?: Question.Modes(modes) }
+        fun ownModes(): Question? = instructions.modes?.takeIf { choices.names[MODES_ASKED] == null }?.let { Question.Modes(it) }?.let { modesChooserQuestion(it) ?: it }
+        if (modesFirst) ownModes()?.let { return it }
         additionalCosts.forEach { (inst, m) -> if (m.optional && optionalTimes(inst) == null) return Question.OptionalCost(optionalKey(inst), m) }
-        if (!modesFirst) instructions.modes?.let { modes -> if (choices.names[MODES_ASKED] == null) return modesChooserQuestion(modes) ?: Question.Modes(modes) }
-        spliceable.forEach { if (choices.costs[spliceKey(it.card)] == null && canChooseFor(it)) return Question.Splice(spliceKey(it.card), it) }
+        if (!modesFirst) ownModes()?.let { return it }
+        spliceable.forEach {
+            val chosen = choices.costs[spliceKey(it.card)] as? NamedValue.Number
+            if (chosen == null && canChooseFor(it)) return Question.Splice(spliceKey(it.card), it)
+            // cr 54, CR 601.2b: a modal text's modes are chosen for it
+            if (chosen?.value == 1 && modesOpen(it)) return Question.Modes(it.modes!!, it.card).let { q -> modesChooserQuestion(q) ?: q }
+        }
         // CR 702.47b: the order the spliced cards' effects happen in, unless they are all the same text
         if (spliceOrder == null) spliced.let { cards -> if (cards.distinctBy { it.instructions }.size > 1) return Question.SpliceOrder(cards.map { it.card }) }
         // aer chunk 01: which of an ability's alternative costs is paid ([activationCost]), before X and the targets (CR 601.2b, 602.2b)
@@ -1176,7 +1216,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /** CR 800.4f: the player chosen to assist left the game: "that cost is not paid", so their part is 0 and the caster pays the
      * whole cost; nobody else is asked. */
-    val assistingLeft: Boolean get() = choices.assist?.player?.let { base.player(it).lost } == true
+    val assistingLeft: Boolean get() = choices.assist?.player?.let { base.player(it).lost } == true && choices.assist?.spent == null
 
     /** The generic mana the assisting player pays (CR 702.132a): 0 when nobody assists or they left the game (CR 800.4f). */
     val assistPaid: Int get() = if (assistingLeft) 0 else choices.assist?.amount ?: 0
@@ -1556,21 +1596,22 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /** The decision that asks [q]. */
     fun decision(q: Question, id: DecisionId): Decision = when (q) {
         is Question.Modes -> {
-            val chosenBefore = snap.state.obj(sourceId)?.castOrNone?.modesChosen.orEmpty()
+            // cr 54: a spliced text's modes are asked about its card
+            val chosenBefore = if (q.splice != null) emptyList() else snap.state.obj(sourceId)?.castOrNone?.modesChosen.orEmpty()
             // znr chunk 05: "{1}: Choose one that hasn't been chosen this turn —": the modes this object chose this turn (CR 700.2)
             val chosenThisTurn = if (!q.modes.onlyUnchosenThisTurn) emptySet() else snap.state.obj(sourceId)?.uses?.modeTurns.orEmpty()
                 .filter { it.turn == snap.state.turn.number }.mapNotNull { it.key.toIntOrNull() }.toSet()
             val raised = moreModes(q.modes)
             val counted = printedModes(q.modes)
             // CR 702.42a: entwine lets every mode be chosen instead of the printed number ([timesOf]: then its cost is added)
-            val entwine = additionalCosts.any { it.second.keyword == arcanum.api.Keyword.Entwine.Kind }
+            val entwine = q.splice == null && additionalCosts.any { it.second.keyword == arcanum.api.Keyword.Entwine.Kind }
             val max = if (entwine) maxOf(counted, q.modes.options.size) else counted
             // ecl: "Choose one. If …, choose both instead": exactly that many
             // dsk backfill: "choose one or more instead" keeps the minimum (CR 700.2d)
             // reaudit fixes 02: "choose any number instead" may be none (CR 107.1c)
             val min = if (raised && q.modes.minIfCount != null) q.modes.minIfCount!!
                 else if (raised && q.modes.min == q.modes.max && !q.modes.upToMaxIf) counted else q.modes.min
-            Decision.Modes(id, modesChooser(), sourceId, q.modes.options.mapIndexed { i, m ->
+            Decision.Modes(id, modesChooser(q.modes, q.splice), q.splice ?: sourceId, q.modes.options.mapIndexed { i, m ->
                 ModeOption(i, m.text, available = !(q.modes.onlyUnchosen && i in chosenBefore) && i !in chosenThisTurn && !modeWithoutTargets(m), pawprints = m.pawprints)
             }, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit,
                 fewerThanAll = counted.takeIf { max > it + 1 })

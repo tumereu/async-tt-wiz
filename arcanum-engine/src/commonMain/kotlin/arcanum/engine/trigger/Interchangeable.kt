@@ -127,7 +127,7 @@ internal object Interchangeable {
         private fun combatPart(id: ObjectId): List<Any?> {
             val now = act.state.combat ?: return emptyList()
             val attacks = now.attackers.firstOrNull { it.id == id } ?: evaluator.attackedBefore(id)
-            return listOf(attacks?.let { listOf(it.target, it.blocked, it.targetRemoved, it.band, it.defender, it.targetController) },
+            return listOf(attacks?.let { listOf(it.target, it.blocked, it.targetRemoved, it.band, it.defender, it.targetController, it.atPlaneswalker) },
                 now.blockers.firstOrNull { it.id == id }?.attackers, now.blockers.filter { id in it.attackers }.map { it.id })
         }
     }

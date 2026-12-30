@@ -26,7 +26,8 @@ internal object Answers {
                 // blb: CR 700.2i: at most the limit's worth of pawprints
                 d.pawprintLimit?.let { limit -> if (chosen.sumOf { i -> d.options[i].pawprints } > limit) refuse("More than $limit {P} worth of modes") }
                 // CR 700.2d, 608.2c: the modes are done in the order the card prints them, whatever order they were picked in
-                c.copy(modes = chosen.sorted(), names = c.names.with(Plan.MODES_ASKED, NamedValue.Number(1)))
+                if (q.splice != null) c.copy(costs = c.costs.with(plan.splicedModesKey(q.splice), NamedValue.Names(chosen.sorted().map { it.toString() })))
+                else c.copy(modes = chosen.sorted(), names = c.names.with(Plan.MODES_ASKED, NamedValue.Number(1)))
             }
             is Question.OptionalCost -> {
                 val times = when (answer) {
@@ -281,7 +282,7 @@ internal object Answers {
             val payable = q.part.options.indices.filter { i -> payable(plan, q.part.options[i].parts) }
             payable.singleOrNull()?.takeIf { i -> !askedAnyway(q.part.options[i].parts) }?.let { i -> Answer.Option(q.labels[i]) }
         }
-        is Question.Modes -> if (noModes(plan, q.modes)) Answer.Modes(emptyList()) else null
+        is Question.Modes -> if (noModes(plan, q)) Answer.Modes(emptyList()) else null
         is Question.Objects -> {
             val ch = q.choice
             // Nothing can be chosen and nothing is needed, a total of 0 too (cr 24: evidence 0 from an empty graveyard, CR 701.59a)
@@ -310,10 +311,10 @@ internal object Answers {
      * counter is, for now: which ways are is decided here alone. */
     fun askedAnyway(parts: List<CostPart>): Boolean = parts.any { it is CostPart.RemoveCounters && it.kind == arcanum.api.CounterKind.Loyalty }
 
-    /** emn fixes: whether none of [modes] can be chosen and none need be ("choose up to X", X = 0; CR 700.2). */
-    fun noModes(plan: Plan, modes: arcanum.api.Modes): Boolean {
-        if (modes.min > 0 && modes.minIfCount != 0) return false
-        val d = plan.decision(Question.Modes(modes), arcanum.engine.decision.DecisionId("none")) as arcanum.engine.decision.Decision.Modes
+    /** emn fixes: whether none of the modes [q] asks for can be chosen and none need be ("choose up to X", X = 0; CR 700.2). */
+    fun noModes(plan: Plan, q: Question.Modes): Boolean {
+        if (q.modes.min > 0 && q.modes.minIfCount != 0) return false
+        val d = plan.decision(q, arcanum.engine.decision.DecisionId("none")) as arcanum.engine.decision.Decision.Modes
         return d.min <= 0 && (d.max <= 0 || d.options.none { it.available })
     }
 

@@ -9,6 +9,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.CombatDeclarations
 import arcanum.engine.Engine
+import arcanum.engine.Host
 import arcanum.engine.Pending
 import arcanum.engine.change.Change
 import arcanum.engine.change.Meaning
@@ -54,8 +55,8 @@ class CombatRefused(val reason: String) : IllegalArgumentException(reason)
 /**
  * What may be declared now (§3 I3, I-D28: with Automatum on only what the engine considers legal), in ATW's terms.
  *
- * - [declaring]: the player who declares now (the active player for attackers, the defending player for blockers);
- *   null when no declaration is awaited.
+ * - [declaring]: the player who declares now (the active player for attackers, the defending player for blockers, or who
+ *   decides for them, [Host.decider]: CMB-108, another player choosing the blocks); null when no declaration is awaited.
  * - [attacks]: each creature that may attack, with the lanes it may attack (null: the defending player); [requiredAttacks]
  *   the least declaration that obeys "attacks each combat if able" (CR 508.1d), empty without such requirements.
  * - [blocks]: each creature that may block, with the attackers it may block (on its own; one with menace needs company,
@@ -87,7 +88,12 @@ data class CombatChoices(
      * "blocks each combat if able"), as far as they can without paying a cost. Where a restriction lets only some of them, all it could be. Not
      * creatures needed only beside another one or by a requirement on the player or an attacker ("must be blocked if able"). */
     val must: Set<String> = emptySet(),
+    /** CMB-108: whose creatures are declared when they aren't [declaring]'s own ("you choose how those creatures block"); else null. */
+    val creaturesOf: String? = null,
 ) {
+    /** Whose creatures are declared now. */
+    val side: String? get() = creaturesOf ?: declaring
+
     companion object {
         val NONE = CombatChoices(null, attackers = false)
     }
@@ -367,6 +373,9 @@ object CombatFlow {
         for (p in s.players) {
             val declarations = Engine.options(s, p.id, EnginePreferences.of(s)).filter { it is Input.DeclareAttackers || it is Input.DeclareBlockers }
             if (declarations.isEmpty()) continue
+            // CMB-108 (CR 509.1a, 724.5): who declares, when it isn't the player whose creatures they are
+            val decider = Host.decider(s, p.id)
+            val creaturesOf = p.id.value.takeIf { decider != p.id }
             if (declarations.first() is Input.DeclareAttackers) {
                 val listed = declarations.filterIsInstance<Input.DeclareAttackers>()
                 val attacks = LinkedHashMap<String, MutableList<String?>>()
@@ -377,7 +386,7 @@ object CombatFlow {
                     listed.filter { it.attacks.size == least.size && CombatDeclarations.attackCosts(s, it.attacks, view).isEmpty() }.flatMap { it.attacks }
                         .map { it.attacker }.filter { mustAttack(view, it) }.map(::card).toSet()
                 }
-                return attackExtras(call, p.id, CombatChoices(p.id.value, attackers = true, attacks = attacks,
+                return attackExtras(call, p.id, CombatChoices(decider.value, attackers = true, creaturesOf = creaturesOf, attacks = attacks,
                     requiredAttacks = least.map { LaneAttack(card(it.attacker), lane(it.target)) }, must = must))
             }
             val listed = declarations.filterIsInstance<Input.DeclareBlockers>()
@@ -406,7 +415,7 @@ object CombatFlow {
             val must = if (least.isEmpty()) emptySet() else
                 listed.filter { it.blocks.size == least.size && CombatDeclarations.blockCosts(s, it.blocks, view).isEmpty() }.flatMap { it.blocks }
                     .map { it.blocker }.filter { b -> view[b]?.has { it is Mechanic.MustBlock } == true }.map(::card).toSet()
-            return CombatChoices(p.id.value, attackers = false, blocks = blocks,
+            return CombatChoices(decider.value, attackers = false, creaturesOf = creaturesOf, blocks = blocks,
                 requiredBlocks = least.map { LaneBlock(card(it.blocker), card(it.attacker)) }, capacity = capacity, must = must)
         }
         return CombatChoices.NONE
@@ -900,7 +909,9 @@ object CombatFlow {
         val trample = d.among.firstOrNull { t -> d.lethal.none { it.target == t } }
         return DamageDivision(d.player.value, ids.atw(source.card), d.amount, d.among.map(ids::ref), lethal,
             d.suggested.associate { ids.ref(it.target) to it.amount }, trample?.let(ids::ref), s.combat?.firstStrikeStep == true,
-            walker = s.combat?.attackers?.firstOrNull { it.id == source }?.target?.let(ids::ref)?.takeIf { it in lethal })
+            // (not one that is also a creature blocking it: that gets damage as any blocker does, CR 702.19b)
+            walker = s.combat?.attackers?.firstOrNull { it.id == source }?.target
+                ?.takeIf { t -> s.combat?.blockers.orEmpty().none { b -> source in b.attackers && TargetRef.Object(b.id) == t } }?.let(ids::ref)?.takeIf { it in lethal })
     }
 
 }

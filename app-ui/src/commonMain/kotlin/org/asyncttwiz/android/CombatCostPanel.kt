@@ -41,7 +41,8 @@ object CombatCosts {
      */
     fun toDecide(board: BoardState, shown: CombatShown, autotap: Boolean): Boolean {
         val choices = shown.choices
-        if (choices.declaring == null) return false
+        // CMB-108: a cost to block with a creature the viewer chose for its controller is that player's to pay (CR 509.1d)
+        if (choices.declaring == null || choices.creaturesOf != null) return false
         val (attacks, blocks) = CombatFlow.lanes(board.combat)
         val creatures = if (choices.attackers) attacks.map { it.cardId } else blocks.map { it.blockerId }.distinct()
         if (choices.attackers && creatures.any { choices.optional[it].orEmpty().isNotEmpty() }) return true

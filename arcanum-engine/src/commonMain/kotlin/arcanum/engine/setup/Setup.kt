@@ -444,14 +444,14 @@ internal object Setup {
         // mh3 fixes: CR 103.6b: "You may reveal this card from your opening hand. If you do, …": revealed, then its instructions happen
         val reveals = act.state.player(player).hand.mapNotNull { id ->
             act.state.obj(id)?.definition?.faces?.firstOrNull()?.abilities.orEmpty().filterIsInstance<arcanum.api.Ability.Static>()
-                .flatMap { it.mechanics.filterIsInstance<arcanum.api.Mechanic.OpeningHandReveal>() }.firstOrNull()?.let { id to it.instructions }
+                .flatMap { static -> static.mechanics.filterIsInstance<arcanum.api.Mechanic.OpeningHandReveal>().map { said(static, it.instructions) } }.firstOrNull()?.let { id to it }
         }
         if (reveals.isNotEmpty()) {
             val chosen = act.chooseObjects(player, null, reveals.map { it.first }, 0, reveals.size, "Reveal any of these from your opening hand (CR 103.6b)")
             if (chosen.isNotEmpty()) act.record(Change.Happened(GameEvent.Revealed(player, chosen)))
             reveals.filter { it.first in chosen }.forEach { (card, instructions) ->
-                val cause = arcanum.engine.action.Cause(player, card, key = "opening-hand:$card")
-                arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(act, cause, arcanum.engine.state.Bindings.EMPTY, null), instructions.steps)
+                val cause = arcanum.engine.action.Cause(player, card, key = "opening-hand:$card", says = instructions)
+                arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(act, cause, arcanum.engine.state.Bindings.EMPTY, null), instructions.instructions.steps)
             }
         }
         return stage.copy(done = stage.done + player)
@@ -469,12 +469,14 @@ internal object Setup {
     }
 
     /** CR 103.5b: the cards in [player]'s hand with an action they may take any time they could mulligan, and its instructions. */
-    private fun mulliganActions(act: Act, player: PlayerId): List<Pair<ObjectId, arcanum.api.Instructions>> =
+    private fun mulliganActions(act: Act, player: PlayerId): List<Pair<ObjectId, arcanum.api.Ability.Spell>> =
         act.state.player(player).hand.flatMap { id ->
             act.view()[id]?.characteristics?.abilities.orEmpty().mapNotNull { (it.ability as? arcanum.api.Ability.Static) }
-                .flatMap { it.mechanics.filterIsInstance<arcanum.api.Mechanic.WhenYouCouldMulligan>() }
-                .map { id to it.instructions }
+                .flatMap { static -> static.mechanics.filterIsInstance<arcanum.api.Mechanic.WhenYouCouldMulligan>().map { id to said(static, it.instructions) } }
         }
+
+    /** [instructions] with [static]'s words, which their questions are asked in ([arcanum.engine.action.Cause.says]). */
+    private fun said(static: arcanum.api.Ability.Static, instructions: arcanum.api.Instructions) = arcanum.api.Ability.Spell(instructions, text = static.text)
 
     /** Mulligans that count towards cards put on the bottom and the limit (CR 103.5c: the first is free in multiplayer). */
     private fun counted(taken: Int, free: Boolean): Int = if (free) (taken - 1).coerceAtLeast(0) else taken
@@ -507,8 +509,8 @@ internal object Setup {
             labels.zip(uses.map { it.first }).toMap()) else KEEP
         labels.indexOf(choice).takeIf { it >= 0 }?.let { i ->
             val (card, instructions) = uses[i]
-            val cause = arcanum.engine.action.Cause(player, card, key = "mulligan-action:$card")
-            arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(act, cause, arcanum.engine.state.Bindings.EMPTY, null), instructions.steps)
+            val cause = arcanum.engine.action.Cause(player, card, key = "mulligan-action:$card", says = instructions)
+            arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(act, cause, arcanum.engine.state.Bindings.EMPTY, null), instructions.instructions.steps)
             return SetupStage.Declare(m)
         }
         require(choice == KEEP || (choice == MULLIGAN && canMulligan)) { "Answer $KEEP or $MULLIGAN" }

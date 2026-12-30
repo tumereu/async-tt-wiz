@@ -1,0 +1,1 @@
+2: When a spell cast with flashback or jump-start would also be exiled by another effect that then returns it to your hand, you now choose which exile applies.

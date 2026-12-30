@@ -271,6 +271,13 @@ sealed interface Mechanic {
      * as the ability's controller. One requirement per instance, however many creatures attack. */
     @Serializable @SerialName("must-attack-with-a-creature") data class MustAttackWithACreature(val target: Recipients) : Mechanic
     @Serializable @SerialName("must-block") data class MustBlock(val attackers: ObjectFilter) : Mechanic
+    // frf chunk 10h
+    /** "You choose how those creatures block" (Brutal Hordechief), on the players whose creatures those are ("creatures your opponents control":
+     * your opponents): the effect's controller, not the affected player, chooses which of the affected player's creatures block and what each of
+     * them blocks (CR 509.1a), each time that player declares blockers while the effect lasts. Only who chooses changes: the restrictions and
+     * requirements bind the declaration as ever (CR 509.1b, c), a cost to block is the affected player's to pay or not (CR 509.1c, d), and the
+     * creatures' controller stays the defending player (CR 802.4a). Of several, the latest works; one whose controller has left the game doesn't. */
+    @Serializable @SerialName("you-choose-their-blocks") data object YouChooseTheirBlocks : Mechanic
     /** "Must be blocked if able": a requirement that at least one creature blocks it, when one can (CR 509.1c). */
     @Serializable @SerialName("must-be-blocked") data object MustBeBlocked : Mechanic
     // emn

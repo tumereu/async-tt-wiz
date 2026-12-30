@@ -199,6 +199,13 @@ sealed interface AbilityOrigin {
         override val key: String get() = if (card == null) "p$face.$index" else "p$face.$index@$card"
     }
 
+    // cr 54
+    /** In the rules text of a card spliced onto the spell, the ability at [index] of those the spell has by it besides its instructions (CR 702.47c, 612.10;
+     * [arcanum.api.Instructions.splicedAbilities]). */
+    @Serializable @SerialName("spliced") data class Spliced(val index: Int) : AbilityOrigin {
+        override val key: String get() = "s$index"
+    }
+
     /** From keyword ability [keyword]'s expansion ([arcanum.api.KeywordExpansions]), at [index]. */
     @Serializable @SerialName("expansion") data class Expansion(val keyword: AbilityOrigin, val index: Int) : AbilityOrigin {
         override val key: String get() = "${keyword.key}/x$index"

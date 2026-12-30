@@ -82,6 +82,36 @@ class EngineCombatTest {
         assertTrue(blocked.life.isEmpty())
     }
 
+    /** [card]'s engine definition has: "Creatures your opponents control block each combat if able, and you choose how those creatures block." */
+    private fun commandsBlocks(state: GameState, card: String) {
+        val obj = table.obj(card)
+        val o = state.objects.getValue(obj)
+        val face = o.definition!!.faces.single()
+        val opponents = arcanum.api.Players.Each(arcanum.api.PlayerFilter.Opponent)
+        val theirs = arcanum.api.ObjectFilter.And(listOf(arcanum.api.ObjectFilter.Type(arcanum.api.CardType.Creature), arcanum.api.ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.Opponent)))
+        state.setup.objects[obj] = o.copy(definition = o.definition!!.copy(faces = listOf(face.copy(abilities = face.abilities +
+            Ability.Static(listOf(Mechanic.MustBlock(arcanum.api.ObjectFilter.Any)), Affected.Objects(Objects.Each(theirs))) +
+            Ability.Static(listOf(Mechanic.YouChooseTheirBlocks), Affected.Players(opponents))))))
+    }
+
+    // CMB-108 (CR 509.1a, c): the attacker chooses the defender's blocks: the declaration is hers, over his creatures, each of which has to block; it is made
+    // as his, and then the game is as after blocks of his own
+    @Test fun theAttackerChoosesTheDefendersBlocks() {
+        val (brute, bear) = table.put(alice, Zone.Battlefield, "Ironhide Brute", "Stout Bear")
+        val (ogre, second) = table.put(bob, Zone.Battlefield, "Hill Ogre", "Stout Bear")
+        val start = table.state().also { commandsBlocks(it, brute) }
+        val blocking = toBlockers(declaredAttackers(listOf(LaneAttack(brute), LaneAttack(bear)), start))
+        val choices = CombatFlow.choices(run(blocking))
+        assertEquals(listOf(alice, bob, bob), listOf(choices.declaring, choices.creaturesOf, choices.side))
+        assertEquals(setOf(ogre, second), choices.blocks.keys)
+        assertEquals(setOf(ogre, second), choices.must)
+        assertEquals(alice, SharedFlow.of(blocking, table.board(blocking), "game", table::seed).declaring)
+        assertNotNull(CombatFlow.blockRefusal(run(blocking), listOf(LaneBlock(ogre, bear))), "his Bear can block too")
+        val declared = run(blocking).also { CombatFlow.declareBlockers(it, listOf(LaneBlock(ogre, bear), LaneBlock(second, bear))) }.working
+        assertEquals(listOf(PlayerId(bob), PlayerId(bob)), declared.combat!!.blockers.map { it.player })
+        assertEquals(CombatChoices.NONE, CombatFlow.choices(run(declared)))
+    }
+
     // CMB-031 (CR 509.1a): a blocker blocking two attackers is one copy in the pair of the first attacker it blocks, also
     // blocking the other's pair; STK-034 (I-D33): the defender's division of that blocker's damage given early is applied
     // when its decision opens
@@ -138,6 +168,31 @@ class EngineCombatTest {
         assertEquals(inOrder, Divisions.inOrder(open, listOf(blocker, walker)))
         assertEquals(inOrder, Divisions.inOrder(open, listOf(walker, blocker)))
         assertEquals(inOrder, open.suggested)
+    }
+
+    // STK-033 (CR 702.19b, c): a planeswalker that is a creature blocking the attacker trampling over it gets damage as any blocker does, before the
+    // others have lethal damage
+    @Test fun aPlaneswalkerBlockingItsAttackerIsDividedToAsABlocker() {
+        Cards.invent("Lone Vigilant", "{4}{W}", "Planeswalker — Keeper", "[+1]: You gain 1 life.", loyalty = "2")
+        // "Planeswalkers you control are 4/4 creatures in addition to their other types."
+        Cards.define("Vigil Awakening", arcanum.api.CardDefinition(arcanum.api.Layout.Normal, listOf(arcanum.api.FaceDefinition("Vigil Awakening",
+            types = listOf(arcanum.api.CardType.Enchantment), abilities = listOf(Ability.Static(listOf(Mechanic.SetTypes(add = listOf(arcanum.api.CardType.Creature)),
+                Mechanic.SetPowerToughness(arcanum.api.Value.Fixed(4), arcanum.api.Value.Fixed(4))), affects = Affected.Objects(Objects.Each(arcanum.api.ObjectFilter.And(listOf(
+                    arcanum.api.ObjectFilter.Type(arcanum.api.CardType.Planeswalker), arcanum.api.ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.You)))))))))))
+        Cards.invent("Horned Trampler", "{4}{G}", "Creature — Beast",
+            "Trample over planeswalkers (This creature can deal excess combat damage to the controller of the planeswalker it's attacking.)", "8/8")
+        val (charger) = table.put(alice, Zone.Battlefield, "Horned Trampler")
+        val (ogre, keeper) = table.put(bob, Zone.Battlefield, "Hill Ogre", "Lone Vigilant", "Vigil Awakening")
+        table.update(keeper) { it.copy(counters = listOf(CounterEntry(CounterKind.Loyalty, 2, 1))) }
+        val blocking = toBlockers(declaredAttackers(listOf(LaneAttack(charger, keeper))))
+        val declared = run(blocking).also { CombatFlow.declareBlockers(it, listOf(LaneBlock(ogre, charger), LaneBlock(keeper, charger))) }.working
+        val open = assertNotNull(CombatFlow.division(run(passUntil(declared) { it.pending != null })))
+        val blocker = MtgRef.Card(ogre, 0)
+        val walker = open.lethal.keys.single { (it as? MtgRef.Card)?.cardId == keeper }
+        assertNull(open.walker)
+        assertEquals(mapOf(blocker to 3, walker to 4), open.lethal)
+        assertNull(Divisions.refusal(open, mapOf(blocker to 2, walker to 6)))
+        assertNotNull(Divisions.refusal(open, mapOf(blocker to 2, walker to 5, MtgRef.Player(bob) to 1)))
     }
 
     // CMB-050, CMB-088, CMB-089 (owner playtest 2026-11-10; CR 510.2, 702.15b): the combat damage dealt stays readable until the combat ends:

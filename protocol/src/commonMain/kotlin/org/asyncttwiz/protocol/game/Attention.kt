@@ -18,8 +18,19 @@ object Attention {
         state.pending?.let { return Host.decider(state, it.decision.player) }
         state.priority.holder?.let { return Host.decider(state, it) }
         if (!state.started) return null
-        return state.players.firstOrNull { p ->
-            !p.lost && Engine.options(state, p.id, EnginePreferences.of(state)).any { it is Input.DeclareAttackers || it is Input.DeclareBlockers }
-        }?.id
+        return state.players.firstOrNull { p -> !p.lost && declarations(state, p.id).isNotEmpty() }?.let { Host.decider(state, it.id) }
     }
+
+    /** The declarations of attackers or blockers [player] chooses from now: their own, or those of the player whose they are to choose
+     * ([Host.decider]; CMB-108: "you choose how those creatures block"); empty when none is awaited or another player chooses it. */
+    fun declarationsBy(state: GameState, player: PlayerId): List<Input> =
+        state.players.filter { !it.lost }.flatMap { p ->
+            declarations(state, p.id).let { all -> if (all.isNotEmpty() && Host.decider(state, p.id) == player) all else emptyList() } }
+
+    /** Who chooses [player]'s blocks now when they don't themselves (CMB-108), or null. */
+    fun blocksChosenFor(state: GameState, player: PlayerId): PlayerId? =
+        Host.decider(state, player).takeIf { it != player && declarations(state, player).any { d -> d is Input.DeclareBlockers } }
+
+    private fun declarations(state: GameState, player: PlayerId): List<Input> =
+        Engine.options(state, player, EnginePreferences.of(state)).filter { it is Input.DeclareAttackers || it is Input.DeclareBlockers }
 }

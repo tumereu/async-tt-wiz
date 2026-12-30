@@ -176,7 +176,7 @@ class FrfChunk04aConditionsAndDamageTest {
         ) parsesTo abilities(
             Keyword.Flying,
             triggered(stepBegins(TurnStep.End, PlayerFilter.Opponent),
-                Step.Choose(Choice.Objects(theirs, n(0), n(2)), bind = "kept", chooser = Players.EventPlayer, text = "Choose up to two creatures you control."),
+                Step.Choose(Choice.Objects(theirs, n(0), n(2)), bind = "kept", chooser = Players.EventPlayer, text = "Choose up to two creatures you control, then sacrifice the rest."),
                 doing(Effect.Sacrifice(Objects.Except(Objects.Each(theirs), Objects.Bound("kept"))))),
         )
     }

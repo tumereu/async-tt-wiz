@@ -126,6 +126,11 @@ class ReauditFixes12ScenariosTest {
         allPass()
         assertEquals(listOf(card(tinkerer)), decision<Decision.ChooseObjects>().options)
         playOut(tinkerer)
+        // CR 616.1e, 716.3d (frf fixes): "exile it instead" and the Adventure's own exile both replace its going to the graveyard: its controller chooses
+        val where = decision<Decision.ChooseReplacement>()
+        assertEquals(alice.id, where.player)
+        answer(arcanum.engine.decision.Answer.Replacement(where.options.single { it.text == "Exile it. You may cast it later from exile." }.index))
+        playOut()
         expect {
             alice.hand.size shouldBe 1
             alice.exile has tinkerer

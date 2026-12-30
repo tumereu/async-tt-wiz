@@ -1,0 +1,1 @@
+2: When several effects would change where a spell goes or what happens, the choice says what each one does in the words of its card. Before, some read "A replacement effect".

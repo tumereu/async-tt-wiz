@@ -48,9 +48,13 @@ object Host {
      * player's resources, 724.5a, and stay the active player, 724.3); a host lets the decider answer [player]'s decisions
      * and make their inputs, shows the decider what [visible] gives (724.4), and still lets only [player] concede (724.6)
      * and make the choices no rule or object calls for (724.5b). The controller goes on making their own decisions
-     * (724.8).
+     * (724.8). While the game waits for [player]'s declaration of blockers and an effect has another player choose it
+     * ("you choose how those creatures block", [arcanum.api.Mechanic.YouChooseTheirBlocks]), that player (or who controls
+     * them): the declaration stays [player]'s own input ([Input.DeclareBlockers.player]) and shows its chooser nothing
+     * hidden; every other choice, the costs to block among them, stays [player]'s.
      */
-    fun decider(state: GameState, player: PlayerId): PlayerId = arcanum.engine.turn.Control.decider(state, player)
+    fun decider(state: GameState, player: PlayerId): PlayerId =
+        arcanum.engine.turn.Control.decider(state, arcanum.engine.combat.Combat.blocksChooser(state, player) ?: player)
 
     /**
      * A key for finding loops of mandatory actions (CR 104.4b, 733.4): equal for two states that differ only in object

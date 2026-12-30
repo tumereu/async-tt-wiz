@@ -139,7 +139,11 @@ internal object Steps {
         try {
             // cr 46, CR 603.2, 603.10d: control of a permanent changed as an earlier instruction was followed, whatever this one does to it (after
             // the last instruction the state-based actions' check notices it)
-            if (scope.batch == null && scope.entering == null) arcanum.engine.sba.ControlChanges.notice(recorder)
+            if (scope.batch == null && scope.entering == null) {
+                arcanum.engine.sba.ControlChanges.notice(recorder)
+                // cr 54, CR 702.145c, f: and a daybound or nightbound permanent the instruction before left with the wrong face up transforms
+                arcanum.engine.turn.DayNight.atOnce(scope.act)
+            }
             if (sacrificing && step is Step.Choose) choose(scope, step, sacrificing = true) else runStep(scope, step)
         } finally {
             recorder.by = outer
@@ -231,7 +235,7 @@ internal object Steps {
             act.voting = arcanum.engine.decision.Voting(voters, votes.toList())
             // The card's "you" is the player it works for, another than the voter then
             val theirs = voter != scope.you
-            val chosen = act.chooseObjects(voter, scope.self, options, 1, 1, arcanum.engine.decision.ChoiceQuestion.vote(scope.cause.item?.ability, theirs),
+            val chosen = act.chooseObjects(voter, scope.self, options, 1, 1, arcanum.engine.decision.ChoiceQuestion.vote(scope.cause.words, theirs),
                 they = if (theirs) listOf(scope.you) else emptyList()).single()
             votes += arcanum.engine.decision.Vote(voter, chosen)
         }
@@ -258,7 +262,7 @@ internal object Steps {
     private fun mayText(scope: Scope, step: Step): String {
         // frf chunk 04b: asked after the spell that says it has resolved (a prevention effect's "you may", CR 615.5): the step has its words
         (step as? Step.May)?.text?.let { return it }
-        val ability = scope.cause.item?.ability
+        val ability = scope.cause.words
         // A printed "you may cast" of an ability without text of its own (an overloaded spell's "each" version) names the card too, never
         // the stand-in "You may: cast"
         if (!arcanum.engine.decision.Texts.printedMay(ability, step) || arcanum.engine.decision.Texts.of(ability) == null)
@@ -368,7 +372,14 @@ internal object Steps {
             // dtk fixes 5: a number named before the tokens ([Step.BindValue]) is found with their number
             val creating = step.steps.takeWhile { createsToken(it) || it is Step.BindValue }.dropLastWhile { it is Step.BindValue }
             if (creating.isNotEmpty()) together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, creating) }; it.batch = null } }
-            val rest = step.steps.drop(creating.size)
+            // cr 53, CR 608.2f, h, 603.2c: counters put on each are put on them all at once, as one event, every number worked out before any is put
+            val putting = step.steps.drop(creating.size).takeWhile(::putsCounters)
+            putting.forEach { s ->
+                val there = scopes.filterNot { gone(it, step) }
+                val each = there.map { sc -> (if (s is Step.If) (if (sc.holds(s.condition)) s.then else s.otherwise) else listOf(s)).map { Effects.asResolvesNow(sc, it) } }
+                scope.act.recorder.countersTogether { there.forEachIndexed { i, sc -> askingFor(sc, step.bind, scopes) { run(sc, each[i]) } } }
+            }
+            val rest = step.steps.drop(creating.size + putting.size)
             // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it
             val first = rest.firstOrNull()?.let { s -> scopes.map { Effects.asResolvesNow(it, s) } }.orEmpty()
             if (rest.isNotEmpty()) scopes.forEachIndexed { i, sc ->
@@ -388,6 +399,13 @@ internal object Steps {
     /** cr 29, CR 104.5, 800.4a: whether the player this [scope] of the loop [step] over players is for has lost, and so left, since it began. */
     private fun gone(scope: Scope, step: Step.ForEach): Boolean = step.each is Each.Players &&
         (scope.names[step.bind] as? NamedValue.Players)?.ids?.singleOrNull()?.let { scope.act.state.player(it).lost } == true
+
+    /** Whether [step] is one instruction to put counters, or that where a condition holds. */
+    private fun putsCounters(step: Step): Boolean = when (step) {
+        is Step.Do -> step.effect is Effect.PutCounters
+        is Step.If -> (step.then + step.otherwise).isNotEmpty() && listOf(step.then, step.otherwise).all { it.size <= 1 && it.all { s -> (s as? Step.Do)?.effect is Effect.PutCounters } }
+        else -> false
+    }
 
     /** Whether [step] only creates tokens, or only may. */
     private fun createsToken(step: Step): Boolean = when (step) {
@@ -575,7 +593,7 @@ internal object Steps {
             is Choice.CardName -> NamedValue.Name(choice.from?.let { among ->
                 val cards = e.objects(among)
                 val (options, others) = cards.partition { e.matches(choice.filter, it) }
-                val card = act.chooseObjects(chooser, source, options, 1, 1, step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, step),
+                val card = act.chooseObjects(chooser, source, options, 1, 1, step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause, step),
                     others = others, among = true).singleOrNull() ?: return
                 act.chooseOption(chooser, source, e.namesOf(card).ifEmpty { return })
             } ?: act.chooseCardName(chooser, source, choice.filter))
@@ -610,7 +628,7 @@ internal object Steps {
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options && !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     act.state.obj(it)?.zone.let { z -> z != null && z != arcanum.api.Zone.Battlefield && z != arcanum.api.Zone.Stack } }.distinct()
                 val chosen = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
-                    step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, step), hidden, others, among = from != null,
+                    step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause, step), hidden, others, among = from != null,
                     // iko: "they" in the question's words is another player than the chooser (Mythic Reckoning's "you choose … for each player")
                     they = step.they?.let { scope.players(it) }.orEmpty())
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }
@@ -702,7 +720,7 @@ internal object Steps {
         val cost = step.cost?.let { Costs.spelledOut(scope, it) }
         step.payerBind?.let { scope.bind(it, NamedValue.Players(listOf(payer))) }
         return if (cost != null) {
-            val text = arcanum.engine.decision.Texts.pay(scope.cause.item?.ability, "Pay ${Costs.describe(cost)}?")
+            val text = arcanum.engine.decision.Texts.pay(scope.cause.words, "Pay ${Costs.describe(cost)}?")
             // I-D18: whether cards only the payer sees decide if it can be paid (filled in first when unknown)
             val hidden = Costs.hiddenDecides(scope, payer, cost)
             val payable = Costs.canPay(scope, payer, cost)
@@ -817,7 +835,7 @@ internal object Steps {
 
     /** Runs "as enters" [steps] of replacement [r] for [move] (CR 614.12); null when it no longer enters. */
     fun asEnters(act: Act, r: Replacement, move: PlannedMove, steps: List<Step>, seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
-        val cause = Cause(r.controller, move.id, key = "enters:${move.id}")
+        val cause = Cause(r.controller, move.id, key = "enters:${move.id}", says = arcanum.engine.action.Replacements.says(r, steps))
         val scope = Scope(act, cause, r.names, null, entering = move, seen = seen)
         run(scope, steps)
         return scope.entering

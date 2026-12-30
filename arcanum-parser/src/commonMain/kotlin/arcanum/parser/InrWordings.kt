@@ -72,7 +72,7 @@ internal object Inr {
     // iko chunk 06a: Lukka, Coppercoat Outcast: "Each creature you control deals damage equal to its power to each opponent."
     // thb chunk 08b: also "Each tapped creature deals damage to itself equal to its power." (read as "… equal to its power to itself")
     // war chunk 05: Sarkhan the Masterless: "each Dragon you control deals 1 damage to that creature." (after a trigger's comma)
-    val EACH_DEALS_POWER_TO_THAT = Regex("""[Ee]ach (.+?) deals (?:damage equal to its power|(\d+) damage) to (that creature|each opponent|itself|target .+)\.""")
+    val EACH_DEALS_POWER_TO_THAT = Regex("""[Ee]ach (.+?) deals (?:damage equal to its power|(\d+) damage) to (that creature|each opponent|itself|target .+|[^,.]+)\.""") // ths chunk 05: this object
     val EACH_DEALS_DAMAGE_TO_ITSELF_EQUAL_TO_POWER = Regex("""Each (.+?) deals damage to itself equal to its power\.""")
     // inr chunk 08: Tree of Perdition (CR 701.12g)
     val EXCHANGE_LIFE_WITH_SELF_PT = Regex("""Exchange (target opponent's|target player's|your) life total with (.+)'s (power|toughness)\.""")

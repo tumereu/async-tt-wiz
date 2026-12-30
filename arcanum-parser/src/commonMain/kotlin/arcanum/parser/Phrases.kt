@@ -34,6 +34,8 @@ internal object Numbers {
         "eighteen" to 18, "nineteen" to 19,
         // gtc chunk 09
         "twenty" to 20,
+        // ths chunk 05: "can block an additional ninety-nine creatures each combat"
+        "ninety-nine" to 99,
         // hob chunk 10
         "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15)
     /** isd chunk 01: every counted number word above, for a regex alternation ("thirteen tapped 2/2 … tokens"). */

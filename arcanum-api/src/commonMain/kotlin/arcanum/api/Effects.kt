@@ -300,6 +300,10 @@ sealed interface Effect {
          * up to the amount left of each damage event goes to [redirectTo], the rest stays. It does nothing while [to] or [redirectTo]
          * isn't a creature, planeswalker or battle on the battlefield, or a player in the game (CR 614.9). Fixed as it resolves. */
         val redirectTo: Recipients? = null,
+        // ths
+        /** True: only combat damage, false: only noncombat damage, null: any ("the next 1 combat damage", CR 510.2); other damage passes and
+         * leaves the shield's amount as it is. */
+        val combat: Boolean? = null,
     ) : Effect
     /** Remove [objects] from combat (CR 506.4). */
     @Serializable @SerialName("remove-from-combat") data class RemoveFromCombat(val objects: Objects) : Effect

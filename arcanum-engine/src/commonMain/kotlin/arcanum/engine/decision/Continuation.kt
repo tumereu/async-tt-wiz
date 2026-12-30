@@ -255,6 +255,12 @@ sealed interface TurnAction {
     /** ktk fixes: a player chooses which of the effects that would skip their turn or step does (CR 614.10, 616.1): the game's moving on from the
      * step that ended, redone with the [answers] so far. [passed]: the turn has begun without these steps, and only their skips are chosen. */
     @Serializable @SerialName("skip-choice") data class Skip(val answers: List<Answer> = emptyList(), val passed: List<TurnStep> = emptyList()) : TurnAction
+    /** jou chunk 05: as a step ends, players with several effects that say what the unspent mana they would lose becomes instead choose which applies (CR 106.4,
+     * 616.1): the step's end redone with the [answers] so far. [afterPriority]: players had priority in the step; [endingTurn]: an effect ends the
+     * turn with it (CR 725.1d). */
+    @Serializable @SerialName("unspent-mana-choice") data class UnspentMana(
+        val answers: List<Answer> = emptyList(), val afterPriority: Boolean = false, val endingTurn: Boolean = false,
+    ) : TurnAction
 }
 
 /** [amount] combat damage from [source] assigned to [target]. */

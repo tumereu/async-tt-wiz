@@ -536,8 +536,10 @@ sealed interface Effect {
      * the exiled card's memory under the haunt keyword's id ("the creature it haunts" is [Objects.LinkedTo] haunt). */
     @Serializable @SerialName("haunt") data class Haunt(val card: Objects, val creature: Objects) : Effect
     @Serializable @SerialName("emblem") data class CreateEmblem(val abilities: List<Ability>, val players: Players) : Effect
-    /** A keyword action; [bind] names what it acted on ("the beheld card", "the evidence collected"). */
-    @Serializable @SerialName("keyword-action") data class Action(val action: KeywordAction, val bind: String? = null) : Effect
+    /** A keyword action; [bind] names what it acted on ("the beheld card", "the evidence collected"). The player performing the instructions does it: the
+     * controller, or the player a loop over players or a "may" is at ("each player investigates"). [by]: the player who does it where the text names
+     * another ("each opponent may discard a card. If they don't, you incubate 2", CR 608.2c). */
+    @Serializable @SerialName("keyword-action") data class Action(val action: KeywordAction, val bind: String? = null, val by: Players? = null) : Effect
     /** [objects]'s class level becomes [level] (CR 717.2a); a level is a designation any permanent can have (717.2b). */
     @Serializable @SerialName("set-class-level") data class SetClassLevel(val objects: Objects, val level: Int) : Effect
     /** "Unlock a locked door of [objects]" (CR 709.5f): for each of [objects] with a locked half, [chooser] chooses one of

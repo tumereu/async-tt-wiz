@@ -122,7 +122,13 @@ internal object Payment {
             paidWith = paid.second
         } else if (uses.isNotEmpty()) refuse("Nothing to pay with mana")
         // mkm fix: a secret choice is revealed first, while its source is still there to keep it (costs are paid in any order, CR 601.2h)
-        Costs.events(total.parts.sortedBy { it.part !is CostPart.RevealChoice }) { it.part }.forEach { payParts(act, plan, it, bound, snapshots) }
+        // cr 55, CR 601.2h: what another part taps before a part that takes a tapped permanent
+        val tapsFirst = total.parts.any { Costs.takesTapped(it.part) }
+        Costs.events(total.parts.sortedBy { kp -> when {
+            kp.part is CostPart.RevealChoice -> 0
+            tapsFirst && (kp.part == CostPart.TapSelf || kp.part is CostPart.TapObjects) -> 1
+            else -> 2
+        } }) { it.part }.forEach { payParts(act, plan, it, bound, snapshots) }
         // tla: paying a waterbend cost is waterbending, however it was paid (CR 701.67c)
         if (total.waterbends) recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Waterbend, plan.player)))
         // blb: each forage paid (its parts' keys carry it, Costs.total) is a forage (CR 701.61a)

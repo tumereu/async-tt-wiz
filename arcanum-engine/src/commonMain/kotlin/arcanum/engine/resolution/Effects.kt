@@ -652,7 +652,11 @@ internal object Effects {
                 arcanum.engine.soulbond.Soulbond.pair(act, scope.actor, scope.self, first, scope.affected(effect.with))
             }
             is Effect.CreateEmblem -> scope.players(effect.players).forEach { p -> createEmblem(scope, p, effect.abilities) }
-            is Effect.Action -> keywordAction(scope, effect.action, effect.bind)
+            is Effect.Action -> {
+                // cr 55, CR 608.2c, 701.53a, 701.54a: "you incubate 2" said of each opponent's choice is done by the controller
+                val doer = effect.by?.let { scope.players(it).firstOrNull() ?: return } ?: scope.actor
+                Steps.withActor(scope, doer) { keywordAction(scope, effect.action, effect.bind) }
+            }
             // CR 709.5f: the chooser picks a locked door of each (or the door named)
             is Effect.UnlockDoor -> {
                 val unlocked = onBattlefield(scope, effect.objects).filter { id ->
@@ -1403,7 +1407,8 @@ internal object Effects {
             if (Zone.Library in zones && before == null) act.record(Change.Happened(GameEvent.Searched(searcher, owner)))
             zones.forEach { z -> scope.bind(Evaluator.SEARCHED_PREFIX + (effect.bind ?: "") + ":" + z, NamedValue.Number(1)) }
             val e = scope.eval()
-            var options = cards.filter { it !in before?.found.orEmpty() && e.matches(effect.filter, it) && !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) }
+            var options = cards.filter { it !in before?.found.orEmpty() && e.matches(effect.filter, it) && !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
+                (!effect.differentNames || e.canDiffer(arcanum.api.SharedQuality.Name, it)) }
             val max = scope.value(effect.max).coerceAtLeast(0) // cr 30, CR 107.1b
             val least = effect.min?.let { scope.value(it) } ?: max
             val quantityOnly = effect.filter == ObjectFilter.Any || effect.filter == ObjectFilter.Category(arcanum.api.ObjectCategory.Card)
@@ -1414,9 +1419,11 @@ internal object Effects {
                     else -> true
                 }
             }
-            // of cards that must differ, one of each name or number
-            fun kind(id: ObjectId): Any? = if (effect.differentNames) e.characteristics(id)?.name else effect.differentIn?.let { e.property(it, id) } ?: id
-            val min = if (effect.totalAtMost != null) 0 else minOf(least, max, mustFind.distinctBy(::kind).size)
+            // of cards that must differ, one of each number, or as many as have no name in common (cr 55, CR 201.2a, b, 709.4a)
+            fun kind(id: ObjectId): Any = effect.differentIn?.let { e.property(it, id) } ?: id
+            fun alike(a: ObjectId, b: ObjectId) = kind(a) == kind(b) || effect.differentNames && e.shares(arcanum.api.SharedQuality.Name, a, b)
+            val min = if (effect.totalAtMost != null) 0 else minOf(least, max,
+                if (effect.differentNames) e.mostDiffering(arcanum.api.SharedQuality.Name, mustFind) else mustFind.distinctBy(::kind).size)
             // cr 43 (owner, 2026-12-24), CR 701.23a: a search looks at every card in the zone: those of another player's library or hand, which
             // the searcher can't look at otherwise, are shown beside the choice, also when nothing there can be found or what is found is in
             // another searched zone and nothing is asked ([GameEvent.ChosenWithoutAsking]). Their own library needs no showing
@@ -1425,14 +1432,12 @@ internal object Effects {
                 arcanum.engine.decision.Texts.sentence(scope.cause, "search", "Search"),
                 others = if (shows) cards - options.toSet() else emptyList(), among = shows)
             if (min > 0 && chosen.size < least) {
-                val kinds = chosen.map(::kind)
-                require(mustFind.all { kind(it) in kinds }) { "A matching card in a public zone must be found (CR 701.23b)" }
+                require(mustFind.all { id -> chosen.any { alike(id, it) } }) { "A matching card in a public zone must be found (CR 701.23b)" }
             }
             if (Zone.Library in zones) act.searches = act.searches - listOfNotNull(before).toSet() +
                 arcanum.engine.decision.LibrarySearch(searcher, owner, before?.found.orEmpty() + chosen)
             if (effect.differentNames) {
-                val names = chosen.map { e.characteristics(it)?.name }
-                require(names.distinct().size == names.size) { "The cards must have different names" }
+                require(e.allDiffer(arcanum.api.SharedQuality.Name, chosen)) { "The cards must have different names" }
             }
             // dmu: "with different powers" (D32: a rule-breaking answer is refused)
             effect.differentIn?.let { property ->
@@ -1591,36 +1596,19 @@ internal object Effects {
         // CR 608.2f: "each player creates …" creates every player's tokens at once, one event
         // afr chunk 08: counters the tokens enter with, by the effect itself (CR 122.6)
         val withCounters = effect.counters.map { it.kind to e.value(it.amount) }.filter { it.second > 0 }
-        val requests = scope.players(effect.controller).map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks) }
         // CR 508.4: with "attacking" alone each token's controller chooses what it attacks, as it is created
         val chosen = effect.attacking == arcanum.api.AttackTarget.Chosen
-        val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, requests.firstOrNull()?.controller ?: scope.actor) }
+        val players = scope.players(effect.controller)
+        val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, players.firstOrNull() ?: scope.actor) }
+        val attacks: ((PlayerId) -> TargetRef?)? = if (chosen) { p -> chosenAttackTarget(act, p, scope.self) } else attacking?.let { to -> { _ -> to } }
+        val requests = players.map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks) }
         val batch = scope.batch
         if (batch != null) {
             // "for each …, create …": created with the other tokens of the loop, as one event; bound when they are
-            batch += Batched(scope, emptyList(), null, tokens = requests, tokenBind = effect.bind, attacking = attacking, attackChosen = chosen)
+            batch += Batched(scope, emptyList(), null, tokens = requests, tokenBind = effect.bind)
             return
         }
-        tokensCreated(scope, Actions.createTokensTogether(act, scope.cause, requests).flatten(), attacking, effect.bind, chosen)
-    }
-
-    /** After tokens [created] were created: those created attacking [attacking] attack it, or with [attackChosen] what their controller
-     * chooses (CR 508.4); [bind] names them. */
-    internal fun tokensCreated(scope: Scope, created: List<ObjectId>, attacking: TargetRef?, bind: String?, attackChosen: Boolean = false) {
-        val act = scope.act
-        if (attacking != null || attackChosen) tokensAttack(act, created) { id -> attacking ?: chosenAttackTarget(act, act.controllerOf(id) ?: scope.actor, scope.self) }
-        scope.bind(bind, NamedValue.Objects(created))
-    }
-
-    /** Tokens [created] entered attacking what [target] says of each (CR 508.4), where one still can ([arcanum.engine.combat.Combat.canEnterAttacking]). */
-    internal fun tokensAttack(act: arcanum.engine.action.Act, created: List<ObjectId>, target: (ObjectId) -> TargetRef?) {
-        // trk: a token a replacement already had enter attacking stays as it is
-        val already = (act.state.combat ?: return).attackers.map { it.id }.toSet()
-        val attackers = created.filter { it !in already }.mapNotNull { id ->
-            target(id)?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }?.let { arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, it) }
-        }
-        val combat = act.state.combat
-        if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
+        scope.bind(effect.bind, NamedValue.Objects(Actions.createTokensTogether(act, scope.cause, requests).flatten()))
     }
 
     /** emn chunk 05: the double-faced permanent [id] transforms (CR 701.27a), by an effect or by day and night: its other face up, a new timestamp
@@ -2467,7 +2455,7 @@ internal object Effects {
             Actions.putCounters(act, scope.cause.copy(controller = p), TargetRef.Object(id), CounterKind.PowerToughness(1, 1), n) > 0 }.map { it.second }.toSet()
         val values = Actions.tokenValues(act, scope.eval(), KeywordExpansions.enduredSpirit(Value.Fixed(n)))
         val spirits = enduring.filter { it.second.single() !in got }.groupBy { it.first }.map { (p, theirs) -> Actions.TokenRequest(values!!, theirs.size, p) }
-        if (spirits.isNotEmpty()) tokensCreated(scope, Actions.createTokensTogether(act, scope.cause, spirits).flatten(), null, null)
+        if (spirits.isNotEmpty()) Actions.createTokensTogether(act, scope.cause, spirits)
         enduring.forEach { (p, ids) -> act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Endure, p, ids))) }
     }
 

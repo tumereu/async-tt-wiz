@@ -1019,7 +1019,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     // cr 40
     /** The most of [ids] that all differ in [quality] ([allDiffer]): one with both names of a fully unlocked Room is one object, and can't be counted
      * together with one that has either of them (CR 201.2b). */
-    private fun mostDiffering(quality: SharedQuality, ids: List<ObjectId>): Int {
+    internal fun mostDiffering(quality: SharedQuality, ids: List<ObjectId>): Int {
         val able = ids.distinct().filter { canDiffer(quality, it) }.let { all -> if (quality == SharedQuality.Name) all.distinctBy { namesOf(it).toSet() } else all }
         val sharing = able.associateWith { id -> able.filter { it != id && shares(quality, id, it) }.toSet() }
         fun most(left: Set<ObjectId>): Int {

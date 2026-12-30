@@ -1,0 +1,1 @@
+3: A transformed or melded creature that an Aura turns into a copy has the copy's mana value.

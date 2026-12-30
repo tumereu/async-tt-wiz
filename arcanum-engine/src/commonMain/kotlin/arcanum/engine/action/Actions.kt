@@ -2142,12 +2142,15 @@ internal object Actions {
      *
      * [defaultController]: with [fromSpellCopy], the player who put the copy on the Stack, its owner, when another gained control of it
      * ([PlannedMove.defaultController]).
+     *
+     * [attacking], [memory]: as in [TokenRequest].
      */
     fun createTokens(
         act: Act, cause: Cause, values: arcanum.engine.state.CopiableValues, count: Int, controller: PlayerId, tapped: Boolean = false,
         attachTo: TargetRef? = null, fromSpellCopy: arcanum.engine.state.CastFacts? = null, withCounters: List<Pair<CounterKind, Int>> = emptyList(),
-        defaultController: PlayerId? = null,
-    ): List<ObjectId> = createTokensTogether(act, cause, listOf(TokenRequest(values, count, controller, tapped, attachTo, withCounters, defaultController)), fromSpellCopy).single()
+        defaultController: PlayerId? = null, attacking: ((PlayerId) -> TargetRef?)? = null, memory: Bindings = Bindings.EMPTY,
+    ): List<ObjectId> = createTokensTogether(act, cause, listOf(TokenRequest(values, count, controller, tapped, attachTo, withCounters, defaultController,
+        attacking = attacking, memory = memory)), fromSpellCopy).single()
 
     /** One creation of [count] tokens with [values] under [controller]'s control, for [createTokensTogether]. */
     class TokenRequest(
@@ -2155,6 +2158,11 @@ internal object Actions {
         val attachTo: TargetRef? = null, val withCounters: List<Pair<CounterKind, Int>> = emptyList(), val defaultController: PlayerId? = null,
         /** akh chunk 04: the marks each token has as it is created (embalmed, CR 702.128b), before the replacements of its entering (CR 614.12). */
         val marks: List<arcanum.api.ObjectMark> = emptyList(),
+        // cr 55
+        /** For tokens created attacking (CR 508.4): what each one attacks, asked with its controller once for each token. */
+        val attacking: ((PlayerId) -> TargetRef?)? = null,
+        /** What a permanent spell keeps for the permanent it becomes, of the spell a copy of one was (CR 400.7d, 707.10). */
+        val memory: Bindings = Bindings.EMPTY,
     )
 
     /** The tokens of one [TokenRequest] as they will be created, replacements applied. */
@@ -2183,7 +2191,7 @@ internal object Actions {
         val prepared = requests.map { r ->
             // reaudit cr 16, CR 800.4b, d: no token is created under the control of a player who has left the game
             if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip,
-                owner = r.defaultController ?: r.controller, marks = r.marks)
+                owner = r.defaultController ?: r.controller, marks = r.marks, memory = r.memory)
                 ?.also { p -> skip = (p.tokens.maxOf { it.timestamp } - act.state.nextTimestamp() + 1).toInt() }
         }
         val all = stampedInTurnOrder(act, prepared.flatMap { it?.tokens.orEmpty() })
@@ -2217,24 +2225,35 @@ internal object Actions {
         val byDefault = requests.singleOrNull()?.let { r -> r.defaultController?.let { p -> all.map { t ->
             if (t.controller == r.controller) t.copy(controller = p) else t } } } ?: all
         val countersBy = prepared.flatMap { it?.countersBy.orEmpty().entries }.associate { it.key to it.value }
+        requests.forEachIndexed { i, r -> prepared[i]?.let { tokensAttack(act, cause, it, r.attacking) } }
         act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i, countersBy[o.id].orEmpty()) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
         prepared.forEach { p ->
             p ?: return@forEach
             Replacements.addLinked(act, p.linked)
         }
-        // trk: tokens entering attacking by a replacement ("instead it enters tapped and attacking"): each one's controller chooses what it
-        // attacks (CR 508.4); not declared as attackers
-        prepared.flatMap { it?.entersAttacking.orEmpty() }.forEach { id ->
-            val combat = act.state.combat ?: return@forEach
-            if (combat.attackers.any { it.id == id }) return@forEach
-            val to = arcanum.engine.resolution.Effects.chosenAttackTarget(act, act.controllerOf(id) ?: return@forEach, cause.source) ?: return@forEach
-            act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
-                listOf(arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, to)))))
-        }
         // CR 715.3a, b, 111.6: a Saga token enters with its lore counters, as a Saga card does
         sagasEnter(act, cause, all.map { it.id })
         return prepared.map { p -> p?.tokens.orEmpty().map { it.id } }
+    }
+
+    // cr 55
+    /**
+     * The tokens of [prepared] that enter attacking (CR 508.4): those a replacement has do so ("instead it enters tapped and attacking"; trk), each
+     * attacking what its controller chooses, and with [attacking] every other one what that says, where one still can
+     * ([arcanum.engine.combat.Combat.canEnterAttacking]); not declared as attackers. Recorded just before the tokens are created, as for a card
+     * ([commitMoves]), so each is attacking as it enters ("if it's attacking", CR 603.4, 702.190b).
+     */
+    private fun tokensAttack(act: Act, cause: Cause, prepared: PreparedTokens, attacking: ((PlayerId) -> TargetRef?)?) {
+        if (act.state.combat == null) return
+        fun attack(token: GameObject, target: (PlayerId) -> TargetRef?): arcanum.engine.state.Attacker? =
+            target(token.controller ?: token.owner)?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }
+                ?.let { arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, token.id, it) }
+        val attackers = prepared.tokens.filter { it.id in prepared.entersAttacking }
+            .mapNotNull { t -> attack(t) { arcanum.engine.resolution.Effects.chosenAttackTarget(act, it, cause.source) } } +
+            (if (attacking == null) emptyList() else prepared.tokens.filter { it.id !in prepared.entersAttacking }.mapNotNull { attack(it, attacking) })
+        val combat = act.state.combat
+        if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
     }
 
     // cr 48
@@ -2328,7 +2347,7 @@ internal object Actions {
     private fun prepareTokens(
         act: Act, cause: Cause, values: arcanum.engine.state.CopiableValues, count: Int, controller: PlayerId, tapped: Boolean,
         attachTo: TargetRef?, withCounters: List<Pair<CounterKind, Int>>, fromSpellCopy: arcanum.engine.state.CastFacts?, skip: Int, owner: PlayerId,
-        marks: List<arcanum.api.ObjectMark> = emptyList(),
+        marks: List<arcanum.api.ObjectMark> = emptyList(), memory: Bindings = Bindings.EMPTY,
     ): PreparedTokens? {
         if (count <= 0) return null
         act.actionsBegun++
@@ -2344,7 +2363,7 @@ internal object Actions {
             id = id, owner = owner, controller = under,
             zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = tapped,
             timestamp = timestamp, controlSince = act.state.turn.controlStarts(under), attachedTo = attachTo,
-            cast = arcanum.engine.state.castFacts(fromSpellCopy),
+            cast = arcanum.engine.state.castFacts(fromSpellCopy), linked = memory,
             // akh chunk 04: embalmed as it is created (CR 702.128b), so its own replacements of its entering see it (CR 614.12)
             marks = marks.filter { Zone.Battlefield in arcanum.api.MarkRules.of(it).zones }.distinct(),
             statuses = listOfNotNull(arcanum.engine.state.ObjectStatus.GainedInCopying(f.gained).takeIf { f.gained.isNotEmpty() },

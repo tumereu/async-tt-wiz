@@ -1156,8 +1156,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 return Question.Divide(slot.key, eval.value(divided), chosen)
             }
         }
-        // CR 601.2f–h: the total cost's choices
-        total.parts.forEach { kp ->
+        // CR 601.2f–h: the total cost's choices; cr 55: those of a part that takes a tapped permanent last, as another part may tap it ([orTappedPaying])
+        total.parts.sortedBy { Costs.takesTapped(it.part) }.forEach { kp ->
             val part = kp.part
             if (part is CostPart.OneOf) return Question.OneOf(kp.key, part, labels(part))
             // ecl: the choice is made before the parts that read it
@@ -1322,22 +1322,39 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     // cr 37
     /** [choice] for [part], a cost that takes a tapped permanent ("returning a tapped creature you control to its owner's hand", CR 702.188a), with the untapped
-     * ones that paying the mana can tap (for mana, convoke, improvise): mana abilities come before costs are paid and those are paid in any order
-     * (CR 601.2g, h), so it is tapped by the time it is returned. The payment must then tap it ([owedTaps]). */
+     * ones that another part of the cost taps ([tappedByParts]) or paying the mana can tap (for mana, convoke, improvise): mana abilities come before costs are
+     * paid and those are paid in any order (CR 601.2g, h), so it is tapped by the time it is returned. Without such a part the payment must then tap it
+     * ([owedTaps]). */
     fun orTappedPaying(part: CostPart, choice: Costs.ObjectChoice): Costs.ObjectChoice {
-        if (!Costs.takesTapped(part) || !paysMana) return choice
-        val untapped = snap.state.phasedIn.filter { it !in choice.options && snap.board.controller(it) == player && it != sourceId && snap.state.obj(it)?.tapped == false }
+        if (!Costs.takesTapped(part)) return choice
+        val byParts = tappedByParts(open = true)
+        if (!paysMana && byParts.isEmpty()) return choice
+        val untapped = snap.state.phasedIn.filter { it !in choice.options && snap.board.controller(it) == player && (it != sourceId || it in byParts) &&
+            snap.state.obj(it)?.tapped == false }
         if (untapped.isEmpty()) return choice
         val anyState = Costs.objectChoice(snap, player, if (isSpell) itemId else null, Costs.withoutTapped(part), eval, tappedByCost)?.options.orEmpty().toSet()
-        val tappable = untapped.filter { it in anyState && owedTaps(listOf(it)) != null }
+        val tappable = untapped.filter { it in anyState && (it in byParts || owedTaps(listOf(it)) != null) }
         return if (tappable.isEmpty()) choice else choice.copy(options = choice.options + tappable)
     }
 
+    // cr 55
+    /** The permanents parts of the cost tap ({T}, "tap an untapped creature you control", teamwork): those chosen for them, and with [open] those that can still be
+     * chosen for a part nothing is chosen for yet. */
+    private fun tappedByParts(open: Boolean): Set<ObjectId> = total.parts.flatMap { kp ->
+        when (val part = kp.part) {
+            CostPart.TapSelf -> listOf(sourceId)
+            is CostPart.TapObjects -> (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids
+                ?: if (!open) emptyList() else Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.takeIf { it.max != 0 }?.options.orEmpty()
+            else -> emptyList()
+        }
+    }.toSet()
+
     private val paysMana: Boolean get() = total.hasMana && manaToPay.symbols.isNotEmpty()
 
-    /** The untapped permanents chosen for a cost that takes tapped ones ([orTappedPaying]): the payment has to tap them. */
+    /** The untapped permanents chosen for a cost that takes tapped ones ([orTappedPaying]) and that no other part of it taps: the payment has to tap them. */
     private val toTap: List<ObjectId> get() = total.parts.filter { Costs.takesTapped(it.part) }
         .flatMap { (choices.names[OBJECTS + it.key] as? NamedValue.Objects)?.ids.orEmpty() }.filter { snap.state.obj(it)?.tapped == false }
+        .let { ids -> if (ids.isEmpty()) ids else ids - tappedByParts(open = false) }
 
     /** Uses of a payment, with the player's own picks [picked] and none of [removed], that tap each of [ids] for it; empty when nothing has to be tapped or the
      * picks do it, null when no payment does. */

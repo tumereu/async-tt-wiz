@@ -6973,6 +6973,33 @@ internal class Sentences(
     }
 
     /** dtk: a sentence that changes the steps before it; regexes in [Dtk]. */
+    private fun bngModify(sentence: String, steps: List<Step>): List<Step>? {
+        // bng chunk 01: "That permanent is an enchantment in addition to its other types." after putting it onto the battlefield: so as it enters
+        // (CR 611.2e), for as long as it stays (CR 611.2a), its other types kept (CR 205.1b)
+        Bng.THAT_PERMANENT_IS_ALSO.matchEntire(sentence)?.let { m ->
+            val type = Filters.CARD_TYPES[m.groupValues[1]] ?: return null
+            return lastPutEntersAs(steps, listOf(Mechanic.SetTypes(add = listOf(type))))
+        }
+        return null
+    }
+
+    /** [steps] with [mechanics] true of the permanent as it enters (CR 611.2e), when they end with putting one onto the battlefield, also inside an
+     * "if" or a "you may"; null when they don't. */
+    private fun lastPutEntersAs(steps: List<Step>, mechanics: List<Mechanic>): List<Step>? {
+        val changed = when (val last = steps.lastOrNull()) {
+            is Step.If -> if (last.otherwise.isEmpty()) last.copy(then = lastPutEntersAs(last.then, mechanics) ?: return null) else return null
+            is Step.Pay -> last.copy(steps = lastPutEntersAs(last.steps, mechanics) ?: return null)
+            is Step.May -> last.copy(steps = lastPutEntersAs(last.steps, mechanics) ?: return null)
+            is Step.Do -> {
+                val move = (last.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield } ?: return null
+                Step.Do(move.copy(to = move.to.copy(entersAs = move.to.entersAs + mechanics)))
+            }
+            else -> return null
+        }
+        return steps.dropLast(1) + changed
+    }
+
+    /** dtk: wordings of several sentences read as one; regexes in [Dtk]. */
     private fun dtkModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         // dtk chunk 07: Mirror Mockery: "you may create a token .... Exile that token at end of combat.": the token the may created, so only if it did
         // (CR 608.2c, 603.7a)
@@ -7216,6 +7243,7 @@ internal class Sentences(
         }
         ktkModify(sentence, steps, context)?.let { return it } // ktk
         dtkModify(sentence, steps, context)?.let { return it } // dtk
+        bngModify(sentence, steps)?.let { return it } // bng
         return oriModify(sentence, steps, context)
     }
 
@@ -15342,8 +15370,10 @@ internal class Sentences(
         // hou chunk 03: Believe, also "You may put it onto the battlefield if it's a creature card." (the same condition, judged before the put)
         IF_ITS_A_YOU_MAY_PUT_ONTO_BATTLEFIELD.matchEntire(sentence)?.let { m ->
             val it = context.it ?: return null
-            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(it, Filters.noun(m.groupValues[1].ifEmpty { m.groupValues[2] }) ?: return null), then = listOf(
-                Step.Pay(steps = listOf(Step.Do(Effect.Move(it, Destination(Zone.Battlefield)))), payer = Players.You, bind = "put"))))
+            // bng chunk 01: "... with a manifestation counter on it" (it enters with it, CR 122.6)
+            val counters = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { listOf(arcanum.api.CountersToPut(Counters.kind(it) ?: return null, Value.Fixed(1))) } ?: emptyList()
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(it, Filters.noun(m.groupValues[1].ifEmpty { m.groupValues[3] }) ?: return null), then = listOf(
+                Step.Pay(steps = listOf(Step.Do(Effect.Move(it, Destination(Zone.Battlefield, counters = counters)))), payer = Players.You, bind = "put"))))
         }
         if (sentence == "If you don't put the card onto the battlefield, put it into your hand.") {
             return listOf(Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("put")), then = listOf(Step.Do(Effect.Move(context.it ?: return null, Destination(Zone.Hand))))))
@@ -25668,7 +25698,7 @@ internal class Sentences(
         val CREATE_A_NUMBER_EQUAL_TO = Regex("""[Cc]reate a number of (tapped )?(.+? tokens?(?: with .+?)?) equal to (.+)\.""")
         val ITS_PROPERTY = Regex("""its (power|toughness)""")
         val DEALS_THAT_AMOUNT_TO_TARGET = Regex("""(.+?) deals that (?:amount of|much) damage to target (.+)\.""")
-        val IF_ITS_A_YOU_MAY_PUT_ONTO_BATTLEFIELD = Regex("""(?:If it's an? (.+?), you may put it onto the battlefield|You may put (?:it|that card) onto the battlefield if it's an? (.+?))\.""") // hou chunk 03: the condition last; ogw chunk 02: "that card"
+        val IF_ITS_A_YOU_MAY_PUT_ONTO_BATTLEFIELD = Regex("""(?:If it's an? (.+?), you may put it onto the battlefield(?: with an? (\S+) counter on it)?|You may put (?:it|that card) onto the battlefield if it's an? (.+?))\.""") // hou chunk 03: the condition last; ogw chunk 02: "that card"
         // dmu chunk 05: up to; dmu chunk 06: "Distribute X +1/+1 counters among any number of target creatures you control, where X is …"
         val DISTRIBUTE_COUNTERS_AMONG = Regex("""[Dd]istribute (\w+) (\S+) counters among (?:(\w+) or (\w+)|up to (\w+)|(any number of)) target (.+)\.""")
         val DOUBLE_COUNTERS_ON_THOSE = Regex("""[Dd]ouble the number of (\S+) counters on (.+)\.""")
@@ -33277,14 +33307,8 @@ internal class Sentences(
         Otj.ITS_A_WITH_LOSES_OTHER_TYPES.matchEntire(sentence)?.let { m ->
             val (types, subtypes) = typesAndSubtypes(m.groupValues[1]) ?: return null
             val granted = Sentences(setOf("this artifact", "this permanent")).line(m.groupValues[2] + ".") ?: return null
-            fun entersAs(steps: List<Step>): List<Step>? {
-                val last = steps.lastOrNull()
-                if (last is Step.If && last.otherwise.isEmpty()) return steps.dropLast(1) + last.copy(then = entersAs(last.then) ?: return null)
-                val move = ((last as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield } ?: return null
-                return steps.dropLast(1) + Step.Do(move.copy(to = move.to.copy(entersAs = move.to.entersAs + listOf(
-                    Mechanic.SetTypes(add = types, addSubtypes = subtypes, replaceTypes = true, replaceSubtypes = true), Mechanic.GainAbilities(listOf(granted))))))
-            }
-            return entersAs(steps) ?: return null
+            return lastPutEntersAs(steps, listOf(
+                Mechanic.SetTypes(add = types, addSubtypes = subtypes, replaceTypes = true, replaceSubtypes = true), Mechanic.GainAbilities(listOf(granted))))
         }
         // otj chunk 11: "Until end of turn, you may cast spells from among those cards, and mana of any type can be spent to cast those spells."
         // after an exile (the cards in exile, CR 400.7, 601.2h)

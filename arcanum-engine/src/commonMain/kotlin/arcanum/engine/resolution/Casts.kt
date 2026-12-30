@@ -202,7 +202,9 @@ internal object Casts {
      * the game, where a question means the cast goes on. */
     private fun canBeCast(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): Boolean {
         val act = scope.act
-        val copy = Act(arcanum.engine.change.Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs), arcanum.engine.action.Asker.NONE)
+        val copy = Act(arcanum.engine.change.Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs),
+            // cr 54: with what players who left had paid to assist with it
+            if (act.asker.assisted.isEmpty()) arcanum.engine.action.Asker.NONE else arcanum.engine.action.Asker(act.asker.assisted, "none"))
         return try {
             castAs(copy, scope, effect, caster, id, ways) != null
         } catch (asks: arcanum.engine.action.NeedDecision) {

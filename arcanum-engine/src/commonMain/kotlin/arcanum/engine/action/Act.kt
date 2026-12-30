@@ -67,14 +67,8 @@ internal class Asker(
         return given.removeAt(at).answer
     }
 
-    /** cr 54, CR 702.132a, 800.4f: what [player], who left the game since, had paid to assist with the spell [source]; null when it wasn't paid yet. */
-    fun assisted(player: arcanum.engine.state.PlayerId, source: arcanum.engine.state.ObjectId?): arcanum.engine.decision.Assisting? {
-        val at = given.indexOfFirst { it.spent != null && it.question.player == player && it.question.source == source }
-        if (at < 0) return null
-        val paid = given.removeAt(at)
-        val amount = (paid.question as Decision.ManaPayment).cost.symbols.sumOf { (it as? arcanum.api.ManaSymbol.Generic)?.amount ?: 0 }
-        return arcanum.engine.decision.Assisting(player, amount, emptyList(), paid.spent)
-    }
+    /** cr 54, CR 702.132a, 800.4f: the payments made to assist with spells before their players left the game ([Answer.Given.spent]). */
+    val assisted: List<Answer.Given> = given.filter { it.spent != null }
 
     fun ask(decision: (DecisionId) -> Decision): Answer {
         val id = nextId()

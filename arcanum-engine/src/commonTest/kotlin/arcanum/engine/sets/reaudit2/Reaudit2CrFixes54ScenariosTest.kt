@@ -431,19 +431,23 @@ class Reaudit2CrFixes54ScenariosTest {
     // ---- extra-a. An assisting player who leaves later in the same resolution
 
     private val vision = Cards.invent("Wandering Vision C54", "{1}{R}", "Sorcery",
-        "Exile the top card of your library. You may cast that card. Then discard a card.")
-    private val troll = Cards.invent("Dike Troll C54", "{4}{G}", "Creature — Troll", "Assist (Another player can pay up to {4} of this spell's cost.)", "4/4")
+        "Exile any number of target instant and/or sorcery cards from your graveyard. Copy them. You may cast any number of the copies.")
+    private val harvest = Cards.invent("Shared Gleaning C54", "{4}{G}", "Sorcery", "Assist (Another player can pay up to {4} of this spell's cost.)\nYou gain 5 life.")
+    private val sprout = Cards.invent("Lone Sprout C54", "{G}", "Instant", "You gain 2 life.")
 
-    // CR 800.4a, f, 702.132a: what he paid before he left stays paid: the spell stays cast, with nothing more asked of the caster
+    // CR 800.4f, 702.132a: what he paid before he left stays paid: the spell stays cast as the rest of the instruction is redone without him, with nothing more
+    // asked of the caster
     @Test
-    fun whatAnAssistingPlayerPaidStaysPaidWhenTheyLeave() = listOf(2, 5).forEach { lands ->
+    fun whatAnAssistingPlayerPaidStaysPaidWhenTheyLeave() = listOf(3, 7).forEach { lands ->
         scenario(players = 3) {
-            alice.library(troll, "Island")
             alice.battlefield(*Array(lands) { "Forest" })
-            alice.hand(vision, bear, cog)
+            alice.graveyard(harvest, sprout)
+            alice.hand(vision)
             bob.battlefield("Mountain", "Mountain", "Mountain")
-            alice.castsWithoutCosts(vision)
+            alice.castsWithoutCosts(vision, targets = listOf(harvest, sprout))
             resolve()
+            // The Gleaning's copy first
+            answer(Answer.Objects(decision<Decision.ChooseObjects>().options.filter { nameOf(state.objOrThrow(it)) == harvest }))
             answer(Answer.YesNo(true))
             answer(Answer.Option("bob"))
             answer(Answer.Number(3))
@@ -451,16 +455,15 @@ class Reaudit2CrFixes54ScenariosTest {
             val own = decision<Decision.ManaPayment>()
             assertEquals(alice.id to "{1}{G}", own.player to own.cost.toString())
             answer(Answer.ManaPayment(own.suggestion))
-            assertEquals(alice.id, decision<Decision.ChooseObjects>().player)
+            // Whether to cast the other copy, in the same instruction
+            val next = decision<Decision.May>()
             perform(Input.Concede(bob.id))
-            assertEquals(alice.id, decision<Decision.ChooseObjects>().player)
-            answer(Answer.Objects(listOf(card(cog))))
-            assertEquals(lands - 2, state.battlefield.count { nameOf(state.objOrThrow(it)) == "Forest" && !state.objOrThrow(it).tapped })
+            assertEquals(next, pending)
+            answer(Answer.YesNo(true))
+            answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            assertEquals(lands - 3, state.battlefield.count { nameOf(state.objOrThrow(it)) == "Forest" && !state.objOrThrow(it).tapped })
             playOut()
-            expect {
-                alice.battlefield has troll
-                alice.graveyard has cog
-            }
+            expect { alice.life shouldBe 27 }
         }
     }
 }

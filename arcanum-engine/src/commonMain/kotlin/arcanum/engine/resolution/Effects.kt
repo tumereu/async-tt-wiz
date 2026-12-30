@@ -222,7 +222,10 @@ internal object Effects {
             is Effect.GivePlayerCounters -> scope.players(effect.players).forEach { p ->
                 Actions.putCounters(act, cause, TargetRef.Player(p), effect.kind, scope.value(effect.amount))
             }
-            is Effect.Tap -> Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
+            // ktk fixes, CR 701.19a: a regenerated permanent's controller taps it, whoever's effect regenerates it
+            is Effect.Tap -> if (effect.objects == Objects.Bound(Actions.REGENERATED)) onBattlefield(scope, effect.objects).forEach { id ->
+                Actions.tap(act, listOf(id), true, cause = scope.cause.copy(controller = act.controllerOf(id) ?: scope.cause.controller)) }
+                else Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
             is Effect.Untap -> Actions.tap(act, onBattlefield(scope, effect.objects), false)
             is Effect.Attach -> {
                 val to = recipients(scope, effect.to).firstOrNull() ?: return
@@ -1968,6 +1971,7 @@ internal object Effects {
                 id = EffectId("E$ts"), mechanics = fixed, affects = affected, locked = lockedObjects, lockedPlayers = lockedPlayers,
                 source = scope.self, controller = scope.you, timestamp = ts, createdTurn = act.state.turn.number, duration = duration,
                 usesLeft = uses, amountLeft = amountLeft, names = names, copiedValues = copiedValues, usesPerEvent = perEvent && uses != null,
+                text = if (fixed.any { it is Mechanic.Replacement || it is Mechanic.Prevention }) arcanum.engine.decision.Texts.replacement(scope.cause.item) else null,
             )
         })
     }

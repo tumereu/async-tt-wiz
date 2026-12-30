@@ -820,7 +820,7 @@ internal object Actions {
     /** Names a regeneration shield keeps its creature under (D26). */
     const val REGENERATED = "\$regenerated"
 
-    private fun isRegeneration(r: Replacement): Boolean = r.names[REGENERATED] != null
+    fun isRegeneration(r: Replacement): Boolean = r.names[REGENERATED] != null
 
     private fun modifyMove(act: Act, m: PlannedMove, r: Replacement, linked: MutableList<WaitingTrigger>,
                            seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null): PlannedMove? {
@@ -1696,7 +1696,8 @@ internal object Actions {
             Replacement(Mechanic.Replacement(m.event), applied.controller, applied.source, applied.names, applied.effect, own = false,
                 key = keys.of("prevent:${applied.effect?.value ?: applied.source}:${applied.origin?.key}/${m.hashCode()}"),
                 prevention = Prevention.Amount(m.each, m.additional, m.bind),
-                text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { view[it]?.characteristics }))
+                text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { view[it]?.characteristics }),
+                said = applied.effect?.let { act.state.effects[it]?.text })
         }
         val shields = act.state.effects.values.filter { it.amountLeft != null }.sortedBy { it.timestamp }.mapNotNull { shield ->
             val m = shield.mechanics.filterIsInstance<Mechanic.Prevention>().firstOrNull() ?: return@mapNotNull null

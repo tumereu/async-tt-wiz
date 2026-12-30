@@ -23,6 +23,10 @@ sealed interface Keyword : Ability {
     val text: String get() = kind.text
     /** The rule defining it in the pinned rules version ([ComprehensiveRules]). */
     val rule: String get() = kind.rule
+    // m15 fixes
+    /** What a keyword that comes in variants is about, telling its abilities on one object apart: the quality of a protection (CR 702.16a) or of a
+     * "hexproof from" (CR 702.11d), the land of a landwalk (CR 702.14a); null for every other keyword. */
+    val quality: ObjectFilter? get() = null
 
     /** Deathtouch (CR 702.2) */
     @Serializable @SerialName("deathtouch") data object Deathtouch : Keyword, KeywordKind {
@@ -1022,17 +1026,20 @@ sealed interface Keyword : Ability {
      * ("This effect doesn't remove Auras", CR 702.16n; see [Mechanic.Protection]). (CR 702.16) */
     @Serializable @SerialName("protection") data class Protection(val from: ObjectFilter, val sparing: ObjectFilter? = null) : Keyword {
         override val kind: KeywordKind get() = Kind
+        override val quality: ObjectFilter get() = from
         companion object Kind : KeywordKind { override val id: String get() = "protection"; override val text: String get() = "Protection"; override val rule: String get() = "702.16" }
     }
     /** Hexproof from a quality is a hexproof ability (CR 702.11d–e): "loses hexproof" and "with hexproof" find it, so its
      * kind is hexproof's. */
     @Serializable @SerialName("hexproof-from") data class HexproofFrom(val from: ObjectFilter) : Keyword {
+        override val quality: ObjectFilter get() = from
         override val kind: KeywordKind get() = Hexproof
         override val text: String get() = "Hexproof from"; override val rule: String get() = "702.11d"
     }
     /** Swampwalk, nonbasic landwalk, …: [land] is the kind of land, [printed] the written word ("Swampwalk"). (CR 702.14) */
     @Serializable @SerialName("landwalk") data class Landwalk(val land: ObjectFilter, val printed: String) : Keyword {
         override val kind: KeywordKind get() = Kind
+        override val quality: ObjectFilter get() = land
         override val text: String get() = printed
         companion object Kind : KeywordKind { override val id: String get() = "landwalk"; override val text: String get() = "Landwalk"; override val rule: String get() = "702.14" }
     }

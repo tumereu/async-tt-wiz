@@ -696,7 +696,9 @@ internal class Sentences(
         Dft.GET_X_WHERE.matchEntire(line)?.let { m ->
             val subject = m.groupValues[1]
             // mh3 chunk 08: "Equipped creature gets +X/+1, where X is the number of artifacts you control." (layer 7c)
-            val objects = attachedSubject(subject) ?: Objects.Each(if (subject.startsWith("Other ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)),
+            // ths chunk 04: "This creature and enchanted creature each get +X/+X, where X is the number of creature cards in all graveyards."
+            val both = Dft.SELF_AND_ATTACHED_EACH.matchEntire(subject)?.takeIf { isSelf(it.groupValues[1]) }?.let { Objects.Union(listOf(Objects.Self, Objects.AttachedTo(Objects.Self))) }
+            val objects = both ?: attachedSubject(subject) ?: Objects.Each(if (subject.startsWith("Other ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)),
                 Filters.noun(subject.removePrefix("Other ")) ?: return@let) else Filters.noun(subject.replaceFirstChar { it.lowercase() }) ?: return@let)
             val x = Values.value(m.groupValues[3]) ?: return@let
             return Ability.Static(listOf(Mechanic.ModifyPowerToughness(x, if (m.groupValues[2] == "X") x else Value.Fixed(m.groupValues[2].toInt()))), affects = Affected.Objects(objects))

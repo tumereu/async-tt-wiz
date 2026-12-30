@@ -1,0 +1,1 @@
+3: Rules fix: when several players are targeted and each of them has to choose something, they now choose in turn order.

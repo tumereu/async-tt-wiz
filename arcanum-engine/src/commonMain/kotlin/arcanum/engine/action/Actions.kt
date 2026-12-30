@@ -465,9 +465,11 @@ internal object Actions {
         val together = moves.filter { it.to == Zone.Library && it.id !in there && it.position != null }
             .groupBy { act.state.objOrThrow(it.id).owner to it.position }.filterValues { it.size > 1 }
         if (together.isEmpty()) return moves
-        val arranged = together.mapValues { (at, cards) ->
+        // m15 sweep, CR 101.4: several owners arrange theirs in turn order
+        val turnOrder = act.state.apnap()
+        val arranged = together.entries.sortedBy { turnOrder.indexOf(it.key.first) }.associate { (at, cards) ->
             val order = act.order(at.first, cause?.source, cards.map { it.id }, "Order, first on top")
-            ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
+            at to ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
         }
         return moves.map { m -> if (m.to != Zone.Library || m.id in there) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeAt(0) ?: m }
     }
@@ -530,7 +532,8 @@ internal object Actions {
                 val readAhead = chars?.hasKeyword(arcanum.api.Keyword.ReadAhead) == true && final != null && final > 1
                 val controller = act.controllerOf(saga) ?: act.state.objOrThrow(saga).owner
                 val lore = if (readAhead) act.chooseNumber(controller, saga, 1, final) else 1
-                val put = putCounters(act, cause ?: Cause(controller, saga, key = "enters:$saga"), TargetRef.Object(saga), CounterKind.Lore, lore)
+                // cr 52, CR 122.6a: its controller puts them, whoever controls the effect it enters by
+                val put = putCounters(act, cause ?: Cause(controller, saga, key = "enters:$saga"), TargetRef.Object(saga), CounterKind.Lore, lore, putter = controller)
                 val token = if (act.state.obj(saga)?.isToken == true) " token" else ""
                 act.recorder.notes += "Saga$token $saga (${chars?.name}) entered with $put lore counter(s) of $lore${if (readAhead) " chosen (read ahead)" else ""} " +
                     "(CR 715.3a, b)"
@@ -1489,7 +1492,9 @@ internal object Actions {
                 dealtTo[r.id] = now
                 now.excess - before.excess
             } ?: 0
-            d.copy(sourceSeen = d.sourceSeen ?: act.snapshot(d.source), excess = excess)
+            // cr 52, CR 608.2i: and the recipient, for what looks back at the damage later
+            val dealtTo = (d.recipient as? TargetRef.Object)?.id?.let { id -> view[id]?.let { arcanum.engine.change.SeenThen(id, it.controller, it.characteristics) } }
+            d.copy(sourceSeen = d.sourceSeen ?: act.snapshot(d.source), excess = excess, recipientSeen = dealtTo)
         }
         act.record(Change.Damage(dealt))
         // fra: what has dealt combat damage remembers it ("as long as they haven't dealt combat damage yet")
@@ -1957,7 +1962,9 @@ internal object Actions {
 
     /** Puts [amount] counters of [kind] on [holder] (CR 122.6), after replacements ("one more", "twice that many");
      * returns how many were put. */
-    fun putCounters(act: Act, cause: Cause?, holder: TargetRef, kind: CounterKind, amount: Int, meanings: List<Meaning> = emptyList()): Int {
+    fun putCounters(act: Act, cause: Cause?, holder: TargetRef, kind: CounterKind, amount: Int, meanings: List<Meaning> = emptyList(), putter: PlayerId? = null): Int {
+        // cr 52: [putter] puts them where that isn't who controls the effect
+        fun by(c: Change.Counters): Change = if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, putter ?: cause.controller, cause.item?.id))
         if (amount <= 0) return 0
         if (holder is TargetRef.Object && act.obj(holder.id) == null) return 0
         // one: "you can't get additional poison counters this turn" (CR 101.2: a "can't" wins)
@@ -1972,13 +1979,11 @@ internal object Actions {
         val final = Replacements.apply(act, cause, amount, affected, (holder as? TargetRef.Object)?.id,
             // blb: the proposed change names its cause, for "counters you would put" (EventPattern.CountersPut.causedBy)
             // fdn: and whether it is paid as a cost (EventPattern.CountersPut.byEffect)
-            proposed = { n -> Changes.counters(act.state, holder, kind, n, meanings.filter { it == arcanum.engine.change.Meaning.Paid }).let { c ->
-                if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) } },
+            proposed = { n -> by(Changes.counters(act.state, holder, kind, n, meanings.filter { it == arcanum.engine.change.Meaning.Paid })) },
             modify = { n, r, _ -> modifyAmount(act, n, r) },
             instead = { r, instance -> runInstead(act, r, instance) }, linked = linked) ?: 0
         // fra: the counters put name their cause too ("whenever you put one or more loyalty counters on a planeswalker")
-        if (final > 0) act.record(Changes.counters(act.state, holder, kind, final, meanings).let { c ->
-            if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) })
+        if (final > 0) act.record(by(Changes.counters(act.state, holder, kind, final, meanings)))
         Replacements.addLinked(act, linked)
         return final.coerceAtLeast(0)
     }

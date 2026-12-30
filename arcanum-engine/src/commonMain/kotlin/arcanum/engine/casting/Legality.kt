@@ -578,7 +578,9 @@ internal object Legality {
         is ObjectFilter.Toughness -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
             (face.toughness as? arcanum.api.PrintedNumber.Fixed)?.let { arcanum.engine.query.Evaluator.compare(it.value, filter.comparison, v.value) } }
         is ObjectFilter.Colorless -> if (altered) null else arcanum.engine.view.Copiable.colorsOf(face).isEmpty()
-        is ObjectFilter.HasKeyword -> face.abilities.any { it is Keyword && it.kind == filter.keyword && (filter.landwalk == null || (it as? Keyword.Landwalk)?.land == filter.landwalk) }
+        is ObjectFilter.HasKeyword -> face.abilities.filterIsInstance<Keyword>().let { keywords ->
+            filter.quality?.let { arcanum.engine.query.KeywordQualities.printed(keywords, filter.keyword, it) } ?: if (filter.quality != null) null else keywords.any { it.kind == filter.keyword }
+        }
         else -> null
     }
 

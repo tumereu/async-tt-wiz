@@ -70,6 +70,27 @@ internal object EventMatcher {
         return Evaluator(seen.controller?.let { ControllerThenBoard(then, d.source, it) } ?: then, e.ctx)
     }
 
+    // cr 52
+    /** [e] reading the objects of an event of the past as they were then ([seen]), whatever they have become since (CR 608.2i). */
+    private fun then(e: Evaluator, seen: List<arcanum.engine.change.SeenThen>): Evaluator = if (seen.isEmpty()) e else
+        Evaluator(seen.fold(e.board) { board, s ->
+            val was = s.characteristics?.let { CharacteristicsThenBoard(board, s.id, it) } ?: board
+            s.controller?.let { ControllerThenBoard(was, s.id, it) } ?: was
+        }, e.ctx)
+
+    /** The attackers [declared] by [c], a declaration of the turn's past, as they were as they became attacking creatures: recorded right after it
+     * ([arcanum.engine.change.GameEvent.AttackedWithPower]); none while that hasn't been, and they are what they were. */
+    private fun declaredThen(e: Evaluator, c: Change.Combat): List<arcanum.engine.change.SeenThen> {
+        val log = e.board.state.log
+        val at = log.indexOfLast { it.change === c }.takeIf { it >= 0 } ?: log.indexOfLast { it.change == c }
+        if (at < 0) return emptyList()
+        return (at + 1 until log.size).asSequence().map { ((log[it].change as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.AttackedWithPower) }
+            .takeWhile { it != null }.mapNotNull { it?.seen }.toList()
+    }
+
+    /** Whether what [filter] says of an object can't have changed since an event of the past: any object, or that very one. */
+    private fun timeless(filter: ObjectFilter?): Boolean = filter == null || filter == ObjectFilter.Any || filter is ObjectFilter.Is
+
     private fun partInstances(e: Evaluator, pattern: EventPattern, change: Change, proposed: Boolean, door: Int?, history: Boolean): List<TriggerEvent> = when (pattern) {
         is EventPattern.ZoneChange -> {
             // tmt backfill: an object that left its zone is tested as it last existed, its controller too (CR 603.10a,
@@ -154,7 +175,8 @@ internal object EventMatcher {
         is EventPattern.Damage -> (change as? Change.Damage)?.dealt.orEmpty().filter { d ->
             // ltr chunk 07: "is dealt excess damage" (CR 120.4a): only the part over lethal, its amount the excess
             (!pattern.excess || d.excess > 0) && (pattern.combat == null || pattern.combat == d.combat) &&
-                sourceThen(e, d, history).matches(pattern.source, d.source) && recipient(e, pattern.to, d.recipient)
+                sourceThen(e, d, history).matches(pattern.source, d.source) &&
+                recipient(if (history) then(e, listOfNotNull(d.recipientSeen)) else e, pattern.to, d.recipient)
         }.let { parts ->
             // rvr fixes: one occurrence per source and recipient, per recipient ("is dealt damage") or per source ("deals damage"),
             // as the wording says (CR 603.2c); a group's amount is its total
@@ -265,8 +287,8 @@ internal object EventMatcher {
         is EventPattern.Untap -> (change as? Change.Status)?.takeIf { it.flag == StatusFlag.Tapped && it.before && !it.after }?.let { c ->
             if (e.matches(pattern.objects, c.id)) listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.id))))) else null
         }.orEmpty()
-        is EventPattern.Attack -> attacks(e, change, pattern)
-        is EventPattern.Block -> blocks(e, change, pattern)
+        is EventPattern.Attack -> attacks(e, change, pattern, history)
+        is EventPattern.Block -> blocks(e, change, pattern, history)
         is EventPattern.BecomesBlocked -> becomesBlocked(e, change, pattern)
         // CR 509.3g: when blockers are declared and the attacker has none (CR 509.1h)
         is EventPattern.AttacksUnblocked -> (change as? Change.Combat)?.takeIf { it.after?.blocksDecided == true && it.before?.blocksDecided != true }?.after
@@ -653,9 +675,11 @@ internal object EventMatcher {
     private fun defendingPlayer(e: Evaluator, target: TargetRef): PlayerId? =
         arcanum.engine.combat.Battles.defender(e.board.state, { e.controllerOf(it) }, target)
 
-    private fun attacks(e: Evaluator, change: Change, pattern: EventPattern.Attack): List<TriggerEvent> {
+    private fun attacks(now: Evaluator, change: Change, pattern: EventPattern.Attack, history: Boolean): List<TriggerEvent> {
         val c = change as? Change.Combat ?: return emptyList()
         if (Meaning.AttackersDeclared !in c.meanings) return emptyList()
+        // cr 52, CR 508.6, 608.2i: an attack earlier in the turn is one of what attacked as it was declared, its controller the attacking player
+        val e = if (!history || timeless(pattern.attacker) && timeless(pattern.others)) now else then(now, declaredThen(now, c))
         val before = c.before?.attackers.orEmpty().map { it.id }.toSet()
         val all = c.after?.attackers.orEmpty()
         val declared = all.filter { it.id !in before }
@@ -669,19 +693,27 @@ internal object EventMatcher {
         // mom: "at least one other creature token": the others counted must match too
         fun withOthers(a: arcanum.engine.state.Attacker) = pattern.others == null ||
             declared.count { it.id != a.id && e.matches(pattern.others!!, it.id) } >= pattern.withOthers
-        return declared.filter { a -> e.matches(pattern.attacker, a.id) && (pattern.target == null || recipient(e, pattern.target!!, a.target)) && withOthers(a) && alone(a) }
+        // cr 52: and what it attacked was controlled by whoever controlled it then
+        fun attacked(a: arcanum.engine.state.Attacker): Boolean {
+            val target = pattern.target ?: return true
+            val controller = a.targetController.takeIf { history } ?: return recipient(e, target, a.target)
+            return recipient(Evaluator(ControllerThenBoard(e.board, (a.target as TargetRef.Object).id, controller), e.ctx), target, a.target)
+        }
+        return declared.filter { a -> e.matches(pattern.attacker, a.id) && attacked(a) && withOthers(a) && alone(a) }
             .map { a ->
                 TriggerEvent(
                     objects = listOf(RoleObjects(EventRole.Object, listOf(a.id))) +
                         listOfNotNull((a.target as? TargetRef.Object)?.let { RoleObjects(EventRole.Defender, listOf(it.id)) }),
-                    players = listOfNotNull(defendingPlayer(e, a.target)),
+                    players = listOfNotNull(a.defender.takeIf { history } ?: defendingPlayer(e, a.target)),
                 )
             }
     }
 
-    private fun blocks(e: Evaluator, change: Change, pattern: EventPattern.Block): List<TriggerEvent> {
+    private fun blocks(now: Evaluator, change: Change, pattern: EventPattern.Block, history: Boolean): List<TriggerEvent> {
         val c = change as? Change.Combat ?: return emptyList()
         if (Meaning.BlockersDeclared !in c.meanings) return emptyList()
+        // cr 52, CR 608.2i: "was blocked by a legendary creature this turn": one that was legendary then
+        val e = if (!history || timeless(pattern.blocker) && timeless(pattern.attacker)) now else then(now, c.seen)
         val before = c.before?.blockers.orEmpty().map { it.id }.toSet()
         return c.after?.blockers.orEmpty().filter { it.id !in before && e.matches(pattern.blocker, it.id) }.flatMap { b ->
             val attackers = b.attackers.filter { e.matches(pattern.attacker, it) }

@@ -2563,11 +2563,13 @@ internal class Sentences(
         // fdn chunk 10b: "Prevent all combat damage that would be dealt to and dealt by this creature." (CR 615.1): two preventions
         // isd chunk 03: also "… enchanted creature." (a rule of the Aura's about the creature it enchants, CR 303.4)
         // mid chunk 03: also "Prevent all combat damage that would be dealt by enchanted creature." (only the second prevention)
-        Fdn.PREVENT_COMBAT_TO_AND_BY_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) || attachedSubject(it.groupValues[2]) != null }?.let {
-            val self = ObjectFilter.Is(attachedSubject(it.groupValues[2]) ?: Objects.Self)
-            val dealtBy = Mechanic.Prevention(EventPattern.Damage(self, RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = true))
-            val dealtTo = Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = self), combat = true))
-            return Ability.Static(if (it.groupValues[1].isEmpty()) listOf(dealtBy) else listOf(dealtTo, dealtBy), affects = Affected.Objects(Objects.Self))
+        // jou chunk 03: also all damage, combat or not
+        Fdn.PREVENT_ALL_TO_AND_BY_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[3]) || attachedSubject(it.groupValues[3]) != null }?.let {
+            val self = ObjectFilter.Is(attachedSubject(it.groupValues[3]) ?: Objects.Self)
+            val combat = true.takeIf { _ -> it.groupValues[1].isNotEmpty() }
+            val dealtBy = Mechanic.Prevention(EventPattern.Damage(self, RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = combat))
+            val dealtTo = Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = self), combat = combat))
+            return Ability.Static(if (it.groupValues[2].isEmpty()) listOf(dealtBy) else listOf(dealtTo, dealtBy), affects = Affected.Objects(Objects.Self))
         }
         // fdn chunk 10a: "Prevent all noncombat damage that would be dealt to other creatures you control." (CR 615.1)
         // war chunk 05: The Wanderer, "… dealt to you and other permanents you control." (you too, CR 615.1, 120.1)
@@ -18537,9 +18539,10 @@ internal class Sentences(
             return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(m.groupValues[1]) ?: return null)), Players.You)))
         }
         // gtc chunk 10: "its controller adds an additional one mana of any color."
-        if (sentence == "Its controller adds an additional one mana of any color.") {
+        // jou chunk 03: "… an additional two mana in any combination of colors."
+        Jou.ITS_CONTROLLER_ADDS_ADDITIONAL.matchEntire(sentence)?.let { m ->
             val of = context.it ?: return null
-            return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(Value.Fixed(1))), Players.ControllerOf(of))))
+            return listOf(Step.Do(Effect.AddMana(ManaProduction(mana(m.groupValues[1]) ?: return null), Players.ControllerOf(of))))
         }
         // gtc chunk 08: "Target player sacrifices a creature of their choice, then gains life equal to that creature's toughness."
         // / "Target player sacrifices an artifact and a land of their choice." (one sacrifice event, CR 701.21a)
@@ -32214,6 +32217,14 @@ internal class Sentences(
             val objects = (first.affects as? Affected.Objects)?.objects?.takeIf { second.affects == first.affects && first.condition == null && second.condition == null }
                 ?: return@let
             val condition = arcanum.api.Condition.ObjectMatches(objects, Filters.noun(m.groupValues[3]) ?: return@let)
+            return listOf(first.copy(condition = condition), second.copy(condition = arcanum.api.Condition.Not(condition)))
+        }
+        // jou chunk 03: the same with the second rule in full words, which may be about something else than the creature: "Otherwise, prevent all damage
+        // that would be dealt by enchanted creature." (CR 611.3a)
+        Jou.AS_LONG_AS_ITS_OTHERWISE_FULL.matchEntire(line)?.let { m ->
+            val first = (static("${m.groupValues[1]} ${m.groupValues[2]}.") as? Ability.Static)?.takeIf { it.condition == null } ?: return@let
+            val second = (static(m.groupValues[4].replaceFirstChar { it.uppercase() }) as? Ability.Static)?.takeIf { it.condition == null } ?: return@let
+            val condition = arcanum.api.Condition.ObjectMatches(attachedSubject(m.groupValues[1]) ?: return@let, Filters.noun(m.groupValues[3]) ?: return@let)
             return listOf(first.copy(condition = condition), second.copy(condition = arcanum.api.Condition.Not(condition)))
         }
         // mkm chunk 06: "Solved — [abilities]": a label on each ability a line of several makes (CR 702.169a)
@@ -47230,10 +47241,11 @@ internal class Sentences(
         }
         // ltr chunk 09: "Erestor must be blocked this turn if able." (CR 509.1c)
         // lci chunk 11: "It must be blocked this turn if able." (what "it" names: the target that became a creature)
+        // jou chunk 02: "Target creature must be blocked this turn if able."
         Ltr.MUST_BE_BLOCKED_THIS_TURN.matchEntire(sentence)?.let { m ->
             val subject = m.groupValues[1]
             val objects = if (isSelf(subject)) Objects.Self
-                else if (subject == "It") context.it ?: context.targets.singleOrNull()?.let { Objects.Target(it.name) } else null
+                else if (subject == "It") context.it ?: context.targets.singleOrNull()?.let { Objects.Target(it.name) } else ltrTarget(subject.replaceFirstChar { it.lowercase() }, context)
             if (objects != null) return listOf(ltrUntilEndOfTurn(objects, Mechanic.MustBeBlocked))
         }
         // ltr chunk 09: "Erestor can't be blocked by more than one creature each combat this turn." (CR 509.1b)

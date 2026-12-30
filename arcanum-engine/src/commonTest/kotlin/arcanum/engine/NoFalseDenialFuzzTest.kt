@@ -63,6 +63,8 @@ class NoFalseDenialFuzzTest {
             abilities = listOf(static.copy(mechanics = listOf(m.copy(what = arcanum.api.ObjectFilter.And(listOf(m.what, big))))))))))
     }
     private val fertile = Cards.invent("Deny Fertile", "{0}", "Enchantment — Aura", "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional one mana of any color.")
+    // jou chunk 03
+    private val festive = Cards.invent("Deny Festive", "{0}", "Enchantment — Aura", "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional two mana in any combination of colors.")
     private val creatures = listOf(
         Cards.invent("Deny Bear", "{1}{G}", "Creature — Bear", "", "2/2"),
         Cards.invent("Deny Ox", "{2}{G}", "Creature — Ox Beast", "", "3/3"),
@@ -157,7 +159,7 @@ class NoFalseDenialFuzzTest {
         }
         val basics = listOf("Plains", "Island", "Swamp", "Mountain", "Forest").shuffled(rnd).take(rnd.nextInt(4))
         if (basics.isNotEmpty()) alice.battlefield(*basics.toTypedArray())
-        if (basics.isNotEmpty() && rnd.nextInt(4) == 0) { alice.battlefield(fertile); attach(fertile, basics.first()) }
+        if (basics.isNotEmpty() && rnd.nextInt(4) == 0) (if (seed % 2 == 0L) festive else fertile).let { alice.battlefield(it); attach(it, basics.first()) }
         sources.shuffled(rnd).take(rnd.nextInt(5)).forEach { alice.battlefield(it) }
         creatures.shuffled(rnd).take(rnd.nextInt(3)).forEach { alice.battlefield(it) }
         bob.battlefield(creatures.random(rnd), tapped = rnd.nextBoolean())

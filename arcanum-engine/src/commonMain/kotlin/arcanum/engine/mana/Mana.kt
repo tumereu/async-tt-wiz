@@ -145,6 +145,7 @@ internal object Mana {
             leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && played == other.played && limit == other.limit && again == other.again && energy == other.energy && does == other.does && whenMade == other.whenMade &&
             reads == null && other.reads == null &&
             yields.map { it.colors to it.amount } == other.yields.map { it.colors to it.amount } && bonus.map { Triple(it.colors, it.amount, it.ifMade) } == other.bonus.map { Triple(it.colors, it.amount, it.ifMade) } &&
+            bonus.map { it.combination to it.different } == other.bonus.map { it.combination to it.different } &&
             yields.map { it.snow } == other.yields.map { it.snow } && yields.map { it.production } == other.yields.map { it.production }
     }
 
@@ -1694,7 +1695,9 @@ internal object Mana {
         return own.flatMap { p ->
             val bonus = bonusOf(p)
             var ways: List<List<Color?>> = listOf(emptyList())
-            freeBonus(bonus).forEach { y -> ways = ways.flatMap { w -> y.colors.sortedBy { it == null }.map { w + it } } }
+            // jou chunk 03: "two mana in any combination of colors": a colour for each mana, each way of them once
+            freeBonus(bonus).forEach { y -> val each = if (y.combination) combinations(y) else y.colors.sortedBy { it == null }.map { listOf(it) }
+                ways = ways.flatMap { w -> each.map { w + it } } }
             ways.map { Pick(s, p.color, p.combination, it, bonus) }
         }
     }
@@ -1715,14 +1718,19 @@ internal object Mana {
         if (choosing.isEmpty()) return listOf(Pick(s, null))
         val colors = choosing.flatMap { it.colors }.distinct().sortedBy { it == null }
         val combination = choosing.firstOrNull { it.combination } ?: return colors.map { Pick(s, it) }
-        val each = combination.colors.filterNotNull()
+        return combinations(combination).map { w -> Pick(s, w.first(), w) }
+    }
+
+    /** Each way to choose the colours of [yield], a combination, whatever their order. */
+    private fun combinations(yield: Yield): List<List<Color>> {
+        val each = yield.colors.filterNotNull()
         var ways: List<List<Color>> = listOf(emptyList())
         // war chunk 04: mana of different colours: each colour at most once (CR 106.1a)
-        repeat(minOf(combination.choices, MAX_COMBINED)) { ways = ways.flatMap { w -> each.filter { c -> w.isEmpty() || each.indexOf(c) > each.indexOf(w.last()) ||
-            !combination.different && c == w.last() }.map { w + it } } }
+        repeat(minOf(yield.choices, MAX_COMBINED)) { ways = ways.flatMap { w -> each.filter { c -> w.isEmpty() || each.indexOf(c) > each.indexOf(w.last()) ||
+            !yield.different && c == w.last() }.map { w + it } } }
         // More than are worked out one by one: the rest of the last colour (another way may be missed, [manyColors])
-        val rest = if (manyColors(combination)) combination.choices - MAX_COMBINED else 0
-        return ways.map { w -> Pick(s, w.first(), w + List(rest) { w.last() }) }
+        val rest = if (manyColors(yield)) yield.choices - MAX_COMBINED else 0
+        return ways.map { w -> w + List(rest) { w.last() } }
     }
 
     /** Whether [yield] is a combination of more mana than its colours are worked out for one by one. */
@@ -1829,7 +1837,7 @@ internal object Mana {
         fun taken(s: Source): Long = s.life.toLong() + s.damage
 
         /** A bound stopped a search, or a source wasn't searched: "not found" proves nothing. */
-        var cantTell = all.any { it.unknown || it.partial || it.yields.any { y -> manyColors(y) } }
+        var cantTell = all.any { it.unknown || it.partial || (it.yields + it.bonus).any { y -> manyColors(y) } }
             get() = field || varies && totals.unsure
 
         // ogw fix 14
@@ -2298,7 +2306,12 @@ internal object Mana {
             val said = pick.triggered.iterator()
             val made = s.yields.flatMap { y ->
                 if (y.combination && pick.combination.isNotEmpty()) pick.combination.flatMap { c -> units(y.copy(amount = y.each), c, s.id) } else units(y, pick.color, s.id)
-            } + pick.bonus.flatMap { y -> if (y in free && said.hasNext()) units(y, said.next(), s.id) else units(y, pick.color, s.id) }
+            } + pick.bonus.flatMap { y -> when {
+                y !in free || !said.hasNext() -> units(y, pick.color, s.id)
+                // jou chunk 03: a colour for each mana (CR 106.1)
+                y.combination -> List(y.choices) { said.next() }.flatMap { c -> units(y.copy(amount = y.each), c, s.id) }
+                else -> units(y, said.next(), s.id)
+            } }
             return made.map { u -> p.spending.payer(u, use) }
         }
 
@@ -2569,10 +2582,10 @@ internal object Mana {
     /** The activations the payer's use [asked] may turn out to be, as the board is now: one when it says all it chooses, one for each answer it leaves open
      * for its triggered mana abilities (CR 605.4a); none when it can't be told. */
     private fun picksOf(snap: Snapshot, player: PlayerId, asked: ManaUse.Ability): List<Pick> = sourcesFor(snap, player, asked).flatMap { s ->
-        picks(s).filter { p ->
-            val read = use(p)
-            read.answers == asked.answers && (read.color == asked.color || s.yields.none { it.choice }) && (asked.triggered.isEmpty() || read.triggered == asked.triggered)
-        }
+        val read = picks(s).filter { p -> use(p).let { u -> u.answers == asked.answers && (u.color == asked.color || s.yields.none { it.choice }) } }
+        if (asked.triggered.isEmpty()) return@flatMap read
+        // jou chunk 03: the colours of a combination in another order, or only some of what is chosen said so far
+        read.filter { it.triggered == asked.triggered }.ifEmpty { read.filter { p -> p.triggered.toMutableList().let { left -> asked.triggered.all { left.remove(it) } } } }
     }
 
     private const val SEARCH_STEPS = 3_000

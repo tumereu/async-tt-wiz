@@ -268,6 +268,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   artifacts") is any X with an Aura/Equipment attached; "this creature or enchanted creature" stays definite. A
   host that left yields its last-known attachments (`Objects.AttachmentsOf`). "Each X's host choice" for several Auras =
   `ForEach(together = true)` of a `Choose` over `AttachableBy(Bound(aura))` + `Move(attachedTo = ...)`.
+- A choice of what to attach, or of what to attach it to, is always filtered: `ObjectFilter.AttachableTo(hosts)`,
+  `ObjectFilter.AttachableBy(attachment)`, `PlayerFilter.AttachableBy` (`Sentences.attachableTo`, `attachableBy`; CR 701.3b).
+- An activation cost's {X} that the text defines ("X is the ...") is `CostPart.Mana.x`, never announced (CR 107.3c).
 - Devotion: "your devotion to X" is `Value.DevotionTo`; a permanent that raises it is `Mechanic.DevotionIncrease`, read
   from the abilities after layer 3 (`Board.devotionAbilities`, CR 700.5a). A mana ability whose amount names a colour
   chosen by its own `Choose(Color)` step is `Mana.perChosenColor`. The cube check refuses a `Compare` of a `Count`:
@@ -520,8 +523,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   CR 406.4), and none has a type for a choice, even for a player who may look (CR 406.3a). Judge a play of one face up.
 - What "becomes blocked by one or more X" sees is per attacker: with several defending players, blockers declared earlier
   against other attackers or by another player must not count (CR 509.3e, 802.4). Play such triggers with 3 players.
-- An optional step that is impossible is not asked (`Steps.cantChoose`): one place for "you may", "you may. If you do" and
-  "each player may". A new impossible case goes there.
+- What can't be chosen as an effect resolves (CR 608.2d) is decided in one place, the engine's `Impossible.kt`: `cantBeDone` per
+  effect for "you may", "you may. If you do" and "each player may", `possible` for options ("tap or untap" offers only what can
+  be done, one left is taken unasked). A new case goes there; what only a hidden card would tell is still asked.
 - An ability is its keyword's by what it was when it triggered or was activated (`StackItem.keyword`, CR 113.7a), never by what
   its source has now; a face-down permanent's own actions by the abilities it would have face up (`Board.faceUpAbilities`).
 - A trigger of "the next turn's upkeep" or "your next turn" has `laterTurn = true` and also a duration ending with that turn

@@ -696,9 +696,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.RememberedName -> hasChosenName(c, selfMemory(filter.key)) ||
                 (filter.key == arcanum.engine.conspiracy.Conspiracies.CHOSEN_NAME &&
                     hasChosenName(c, selfMemory(arcanum.engine.conspiracy.Conspiracies.SECOND_NAME)))
-            is ObjectFilter.HasKeyword -> if (filter.landwalk == null) c?.hasKeyword(filter.keyword) == true
-                // m15 chunk 04: "without islandwalk": another landwalk isn't it (CR 702.14a)
-                else c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Keyword.Landwalk)?.land == filter.landwalk }
+            is ObjectFilter.HasKeyword -> if (filter.quality == null) c?.hasKeyword(filter.keyword) == true
+                // m15 chunk 04, sweep: "without islandwalk", "without protection from black": another landwalk or protection isn't it (CR 702.14a, 702.16a)
+                else c?.hasKeyword(filter.keyword) == true && KeywordQualities.read(this, filter.quality!!).let { quality ->
+                    val controller = controllerOf(id) ?: ownerOf(id) ?: ctx.you
+                    c.abilities.any { KeywordQualities.isOf(board, state, id, controller, it, filter.keyword, quality) }
+                }
             is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) && filter.except?.let { e -> it.ability.isKind(e) } != true }
             // otj: a spell ability with modes (CR 700.2)
             ObjectFilter.Modal -> c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Ability.Spell)?.instructions?.modes != null }

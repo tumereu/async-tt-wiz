@@ -465,9 +465,11 @@ internal object Actions {
         val together = moves.filter { it.to == Zone.Library && it.id !in there && it.position != null }
             .groupBy { act.state.objOrThrow(it.id).owner to it.position }.filterValues { it.size > 1 }
         if (together.isEmpty()) return moves
-        val arranged = together.mapValues { (at, cards) ->
+        // m15 sweep, CR 101.4: several owners arrange theirs in turn order
+        val turnOrder = act.state.apnap()
+        val arranged = together.entries.sortedBy { turnOrder.indexOf(it.key.first) }.associate { (at, cards) ->
             val order = act.order(at.first, cause?.source, cards.map { it.id }, "Order, first on top")
-            ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
+            at to ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
         }
         return moves.map { m -> if (m.to != Zone.Library || m.id in there) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeAt(0) ?: m }
     }

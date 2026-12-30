@@ -1576,8 +1576,11 @@ internal object Effects {
         val count = e.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
         val attachTo = effect.attachedTo?.let { recipients(scope, it).firstOrNull() }
         // woe chunk 01: an Aura token to be created attached to an object or player that is undefined (no target chosen, or the target
-        // became illegal) isn't created (CR 303.4i)
-        if (effect.attachedTo != null && attachTo == null) { scope.bind(effect.bind, NamedValue.Objects(emptyList())); return }
+        // became illegal) isn't created (CR 303.4i); m15 sweep: any other token is, unattached (CR 301.5e, 303.4h)
+        if (effect.attachedTo != null && attachTo == null && values.faces.getOrNull(values.up)?.subtypes.orEmpty().any { it.name == "Aura" }) {
+            scope.bind(effect.bind, NamedValue.Objects(emptyList()))
+            return
+        }
         // CR 608.2f: "each player creates …" creates every player's tokens at once, one event
         // afr chunk 08: counters the tokens enter with, by the effect itself (CR 122.6)
         val withCounters = effect.counters.map { it.kind to e.value(it.amount) }.filter { it.second > 0 }

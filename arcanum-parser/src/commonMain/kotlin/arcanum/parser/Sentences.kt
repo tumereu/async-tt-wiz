@@ -6427,6 +6427,33 @@ internal class Sentences(
                 Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Union(listOf(that, Objects.Bound(SACRIFICED_CARD))),
                     Destination(Zone.Battlefield, controller = Players.You))))))))
         }
+        // chunk 06b: "Each player turns face up all cards they own exiled with this artifact, then puts all permanent cards among them onto the
+        // battlefield." (CR 607.2a; what is a permanent card is asked once they are face up, a face-down card has no characteristics, CR 406.3a; all
+        // at once, each under its owner's control, CR 110.2a)
+        Ths.EACH_PLAYER_TURNS_UP_THEN_PUTS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val exiled = Objects.Remembered(EXILED_WITH)
+            val cards = Objects.Where(exiled, Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.InZone(Zone.Exile)))
+            return listOf(Step.Do(Effect.TurnFaceUp(exiled)), Step.Do(Effect.Move(cards, Destination(Zone.Battlefield, controller = Players.OwnerOf(cards)))))
+        }
+        // chunk 06b: "Each player returns all creature cards from their graveyard to their hand." (all at once, CR 101.4, 608.2e)
+        Ths.EACH_PLAYER_RETURNS_ALL_TO_HAND.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Graveyard))),
+                Destination(Zone.Hand))))
+        }
+        // chunk 06b: "Exile all cards from all opponents' hands and graveyards."
+        if (Ths.EXILE_OPPONENTS_HANDS_AND_GRAVEYARDS.matches(sentence)) return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(
+            ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard))), ObjectFilter.OwnedBy(PlayerFilter.Opponent))),
+            Destination(Zone.Exile))))
+        // chunk 06b: "up to X target creatures each gain intimidate and haste until end of turn, where X is your devotion to black" (X as the targets
+        // are chosen, CR 601.2c, 603.3d)
+        Ths.UP_TO_X_TARGETS_GAIN.matchEntire(sentence)?.takeIf { announcedX }?.let { m ->
+            val singular = m.groupValues[1].replace("creatures", "creature").removeSuffix("s")
+            val noun = Filters.noun(singular) ?: return null
+            val keywords = m.groupValues[2].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.trim().replaceFirstChar { c -> c.uppercase() }) ?: return null }
+            val name = mh2NewSlotName(context, Filters.slotName(singular) + "s")
+            context.targets += TargetSlot(name, TargetKind.Objects(noun), min = Value.Fixed(0), max = Value.Announced(name = "X"))
+            return listOf(mh2UntilEndOfTurn(Objects.Target(name), Mechanic.GainAbilities(keywords)))
+        }
         return null
     }
 
@@ -11433,7 +11460,9 @@ internal class Sentences(
             if (m.groupValues[1].isEmpty() && m.groupValues[2].isEmpty() && sentence.startsWith("That player", ignoreCase = true)) return@let
             val n = if (m.groupValues[2].isEmpty()) Value.Fixed(1) else thbCount(m.groupValues[2], context) ?: return@let
             context.them = Objects.Bound("exiled")
-            return listOf(Step.Do(Effect.Move(Objects.LibraryCards(players, n, fromTop = true), Destination(Zone.Exile), postBind = "exiled")))
+            // ths chunk 06b: "Each player exiles the top card of their library face down." (nobody may look at them, CR 406.3)
+            return listOf(Step.Do(Effect.Move(Objects.LibraryCards(players, n, fromTop = true), Destination(Zone.Exile, faceDown = m.groupValues[3].isNotEmpty()),
+                postBind = "exiled")))
         }
         // thb chunk 07b: Ashiok: "You may cast up to three spells from among face-up cards your opponents own from exile without paying their mana
         // costs." (chosen and cast as it resolves, CR 608.2g; a face-down card isn't among them, CR 406.3; a land can't be cast, CR 305.9)
@@ -17469,6 +17498,9 @@ internal class Sentences(
         // bro chunk 08: "An opponent gains control of that permanent." (the target named before)
         OPPONENT_GAINS_CONTROL.matchEntire(sentence)?.let { m ->
             val what = if (isSelf(m.groupValues[1])) Objects.Self
+                // ths chunk 06b: "When this creature enters, an opponent gains control of it.": "it" is this permanent
+                else if (m.groupValues[1] == "it" && (context.it == Objects.Self || context.it == Objects.EventObject(EventRole.After) &&
+                    (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self))) Objects.Self
                 else if (m.groupValues[1] == "that permanent" || m.groupValues[1] == "it") context.it as? Objects.Target ?: return@let else return@let
             return listOf(
                 Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),
@@ -18036,6 +18068,11 @@ internal class Sentences(
             // mom chunk 12: "Target opponent loses life equal to its mana value."
             val players = Filters.players(m.groupValues[1]) ?: m.groupValues[1].takeIf { it.lowercase() in setOf("target opponent", "target player") }?.let { playersIn(it, context) } ?: return null
             return listOf(Step.Do(Effect.LoseLife(players, Value.Of(arcanum.api.NumericProperty.ManaValue, card, arcanum.api.Combine.Single))))
+        }
+        // ths chunk 06b: "exile the top card of that player's library. You gain life equal to that card's mana value." (a card the ability found itself;
+        // a target's is read by other rules, as it last existed where it was, CR 608.2h)
+        if (Ths.YOU_GAIN_LIFE_EQUAL_TO_THAT_CARDS_MANA_VALUE.matches(sentence) && context.targets.none { it.what is TargetKind.Objects }) (context.it as? Objects.Bound)?.let { card ->
+            return listOf(Step.Do(Effect.GainLife(Players.You, Value.Of(arcanum.api.NumericProperty.ManaValue, card, arcanum.api.Combine.Single))))
         }
         // "[Effect] unless [condition]." (not "unless [player] pays", which is a pay, see unlessPays)
         UNLESS_CONDITION.matchEntire(sentence)?.let { m ->
@@ -22426,8 +22463,12 @@ internal class Sentences(
             // stx chunk 07: "cast spells from among those exiled cards" (no lands, CR 305.9; spells only)
             val how = if (m.groupValues[3].isNotEmpty()) PlayKind.Cast else PlayKind.Play
             // m19 chunk 01: Apex of Power: "Exile the top seven cards of your library. Until end of turn, you may cast spells from among them."
-            if (how == PlayKind.Cast && !m.groupValues[4].startsWith("those") && m.groupValues[4] != "them") return null
-            val cards = (if (m.groupValues[4] == "that card" || m.groupValues[4] == "it") context.it ?: context.them else context.them ?: context.it) ?: return null
+            val one = m.groupValues[4] == "that card" || m.groupValues[4] == "it"
+            // ths chunk 06b: "Until end of turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell."
+            // (one card this ability exiled; without the mana clause it is read elsewhere)
+            if (m.groupValues[3] == "cast" && (!one || m.groupValues[6].isEmpty() || m.groupValues[5].isNotEmpty() || context.it !is Objects.Bound)) return@let
+            if (m.groupValues[3].endsWith("among") && one) return null
+            val cards = (if (one) context.it ?: context.them else context.them ?: context.it) ?: return null
             val duration = when (m.groupValues[1]) {
                 "Until end of turn" -> arcanum.api.Duration.EndOfTurn
                 "Until the end of your next turn" -> arcanum.api.Duration.UntilEndOfYourNextTurn
@@ -25549,7 +25590,7 @@ internal class Sentences(
         val ADD_EITHER_FOR_EACH = Regex("""Add \{([WUBRG])\} or \{([WUBRG])\} for each (.+)\.""")
         // vow chunk 05: "that creature's controller may play that card and they may spend mana as though it were mana of any color to cast that spell"
         // stx chunk 07: also "you may cast spells from among those exiled cards, and you may spend mana …" (Nassari)
-        val MAY_PLAY_THOSE = Regex("""(Until end of turn|Until the end of your next turn), (you|that creature's controller) may (?:play|(cast spells from among)) (those cards|those exiled cards|that card|them|it)( without paying (?:their mana costs|its mana cost))?(,? and (?:you|they) may spend mana as though it were mana of any color to cast (?:that spell|it|those spells))?\.""")
+        val MAY_PLAY_THOSE = Regex("""(Until end of turn|Until the end of your next turn), (you|that creature's controller) may (?:play|(cast(?: spells from among)?)) (those cards|those exiled cards|that card|them|it)( without paying (?:their mana costs|its mana cost))?(,? and (?:you|they) may spend mana as though it were mana of any color to cast (?:that spell|it|those spells))?\.""")
         val DRAW_EQUAL_TO_COUNTERS = Regex("""Draw cards equal to the number of (\S+) counters on (.+)\.""")
         // blb chunk 03
         val YOU_SACRIFICE_ONE_OR_MORE = Regex("""you sacrifice one or more (.+)""")

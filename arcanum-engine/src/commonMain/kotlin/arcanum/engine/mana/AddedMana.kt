@@ -10,7 +10,18 @@ import arcanum.api.ManaKind
 import arcanum.api.ManaProduction
 import arcanum.api.Step
 import arcanum.api.isManaAbility
+import arcanum.engine.action.Act
+import arcanum.engine.action.Asker
+import arcanum.engine.action.Cause
+import arcanum.engine.action.NeedDecision
+import arcanum.engine.casting.Snapshot
+import arcanum.engine.change.Recorder
 import arcanum.engine.query.Evaluator
+import arcanum.engine.resolution.Scope
+import arcanum.engine.resolution.Steps
+import arcanum.engine.state.Bindings
+import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
 
 // cr 53
 /**
@@ -25,6 +36,53 @@ internal object AddedMana {
         is Ability.Triggered -> if (couldAdd(ability.instructions) && ability.interveningIf?.let { eval.holds(it) } != false) of(ability.instructions, eval) else emptyList()
         else -> emptyList()
     }
+
+    // cr 61
+    /** [ability], an instruction of which comes before one that adds mana ("Put a charge counter on this artifact. Add X mana of any one color, …"), in parts: each such later
+     * instruction as an ability of its own, with the game as those before it would leave it (CR 608.2c, 106.7) and the names they gave; the rest as a first part. An
+     * instruction that asks a player something isn't followed: it stays with the parts after it, which read that it may have been. [ability] as it is where nothing comes
+     * before its mana. */
+    fun inOrder(ability: Ability, snap: Snapshot, controller: PlayerId, id: ObjectId, names: Bindings): List<Part> {
+        val whole = listOf(Part(ability, snap, names))
+        val instructions = when (ability) {
+            is Ability.Activated -> ability.instructions
+            is Ability.Triggered -> ability.instructions
+            else -> return whole
+        }
+        val steps = instructions.steps
+        fun adds(step: Step) = visit(listOf(step)) { null }.any { it.isNotEmpty() }
+        fun reads(step: Step) = step is Step.Choose || step is Step.BindValue
+        val first = steps.indexOfFirst { !reads(it) && !adds(it) }
+        if (instructions.modes != null || instructions.stepsBeforeModes.isNotEmpty() || first < 0 || steps.drop(first).none(::adds)) return whole
+        if ((ability as? Ability.Triggered)?.interveningIf?.let { snap.evaluator(controller, self = id, names = names).holds(it) } == false) return emptyList()
+        fun of(steps: List<Step>): Ability = when (ability) {
+            is Ability.Activated -> ability.copy(instructions = instructions.copy(steps = steps))
+            else -> (ability as Ability.Triggered).copy(instructions = instructions.copy(steps = steps), interveningIf = null)
+        }
+        val recorder = Recorder(snap.state.deepCopy(), snap.view, snap.prefs)
+        val act = Act(recorder, Asker.NONE)
+        val scope = Scope(act, Cause(controller, id, key = "could:$id"), names, null)
+        // what the parts still to come are read with: the choices, and what wasn't followed
+        val open = steps.take(first).filterTo(mutableListOf()) { it is Step.Choose }
+        val parts = mutableListOf(Part(of(steps.take(first)), snap, names))
+        steps.drop(first).forEach { step ->
+            if (adds(step)) parts += Part(of(open + step), Snapshot(recorder.state.deepCopy(), snap.prefs), scope.names)
+            if (step is Step.Do && step.effect is Effect.AddMana) return@forEach
+            val mark = recorder.changes.size
+            val before = scope.names
+            try {
+                if (step is Step.Choose) open += step else Steps.run(scope, listOf(step))
+            } catch (_: NeedDecision) {
+                recorder.rollback(mark)
+                scope.names = before
+                open += step
+            }
+        }
+        return parts
+    }
+
+    /** A part of an [ability] ([inOrder]) with the game it is read in and the names in force. */
+    class Part(val ability: Ability, val snap: Snapshot, val names: Bindings)
 
     /** Whether [ability] may add mana but is no activated mana ability. */
     fun isOther(ability: Ability): Boolean = ability is Ability.Triggered || ability is Ability.Activated && !ability.isManaAbility()

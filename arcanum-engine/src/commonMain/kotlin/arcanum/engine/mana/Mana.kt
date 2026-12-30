@@ -573,15 +573,18 @@ internal object Mana {
             (manaAbilities(snap, id) + snap.view[id]?.characteristics?.abilities.orEmpty().filter { AddedMana.isOther(it.ability) }).forEach { inst ->
                 // cr 59, CR 607.2d: one another object gave it reads that object's choices ("mana of the chosen color")
                 val names = arcanum.engine.query.GrantedMemory.names(snap.state, id, inst.origin)
-                val its = snap.evaluator(controller, self = id, names = names)
-                AddedMana.of(inst.ability, its).forEach { together ->
-                    together.mapNotNull { it.kind as? ManaKind.AsCouldProduce }.filter { its.value(it.amount) > 0 }.forEach { queue += its.each(it.filter) }
-                    val made = together.filter { it.kind !is ManaKind.AsCouldProduce }.ifEmpty { return@forEach }
-                    // Every colour that may be chosen for it counts, whatever amount it makes, and what replaces the mana of a permanent tapped for it (CR 106.12b)
-                    val mana = (inst.ability as? Ability.Activated)?.takeIf { !AddedMana.isOther(it) }
-                    if (mana != null) yieldsEach(snap, controller, id, mana.copy(instructions = arcanum.api.Instructions(steps = made.map { Step.Do(Effect.AddMana(it, arcanum.api.Players.You)) })), names)
-                        .forEach { (_, yields) -> yields.forEach { types += it.colors } }
-                    else made.forEach { m -> waysOf(snap, its, m, snow = false).forEach { way -> way.forEach { types += it.colors } } }
+                // cr 61: an instruction of it read in the game as those before it leave it
+                AddedMana.inOrder(inst.ability, snap, controller, id, names).forEach { part ->
+                    val its = part.snap.evaluator(controller, self = id, names = part.names)
+                    AddedMana.of(part.ability, its).forEach { together ->
+                        together.mapNotNull { it.kind as? ManaKind.AsCouldProduce }.filter { its.value(it.amount) > 0 }.forEach { queue += its.each(it.filter) }
+                        val made = together.filter { it.kind !is ManaKind.AsCouldProduce }.ifEmpty { return@forEach }
+                        // Every colour that may be chosen for it counts, whatever amount it makes, and what replaces the mana of a permanent tapped for it (CR 106.12b)
+                        val mana = (part.ability as? Ability.Activated)?.takeIf { !AddedMana.isOther(inst.ability) }
+                        if (mana != null) yieldsEach(part.snap, controller, id, mana.copy(instructions = arcanum.api.Instructions(steps = made.map { Step.Do(Effect.AddMana(it, arcanum.api.Players.You)) })), part.names)
+                            .forEach { (_, yields) -> yields.forEach { types += it.colors } }
+                        else made.forEach { m -> waysOf(part.snap, its, m, snow = false).forEach { way -> way.forEach { types += it.colors } } }
+                    }
                 }
             }
         }

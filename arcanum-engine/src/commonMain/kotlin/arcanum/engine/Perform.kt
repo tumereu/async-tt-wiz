@@ -185,6 +185,7 @@ internal object Perform {
                 Combat.removeWhatLeft(recorder)
                 // CR 707.2c: the values a static copy effect grants, fixed as it first applies
                 arcanum.engine.view.StaticCopies.keep(recorder)
+                arcanum.engine.action.Knowledge.keepLooking(recorder)
             }
             val checked = recorder.changes.size
             // cr 47, CR 802.4, 509.2a, 603.3b, 704.3: nobody gets priority until every defending player has declared blockers: what triggered on the earlier

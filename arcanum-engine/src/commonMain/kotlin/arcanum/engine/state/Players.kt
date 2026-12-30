@@ -114,6 +114,9 @@ data class TurnState(
     val resumeAt: TurnStep? = null,
     /** The phase under way is an additional one holding only its upkeep or draw step (CR 500.10, 500.11): it ends with that step. */
     val lonePhase: Boolean = false,
+    // cr 61
+    /** The turn's ending phase is over and additional phases added after it follow (CR 500.8): once they are over, the turn is. */
+    val pastEnding: Boolean = false,
     // sos
     /** One entry for each turn a player will skip: their next turns that don't happen (CR 614.10, "skips their next X turns"). */
     val skippedTurns: List<PlayerId> = emptyList(),
@@ -229,7 +232,7 @@ data class Attacker(
     /** The attacking band it is in (banding, CR 702.22c, e), by the number declared. */
     val band: Int? = null,
     // reaudit cr 01
-    /** The player defending against it as it began attacking a planeswalker or battle: its controller or protector (CR 506.2, 310.9d).
+    /** The player defending against it as it began attacking a planeswalker or battle, or as that planeswalker became a battle: its controller or protector (CR 506.2, 310.9d).
      * Should that change, the planeswalker or battle is removed from combat (CR 506.4), and this player stays the defending player for
      * it (CR 802.2a). Null when it attacks a player. */
     val defender: PlayerId? = null,
@@ -242,9 +245,12 @@ data class Attacker(
      * leave combat before the last declaration (CR 509.1h, 802.4). */
     val blockersDeclared: Boolean = false,
     // cr 53
-    /** What it began attacking was a planeswalker: once that is removed from combat, a creature with trample over planeswalkers may deal its damage to
+    /** What it attacks is a planeswalker, or was one as it was removed from combat: a creature with trample over planeswalkers may then deal its damage to
      * [defender] instead (CR 702.19e). */
     val atPlaneswalker: Boolean = false,
+    // cr 61
+    /** What it attacks is a battle, or was one as it was removed from combat (CR 506.4, 506.4e). */
+    val atBattle: Boolean = false,
 )
 
 /** [id] blocks [attackers]; [player] is the defending player who declared it (CR 509.1g), null when unknown. */

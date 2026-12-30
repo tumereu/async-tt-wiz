@@ -41,7 +41,7 @@ internal object Casts {
         // reaudit cr 16, CR 800.4b: nothing goes on the Stack or the battlefield under a player who has left the game
         if (act.state.hasLeft(caster)) return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val cast = mutableListOf<ObjectId>()
-        val all = scope.objects(effect.objects).filter { act.state.obj(it) != null }
+        val all = scope.objects(effect.objects).filter { canBeOnStack(act.state, it) }
         // neo fixes: "a creature spell from among …": the caster chooses among the cards that would make such a spell, a face-down card only if
         // they may look at it (CR 406.3b)
         val seen by lazy { arcanum.engine.action.Knowledge.visible(act.state, act.view(), caster) }
@@ -84,7 +84,7 @@ internal object Casts {
             val most = if (effect.anyNumber) Int.MAX_VALUE else effect.upTo ?: Int.MAX_VALUE
             val owners = mutableSetOf<PlayerId>()
             while (cast.size < most) {
-                val open = if (tried.isEmpty()) all else scope.objects(effect.objects).filter { id -> id !in tried && act.state.obj(id)?.let { it.owner !in owners } == true }
+                val open = if (tried.isEmpty()) all else scope.objects(effect.objects).filter { id -> id !in tried && canBeOnStack(act.state, id) && act.state.obj(id)?.let { it.owner !in owners } == true }
                 val within = effect.totalAtMost?.let { it.property to left }
                 val id = choose(open, 1, within).singleOrNull() ?: break
                 tried += id
@@ -114,12 +114,16 @@ internal object Casts {
             }
             tried += candidates
             if (!chosen || played == effect.upTo) break
-            open = scope.objects(effect.objects).filter { it !in tried && act.state.obj(it) != null }
+            open = scope.objects(effect.objects).filter { it !in tried && canBeOnStack(act.state, it) }
             val came = open.filter { known.add(it) }
             if (came.none { castable(it, null, now = true) } && (room == null || candidates.size < room)) break
         }
         scope.bind(effect.bind, NamedValue.Objects(cast))
     }
+
+    // cr 61
+    /** Whether [id] is there to be cast: a token that has left the battlefield stays in the zone it is in (CR 111.8), so it can't be put on the Stack. */
+    fun canBeOnStack(state: arcanum.engine.state.GameState, id: ObjectId): Boolean = state.obj(id)?.let { !it.token } == true
 
     /** Whether [objects] are a group of cards, as [arcanum.api.Choice.Objects.from] is: those an earlier step named ("from among them": looked at, revealed,
      * exiled) or the source keeps ("exiled with ~"), not a zone's. */

@@ -1,0 +1,1 @@
+3: Rules fix: a battle that becomes a planeswalker is defended by its controller, and defeating a token Siege no longer offers to cast it.

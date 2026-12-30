@@ -1,0 +1,1 @@
+2: Rules fix: you keep being able to look at a card exiled face down that you were once allowed to look at, even after the permanent that allowed it is gone or under someone else's control.

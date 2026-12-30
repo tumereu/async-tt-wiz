@@ -1202,8 +1202,11 @@ internal class Sentences(
         // dft chunk 13: "After this main phase, there are two additional combat phases." (each right after the one before, CR 500.8)
         // rvr chunk 03: "After this main phase, there is an additional combat phase followed by an additional main phase." (CR 500.8)
         Dft.AFTER_THIS_MAIN_PHASE_COMBATS.matchEntire(sentence)?.let { m ->
-            if (m.groupValues[1].isEmpty()) return listOf(Step.Do(Effect.ExtraCombat(followedByMain = true)))
-            return listOf(Step.Repeat(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), listOf(Step.Do(Effect.ExtraCombat()))))
+            // cr 61, CR 500.8: they come after a main phase under way; with none, nothing is added
+            val main = arcanum.api.Condition.Or(listOf(arcanum.api.Condition.StepIs(arcanum.api.TurnStep.PrecombatMain), arcanum.api.Condition.StepIs(arcanum.api.TurnStep.PostcombatMain)))
+            val phases = if (m.groupValues[1].isEmpty()) Step.Do(Effect.ExtraCombat(followedByMain = true))
+                else Step.Repeat(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), listOf(Step.Do(Effect.ExtraCombat())))
+            return listOf(Step.If(main, then = listOf(phases)))
         }
         // dft chunk 13: "At the beginning of each combat this turn, untap all creatures that attacked this turn." (CR 603.7b: every combat this turn)
         Dft.EACH_COMBAT_THIS_TURN_UNTAP_ATTACKED.matchEntire(sentence)?.let { m ->
@@ -31761,7 +31764,8 @@ internal class Sentences(
             val count = if (m.groupValues[1] == "that many") Value.EventAmount.takeIf { context.event != null } ?: return null
                 else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
             val step = when (m.groupValues[2]) { "upkeep" -> arcanum.api.TurnStep.Upkeep; else -> arcanum.api.TurnStep.Draw }
-            return listOf(Step.Do(Effect.AdditionalStep(step, afterPhase = true, count = count)))
+            // cr 61, CR 500.10a: "you get" one: nothing in a turn other than its controller's
+            return listOf(Step.If(arcanum.api.Condition.YourTurn, then = listOf(Step.Do(Effect.AdditionalStep(step, afterPhase = true, count = count)))))
         }
         // otj chunk 12: "exile cards equal to its mana value from the top of target player's library." (its: the sacrificed creature as it last
         // existed, CR 608.2h; the exiled cards are "those cards" after it, CR 400.7)

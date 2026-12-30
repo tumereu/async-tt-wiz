@@ -225,13 +225,13 @@ internal object Steps {
                 skips.step(recorder.state.turn.active, step)
                 continue
             }
-            val phase = afterPhase(recorder, skips) ?: return passTo(recorder, skips)
+            val phase = afterPhase(recorder, skips) ?: return if (recorder.state.turn.pastEnding && phaseEnds(recorder.state)) null else passTo(recorder, skips)
             if (phase !in skippedSteps(recorder.state, recorder.state.turn.active)) return phase
             skips.step(recorder.state.turn.active, phase)
             // An additional beginning phase whose untap step is skipped goes on with its next step that isn't
             if (!recorder.state.turn.lonePhase) passTo(recorder, skips, from = phase)?.takeIf { it in BEGINNING }?.let { return it }
         }
-        return passTo(recorder, skips)
+        return if (recorder.state.turn.pastEnding && phaseEnds(recorder.state)) null else passTo(recorder, skips)
     }
 
     /** The steps [player] skips ("Skip your untap step.", CR 500.11, 614.10; rna chunk 07b: "That player skips their next untap step."). */
@@ -262,7 +262,7 @@ internal object Steps {
         val s = recorder.state
         val mark = recorder.changes.size
         recorder.record(Changes.step(s, s.turn.copy(endingTurn = false, extraSteps = emptyList(), extraPhases = emptyList(), extraPhaseKeys = emptyList(), phaseKey = null,
-            resumeAt = null, lonePhase = false)))
+            resumeAt = null, lonePhase = false, pastEnding = false)))
         recorder.state.combat?.let { recorder.record(Change.Combat(it, null, listOf(Meaning.CombatEnded))) }
         // reaudit cr 09, CR 725.1d, 511.2: ended during combat, the combat phase ends with its step
         leave(recorder, TurnAction.UnspentMana(answers, endingTurn = true), combatEnds = s.turn.step in COMBAT)?.let { recorder.rollback(mark); return it }
@@ -273,25 +273,32 @@ internal object Steps {
     }
 
     // gtc
+    /** Whether the phase under way ends with the step under way: the end of combat step, a main phase, the beginning phase's last step, cr 61: the ending phase's
+     * cleanup step ([endStep] asks only once no other one follows it, CR 514.3a). */
+    private fun phaseEnds(s: GameState): Boolean = when (val step = s.turn.step) {
+        TurnStep.EndOfCombat, TurnStep.PrecombatMain, TurnStep.PostcombatMain, TurnStep.Cleanup -> true
+        // mh3: the beginning phase ends after its draw step, or after its last step when the next is skipped (CR 501.1); otj: CR 500.10,
+        // 500.11: an additional upkeep or draw step made after a phase is the only step of its phase
+        else -> s.turn.lonePhase || step in BEGINNING && nextStep(s) !in BEGINNING
+    }
+
     /**
-     * CR 500.8: as a phase ends (the end of combat step, a main phase, the beginning phase's last step), an additional phase begins: the
-     * first still to come; once they are all over, the turn's own order goes on where it was left. Null: no additional phase now.
+     * CR 500.8: as a phase ends ([phaseEnds]), an additional phase begins: the first still to come; once they are all over, the turn's own order goes on where it
+     * was left. Null: no additional phase now. cr 61: one added after the ending phase begins before the next turn does, and the turn is over after it
+     * ([TurnState.pastEnding]).
      */
     private fun afterPhase(recorder: Recorder, skips: Skips): TurnStep? {
         val s = recorder.state
-        val step = s.turn.step
-        // mh3: the beginning phase ends after its draw step, or after its last step when the next is skipped (CR 501.1); otj: CR 500.10,
-        // 500.11: an additional upkeep or draw step made after a phase is the only step of its phase
-        val beginningEnds = step in BEGINNING && nextStep(s) !in BEGINNING
-        if (step != TurnStep.EndOfCombat && step != TurnStep.PrecombatMain && step != TurnStep.PostcombatMain && !beginningEnds && !s.turn.lonePhase) return null
+        if (!phaseEnds(s)) return null
         val extra = s.turn.extraPhases.firstOrNull()
         if (extra != null) {
+            val past = s.turn.pastEnding || s.turn.step == TurnStep.Cleanup
             // rna chunk 07b: the steps the turn's order passes over until it resumes are skipped now
-            val resume = s.turn.resumeAt ?: passTo(recorder, skips)
+            val resume = if (past) null else s.turn.resumeAt ?: passTo(recorder, skips)
             val lone = extra == TurnStep.Upkeep || extra == TurnStep.Draw
             // znr: the phase beginning takes its name, if it has one (a delayed trigger "at the beginning of that combat" waits for it)
             recorder.record(Changes.step(s, s.turn.copy(extraPhases = s.turn.extraPhases.drop(1), extraPhaseKeys = s.turn.extraPhaseKeys.drop(1),
-                phaseKey = s.turn.extraPhaseKeys.firstOrNull(), resumeAt = resume, lonePhase = lone)))
+                phaseKey = s.turn.extraPhaseKeys.firstOrNull(), resumeAt = resume, lonePhase = lone, pastEnding = past)))
             return extra
         }
         val resume = s.turn.resumeAt ?: return null
@@ -404,6 +411,7 @@ internal object Steps {
     /** A new turn: the first extra turn, or the next player in turn order (CR 500.1, 500.7), from its untap step unless its player
      * skips that (CR 500.11). Returns the steps passed over before the one it begins with, for [Skips.step]. */
     private fun beginTurn(recorder: Recorder, skips: Skips): List<TurnStep> {
+        if (recorder.state.turn.pastEnding) endPastEnding(recorder)
         val s = recorder.state
         // reaudit cr 01: CR 500.7: extra turns come directly after the turn they were added after; once they are over, the turn order
         // goes on from the last turn that wasn't an extra turn
@@ -829,7 +837,7 @@ internal object Steps {
             if (view[id]?.mechanics.orEmpty().any { it.mechanic == arcanum.api.Mechanic.DamageNotRemovedInCleanup }) return@forEach
             if (o.damage != 0 || o.deathtouchDamage) recorder.record(Change.DamageMarked(id, o.damage, 0, o.deathtouchDamage, false))
         }
-        endEffects(recorder) { d, _ -> d == Duration.EndOfTurn || d is Duration.DuringPhase }
+        endWithTurn(recorder)
         endEffects(recorder, onlyController = s.turn.active, createdBefore = s.turn.number) { d, _ -> d == Duration.UntilEndOfYourNextTurn }
         // sos: "until the end of their next turn", for the player named as the effect was created
         // reaudit: "during your next turn" ends as that turn does (CR 611.2a)
@@ -850,12 +858,32 @@ internal object Steps {
         recorder.state.effects.values.toList().filter { e -> (e.duration as? Duration.DuringTurn)?.let { d ->
             (e.names[d.turn] as? arcanum.engine.state.NamedValue.Name)?.name == s.turn.extraTurnKey } == true && s.turn.extraTurnKey != null }
             .forEach { recorder.record(Change.EffectRemoved(it)) }
-        // The marks that last until the end of the turn (saddled, CR 702.171b)
+        endMarksOfTurn(recorder)
+        return cleanupChecks(recorder) { Perform.checks(recorder) }
+    }
+
+    /** "Until end of turn" and "this turn" effects end (CR 514.2). */
+    private fun endWithTurn(recorder: Recorder) = endEffects(recorder) { d, _ -> d == Duration.EndOfTurn || d is Duration.DuringPhase }
+
+    /** The marks that last until the end of the turn (saddled, CR 702.171b) end. */
+    private fun endMarksOfTurn(recorder: Recorder) {
+        val s = recorder.state
         s.battlefield.forEach { id ->
             s.obj(id)?.marks.orEmpty().filter { arcanum.api.MarkClear.EndOfTurn in arcanum.api.MarkRules.of(it).clears }
                 .forEach { recorder.record(Change.Status(id, StatusFlag.Marked(it), true, false)) }
         }
-        return cleanupChecks(recorder) { Perform.checks(recorder) }
+    }
+
+    // cr 61
+    /** The turn is over after phases that followed its cleanup step ([TurnState.pastEnding]): what was to last until the end of the turn and was made in them ends with
+     * it (CR 611.2a). No other cleanup step comes, so damage stays (CR 120.6). */
+    private fun endPastEnding(recorder: Recorder) {
+        endWithTurn(recorder)
+        endMarksOfTurn(recorder)
+        recorder.state.players.toList().forEach { p ->
+            val kept = p.manaPool.filter { it.keptUntil != Duration.EndOfTurn }
+            if (kept.size < p.manaPool.size) recorder.record(Changes.manaPool(recorder.state, p.id, kept, listOf(Meaning.ManaEmptied)))
+        }
     }
 
     /** CR 514.3a: [checks], the cleanup step's: players get priority when a state-based action was performed or a triggered ability put on the Stack. cr 36:

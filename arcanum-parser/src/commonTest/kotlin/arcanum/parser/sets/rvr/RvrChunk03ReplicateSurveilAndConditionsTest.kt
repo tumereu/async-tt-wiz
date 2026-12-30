@@ -363,6 +363,7 @@ class RvrChunk03ReplicateSurveilAndConditionsTest {
             spell(damage(5, toObjects(target("creature"))),
                 targets = listOf(slot("creature", and(or(attacking, ObjectFilter.HasStatus(Status.Blocking)), creature))))),
         card(name = "Resurge", cost = "{3}{R}{W}", type = "Sorcery", text = "Creatures you control gain first strike and vigilance until end of turn. After this main phase, there is an additional combat phase followed by an additional main phase.") to abilities(
-            spell(gains(Objects.Each(creatureYouControl), Keyword.FirstStrike, Keyword.Vigilance), doing(Effect.ExtraCombat(followedByMain = true)))),
+            spell(gains(Objects.Each(creatureYouControl), Keyword.FirstStrike, Keyword.Vigilance), // CR 500.8: only after a main phase under way
+                Step.If(Condition.Or(listOf(Condition.StepIs(TurnStep.PrecombatMain), Condition.StepIs(TurnStep.PostcombatMain))), then = listOf(doing(Effect.ExtraCombat(followedByMain = true)))))),
     )
 }

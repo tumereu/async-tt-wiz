@@ -63,6 +63,8 @@ internal object Combat {
             is TargetRef.Object -> {
                 val c = act.view()[target.id]?.characteristics
                 onBattlefield(s, target.id) && c != null &&
+                    // cr 61, CR 310.9b: never one that is a battle too, protected by the attacking player
+                    !(c.isType(CardType.Battle) && s.obj(target.id)?.protector == s.turn.active) &&
                     (c.isType(CardType.Planeswalker) && act.controllerOf(target.id) in defending || c.isType(CardType.Battle) && s.obj(target.id)?.protector in defending)
             }
         }
@@ -176,7 +178,7 @@ internal object Combat {
     fun becomeAttacking(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
         // CR 508.1k: they become attacking creatures
         val board = Snapshot(state).board
-        record(Change.Combat(null, CombatState(attackers = attacks.map { a -> attacker(state, { board.controller(it) }, a.attacker, a.target, a.band) },
+        record(Change.Combat(null, CombatState(attackers = attacks.map { a -> attacker(state, board, a.attacker, a.target, a.band) },
             hadAttackers = attacks.isNotEmpty()), listOf(Meaning.AttackersDeclared)))
         // afr pack tactics ("if you attacked with creatures with total power 6 or greater this combat") reads their power as
         // declared: from the view of the game now, the one the attack triggers were just detected in (no extra layer run)
@@ -194,10 +196,12 @@ internal object Combat {
     // reaudit cr 01
     /** [id] attacking [target] as it is declared or put onto the battlefield attacking (CR 508.1k, 508.4), with the player defending
      * against it when that is a planeswalker or battle ([Attacker.defender], CR 506.2, 310.9d). */
-    fun attacker(state: GameState, controllerOf: (ObjectId) -> PlayerId?, id: ObjectId, target: TargetRef, band: Int? = null): Attacker =
-        Attacker(id, target, band = band, defender = (target as? TargetRef.Object)?.let { Battles.defender(state, controllerOf, it) },
-            targetController = (target as? TargetRef.Object)?.let { controllerOf(it.id) },
-            atPlaneswalker = (target as? TargetRef.Object)?.let { isWalker(Snapshot(state), it.id) } == true)
+    fun attacker(state: GameState, board: arcanum.engine.query.Board, id: ObjectId, target: TargetRef, band: Int? = null): Attacker {
+        val attacked = target as? TargetRef.Object ?: return Attacker(id, target, band = band)
+        val types = board.characteristics(attacked.id)?.types.orEmpty()
+        return Attacker(id, target, band = band, defender = Battles.defender(state, board, attacked), targetController = board.controller(attacked.id),
+            atPlaneswalker = CardType.Planeswalker in types, atBattle = CardType.Battle in types)
+    }
 
     /** [combat] with [added] put onto the battlefield attacking (CR 508.4): the combat had attackers (CR 508.8). */
     fun withAttackers(combat: CombatState, added: List<Attacker>): CombatState =
@@ -299,21 +303,35 @@ internal object Combat {
         }
         // CR 506.4, 506.4c: a planeswalker or battle being attacked that leaves the battlefield or stops being one is
         // removed from combat; its attackers go on attacking nothing. reaudit cr 01: so is one whose controller or protector changes
-        fun attacked(a: Attacker): Boolean {
-            val t = a.target as? TargetRef.Object ?: return true
-            return onBattlefield(s, t.id) &&
-                snap.view[t.id]?.characteristics?.let { it.isType(CardType.Planeswalker) || it.isType(CardType.Battle) } == true &&
-                (a.defender == null || CombatRules.defenderOf(snap, t) == a.defender) &&
-                // cr 44: a battle's controller too, whoever its protector is
-                (a.targetController == null || snap.board.controller(t.id) == a.targetController)
+        // cr 61, CR 506.4, 506.4e: so is one attacked as a battle that is now only a planeswalker, or the other way round; one that was both stays as what it still
+        // is, as a planeswalker only while its protector controls it. Its attacker with what it is by now, null: removed
+        fun attacking(a: Attacker): Attacker? {
+            val t = a.target as? TargetRef.Object ?: return a
+            val c = snap.view[t.id]?.characteristics?.takeIf { onBattlefield(s, t.id) } ?: return null
+            val walker = c.isType(CardType.Planeswalker)
+            val battle = c.isType(CardType.Battle)
+            val controller = snap.board.controller(t.id)
+            // cr 44: a battle's controller too, whoever its protector is
+            if (a.targetController != null && controller != a.targetController) return null
+            val defender = CombatRules.defenderOf(snap, t)
+            val still = when {
+                a.atPlaneswalker && a.atBattle -> battle || walker && s.obj(t.id)?.protector == controller
+                a.atPlaneswalker -> walker
+                a.atBattle -> battle
+                else -> walker || battle
+            }
+            if (!still || a.defender != null && a.atBattle && battle && defender != a.defender) return null
+            // CR 310.9d: a planeswalker that has become a battle too is defended by its protector
+            return a.copy(atPlaneswalker = walker, atBattle = battle, defender = if (battle && !a.atBattle) defender ?: a.defender else a.defender)
         }
         val attackers = combat.attackers.filter { stays(it.id, s.turn.active) }
-            .map { a -> if (!a.targetRemoved && !attacked(a)) a.copy(targetRemoved = true) else a }
+            .map { a -> if (a.targetRemoved) a else attacking(a) ?: a.copy(targetRemoved = true) }
         val gone = combat.attackers.map { it.id }.toSet() - attackers.map { it.id }.toSet()
         val blockers = combat.blockers.filter { stays(it.id, it.player) }
             .map { b -> if (b.attackers.any { it in gone }) b.copy(attackers = b.attackers.filter { it !in gone }) else b }
         if (gone.isEmpty() && blockers == combat.blockers && attackers == combat.attackers) return
-        recorder.record(Change.Combat(combat, combat.copy(attackers = attackers, blockers = blockers), listOf(Meaning.RemovedFromCombat)))
+        val removed = gone.isNotEmpty() || blockers != combat.blockers || attackers.map { it.targetRemoved } != combat.attackers.map { it.targetRemoved }
+        recorder.record(Change.Combat(combat, combat.copy(attackers = attackers, blockers = blockers), listOfNotNull(Meaning.RemovedFromCombat.takeIf { removed })))
     }
 
     // ---- Combat damage (CR 510)

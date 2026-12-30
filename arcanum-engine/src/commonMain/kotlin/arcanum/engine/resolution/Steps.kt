@@ -139,7 +139,11 @@ internal object Steps {
         try {
             // cr 46, CR 603.2, 603.10d: control of a permanent changed as an earlier instruction was followed, whatever this one does to it (after
             // the last instruction the state-based actions' check notices it)
-            if (scope.batch == null && scope.entering == null) arcanum.engine.sba.ControlChanges.notice(recorder)
+            if (scope.batch == null && scope.entering == null) {
+                arcanum.engine.sba.ControlChanges.notice(recorder)
+                // cr 54, CR 702.145c, f: and a daybound or nightbound permanent the instruction before left with the wrong face up transforms
+                arcanum.engine.turn.DayNight.atOnce(scope.act)
+            }
             if (sacrificing && step is Step.Choose) choose(scope, step, sacrificing = true) else runStep(scope, step)
         } finally {
             recorder.by = outer

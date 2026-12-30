@@ -67,6 +67,9 @@ internal class Asker(
         return given.removeAt(at).answer
     }
 
+    /** cr 54, CR 702.132a, 800.4f: the payments made to assist with spells before their players left the game ([Answer.Given.spent]). */
+    val assisted: List<Answer.Given> = given.filter { it.spent != null }
+
     fun ask(decision: (DecisionId) -> Decision): Answer {
         val id = nextId()
         val answer = answers.getOrNull(used) ?: throw NeedDecision(decision(id))
@@ -280,6 +283,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         // cr 49: what was asked, of the player who was to decide it, whoever answered
         recorder.asked?.add(Answer.Given(decision(id), answer))
         return answer
+    }
+
+    /** cr 54: [player]'s payment to assist with the spell [source] is made, with [spent]: noted with their answer ([Answer.Given.spent]). */
+    fun assisted(player: PlayerId, source: ObjectId?, spent: List<arcanum.engine.state.ManaUnit>) {
+        val asked = recorder.asked ?: return
+        val at = asked.indexOfLast { it.question is Decision.ManaPayment && it.question.player == player && it.question.source == source }
+        if (at >= 0) asked[at] = asked[at].copy(spent = spent)
     }
 
     private fun askNow(decision: (DecisionId) -> Decision): Answer {

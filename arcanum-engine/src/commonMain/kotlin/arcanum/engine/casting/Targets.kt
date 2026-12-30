@@ -2,6 +2,7 @@ package arcanum.engine.casting
 
 import arcanum.api.Instructions
 import arcanum.api.Mechanic
+import arcanum.api.Step
 import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
 import arcanum.engine.query.Evaluator
@@ -10,8 +11,9 @@ import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
 
 /** One target slot of a spell or ability as cast: [key] is where its targets are kept in the Stack item. [modePosition]: the part of it whose slot it is,
- * the chosen mode at that position, or the text of a card spliced onto it ([Targets.splicedPosition]); null for its own. */
-internal data class SlotOf(val key: String, val slot: TargetSlot, val modePosition: Int?)
+ * the chosen mode at that position, or a part of the text of a card spliced onto it ([Targets.SplicedPart.position]); null for its own. [textPosition]: for a
+ * mode of a spliced text, the position of that text, whose own slots it reads too. */
+internal data class SlotOf(val key: String, val slot: TargetSlot, val modePosition: Int?, val textPosition: Int? = null)
 
 /**
  * Choosing targets (CR 115, 601.2c): the slots of a spell or ability with its chosen modes, and which objects and
@@ -30,20 +32,45 @@ internal object Targets {
             }
         }
         // cr 34, CR 702.47d: each spliced card's under a key of its own, so its targets are chosen and kept apart from any other of the same name
-        val fromSpliced = instructions.spliced.flatMapIndexed { i, part -> part.targets.map { SlotOf(splicedKey(i, it.name), it, splicedPosition(i)) } }
+        val fromSpliced = splicedParts(instructions).flatMap { part ->
+            part.instructions.targets.map { SlotOf(part.key(it.name), it, part.position, part.text.takeIf { t -> t != part.position }) } }
         return own + fromModes + fromSpliced
     }
 
-    /** [SlotOf.modePosition] of the slots of the [index]th card spliced onto a spell: below those of modes. */
-    fun splicedPosition(index: Int): Int = -1 - index
+    /** A part of what the cards spliced onto a spell add to it, with targets and self-replacements of its own ([instructions]): the text of a card, or a mode
+     * chosen for one. [position]: its [SlotOf.modePosition], below those of the spell's own modes; [text]: that of the text it is in. */
+    data class SplicedPart(val position: Int, val text: Int, val instructions: Instructions) {
+        /** Where the targets of its slot [slotName] are kept ([SlotOf.key]). */
+        fun key(slotName: String): String = "$slotName@splice${-1 - position}"
+    }
 
-    /** Where the targets of the [index]th spliced card's slot [slotName] are kept ([SlotOf.key]). */
-    fun splicedKey(index: Int, slotName: String): String = "$slotName@splice$index"
+    fun splicedParts(instructions: Instructions): List<SplicedPart> = if (instructions.spliced.isEmpty()) emptyList() else buildList {
+        instructions.spliced.forEach { text ->
+            val at = -1 - size
+            add(SplicedPart(at, at, text))
+            text.modes?.options.orEmpty().forEach { add(SplicedPart(-1 - size, at, it.instructions)) }
+        }
+    }
+
+    /** The steps that follow each other of one [part] of the cards spliced onto a spell; [begins]: the first ones of that card's text. */
+    data class SplicedSteps(val part: SplicedPart, val steps: List<Step>, val begins: Boolean)
+
+    /** What the cards spliced onto a spell do, in order (CR 702.47b): of each what is before its modes, the modes chosen for it, then what is after them. */
+    fun splicedSteps(instructions: Instructions): List<SplicedSteps> = splicedParts(instructions).groupBy { it.text }.values.flatMap { parts ->
+        val text = parts.first()
+        (listOf(text to text.instructions.stepsBeforeModes) + parts.drop(1).map { it to it.instructions.steps } + (text to text.instructions.steps))
+            .filter { it.second.isNotEmpty() }.mapIndexed { i, (part, steps) -> SplicedSteps(part, steps, begins = i == 0) }
+    }
+
+    /** cr 54: how many modes were chosen for the text of the cards spliced onto [item] (CR 700.2, 702.47b), besides its own ([arcanum.engine.state.StackItem.modes]). */
+    fun splicedModes(item: arcanum.engine.state.StackItem): Int =
+        arcanum.engine.action.Replacements.instructionsOf(item.ability)?.spliced.orEmpty().sumOf { it.modes?.options.orEmpty().size }
 
     // cr 42
     /** The [targets] the slot [of], one of [slots], reads as those of the others: each by its key, and those of its own mode by their names too, as each time
-     * a mode is chosen it has targets of its own (CR 700.2d). */
+     * a mode is chosen it has targets of its own (CR 700.2d); a mode of a spliced text those of that text too. */
     fun others(of: SlotOf, slots: List<SlotOf>, targets: Map<String, List<TargetRef>>): Map<String, List<TargetRef>> = targets - of.key +
+        slots.filter { of.textPosition != null && it.modePosition == of.textPosition }.mapNotNull { s -> targets[s.key]?.let { s.slot.name to it } } +
         slots.filter { of.modePosition != null && it.modePosition == of.modePosition && it.key != of.key }.mapNotNull { s -> targets[s.key]?.let { s.slot.name to it } }
 
     /** Whether [ref] is a legal target for [slot] of the spell or ability [item] (from [source]) controlled by [player]. */

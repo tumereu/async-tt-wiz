@@ -314,9 +314,14 @@ data class Instructions(
     val stepsBeforeModes: List<Step> = emptyList(),
     // cr 34
     /** The text of each card spliced onto the spell (CR 702.47a), in the order its controller chose: followed after everything else (CR 702.47b),
-     * each with targets, division and names of its own, whatever the others call theirs (CR 702.47d). Set by the engine as the spell is cast, never
+     * each with targets, division and names of its own, whatever the others call theirs (CR 702.47d). A modal text's [modes] are those chosen for it
+     * only, in the order they are followed, one chosen twice there twice (CR 601.2b, 700.2d). Set by the engine as the spell is cast, never
      * by a definition; what they announce is among [announced] and [announcedChoices]. */
     val spliced: List<Instructions> = emptyList(),
+    // cr 54
+    /** The other abilities of the rules text of the cards spliced onto the spell ("This spell can't be countered."), which the spell has while it is on
+     * the Stack (CR 702.47c, 612.10). Set by the engine as the spell is cast, never by a definition. */
+    val splicedAbilities: List<Ability> = emptyList(),
 )
 
 /** A choice announced as a spell is cast or an ability activated, before its targets (CR 601.2c): [choice] (a creature type, or objects),

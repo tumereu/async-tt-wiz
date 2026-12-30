@@ -71,6 +71,7 @@ internal object Steps {
         var again = afterPriority && recorder.state.turn.step == TurnStep.Cleanup
         while (true) {
             leave(recorder)
+            atOnce(recorder)
             if (again) begin(recorder, TurnStep.Cleanup) else moveOn(recorder)?.let { return it }
             again = false
             when (val n = turnBasedActions(recorder)) {
@@ -78,6 +79,17 @@ internal object Steps {
                 is Next.Wait -> return n.progress
                 Next.GoOn -> Unit
             }
+        }
+    }
+
+    /** cr 54, CR 702.145c, f: what the end of an effect with the step leaves with the wrong face up for day or night transforms before anything else begins;
+     * one that asks something as it does waits for the check of state-based actions. */
+    private fun atOnce(recorder: Recorder) {
+        val mark = recorder.changes.size
+        try {
+            DayNight.atOnce(arcanum.engine.action.Act(recorder, arcanum.engine.action.Asker.NONE))
+        } catch (n: arcanum.engine.action.NeedDecision) {
+            recorder.rollback(mark)
         }
     }
 
@@ -577,6 +589,8 @@ internal object Steps {
             return Progress.Waiting(Pending(n.decision, Continuation.TurnBased(TurnAction.Untap(answers))))
         }
         try {
+            // cr 54, CR 702.145c, f: what phased in with the wrong face up for day or night transforms at once
+            DayNight.atOnce(act)
             // cr 36: with the permanents that transform as it does (CR 702.145b, e), which may ask something ("as this creature transforms into …")
             previousTurnsPlayer(recorder.state)?.let { DayNight.untapCheck(act, it, recorder.state.turn.number - 1) }
         } catch (n: arcanum.engine.action.NeedDecision) {

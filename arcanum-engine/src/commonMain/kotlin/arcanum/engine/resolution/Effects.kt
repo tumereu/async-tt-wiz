@@ -1,6 +1,8 @@
 package arcanum.engine.resolution
 
 import arcanum.engine.state.mergedAbove
+import arcanum.engine.state.status
+import arcanum.engine.state.turned
 import arcanum.engine.state.withStatus
 import arcanum.engine.state.copyOfCard
 import arcanum.engine.state.deathtouchDamage
@@ -220,7 +222,10 @@ internal object Effects {
             is Effect.GivePlayerCounters -> scope.players(effect.players).forEach { p ->
                 Actions.putCounters(act, cause, TargetRef.Player(p), effect.kind, scope.value(effect.amount))
             }
-            is Effect.Tap -> Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
+            // ktk fixes, CR 701.19a: a regenerated permanent's controller taps it, whoever's effect regenerates it
+            is Effect.Tap -> if (effect.objects == Objects.Bound(Actions.REGENERATED)) onBattlefield(scope, effect.objects).forEach { id ->
+                Actions.tap(act, listOf(id), true, cause = scope.cause.copy(controller = act.controllerOf(id) ?: scope.cause.controller)) }
+                else Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
             is Effect.Untap -> Actions.tap(act, onBattlefield(scope, effect.objects), false)
             is Effect.Attach -> {
                 val to = recipients(scope, effect.to).firstOrNull() ?: return
@@ -279,16 +284,17 @@ internal object Effects {
                     return@forEach
                 }
                 if (act.view()[id]?.has { it == Mechanic.CantBeTurnedFaceUp } == true) return@forEach
-                // CR 708.8: turned face up, everyone sees it
-                act.show(o.controller ?: o.owner, listOf(id), public = true)
+                // CR 708.8: turned face up, everyone sees it; ktk fixes 3, CR 731.2f: every face-down card of it
+                act.record(Change.Shown(null, o.faceDownCards))
                 // CR 701.40g, 701.58g: a manifested or cloaked instant or sorcery card is revealed and left face down; nothing triggers
                 if (spellCardFaceDown(act.state.objOrThrow(id))) {
-                    act.record(Change.Happened(GameEvent.Revealed(o.controller ?: o.owner, listOf(id))))
+                    act.record(Change.Happened(GameEvent.Revealed(o.controller ?: o.owner, o.faceDownCards)))
                     return@forEach
                 }
                 // CR 702.37f, 702.168e: the X of the cost it was turned up for, read by its turned-face-up abilities
                 val x = effect.x?.let { Meaning.CostX(scope.value(it)) }
                 act.record(Change.Status(id, StatusFlag.FaceDown, true, false, listOfNotNull(Meaning.TurnedFaceUp, x)))
+                componentsTurned(act, id)
                 // CR 708.2a: face down again later, by an effect that lists no characteristics, it is a plain 2/2 (no disguise's ward)
                 arcanum.engine.change.Changes.status(act.state, id, arcanum.engine.state.ObjectStatus.TurnedFaceUp.key, arcanum.engine.state.ObjectStatus.TurnedFaceUp)?.let(act::record)
                 // CR 701.40a, 701.58a: what lasts only while it is face down ends
@@ -305,8 +311,11 @@ internal object Effects {
                 val o = act.state.objOrThrow(id)
                 if (o.faceDown) return@forEach
                 // cr 04, CR 712.13, 713.7: double-faced permanents and meld cards can't be turned face down
-                if (o.definition.layout.let { it == Layout.Transform || it == Layout.ModalDoubleFaced || it is Layout.Meld }) return@forEach
+                // ktk fixes 3, CR 731.2j: nor can a merged permanent with a double-faced component
+                if ((listOf(o.definition) + (o.mergedAbove + o.mergedBelow).map { it.definition })
+                    .any { it.layout == Layout.Transform || it.layout == Layout.ModalDoubleFaced || it.layout is Layout.Meld }) return@forEach
                 act.record(Change.Status(id, StatusFlag.FaceDown, false, true, listOf(Meaning.TurnedFaceDown)))
+                componentsTurned(act, id)
                 act.record(Change.Restamped(id, o.timestamp, act.state.nextTimestamp()))
             }
             is Effect.PhaseOut -> {
@@ -562,7 +571,7 @@ internal object Effects {
             is Effect.BecomeDayOrNight -> arcanum.engine.turn.DayNight.set(act, if (effect.night) Evaluator.NIGHT else Evaluator.DAY)
             // sos: each skip passes over one more of that player's turns (CR 614.10)
             is Effect.SkipNextTurn -> scope.players(effect.players).forEach { p ->
-                act.record(Changes.step(act.state, act.state.turn.copy(skippedTurns = act.state.turn.skippedTurns + p)))
+                act.record(Changes.step(act.state, act.state.turn.withSkippedTurn(p, scope.self)))
             }
             // CR 701.10f… exchanging life totals: each gains or loses the difference (CR 119.5)
             is Effect.ExchangeLife -> {
@@ -792,9 +801,16 @@ internal object Effects {
 
     // ---- Helpers
 
-    /** CR 701.40g, 701.58g: [o] is a manifested or cloaked permanent represented by an instant or sorcery card (a split card by either half). */
+    /** ktk fixes 3, CR 731.2f: as merged permanent [id] turns face up or down, every component of it lies as it does from now on. */
+    private fun componentsTurned(act: arcanum.engine.action.Act, id: ObjectId) {
+        val turned = act.state.obj(id)?.statuses?.status<arcanum.engine.state.ObjectStatus.Merged>()?.turned() ?: return
+        arcanum.engine.change.Changes.status(act.state, id, turned.key, turned)?.let(act::record)
+    }
+
+    /** CR 701.40g, 701.58g: [o] is a manifested or cloaked permanent represented by an instant or sorcery card (a split card by either half);
+     * ktk fixes 3, CR 731.2g: or a face-down merged permanent with one, however it came to be face down (what merges with a permanent is a creature card). */
     private fun spellCardFaceDown(o: arcanum.engine.state.GameObject): Boolean {
-        if (ObjectMark.Manifested !in o.marks && ObjectMark.Cloaked !in o.marks) return false
+        if (ObjectMark.Manifested !in o.marks && ObjectMark.Cloaked !in o.marks && !o.merged) return false
         val definition = o.definition
         val faces = if (definition.layout == Layout.Split) definition.faces else definition.faces.take(1)
         return faces.any { f -> f.types.any { it == CardType.Instant || it == CardType.Sorcery } }
@@ -1959,6 +1975,7 @@ internal object Effects {
                 id = EffectId("E$ts"), mechanics = fixed, affects = affected, locked = lockedObjects, lockedPlayers = lockedPlayers,
                 source = scope.self, controller = scope.you, timestamp = ts, createdTurn = act.state.turn.number, duration = duration,
                 usesLeft = uses, amountLeft = amountLeft, names = names, copiedValues = copiedValues, usesPerEvent = perEvent && uses != null,
+                text = if (fixed.any { it is Mechanic.Replacement || it is Mechanic.Prevention }) arcanum.engine.decision.Texts.replacement(scope.cause.item) else null,
             )
         })
     }

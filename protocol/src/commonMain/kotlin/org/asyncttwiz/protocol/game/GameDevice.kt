@@ -11,6 +11,7 @@ import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.StackItemKind
+import arcanum.engine.state.cardsSeen
 import arcanum.engine.turn.LoopKey
 import org.asyncttwiz.protocol.EngineRewindRequest
 import org.asyncttwiz.protocol.EngineSnapshot
@@ -886,8 +887,8 @@ class GameDevice(
         /** STK-181 (owner 2026-11-25): the spell or ability that made it, as it was on the Stack, for its text under the title;
          * null when none did (a cost) or it isn't known. */
         val item: arcanum.engine.state.StackItem? = null,
-        /** ZON-127 (owner, 2026-12-01), ZON-144 (or of a library): not a reveal but [by] looking at [cards] in [Look.owner]'s hand ("Look at target
-         * player's hand."): shown to the looker and the hand's owner only; null otherwise. */
+        /** ZON-127 (owner, 2026-12-01), ZON-144 (or of a library), ZON-145 (or face-down permanents): not a reveal but [by] looking at [cards] in
+         * [Look.owner]'s hand ("Look at target player's hand."): shown to the looker and the hand's owner only; null otherwise. */
         val looked: Look? = null,
         /** HIS-110, HIS-233 (problem report E9UCDK, 2026-12-03): the reveal's place among the panels of its [event] that open,
          * from 0 in the order they open: one event can hold several (Etali: one panel per library). */
@@ -941,8 +942,8 @@ class GameDevice(
     /** STK-286: a card of a choice's group, its [zone] and whose card it is ([GroupChoice.places]). */
     @kotlinx.serialization.Serializable data class CardPlace(val card: arcanum.engine.state.CardId, val zone: arcanum.api.Zone, val owner: PlayerId)
 
-    /** ZON-127 (owner, 2026-12-01), ZON-144 (problem report PPNPF6): [Reveal.by] looked at cards in [owner]'s hand or library ([zone]),
-     * privately ([Reveal.looked]); [top]: a library's top cards. */
+    /** ZON-127 (owner, 2026-12-01), ZON-144 (problem report PPNPF6): [Reveal.by] looked at cards in [owner]'s hand or library, or at
+     * face-down permanents [owner] controlled (ZON-145), by their [zone], privately ([Reveal.looked]); [top]: a library's top cards. */
     @kotlinx.serialization.Serializable data class Look(val owner: PlayerId, val zone: arcanum.api.Zone = arcanum.api.Zone.Hand, val top: Boolean = false)
 
     /**
@@ -1144,8 +1145,8 @@ class GameDevice(
             // Macros (owner 2026-12-23): a panel closed before the view went back inside a repeat doesn't open a second time
             fun openPanel(r: Reveal) { r.copy(index = opened++).let { if (it.key !in revealsAgain) revealsOpen += it } }
             val hands = { id: ObjectId -> model.engine.objects[id]?.takeIf { it.zone == arcanum.api.Zone.Hand }?.owner }
-            val looks = libraryLooks(line, e)
-            val plain = revealsIn(e, { id -> stackItemOf(id, e, line) }, hands, looks::get)
+            val looks = cardLooks(line, e)
+            val plain = revealsIn(e, { id -> stackItemOf(id, e, line) }, hands, { looks[it].orEmpty() })
             // HIS-282 (problem report SG6MC4): a decision left open with the reveals its step made on the way to it
             e.engine?.changes.orEmpty().forEach { c ->
                 val waits = (c as? arcanum.engine.change.Change.PendingSet)?.after?.takeIf { it.reveals.isNotEmpty() && it.decision.id != c.before?.decision?.id }
@@ -1167,6 +1168,13 @@ class GameDevice(
                 val seenIn = ownRevealSeen(line, e, r)
                 if (seenIn != null) remember("own look shows nothing new, no panel: $what, $seenIn")
                 else { openPanel(r); remember("library look open: $what") }
+            } else if (r.looked?.zone == arcanum.api.Zone.Battlefield) {
+                // ZON-145: a look at a face-down permanent shows to the looker alone (CR 701.20e), unless they may see it anyway (CR 708.5)
+                val what = "${r.by.value.take(8)} looked at ${r.looked.owner.value.take(8)}'s face-down ${r.cards.map { it.value }} " +
+                    "by ${r.sourceName ?: r.source?.value?.take(8)} in ${e.id}"
+                val seenIn = ownRevealSeen(line, e, r)
+                if (seenIn != null) remember("own look shows nothing new, no panel: $what, $seenIn")
+                else { openPanel(r); remember("face-down look open: $what") }
             } else if (r.looked != null) {
                 // ZON-127 (owner, 2026-12-01): a look at a hand shows to the looker (unless a choice of theirs shows those cards)
                 // and the hand's owner only
@@ -1274,7 +1282,7 @@ class GameDevice(
         for (i in line.lastIndex downTo at) before.revert(line[i])
         if (before.stale) return null
         fun cards(ids: Collection<ObjectId>) = ids.mapNotNullTo(HashSet()) { (it as? ObjectId.Card)?.card }
-        val seen = cards(Host.visible(before.engine, me))
+        val seen = before.engine.cardsSeen(Host.visible(before.engine, me)).toHashSet()
         val state = before.engine
         val choices = ArrayList<String>()
         fun offered() {
@@ -1303,14 +1311,16 @@ class GameDevice(
         return if (choices.isEmpty()) "all seen before" else "shown in the choice ${choices.joinToString()}"
     }
 
-    /** ZON-144: a [look] at a library's cards and the spell or ability whose instruction made it ([item], the one resolving then). */
-    class LibraryLook internal constructor(internal val look: Look, internal val item: arcanum.engine.state.StackItem?)
+    /** ZON-144, ZON-145: a [look] at a library's cards or a player's face-down permanents, those [cards], and the spell or ability whose
+     * instruction made it ([item], the one resolving then). */
+    class CardLook internal constructor(internal val look: Look, internal val cards: List<ObjectId>, internal val item: arcanum.engine.state.StackItem?)
 
     /**
      * ZON-144 (problem report PPNPF6): the looks at cards of one library this player made in [event] on the shown [line], by their change
      * ([arcanum.engine.change.Change.Shown.look]), each with whose library it was and whether they were its top cards as they were looked at.
+     * ZON-145: and those at face-down permanents, one for each player who controlled some of them then.
      */
-    private fun libraryLooks(line: List<GameEvent>, event: GameEvent): Map<arcanum.engine.change.Change.Shown, LibraryLook> {
+    private fun cardLooks(line: List<GameEvent>, event: GameEvent): Map<arcanum.engine.change.Change.Shown, List<CardLook>> {
         val mine = event.engine?.changes.orEmpty().filterIsInstance<arcanum.engine.change.Change.Shown>().filter { it.look && it.to == me }
         if (mine.isEmpty()) return emptyMap()
         val at = line.indexOfFirst { it.id == event.id }
@@ -1321,12 +1331,16 @@ class GameDevice(
             return emptyMap()
         }
         val state = before.engine
-        val found = HashMap<arcanum.engine.change.Change.Shown, LibraryLook>()
+        val found = HashMap<arcanum.engine.change.Change.Shown, List<CardLook>>()
         for (change in event.engine?.changes.orEmpty()) {
             if (change is arcanum.engine.change.Change.Shown && change in mine) {
                 val owner = state.players.firstOrNull { p -> change.ids.all { it in p.library } }
-                if (owner != null) found[change] = LibraryLook(Look(owner.id, arcanum.api.Zone.Library,
-                    owner.library.take(change.ids.size).toSet() == change.ids.toSet()), state.stack.lastOrNull()?.let { state.stackItems[it] })
+                val item = state.stack.lastOrNull()?.let { state.stackItems[it] }
+                if (owner != null) found[change] = listOf(CardLook(Look(owner.id, arcanum.api.Zone.Library,
+                    owner.library.take(change.ids.size).toSet() == change.ids.toSet()), change.ids, item))
+                else change.ids.mapNotNull { state.obj(it) }.filter { it.zone == arcanum.api.Zone.Battlefield && it.faceDown }.groupBy { it.heldBy }
+                    .map { (holder, looked) -> CardLook(Look(holder, arcanum.api.Zone.Battlefield), looked.map { it.id }, item) }
+                    .takeIf { it.isNotEmpty() }?.let { found[change] = it }
             }
             state.apply(change)
         }
@@ -1393,7 +1407,7 @@ class GameDevice(
         for (i in line.lastIndex downTo at) before.revert(line[i])
         val stale = before.stale
         val seen = if (stale) emptySet() else
-            cardsOf(Host.visible(before.engine, me)).toSet() + Host.revealed(before.engine, event.engine?.changes.orEmpty(), me)
+            before.engine.cardsSeen(Host.visible(before.engine, me)) + Host.revealed(before.engine, event.engine?.changes.orEmpty(), me)
         val state = before.engine
         val randoms = steps.mapIndexedNotNull { i, step -> randomPicked(step).takeIf { it.isNotEmpty() }?.let { i to it } }
         fun randomAfter(i: Int, group: List<arcanum.engine.state.CardId>) = randoms.filter { it.first > i }.flatMap { it.second }.filter { it in group }.distinct()
@@ -6118,8 +6132,8 @@ class GameDevice(
         fun revealsIn(event: GameEvent, items: (ObjectId) -> arcanum.engine.state.StackItem? = { stackItemIn(event, it) },
             /** ZON-127: whose hand the card is in (now), null when it is in none, for the looks at a hand ([handLooks]). */
             handOwner: (ObjectId) -> PlayerId? = { null },
-            /** ZON-144: the looks at a library to open, by their change ([libraryLooks]). */
-            libraryLook: (arcanum.engine.change.Change.Shown) -> LibraryLook? = { null }): List<Reveal> {
+            /** ZON-144, ZON-145: the looks at a library or face-down permanents to open, by their change ([cardLooks]). */
+            cardLooks: (arcanum.engine.change.Change.Shown) -> List<CardLook> = { emptyList() }): List<Reveal> {
             val all = event.engine?.steps.orEmpty().flatMap { step ->
                 // HIS-282 (problem report SG6MC4): the cards revealed by the step of a decision answered in this step: the step redone
                 // with its answer reveals them again, already shown where the decision opened
@@ -6128,7 +6142,7 @@ class GameDevice(
                     if (change is arcanum.engine.change.Change.ZoneChange) leftPiles(event, step, change, items) + libraryExiles(event, step, change, items)
                     else if (change is arcanum.engine.change.Change.PendingSet) pendingReveals(event, step, change, carried, items)
                     else revealOf(event, step, change, items)?.takeIf { r -> !carriedReveal(change, carried) }?.let(::listOf)
-                        ?: listOfNotNull(handLook(event, step, change, handOwner) ?: libraryReveal(event, change, libraryLook))
+                        ?: handLook(event, step, change, handOwner)?.let(::listOf) ?: lookReveals(event, change, cardLooks)
                 }
             }
             // HIS-233: a card the event also revealed ("reveal cards until …, exile them") shows once, in its reveal
@@ -6189,15 +6203,17 @@ class GameDevice(
             return Reveal(event.id, looker, cards, (item?.source as? ObjectId.Card)?.card, null, item = item, looked = Look(owner))
         }
 
-        /** ZON-144 (problem report PPNPF6, Frost Augur): the look [change] in [event] is at cards of a library ([look]), or null. */
-        private fun libraryReveal(event: GameEvent, change: arcanum.engine.change.Change,
-            look: (arcanum.engine.change.Change.Shown) -> LibraryLook?): Reveal? {
-            val shown = change as? arcanum.engine.change.Change.Shown ?: return null
-            val looker = shown.to ?: return null
-            val found = look(shown) ?: return null
-            val source = found.item?.let { it.source ?: it.id }
-            return Reveal(event.id, looker, shown.ids.mapNotNull { (it as? ObjectId.Card)?.card }.distinct(), (source as? ObjectId.Card)?.card, null,
-                item = found.item, looked = found.look)
+        /** ZON-144 (problem report PPNPF6, Frost Augur), ZON-145 (Smoke Teller): the looks [change] in [event] is at cards of a library or at
+         * face-down permanents ([looks]); empty when it is none. */
+        private fun lookReveals(event: GameEvent, change: arcanum.engine.change.Change,
+            looks: (arcanum.engine.change.Change.Shown) -> List<CardLook>): List<Reveal> {
+            val shown = change as? arcanum.engine.change.Change.Shown ?: return emptyList()
+            val looker = shown.to ?: return emptyList()
+            return looks(shown).map { found ->
+                val source = found.item?.let { it.source ?: it.id }
+                Reveal(event.id, looker, found.cards.mapNotNull { (it as? ObjectId.Card)?.card }.distinct(), (source as? ObjectId.Card)?.card, null,
+                    item = found.item, looked = found.look)
+            }
         }
 
         /**

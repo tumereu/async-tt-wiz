@@ -220,7 +220,7 @@ class ComputedBoard private constructor(
                 state.objects.values.lastOrNull { (it.id as? ObjectId.Card)?.card == c.card } }
                 ?: return Inspect.lastKnown(state, source)?.characteristics?.name?.takeIf { LastKnown.public(state, source) }
             if (obj.faceDown || obj.zone !in PUBLIC) return "a card"
-            return view[obj.id]?.name ?: obj.definition?.faces?.getOrNull(obj.face)?.name
+            return view[obj.id]?.name ?: obj.shownFace?.name
         }
         fun source(step: ExplainedEffect): String = when (val s = step.source) {
             is EffectSource.StaticAbility -> if (s.obj == id) "its own ability" else name(s.obj)
@@ -373,7 +373,7 @@ class ComputedBoard private constructor(
         return cardIds.filter { it in cards }.mapNotNull { card ->
             val o = objectOf(card)?.let { state.obj(it) } ?: return@mapNotNull null
             CardStates.lines(state, o, view?.get(o.id)?.statuses ?: o.statuses, viewer, names,
-                objectName = { id -> view?.let { visibleName(state, it, id) } ?: state.obj(id)?.let { it.definition.faces.getOrNull(it.face)?.name } })
+                objectName = { id -> view?.let { visibleName(state, it, id) } ?: state.obj(id)?.shownFace?.name })
                 .takeIf { it.isNotEmpty() }?.let { card to it }
         }.toMap()
     }
@@ -510,7 +510,7 @@ class ComputedBoard private constructor(
         val obj = state.obj(source) ?: (source as? ObjectId.Card)?.let { c ->
             state.objects.values.lastOrNull { (it.id as? ObjectId.Card)?.card == c.card } } ?: return null
         if (obj.faceDown || obj.zone !in PUBLIC) return "a card"
-        return view[obj.id]?.name ?: obj.definition?.faces?.getOrNull(obj.face)?.name
+        return view[obj.id]?.name ?: obj.shownFace?.name
     }
 
     private fun objectOf(cardId: String): ObjectId? {

@@ -11,6 +11,7 @@ import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.cardsSeen
 import arcanum.engine.state.mergedAbove
 import arcanum.engine.state.mergedBelow
 import arcanum.engine.view.View
@@ -78,14 +79,26 @@ internal object Knowledge {
         return events.flatMap { e -> e.objects.filter { it.role == arcanum.api.EventRole.Object }.flatMap { it.ids } }.filter { state.obj(it) != null }
     }
 
-    /** cr 04: a merged permanent's other cards are seen with it, each as the object it was as it merged ([arcanum.engine.state.MergedPart.id]):
-     * their owner orders them as they leave (CR 731.3a). */
-    private fun components(state: GameState): List<ObjectId> = state.battlefield.mapNotNull { state.obj(it) }.filter { it.merged && public(it) }
-        .flatMap { o -> (o.mergedAbove + o.mergedBelow).map { it.id } }
+    /** cr 04: a merged permanent's other cards that lie face up are seen by everyone, each as the object it was as it merged
+     * ([arcanum.engine.state.MergedPart.id]), under a face-down card too (CR 731.2e): their owner orders them as they leave (CR 731.3a). */
+    private fun components(state: GameState): List<ObjectId> = state.battlefield.mapNotNull { state.obj(it) }.filter { it.merged }
+        .flatMap { o -> (o.mergedAbove + o.mergedBelow).filterNot(o::faceDown).map { it.id } }
 
-    private fun ownVisible(state: GameState, view: View, player: PlayerId): Set<ObjectId> =
-        state.objects.values.filter { o -> mayKnow(o, player, view[o.id]?.controller?.takeIf { !o.phasedOut } ?: o.heldBy) }.map { it.id }.toSet() +
+    private fun ownVisible(state: GameState, view: View, player: PlayerId): Set<ObjectId> {
+        fun controller(o: GameObject) = view[o.id]?.controller?.takeIf { !o.phasedOut } ?: o.heldBy
+        val seen = state.objects.values.filter { o -> mayKnow(o, player, controller(o)) }.map { it.id }.toSet() +
             lookable(state, view).filter { (_, looker) -> looker == null || looker == player }.map { it.first }
+        val hidden = state.battlefield.mapNotNull { state.obj(it) }.filter { it.merged && faceDownSeen(it, player, controller(it), it.id in seen) }
+        return if (hidden.isEmpty()) seen else seen + hidden.flatMap(::covered)
+    }
+
+    /** ktk fixes 3: whether [player] may look at the face-down cards of merged permanent [o]: of a face-down one, whoever may look at it ([looked];
+     * ktk sweep, CR 708.5); under a face-up card (CR 731.2e), its [controller] (CR 708.5) and nobody else: it is no face-down permanent, which an effect
+     * could let others look at. */
+    private fun faceDownSeen(o: GameObject, player: PlayerId, controller: PlayerId, looked: Boolean): Boolean = if (o.faceDown) looked else controller == player
+
+    /** The face-down cards of merged permanent [o] by the ids they are seen by, but for a face-down permanent's own (its [GameObject.id]). */
+    private fun covered(o: GameObject): List<ObjectId.Card> = o.faceDownCards.filter { it != o.id } + listOfNotNull(o.coveredCard.takeIf { o.coversOwnCard })
 
     /** Objects only [player] may see (I-D18): visible to them and not to some other player still in the game (their
      * hand and cards outside the game, face-down cards they control, cards only they may look at). Library cards nobody
@@ -114,14 +127,23 @@ internal object Knowledge {
 
     /** [arcanum.engine.Host.revealed]. */
     fun revealed(before: GameState, changes: List<Change>, viewer: PlayerId, beforeView: View? = null, afterView: View? = null): Set<CardId> {
-        val known = visible(before, beforeView ?: arcanum.engine.Engine.view(before), viewer).mapNotNull { (it as? ObjectId.Card)?.card }.toSet()
-        val existing = before.objects.values.map { it.card }.toSet()
+        // ktk fixes 3: a merged permanent's cards each by itself (CR 731.2e), also those it hasn't become yet
+        val known = before.cardsSeen(visible(before, beforeView ?: arcanum.engine.Engine.view(before), viewer))
+        fun parts(o: GameObject) = o.mergedAbove + o.mergedBelow
+        val existing = before.objects.values.flatMap { o -> listOf(o.card) + parts(o).map { it.id.card } }.toSet()
         val state = before.deepCopy()
         val shown = mutableSetOf<CardId>()
         // cr 20, CR 724.4: and what the player the viewer controls at that moment sees of objects in the game
         fun controlled(): PlayerId? = arcanum.engine.turn.Control.controlledBy(state, viewer)
         fun see(id: ObjectId) { state.obj(id)?.let { o ->
-            if (mayKnow(o, viewer) || o.zone != Zone.Outside && controlled()?.let { mayKnow(o, it) } == true) shown += o.card
+            fun look(player: PlayerId) {
+                val looked = mayKnow(o, player)
+                val under = o.merged && faceDownSeen(o, player, o.heldBy, looked)
+                if (if (o.coversOwnCard) under else looked) shown += o.card
+                if (looked || under) parts(o).forEach { if (under || !o.faceDown(it)) shown += it.id.card }
+            }
+            look(viewer)
+            if (o.zone != Zone.Outside) controlled()?.let(::look)
         } }
         for (change in changes) {
             state.apply(change)
@@ -129,9 +151,9 @@ internal object Knowledge {
             when (plain) {
                 is Change.Shown -> {
                     val own = plain.to == null || plain.to == viewer
-                    if (own || plain.to == controlled()) plain.ids.forEach { id -> state.obj(id)?.takeIf { own || it.zone != Zone.Outside }?.let { shown += it.card } }
+                    if (own || plain.to == controlled()) plain.ids.forEach { id -> shownCard(state, id)?.takeIf { own || state.obj(id)?.zone != Zone.Outside }?.let { shown += it } }
                 }
-                is Change.Happened -> (plain.event as? GameEvent.Revealed)?.ids?.forEach { id -> state.obj(id)?.let { shown += it.card } }
+                is Change.Happened -> (plain.event as? GameEvent.Revealed)?.ids?.forEach { id -> shownCard(state, id)?.let { shown += it } }
                 is Change.ZoneChange -> plain.moves.forEach { see(it.after.id) }
                 is Change.Status -> see(plain.id)
                 is Change.Face -> see(plain.id)
@@ -142,9 +164,13 @@ internal object Knowledge {
                 else -> {}
             }
         }
-        visible(state, afterView ?: arcanum.engine.Engine.view(state), viewer).forEach { id -> state.obj(id)?.let { shown += it.card } }
+        shown += state.cardsSeen(visible(state, afterView ?: arcanum.engine.Engine.view(state), viewer))
         return shown.filterTo(mutableSetOf()) { it in existing && it !in known }
     }
+
+    /** The card [id] names in [state]: an object there, or a component of a merged permanent on the battlefield; null when there is none. */
+    private fun shownCard(state: GameState, id: ObjectId): CardId? = state.obj(id)?.card
+        ?: state.battlefield.firstNotNullOfOrNull { on -> state.obj(on)?.let { o -> (o.mergedAbove + o.mergedBelow).firstOrNull { it.id == id } } }?.id?.card
 
     /** Cards a "you may look at … any time" ability lets a player look at (CR 401.5), with who may look (null: revealed
      * to everyone): applied to a player ("the top card of your library") or to the cards themselves. reaudit cr 13, CR 401.5: while a spell is

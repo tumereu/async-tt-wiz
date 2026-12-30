@@ -32,7 +32,8 @@ internal object AutoPass {
         if (Options.any(state, player, snap.view, prefs) { it !is Input.PassPriority && !manaAbility(snap, it) }) return PassCheck.NONE
         // Cards only they may see that could let them act: a card in hand, a face-down permanent to turn face up
         // (CR 702.37e), a card they may look at and play; not cards outside the game (a revealed companion is public)
-        val hidden = Knowledge.privateTo(state, snap.view, player).filter { state.obj(it)?.zone != Zone.Outside }
+        // (ktk fixes 3: nor a card lying under another of a merged permanent, which does nothing by itself, CR 731.2e)
+        val hidden = Knowledge.privateTo(state, snap.view, player).filter { id -> state.obj(id)?.let { it.zone != Zone.Outside } == true }
         // CR 724.5: a controlled player's priority is passed the way their controller would have it
         val decider = Control.decider(state, player)
         val setting = prefs.skipsWhenNoChoice(decider)

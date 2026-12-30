@@ -53,7 +53,7 @@ object SecretChoices {
             "value" to "${reveal.value}")
         val who = reveal.player?.let { if (it.value == viewer) "You" else names[it.value] }
             ?: org.asyncttwiz.protocol.Faults.placeholder("SecretChoices", "revealed secret choice without its chooser", "A player", details)
-        val value = reveal.value?.let { v -> valueText(reveal.key, v, names) { id -> state?.obj(id)?.let { it.definition.faces.getOrNull(it.face)?.name } } }
+        val value = reveal.value?.let { v -> valueText(reveal.key, v, names) { id -> state?.obj(id)?.shownFace?.name } }
             ?: org.asyncttwiz.protocol.Faults.placeholder("SecretChoices", "revealed secret choice without its value", "a secret choice", details)
         return "$who revealed: $value"
     }

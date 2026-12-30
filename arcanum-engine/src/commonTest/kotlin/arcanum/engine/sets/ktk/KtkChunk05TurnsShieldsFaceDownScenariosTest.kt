@@ -134,12 +134,16 @@ class KtkChunk05TurnsShieldsFaceDownScenariosTest {
         assertEquals(listOf(bob.id, carol.id, alice.id), activeAt(2..4))
     }
 
-    // CR 614.10a: a skip of Bob's next turn is satisfied by the extra turn he skips anyway, as with steps; his own next turn is taken
+    // CR 616.1, 616.1e, 614.10a: a skip of Bob's next turn would skip the extra turn too: he chooses, and satisfied by it, his own next turn is taken
     @Test
     fun aSkipOfTheNextTurnIsUsedUpByTheSkippedExtraTurn() = scenario(players = 3) {
         libraries()
         alice.battlefield(keel)
         state._turn = state.turn.copy(extraTurns = listOf(bob.id), skippedTurns = listOf(bob.id))
+        advanceTo(TurnStep.End)
+        allPass()
+        assertEquals(bob.id, pending?.player)
+        answer(Answer.Replacement(decision<Decision.ChooseReplacement>().options.first { it.text == "Skip your next turn" }.index))
         assertEquals(listOf(bob.id, carol.id), activeAt(2..3))
         assertEquals(emptyList(), state.turn.skippedTurns)
     }

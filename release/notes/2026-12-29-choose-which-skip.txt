@@ -1,0 +1,1 @@
+3: When two effects would skip the same turn or step of yours, you now choose which one does; a "skip your next turn" you don't use waits for a later turn.

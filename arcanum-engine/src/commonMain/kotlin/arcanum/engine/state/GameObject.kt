@@ -87,7 +87,39 @@ data class GameObject(
 
     /** A token (CR 111.1); a merged permanent only if its topmost component is one (CR 731.2d). */
     val isToken: Boolean get() = statuses.status<ObjectStatus.Merged>()?.above?.firstOrNull()?.token ?: token
+
+    // ktk fixes 3
+    /** Whether its own card lies face down: as the object itself does, but for a merged permanent's own card under one lying the other way (CR 731.2e). */
+    val ownCardFaceDown: Boolean get() = statuses.status<ObjectStatus.Merged>()?.ownFaceDown ?: faceDown
+
+    /** Whether [part], one of its other components, lies face down (CR 731.2e). */
+    fun faceDown(part: MergedPart): Boolean = part.faceDown ?: faceDown
+
+    /** Its cards that lie face down (CR 731.2e, 708.9), its own first: a merged permanent's components, any other object itself. */
+    val faceDownCards: List<ObjectId.Card> get() = listOfNotNull(id.takeIf { ownCardFaceDown }) +
+        statuses.status<ObjectStatus.Merged>()?.let { it.above + it.below }.orEmpty().filter(::faceDown).map { it.id }
+
+    /** Its own card lies face down under a face-up one (CR 731.2e): the permanent is seen by everyone, that card isn't. */
+    val coversOwnCard: Boolean get() = !faceDown && ownCardFaceDown
+
+    /** The id its own card is among the visible ids ([arcanum.engine.Host.visible]) by while it [coversOwnCard], for the players who may look at it: the object
+     * that card becomes as the permanent leaves the battlefield (CR 731.3). [id] says only that they see the permanent. */
+    val coveredCard: ObjectId.Card get() = id.next()
+
+    /** Whether a player who sees [visible] ([arcanum.engine.Host.visible]) may know its own card. */
+    fun ownCardSeen(visible: Set<ObjectId>): Boolean = (if (coversOwnCard) coveredCard else id) in visible
+
+    /** The printed face up of the card it shows: its topmost component's (CR 731.2a), its own card's for any object that isn't merged. */
+    val shownFace: arcanum.api.FaceDefinition? get() = statuses.status<ObjectStatus.Merged>()?.above?.firstOrNull()?.let { it.definition.faces.getOrNull(it.face) }
+        ?: definition.faces.getOrNull(face)
 }
+
+/** The cards a player who sees [visible] ([arcanum.engine.Host.visible]) knows: not one lying face down under the face-up card of a merged permanent they
+ * see (CR 731.2e), unless they may look at it. */
+fun GameState.cardsSeen(visible: Set<ObjectId>): Set<CardId> =
+    visible.mapNotNullTo(HashSet()) { (it as? ObjectId.Card)?.card }.also { seen ->
+        battlefield.forEach { id -> obj(id)?.let { if (it.coversOwnCard && !it.ownCardSeen(visible)) seen -= it.card } }
+    }
 
 /** The copiable [values] the static copy effect of [source]'s printed ability number [ability] fixed for an object as it first
  * started to apply to it (CR 707.2c). */
@@ -110,6 +142,9 @@ data class MergedPart(
     /** When it merged (CR 731.2a: the merge is a copy effect with this timestamp, applied in timestamp order among the
      * permanent's copy effects, CR 613.7); 0: before every copy effect. */
     val timestamp: Long = 0,
+    /** Whether it lies face down (CR 731.2e); null: as the permanent does ([GameObject.faceDown]), as every component does once the permanent
+     * has been turned face up or down (CR 731.2f). */
+    val faceDown: Boolean? = null,
 )
 
 /** [count] counters of [kind], with the timestamp the kind last got (CR 613.7c). */

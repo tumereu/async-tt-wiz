@@ -127,6 +127,23 @@ class EngineConsequencesTest {
         assertEquals(listOf("Ember Mask died"), texts(dies, "alice"))
     }
 
+    // HIS-062, ZON-145 (CR 708.5, 701.20e): a look at a face-down creature ("Look at target face-down creature."): neither the event's text nor
+    // its lines name the card to the looker's opponents in a game of three, nor to the looker, who may not look any more
+    @Test fun aLookAtAFaceDownCreatureNamesItToNobodyElse() {
+        val carol = PlayerId("carol")
+        val hidden = obj("Ember Mask", bob, Zone.Battlefield, faceDown = true)
+        val three = GameState.of(players = listOf(alice, bob, carol).map { PlayerState(it, 20) }, objects = listOf(hidden, herald).associateBy { it.id },
+            battlefield = listOf(hidden.id, herald.id), turn = TurnState(3, alice, TurnStep.PrecombatMain), priority = PriorityState(alice))
+        val item = arcanum.engine.state.StackItem(ObjectId.StackItem("s"), arcanum.engine.state.StackItemKind.Activated, alice, herald.id, null, null,
+            targets = mapOf("target" to listOf(arcanum.engine.state.TargetRef.Object(hidden.id))), timestamp = 30)
+        val e = event(Change.Shown(alice, listOf(hidden.id), look = true), Change.StackItemRemoved(item, null))
+        for (viewer in listOf(alice, bob, carol).map { it.value }) {
+            val said = EngineConsequences.of(e, three, viewer, names + ("carol" to "Carol"), Departed.NONE).map { it.text } +
+                EngineEventText.of(e, three, viewer, names + ("carol" to "Carol"), Departed.NONE)
+            assertTrue(viewer == "bob" || said.none { "Ember Mask" in it }, "$viewer reads $said")
+        }
+    }
+
     // HIS-249, HIS-250, HIS-062: cards drawn by a spell or ability: named to their owner, a count to the other player; the draw step's
     // own draw (made by a rule, no source) gets no line
     @Test fun drawsAreCountsForTheOtherPlayer() {

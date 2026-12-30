@@ -80,6 +80,17 @@ data class CardFaceValues(val tint: org.asyncttwiz.automatum.FrameTint?, val car
             return CardFaceValues(card.frame, card.cardTypes, card.corner.orEmpty(),
                 card.corner?.let { computedCornerColor(card.trend) }, card.manaCost)
         }
+
+        /** ZON-145: the values [face] of [definition] prints: a face-down card's front, whose own values on the table are its back's. */
+        fun printed(definition: org.asyncttwiz.protocol.CardDefinition, face: org.asyncttwiz.protocol.DefinitionFace): CardFaceValues {
+            val read = org.asyncttwiz.automatum.PrintedCards.definition(definition).faces
+                .let { faces -> faces.firstOrNull { it.name == face.name } ?: faces.firstOrNull() }
+            val chars = arcanum.engine.view.Characteristics(face.name, read?.manaCost, types = read?.types.orEmpty(),
+                colors = arcanum.api.Color.all.filter { it.symbol in face.manaCost || it in read?.colorIndicator.orEmpty() })
+            val corner = if (face.power.isEmpty() && face.toughness.isEmpty()) face.loyalty.ifEmpty { face.defense } else "${face.power}/${face.toughness}"
+            return CardFaceValues(org.asyncttwiz.automatum.CardFrames.tint(chars), chars.types.map { it.toString() }, corner, null,
+                org.asyncttwiz.automatum.CardFrames.manaCost(chars))
+        }
     }
 }
 
@@ -94,9 +105,9 @@ val CardManaCost = SemanticsPropertyKey<String>("CardManaCost")
 val CardManaPipMiss = SemanticsPropertyKey<Float>("CardManaPipMiss")
 
 /** The [ChoiceCardData] of ATW card [cardId] on [play]'s board as [viewer] may see it ([shown]); [fallback] names an
- * object that is no card. */
+ * object that is no card. [printed]: a face-down card shows the values its front prints (ZON-145). */
 fun choiceCard(play: TableBoard, viewer: String, key: String, cardId: String?, shown: Boolean, fallback: String,
-    tapped: Boolean = false): ChoiceCardData {
+    tapped: Boolean = false, printed: Boolean = false): ChoiceCardData {
     val card = cardId?.let { id -> play.board.cards.firstOrNull { it.id == id } }
         ?: return ChoiceCardData(key, null, if (shown) fallback else "Hidden card", null, shown, tapped = tapped)
     val definition = play.definitions.firstOrNull { it.digest == card.definition }?.definition
@@ -104,7 +115,8 @@ fun choiceCard(play: TableBoard, viewer: String, key: String, cardId: String?, s
     val art = if (shown && definition != null && face != null) face.tableArtwork(definition.faces.indexOf(face))?.forTable() else null
     return ChoiceCardData(key, card.id, if (shown) face?.shownName ?: fallback else "Hidden card", art, shown, card.token,
         card.owner == viewer, tapped, if (shown) TablePresentation.cardTypeIcon(face?.typeLine.orEmpty()) else "",
-        values = if (shown) CardFaceValues.of(play, card.id) else null)
+        values = if (!shown) null else if (printed && card.isFaceDown && definition != null && face != null) CardFaceValues.printed(definition, face)
+            else CardFaceValues.of(play, card.id))
 }
 
 /** STK-044 (owner playtest 2026-11-06): the width and height of a choice's card: the 28 × 40 dp base the hand, piles and

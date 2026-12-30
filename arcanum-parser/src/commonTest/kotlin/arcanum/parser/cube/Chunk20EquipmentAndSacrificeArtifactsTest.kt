@@ -93,10 +93,11 @@ class Chunk20EquipmentAndSacrificeArtifactsTest {
         max = Value.Fixed(1),
     )
 
-    /** "[draw a card] at the beginning of the next turn's upkeep": a delayed trigger (CR 603.7). */
+    /** "[draw a card] at the beginning of the next turn's upkeep": a delayed trigger of that turn only (CR 603.7b, 614.10a). */
     private fun atNextUpkeep(vararg steps: Step) = Step.Do(Effect.CreateDelayedTrigger(
         trigger = Trigger.On(EventPattern.StepBegins(TurnStep.Upkeep, whose = PlayerFilter.Any)),
         instructions = Instructions(steps = steps.toList()),
+        duration = arcanum.api.Duration.UntilEndOfNextTurnOf(arcanum.api.Players.Each(PlayerFilter.Any)), laterTurn = true,
     ))
 
     private fun token(subtype: String, power: Int, toughness: Int, colors: List<Color>, artifact: Boolean, vararg keywords: Keyword) =

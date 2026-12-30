@@ -500,6 +500,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   v, Sagas 715.4) as one event, the legend rule as a decision. `History`: "this turn" counts.
   Events outside resolution (land plays, the draw step's draw, combat damage) go through
   `Events.run` and wait with `Continuation.Event`.
+- Skipped turns and steps (`Steps`, CR 614.10): where an effect that skips each of them and one that skips only the next would both skip the same
+  one, its player is asked which does (`Decision.ChooseReplacement`, `TurnAction.Skip`, CR 616.1), and the other waits (614.10a).
 - Done, the game around it (`setup/`): starting a game (CR 103) with companions, London mulligans and opening-hand
   actions ("you may begin the game with it on the battlefield", CR 103.6a), conceding,
   the end of the game (CR 104) and players leaving a multiplayer game (CR 800.4a, j, k).

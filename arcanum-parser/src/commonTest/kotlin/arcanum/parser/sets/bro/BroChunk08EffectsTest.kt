@@ -186,6 +186,7 @@ class BroChunk08EffectsTest {
                 exile("first pile"),
                 exile("second pile"),
                 doing(Effect.LookAt(Objects.Union(listOf(first, second)), Players.You)),
+                doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Union(listOf(first, second)))), Affected.Players(Players.You), Duration.Indefinitely)),
                 Step.Choose(Choice.Option(listOf("first", "second")), bind = "face up", chooser = Players.You),
                 ifThen(Condition.Chose("face up", "first"), doing(Effect.Reveal(first)), otherwise = listOf(doing(Effect.Reveal(second)))),
                 Step.Choose(Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),

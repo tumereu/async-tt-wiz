@@ -1280,6 +1280,11 @@ internal object Events {
             val dealt = event("${m.groupValues[1]} is dealt damage", self) as? EventPattern.Damage ?: return null
             return dealt.copy(per = arcanum.api.DamageOccurrence.SourceAndRecipient)
         }
+        // m14 chunk 03: Chandra's Phoenix, "an opponent is dealt damage by a red instant or sorcery spell you control or by a red planeswalker you
+        // control": those sources' damage to an opponent (CR 120.1, 603.2)
+        M14.OPPONENT_IS_DEALT_DAMAGE_BY.matchEntire(text)?.let { m ->
+            return EventPattern.Damage(Filters.noun(m.groupValues[1].replace(" or by ", " or ")) ?: return null, arcanum.api.RecipientFilter(players = PlayerFilter.Opponent))
+        }
         // rvr fixes: once for all the damage the recipient is dealt at once, from any number of sources (CR 603.2c)
         IS_DEALT_DAMAGE.matchEntire(text)?.let { m ->
             if (m.groupValues[1] == "enchanted player")
@@ -2061,8 +2066,9 @@ internal object Conditions {
                 Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt()))
         }
         // blb chunk 12: "Kitsa's power is 3 or greater"
-        SELF_POWER_AT_LEAST.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { m ->
-            return Condition.ObjectMatches(Objects.Self, ObjectFilter.Power(Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt())))
+        // m14 chunk 01: also "enchanted creature's power is 4 or greater"
+        SELF_POWER_AT_LEAST.matchEntire(text)?.let { m -> tappedSubject(m.groupValues[1], self)?.let { it to m } }?.let { (of, m) ->
+            return Condition.ObjectMatches(of, ObjectFilter.Power(Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt())))
         }
         // blb chunk 11: "another creature entered the battlefield under your control this turn" (looks back over the turn)
         if (text == "another creature entered the battlefield under your control this turn")
@@ -2351,6 +2357,9 @@ internal object Conditions {
         // dmr chunk 06: "you have four or more creature cards in your graveyard" (the same count of your graveyard's cards)
         (THERE_ARE_N_OR_MORE.matchEntire(text) ?: YOU_HAVE_N_OR_MORE_IN_GRAVEYARD.matchEntire(text))?.let { m ->
             return Condition.Exists(Filters.noun(m.groupValues[2]) ?: return null, atLeast = Numbers.count(m.groupValues[1]) ?: return null)
+        }
+        M14.THERE_ARE_FEWER_THAN.matchEntire(text)?.let { m ->
+            return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[2]) ?: return null, atLeast = Numbers.count(m.groupValues[1]) ?: return null))
         }
         // eld chunk 03: "its controller has seven or more cards in their graveyard" ("its": this object; a static of an Aura or Equipment moves it
         // to the object it is attached to; the controller's own graveyard, CR 404.1)

@@ -227,8 +227,8 @@ internal object SosPhrases {
                 ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))))
         // sos chunk 09: "the number of cards you've drawn this turn" (one draw is one card, CR 121.2)
         if (text == "the number of cards you've drawn this turn") return Value.EventsThisTurn(EventPattern.Draw(PlayerFilter.You), Measure.Events)
-        // sos chunk 05: "the amount of life you gained this turn"
-        if (text == "the amount of life you gained this turn") return Value.EventsThisTurn(EventPattern.GainLife(PlayerFilter.You), Measure.Amount)
+        // sos chunk 05: "the amount of life you gained this turn"; m14 chunk 03: also "you've gained"
+        if (text == "the amount of life you gained this turn" || text == "the amount of life you've gained this turn") return Value.EventsThisTurn(EventPattern.GainLife(PlayerFilter.You), Measure.Amount)
         // woe chunk 08: "the amount of life you lost this turn"
         if (text == "the amount of life you lost this turn") return Value.EventsThisTurn(EventPattern.LoseLife(PlayerFilter.You), Measure.Amount)
         // mid chunk 09: "the number of creatures you attacked with this turn" (each creature you declared as an attacker this turn, once, even if it has

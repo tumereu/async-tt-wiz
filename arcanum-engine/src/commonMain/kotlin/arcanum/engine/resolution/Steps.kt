@@ -760,6 +760,7 @@ internal object Steps {
      * - dtk sweep: one action when nothing it acts on is there: a cast, a look ("You may look at each face-down creature …" with none), a move, a
      *   destruction, a sacrifice, a tap or untap of what has left or never was (CR 400.7), damage when nothing would be dealt any (frf chunk 04b; what has
      *   left, has phased out or is no longer a creature, planeswalker or battle, CR 120.1a, 702.26b), a fight without both creatures (CR 701.14b).
+     * - m14 chunk 02, CR 701.3b: an attachment to what none of the objects can be attached to.
      *
      * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
      * your hand"): skipping those would tell what a hidden card is.
@@ -783,6 +784,7 @@ internal object Steps {
             is Effect.Tap -> nonePermanent(effect.objects)
             is Effect.Untap -> nonePermanent(effect.objects)
             is Effect.DealDamage -> effect.parts.none { part -> Effects.recipients(scope, part.to).any { Actions.canBeDealtDamage(scope.act, it) } }
+            is Effect.Attach -> Effects.attachesNothing(scope, effect)
             is Effect.Fight -> listOf(effect.first, effect.second).any { side -> scope.affected(side).none { Effects.creatureOnBattlefield(scope, it) } }
             else -> false
         }

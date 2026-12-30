@@ -66,7 +66,7 @@ class M15Chunk10DiscardDrawGrantsLifeTest {
     // CR 603.6a
     @Test
     fun packHerald() = card(
-        name = "Pack Herald",
+        name = "Den Herald",
         cost = "{4}{G}",
         type = "Creature — Beast",
         pt = "4/4",

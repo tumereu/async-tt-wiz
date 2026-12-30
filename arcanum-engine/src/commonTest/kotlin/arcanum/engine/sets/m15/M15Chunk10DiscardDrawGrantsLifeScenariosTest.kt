@@ -29,7 +29,7 @@ class M15Chunk10DiscardDrawGrantsLifeScenariosTest {
         [−2]: Search your library for a card, then shuffle and put that card on top.
         [−8]: Put all creature cards from all graveyards onto the battlefield under your control.
     """.trimIndent(), loyalty = "5")
-    private val herald = Cards.invent("Pack Herald", "{4}{G}", "Creature — Beast",
+    private val herald = Cards.invent("Den Herald", "{4}{G}", "Creature — Beast",
         "Whenever another creature you control with power 3 or greater enters, you may draw a card.", "4/4")
     private val reports = Cards.invent("Battlefield Reports", "{1}{U}", "Enchantment", "Whenever you attack with two or more creatures, draw a card.")
     private val tidelit = Cards.invent("Avatar of the Tidelit City", "{4}{U}{U}", "Creature — Avatar", """

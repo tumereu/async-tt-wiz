@@ -24,4 +24,8 @@ internal object Ths {
     val YOU_GAIN_LIFE_EQUAL_TO_THAT_CARDS_MANA_VALUE = Regex("""You gain life equal to (?:that card's|the card's|its) mana value\.""")
     val UP_TO_X_TARGETS_GAIN = Regex("""[Uu]p to X target (.+?) (?:each )?gain (.+) until end of turn\.""")
     val CONTROLLER_OF_TARGET_COPIES_IT = Regex("""The controller of target (.+?) copies it\. That player may choose new targets for the copy\.""")
+    // ths chunk 06c
+    val CANT_ATTACK_DURING_EXTRA_TURNS = Regex("""(.+) can't attack during extra turns\.""")
+    val AT_NEXT_END_OF_COMBAT_BLOCKED_BY = Regex("""At this turn's next end of combat, (tap|destroy) (?:each (\S+)|all (\S+)s) that (?:was|were) blocked by """ +
+        """(one of those creatures|that creature) this turn( and it doesn't untap during its controller's next untap step)?\.""")
 }

@@ -1571,6 +1571,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
         // trk: a matching player began an extra turn this game (CR 500.7); the turn change counts it in the player's ledger
         is Condition.BegunExtraTurnThisGame -> state.players.any { p -> matches(condition.players, p.id) && (state.ledgers[p.id]?.get(EXTRA_TURN_BEGUN) ?: 0) > 0 }
+        // ths: CR 500.7
+        Condition.ExtraTurn -> state.turn.orderFrom != null
         // CR 702.179e: max speed is speed 4
         Condition.MaxSpeed -> arcanum.engine.turn.Speed.of(state, ctx.you) >= arcanum.engine.turn.Speed.MAX
         // The revealed companion is set up before the game (CR 702.139a)

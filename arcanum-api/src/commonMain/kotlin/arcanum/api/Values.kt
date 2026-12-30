@@ -403,6 +403,9 @@ sealed interface Condition {
     /** A player matching [players] has begun an extra turn earlier this game, the current turn included (CR 500.7; "if you … haven't begun
      * an extra turn this game" is its negation). */
     @Serializable @SerialName("begun-extra-turn-this-game") data class BegunExtraTurnThisGame(val players: PlayerFilter) : Condition
+    // ths
+    /** The current turn is an extra turn, whoever takes it and whatever gave it ("can't attack during extra turns", CR 500.7). */
+    @Serializable @SerialName("extra-turn") data object ExtraTurn : Condition
 }
 
 /** How long a continuous effect created by a resolving spell or ability lasts (CR 611.2). */

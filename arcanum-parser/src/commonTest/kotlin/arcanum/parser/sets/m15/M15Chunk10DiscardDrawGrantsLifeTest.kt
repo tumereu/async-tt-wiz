@@ -176,7 +176,7 @@ class M15Chunk10DiscardDrawGrantsLifeTest {
         text = "Artifact spells you cast have convoke. (Your creatures can help cast those spells. Each creature you tap while casting an artifact " +
             "spell pays for {1} or one mana of that creature's color.)",
     ) parsesTo abilities(
-        static(has(Keyword.Convoke), affects = Objects.Each(and(artifact, spellFilter, you))),
+        static(has(Keyword.Convoke), affects = Objects.Each(and(artifact, spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
     )
 
     // CR 610.3: until the Sliver whose ability it is leaves, not until this one does

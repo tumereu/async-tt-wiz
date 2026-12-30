@@ -1,0 +1,1 @@
+3: "At the beginning of the next turn's upkeep" now means only that turn: an extra upkeep this turn doesn't count, and nothing happens later if that upkeep is skipped.

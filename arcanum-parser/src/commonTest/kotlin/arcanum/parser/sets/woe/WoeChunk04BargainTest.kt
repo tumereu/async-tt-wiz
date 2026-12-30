@@ -58,6 +58,7 @@ class WoeChunk04BargainTest {
         spell(
             search(cardFilter),
             doing(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)), // CR 406.3
             shuffle,
             Step.If(bargained, then = listOf(Step.Pay(steps = listOf(doing(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true,
                 caster = Players.You, resultingSpell = manaValue(Comparison.AtMost, 4)))), payer = Players.You, bind = "cast"))),

@@ -1,9 +1,13 @@
 package org.asyncttwiz.protocol.game
 
 import arcanum.engine.Host
+import arcanum.engine.state.CardId
+import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.ObjectStatus
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.status
 
 /**
  * The engine state behind a board shown for a game played on engine state (I-D54 item 2, I-D56 step C): a snapshot of
@@ -30,4 +34,24 @@ class EngineView(state: GameState, val table: TableState, val viewer: PlayerId, 
     /** Whether [viewer] may see [id] (I-D27 display rule). */
     fun visible(id: ObjectId): Boolean = id in visibleIds
     private val visibleIds: Set<ObjectId> by lazy { visible ?: Host.visible(state, viewer) }
+
+    /** SYS-074: the merged creature whose own card and topmost other one [card] is one of, with the other one: on the table the two carry each other's
+     * picture, so that the card in front shows the creature. Null for any other card. */
+    private fun swapped(card: CardId): Pair<GameObject, CardId>? = state.battlefield.firstNotNullOfOrNull { id ->
+        val o = state.obj(id) ?: return@firstNotNullOfOrNull null
+        val top = o.statuses.status<ObjectStatus.Merged>()?.above?.firstOrNull()?.id?.card ?: return@firstNotNullOfOrNull null
+        when (card) { o.card -> o to top; top -> o to o.card; else -> null }
+    }
+
+    /** The table's card that carries the picture of [card] ([swapped]; the other way round, the card whose picture the table's [card] carries). */
+    fun pictured(card: CardId): CardId = swapped(card)?.second ?: card
+
+    /** TBL-255 (CR 708.5, 731.2e): whether [viewer] may know the card whose picture the table's card [id] carries: a merged creature's cards are each face up or down
+     * by themselves. */
+    fun pictureVisible(id: ObjectId.Card): Boolean {
+        val (whole, other) = swapped(id.card) ?: return visible(id)
+        if (other == whole.card) return whole.ownCardSeen(visibleIds)
+        val top: ObjectId? = whole.statuses.status<ObjectStatus.Merged>()?.above?.firstOrNull()?.id
+        return top != null && top in visibleIds
+    }
 }

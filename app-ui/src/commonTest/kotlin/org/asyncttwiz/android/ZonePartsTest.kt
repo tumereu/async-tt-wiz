@@ -40,5 +40,8 @@ class ZonePartsTest {
         assertEquals("You look at the top card of your library", libraryLookTitle("You", "your", 1, top = true))
         assertEquals("You look at the top 3 cards of Bob's library", libraryLookTitle("You", "Bob's", 3, top = true))
         assertEquals("You look at a card of Bob's library", libraryLookTitle("You", "Bob's", 1, top = false))
+        // ZON-145: a face-down creature by whose it is
+        assertEquals("You look at Bob's face-down creature", faceDownLookTitle("You", "Bob's", 1))
+        assertEquals("You look at Bob's 2 face-down creatures", faceDownLookTitle("You", "Bob's", 2))
     }
 }

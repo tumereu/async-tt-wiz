@@ -298,7 +298,8 @@ sealed interface Decision {
     ) : Decision
 
     /** Divide [amount] among [among], at least [minEach] each (CR 601.2d); also assigning an attacker's combat damage
-     * among its blockers (CR 510.1c–d), where [lethal] says what each needs before the next can get damage beyond it
+     * among its blockers (CR 510.1c–d), where [lethal] says what each needs from this creature, beyond what the player's others assign or still can
+     * (CR 510.1e), before the next can get damage beyond it
      * and the defending player or planeswalker may be among [among] for trample; [suggested] is a legal division to
      * offer first (combat: lethal damage to each in turn, the rest to the defender with trample, else to the first). [most]: the most each may
      * get (none listed: any amount); [prompt]: what is divided, when it isn't what the source's text says it divides: a prevention shield's

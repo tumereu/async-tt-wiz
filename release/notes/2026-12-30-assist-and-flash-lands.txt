@@ -1,0 +1,1 @@
+3: A player asked to help pay for a spell (assist) may now always pay less or nothing, and everyone gets to respond again after a land with flash that asks something as it enters.

@@ -1,0 +1,1 @@
+3: A face-down creature you mutate onto now stays face down under the new card: only the creature's controller can look at it until it leaves the battlefield. A card merged under a face-down creature lies face up.

@@ -30,6 +30,7 @@ import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TurnState
 import arcanum.engine.state.of
+import arcanum.engine.state.setup
 import arcanum.engine.view.AbilityOrigin
 import org.asyncttwiz.protocol.game.EnginePart
 import org.asyncttwiz.protocol.game.EngineStep
@@ -96,6 +97,20 @@ class EventTargetTextTest {
                 EngineStep(Input.PassPriority(bob), listOf(Change.StackItemRemoved(copy, 1, listOf(how), seen = seen)))))), state, "bob", names, Departed.NONE)
             assertTrue(EventTextMark("Storm Spark", "alice") in marks(stolen) && EventTextMark("Storm Spark", "bob") !in marks(stolen), "${marks(stolen)}")
             assertTrue(EventTextMark("Storm Spark", "bob") in marks(null), "${marks(null)}")
+        }
+    }
+
+    // HIS-091, HIS-062, TBL-256 (CR 731.2a, e): a creature merged on top of another is named by the card it shows; the card face down under it isn't named to
+    // anyone here
+    @Test fun aMergedTargetIsNamedByTheCardItShows() {
+        val whole = state.deepCopy()
+        val lurker = whole.obj(hidden)!!
+        whole.setup.objects[hidden] = lurker.copy(faceDown = false, statuses = listOf(arcanum.engine.state.ObjectStatus.Merged(ownFaceDown = true,
+            above = listOf(arcanum.engine.state.MergedPart(id("alice.drake"), alice, CardDefinition(Layout.Normal, listOf(FaceDefinition("Ember Drake"))))))))
+        val event = cast(card(hidden))
+        for (viewer in listOf("alice", "bob")) {
+            val said = EngineEventText.of(event, whole, viewer, names, Departed.NONE)
+            assertTrue("Ember Drake" in said && "Ember Lurker" !in said, said)
         }
     }
 

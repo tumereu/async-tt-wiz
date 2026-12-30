@@ -172,8 +172,8 @@ class MutateTest {
         }
     }
 
-    // CR 731.2e, 708.2a: merged on top of a face-down creature, the permanent is face up and everyone sees its card. Merged
-    // under, it stays a face-down 2/2.
+    // CR 731.2e, 708.2, 708.2a: merged on top of a face-down creature, the permanent is face up, the card under it still face down: nobody is
+    // shown it and it gives no abilities. Merged under, it stays a face-down 2/2.
     @Test
     fun onTopOfAFaceDownCreature() = listOf(Mutate.ON_TOP, Mutate.UNDER).forEach { where ->
         scenario {
@@ -191,11 +191,12 @@ class MutateTest {
             val merged = state.objOrThrow(morph)
             if (where == Mutate.ON_TOP) {
                 assertTrue(!merged.faceDown)
-                assertTrue(applied.any { it is Change.Shown && it.to == null && morph in it.ids }, "everyone sees the card")
+                assertTrue(applied.none { it is Change.Shown && morph in it.ids }, "nobody is shown the card")
                 expect {
                     hulk.power shouldBe 6
-                    hulk hasKeyword Keyword.Vigilance
+                    hulk hasKeyword Keyword.Trample
                 }
+                assertTrue(!view()[morph]!!.characteristics!!.hasKeyword(Keyword.Vigilance))
             } else {
                 assertTrue(merged.faceDown)
                 assertEquals(2, view()[morph]!!.characteristics!!.power)

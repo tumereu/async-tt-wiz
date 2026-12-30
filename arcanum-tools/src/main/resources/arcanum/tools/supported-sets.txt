@@ -29,6 +29,7 @@ INR Innistrad Remastered
 ISD Innistrad
 KHM Kaldheim
 KLD Kaladesh
+KTK Khans of Tarkir
 LCI The Lost Caverns of Ixalan
 LTR The Lord of the Rings: Tales of Middle-earth
 M15 Magic 2015

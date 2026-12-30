@@ -1,6 +1,7 @@
 package arcanum.engine.decision
 
 import arcanum.api.Ability
+import arcanum.api.TurnStep
 import arcanum.engine.action.PlannedEvent
 import arcanum.engine.change.Change
 import arcanum.engine.input.CastWay
@@ -251,6 +252,9 @@ sealed interface TurnAction {
     /** The active player chooses which permanents untap (CR 502.3): mkm: those they may choose not to untap, mh3: under an untap limit;
      * the untap step redone from its start with the [answers] so far. */
     @Serializable @SerialName("untap-choice") data class Untap(val answers: List<Answer> = emptyList()) : TurnAction
+    /** ktk fixes: a player chooses which of the effects that would skip their turn or step does (CR 614.10, 616.1): the game's moving on from the
+     * step that ended, redone with the [answers] so far. [passed]: the turn has begun without these steps, and only their skips are chosen. */
+    @Serializable @SerialName("skip-choice") data class Skip(val answers: List<Answer> = emptyList(), val passed: List<TurnStep> = emptyList()) : TurnAction
 }
 
 /** [amount] combat damage from [source] assigned to [target]. */

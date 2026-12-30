@@ -1,0 +1,1 @@
+3: The other cards of a face-down merged creature now lie face down too.

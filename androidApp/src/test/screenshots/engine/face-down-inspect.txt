@@ -1,0 +1,1 @@
+Alice controls an Ember Lens ("You may look at … face-down creatures you don't control any time.") and holds Bob's face-down creature: Inspect shows her its front, dimmed and marked "Face down".

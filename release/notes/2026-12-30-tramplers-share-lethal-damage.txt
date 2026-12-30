@@ -1,0 +1,1 @@
+2: When one creature blocks several of your attackers with trample, their damage now counts together: the first may trample past it if the others still give the blocker lethal damage.

@@ -228,10 +228,13 @@ internal object Effects {
                 else Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
             is Effect.Untap -> Actions.tap(act, onBattlefield(scope, effect.objects), false)
             is Effect.Attach -> {
-                val to = recipients(scope, effect.to).firstOrNull() ?: return
                 // CR 701.3b: what can't legally be attached to it doesn't move
                 // (several at once: their new timestamps in APNAP order, CR 613.7m)
-                Actions.inTimestampOrder(act.state, attachableTo(scope, effect.objects, to), act::controllerOf).forEach { Actions.attach(act, it, to) }
+                // m14 fixes, CR 301.5c, 303.4d: to be attached to more than one (two tokens made instead of one), each goes to the one its
+                // controller chooses, all chosen before any moves
+                val hosts = recipients(scope, effect.to)
+                Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf)
+                    .mapNotNull { id -> hostOf(scope, id, hosts)?.let { id to it } }.forEach { (id, host) -> Actions.attach(act, id, host) }
             }
             is Effect.Unattach -> onBattlefield(scope, effect.objects).forEach { Actions.attach(act, it, null) }
             // CR 701.28: only a transforming double-faced permanent transforms; it gets a new timestamp (CR 613.7g). What
@@ -820,14 +823,32 @@ internal object Effects {
     private fun onBattlefield(scope: Scope, objects: Objects): List<ObjectId> =
         scope.affected(objects).filter { scope.act.state.obj(it)?.zone == Zone.Battlefield }.distinct()
 
-    /** The [objects] on the battlefield that can legally be attached to [host] as they are (CR 701.3a, b). */
-    private fun attachableTo(scope: Scope, objects: Objects, host: TargetRef): List<ObjectId> = onBattlefield(scope, objects).filter {
-        TargetRef.Object(it) != host && arcanum.engine.sba.StateBasedActions.canBeAttached(scope.act, it, host) }
+    /** Those of [hosts] that [attachment], on the battlefield, can legally be attached to as they are (CR 701.3a, b). */
+    private fun hostsFor(scope: Scope, attachment: ObjectId, hosts: List<TargetRef>): List<TargetRef> = hosts.distinct().filter {
+        TargetRef.Object(attachment) != it && arcanum.engine.sba.StateBasedActions.canBeAttached(scope.act, attachment, it) }
+
+    // m14 fixes
+    /** The one of [hosts] an effect attaches [attachment] to: of several it can be attached to, the one its controller chooses (CR 301.5c, 301.6,
+     * 303.4d, 608.2d); null when it can be attached to none (CR 701.3b). */
+    private fun hostOf(scope: Scope, attachment: ObjectId, hosts: List<TargetRef>): TargetRef? {
+        val act = scope.act
+        val legal = hostsFor(scope, attachment, hosts)
+        if (legal.size < 2) return legal.firstOrNull()
+        val chooser = act.controllerOf(attachment) ?: return null
+        val objects = legal.mapNotNull { (it as? TargetRef.Object)?.id }
+        val players = legal.mapNotNull { (it as? TargetRef.Player)?.id }
+        return when {
+            players.isEmpty() -> act.chooseObjects(chooser, attachment, objects, 1, 1, arcanum.engine.decision.Texts.sentence(scope.cause, "attach", "Attach"))
+                .firstOrNull()?.let { TargetRef.Object(it) }
+            objects.isEmpty() -> act.choosePlayer(chooser, attachment, players)?.let { TargetRef.Player(it) }
+            else -> act.chooseTargets(chooser, attachment, arcanum.api.Keyword.Enchant.SLOT, legal, 1, 1).firstOrNull()
+        }
+    }
 
     /** m14 chunk 02: whether [attach] would attach nothing: no host, or nothing that can be attached to it (CR 608.2d, 701.3b). */
     internal fun attachesNothing(scope: Scope, attach: Effect.Attach): Boolean {
-        val host = recipients(scope, attach.to).firstOrNull() ?: return true
-        return attachableTo(scope, attach.objects, host).isEmpty()
+        val hosts = recipients(scope, attach.to)
+        return onBattlefield(scope, attach.objects).none { hostsFor(scope, it, hosts).isNotEmpty() }
     }
 
     /** Whether [id] is on the battlefield and not phased out (CR 702.26b). */

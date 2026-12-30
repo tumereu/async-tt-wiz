@@ -204,7 +204,7 @@ class FinChunk07WhiteTest {
         activated(cost(mana("{1}"), sacrificeSelf),
             gains(target("creature"), Keyword.Indestructible),
             doing(Effect.PutCountersOf(target("creature"), Objects.Self)),
-            Step.Choose(Choice.Objects(equipment, n(1), n(1), from = Objects.AttachmentsOf(Objects.Self, equipment)), bind = "equipment", chooser = Players.You),
+            Step.Choose(Choice.Objects(and(equipment, ObjectFilter.AttachableTo(target("creature"))), n(1), n(1), from = Objects.AttachmentsOf(Objects.Self, equipment)), bind = "equipment", chooser = Players.You),
             doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = target("creature")))),
             targets = listOf(slot("creature", creatureYouControl))),
     )
@@ -222,7 +222,7 @@ class FinChunk07WhiteTest {
     ) parsesTo abilities(
         Keyword.Vigilance,
         triggered(beginningOfCombatOnYourTurn,
-            Step.Choose(Choice.Objects(and(equipment, you), n(0), null), bind = "equipment", chooser = Players.You),
+            Step.Choose(Choice.Objects(and(equipment, you, ObjectFilter.AttachableTo(target("creature"))), n(0), null), bind = "equipment", chooser = Players.You),
             doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = target("creature")))),
             targets = listOf(slot("creature", creatureYouControl))),
     )

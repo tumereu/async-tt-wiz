@@ -8,6 +8,7 @@ import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
+import org.asyncttwiz.protocol.game.Attention
 
 /**
  * LOB-089 (problem report KX8GYS): the app log's plain record of what a game shows this player, so that a report can be read
@@ -92,6 +93,21 @@ class GameLog(gameId: String, private val me: PlayerId) {
             earlier + voting).take(MAX_DECISION)
     }
     private var loggedDecision: arcanum.engine.decision.DecisionId? = null
+
+    /**
+     * CMB-108: a declaration of blockers another player makes for the defending player ("you choose how those creatures block"): whose
+     * blocks, who chooses them, and the creatures whose controller didn't pay their cost to block. Null when none is awaited or it was logged.
+     */
+    fun chosenBlocks(state: GameState): String? {
+        val said = state.players.firstNotNullOfOrNull { p -> Attention.blocksChosenFor(state, p.id)?.let { chooser ->
+            "$game ${at(state)}: the blocks of ${p.id.value.take(8)} are chosen by ${chooser.value.take(8)}" + (if (chooser == me) " (this player)" else "") +
+                " against ${state.combat?.attackers.orEmpty().map { "${name(state, it.id)} (${it.id})" }}" +
+                state.combat?.blockCostsDeclined.orEmpty().takeIf { it.isNotEmpty() }?.let { ids -> ", not paid for: ${ids.map { "${name(state, it)} ($it)" }}" }.orEmpty() } }
+        if (said == loggedChosenBlocks) return null
+        loggedChosenBlocks = said
+        return said?.take(MAX_DECISION)
+    }
+    private var loggedChosenBlocks: String? = null
 
     /**
      * HIS-288, HIS-289 (problem report 6QKG9L): the answers [event] (the board's last one) gave, once per event: whose decision, what it
@@ -216,6 +232,7 @@ class GameLog(gameId: String, private val me: PlayerId) {
         private const val MAX_DECISION = 1200
 
         /** What [Engine.options] lists now, for the report's last board; none when it can't be worked out. */
-        fun options(state: GameState, me: PlayerId): List<Input> = runCatching { Engine.options(state, me, EnginePreferences.of(state)) }.getOrDefault(emptyList())
+        fun options(state: GameState, me: PlayerId): List<Input> = runCatching {
+            (Engine.options(state, me, EnginePreferences.of(state)) + Attention.declarationsBy(state, me)).distinct() }.getOrDefault(emptyList())
     }
 }

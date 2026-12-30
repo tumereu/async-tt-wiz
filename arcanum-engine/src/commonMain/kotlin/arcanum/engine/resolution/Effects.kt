@@ -628,16 +628,13 @@ internal object Effects {
                 // neither "You can't lose the game" nor "If you would lose the game, instead …" stops it
                 act.state.players.filter { it.id != winner && !it.lost }.forEach { act.record(Change.Lost(it.id, null, lossReason(scope))) }
             }
-            is Effect.LoseGame -> {
-                // cr 29, CR 104.5, 800.4a: those who lost together leave the game at once, before the next instruction (not a state-based action)
-                val lost = scope.players(effect.players).filter { lose(scope, it) }
-                if (!arcanum.engine.setup.GameEnd.over(act.state)) lost.forEach { arcanum.engine.setup.GameEnd.leave(act.recorder, it) }
-            }
+            is Effect.LoseGame -> loseGame(listOf(scope), effect)
             is Effect.Cast -> Casts.castByEffect(scope, effect)
             // CR 603.12: "when you do" triggers now and goes on the Stack the next time a player would get priority; as a delayed trigger does, it
             // counts from now for transforming its source (CR 701.27g)
             is Effect.ReflexiveTrigger -> Triggers.addWaiting(act.recorder, listOf(WaitingTrigger(
-                controller = scope.you, ability = arcanum.api.Ability.Triggered(Trigger.On(emptyList()), effect.instructions),
+                controller = scope.you, ability = arcanum.api.Ability.Triggered(Trigger.On(emptyList()), effect.instructions,
+                    text = arcanum.engine.decision.Texts.reflexive(scope.cause.words, effect.instructions)),
                 origin = null, source = scope.self, sourceSeen = scope.self?.let { act.snapshot(it) }, event = scope.event ?: arcanum.engine.state.TriggerEvent(),
                 names = scope.names, delayedSince = act.state.timestampCounter,
             )))
@@ -853,6 +850,16 @@ internal object Effects {
     }
 
     /** [player] loses the game by an effect, when nothing stops or replaces it (true); leaving it is the caller's part. */
+    // cr 52
+    /** The players [effect] names in any of [scopes] lose the game (CR 104.3e), as one action. cr 29, CR 104.5, 800.4a: those who lost together leave the
+     * game at once, before the next instruction (not a state-based action). */
+    fun loseGame(scopes: List<Scope>, effect: Effect.LoseGame) {
+        val losing = scopes.flatMap { sc -> sc.players(effect.players).map { sc to it } }.distinctBy { it.second }
+        val lost = losing.filter { (sc, player) -> lose(sc, player) }.map { it.second }
+        val act = scopes.firstOrNull()?.act ?: return
+        if (!arcanum.engine.setup.GameEnd.over(act.state)) lost.forEach { arcanum.engine.setup.GameEnd.leave(act.recorder, it) }
+    }
+
     private fun lose(scope: Scope, player: PlayerId): Boolean {
         val act = scope.act
         if (act.state.player(player).lost) return false
@@ -1415,7 +1422,7 @@ internal object Effects {
             // another searched zone and nothing is asked ([GameEvent.ChosenWithoutAsking]). Their own library needs no showing
             val shows = owner != searcher && cards.isNotEmpty() && zones.any { it == Zone.Library || it == Zone.Hand }
             val chosen = act.chooseObjects(searcher, scope.self, options, min, max,
-                arcanum.engine.decision.Texts.sentence(scope.cause.item, "search", "Search"),
+                arcanum.engine.decision.Texts.sentence(scope.cause, "search", "Search"),
                 others = if (shows) cards - options.toSet() else emptyList(), among = shows)
             if (min > 0 && chosen.size < least) {
                 val kinds = chosen.map(::kind)
@@ -1576,8 +1583,11 @@ internal object Effects {
         val count = e.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
         val attachTo = effect.attachedTo?.let { recipients(scope, it).firstOrNull() }
         // woe chunk 01: an Aura token to be created attached to an object or player that is undefined (no target chosen, or the target
-        // became illegal) isn't created (CR 303.4i)
-        if (effect.attachedTo != null && attachTo == null) { scope.bind(effect.bind, NamedValue.Objects(emptyList())); return }
+        // became illegal) isn't created (CR 303.4i); m15 sweep: any other token is, unattached (CR 301.5e, 303.4h)
+        if (effect.attachedTo != null && attachTo == null && values.faces.getOrNull(values.up)?.subtypes.orEmpty().any { it.name == "Aura" }) {
+            scope.bind(effect.bind, NamedValue.Objects(emptyList()))
+            return
+        }
         // CR 608.2f: "each player creates …" creates every player's tokens at once, one event
         // afr chunk 08: counters the tokens enter with, by the effect itself (CR 122.6)
         val withCounters = effect.counters.map { it.kind to e.value(it.amount) }.filter { it.second > 0 }
@@ -1631,10 +1641,7 @@ internal object Effects {
      * night transforms it (mid chunk 02, [arcanum.engine.turn.DayNight.check]). */
     internal fun asTransforms(act: arcanum.engine.action.Act, id: ObjectId) {
         val controller = act.controllerOf(id) ?: return
-        val steps = act.view()[id]?.characteristics?.abilities.orEmpty()
-            .flatMap { (it.ability as? arcanum.api.Ability.Static)?.mechanics.orEmpty() }.filterIsInstance<Mechanic.Replacement>()
-            .flatMap { r -> r.modify.filterIsInstance<arcanum.api.Modification.AsTransforms>().flatMap { it.steps } }
-        if (steps.isNotEmpty()) Steps.run(Scope(act, arcanum.engine.action.Cause(controller, id, key = "transforms:$id"), arcanum.engine.state.Bindings.EMPTY, null), steps)
+        asItTurns(act, id, controller, "transforms:$id") { r -> r.modify.filterIsInstance<arcanum.api.Modification.AsTransforms>().flatMap { it.steps } }
     }
 
     /** mkm: "As this creature is turned face up, …" (CR 614.1e): its now face-up characteristics' replacements of the turning do their steps
@@ -1642,11 +1649,20 @@ internal object Effects {
     private fun asTurnedFaceUp(scope: Scope, id: ObjectId) {
         val act = scope.act
         val controller = act.controllerOf(id) ?: return
-        val steps = act.view()[id]?.characteristics?.abilities.orEmpty()
-            .flatMap { (it.ability as? arcanum.api.Ability.Static)?.mechanics.orEmpty() }.filterIsInstance<Mechanic.Replacement>()
-            .filter { it.event == arcanum.api.EventPattern.TurnedFaceUp(arcanum.api.ObjectFilter.Is(Objects.Self)) }
-            .flatMap { r -> r.modify.filterIsInstance<arcanum.api.Modification.AsTurnedFaceUp>().flatMap { it.steps } }
-        if (steps.isNotEmpty()) Steps.run(Scope(act, arcanum.engine.action.Cause(controller, id, key = "turned-face-up:$id"), arcanum.engine.state.Bindings.EMPTY, null), steps)
+        asItTurns(act, id, controller, "turned-face-up:$id") { r ->
+            if (r.event != arcanum.api.EventPattern.TurnedFaceUp(arcanum.api.ObjectFilter.Is(Objects.Self))) emptyList()
+            else r.modify.filterIsInstance<arcanum.api.Modification.AsTurnedFaceUp>().flatMap { it.steps }
+        }
+    }
+
+    /** What each ability of [id] has it do as it turns over ([steps] of its replacements, CR 614.1c, e), its questions in that ability's words. */
+    private fun asItTurns(act: arcanum.engine.action.Act, id: ObjectId, controller: PlayerId, key: String, steps: (Mechanic.Replacement) -> List<arcanum.api.Step>) {
+        act.view()[id]?.characteristics?.abilities.orEmpty().mapNotNull { it.ability as? arcanum.api.Ability.Static }.forEach { static ->
+            val does = static.mechanics.filterIsInstance<Mechanic.Replacement>().flatMap(steps)
+            if (does.isEmpty()) return@forEach
+            val says = static.text?.let { arcanum.api.Ability.Spell(arcanum.api.Instructions(steps = does), text = it) }
+            Steps.run(Scope(act, arcanum.engine.action.Cause(controller, id, key = key, says = says), arcanum.engine.state.Bindings.EMPTY, null), does)
+        }
     }
 
     /**
@@ -1975,7 +1991,7 @@ internal object Effects {
                 id = EffectId("E$ts"), mechanics = fixed, affects = affected, locked = lockedObjects, lockedPlayers = lockedPlayers,
                 source = scope.self, controller = scope.you, timestamp = ts, createdTurn = act.state.turn.number, duration = duration,
                 usesLeft = uses, amountLeft = amountLeft, names = names, copiedValues = copiedValues, usesPerEvent = perEvent && uses != null,
-                text = if (fixed.any { it is Mechanic.Replacement || it is Mechanic.Prevention }) arcanum.engine.decision.Texts.replacement(scope.cause.item) else null,
+                text = if (fixed.any { it is Mechanic.Replacement || it is Mechanic.Prevention }) arcanum.engine.decision.Texts.replacement(scope.cause) else null,
             )
         })
     }
@@ -2206,7 +2222,7 @@ internal object Effects {
             // a log the host may have trimmed; its source too (CR 603.7d: a spell leaves the Stack right after creating it)
             snapshots = (refs + listOfNotNull(source)).distinct().mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
             oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn, inPhase = inPhase, interveningIf = interveningIf,
-            text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.item?.ability, trigger),
+            text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.words, trigger),
         )))
     }
 
@@ -2422,7 +2438,8 @@ internal object Effects {
         val act = scope.act
         val event = arcanum.engine.state.TriggerEvent(listOf(arcanum.engine.state.RoleObjects(arcanum.api.EventRole.Object, listOf(id))), listOfNotNull(act.controllerOf(id)))
         val names = scope.names.with(applied.names).with(replacedGuard(applied, verb), NamedValue.Number(1))
-        Steps.run(Scope(act, Cause(applied.controller, applied.source, key = "$verb:$id"), names, event), applied.mechanic.instead!!.steps)
+        Steps.run(Scope(act, Cause(applied.controller, applied.source, key = "$verb:$id",
+            says = arcanum.engine.action.Replacements.says(applied, applied.mechanic.instead!!.steps)), names, event), applied.mechanic.instead!!.steps)
     }
 
     private fun replacedGuard(applied: arcanum.engine.action.Replacement, verb: String) = "\$$verb-replaced:${applied.source}:${applied.origin}"
@@ -2476,6 +2493,9 @@ internal object Effects {
      * [KeywordAction.Foretell] with the card as it is in exile (CR 702.143c).
      */
     private fun keywordAction(scope: Scope, action: KeywordAction, bind: String?) {
+        // cr 52, CR 107.1b, 608.2h: "discover X" with a negative X is discover 0; X is worked out once
+        if (action is KeywordAction.Discover && action.count !is Value.Fixed)
+            return keywordAction(scope, action.copy(count = Value.Fixed(scope.value(action.count).coerceAtLeast(0))), bind)
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
         if (action is KeywordAction.Connive) return connive(scope, action)
         // cr 24: several permanents endure together, each its controller's choice (CR 701.63a)

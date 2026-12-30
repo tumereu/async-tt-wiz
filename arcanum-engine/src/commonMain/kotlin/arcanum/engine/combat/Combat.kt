@@ -85,6 +85,22 @@ internal object Combat {
      * their blocks, then the next, so the first of [pendingDefenders]; null when none is to declare. */
     fun nextDefender(snap: Snapshot): PlayerId? = pendingDefenders(snap).firstOrNull()
 
+    // frf chunk 10h
+    /** Who chooses the blocks of [player], the next to declare blockers ([nextDefender]), when it isn't they: the controller of the latest effect saying
+     * so (a later instruction overrides an earlier one, as CR 613.7 and 724.1a have it) of those whose controller is still in the game ([Mechanic.YouChooseTheirBlocks]); null when they choose
+     * themselves or the game doesn't wait for their blocks. The step, the open decision and the combat are looked at before any layers are worked out. */
+    fun blocksChooser(s: GameState, player: PlayerId): PlayerId? {
+        if (s.turn.step != TurnStep.DeclareBlockers || s.pending != null || s.priority.holder != null) return null
+        if (s.combat?.blocksDecided != false) return null
+        val snap = Snapshot(s)
+        return if (nextDefender(snap) == player) chooser(snap, player) else null
+    }
+
+    /** [blocksChooser] for [player] on [snap], whoever declares now. */
+    private fun chooser(snap: Snapshot, player: PlayerId): PlayerId? = snap.view.players[player]?.mechanics.orEmpty()
+        .filter { it.mechanic == Mechanic.YouChooseTheirBlocks && snap.state.players.any { p -> p.id == it.controller && !p.lost } }
+        .maxByOrNull { it.timestamp }?.controller?.takeIf { it != player }
+
     /** As the declare attackers step begins: when nothing can attack, no attackers are declared (P5, CR 508.8). */
     fun beginDeclareAttackers(recorder: Recorder) {
         val s = recorder.state
@@ -128,7 +144,10 @@ internal object Combat {
             arcanum.engine.resolution.Costs.pay(scope, player, rest)
         }
         val linked = costs.filter { it.then != null }.map { c ->
-            arcanum.engine.decision.WaitingTrigger(player, arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), c.then!!),
+            // frf sweep: in its own words, "When you do, …"
+            val printed = arcanum.engine.decision.Texts.of(null, c.origin, act.view()[c.creature]?.characteristics)
+            val words = arcanum.engine.decision.Texts.reflexive(printed?.let { arcanum.api.Ability.Spell(arcanum.api.Instructions(), text = it) }, c.then!!)
+            arcanum.engine.decision.WaitingTrigger(player, arcanum.api.Ability.Triggered(arcanum.api.Trigger.On(emptyList()), c.then!!, text = words),
                 c.origin, c.creature, names = c.names)
         }
         arcanum.engine.trigger.Triggers.addWaiting(act.recorder, linked)
@@ -162,7 +181,7 @@ internal object Combat {
         // afr pack tactics ("if you attacked with creatures with total power 6 or greater this combat") reads their power as
         // declared: from the view of the game now, the one the attack triggers were just detected in (no extra layer run)
         val view = Snapshot(state).view
-        attacks.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0))) }
+        attacks.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0, seen(view, it.attacker)))) }
         // CR 702.154a, c: "When you do" (the linked trigger, 607.2h) sees each creature an attacker enlisted
         // cr 28, CR 702.154d: each for one of the attacker's enlist abilities, which are all alike
         attacks.filter { it.enlisted.isNotEmpty() }.forEach { a ->
@@ -183,12 +202,23 @@ internal object Combat {
     fun withAttackers(combat: CombatState, added: List<Attacker>): CombatState =
         combat.copy(attackers = combat.attackers + added, hadAttackers = true)
 
-    fun beginDeclareBlockers(recorder: Recorder) {
-        val combat = recorder.state.combat ?: return
-        val snap = Snapshot(recorder.state)
+    fun beginDeclareBlockers(recorder: Recorder) = withoutIdle(recorder.state, recorder::record)
+
+    /** Defending players who can't block anything declare no blockers (P5). */
+    private fun withoutIdle(state: GameState, record: (Change) -> Unit) {
+        val combat = state.combat ?: return
+        val snap = Snapshot(state)
         val idle = pendingDefenders(snap).filterNot { CombatRules.anyBlocker(snap, it) }
         val after = decided(snap, combat.copy(blockersDeclaredBy = combat.blockersDeclaredBy + idle))
-        if (after != combat) recorder.record(Change.Combat(combat, after, listOf(Meaning.BlockersDeclared)))
+        if (after != combat) record(Change.Combat(combat, after, listOf(Meaning.BlockersDeclared)))
+    }
+
+    /** CR 509.1c, d (frf chunk 10h): the controller of [creature], which another player chose to block with, doesn't pay its cost to block: the declaration
+     * isn't made (CR 509.1) and is chosen again without that creature. */
+    fun declinedToPay(state: GameState, record: (Change) -> Unit, creature: ObjectId) {
+        val combat = state.combat!!
+        record(Change.Combat(combat, combat.copy(blockCostsDeclined = combat.blockCostsDeclined + creature)))
+        withoutIdle(state, record)
     }
 
     fun declareBlockers(recorder: Recorder, input: Input.DeclareBlockers): Progress {
@@ -203,7 +233,8 @@ internal object Combat {
         // CR 509.1d–f: the costs to block are paid first, as an event that waits for the payment's decisions (D29)
         if (CombatRules.blockCosts(snap, input.blocks).isNotEmpty()) {
             require(CombatRules.canPayToBlock(snap, input.player, input.blocks)) { "Illegal block: the cost to block can't be paid (CR 509.1d)" }
-            return arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.DeclareBlockers(input.blocks, controller = input.player))
+            return arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.DeclareBlockers(input.blocks, controller = input.player,
+                chosenBy = chooser(snap, input.player)))
         }
         block(s, recorder::record, input.player, input.blocks)
         return Progress.Done
@@ -220,8 +251,13 @@ internal object Combat {
         val blocked = blockers.flatMap { it.attackers }.toSet()
         record(Change.Combat(combat, decided(snap, combat.copy(
             attackers = combat.attackers.map { if (it.id in blocked) it.copy(blockersDeclared = true) else it }, blockers = combat.blockers + blockers,
-            blockersDeclaredBy = combat.blockersDeclaredBy + player)), listOf(Meaning.BlockersDeclared)))
+            blockersDeclaredBy = combat.blockersDeclaredBy + player)), listOf(Meaning.BlockersDeclared),
+            seen = (blockers.map { it.id } + blocked).mapNotNull { seen(snap.view, it) }))
     }
+
+    /** cr 52: [id] as [view] shows it now, for what looks back at the declaration later (CR 608.2i). */
+    private fun seen(view: arcanum.engine.view.View, id: ObjectId): arcanum.engine.change.SeenThen? =
+        view[id]?.let { arcanum.engine.change.SeenThen(id, it.controller, it.characteristics) }
 
     /** reaudit cr 16, CR 800.4a, 509.1h: a player left the game during the declare blockers step: when the other defending players have all
      * declared blockers, their declarations stand and the attackers become blocked or unblocked now. */

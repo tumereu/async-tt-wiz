@@ -1,0 +1,1 @@
+3: Rules fix: an Equipment token whose creature is gone is now created unattached instead of not at all.

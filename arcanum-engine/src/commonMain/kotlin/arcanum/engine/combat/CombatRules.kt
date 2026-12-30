@@ -450,6 +450,8 @@ internal object CombatRules {
         val o = snap.state.obj(blocker) ?: return Unable.Otherwise
         if (!onBattlefield(snap, blocker) || !creature(snap, blocker) || snap.board.controller(blocker) != player) return Unable.Otherwise
         if (o.tapped) return Unable.Tapped
+        // frf chunk 10h, CR 509.1c: its controller declined to pay for the block another player chose
+        if (blocker in snap.state.combat?.blockCostsDeclined.orEmpty()) return Unable.Otherwise
         if (snap.view[blocker]?.characteristics?.isType(CardType.Battle) == true) return Unable.Otherwise
         val attack = snap.state.combat?.attackers?.firstOrNull { it.id == attacker } ?: return Unable.Otherwise
         if (!onBattlefield(snap, attacker)) return Unable.Otherwise

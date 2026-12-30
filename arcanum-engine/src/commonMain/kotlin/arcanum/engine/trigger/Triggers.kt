@@ -170,7 +170,7 @@ internal object Triggers {
                 // CR 603.4: an intervening "if" is checked again as it resolves
                 if (ability.interveningIf?.let { act.evaluator(Context(t.controller, t.source, t.names, event = t.event, origin = t.origin)).holds(it) } == false) return@forEach
                 val scope = arcanum.engine.resolution.Scope(act, arcanum.engine.action.Cause(t.controller, t.source, null,
-                    "mana-trigger@${recorder.state.nextTimestamp()}"), t.names, t.event)
+                    "mana-trigger@${recorder.state.nextTimestamp()}", says = t.ability), t.names, t.event)
                 val steps = ability.instructions.steps
                 steps.indices.forEach { i ->
                     if (ability.actionOncePerTurn) arcanum.engine.resolution.Resolution.runCounted(scope, steps, i, t.source, t.origin, t.controller) else arcanum.engine.resolution.Steps.run(scope, steps[i])
@@ -365,6 +365,9 @@ internal object Triggers {
     /** cr 28, CR 702.154d, 607.2h: whether [change] is [s]'s object enlisting a creature for another of its enlist abilities than the one [s] is of. */
     private fun forOtherEnlist(change: Change, s: Source): Boolean {
         val enlisted = (change as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.Enlisted ?: return false
+        // cr 52, CR 607.5: enlist's trigger gained without its static ability ("has all triggered abilities of") is linked to no cost
+        if (s.origin is AbilityOrigin.Borrowed && generateSequence<AbilityOrigin>(s.origin) { (it as? AbilityOrigin.Borrowed)?.origin }.last() is AbilityOrigin.Expansion)
+            return s.id == enlisted.attacker
         val keyword = (s.origin as? AbilityOrigin.Expansion)?.keyword ?: return false
         return s.id == enlisted.attacker && enlisted.instance != null && keyword.key != enlisted.instance
     }
@@ -482,9 +485,12 @@ internal object Triggers {
      * as lore counters pass their numbers (CR 715.2b). */
     fun instancesOf(e: Evaluator, state: GameState, trigger: Trigger, change: Change, door: Int? = null, sight: Sight? = null): List<TriggerEvent> = when (trigger) {
         is Trigger.On -> {
-            fun unitsOf(c: Change, sight: Sight?): List<TriggerEvent> {
+            // cr 52, CR 603.2, 608.2i: an earlier event of the turn counts by what its objects were as it happened ([past])
+            val then by lazy { Evaluator(LastKnownBoard(e.board), e.ctx) }
+            fun unitsOf(c: Change, sight: Sight?, past: Boolean): List<TriggerEvent> {
                 val all = trigger.events.flatMap { p ->
-                    val found = if (sight == null) EventMatcher.instances(e, p, c, door = door) else occurrences(sight, p, c, door)
+                    val found = if (past) EventMatcher.instances(then, p, c, door = door, history = true)
+                        else if (sight == null) EventMatcher.instances(e, p, c, door = door) else occurrences(sight, p, c, door)
                     // gtc: "whenever a +1/+1 counter is put on …" triggers once per counter put (CR 603.2c)
                     if (p is arcanum.api.EventPattern.CountersPut && !trigger.oneOrMore) found.flatMap { t -> List(t.amount ?: 1) { t.copy(amount = 1) } }
                     else found
@@ -502,13 +508,13 @@ internal object Triggers {
                     b.objects.filter { it.role == EventRole.Object }.flatMap { it.ids }.distinct().sumOf { e.property(total.property, it) } >= e.value(total.atLeast)
                 }
             }
-            fun units(c: Change, sight: Sight? = null): List<TriggerEvent> =
+            fun units(c: Change, sight: Sight? = null, past: Boolean = false): List<TriggerEvent> =
                 // snc: counters put at once on several objects or players (one event, CR 122.6) are one batch only for a trigger on
                 // "one or more" of them ([Trigger.On.acrossHolders]); "one or more counters are put on a creature" triggers once for
                 // each creature they are put on (CR 603.2c)
                 if (c is Change.Simultaneous && trigger.oneOrMore && !trigger.acrossHolders)
-                    c.parts.groupBy { (it as? Change.Counters)?.holder ?: it }.values.flatMap { unitsOf(Change.Simultaneous(it), sight) }
-                else unitsOf(c, sight)
+                    c.parts.groupBy { (it as? Change.Counters)?.holder ?: it }.values.flatMap { unitsOf(Change.Simultaneous(it), sight, past) }
+                else unitsOf(c, sight, past)
             // "during each of your draw steps" ([Trigger.On.during]): only events in that step of the controller's own turn count, and only
             // there it triggers (snc: an opponent's draw step is not one of yours)
             val inStep = trigger.during == null || (state.turn.step == trigger.during && state.turn.active == e.ctx.you)
@@ -525,7 +531,7 @@ internal object Triggers {
                     val began = before.indexOfLast { it is Change.Step && it.after.step == step && it.before.step != step }
                     before = before.drop(began + 1)
                 }
-                val earlier = before.flatMap { units(it) }
+                val earlier = before.flatMap { units(it, past = true) }
                 // hob: for that player ("an opponent draws their second card each turn": each opponent's own draws, CR 603.2)
                 fun same(a: TriggerEvent, b: TriggerEvent) = a.players.firstOrNull() == b.players.firstOrNull()
                 // spm: "your first or second card each turn" ([Trigger.On.throughNth]): any of the first n
@@ -727,7 +733,7 @@ internal object Triggers {
         // the first step returns the cards; the rest ("When an exiled card enters under your control this way", snc) follow the returns
         val steps = due.map { t -> (t.ability as? Ability.Triggered)?.instructions?.steps.orEmpty() }
         val scopes = due.mapIndexed { i, t ->
-            val cause = arcanum.engine.action.Cause(t.controller, t.source, key = "until@${act.state.nextTimestamp()}")
+            val cause = arcanum.engine.action.Cause(t.controller, t.source, key = "until@${act.state.nextTimestamp()}", says = t.ability)
             arcanum.engine.resolution.Scope(act, cause, t.names, t.event, batch = batch).also { scope ->
                 arcanum.engine.resolution.Steps.run(scope, steps[i].take(1))
                 scope.batch = null

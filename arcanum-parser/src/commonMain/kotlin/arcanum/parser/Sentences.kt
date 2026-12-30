@@ -3661,7 +3661,7 @@ internal class Sentences(
             else if (trigger.events.singleOrNull() is EventPattern.Cast && One.IT_HAS_KEYWORD.matchEntire(it.groupValues[1])?.groupValues?.get(1)
                     ?.let { k -> OnePhrases.keywordKind(k) } != null)
                 arcanum.api.Condition.ObjectMatches(that(trigger),
-                    ObjectFilter.HasKeyword(OnePhrases.keywordKind(One.IT_HAS_KEYWORD.matchEntire(it.groupValues[1])!!.groupValues[1])!!))
+                    OnePhrases.hasKeyword(One.IT_HAS_KEYWORD.matchEntire(it.groupValues[1])!!.groupValues[1])!!)
             else if (trigger.events.singleOrNull() is EventPattern.Cast && Snc.ITS_MANA_VALUE_IS_EQUAL_TO.matches(it.groupValues[1]))
                 Snc.ITS_MANA_VALUE_IS_EQUAL_TO.matchEntire(it.groupValues[1])!!.let { w ->
                     val counted = Snc.NUMBER_OF_COUNTERS_ON.matchEntire(w.groupValues[2])?.takeIf { c -> isSelf(c.groupValues[2]) }
@@ -3810,6 +3810,9 @@ internal class Sentences(
         // m15 chunk 11: and X in its "when you cast this spell" trigger is the X chosen for that spell (CR 107.3i)
         if (readsTheSpellsX(trigger) && !rest.contains("where X is") && !choosesX(rest, castWithX))
             instructions = instructions?.withX(Value.CastX(of = Objects.Self))
+        // m15 sweep: in "whenever you cast a spell with {X} in its mana cost, …" that spell's X (CR 107.3i)
+        if ((trigger.events.singleOrNull() as? EventPattern.Cast)?.spell?.let(::hasXInItsCost) == true && !rest.contains("where X is") && !choosesX(rest, given = false))
+            instructions = instructions?.withX(Value.CastX(of = Objects.EventObject(EventRole.Object)))
         // dft chunk 10: X in "when you cycle this card" is the X paid for that cycling (CR 107.3a, 702.29c)
         // mh3 chunk 03: not in "you may pay {X}", whose X nothing defines: it is chosen as it is paid on resolution (CR 107.3f, 118.12)
         if (trigger.events.singleOrNull() is EventPattern.Cycle && !rest.contains("where X is") && !choosesX(rest, cycledWithX))
@@ -5470,11 +5473,29 @@ internal class Sentences(
                     if (!single) return null
                     (effect.postBind ?: "put $from").let { effect.copy(postBind = it) to it }
                 }
+                // frf sweep: one creature token, in a trigger about this object itself or about none and in a spell or activated ability: nothing else named
+                // so far is "that creature"
+                is Effect.CreateToken -> {
+                    val creature = (effect.token as? arcanum.api.TokenSpec.Defined)?.face?.types?.contains(arcanum.api.CardType.Creature) == true
+                    if (!one(effect.count) || !creature || !onlyThisNamed(context)) return null
+                    (effect.bind ?: CREATED_TOKEN).let { effect.copy(bind = it) to it }
+                }
                 else -> continue
             }
             return steps.toMutableList().also { it[at] = Step.Do(named) } to Objects.Bound(name)
         }
         return null
+    }
+
+    /** frf sweep: whether "that creature" would be this object, the only one named so far (its own trigger's), or nothing. */
+    private fun onlyThisNamed(context: Context): Boolean = when (context.that) {
+        null, Objects.Self -> true
+        is Objects.EventObject -> when (val event = context.event) {
+            is EventPattern.ZoneChange -> event.objects == ObjectFilter.Is(Objects.Self)
+            is EventPattern.Attack -> event.attacker == ObjectFilter.Is(Objects.Self)
+            else -> false
+        }
+        else -> false
     }
 
     /** rvr chunk 07: a delayed trigger returning "the exiled card" that this same ability exiled holds the card as a bound object (CR 603.7c),
@@ -7402,6 +7423,16 @@ internal class Sentences(
 
     /** frf: single-sentence effects; regexes in [Frf]. */
     private fun frfEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 10h: a requirement on every such creature while the turn lasts (CR 509.1c, 611.2c), and who chooses their blocks (CR 509.1a): said
+        // only of all the creatures of the players named, so that one player chooses a whole declaration
+        Frf.CREATURES_BLOCK_THIS_TURN_IF_ABLE.matchEntire(sentence)?.let { m ->
+            val group = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
+            val block = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustBlock(ObjectFilter.Any)), Affected.Objects(Objects.Each(group)), arcanum.api.Duration.EndOfTurn))
+            if (m.groupValues[2].isEmpty()) return listOf(block)
+            if (group != Filters.noun("creatures your opponents control")) return null
+            return listOf(block, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.YouChooseTheirBlocks), Affected.Players(Players.Each(PlayerFilter.Opponent)),
+                arcanum.api.Duration.EndOfTurn)))
+        }
         // chunk 01: Cloudform: no duration, so for as long as it stays (CR 611.2a); still an enchantment (CR 205.3h)
         Frf.BECOMES_AN_AURA.matchEntire(sentence)?.takeIf { m ->
             isSelf(m.groupValues[1]) || m.groupValues[1].equals("it", ignoreCase = true) && (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self)
@@ -8717,8 +8748,8 @@ internal class Sentences(
         // iko chunk 05a: Pollywog Symbiote: "Each creature spell you cast costs {1} less to cast if it has mutate." (the spell's keyword, cast with
         // mutate or not, CR 702.140a, 601.2f)
         Iko.EACH_SPELL_COSTS_LESS_IF_IT_HAS.matchEntire(line)?.let { m ->
-            val keyword = OnePhrases.keywordKind(m.groupValues[3]) ?: return null
-            val spells = Filters.all(Filters.noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.HasKeyword(keyword), ObjectFilter.ControlledBy(PlayerFilter.You))
+            val keyword = OnePhrases.hasKeyword(m.groupValues[3]) ?: return null
+            val spells = Filters.all(Filters.noun(m.groupValues[1] + " spell") ?: return null, keyword, ObjectFilter.ControlledBy(PlayerFilter.You))
             return Ability.Static(listOf(Mechanic.CostChange(spells, arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Fixed(1)))),
                 affects = Affected.Objects(Objects.Self))
         }
@@ -9237,7 +9268,7 @@ internal class Sentences(
             val theirs = Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             val steps = listOf(
                 Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(min), Value.Fixed(max)), bind = "kept", chooser = player,
-                    text = "Choose ${m.groupValues[2]} ${m.groupValues[4]} you control."),
+                    text = "Choose ${m.groupValues[2]} ${m.groupValues[4]} you control, then sacrifice the rest."),
                 Step.Do(Effect.Sacrifice(Objects.Except(Objects.Each(theirs), Objects.Bound("kept")))))
             return if (each == null) steps else listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(each)), "player", together = true, steps = steps))
         }
@@ -10497,6 +10528,9 @@ internal class Sentences(
 
     /** rix sweep, CR 107.3f, 118.12: whether [text] offers a payment with an X nothing has [given] a value ("you may pay {X}. If you do, …", "you may
      * sacrifice X lands. When you do, …"): it is chosen as it is paid on resolution. */
+    /** m15 sweep: whether [spells] all have {X} in their mana cost. */
+    private fun hasXInItsCost(spells: ObjectFilter): Boolean = spells == ObjectFilter.XInManaCost || spells is ObjectFilter.And && spells.all.any(::hasXInItsCost)
+
     private fun choosesX(text: String, given: Boolean): Boolean = !given && Rix.MAY_PAY_X.containsMatchIn(text)
 
     /** dom chunk 05: the card chooses an object as it enters ("As this creature enters, choose another creature you control."): "the chosen creature"
@@ -18341,10 +18375,9 @@ internal class Sentences(
     }
 
     /** Whether X in an ability with [trigger] is the X chosen for this spell: it triggers on this spell being cast (CR 107.3i) or on the permanent it
-     * became entering (CR 107.3m). */
+     * became entering (CR 107.3m), alone or beside another event ("enters or dies", "you cast or cycle this card"). */
     private fun readsTheSpellsX(trigger: arcanum.api.Trigger.On): Boolean =
-        trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) ||
-            trigger.events == listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Self), PlayerFilter.You))
+        trigger.events.any { it == EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield) || (it as? EventPattern.Cast)?.spell == ObjectFilter.Is(Objects.Self) }
 
     /** gtc: the Gatecrash and Dragon's Maze sentence rules, tried near the end of [effect]: null when none reads [sentence]. */
     private fun gtcEffect(sentence: String, context: Context): List<Step>? {
@@ -20391,8 +20424,8 @@ internal class Sentences(
         }
         // one chunk 08: "that creature has toxic" (any toxic value, CR 702.164), "it has flying"
         One.IT_HAS_KEYWORD.matchEntire(text)?.let { m ->
-            val kind = OnePhrases.keywordKind(m.groupValues[1]) ?: return@let
-            return arcanum.api.Condition.ObjectMatches(named() ?: return null, ObjectFilter.HasKeyword(kind))
+            val keyword = OnePhrases.hasKeyword(m.groupValues[1]) ?: return@let
+            return arcanum.api.Condition.ObjectMatches(named() ?: return null, keyword)
         }
         // mom chunk 10: "it's attacking a battle" (what it attacks, CR 506.3); "an opponent protects it" (a battle's protector, CR 310.8)
         val lastTarget = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }

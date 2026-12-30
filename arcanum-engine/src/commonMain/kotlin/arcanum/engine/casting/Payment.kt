@@ -990,13 +990,15 @@ internal object Payment {
             recorder.record(Changes.effect(recorder.state) { t ->
                 // the permanent a creature spell becomes keeps what the mana gave it (CR 106.6a, "it gains haste")
                 EffectObject(EffectId("mana:$id:$i"), unit.spellGets, affects = null, locked = listOfNotNull(id, (id as? ObjectId.Card)?.next()), source = unit.source,
-                    controller = player, timestamp = t, createdTurn = s.turn.number, duration = unit.spellGetsUntil ?: Duration.Indefinitely)
+                    controller = player, timestamp = t, createdTurn = s.turn.number, duration = unit.spellGetsUntil ?: Duration.Indefinitely,
+                    text = unit.words.joinToString(" ").ifEmpty { null })
             })
         }
         // CR 106.6, 603.7a: mana that creates a delayed trigger "when that mana is spent": one trigger for each such mana, with the
         // spell as its event object (an ability on the Stack above the spell, CR 603.3)
         by.filter { (unit, _) -> unit.whenSpent != null }.map { (unit, player) ->
-            arcanum.engine.decision.WaitingTrigger(player, Ability.Triggered(arcanum.api.Trigger.On(emptyList()), unit.whenSpent!!), null, unit.source,
+            arcanum.engine.decision.WaitingTrigger(player, Ability.Triggered(arcanum.api.Trigger.On(emptyList()), unit.whenSpent!!,
+                text = unit.words.firstOrNull { it.startsWith("When") }), null, unit.source,
                 event = arcanum.engine.state.TriggerEvent(objects = listOf(arcanum.engine.state.RoleObjects(arcanum.api.EventRole.Object, listOf(id)))))
         }.let { arcanum.engine.trigger.Triggers.addWaiting(recorder, it) }
         // CR 608.2g: no player receives priority after a spell cast while another resolves

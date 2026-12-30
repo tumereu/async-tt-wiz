@@ -1,0 +1,1 @@
+3: Abilities that ask whether you attacked, or whether a creature was dealt damage, earlier in the turn now count what the creature was and who controlled it at that moment, even if it has changed since.

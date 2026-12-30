@@ -330,6 +330,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   and run their test classes: the new rule can take over another set's sentence and point at the trigger's object. "That
   creature" is the one an earlier step put there or manifested (`Sentences.putThere`), else the target, else the event's (CR 608.2c).
 - A sentence after a delayed trigger ("When you do, ...", "That creature gains ...") belongs inside that trigger (CR 603.7a, 603.12).
+- A keyword's quality (one landwalk, one protection, hexproof from one thing) is part of the filter: `Filters.hasKeyword(keyword)`,
+  never `HasKeyword(keyword.kind)` alone. "Protection from each color" is one ability per color (CR 702.16h), so losing one leaves the rest.
+- X in any trigger on casting, entering or cycling this object is the spell's own X (`CastX(Self)`, `Sentences.readsTheSpellsX`), not an
+  announced one. "The rest" is what the earlier sentences saw less what they picked: a rule that finds or reveals sets `context.seen` and `picked`.
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -529,6 +533,20 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   player may look at a card exiled face down, they may keep looking (CR 406.3). Each card of a merged permanent has its own side.
 - With no legal attacker the engine declares none itself: give a creature that must fail to block a second legal attacker, so
   the declaration is still asked for. An unpaid cast just stays open and looks like a missing effect: count its mana.
+- Tokens are made by `Change.Created`, not `Change.ZoneChange`: play every "entering" wording (static, replacement, trigger) with a token too.
+- `playOut(unwanted, wanted)` proves a filter in one line: the unwanted name would be taken if it were offered.
+- Several players doing one thing (owners arranging libraries, targeted players discarding) are asked in turn order (CR 101.4), however
+  the effect found them: name them out of turn order in the scenario.
+- Every resolved or fizzled spell sets out for the graveyard; what flashback, jump-start, an Adventure or an Omen do then are
+  ordinary replacements its controller orders (CR 616.1e), so "exile it instead" beside one asks `ChooseReplacement`.
+- A question asked with nothing on the Stack (a prevention's or replacement's "you may", "as enters", "when you do") takes its
+  words from `Cause.says`: give it to any new `Cause(...)` that runs steps, `text` to a new `WaitingTrigger` ability or rule-made
+  replacement, and `Step.May.text` where the step's own words are needed. Players never see stand-in text: probe it.
+- Who declares attacks or blocks is `Host.decider`; `Input.DeclareBlockers.player` stays the defending player. App code asks
+  `CombatChoices.declaring` (who) and `.side` (whose creatures), never `player == me`.
+- Test what a lent keyword does (attack with haste, be blocked with flying), not only `hasKeyword`. Cards a cost exiled are kept as
+  they were (`CastFacts.paidWithThen`), so `Objects.PaidWith` can be asked turns later.
+- `advanceTo` fails on an open decision: a question asked while combat damage is dealt needs a loop that passes on by hand.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one
@@ -572,3 +590,4 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A player the words name as putting counters is `Effect.PutCounters.by` (CR 122.6), also inside keyword actions.
 - A change to how a shared phrase is modelled moves many sets' tests at once: have a fresh reader check the changed
   expectations against the card texts before merging; bent expectations are where a real break hides.
+- After a global replace in a rule file read `git diff | grep "^-"`: a stray one breaks other sets' rules, which only the full run shows.

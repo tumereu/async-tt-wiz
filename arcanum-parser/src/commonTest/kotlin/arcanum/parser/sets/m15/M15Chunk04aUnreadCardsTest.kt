@@ -156,7 +156,7 @@ class M15Chunk04aUnreadCardsTest {
         islandwalk,
         static(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Island")))), affects = Objects.Each(land)),
         static(Mechanic.CantAttack(), affects = Objects.Each(and(creature, not(kw(Keyword.Flying)),
-            not(ObjectFilter.HasKeyword(Keyword.Landwalk.Kind, landwalk = sub("Island")))))),
+            not(ObjectFilter.HasKeyword(Keyword.Landwalk.Kind, quality = sub("Island")))))),
     )
 
     // CR 603.4, 119.5, 103.4: "it" is the life total

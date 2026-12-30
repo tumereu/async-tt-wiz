@@ -38,7 +38,7 @@ sealed interface Input {
     @Serializable @SerialName("declare-attackers")
     data class DeclareAttackers(val player: PlayerId, val attacks: List<Attack>) : Input
 
-    /** The defending player declares blockers (CR 509.1). */
+    /** The defending player [player] declares blockers (CR 509.1), also when another player chooses them ([arcanum.engine.Host.decider]). */
     @Serializable @SerialName("declare-blockers")
     data class DeclareBlockers(val player: PlayerId, val blocks: List<Block>) : Input
 

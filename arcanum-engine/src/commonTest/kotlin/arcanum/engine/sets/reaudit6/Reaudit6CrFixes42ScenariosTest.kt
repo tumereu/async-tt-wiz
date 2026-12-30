@@ -351,9 +351,16 @@ class Reaudit6CrFixes42ScenariosTest {
         assertEquals(listOf(salve, "Harbor Overture C42"), state.stack.map { view()[it]?.characteristics?.name })
         resolve()
         expect { alice.life shouldBe 24 }
+        // CR 616.1e, 716.3d (frf fixes): "exile it instead" and the Adventure's own exile both replace its going to the graveyard: Alice, its
+        // controller, chooses
+        val where = decision<Decision.ChooseReplacement>()
+        assertEquals(alice.id, where.player)
+        val adventures = where.options.single { it.text == "Exile it. You may play it later from exile." }
+        answer(Answer.Replacement(adventures.index))
         playOut()
         expect {
             alice.life shouldBe 27
+            bob.exile has capital
             carol.exile has salve
             bob.graveyard has bear
         }

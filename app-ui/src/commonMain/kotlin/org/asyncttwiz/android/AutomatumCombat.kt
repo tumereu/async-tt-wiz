@@ -364,7 +364,7 @@ class CombatController(
             for (source in sources) {
                 if (target in choices.attacks[source].orEmpty()) continue
                 val whom = if (target != null) name(target)
-                    else play.board.players.firstOrNull { it.accountId != choices.declaring }?.let { CombatFlow.playerMark(it.accountId) } ?: "the other player"
+                    else play.board.players.firstOrNull { it.accountId != choices.side }?.let { CombatFlow.playerMark(it.accountId) } ?: "the other player"
                 return refused(play, named("${name(source)} can't attack $whom now."), attacks = listOf(LaneAttack(source, target)))
             }
             return null
@@ -488,7 +488,7 @@ fun automatumCombatQuickActions(play: TableBoard, context: QuickContext, scope: 
     return buildList {
         when {
             // CMB-028: the attacker's staging
-            choices.declaring != null && choices.attackers -> if (viewer == play.board.turn.accountId) {
+            choices.declaring != null && choices.attackers -> if (viewer == choices.declaring) {
                 val staged = pairs.flatMap { it.attackers }.map { it.sourceId }
                 val target = context.combatTarget
                 val name = context.combatTargetName.ifEmpty { "target" }

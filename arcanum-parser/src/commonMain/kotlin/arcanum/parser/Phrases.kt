@@ -401,14 +401,15 @@ internal object Filters {
         }
         // znr chunk 01: "card with a kicker ability" (a keyword ability, CR 702.33a)
         WITH_A_KEYWORD_ABILITY.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
-            val kind = KEYWORDS_NAMED_WITHOUT_COST[m.groupValues[2]] ?: OracleParser.keyword(m.groupValues[2])?.kind ?: return@let
-            return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasKeyword(kind))
+            val keyword = KEYWORDS_NAMED_WITHOUT_COST[m.groupValues[2]]?.let { ObjectFilter.HasKeyword(it) } ?: OracleParser.keyword(m.groupValues[2])?.let(::hasKeyword) ?: return@let
+            return and(noun(m.groupValues[1]) ?: return null, keyword)
         }
         WITH_KEYWORD_OR_KEYWORD.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
-            fun kind(word: String) = OracleParser.keyword(word)?.kind ?: KEYWORDS_NAMED_WITHOUT_COST[word]
-            val first = kind(m.groupValues[2]) ?: return@let
-            val second = kind(m.groupValues[3]) ?: return@let
-            return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(listOf(ObjectFilter.HasKeyword(first), ObjectFilter.HasKeyword(second))))
+            // m15 sweep: "flying or islandwalk" is no other landwalk (CR 702.14a)
+            fun has(word: String) = OracleParser.keyword(word)?.let(::hasKeyword) ?: KEYWORDS_NAMED_WITHOUT_COST[word]?.let { ObjectFilter.HasKeyword(it) }
+            val first = has(m.groupValues[2]) ?: return@let
+            val second = has(m.groupValues[3]) ?: return@let
+            return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(listOf(first, second)))
         }
         // chunk 47: "creatures with decayed": a keyword ability (CR 702)
         // fdn chunk 22: not "an instant card or a card with flash": the alternative after " or a" has its own noun, the " or " split owns it
@@ -769,7 +770,7 @@ internal object Filters {
 
     /** All of [filters], nested "and"s flattened into one (one canonical form). */
     /** "with flying", "without islandwalk": a landwalk counts by the kind of land it names (m15 chunk 04, CR 702.14a). */
-    fun hasKeyword(keyword: arcanum.api.Keyword): ObjectFilter = ObjectFilter.HasKeyword(keyword.kind, landwalk = (keyword as? arcanum.api.Keyword.Landwalk)?.land)
+    fun hasKeyword(keyword: arcanum.api.Keyword): ObjectFilter = ObjectFilter.HasKeyword(keyword.kind, keyword.quality)
 
     fun all(vararg filters: ObjectFilter): ObjectFilter =
         permanentOutsideBattlefield(ObjectFilter.And(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) }))

@@ -406,8 +406,10 @@ internal object Steps {
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
-        if (damageTogether(scopes, s)) return
-        val each = scopes.map { Effects.asResolvesNow(it, s) }
+        if (damageTogether(scopes, s) || lossTogether(scopes, s)) return
+        // cr 52, CR 608.2f, 608.2h: whom of them "if" is true for is known before anything is done for any of them
+        val held = (s as? Step.If)?.takeIf { scopes.size > 1 }?.let { i -> scopes.map { if (it.holds(i.condition)) i.copy(condition = TRUE) else i.copy(condition = arcanum.api.Condition.Not(TRUE)) } }
+        val each = held ?: scopes.map { Effects.asResolvesNow(it, s) }
         together(scope) { scopes.forEachIndexed { i, sc -> sc.batch = scope.batch; askingFor(sc, bind, scopes) { run(sc, each[i], sacrificing) }; sc.batch = null } }
     }
 
@@ -415,21 +417,37 @@ internal object Steps {
      * damage to each opponent who didn't.": those its condition holds for) is one event, as that of a loop of damage alone is. False when [s] is
      * another step, or its damage is named for each of them ([Effect.DealDamage.bind]): nothing is done then. */
     private fun damageTogether(scopes: List<Scope>, s: Step): Boolean {
-        if (scopes.size < 2) return false
-        fun damageOf(steps: List<Step>): Effect.DealDamage? = ((steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage)
-            ?.takeIf { it.bind == null && it.postBind == null && it.amountBind == null }
-        val dealing: Pair<List<Scope>, Effect.DealDamage> = when (s) {
-            is Step.Do -> scopes to (damageOf(listOf(s)) ?: return false)
-            is Step.If -> when {
-                s.otherwise.isEmpty() -> damageOf(s.then)?.let { d -> scopes.filter { it.holds(s.condition) } to d }
-                s.then.isEmpty() -> damageOf(s.otherwise)?.let { d -> scopes.filterNot { it.holds(s.condition) } to d }
-                else -> null
-            } ?: return false
-            else -> return false
-        }
-        Effects.dealDamageTogether(dealing.first, dealing.second)
+        val (dealing, damage) = onlyDoing(scopes, s) { e -> (e as? Effect.DealDamage)?.takeIf { it.bind == null && it.postBind == null && it.amountBind == null } } ?: return false
+        Effects.dealDamageTogether(dealing, damage)
         return true
     }
+
+    /** cr 52, CR 104.5, 608.2f, 800.4a: likewise the players who lose the game by one step of a "together" loop ("Each opponent who doesn't control … loses the
+     * game.") are worked out before any has lost, and leave the game together. */
+    private fun lossTogether(scopes: List<Scope>, s: Step): Boolean {
+        val (losing, loss) = onlyDoing(scopes, s) { it as? Effect.LoseGame } ?: return false
+        Effects.loseGame(losing, loss)
+        return true
+    }
+
+    /** Those of several [scopes] for which [s] does the one effect [of] accepts, and that effect: [s] does nothing else, or nothing but where its condition holds;
+     * null when it is another step. */
+    private fun <E : Effect> onlyDoing(scopes: List<Scope>, s: Step, of: (Effect) -> E?): Pair<List<Scope>, E>? {
+        if (scopes.size < 2) return null
+        fun only(steps: List<Step>): E? = (steps.singleOrNull() as? Step.Do)?.effect?.let(of)
+        return when (s) {
+            is Step.Do -> only(listOf(s))?.let { scopes to it }
+            is Step.If -> when {
+                s.otherwise.isEmpty() -> only(s.then)?.let { e -> scopes.filter { it.holds(s.condition) } to e }
+                s.then.isEmpty() -> only(s.otherwise)?.let { e -> scopes.filterNot { it.holds(s.condition) } to e }
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    /** What always holds. */
+    private val TRUE = arcanum.api.Condition.And(emptyList())
 
     /** ogw chunk 02: [steps] one after another, each for all of [scopes] at once, its zone changes and tokens one event (CR 608.2f): what a replacement
      * does instead for several objects of one event (CR 614.6). [scope]: the replacement's own. */

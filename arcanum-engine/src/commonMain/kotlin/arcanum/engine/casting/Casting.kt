@@ -298,16 +298,17 @@ internal object Casting {
         // that one. Else the spell isn't cast, as when it is blocked from the start: they can't cancel it, as a cast with priority, and would be left with a question
         // that takes no answer
         var another = { false }
-        fun blocked(why: String): ObjectId? = if (another()) throw IllegalArgumentException(why) else cannot(why)
+        // cr 52, CR 800.4f: nor one asked to assist who has left since: what was answered can't be answered again
+        fun blocked(why: String, plan: Plan? = null): ObjectId? = if (another() && plan?.assistingLeft != true) throw IllegalArgumentException(why) else cannot(why)
         while (true) {
             val plan = Plan(act.state, c)
             val q = plan.next()
             // isd: an unpayable cost (CR 118.6) can't be paid either
-            (plan.blocker(q) ?: plan.unpayable ?: prohibited(plan))?.let { why -> return blocked(why) }
+            (plan.blocker(q) ?: plan.unpayable ?: prohibited(plan))?.let { why -> return blocked(why, plan) }
             if (q == null) break
             if (q is Question.Pay) {
                 // CR 118.3: a cost that can't be paid isn't: the spell then can't be cast, or not with the kicker or the X they said
-                if (!mayPay(plan)) return blocked(NO_MANA)
+                if (!mayPay(plan)) return blocked(NO_MANA, plan)
                 val uses = (act.ask { plan.decision(q, it) } as? Answer.ManaPayment)?.uses
                     ?: throw IllegalArgumentException("Expected a mana payment")
                 Payment.finishWithin(act, c, uses)

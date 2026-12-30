@@ -145,6 +145,7 @@ internal object Mana {
             leaves.isEmpty() == other.leaves.isEmpty() && tapsItself == other.tapsItself && needsItself == other.needsItself && penalty == other.penalty && played == other.played && limit == other.limit && again == other.again && energy == other.energy && does == other.does && whenMade == other.whenMade &&
             reads == null && other.reads == null &&
             yields.map { it.colors to it.amount } == other.yields.map { it.colors to it.amount } && bonus.map { Triple(it.colors, it.amount, it.ifMade) } == other.bonus.map { Triple(it.colors, it.amount, it.ifMade) } &&
+            bonus.map { it.combination to it.different } == other.bonus.map { it.combination to it.different } &&
             yields.map { it.snow } == other.yields.map { it.snow } && yields.map { it.production } == other.yields.map { it.production }
     }
 
@@ -1350,8 +1351,13 @@ internal object Mana {
         // Fewer payers than the least it takes: seen at once, not by trying them in every order
         if (payers.size < ordered.sumOf { n -> n.alternatives.minOfOrNull { it.size } ?: 0 }) return null
         val used = BooleanArray(payers.size)
+        val all = budget
         var budget = budget
+        var hopeless = false
         fun go(i: Int): Boolean {
+            // jou chunk 04: not found soon: too little of a colour is seen by counting, not by trying the payers in every order
+            if (all - budget == STEPS_BEFORE_COUNTING && !enoughOfEach(ordered, payers)) hopeless = true
+            if (hopeless) return false
             if (budget-- <= 0) { stopped?.invoke(); return false }
             if (i == ordered.size) return true
             val need = ordered[i]
@@ -1375,6 +1381,24 @@ internal object Mana {
             return false
         }
         return if (go(0)) payers.filterIndexed { j, _ -> used[j] } else null
+    }
+
+    // jou chunk 04
+    /** Whether each of [needs] can have a payer of its own, one that fits some part of it: where not, no assignment pays them ([assign]). It may say yes where none does ({2/W} is asked for one payer only). The
+     * mana that can't pay generic mana (CR 107.4b) is given to the other symbols first, as much of it as they take, and generic mana is counted against the rest. */
+    private fun enoughOfEach(needs: List<Need>, payers: List<Payer>): Boolean {
+        val (generic, others) = needs.filter { n -> n.alternatives.none { it.isEmpty() } }.partition { it.generic }
+        fun fits(need: Need, payer: Payer) = need.alternatives.any { parts -> parts.any { it(payer) } }
+        val (open, only) = payers.partition { payer -> generic.isEmpty() || fits(generic.first(), payer) }
+        val order = only + open
+        val payerOf = IntArray(others.size) { -1 }
+        fun place(j: Int, seen: BooleanArray): Boolean = others.indices.any { n ->
+            if (seen[n] || !fits(others[n], order[j])) false
+            else { seen[n] = true; if (payerOf[n] < 0 || place(payerOf[n], seen)) { payerOf[n] = j; true } else false }
+        }
+        var paid = 0
+        for (j in order.indices) if (paid < others.size && place(j, BooleanArray(others.size))) paid++
+        return paid == others.size && open.size - payerOf.count { it >= only.size } >= generic.size
     }
 
     /** Which mana may be spent as though it were mana of any colour (CR 609.4b): none, all of it ("mana of any type can be spent
@@ -1578,8 +1602,8 @@ internal object Mana {
             listed.filter { !it.otherWay }.forEach { s ->
                 if (s.ability.instructions.announced.isNotEmpty()) {
                     // An amount it announces: the amounts a payment can use (what its cost then asks is checked as it is paid)
-                    (1..MAX_ANNOUNCED).forEach { n -> picks(s).forEach { p -> add(use(p).let { u -> u.copy(answers = listOf<Answer>(Answer.Number(n)) + u.answers) }) } }
-                } else picks(s).forEach { add(use(it)) }
+                    (1..MAX_ANNOUNCED).forEach { n -> offered(s).forEach { p -> add(use(p).let { u -> u.copy(answers = listOf<Answer>(Answer.Number(n)) + u.answers) }) } }
+                } else offered(s).forEach { add(use(it)) }
             }
             lifeSymbols(snap, player, cost, lifeBarred).forEach { add(ManaUse.Life(it)) }
             specialPayers(snap, player, ways, reserved.tapped).forEach { add(it.use) }
@@ -1685,18 +1709,36 @@ internal object Mana {
         fun repeats(other: Pick): Boolean = source === other.source && color == other.color && combination == other.combination && triggered == other.triggered
     }
 
-    /** The colours to try for [s]: none to choose, each colour of a choice, or each way of a combination (CR 106.1). */
-    private fun picks(s: Source): List<Pick> {
+    /** The colours to try for [s]: none to choose, each colour of a choice, or each way of a combination (CR 106.1). jou chunk 04: with [kind], which tells what one mana is to a search, only the first
+     * of those that make as much of each kind: five Auras that each add two mana in any combination of colours have 759,375 ways, few of them different for a cost. */
+    private fun picks(s: Source, kind: ((ManaUnit) -> Int)? = null): List<Pick> {
+        fun kinds(p: Pick): List<Int> = unitsOf(p).map(kind!!).sorted()
         // ogw fix 13: only those with the mana it is about ([Source.whenMade])
         val own = ownPicks(s).filter { p -> s.whenMade.isEmpty() || typesOf(p).let { types -> s.whenMade.all { (asked, made) -> types.any { it in asked } == made } } }
-        if (s.bonus.none { it.choice || it.ifMade != null }) return own
+        if (s.bonus.none { it.choice || it.ifMade != null }) return if (kind == null) own else own.distinctBy { kinds(it) }
         // CR 605.4a: what its triggered mana abilities let be chosen: each colour too, and colorless last where they ask a type (CR 106.1b)
         return own.flatMap { p ->
             val bonus = bonusOf(p)
-            var ways: List<List<Color?>> = listOf(emptyList())
-            freeBonus(bonus).forEach { y -> ways = ways.flatMap { w -> y.colors.sortedBy { it == null }.map { w + it } } }
-            ways.map { Pick(s, p.color, p.combination, it, bonus) }
-        }
+            // The colours chosen, and the kinds of the mana they are
+            var ways: List<Pair<List<Color?>, List<Int>>> = listOf(emptyList<Color?>() to emptyList())
+            // jou chunk 03: "two mana in any combination of colors": a colour for each mana, each way of them once
+            freeBonus(bonus).forEach { y ->
+                val each = (if (y.combination) combinations(y) else y.colors.sortedBy { it == null }.map { listOf(it) })
+                    .map { way -> way to if (kind == null) emptyList() else way.flatMap { c -> unitsFor(y, c, s.id).map(kind) }.sorted() }.let { all -> if (kind == null) all else all.distinctBy { it.second } }
+                ways = ways.flatMap { (w, made) -> each.map { (way, more) -> w + way to if (kind == null) made else (made + more).sorted() } }
+                if (kind != null) ways = ways.distinctBy { it.second }
+            }
+            ways.map { Pick(s, p.color, p.combination, it.first, bonus) }
+        }.let { all -> if (kind == null || own.size == 1) all else all.distinctBy { kinds(it) } }
+    }
+
+    // jou chunk 04
+    /** The [picks] of [s] a player is offered: where triggered mana abilities each let a combination be chosen, those that make the same mana once, whichever ability makes which of it ({W}{U} and {B}{R}, or
+     * {W}{B} and {U}{R}). A payment may still name it either way ([picksOf]). */
+    private fun offered(s: Source): List<Pick> {
+        if (s.bonus.count { it.choice } < 2 || s.bonus.none { it.combination }) return picks(s)
+        val seen = mutableMapOf<ManaUnit, Int>()
+        return picks(s) { unit -> seen.getOrPut(unit) { seen.size } }
     }
 
     // ogw fixes
@@ -1715,18 +1757,40 @@ internal object Mana {
         if (choosing.isEmpty()) return listOf(Pick(s, null))
         val colors = choosing.flatMap { it.colors }.distinct().sortedBy { it == null }
         val combination = choosing.firstOrNull { it.combination } ?: return colors.map { Pick(s, it) }
-        val each = combination.colors.filterNotNull()
+        return combinations(combination).map { w -> Pick(s, w.first(), w) }
+    }
+
+    /** Each way to choose the colours of [yield], a combination, whatever their order. */
+    private fun combinations(yield: Yield): List<List<Color>> {
+        val each = yield.colors.filterNotNull()
         var ways: List<List<Color>> = listOf(emptyList())
         // war chunk 04: mana of different colours: each colour at most once (CR 106.1a)
-        repeat(minOf(combination.choices, MAX_COMBINED)) { ways = ways.flatMap { w -> each.filter { c -> w.isEmpty() || each.indexOf(c) > each.indexOf(w.last()) ||
-            !combination.different && c == w.last() }.map { w + it } } }
+        repeat(minOf(yield.choices, MAX_COMBINED)) { ways = ways.flatMap { w -> each.filter { c -> w.isEmpty() || each.indexOf(c) > each.indexOf(w.last()) ||
+            !yield.different && c == w.last() }.map { w + it } } }
         // More than are worked out one by one: the rest of the last colour (another way may be missed, [manyColors])
-        val rest = if (manyColors(combination)) combination.choices - MAX_COMBINED else 0
-        return ways.map { w -> Pick(s, w.first(), w + List(rest) { w.last() }) }
+        val rest = if (manyColors(yield)) yield.choices - MAX_COMBINED else 0
+        return ways.map { w -> w + List(rest) { w.last() } }
     }
 
     /** Whether [yield] is a combination of more mana than its colours are worked out for one by one. */
     private fun manyColors(yield: Yield): Boolean = yield.combination && !yield.different && yield.choices > MAX_COMBINED
+
+    /** The mana one colour chosen for [yield] is: all of it, or its part of a combination (CR 106.1, 106.12b). */
+    private fun unitsFor(yield: Yield, color: Color?, id: ObjectId): List<ManaUnit> = units(if (yield.combination) yield.copy(amount = yield.each) else yield, color, id)
+
+    /** All the mana the activation [p] makes, what triggered mana abilities add included. */
+    private fun unitsOf(p: Pick): List<ManaUnit> {
+        val s = p.source
+        val free = freeBonus(p.bonus)
+        val said = p.triggered.iterator()
+        return s.yields.flatMap { y -> if (y.combination && p.combination.isNotEmpty()) p.combination.flatMap { c -> unitsFor(y, c, s.id) } else units(y, p.color, s.id) } +
+            p.bonus.flatMap { y -> when {
+                y !in free || !said.hasNext() -> units(y, p.color, s.id)
+                // jou chunk 03: a colour for each mana (CR 106.1)
+                y.combination -> List(y.choices) { said.next() }.flatMap { c -> unitsFor(y, c, s.id) }
+                else -> units(y, said.next(), s.id)
+            } }
+    }
 
     /** Of the mana triggered mana abilities add ([Pick.bonus]), that whose colour is chosen as they resolve. */
     private fun freeBonus(bonus: List<Yield>): List<Yield> = bonus.filter { it.choice }
@@ -1829,7 +1893,7 @@ internal object Mana {
         fun taken(s: Source): Long = s.life.toLong() + s.damage
 
         /** A bound stopped a search, or a source wasn't searched: "not found" proves nothing. */
-        var cantTell = all.any { it.unknown || it.partial || it.yields.any { y -> manyColors(y) } }
+        var cantTell = all.any { it.unknown || it.partial || (it.yields + it.bonus).any { y -> manyColors(y) } }
             get() = field || varies && totals.unsure
 
         // ogw fix 14
@@ -2200,7 +2264,7 @@ internal object Mana {
             val want = p.pinnedSources.getOrNull(i)?.takeIf { it in p.exact }
             for (s in required[i]) {
                 if (!fits(s, chosen.sumOf { it.source.sureLife }, chosen.sumOf { it.source.damage })) continue
-                for (pick in picks(s)) {
+                for (pick in if (want == null) ways(s) else picks(s)) {
                     // A use kept exactly: only its own colour and answers
                     if (want != null && use(pick) != want) continue
                     chosen += pick
@@ -2253,7 +2317,7 @@ internal object Mana {
                 if (!fits(s, life, damage)) continue
                 if (tried?.let { interchangeable(it, s) } == true) continue
                 tried = s
-                for ((i, pick) in picks(s).withIndex()) {
+                for ((i, pick) in (tries[k] ?: ways(s).also { tries[k] = it }).withIndex()) {
                     if (k == from && i < way) continue
                     chosen += pick
                     (if (s.exclusive) go(k + 1, life + s.sureLife, damage + s.damage) else go(k, life + s.sureLife, damage + s.damage, i))?.let { return it }
@@ -2262,6 +2326,26 @@ internal object Mana {
                 }
             }
             return null
+        }
+
+        // jou chunk 04
+        /** The [ways] of each of [sources]. */
+        private val tries = arrayOfNulls<List<Pick>>(sources.size)
+        /** The [picks] of [s] to try: where several colours are chosen at once, one of those that differ only in colours nothing here tells apart ("{U}{W}" and "{U}{B}" for a cost of {U}{R}). */
+        private fun ways(s: Source): List<Pick> = if (s.bonus.none { it.choice } && s.yields.none { it.combination }) picks(s) else picks(s, ::kindOfMana)
+
+        /** The costs a payment may have to pay, each with the mana it takes and the symbols it asks: the [needs], and the own cost of each mana ability (CR 602.2b, 605.3a). */
+        private val asks: List<Pair<Spending, List<(Payer) -> Boolean>>> by lazy {
+            fun parts(needs: List<Need>) = needs.flatMap { it.alternatives.flatten() }
+            listOf(p.spending to parts(needs)) + all.filter { it.ownCost != null }.map { p.spendings.own(it) to it.ownCost!! }.distinct().map { (takes, own) -> takes to parts(needs(own)) }
+        }
+        private val manaKinds = mutableMapOf<Pair<ManaUnit, List<Boolean>>, Int>()
+        private val seenMana = mutableMapOf<ManaUnit, Int>()
+        /** What [unit] is to this payment: of one kind is mana that differs in nothing but its colour (its limits, its being snow, CR 106.6, 107.4h) and pays the same symbols of each of [asks], as what
+         * each of them lets it be spent as (CR 609.4b). */
+        private fun kindOfMana(unit: ManaUnit): Int = seenMana.getOrPut(unit) {
+            val pays = asks.flatMap { (takes, parts) -> takes.payer(unit, ManaUse.Life(-1)).let { one -> parts.map { it(one) } } }
+            manaKinds.getOrPut(unit.copy(color = null) to pays) { manaKinds.size }
         }
 
         /** Whether whatever a payment does with [b], another does with [a]: they pay alike, and so does all else their objects can pay with ([kinds]). */
@@ -2291,16 +2375,7 @@ internal object Mana {
             }
         }
 
-        private fun payersOf(pick: Pick): List<Payer> {
-            val s = pick.source
-            val use = use(pick)
-            val free = freeBonus(pick.bonus)
-            val said = pick.triggered.iterator()
-            val made = s.yields.flatMap { y ->
-                if (y.combination && pick.combination.isNotEmpty()) pick.combination.flatMap { c -> units(y.copy(amount = y.each), c, s.id) } else units(y, pick.color, s.id)
-            } + pick.bonus.flatMap { y -> if (y in free && said.hasNext()) units(y, said.next(), s.id) else units(y, pick.color, s.id) }
-            return made.map { u -> p.spending.payer(u, use) }
-        }
+        private fun payersOf(pick: Pick): List<Payer> = use(pick).let { use -> unitsOf(pick).map { u -> p.spending.payer(u, use) } }
 
         /** The payment [chosen] makes, or null: its mana (in an order in which each own cost can be paid) covers the needs. */
         private fun payment(): List<ManaUse>? {
@@ -2569,13 +2644,15 @@ internal object Mana {
     /** The activations the payer's use [asked] may turn out to be, as the board is now: one when it says all it chooses, one for each answer it leaves open
      * for its triggered mana abilities (CR 605.4a); none when it can't be told. */
     private fun picksOf(snap: Snapshot, player: PlayerId, asked: ManaUse.Ability): List<Pick> = sourcesFor(snap, player, asked).flatMap { s ->
-        picks(s).filter { p ->
-            val read = use(p)
-            read.answers == asked.answers && (read.color == asked.color || s.yields.none { it.choice }) && (asked.triggered.isEmpty() || read.triggered == asked.triggered)
-        }
+        val read = picks(s).filter { p -> use(p).let { u -> u.answers == asked.answers && (u.color == asked.color || s.yields.none { it.choice }) } }
+        if (asked.triggered.isEmpty()) return@flatMap read
+        // jou chunk 03: the colours of a combination in another order, or only some of what is chosen said so far
+        read.filter { it.triggered == asked.triggered }.ifEmpty { read.filter { p -> p.triggered.toMutableList().let { left -> asked.triggered.all { left.remove(it) } } } }
     }
 
     private const val SEARCH_STEPS = 3_000
+    /** The steps [assign] takes before it counts whether there are payers enough of each kind. */
+    private const val STEPS_BEFORE_COUNTING = 64
     /** The most ways a payment's activations may turn out that are looked at ([spendFor]). */
     private const val MAX_OPEN = 16
     /** The steps a search collecting the payments to compare may take ([KeepOpen]); past it, the plain order's payment. */

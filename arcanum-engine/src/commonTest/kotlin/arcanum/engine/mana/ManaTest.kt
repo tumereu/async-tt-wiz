@@ -2,6 +2,11 @@ package arcanum.engine.mana
 
 import arcanum.engine.state.castOrNone
 import arcanum.api.Color
+import arcanum.api.ManaCost
+import arcanum.engine.state.ManaUnit
+import kotlin.random.Random
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -220,5 +225,59 @@ class ManaTest {
         answer(Answer.ColorChoice(Color.Red))
         assertEquals(listOf(Color.Red), alice.pool.map { it.color })
         expect { alice.graveyard has "Ashen Wastes" }
+    }
+
+    // ---- jou chunk 04: Mana.assign, which symbols which mana pays (CR 601.2h)
+
+    private fun payer(color: Color?, at: Int, snow: Boolean = false, notForGeneric: Boolean = false, colors: Set<Color?> = setOf(color)) =
+        Mana.Payer(colors, snow, ManaUse.Pool(at), ManaUnit(color, snow = snow, notForGeneric = notForGeneric))
+
+    /** What [Mana.assign] finds for [cost], and whether it stopped at its bound. */
+    private fun assigned(cost: String, payers: List<Mana.Payer>, budget: Int = 20_000): Pair<List<Mana.Payer>?, Boolean> {
+        var stopped = false
+        return Mana.assign(Mana.needs(ManaCost.parse(cost)!!), payers, budget) { stopped = true } to stopped
+    }
+
+    // One green mana too few among many others is proven in few steps, not by trying the others in every order
+    @Test
+    fun tooLittleOfAColourIsProvenInFewSteps() {
+        val others = List(16) { payer(listOf(Color.White, Color.Blue, Color.Black, Color.Red)[it % 4], it) }
+        assertEquals(null to false, assigned("{W}{W}{U}{U}{B}{B}{R}{R}{G}{G}", others + payer(Color.Green, 16), budget = 200))
+        assertNotNull(assigned("{W}{W}{U}{U}{B}{B}{R}{R}{G}{G}", others + payer(Color.Green, 16) + payer(Color.Green, 17), budget = 200).first)
+        // CR 107.4b: nor when the mana that can't pay generic mana is what is left for it
+        assertEquals(null to false, assigned("{4}{W}{W}", List(6) { payer(Color.White, it, notForGeneric = it > 2) }, budget = 200))
+    }
+
+    // CR 106.6, 107.4b: mana that can't pay generic mana pays the colored symbols, the rest the generic ones, found though the search goes the other way first
+    @Test
+    fun manaNotForGenericPaysTheOtherSymbols() {
+        val paid = assertNotNull(assigned("{4}{W}{W}{W}{W}", List(8) { payer(Color.White, it, notForGeneric = it > 3) }).first)
+        assertEquals(8, paid.size)
+    }
+
+    // CR 107.4: on costs of every kind of symbol, it finds a payment exactly where one exists, trying every way without bounds
+    @Test
+    fun assignFindsAPaymentExactlyWhereThereIsOne() {
+        val symbols = listOf("{1}", "{2}", "{W}", "{U}", "{G}", "{C}", "{S}", "{W/U}", "{G/U}", "{2/W}", "{2/G}", "{C/W}", "{U/P}", "{W/G/P}")
+        val rnd = Random(4_104)
+        var refused = 0
+        repeat(4_000) { n ->
+            val cost = List(1 + rnd.nextInt(6)) { symbols.random(rnd) }.joinToString("")
+            val payers = List(2 + rnd.nextInt(7)) { at ->
+                val color = listOf(Color.White, Color.Blue, Color.Green, null).random(rnd)
+                val colors = if (rnd.nextInt(8) == 0) Color.all.toSet<Color?>() + color else setOf(color)
+                payer(color, at, snow = rnd.nextInt(4) == 0, notForGeneric = rnd.nextInt(5) == 0, colors = colors)
+            }
+            val needs = Mana.needs(ManaCost.parse(cost)!!)
+            fun exists(parts: List<(Mana.Payer) -> Boolean>, i: Int, used: Int): Boolean =
+                i == parts.size || payers.indices.any { j -> used and (1 shl j) == 0 && parts[i](payers[j]) && exists(parts, i + 1, used or (1 shl j)) }
+            val ways = needs.fold(listOf(emptyList<(Mana.Payer) -> Boolean>())) { all, need -> all.flatMap { before -> need.alternatives.map { before + it } } }
+            val there = ways.any { it.size <= payers.size && exists(it, 0, 0) }
+            val (found, stopped) = assigned(cost, payers)
+            assertEquals(there, found != null, "$n: $cost from $payers")
+            if (found == null) { refused++; assertEquals(false, stopped) }
+        }
+        assertTrue(refused in 500..3_500, "$refused")
+        assertNull(assigned("{W}", emptyList()).first)
     }
 }

@@ -273,7 +273,7 @@ class MkmChunk02InvestigateTest {
         """,
     ) parsesTo abilities(
         static(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), CostChange.More(ManaCost.parse("{W}{U}")!!,
-            Value.Max(listOf(n(0), Value.Difference(Value.CountPlayers(Players.Target("players")), n(1))))))),
+            Value.Max(listOf(n(0), Value.Difference(Value.TargetsOf(Objects.Self), n(1))))))),
         spell(
             investigate(Value.Count(Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target("players"))))))),
             targets = listOf(TargetSlot("players", TargetKind.Players(PlayerFilter.Any), min = n(0), max = null)),

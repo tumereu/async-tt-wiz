@@ -52,6 +52,7 @@ internal object Legality {
         }
         // rvr: "Your opponents can't play land cards from graveyards" (CR 101.2)
         if (cantPlayLandBy(snap, player, card, face)) return "an effect says this player can't play that land (CR 101.2)"
+        if (arcanum.engine.action.Actions.cantEnterAsPlayed(snap, player, card, face)) return "an effect says that land can't enter the battlefield (CR 101.2, 116.2a)"
         // cr 25, CR 702.8a: with flash, any time its player could cast an instant, on their own turn only (CR 305.3)
         if (!sorceryTiming(snap, player) && !(snap.state.turn.active == player && hasPriority(snap, player) && landHasFlash(snap, player, card, face)))
             return "lands are played in your main phase with an empty Stack (CR 305.1)"
@@ -76,12 +77,13 @@ internal object Legality {
     // cr 42
     /** The faces [card] can be played as as a land while a spell or ability resolves (CR 608.2g): either face of a modal double-faced card (CR 712.9), any other
      * card as it is (an Adventure's land, CR 716.3), each a land. None on another player's turn or with no land play left (CR 305.2b, 305.3), or when an
-     * effect says [player] can't play that land (CR 101.2). */
+     * effect says [player] can't play that land or it can't enter the battlefield (CR 101.2, 116.2a). */
     fun landFacesByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): List<Int> {
         val o = snap.state.obj(card) ?: return emptyList()
         val turn = snap.state.turn
         if (turn.active != player || (turn.landsPlayed[player] ?: 0) >= landPlays(snap, player)) return emptyList()
-        return playableFaces(o).filter { isLandAsPlayed(snap, o, it) && !cantPlayLandBy(snap, player, card, it) }
+        return playableFaces(o).filter { isLandAsPlayed(snap, o, it) && !cantPlayLandBy(snap, player, card, it) &&
+            !arcanum.engine.action.Actions.cantEnterAsPlayed(snap, player, card, it) }
     }
 
     /** Whether the land [card], played with its [face] up, has flash there (CR 702.8a, 712.8c). */
@@ -300,22 +302,34 @@ internal object Legality {
      * one (CR 702.103b, 718.3b). A card cast face up as its only face is judged as it is where it is, its characteristics there being the
      * spell's. Otherwise its printed face answers type, subtype, mana value and the like ([faceMatches]); what that can't answer is judged
      * on a provisional Stack when [precise] ([asSpellMatches]), and taken as allowed when not (the [arcanum.engine.state.ObjectStatus.Playable]
-     * view, which names every card a cast may be begun from, CR 601.3).
+     * view, which names every card a cast may be begun from, CR 601.3). cr 57, CR 601.2b, 601.2e, 202.3e: with {X} in its cost to choose, some X the
+     * permission allows ("spells with mana value 4 or greater") is enough to begin; the X announced is judged as proposed ([permissionLostAsProposed]).
      */
     fun permitsSpell(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, alternative: Mechanic.AlternativeCost?, applied: AppliedMechanic,
                      precise: Boolean, fused: Boolean = false, prototyped: Boolean = false): Boolean {
-        val filter = (applied.mechanic as? Mechanic.MayPlay)?.resultingSpell?.let(::asResultingSpell) ?: return true
+        val terms = applied.mechanic as? Mechanic.MayPlay
+        val filter = terms?.resultingSpell?.let(::asResultingSpell) ?: return true
         val o = snap.state.obj(card) ?: return false
+        val choosesX = xChosen(terms, alternative)
+        fun someX(board: Snapshot, spell: ObjectId, e: arcanum.engine.query.Evaluator): Boolean = e.matches(filter, spell) ||
+            choosesX && hasX(board, spell) && (1..X_CONSIDERED).any { x -> e.with(e.ctx.copy(tested = spell, prospectiveX = x)).matches(filter, spell) }
         val faceDown = alternative?.faceDown == true
         val changed = alternative?.keyword?.takeIf(::changesCharacteristics)
         val context = arcanum.engine.query.Context(applied.controller, self = applied.source, names = applied.names, holder = player)
         // cr 03: cast [fused], the spell is both halves combined (CR 702.102b, 709.4d): judged on the provisional Stack
         val asItIs = !faceDown && changed == null && !fused && !prototyped
         if (asItIs && !o.faceDown && face == o.face && castableFaces(o).size == 1)
-            return snap.evaluator(applied.controller, self = applied.source, names = applied.names, holder = player).matches(filter, card)
-        if (asItIs) o.definition.faces.getOrNull(face)?.let { faceMatches(filter, it, alteredFromPrint(o, snap.view[card])) }?.let { return it }
+            return someX(snap, card, snap.evaluator(applied.controller, self = applied.source, names = applied.names, holder = player))
+        if (asItIs) o.definition.faces.getOrNull(face)?.let { f ->
+            val altered = alteredFromPrint(o, snap.view[card])
+            val atZero = faceMatches(filter, f, altered)
+            val hasX = choosesX && f.manaCost?.symbols.orEmpty().any { it is arcanum.api.ManaSymbol.Variable }
+            if (atZero == false && hasX && (1..X_CONSIDERED).any { x -> faceMatches(filter, f, altered, x) != false }) null else atZero
+        }?.let { return it }
         if (!precise) return true
-        return asSpellMatches(snap.state, player, card, face, faceDown, changed, fused, prototyped) { board, spell -> arcanum.engine.query.Evaluator(board, context).matches(filter, spell) }
+        val (state, spell) = asCast(snap.state, player, card, face, faceDown, changed, fused, prototyped) ?: return false
+        val board = Snapshot(state)
+        return someX(board, spell, arcanum.engine.query.Evaluator(board.board, context))
     }
 
     /** Why the alternative cost [alternative] of [instance] can't be announced for [o] cast as its [face] with [permission] (CR 601.2b), or null. */
@@ -559,20 +573,20 @@ internal object Legality {
 
     /**
      * Whether the printed [face] makes a spell [filter] accepts, or null when the filter asks what the face alone can't answer (what
-     * other objects are, a count on the board). reaudit fixes 22: its types, subtypes, supertypes, colours, mana value (X as 0, CR 202.3e),
+     * other objects are, a count on the board). reaudit fixes 22: its types, subtypes, supertypes, colours, mana value (with its X as [x], CR 202.3e),
      * printed power and toughness and keywords, and these combined. vcube chunk 10, sweep: not its types and
      * whether it's colorless while an effect changes those of the card ([altered], CR 105.3, 613.1d-e).
      */
-    private fun faceMatches(filter: ObjectFilter, face: arcanum.api.FaceDefinition, altered: Boolean): Boolean? = when (filter) {
+    private fun faceMatches(filter: ObjectFilter, face: arcanum.api.FaceDefinition, altered: Boolean, x: Int = 0): Boolean? = when (filter) {
         ObjectFilter.Any -> true
-        is ObjectFilter.Not -> faceMatches(filter.filter, face, altered)?.not()
-        is ObjectFilter.And -> filter.all.map { faceMatches(it, face, altered) }.let { all -> if (false in all) false else if (null in all) null else true }
-        is ObjectFilter.Or -> filter.any.map { faceMatches(it, face, altered) }.let { any -> if (true in any) true else if (null in any) null else false }
+        is ObjectFilter.Not -> faceMatches(filter.filter, face, altered, x)?.not()
+        is ObjectFilter.And -> filter.all.map { faceMatches(it, face, altered, x) }.let { all -> if (false in all) false else if (null in all) null else true }
+        is ObjectFilter.Or -> filter.any.map { faceMatches(it, face, altered, x) }.let { any -> if (true in any) true else if (null in any) null else false }
         is ObjectFilter.Sub -> if (altered) null else (filter.subtype as? arcanum.api.SubtypeRef.Literal)?.let { it.subtype in face.subtypes }
         is ObjectFilter.Type -> if (altered) null else (filter.cardType as? arcanum.api.CardTypeRef.Literal)?.let { it.cardType in face.types }
         is ObjectFilter.Super -> if (altered) null else filter.supertype in face.supertypes
         is ObjectFilter.ManaValue -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
-            arcanum.engine.query.Evaluator.compare(arcanum.engine.view.Characteristics(null, manaCost = face.manaCost).manaValue(), filter.comparison, v.value) }
+            arcanum.engine.query.Evaluator.compare(arcanum.engine.view.Characteristics(null, manaCost = face.manaCost).manaValue(x), filter.comparison, v.value) }
         is ObjectFilter.Power -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
             (face.power as? arcanum.api.PrintedNumber.Fixed)?.let { arcanum.engine.query.Evaluator.compare(it.value, filter.comparison, v.value) } }
         is ObjectFilter.Toughness -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
@@ -703,6 +717,7 @@ internal object Legality {
             val st = plan.snap.state
             val sorceryTime = st.turn.active == plan.player && st.stack.all { it == plan.itemId } &&
                 (st.turn.step == TurnStep.PrecombatMain || st.turn.step == TurnStep.PostcombatMain)
+            if (permissionLostAsProposed(plan, proposed)) return true
             val c = proposed.view[plan.itemId]?.characteristics
             // cr 41, CR 719.3, 702.190a: a cost for a step it could cast an instant in (sneak) lets any spell be cast then, prototyped too
             if (plan.byEffect || plan.alternative?.second?.duringYour != null || begunAsThoughFlash(plan)) return false
@@ -716,11 +731,10 @@ internal object Legality {
 
     /** reaudit fixes 22, CR 601.2e, 202.3e: a spell begun with a permission for some spells only ("a permanent spell with mana value 2 or
      * less from your graveyard") must still be one with what has been announced for it: its X counts in its mana value on the Stack. */
-    private fun permissionLostAsProposed(plan: Plan): Boolean {
+    private fun permissionLostAsProposed(plan: Plan, s: Snapshot = plan.snap): Boolean {
         if (plan.byEffect || plan.item.announced.isEmpty()) return false
         val filter = plan.permission?.first?.resultingSpell?.let(::asResultingSpell) ?: return false
         val p = plan.way.permission ?: return false
-        val s = plan.snap
         // judged as the permission is (its controller, its source and what that remembers, or the effect that grants it)
         val effect = p.effect?.let { s.state.effects[it] }
         val source = effect?.source ?: p.source

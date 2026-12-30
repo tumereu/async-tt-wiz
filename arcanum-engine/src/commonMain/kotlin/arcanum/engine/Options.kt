@@ -289,7 +289,8 @@ internal object Options {
         val snap = Snapshot(state)
         val done = picked.size in min..max && goesOnAfter(snap, pending, answerOf(picked))
         // Targets all alike, the next thing being the payment: nothing to work out per candidate (objects a cost uses do change what can pay, Plan.reserved)
-        if (d is Decision.Targets && !plan.costMayVary && !limits && min <= 1 && options.isNotEmpty() &&
+        // jou chunk 05: nor when a later slot's targets depend on this one's: the next thing is the payment too where only one is left for it
+        if (d is Decision.Targets && !plan.costMayVary && !limits && !plan.laterSlotsRead(d.slot) && min <= 1 && options.isNotEmpty() &&
             performed(snap, Input.Answer(d.id, answerOf(listOf(options.first()))))?.second?.decision.let { it == null || it is Decision.ManaPayment }) return Selection(options, done)
         val rest = options.filter { it !in picked }
         // Those of [among] that finish with the picks and some others, and those the search didn't get to
@@ -432,7 +433,7 @@ internal object Options {
                 tries(snap, pending).filter { a -> hidden.isEmpty() || objectsOf(d, a).none { it in hidden } }.take(LOOKAHEAD)
                     .firstOrNull { accepted(snap, Input.Answer(d.id, it)) }?.let { listOf(it) }.orEmpty()
             else found
-        val cancel = (pending.continuation as? Continuation.Announcing)?.takeIf { it.player == player }?.let { Input.Cancel(player) }
+        val cancel = (pending.continuation as? Continuation.Announcing)?.takeIf { it.player == player && arcanum.engine.casting.Casting.canCancel(it) }?.let { Input.Cancel(player) }
         return working.map { Input.Answer(d.id, it) } + listOfNotNull(cancel)
     }
 

@@ -27,17 +27,22 @@ import arcanum.engine.state.TriggerEvent
 import arcanum.engine.view.Subtypes
 
 /** Zone changes collected to happen as one event (CR 608.2c, 608.2e): [moves], binding [postBind] in [scope]. Token creations
- * ([tokens], CR 608.2f) collected likewise are created as one event, then bound to [tokenBind] and put onto the battlefield
- * attacking [attacking] when that is set. */
+ * ([tokens], CR 608.2f) collected likewise are created as one event, then bound to [tokenBind]. */
 internal class Batched(
     val scope: Scope, val moves: List<PlannedMove>, val postBind: String?, val noRegeneration: Boolean = false,
-    val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null, val attacking: arcanum.engine.state.TargetRef? = null,
-    val attackChosen: Boolean = false,
+    val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null,
     /** khm fixes: the rest of the move's effect, once its objects have moved (what each became). */
     val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
     /** cr 32: a destruction's name for the permanents destroyed "this way", as they were: only those that moved (CR 608.2c, 702.12b). */
     val destroyed: String? = null,
-)
+) {
+    // cr 58
+    /** Whose investigation makes these tokens and how many times that player investigated before in the same batch: each time is an event of its own,
+     * after the one before (CR 701.16a). */
+    var investigated: Pair<PlayerId, Int>? = null
+    /** What is done with the tokens once they are created. */
+    var created: ((List<ObjectId>) -> Unit)? = null
+}
 
 /**
  * Where a resolution (or a replacement's instructions, or "as enters" steps) is: [cause] says who "you" and "this"
@@ -280,7 +285,7 @@ internal object Steps {
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
     }
 
-    private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
+    internal fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
         val saved = scope.actor
         scope.actor = player
         try { block() } finally { scope.actor = saved }
@@ -298,14 +303,15 @@ internal object Steps {
     fun flush(act: Act, cause: Cause, batch: List<Batched>) {
         if (batch.isEmpty()) return
         // CR 608.2f: the tokens "for each" creates are created at once, one event ("one or more tokens enter" triggers once)
-        val creating = batch.filter { it.tokens.isNotEmpty() }
-        if (creating.isNotEmpty()) {
+        // cr 58, CR 701.16a, 608.2f: but the Clues of players who each investigate twice are created one time after another, each time for all of them
+        batch.filter { it.tokens.isNotEmpty() }.groupBy { it.investigated?.second ?: 0 }.entries.sortedBy { it.key }.forEach { (_, creating) ->
             val created = Actions.createTokensTogether(act, cause, creating.flatMap { it.tokens })
             var at = 0
             creating.forEach { b ->
                 val ids = created.subList(at, at + b.tokens.size).flatten()
                 at += b.tokens.size
-                Effects.tokensCreated(b.scope, ids, b.attacking, b.tokenBind, b.attackChosen)
+                b.scope.bind(b.tokenBind, NamedValue.Objects(ids))
+                b.created?.invoke(ids)
             }
         }
         val moving = batch.filter { it.tokens.isEmpty() }
@@ -754,6 +760,7 @@ internal object Steps {
      * - dtk sweep: one action when nothing it acts on is there: a cast, a look ("You may look at each face-down creature …" with none), a move, a
      *   destruction, a sacrifice, a tap or untap of what has left or never was (CR 400.7), damage when nothing would be dealt any (frf chunk 04b; what has
      *   left, has phased out or is no longer a creature, planeswalker or battle, CR 120.1a, 702.26b), a fight without both creatures (CR 701.14b).
+     * - m14 chunk 02, CR 701.3b: an attachment to what none of the objects can be attached to.
      *
      * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
      * your hand"): skipping those would tell what a hidden card is.
@@ -777,6 +784,7 @@ internal object Steps {
             is Effect.Tap -> nonePermanent(effect.objects)
             is Effect.Untap -> nonePermanent(effect.objects)
             is Effect.DealDamage -> effect.parts.none { part -> Effects.recipients(scope, part.to).any { Actions.canBeDealtDamage(scope.act, it) } }
+            is Effect.Attach -> Effects.attachesNothing(scope, effect)
             is Effect.Fight -> listOf(effect.first, effect.second).any { side -> scope.affected(side).none { Effects.creatureOnBattlefield(scope, it) } }
             else -> false
         }

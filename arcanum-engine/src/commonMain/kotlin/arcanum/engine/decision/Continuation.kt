@@ -205,9 +205,10 @@ data class Choices(
 @Serializable
 data class Assisting(val player: PlayerId?, val amount: Int? = null, val uses: List<ManaUse>? = null, val spent: List<arcanum.engine.state.ManaUnit>? = null)
 
-/** A payment being redone with its [uses] and the [answers] to the decisions it asked so far (D29). */
+/** A payment being redone with its [uses] and the [answers] to the decisions it asked so far (D29). jou fixes: [seen]: before it asked, it took a card
+ * from a library to where a player sees it, or revealed one, so it can't be taken back any more (CR 734.1). */
 @Serializable
-data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList())
+data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList(), val seen: Boolean = false)
 
 /** A triggered ability that triggered and waits to be put on the Stack (CR 603.3), with its controller (CR 109.4b),
  * a copy of the ability (D23), its source's last known information and the event it triggered on; a delayed trigger's
@@ -256,6 +257,12 @@ sealed interface TurnAction {
     /** ktk fixes: a player chooses which of the effects that would skip their turn or step does (CR 614.10, 616.1): the game's moving on from the
      * step that ended, redone with the [answers] so far. [passed]: the turn has begun without these steps, and only their skips are chosen. */
     @Serializable @SerialName("skip-choice") data class Skip(val answers: List<Answer> = emptyList(), val passed: List<TurnStep> = emptyList()) : TurnAction
+    /** jou chunk 05: as a step ends, players with several effects that say what the unspent mana they would lose becomes instead choose which applies (CR 106.4,
+     * 616.1): the step's end redone with the [answers] so far. [afterPriority]: players had priority in the step; [endingTurn]: an effect ends the
+     * turn with it (CR 725.1d). */
+    @Serializable @SerialName("unspent-mana-choice") data class UnspentMana(
+        val answers: List<Answer> = emptyList(), val afterPriority: Boolean = false, val endingTurn: Boolean = false,
+    ) : TurnAction
 }
 
 /** [amount] combat damage from [source] assigned to [target]. */

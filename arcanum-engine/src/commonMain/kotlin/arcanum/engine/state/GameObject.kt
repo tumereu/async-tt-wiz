@@ -35,7 +35,8 @@ data class GameObject(
     /** A token (CR 111); [definition] holds its characteristics as created. */
     val token: Boolean = false,
     val tapped: Boolean = false,
-    /** Face down (CR 708): a 2/2 with no name, text, types other than creature, or mana cost (CR 708.2a). */
+    /** Face down (CR 708): a 2/2 with no name, text, types other than creature, or mana cost (CR 708.2a); outside the battlefield and the Stack
+     * without any characteristics: exiled face down (CR 406.3a), or in a hand, drawn while a spell is being cast or an ability activated (CR 121.8). */
     val faceDown: Boolean = false,
     /** Phased out: treated as though it doesn't exist (CR 702.26b). */
     val phasedOut: Boolean = false,

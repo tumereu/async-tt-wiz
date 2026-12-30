@@ -323,7 +323,8 @@ internal object EventMatcher {
         is EventPattern.Transform -> (change as? Change.Face)?.takeIf { Meaning.Transformed in it.meanings && e.matches(pattern.objects, it.id) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))))) }.orEmpty()
         is EventPattern.TurnedFaceUp -> (change as? Change.Status)?.takeIf {
-            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.matches(pattern.objects, it.id)
+            // jou fixes: a permanent (CR 708.8): not a card in a hand drawn face down (CR 121.8)
+            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.board.state.obj(it.id)?.zone != arcanum.api.Zone.Hand && e.matches(pattern.objects, it.id)
         }?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))),
             // CR 702.37f, 702.168e: the X of the morph or disguise cost it was turned up for
             x = it.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) }.orEmpty()
@@ -502,13 +503,22 @@ internal object EventMatcher {
         else -> emptyList()
     }
 
+    // cr 57
+    /** [change] as the second one-shot effect of an "until" sees it (CR 610.3): it is no ability that triggers, so what 702.26k and 603.6c say of those
+     * doesn't hold for it: a phased-out permanent leaving the game with its owner has left the battlefield. */
+    fun forUntil(change: Change): Change = if (change !is Change.ZoneChange || change.moves.none(::phasedOutLeaving)) change
+        else change.copy(moves = change.moves.map { m -> if (phasedOutLeaving(m)) m.copy(before = m.before.copy(phasedOut = false)) else m })
+
     private fun phasedOutLeaving(m: Move): Boolean = m.from == Zone.Battlefield && m.before.phasedOut
 
     // cr 20
     /** Whether [pattern] is about a card being put into a zone, from anywhere (never a leaves-the-battlefield ability, CR 603.6c) or, cr 50, from the
      * battlefield, which each card of a merged or melded permanent is (CR 713.8, 713.8e, 731.3); one about a permanent leaving the battlefield ("dies")
-     * happens once. */
-    fun eachCard(pattern: EventPattern.ZoneChange): Boolean = (pattern.from == null || pattern.from == Zone.Battlefield) && pattern.to != null && pattern.to != Zone.Battlefield && aCard(pattern.objects)
+     * happens once. cr 57: a card's own "When this card is put into a graveyard from anywhere" is about that one component of them. */
+    fun eachCard(pattern: EventPattern.ZoneChange): Boolean = (pattern.from == null || pattern.from == Zone.Battlefield) && pattern.to != null && pattern.to != Zone.Battlefield &&
+        (aCard(pattern.objects) || fromAnywhere(pattern) && itself(pattern.objects))
+
+    private fun itself(filter: ObjectFilter): Boolean = filter == ObjectFilter.Is(arcanum.api.Objects.Self) || filter is ObjectFilter.And && filter.all.any(::itself)
 
     // cr 46
     /** Whether [pattern] is about something put into a graveyard or exile "from anywhere", which never looks back in time (CR 603.6c, 603.10); an

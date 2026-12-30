@@ -224,10 +224,13 @@ internal object Filters {
         }
         // dsk chunk 01: "a Room card that doesn't have the same name as a Room you control" (CR 709.4a: either name)
         NOT_SAME_NAME_AS.matchEntire(phrase)?.let { m ->
+            // cr 58, CR 201.2c: what has no name has no different name than anything, though it doesn't have the same name either
+            if (m.groupValues[2] == "with a different name than each") return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasName,
+                ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[3].removeArticle()) ?: return null))))
             // woe chunk 05: "another permanent you control": any permanent but the one tested (CR 201.2a)
-            if (m.groupValues[2].startsWith("another ")) return all(noun(m.groupValues[1]) ?: return null,
-                ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removePrefix("another ")) ?: return null), other = true)))
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removeArticle()) ?: return null))))
+            if (m.groupValues[3].startsWith("another ")) return all(noun(m.groupValues[1]) ?: return null,
+                ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[3].removePrefix("another ")) ?: return null), other = true)))
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[3].removeArticle()) ?: return null))))
         }
         // m20 chunk 03c: Pattern Matcher: "a card with the same name as another creature you control" (shares a name with one of them, CR 201.2)
         SAME_NAME_AS_ONE.matchEntire(phrase)?.let { m ->
@@ -614,7 +617,9 @@ internal object Filters {
             // (CR 303.4), not the one this object enchants; "this creature or enchanted creature" and "equipped creature or a creature …" stay
             val indefinite = list.any { Thb.ATTACHED_ADJECTIVE.matches(it) } && list.none { DEFINITE_OR_ARTICLE.containsMatchIn(it) }
             return ObjectFilter.Or(list.map { alternative ->
-                Thb.ATTACHED_ADJECTIVE.matchEntire(alternative)?.takeIf { indefinite }?.let { a ->
+                // jou chunk 05: "an enchantment or an enchanted permanent": with an article of its own, any such permanent whatever stands beside it
+                val own = INDEFINITE_ATTACHED.matchEntire(alternative)?.groupValues?.get(1)
+                Thb.ATTACHED_ADJECTIVE.matchEntire(own ?: alternative)?.takeIf { indefinite || own != null }?.let { a ->
                     all(noun(a.groupValues[2]) ?: return null,
                         ObjectFilter.Attached(attachments = ObjectFilter.Sub(Subtype(if (a.groupValues[1] == "equipped") "Equipment" else "Aura"))))
                 } ?: noun(alternative.removeArticle()) ?: return null
@@ -896,7 +901,7 @@ internal object Filters {
     private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with this (?:creature|planeswalker|artifact|enchantment|permanent|land)""")
     private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
-    private val NOT_SAME_NAME_AS = Regex("""(.+) (?:that doesn't have the same name as|with a different name than each) (.+)""")
+    private val NOT_SAME_NAME_AS = Regex("""(.+) (that doesn't have the same name as|with a different name than each) (.+)""")
     // (also "Kithkin or Soldier spells you cast": "you cast" belongs to every alternative, CR 601.2f)
     private val SPELLS_YOU_CAST_FROM = Regex("""(.+ spells you cast) from (exile|your hand|your graveyard)""")
     private val SPELLS_YOU_CAST = Regex("""([\w-]+(?:(?:,| or|, or) [\w-]+)*) spells you cast""")
@@ -933,6 +938,7 @@ internal object Filters {
     val BASIC_LAND_TYPES = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
     /** Plural creature types as printed ("Elves you control"); regular plurals are only read where the text needs them. */
     // thb chunk 08b: an alternative that is definite or has an article
+    private val INDEFINITE_ATTACHED = Regex("""an ((?:enchanted|equipped) .+)""")
     private val DEFINITE_OR_ARTICLE = Regex("""^(?:an?|this|that|the|its|their|another|each) """)
     private val IRREGULAR_PLURALS = mapOf("Elves" to "Elf", "Dwarves" to "Dwarf", "Wolves" to "Wolf", "Goblins" to "Goblin",
         "Zombies" to "Zombie", "Humans" to "Human", "Spirits" to "Spirit", "Merfolk" to "Merfolk", "Soldiers" to "Soldier",
@@ -1276,6 +1282,11 @@ internal object Events {
         A_SOURCE_DEALS_DAMAGE_TO.matchEntire(text)?.let { m ->
             val dealt = event("${m.groupValues[1]} is dealt damage", self) as? EventPattern.Damage ?: return null
             return dealt.copy(per = arcanum.api.DamageOccurrence.SourceAndRecipient)
+        }
+        // m14 chunk 03: Chandra's Phoenix, "an opponent is dealt damage by a red instant or sorcery spell you control or by a red planeswalker you
+        // control": those sources' damage to an opponent (CR 120.1, 603.2)
+        M14.OPPONENT_IS_DEALT_DAMAGE_BY.matchEntire(text)?.let { m ->
+            return EventPattern.Damage(Filters.noun(m.groupValues[1].replace(" or by ", " or ")) ?: return null, arcanum.api.RecipientFilter(players = PlayerFilter.Opponent))
         }
         // rvr fixes: once for all the damage the recipient is dealt at once, from any number of sources (CR 603.2c)
         IS_DEALT_DAMAGE.matchEntire(text)?.let { m ->
@@ -2058,8 +2069,9 @@ internal object Conditions {
                 Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt()))
         }
         // blb chunk 12: "Kitsa's power is 3 or greater"
-        SELF_POWER_AT_LEAST.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { m ->
-            return Condition.ObjectMatches(Objects.Self, ObjectFilter.Power(Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt())))
+        // m14 chunk 01: also "enchanted creature's power is 4 or greater"
+        SELF_POWER_AT_LEAST.matchEntire(text)?.let { m -> tappedSubject(m.groupValues[1], self)?.let { it to m } }?.let { (of, m) ->
+            return Condition.ObjectMatches(of, ObjectFilter.Power(Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt())))
         }
         // blb chunk 11: "another creature entered the battlefield under your control this turn" (looks back over the turn)
         if (text == "another creature entered the battlefield under your control this turn")
@@ -2348,6 +2360,9 @@ internal object Conditions {
         // dmr chunk 06: "you have four or more creature cards in your graveyard" (the same count of your graveyard's cards)
         (THERE_ARE_N_OR_MORE.matchEntire(text) ?: YOU_HAVE_N_OR_MORE_IN_GRAVEYARD.matchEntire(text))?.let { m ->
             return Condition.Exists(Filters.noun(m.groupValues[2]) ?: return null, atLeast = Numbers.count(m.groupValues[1]) ?: return null)
+        }
+        M14.THERE_ARE_FEWER_THAN.matchEntire(text)?.let { m ->
+            return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[2]) ?: return null, atLeast = Numbers.count(m.groupValues[1]) ?: return null))
         }
         // eld chunk 03: "its controller has seven or more cards in their graveyard" ("its": this object; a static of an Aura or Equipment moves it
         // to the object it is attached to; the controller's own graveyard, CR 404.1)

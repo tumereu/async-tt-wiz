@@ -7,6 +7,7 @@ import arcanum.api.Keyword
 import arcanum.api.Zone
 import arcanum.engine.CastScreen
 import arcanum.engine.Engine
+import arcanum.engine.action.PlannedEvent
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
@@ -243,9 +244,10 @@ class CastFlow private constructor(
             replay(Context(source, player, seeds, extras, extraKeys, quick), begin, answers, strict = true)
 
         /** Whether [continuation] is part of casting or playing the card (CR 601.2, 305.1), which the caster's device
-         * keeps to itself (I-D11), rather than what follows it. */
+         * keeps to itself (I-D11), rather than what follows it: such as revealing a card drawn while casting it, which is seen only once
+         * the spell is cast (CR 121.8, [PlannedEvent.RevealDrawn]), so the cast is no longer theirs to drop. */
         internal fun private(continuation: Continuation): Boolean =
-            continuation is Continuation.Announcing || continuation is Continuation.Event
+            continuation is Continuation.Announcing || continuation is Continuation.Event && continuation.planned !is PlannedEvent.RevealDrawn
 
         internal class Context(val source: Source, val player: String, val seeds: Seeds, val extras: List<Int>? = null,
             val extraKeys: List<String>? = null, val quick: Boolean = false)

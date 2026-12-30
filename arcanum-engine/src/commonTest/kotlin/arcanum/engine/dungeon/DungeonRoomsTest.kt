@@ -144,8 +144,8 @@ class DungeonRoomsTest {
         }
     }
 
-    // CR 309.4c, 701.9a, 701.21a: "Discard a card and sacrifice a creature, an artifact, and a land." The artifact creature chosen as
-    // the creature isn't offered again as the artifact: three different permanents are sacrificed
+    // CR 309.4c, 701.9a, 701.21a: "Discard a card and sacrifice a creature, an artifact, and a land." One for each, chosen
+    // together: three different permanents are sacrificed
     @Test
     fun discardAndSacrificeThreeDifferentPermanents() = scenario {
         val pit = dungeon("Room Test Forgotten Pit", "Forgotten Pit", "Discard a card and sacrifice a creature, an artifact, and a land.")
@@ -154,11 +154,8 @@ class DungeonRoomsTest {
         venture(pit)
         allPass()
         if (pending is Decision.ChooseObjects && decision<Decision.ChooseObjects>().options.any { state.obj(it)?.zone == Zone.Hand }) alice.chooses("Mountain")
-        alice.chooses(golem)
-        val artifacts = decision<Decision.ChooseObjects>().options.mapNotNull { state.obj(it)?.definition?.faces?.first()?.name }
-        assertEquals(setOf(idol, totem), artifacts.toSet(), "The golem counts once")
-        alice.chooses(idol)
-        alice.chooses("Forest")
+        assertFailsWith<IllegalArgumentException>("The golem counts once") { alice.chooses(golem, "Plains", "Forest") }
+        alice.chooses(golem, idol, "Forest")
         allPass()
         expect {
             alice.graveyard has "Mountain"

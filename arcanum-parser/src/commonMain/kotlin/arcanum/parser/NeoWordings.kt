@@ -61,7 +61,8 @@ internal object Neo {
     val UNTIL_EOT_BECOMES_COPY_OF_TARGET_EXCEPT = Regex("""[Uu]ntil end of turn, (.+?) becomes a copy of target (.+?), except (.+)\.""")
     val CREATE_TOKEN_AND_TOKEN = Regex("""Create (an? [^"]+? tokens?) and (an? .+ tokens? with ".+"\.?)""")
     // neo chunk 06: "Enchanted land is a 3/3 red Spirit creature with haste. It's still a land." (for as long as it's attached)
-    val ATTACHED_IS_CREATURE = Regex("""((?:Enchanted|Equipped) (?:creature|land|permanent|artifact)) is (an? [^.]+? creature(?: with [^.]+)?)\.(?: It's still an? [a-z]+\.)?""")
+    // m14 chunk 01: also a land named by its basic land type ("Enchanted Mountain is a 7/7 red Giant creature with haste.", CR 205.3i)
+    val ATTACHED_IS_CREATURE = Regex("""((?:Enchanted|Equipped) (?:creature|land|permanent|artifact|Plains|Island|Swamp|Mountain|Forest)) is (an? [^.]+? creature(?: with [^.]+)?)\.(?: It's still an? [a-z]+\.)?""")
     // neo chunk 06: "If enchanted land would be destroyed, instead sacrifice this Aura and that land gains indestructible until end of turn."
     val AND_THAT_NOUN = Regex(""" and that (?:creature|land|permanent|artifact) """)
     // neo chunk 07: "As long as a card exiled with Eater of Virtue has flying, equipped creature has flying. The same is true for first strike, …"
@@ -188,6 +189,9 @@ internal object NeoPhrases {
         SELF_IS_ATTACHED_TO_A_CREATURE.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
             return Condition.ObjectMatches(Objects.AttachedTo(of = Objects.Self), ObjectFilter.Type(arcanum.api.CardType.Creature))
         }
+        // m14 chunk 01: "enchanted Equipment is attached to a creature" (the creature the Equipment this Aura is attached to is attached to, CR 301.5a)
+        if (text == "enchanted Equipment is attached to a creature")
+            return Condition.ObjectMatches(Objects.AttachedTo(of = Objects.AttachedTo(of = Objects.Self)), ObjectFilter.Type(arcanum.api.CardType.Creature))
         // neo chunk 08: "this creature is modified" (it has an Equipment or an Aura its controller controls attached, or a counter, CR 700.9)
         SELF_IS_MODIFIED.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.Modified)

@@ -81,19 +81,34 @@ internal object Payment {
     fun finish(recorder: Recorder, c: Continuation.Announcing, uses: List<ManaUse>, from: Int, answers: List<Answer> = emptyList()): Progress {
         val mark = recorder.changes.size
         val act = Act(recorder, Asker(answers, askerPrefix(recorder.state, "pay")))
-        return try {
+        val progress = try {
             pay(act, c, uses)
         } catch (n: NeedDecision) {
+            val seen = arcanum.engine.action.Knowledge.libraryCardsSeen(recorder, mark)
             recorder.rollback(mark)
-            Progress.Waiting(Pending(n.decision, c.copy(choices = c.choices.copy(paying = Paying(uses, answers)),
+            return Progress.Waiting(Pending(n.decision, c.copy(choices = c.choices.copy(paying = Paying(uses, answers, seen)),
                 made = c.made + recorder.madeSince(from))))
         }
+        // jou fixes, CR 121.8: the spell is cast or the ability activated: that stays done while a player is asked whether to reveal what they drew
+        val drawn = Actions.turnUpDrawn(act)
+        return if (drawn.none { it.first }) progress else arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.RevealDrawn(drawn, c.player), c.then)
     }
 
     /** [finish] for a spell cast while something else resolves (CR 608.2g): what paying asks (which of two replacements applies to a creature sacrificed for it, CR 616.1) is asked by that,
      * by [act], which is redone with the answer as for its other questions (D29). */
     fun finishWithin(act: Act, c: Continuation.Announcing, uses: List<ManaUse>) {
-        pay(Act(act.recorder, act.asker), c, uses)
+        val paying = Act(act.recorder, act.asker).also { it.underway = act.underway }
+        pay(paying, c, uses)
+        // jou fixes, CR 121.8
+        if (act.underway > 0) act.drawnFaceDown += paying.drawnFaceDown else Actions.revealDrawn(act, Actions.turnUpDrawn(paying), committed = false)
+    }
+
+    // jou fixes
+    /** CR 121.8: the spell or ability [act] was paying for has become cast or activated, or a mana ability has and now resolves (CR 605.3b): what was
+     * drawn meanwhile is turned face up and revealed, unless another is still being cast or activated. */
+    private fun activatedNow(act: Act) {
+        act.underway--
+        Actions.revealDrawn(act, Actions.turnUpDrawn(act), committed = false)
     }
 
     /** [nested]: a mana ability activated while another payment is made (CR 605.3a): it resolves at once and its asks go on [act]. */
@@ -102,6 +117,8 @@ internal object Payment {
         val plan = Plan(recorder.state, c)
         // emn: what the caster sacrifices from here on, for a cost of the spell or a mana ability, they sacrifice while casting it (CR 601.2g, h)
         if (plan.isSpell && !nested) act.casting = plan.player to plan.itemId
+        // jou fixes, CR 121.8: a special action is neither
+        if (!plan.isSpecialAction) act.underway++
         val total = plan.total
         val bound = mutableMapOf<String, NamedValue>()
         val snapshots = mutableListOf<ObjectSnapshot>()
@@ -122,7 +139,13 @@ internal object Payment {
             paidWith = paid.second
         } else if (uses.isNotEmpty()) refuse("Nothing to pay with mana")
         // mkm fix: a secret choice is revealed first, while its source is still there to keep it (costs are paid in any order, CR 601.2h)
-        Costs.events(total.parts.sortedBy { it.part !is CostPart.RevealChoice }) { it.part }.forEach { payParts(act, plan, it, bound, snapshots) }
+        // cr 55, CR 601.2h: what another part taps before a part that takes a tapped permanent
+        val tapsFirst = total.parts.any { Costs.takesTapped(it.part) }
+        Costs.events(total.parts.sortedBy { kp -> when {
+            kp.part is CostPart.RevealChoice -> 0
+            tapsFirst && (kp.part == CostPart.TapSelf || kp.part is CostPart.TapObjects) -> 1
+            else -> 2
+        } }) { it.part }.forEach { payParts(act, plan, it, bound, snapshots) }
         // tla: paying a waterbend cost is waterbending, however it was paid (CR 701.67c)
         if (total.waterbends) recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Waterbend, plan.player)))
         // blb: each forage paid (its parts' keys carry it, Costs.total) is a forage (CR 701.61a)
@@ -133,10 +156,11 @@ internal object Payment {
         total.parts.mapNotNull { it.doneAs }.forEach { recorder.record(Change.Happened(GameEvent.KeywordActionDone(it, plan.player))) }
         val names = Bindings(bound)
         return when {
-            plan.isManaAbility -> finishManaAbility(act, plan, names, nested, triggered, order)
+            plan.isManaAbility -> finishManaAbility(act.also(::activatedNow), plan, names, nested, triggered, order)
             plan.isSpecialAction -> finishSpecialAction(act, plan, names)
-            plan.isSpell -> finishSpell(recorder, plan, names, snapshots, spent, paidWith, assisted)
-            else -> finishAbility(recorder, plan, names, snapshots, spent)
+            // what they drew is turned up by the caller, once this is done
+            plan.isSpell -> finishSpell(recorder, plan, names, snapshots, spent, paidWith, assisted).also { act.underway-- }
+            else -> finishAbility(recorder, plan, names, snapshots, spent).also { act.underway-- }
         }
     }
 
@@ -151,7 +175,7 @@ internal object Payment {
      * caster, who is asked for the rest next, can't change them. What paying would ask is asked when it is paid. */
     fun checkAssist(state: arcanum.engine.state.GameState, plan: Plan, player: PlayerId, uses: List<ManaUse>) {
         try {
-            payAssist(Act(Recorder(state.deepCopy()), Asker.NONE), plan, player, uses)
+            payAssist(Act(Recorder(state.deepCopy()), Asker.NONE).also { it.underway = 1 }, plan, player, uses)
         } catch (_: arcanum.engine.action.NeedDecision) {
         }
     }
@@ -166,7 +190,7 @@ internal object Payment {
         return (if (ways.size == 1) null else ways.firstNotNullOfOrNull { way ->
             val with = plan.usesFor(way, uses) ?: return@firstNotNullOfOrNull null
             try {
-                payMana(Act(Recorder(state.deepCopy()), Asker.NONE), plan, way, with)
+                payMana(Act(Recorder(state.deepCopy()), Asker.NONE).also { it.underway = 1 }, plan, way, with)
                 way to with
             } catch (_: arcanum.engine.action.NeedDecision) {
                 way to with
@@ -503,6 +527,7 @@ internal object Payment {
         val yields = Mana.yields(snap, player, use.source, ability, arcanum.engine.query.GrantedMemory.names(snap.state, use.source, inst.origin))
         // No colour said is colorless, where that is one of the types it can make (CR 106.1b)
         yields.filter { it.choice }.forEach { y -> if (use.color !in y.colors) refuse("Choose a colour it can make") }
+        act.underway++
         ability.cost.parts.forEach { part ->
             when (part) {
                 CostPart.TapSelf -> recorder.record(Changes.tap(recorder.state, use.source, meanings = listOf(Meaning.ManaAdded)))
@@ -524,6 +549,7 @@ internal object Payment {
         addMana(recorder, player, yields.flatMap { Mana.units(it, use.color, use.source, then) })
         recorder.record(Change.Happened(GameEvent.Activated(player, use.source, inst.origin.key, manaAbility = true, label = ability.label)))
         countActivation(recorder, use.source, inst.origin, loyalty = false)
+        activatedNow(act)
         arcanum.engine.trigger.Triggers.resolveManaTriggers(act, use.triggered)
         return funds + (before until recorder.state.player(player).manaPool.size)
     }

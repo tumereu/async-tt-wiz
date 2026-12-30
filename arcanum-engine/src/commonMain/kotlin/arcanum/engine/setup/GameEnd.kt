@@ -199,6 +199,7 @@ internal object GameEnd {
             is Continuation.TurnBased -> when (val a = c.action) {
                 is TurnAction.CleanupDiscard -> a.answers
                 is TurnAction.Untap -> a.answers
+                is TurnAction.UnspentMana -> a.answers
                 is TurnAction.CombatDamage, is TurnAction.Skip -> emptyList()
             }
             is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> emptyList()
@@ -221,6 +222,7 @@ internal object GameEnd {
         is Continuation.TurnBased -> when (val a = c.action) {
             is TurnAction.CleanupDiscard -> c.copy(action = a.copy(answers = given))
             is TurnAction.Untap -> c.copy(action = a.copy(answers = given))
+            is TurnAction.UnspentMana -> c.copy(action = a.copy(answers = given))
             is TurnAction.CombatDamage, is TurnAction.Skip -> c
         }
         is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> c
@@ -239,10 +241,10 @@ internal object GameEnd {
     }
 
     /** An open flow can go on unless the Stack item it resolves has left the game, or the player who left was declaring attackers or
-     * blockers (paying for them). */
+     * blockers (paying for them) or saying which effect they play a land with. */
     private fun stillOpen(s: GameState, c: Continuation): Boolean = when (c) {
         is Continuation.Resolving -> c.item in s.stackItems || (c.left != null && !s.player(Resolution.controllerOf(Snapshot(s).board, c.left)).lost)
-        is Continuation.Event -> (c.planned as? PlannedEvent.DeclareAttackers ?: c.planned as? PlannedEvent.DeclareBlockers)
+        is Continuation.Event -> (c.planned as? PlannedEvent.DeclareAttackers ?: c.planned as? PlannedEvent.DeclareBlockers ?: c.planned as? PlannedEvent.PlayLand)
             ?.let { !s.player(it.controller).lost } ?: true
         else -> true
     }

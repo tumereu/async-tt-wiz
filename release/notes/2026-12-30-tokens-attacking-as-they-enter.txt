@@ -1,0 +1,1 @@
+3: A token that enters attacking counts as attacking right away, so its "when this enters, if it's attacking" ability triggers.

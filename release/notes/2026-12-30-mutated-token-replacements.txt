@@ -1,0 +1,1 @@
+3: When a mutated token leaves the battlefield and several effects would change where its cards go, you now choose which applies first.

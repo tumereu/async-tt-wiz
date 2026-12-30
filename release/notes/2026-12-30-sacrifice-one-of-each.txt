@@ -1,0 +1,1 @@
+2: "Sacrifice a creature, an artifact, and a land" is now one choice, where you pick all of them together.

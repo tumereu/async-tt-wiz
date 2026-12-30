@@ -1,0 +1,1 @@
+3: A player told to blight who controls no creature has still blighted, so abilities that look for a player blighting see it.

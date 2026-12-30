@@ -390,15 +390,23 @@ internal object Resolution {
     private fun sneakTarget(act: Act, item: StackItem): TargetRef? = (item.names[arcanum.api.KeywordExpansions.SNEAK_RETURNED] as? NamedValue.Objects)?.ids
         ?.let { returned -> arcanum.engine.combat.Combat.lastTarget(act.state, returned) }
 
+    // cr 55
+    /** What the permanent that permanent spell [item] becomes keeps of the objects its costs were paid with (CR 400.7d), a copy of it those of the original
+     * (CR 707.10): cards a cost kept for it (ecl: "the exiled card", CR 607.2a) and the names a keyword's cost made (spm: "the returned creature" of
+     * web-slinging). */
+    private fun memoryOf(item: StackItem): Bindings = Bindings(item.names.values.filterKeys { it.startsWith(arcanum.engine.casting.Payment.REMEMBERED) }
+        .mapKeys { it.key.removePrefix(arcanum.engine.casting.Payment.REMEMBERED) } +
+        item.names.values.filterKeys { it in arcanum.api.KeywordExpansions.COST_NAMES })
+
     private fun finishLeaving(act: Act, item: StackItem, fizzled: Boolean) {
         val meaning = if (fizzled) Meaning.Fizzled else Meaning.Resolved
         // reaudit cr 13, CR 112.2: its controller as it resolves, and what it does as theirs (before it leaves the Stack)
         val cause = causeOf(act, item)
-        // cr 50, CR 725.1b: the spell that ended the turn is exiled with everything else on the Stack: none of its later instructions (cipher, epic, paradigm)
+        // cr 50, CR 725.1b: the spell that ended the turn has been exiled with everything else on the Stack ([Effect.EndTurn]): none of its later instructions (cipher, epic, paradigm)
         // are followed, and nothing it does as it finishes resolving (an Adventure, an Omen, the graveyard) happens
-        if (!fizzled && act.state.turn.endingTurn && item.kind == StackItemKind.Spell && act.state.obj(item.id) != null) {
+        if (!fizzled && act.state.turn.endingTurn && item.kind == StackItemKind.Spell) {
             act.record(Change.StackItemRemoved(item, null, listOf(meaning)))
-            Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(Meaning.Exiled))))
+            if (act.state.obj(item.id) != null) Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(Meaning.Exiled))))
             return
         }
         // CR 702.50a: epic's spell abilities, the last of the spell's instructions
@@ -436,8 +444,7 @@ internal object Resolution {
                 val sneaked = item.cast?.alternative?.keyword == arcanum.api.Keyword.Sneak.Kind
                 val attacking = if (sneaked) sneakTarget(act, item) else null
                 val tokens = Actions.createTokens(act, cause, values, 1, cause.controller, tapped = sneaked, attachTo = attachTo,
-                    fromSpellCopy = item.cast, defaultController = item.controller)
-                if (attacking != null) Effects.tokensAttack(act, tokens) { attacking }
+                    fromSpellCopy = item.cast, defaultController = item.controller, attacking = attacking?.let { to -> { _ -> to } }, memory = memoryOf(item))
                 tokens.forEach { token ->
                     if (act.state.obj(token)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), token)) } }
                 return
@@ -460,16 +467,11 @@ internal object Resolution {
             val sneaked = card.castOrNone.alternative?.keyword == arcanum.api.Keyword.Sneak.Kind
             val attacking = if (sneaked) sneakTarget(act, item) else null
             // CR 708.4: a face-down spell enters face down
-            // ecl: cards a cost of the spell kept for the permanent ("the exiled card", CR 607.2a)
-            val memory = Bindings(item.names.values.filterKeys { it.startsWith(arcanum.engine.casting.Payment.REMEMBERED) }
-                .mapKeys { it.key.removePrefix(arcanum.engine.casting.Payment.REMEMBERED) } +
-                // spm: the names a keyword's cost made ("the returned creature" of web-slinging) stay with the permanent
-                item.names.values.filterKeys { it in arcanum.api.KeywordExpansions.COST_NAMES })
             val delayed = delayedAsEnters(act, item)
             // CR 608.3a, 110.2b: under the spell's controller: the player who put it on the Stack by default, and an effect that gave another
             // player control of the spell (or changed it) goes on applying to the permanent (CR 400.7a; Effects.applyMechanics follows it)
             val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = cause.controller, defaultController = item.controller,
-                meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memory)))[item.id]
+                meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memoryOf(item))))[item.id]
             if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp(), entered)) }
             // ori sweep, CR 608.3e: one that can't be put onto the battlefield goes to its owner's graveyard
             if (act.state.obj(item.id)?.zone == Zone.Stack) Actions.move(act, cause, listOf(PlannedMove(item.id, Zone.Graveyard, meanings = listOf(meaning))))

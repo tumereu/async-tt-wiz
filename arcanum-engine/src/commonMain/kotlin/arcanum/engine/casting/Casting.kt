@@ -19,6 +19,7 @@ import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.CastWay
 import arcanum.engine.input.Input
+import arcanum.engine.input.Permission
 import arcanum.engine.state.Bindings
 import arcanum.engine.state.CastFacts
 import arcanum.engine.state.EffectId
@@ -26,6 +27,7 @@ import arcanum.engine.state.EffectObject
 import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PriorityState
+import arcanum.engine.view.AppliedMechanic
 
 /**
  * Playing lands (CR 305), casting spells (CR 601.2) and activating abilities (CR 602.2, 605, 606), and special
@@ -56,6 +58,54 @@ internal object Casting {
     fun playLand(recorder: Recorder, input: Input.PlayLand): Progress {
         val snap = recorder.snapshot()
         refusal(snap, input)?.let { throw IllegalArgumentException(it) }
+        val with = landPermissions(snap, input.player, input.card)
+        if (with.size > 1) {
+            // cr 51, CR 117.3c: as for a land whose entering waits
+            keepPriority(recorder, input.player)
+            return arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.PlayLand(input.card, input.face, input.player))
+        }
+        return arcanum.engine.action.Events.run(recorder, landPlayed(recorder, input, with.firstOrNull()))
+    }
+
+    // cr 56
+    /**
+     * The permissions [player] may choose among to play the land [card] with, where it isn't in their hand (CR 305.1, 611.3d): each is an effect of its own,
+     * and only the one the land is played with has its terms apply or its uses counted. Of those with the same terms the oldest, and none with uses to
+     * count where one gives the land the same without them: there is nothing to choose between them.
+     */
+    private fun landPermissions(snap: Snapshot, player: arcanum.engine.state.PlayerId, card: ObjectId): List<Pair<Permission, AppliedMechanic>> {
+        if (snap.state.obj(card)?.let { it.zone == Zone.Hand && it.owner == player } == true) return emptyList()
+        fun terms(p: Pair<Permission, AppliedMechanic>) = p.second.mechanic as arcanum.api.Mechanic.MayPlay
+        fun gives(p: Pair<Permission, AppliedMechanic>) = terms(p).let { m -> listOf(m.landsEnterTapped, m.spellGets, if (m.spellGets.isEmpty()) null else p.second.names) }
+        fun counted(p: Pair<Permission, AppliedMechanic>) = terms(p).let { it.perTurn != null || it.total != null }
+        val all = Legality.permissions(snap, player, card, PlayKind.Play)
+        val free = all.filterNot(::counted).distinctBy(::gives)
+        return all.filter { p -> if (counted(p)) free.none { gives(it) == gives(p) } else p in free }
+            // An effect whose uses are counted over its whole duration may have fewer left than another like it
+            .distinctBy { p -> if (terms(p).total != null) p.first else listOf(gives(p), terms(p).perTurn) }
+    }
+
+    /** [event], a land played with the permission its player chooses of several ([landPermissions]): what is left to do; null when it can't be played any more. */
+    fun landPlay(act: arcanum.engine.action.Act, event: arcanum.engine.action.PlannedEvent.PlayLand): arcanum.engine.action.PlannedEvent? {
+        val snap = act.recorder.snapshot()
+        val input = Input.PlayLand(event.controller, event.card, event.face)
+        if (refusal(snap, input) != null) return null
+        val with = landPermissions(snap, event.controller, event.card)
+        val names = with.map { (permission, _) ->
+            permission.source?.let { id -> snap.view[id]?.characteristics?.name ?: arcanum.engine.query.Lki.find(snap.state, id)?.characteristics?.name }
+                ?: permission.effect?.let { snap.state.effects[it]?.text }
+                ?: "Another effect".also { act.recorder.notes += "No name for $permission, which lets ${event.card} be played" }
+        }
+        val options = names.mapIndexed { i, name -> if (names.count { it == name } == 1) name else "$name (${names.take(i + 1).count { it == name }})" }
+        val chosen = options.indexOf(act.chooseOption(event.controller, event.card, options, text = PLAY_WITH))
+        return landPlayed(act.recorder, input, with.getOrNull(chosen))
+    }
+
+    /** The [Decision.ChooseOption.text] of the choice of the permission a land is played with; the options are the names of the objects that give them. */
+    const val PLAY_WITH = "Play it with which effect?"
+
+    /** What playing the land of [input] with permission [permitted] (null: from its player's hand) does before it moves (CR 305.1), recorded; its move. */
+    private fun landPlayed(recorder: Recorder, input: Input.PlayLand, permitted: Pair<Permission, AppliedMechanic>?): arcanum.engine.action.PlannedEvent.Move {
         val s = recorder.state
         // CR 305.1: a special action; the land simply enters the battlefield (CR 712.8: with the face played up)
         val turn = s.turn
@@ -63,8 +113,6 @@ internal object Casting {
         faceUpToPlay(recorder, input.card, input.face)
         // Through the event pipeline: "enters tapped", "as this land enters" choices (CR 614.12); a choice waits
         // eoe: "Each land played this way enters tapped" (the permission it is played with, CR 614.1c)
-        val fromHand = s.obj(input.card)?.let { it.zone == Zone.Hand && it.owner == input.player } == true
-        val permitted = if (fromHand) null else Legality.permissions(snap, input.player, input.card, PlayKind.Play).firstOrNull()
         val mayPlay = permitted?.second?.mechanic as? arcanum.api.Mechanic.MayPlay
         val tapped = mayPlay?.landsEnterTapped == true
         // dmu: a "once during each of your turns" permission is used up by a land played with it, and what it gives the land applies as it
@@ -85,8 +133,8 @@ internal object Casting {
         }
         // cr 51, CR 117.3c, 117.4: nobody has passed since this action, also while the land entering waits for a choice
         keepPriority(recorder, input.player)
-        return arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Move(listOf(input.card), Zone.Battlefield,
-            listOf(Meaning.PlayedLand), under = input.player, tapped = tapped, controller = input.player, source = input.card))
+        return arcanum.engine.action.PlannedEvent.Move(listOf(input.card), Zone.Battlefield,
+            listOf(Meaning.PlayedLand), under = input.player, tapped = tapped, controller = input.player, source = input.card)
     }
 
     /** The land [card] as it is played: the [face] played is up as it enters, and one exiled face down is turned face up before it's played (CR 712.8,
@@ -171,6 +219,12 @@ internal object Casting {
         val choices = Answers.apply(plan, q, answer)
         return advance(recorder, continuation.copy(choices = choices), start)
     }
+
+    // jou fixes
+    /** Whether the open cast or activation [open] can still be taken back: not once its payment, stopped by a question, showed a player a card from a
+     * library (a mana ability that has resolved draws one, CR 605.3b, 734.1). One drawn while a spell is being cast or another ability activated is
+     * face down (CR 121.8): taken back, it is on top of the library again, seen by nobody. */
+    fun canCancel(open: Continuation.Announcing): Boolean = open.choices.paying?.seen != true
 
     /** [Input.Cancel]: [player] takes back their open cast or activation, everything it did, last first (CR 601.2,
      * D58). Only the player casting or activating it may. */

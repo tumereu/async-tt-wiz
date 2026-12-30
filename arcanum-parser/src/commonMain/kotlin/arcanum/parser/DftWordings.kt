@@ -70,7 +70,7 @@ internal object Dft {
     val THOSE_CREATURES_GET_UNTIL_EOT = Regex("""Those creatures get ([+-]\d+)/([+-]\d+) until end of turn\.""")
     val DEALS_DAMAGE_TO_THEM = Regex("""(.+?) deals (\d+) damage to them\.""")
     val NEXT_EXHAUST_COPY_IT = Regex("""When you next activate an exhaust ability that isn't a mana ability this turn, copy it\. You may choose new targets for the copy\.""")
-    val ANY_NUMBER_OF_TARGET_PLAYERS_EACH_MILL = Regex("""[Aa]ny number of target players each mill (a|\w+) cards?(?: and lose (\w+) life)?\.""")
+    val ANY_NUMBER_OF_TARGET_PLAYERS_EACH_MILL_OR_DRAW = Regex("""[Aa]ny number of target players each (mill|draw) (a|\w+) cards?(?: and lose (\w+) life)?\.""")
     val ANY_NUMBER_OF_TARGET_PLAYERS_EACH_MILL_GRAVEYARD = Regex("""Any number of target players each mill cards equal to the number of cards in their graveyard\.""")
     val AS_THOUGH_NOT_ACTIVATED = Regex("""During your turn, as long as you haven't activated an? (\w+) ability this turn, you may activate (\w+) abilities as though they haven't been activated\.""")
     // thb chunk 08b: also "Loyalty abilities of planeswalkers your opponents control cost {1} more to activate."
@@ -82,7 +82,8 @@ internal object Dft {
     val PUT_X_COUNTERS_THEN_MAY_BASE_PT = Regex("""Put X (\S+) counters on (.+?)\. Then you may have the base power and toughness of each other creature you control become equal to (.+?)'s power until end of turn\.""")
     val COSTS_LESS_IF_TARGETS_MV = Regex("""This spell costs (\{\d+\}) less to cast if it targets an? (\w+) with mana value (\d+)\.""")
     // dft chunk 10
-    val EXCHANGE_CONTROL_OF_TARGETS = Regex("""Exchange control of target (.+?) and target (.+)\.""")
+    // jou chunk 05: "… and target permanent an opponent controls that shares a card type with it." (with the first target)
+    val EXCHANGE_CONTROL_OF_TARGETS = Regex("""Exchange control of target (.+?) and target (.+?)(?: that shares an? (card|permanent) type with it)?\.""")
     // otj chunk 01: also ", except it's a Shapeshifter Rogue in addition to its other types"
     val MAY_ENTER_AS_COPY = Regex("""You may have (.+?) enter as a copy of an? (.+?)(?:, except (.+))?\.""")
     // hou chunk 06: Hour of Devastation, also without the destroy ("All creatures lose indestructible until end of turn.")

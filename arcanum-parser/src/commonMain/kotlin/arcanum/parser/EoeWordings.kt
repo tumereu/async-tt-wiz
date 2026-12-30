@@ -287,7 +287,8 @@ internal object Eoe {
     val SELF_DIES_OR_EXILED_WHILE_POWER = Regex("""When (.+?) dies or is put into exile while its power is (\d+) or greater, (.+)""")
     val EXILE_EACH_OPPONENTS_GRAVEYARD = Regex("""[Ee]xile each opponent's graveyard\.""")
     val ACTIVATED_COSTS_X_LESS_WHERE = Regex("""This ability costs \{X\} less to activate, where X is (.+?)\.""")
-    val YOU_CONTROL_TARGET_OPPONENT_NEXT_TURN = Regex("""You control target opponent during their next turn\.""")
+    // jou chunk 05: also "You control target player during that player's next turn."
+    val YOU_CONTROL_TARGET_PLAYER_NEXT_TURN = Regex("""You control target (opponent|player) during (?:their|that player's) next turn\.""")
     val PLAY_LAND_OR_CAST = Regex("""(you|a player|an opponent) plays? a land or casts? a spell""")
     // dom chunk 05: also "up to one target player's life total becomes half their starting life total, rounded down." (Torgaar, Famine Incarnate)
     val LIFE_BECOMES_HALF_STARTING = Regex("""([Yy]our|(?:[Uu]p to one )?[Tt]arget (?:player|opponent)'s) life total becomes half (your|their) starting life total, rounded (up|down)\.""")

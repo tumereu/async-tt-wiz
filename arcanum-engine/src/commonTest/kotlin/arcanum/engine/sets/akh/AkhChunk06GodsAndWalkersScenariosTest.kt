@@ -116,7 +116,8 @@ class AkhChunk06GodsAndWalkersScenariosTest {
         alice.battlefield(vantage, "Island", "Island")
         alice.hand(drake, "Plains", "Plains", "Plains", "Plains", "Plains", "Plains")
         alice.library("Swamp")
-        alice.activates(drake)
+        // CR 118.9b: she may pay its own {2} instead
+        alice.activates(drake, option = "Pay {0}")
         resolveAll()
         expect {
             alice.graveyard has drake

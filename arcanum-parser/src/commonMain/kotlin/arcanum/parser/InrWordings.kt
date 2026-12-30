@@ -62,7 +62,7 @@ internal object Inr {
     // inr chunk 06: Briseis: "Your opponents can't cast spells with mana value 3 or less." (CR 101.2)
     val OPPONENTS_CANT_CAST_SPELLS_WITH = Regex("""Your opponents can't cast (spells with .+|[a-z]+ spells)\.""") // dtk chunk 08b: "noncreature spells"
     // inr chunk 06: Grisly Eelfish: "Creatures your opponents control attack this turn if able." (CR 508.1d)
-    val CREATURES_ATTACK_THIS_TURN_IF_ABLE = Regex("""(Creatures .+?) attack this turn if able\.""")
+    val CREATURES_ATTACK_THIS_TURN_IF_ABLE = Regex("""(Creatures .+?|[Ee]ach .+?) attacks? this turn if able\.""") // m14 chunk 02: "Each creature attacks this turn if able."
     // inr chunk 08: Geistcatcher's Rig, Angel's Tomb: "you may have it deal 4 damage to …", "you may have this artifact become a 3/3 …" (CR 608.2d)
     val YOU_MAY_HAVE_SELF = Regex("""[Yy]ou may have (it|this [a-z]+|[A-Z][^ ]*(?: [^ ]+)*?) (deal|become) (.+)\.""")
     // inr chunk 08: Vexing Devil: "any opponent may have it deal 4 damage to them." (each in turn order until one does, CR 101.4)

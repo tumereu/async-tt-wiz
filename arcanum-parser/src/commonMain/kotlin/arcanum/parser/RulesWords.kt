@@ -8,7 +8,8 @@ package arcanum.parser
  */
 internal object RulesWords {
     /** Creature types (CR 205.3m), land types (205.3i), artifact types (205.3g), enchantment types (205.3h),
-     * planeswalker types (205.3j), spell types (205.3k), battle types (205.3q). */
+     * planeswalker types (205.3j), spell types (205.3k), battle types (205.3q). With a straight apostrophe, as cards' type lines and texts and the
+     * engine's lists have it. */
     val subtypes: Set<String> = setOf(
         "Adventure",
         "Advisor",
@@ -106,7 +107,7 @@ internal object RulesWords {
         "Custodes",
         "Cyberman",
         "Cyclops",
-        "C’tan",
+        "C'tan",
         "Dack",
         "Dakkon",
         "Dalek",
@@ -403,7 +404,7 @@ internal object RulesWords {
         "Shard",
         "Shark",
         "Sheep",
-        "Shi’ar",
+        "Shi'ar",
         "Shrine",
         "Siege",
         "Sifa",
@@ -481,7 +482,7 @@ internal object RulesWords {
         "Ugin",
         "Unicorn",
         "Urza",
-        "Urza’s",
+        "Urza's",
         "Utrom",
         "Vampire",
         "Varmint",

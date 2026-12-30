@@ -239,7 +239,7 @@ class NeoChunk08ConditionsAndCostsTest {
         ),
     )
 
-    // CR 603.4 ("if you cast it": the Aura that entered), 201.2 (different names), 303.4f (put onto the battlefield attached: not cast, no target),
+    // CR 603.4 ("if you cast it": the Aura that entered), 201.2c (a different name: it has a name, and none of theirs), 303.4f (put onto the battlefield attached: not cast, no target),
     // 701.23a
     @Test
     fun lightPawsEmperorsVoice() = card(
@@ -251,7 +251,7 @@ class NeoChunk08ConditionsAndCostsTest {
     ) parsesTo abilities(
         triggered(enters(and(sub("Aura"), you)),
             Step.May(listOf(
-                search(and(sub("Aura"), not(ObjectFilter.SameNameAs(Objects.Each(and(sub("Aura"), you)))),
+                search(and(sub("Aura"), ObjectFilter.HasName, not(ObjectFilter.SameNameAs(Objects.Each(and(sub("Aura"), you)))),
                     ObjectFilter.ManaValue(Comparison.AtMost, Value.Of(NumericProperty.ManaValue, Objects.EventObject(EventRole.After), Combine.Single)))),
                 doing(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, attachedTo = Recipients(objects = Objects.Self)))),
                 shuffle,

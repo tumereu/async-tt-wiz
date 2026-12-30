@@ -187,7 +187,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
      * not to itself or to a permanent with protection from it (CR 702.16c, d); cr 40: nothing else, nor a battle or a creature but an Equipment with
      * reconfigure (CR 303.4d, 301.5c, 301.6, 310.10, 701.3b). */
     private fun attachable(attachment: ObjectId, host: ObjectId): Boolean {
-        if (attachment == host || state.obj(host)?.zone != Zone.Battlefield) return false
+        // m14 chunk 02: an attachment that has left can't be attached to anything (CR 400.7)
+        if (attachment == host || state.obj(attachment) == null || state.obj(host)?.zone != Zone.Battlefield) return false
         val a = board.characteristics(attachment) ?: return false
         val h = board.characteristics(host) ?: return false
         val owner = board.controller(attachment) ?: return false
@@ -1019,7 +1020,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     // cr 40
     /** The most of [ids] that all differ in [quality] ([allDiffer]): one with both names of a fully unlocked Room is one object, and can't be counted
      * together with one that has either of them (CR 201.2b). */
-    private fun mostDiffering(quality: SharedQuality, ids: List<ObjectId>): Int {
+    internal fun mostDiffering(quality: SharedQuality, ids: List<ObjectId>): Int {
         val able = ids.distinct().filter { canDiffer(quality, it) }.let { all -> if (quality == SharedQuality.Name) all.distinctBy { namesOf(it).toSet() } else all }
         val sharing = able.associateWith { id -> able.filter { it != id && shares(quality, id, it) }.toSet() }
         fun most(left: Set<ObjectId>): Int {

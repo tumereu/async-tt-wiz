@@ -1,0 +1,1 @@
+2: When an ability needs several targets that must fit together, such as two permanents that share a card type, only targets that leave a legal choice for the others are offered. Before, picking a wrong first one lost the ability.

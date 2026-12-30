@@ -82,7 +82,8 @@ internal object Dft {
     val PUT_X_COUNTERS_THEN_MAY_BASE_PT = Regex("""Put X (\S+) counters on (.+?)\. Then you may have the base power and toughness of each other creature you control become equal to (.+?)'s power until end of turn\.""")
     val COSTS_LESS_IF_TARGETS_MV = Regex("""This spell costs (\{\d+\}) less to cast if it targets an? (\w+) with mana value (\d+)\.""")
     // dft chunk 10
-    val EXCHANGE_CONTROL_OF_TARGETS = Regex("""Exchange control of target (.+?) and target (.+)\.""")
+    // jou chunk 05: "… and target permanent an opponent controls that shares a card type with it." (with the first target)
+    val EXCHANGE_CONTROL_OF_TARGETS = Regex("""Exchange control of target (.+?) and target (.+?)(?: that shares an? (card|permanent) type with it)?\.""")
     // otj chunk 01: also ", except it's a Shapeshifter Rogue in addition to its other types"
     val MAY_ENTER_AS_COPY = Regex("""You may have (.+?) enter as a copy of an? (.+?)(?:, except (.+))?\.""")
     // hou chunk 06: Hour of Devastation, also without the destroy ("All creatures lose indestructible until end of turn.")

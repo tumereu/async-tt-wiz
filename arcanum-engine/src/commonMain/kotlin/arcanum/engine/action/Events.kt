@@ -77,7 +77,31 @@ sealed interface PlannedEvent {
     data class PlayLand(val card: ObjectId, val face: Int, override val controller: PlayerId) : PlannedEvent {
         override val source: ObjectId get() = card
     }
+
+    // jou fixes
+    /** CR 121.8: [cards], drawn while a spell was being cast or an ability activated and just turned face up, now that it is cast or activated: what
+     * lets or makes their players reveal them as they are drawn does so now. The spell or ability is cast or activated whatever is
+     * answered: this is no part of it that could be taken back. */
+    @Serializable @SerialName("reveal-drawn")
+    data class RevealDrawn(
+        val cards: List<DrawnFaceDown>, override val controller: PlayerId, override val source: ObjectId? = null,
+    ) : PlannedEvent
 }
+
+// jou fixes
+/**
+ * CR 121.8: [card], in [player]'s hand, drawn (it was [drawn] in the library) while a spell was being cast or an ability activated and kept face
+ * down until that was done. [first]: it was the first card they drew in the turn; [reveals]: the abilities of other objects that let or made
+ * them reveal it then.
+ */
+@Serializable
+data class DrawnFaceDown(val player: PlayerId, val drawn: ObjectId, val card: ObjectId, val first: Boolean, val reveals: List<DrawReveal> = emptyList())
+
+/** An ability that reveals a card as it is drawn: [reveal] of [source], named [name] as the card was drawn (it may have left since). [ability]: which of its
+ * abilities, for the one linked to it (CR 607.2h, 607.5); [which]: how the question tells it from the card's others (one miracle of several). */
+@Serializable
+data class DrawReveal(val reveal: arcanum.api.Mechanic.RevealFirstDraw, val source: ObjectId, val name: String? = null,
+    val ability: arcanum.engine.view.AbilityOrigin? = null, val which: String? = null)
 
 /** mid chunk 09: [player] draws [count] cards as part of a [PlannedEvent.Draw]. */
 @Serializable
@@ -124,6 +148,7 @@ internal object Events {
         is PlannedEvent.DeclareBlockers -> event.copy(blocks = event.blocks.filter { s.obj(it.blocker) != null && s.obj(it.attacker) != null })
         is PlannedEvent.Move -> event.copy(ids = event.ids.filter { s.obj(it) != null })
         is PlannedEvent.PlayLand -> event
+        is PlannedEvent.RevealDrawn -> event.copy(cards = event.cards.filter { s.obj(it.card) != null })
     }
 
     private fun perform(act: Act, event: PlannedEvent) {
@@ -161,6 +186,7 @@ internal object Events {
                 PlannedMove(it, event.to, controller = event.under, tapped = event.tapped, meanings = event.meanings)
             })
             is PlannedEvent.PlayLand -> perform(act, arcanum.engine.casting.Casting.landPlay(act, event) ?: return)
+            is PlannedEvent.RevealDrawn -> Actions.revealDrawn(act, event.cards)
         }
     }
 }

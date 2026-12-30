@@ -612,7 +612,9 @@ internal object Filters {
             // (CR 303.4), not the one this object enchants; "this creature or enchanted creature" and "equipped creature or a creature …" stay
             val indefinite = list.any { Thb.ATTACHED_ADJECTIVE.matches(it) } && list.none { DEFINITE_OR_ARTICLE.containsMatchIn(it) }
             return ObjectFilter.Or(list.map { alternative ->
-                Thb.ATTACHED_ADJECTIVE.matchEntire(alternative)?.takeIf { indefinite }?.let { a ->
+                // jou chunk 05: "an enchantment or an enchanted permanent": with an article of its own, any such permanent whatever stands beside it
+                val own = INDEFINITE_ATTACHED.matchEntire(alternative)?.groupValues?.get(1)
+                Thb.ATTACHED_ADJECTIVE.matchEntire(own ?: alternative)?.takeIf { indefinite || own != null }?.let { a ->
                     all(noun(a.groupValues[2]) ?: return null,
                         ObjectFilter.Attached(attachments = ObjectFilter.Sub(Subtype(if (a.groupValues[1] == "equipped") "Equipment" else "Aura"))))
                 } ?: noun(alternative.removeArticle()) ?: return null
@@ -930,6 +932,7 @@ internal object Filters {
     val BASIC_LAND_TYPES = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
     /** Plural creature types as printed ("Elves you control"); regular plurals are only read where the text needs them. */
     // thb chunk 08b: an alternative that is definite or has an article
+    private val INDEFINITE_ATTACHED = Regex("""an ((?:enchanted|equipped) .+)""")
     private val DEFINITE_OR_ARTICLE = Regex("""^(?:an?|this|that|the|its|their|another|each) """)
     private val IRREGULAR_PLURALS = mapOf("Elves" to "Elf", "Dwarves" to "Dwarf", "Wolves" to "Wolf", "Goblins" to "Goblin",
         "Zombies" to "Zombie", "Humans" to "Human", "Spirits" to "Spirit", "Merfolk" to "Merfolk", "Soldiers" to "Soldier",

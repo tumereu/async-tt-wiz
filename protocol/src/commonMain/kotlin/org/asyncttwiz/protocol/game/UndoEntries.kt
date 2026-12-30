@@ -74,6 +74,8 @@ object UndoEntries {
             is TurnAction.Untap -> EntryStep.Untap
             // Which replacement skips a turn or step (TRN-171): a choice among effects like any other, not an action of the player's
             is TurnAction.Skip -> null
+            // What unspent mana becomes: the same
+            is TurnAction.UnspentMana -> null
         }
         else -> null
     }

@@ -99,6 +99,8 @@ internal object Perform {
                     resume(recorder, open.continuation, input.answer)
                 }
                 is Input.Cancel -> {
+                    require((open.continuation as? Continuation.Announcing)?.let(Casting::canCancel) != false) {
+                        "It can't be taken back any more: a card from a library has been seen (CR 734.1)" }
                     recorder.record(Changes.pending(recorder.state, null))
                     Casting.cancel(recorder, open.continuation, input.player)
                 }
@@ -153,6 +155,7 @@ internal object Perform {
                 is TurnAction.CleanupDiscard -> Steps.resumeCleanup(recorder, continuation.action, answer)
                 is TurnAction.Untap -> Steps.resumeUntap(recorder, continuation.action, answer)
                 is TurnAction.Skip -> Steps.resumeSkip(recorder, continuation.action, answer)
+                is TurnAction.UnspentMana -> Steps.resumeUnspentMana(recorder, continuation.action, answer)
             }
             is Continuation.Setup -> Setup.resume(recorder, continuation, requireNotNull(answer))
             is Continuation.Loop -> Loops.resume(recorder, requireNotNull(answer))

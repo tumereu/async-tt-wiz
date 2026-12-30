@@ -83,7 +83,12 @@ internal class Scope(
      * CR 702.26b: it's treated as though it doesn't exist). */
     fun affected(o: arcanum.api.Objects): List<ObjectId> = objects(o).filter { act.state.obj(it)?.phasedOut != true }
 
-    fun players(p: arcanum.api.Players): List<PlayerId> = eval().players(p)
+    /** The players [p] names, several in turn order from the active player (CR 101.4), in whatever order they were targeted or bound. */
+    fun players(p: arcanum.api.Players): List<PlayerId> = eval().players(p).let { all ->
+        if (all.size < 2) return all
+        val order = act.state.apnap()
+        all.sortedBy { player -> order.indexOf(player).let { if (it < 0) order.size else it } }
+    }
     fun value(v: arcanum.api.Value): Int = eval().value(v)
     fun holds(c: arcanum.api.Condition): Boolean = eval().holds(c)
 

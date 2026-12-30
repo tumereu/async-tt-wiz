@@ -81,8 +81,8 @@ internal object BroPhrases {
     fun condition(text: String, self: Set<String> = emptySet()): arcanum.api.Condition? {
         // bro chunk 08: Surge Engine, "this creature doesn't have defender", "this creature is blue" (as it is now, CR 602.5b)
         SELF_HAS_KEYWORD.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1] == "this creature" }?.let { m ->
-            val kind = OracleParser.keyword(m.groupValues[3])?.kind ?: return@let
-            val has = arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, arcanum.api.ObjectFilter.HasKeyword(kind))
+            val keyword = OracleParser.keyword(m.groupValues[3]) ?: return@let
+            val has = arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, Filters.hasKeyword(keyword))
             return if (m.groupValues[2] == "has") has else arcanum.api.Condition.Not(has)
         }
         SELF_IS_COLOR.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1] == "this creature" }?.let { m ->

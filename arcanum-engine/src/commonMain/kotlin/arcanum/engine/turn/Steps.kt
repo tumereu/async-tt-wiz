@@ -67,10 +67,12 @@ internal object Steps {
     /** All players passed with an empty Stack: the step ends and the game goes on to the next step in which players
      * get priority, or to a decision a turn-based action needs (CR 500.2). [afterPriority]: players had priority in this
      * step, so a cleanup step is followed by another one (CR 514.3a). */
-    fun endStep(recorder: Recorder, afterPriority: Boolean = true): Progress {
+    fun endStep(recorder: Recorder, afterPriority: Boolean = true, answers: List<Answer> = emptyList()): Progress {
         var again = afterPriority && recorder.state.turn.step == TurnStep.Cleanup
+        var given = answers
         while (true) {
-            leave(recorder)
+            leave(recorder, TurnAction.UnspentMana(given, afterPriority = again))?.let { return it }
+            given = emptyList()
             if (again) begin(recorder, TurnStep.Cleanup) else moveOn(recorder)?.let { return it }
             again = false
             when (val n = turnBasedActions(recorder)) {
@@ -79,6 +81,12 @@ internal object Steps {
                 Next.GoOn -> Unit
             }
         }
+    }
+
+    /** An [answer] to what unspent mana becomes (CR 616.1): the end of the step, or of the turn, is redone with it. Null: a player left the game. */
+    fun resumeUnspentMana(recorder: Recorder, action: TurnAction.UnspentMana, answer: Answer?): Progress {
+        val answers = action.answers + listOfNotNull(answer)
+        return if (action.endingTurn) endTheTurn(recorder, answers) else endStep(recorder, action.afterPriority, answers)
     }
 
     // ktk fixes
@@ -143,7 +151,7 @@ internal object Steps {
                 .groupBy { e -> listOf(e.mechanics, e.lockedPlayers, e.duration) +
                     if (e.duration == Duration.Indefinitely) emptyList() else listOf(e.controller, e.source, e.names, e.createdTurn) }.values.toList()
             if (next.isEmpty()) return
-            val options = listOfNotNull(each?.let { option(it, "Skip your ${words(step)}") }) + next.map { alike ->
+            val options = listOfNotNull(each?.let { option(act, it, "Skip your ${words(step)}") }) + next.map { alike ->
                 val many = alike.sumOf { it.usesLeft ?: 0 }
                 alike.first().source to if (many == 1) "Skip your next ${words(step)}" else "Skip your next $many ${words(step)}s"
             }
@@ -159,19 +167,10 @@ internal object Steps {
         fun turnUsesNext(player: PlayerId, each: arcanum.engine.view.AppliedMechanic, waiting: List<arcanum.engine.state.ObjectId?>): Boolean {
             if (waiting.isEmpty() || player in keepsTurns) return false
             val next = waiting.first() to if (waiting.size == 1) "Skip your next turn" else "Skip your next ${waiting.size} turns"
-            return (choose(player, listOf(option(each, "Skip each extra turn"), next)) == 1).also { if (!it) keepsTurns += player }
+            return (choose(player, listOf(option(act, each, "Skip each extra turn"), next)) == 1).also { if (!it) keepsTurns += player }
         }
 
-        /** The source and words of a skip of every occurrence: its printed text, or [plain] words where there is none. */
-        private fun option(m: arcanum.engine.view.AppliedMechanic, plain: String): Pair<arcanum.engine.state.ObjectId?, String> {
-            val source = m.source ?: m.effect?.let { act.state.effects[it] }?.source
-            return source to (arcanum.engine.decision.Texts.of(null, m.origin, m.source?.let { act.view()[it]?.characteristics }) ?: plain)
-        }
-
-        /** CR 616.1e: the index of the one of [options] (source and words) that [player] has applied. */
-        private fun choose(player: PlayerId, options: List<Pair<arcanum.engine.state.ObjectId?, String>>): Int = if (options.size < 2) 0 else
-            (act.ask { id -> Decision.ChooseReplacement(id, player, null, options.mapIndexed { i, (source, text) -> ReplacementOption(i, source, text) }) }
-                as Answer.Replacement).index
+        private fun choose(player: PlayerId, options: List<Pair<arcanum.engine.state.ObjectId?, String>>): Int = choose(act, player, options)
 
         private fun words(step: TurnStep): String = when (step) {
             TurnStep.PrecombatMain -> "precombat main phase"
@@ -188,6 +187,17 @@ internal object Steps {
             TurnStep.Cleanup -> "cleanup step"
         }
     }
+
+    /** The source and words of the replacement [m]: its printed text, or [plain] words where there is none. */
+    private fun option(act: arcanum.engine.action.Act, m: arcanum.engine.view.AppliedMechanic, plain: String): Pair<arcanum.engine.state.ObjectId?, String> {
+        val source = m.source ?: m.effect?.let { act.state.effects[it] }?.source
+        return source to (arcanum.engine.decision.Texts.of(null, m.origin, m.source?.let { act.view()[it]?.characteristics }) ?: plain)
+    }
+
+    /** CR 616.1e: the index of the one of [options] (source and words) that [player] has applied. */
+    private fun choose(act: arcanum.engine.action.Act, player: PlayerId, options: List<Pair<arcanum.engine.state.ObjectId?, String>>): Int = if (options.size < 2) 0 else
+        (act.ask { id -> Decision.ChooseReplacement(id, player, null, options.mapIndexed { i, (source, text) -> ReplacementOption(i, source, text) }) }
+            as Answer.Replacement).index
 
     // reaudit cr 01
     /** The step to begin after the one that just ended (null: the next turn): an additional step (CR 500.9) or phase (CR 500.8), else
@@ -235,13 +245,14 @@ internal object Steps {
      * the cleanup step (its "at the beginning of the end step" abilities don't trigger, 725.1e). Additional steps and phases still to come are
      * dropped with the rest of the turn.
      */
-    fun endTheTurn(recorder: Recorder): Progress {
+    fun endTheTurn(recorder: Recorder, answers: List<Answer> = emptyList()): Progress {
         val s = recorder.state
+        val mark = recorder.changes.size
         recorder.record(Changes.step(s, s.turn.copy(endingTurn = false, extraSteps = emptyList(), extraPhases = emptyList(), extraPhaseKeys = emptyList(), phaseKey = null,
             resumeAt = null, lonePhase = false)))
         recorder.state.combat?.let { recorder.record(Change.Combat(it, null, listOf(Meaning.CombatEnded))) }
         // reaudit cr 09, CR 725.1d, 511.2: ended during combat, the combat phase ends with its step
-        leave(recorder, combatEnds = s.turn.step in COMBAT)
+        leave(recorder, TurnAction.UnspentMana(answers, endingTurn = true), combatEnds = s.turn.step in COMBAT)?.let { recorder.rollback(mark); return it }
         begin(recorder, TurnStep.Cleanup)
         return goOn(recorder)
     }
@@ -297,24 +308,36 @@ internal object Steps {
 
     /** The current step ends: mana empties (CR 500.4, 106.4), effects through this step end, combat ends after the
      * end of combat step (CR 511.3); [combatEnds]: the combat phase ends with it, the end of combat step's or a step the turn ended in
-     * (CR 725.1d), and "until end of combat" effects and mana kept until then end (CR 511.2, 500.5a). */
-    private fun leave(recorder: Recorder, combatEnds: Boolean = recorder.state.turn.step == TurnStep.EndOfCombat) {
+     * (CR 725.1d), and "until end of combat" effects and mana kept until then end (CR 511.2, 500.5a). jou chunk 05: a player for whom several effects
+     * say what the mana they would lose becomes instead chooses one of the outcomes for all of it, in turn order (CR 616.1e, 101.4): the question not
+     * answered in [action] yet, asked before anything is done. */
+    private fun leave(recorder: Recorder, action: TurnAction.UnspentMana, combatEnds: Boolean = recorder.state.turn.step == TurnStep.EndOfCombat): Progress.Waiting? {
         val s = recorder.state
         val step = s.turn.step
+        val act = arcanum.engine.action.Act(recorder, arcanum.engine.action.Asker(action.answers, decisionId(s, s.turn.active, "mana").value))
         val view = Snapshot(s).view
-        s.players.forEach { p ->
+        val pools = mutableListOf<Pair<PlayerId, List<arcanum.engine.state.ManaUnit>>>()
+        for (p in s.apnap().map { s.player(it) } + s.players.filter { it.lost }) {
+            if (p.manaPool.isEmpty()) continue
             // tla: mana kept "until end of combat" is lost as the end of combat step ends (CR 702.189a); players that keep unspent mana of
             // some colours keep it (CR 106.4); unspent mana that becomes a colour instead of being lost stays, that colour (614.1a)
-            val mechanics = view.players[p.id]?.mechanics.orEmpty().map { it.mechanic }
-            val keptColors = mechanics.filterIsInstance<arcanum.api.Mechanic.KeepsUnspentMana>().flatMap { it.colors }.toSet()
-            val becomes = mechanics.filterIsInstance<arcanum.api.Mechanic.UnspentManaBecomes>().lastOrNull()?.color
+            val mechanics = view.players[p.id]?.mechanics.orEmpty()
+            val keptColors = mechanics.mapNotNull { it.mechanic as? Mechanic.KeepsUnspentMana }.flatMap { it.colors }.toSet()
             fun keeps(u: arcanum.engine.state.ManaUnit) = (u.keptUntil != null && !(step == TurnStep.Cleanup && u.keptUntil == Duration.EndOfTurn) &&
                 !(combatEnds && u.keptUntil == Duration.EndOfCombat)) || (u.color != null && u.color in keptColors)
-            val kept = p.manaPool.mapNotNull { u -> if (keeps(u)) u else becomes?.let {
-                u.copy(color = it, keptUntil = null, words = if (u.keptUntil == null) u.words else u.words.filterNot { w -> "lose this mana" in w })
+            val outcomes = if (p.lost || p.manaPool.all(::keeps)) emptyList() else mechanics.filter { it.mechanic is Mechanic.UnspentManaBecomes }.distinctBy { it.mechanic }
+            val becomes = try {
+                outcomes.getOrNull(choose(act, p.id, outcomes.map { m ->
+                    option(act, m, "Unspent mana becomes ${(m.mechanic as Mechanic.UnspentManaBecomes).color?.toString()?.lowercase() ?: "colorless"}")
+                }))?.mechanic as? Mechanic.UnspentManaBecomes
+            } catch (n: arcanum.engine.action.NeedDecision) {
+                return Progress.Waiting(Pending(n.decision, Continuation.TurnBased(action)))
+            }
+            pools += p.id to p.manaPool.mapNotNull { u -> if (keeps(u)) u else becomes?.let {
+                u.copy(color = it.color, keptUntil = null, words = if (u.keptUntil == null) u.words else u.words.filterNot { w -> "lose this mana" in w })
             } }
-            if (kept != p.manaPool) recorder.record(Changes.manaPool(s, p.id, kept, listOf(Meaning.ManaEmptied)))
         }
+        for ((player, kept) in pools) if (kept != s.player(player).manaPool) recorder.record(Changes.manaPool(recorder.state, player, kept, listOf(Meaning.ManaEmptied)))
         // the step's player read with the effect's own names (exert: "its controller's next untap step", CR 701.43a)
         // snc fixes: an effect made during this very step lasts through the next such step, not this one ("attacks during its controller's
         // next combat phase if able", made during that player's declare attackers step, CR 508.1d, 611.2a)
@@ -340,6 +363,7 @@ internal object Steps {
             val controls = turn.controls
             if (controls.any { it.combatOnly }) recorder.record(Changes.step(recorder.state, turn.withControls(controls.filterNot { it.combatOnly })))
         }
+        return null
     }
 
     /** Whether the active player is one of [players] for the effect's controller. */

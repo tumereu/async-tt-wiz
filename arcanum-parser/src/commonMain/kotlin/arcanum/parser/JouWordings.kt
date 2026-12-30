@@ -17,4 +17,11 @@ internal object Jou {
     val COSTS_LESS_FOR_EACH_IT_TARGETS = Regex("""Each (.+?) spell you cast costs (\{\d+\}) less to cast for each (\w+) it targets\.""")
     // jou chunk 04: "Remove all +1/+1 counters from this creature: For each five counters removed this way, take an extra turn after this one."
     val EXTRA_TURN_FOR_EACH_COUNTERS_REMOVED = Regex("""For each (\w+) counters removed this way, take an extra turn after this one\.""")
+    // jou chunk 05: "Exile target enchantment. If the exiled card is a God card, search its controller's graveyard, hand, and library for any number of cards
+    // with the same name as that card and exile them. Then that player shuffles." (the search and the shuffle only if it is one)
+    val EXILE_TARGET_IF_IT_IS_SEARCH_SAME_NAME = Regex("""([Ee]xile target [^.]+\.) If the exiled card is an? ([^,.]+) card, search its controller's graveyard, hand, and """ +
+        """library for any number of cards with the same name as that card and exile them\. Then that player shuffles\.""")
+    // jou chunk 05: "you may discard a nonland card. If you do, search your library for a card with the same mana value as that card, …" (the discarded one)
+    val SAME_NUMBER_AS_THAT_CARD = Regex("""\bwith the same (?:name|mana value|power|toughness) as that card\b""")
+    val SAME_MANA_VALUE_AS_THAT_CARD = Regex("""(.+?) with the same mana value as that card""")
 }

@@ -46,6 +46,19 @@ internal object Targets {
     fun others(of: SlotOf, slots: List<SlotOf>, targets: Map<String, List<TargetRef>>): Map<String, List<TargetRef>> = targets - of.key +
         slots.filter { of.modePosition != null && it.modePosition == of.modePosition && it.key != of.key }.mapNotNull { s -> targets[s.key]?.let { s.slot.name to it } }
 
+    // jou chunk 05
+    /** What [slot] is about, serialized: what [isAbout] looks in. */
+    fun written(slot: TargetSlot): String =
+        kotlinx.serialization.json.Json.encodeToString(TargetSlot.serializer(), slot.copy(name = "", distinctFrom = emptyList(), span = null))
+
+    /** Whether a serialized slot or filter is about the targets of the slot named [name] ([arcanum.api.Objects.Target], [arcanum.api.Players.Target]), or about whether some
+     * slots' are legal ([arcanum.api.Condition.TargetsLegal]). The name alone says nothing: "creature" is a card type too. */
+    fun isAbout(written: String, name: String): Boolean = "\"slot\":\"$name\"" in written || "\"slots\":[" in written
+
+    /** Whether what [later] can target depends on the targets chosen for [earlier]: it is about them, or must differ from them ("another target creature"). */
+    fun readsTargetsOf(later: SlotOf, earlier: SlotOf): Boolean = earlier.slot.name in later.slot.distinctFrom || earlier.key in later.slot.distinctFrom ||
+        written(later.slot).let { isAbout(it, earlier.slot.name) || isAbout(it, earlier.key) }
+
     /** Whether [ref] is a legal target for [slot] of the spell or ability [item] (from [source]) controlled by [player]. */
     fun isLegal(snap: Snapshot, eval: Evaluator, item: ObjectId, source: ObjectId?, slot: TargetSlot, ref: TargetRef): Boolean = when (ref) {
         is TargetRef.Object -> {

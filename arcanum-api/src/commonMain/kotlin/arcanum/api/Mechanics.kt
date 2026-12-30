@@ -668,9 +668,9 @@ sealed interface Mechanic {
     /** The affected players don't lose unspent mana of [colors] as steps and phases end ("you don't lose unspent red mana as steps and
      * phases end", CR 106.4). */
     @Serializable @SerialName("keeps-unspent-mana") data class KeepsUnspentMana(val colors: List<Color>) : Mechanic
-    /** Mana the affected players would lose as steps and phases end becomes [color] instead and stays in their mana pool ("If you would
-     * lose unspent mana, that mana becomes red instead", CR 106.4, 614.1a). */
-    @Serializable @SerialName("unspent-mana-becomes") data class UnspentManaBecomes(val color: Color) : Mechanic
+    /** Mana the affected players would lose as steps and phases end becomes [color] instead (null: colorless, CR 106.1b) and stays in their mana
+     * pool ("If you would lose unspent mana, that mana becomes red instead", CR 106.4, 614.1a). */
+    @Serializable @SerialName("unspent-mana-becomes") data class UnspentManaBecomes(val color: Color?) : Mechanic
     @Serializable @SerialName("maximum-hand-size") data class MaximumHandSizeChange(val change: Int) : Mechanic {
         override val stacking: Stacking get() = Stacking.Additive
     }

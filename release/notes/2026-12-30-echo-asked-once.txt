@@ -1,0 +1,1 @@
+3: Echo is asked only once when you skip your untap step and a creature comes back to you as your turn begins.

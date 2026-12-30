@@ -1,0 +1,1 @@
+2: When a card lets you cast spells with mana value 4 or greater, you can now cast an X spell that way by choosing X large enough.

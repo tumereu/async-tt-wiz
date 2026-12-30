@@ -1,0 +1,1 @@
+3: Equipment and Auras that would be creatures as they enter are no longer attached to anything first.

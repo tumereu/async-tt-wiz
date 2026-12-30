@@ -1,0 +1,1 @@
+3: Ending the turn exiles all spells at once, so abilities that watch for one or more cards being exiled trigger once.

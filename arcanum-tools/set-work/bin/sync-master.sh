@@ -8,6 +8,7 @@
 # (OracleParser.kt, that line its only conflict) is resolved so, without stopping (scripts/lib/version-merge.py), and one
 # only in the parser's rule lists (Sentences.kt, Phrases.kt) where both sides only added lines by keeping both additions
 # (scripts/lib/additions-merge.py), as the merge gate resolves them; also when one merge has both.
+# When both sides raised the VERSION to the same number (no conflict), it is raised past both (scripts/lib/version-both.py).
 # One only in the generated test-card fixture (tests/fixtures/card-catalog/AllPrintings.json), alone or with one on the
 # VERSION line, is resolved as in the gate too: master's is taken and recorded again from the merge's test cards, unless
 # the branch changed one of its hand-edited sets (scripts/lib/test-card-fixture.py). That is a build, which can wait an
@@ -74,6 +75,9 @@ else
     echo "Conflict with master: run 'git merge master', resolve it (a parser VERSION conflict takes the higher number plus one; rules both sides added to one list all stay, master's first), commit, then run this again" >&2
     exit 4
   fi
+  # Both sides raising the parser's VERSION to one number merge without a conflict: raised past both, the merge amended.
+  how=$(python3 "$T/../../../scripts/lib/version-both.py" .) || echo "Checking the parser's VERSION after the merge failed; check it by hand" >&2
+  [ -z "$how" ] || echo "Raised the parser's VERSION, both sides had the same: $how"
 fi
 # base-snapshot.sh records which commit a --from snapshot is of; retake it only when master differs from that.
 ref=$HOME/projects/atw-cache/set-plans/$CODE/parser-base.ref

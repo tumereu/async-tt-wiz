@@ -248,14 +248,21 @@ resolved() {
     fi
     for line in "${lines[@]}"; do say "$line"; done # not before every file is: a merge left for a person has none resolved
 }
+# Both sides raising the parser's VERSION to one number merge without a conflict: it is raised past both
+# (scripts/lib/version-both.py), the merge commit amended.
+versions() {
+    local how
+    how=$(python3 "$gate_lib/version-both.py" "$wt" 2>>"$log") || { say "checking the parser's VERSION after the merge failed (see $log)"; return 0; }
+    [ -z "$how" ] || say "raised the parser's VERSION, both sides had the same: $how"
+}
 merged() { # merged <commit> <message>: the commit merged onto the verify worktree's HEAD; after a conflict the worktree
     # is back where it was, $conflicts names the files and $clash says why gallery.tsv's rows couldn't be kept
     conflicts=; clash=
     # diff3: additions-merge.py needs the base part in the markers. Asking for it afterwards (git checkout
     # --conflict=diff3) merges the file again with another diff algorithm, which can cut the conflicts elsewhere.
-    git -C "$wt" -c merge.conflictStyle=diff3 merge -q --no-ff --no-edit -m "$2" "$1" >>"$log" 2>&1 && return 0
+    git -C "$wt" -c merge.conflictStyle=diff3 merge -q --no-ff --no-edit -m "$2" "$1" >>"$log" 2>&1 && { versions; return 0; }
     conflicts=$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')
-    { resolved && git -C "$wt" commit -q --no-edit >>"$log" 2>&1; } && return 0
+    { resolved && git -C "$wt" commit -q --no-edit >>"$log" 2>&1; } && { versions; return 0; }
     clash=$(tail -1 "$log" | grep '^gallery.tsv:')
     git -C "$wt" merge --abort >/dev/null 2>&1
     return 1

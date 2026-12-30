@@ -207,6 +207,11 @@ class ReauditFixes22ScenariosTest {
         expect { assertEquals(listOf(1), castWays(trickster).map { it.way.face }.distinct()) }
         alice.casts(trickster, way = CastWay(face = 1))
         playOut()
+        // CR 616.1e, 716.3d (frf fixes): "exile it instead" and the Adventure's own exile both replace its going to the graveyard: Alice, its controller, chooses
+        val where = decision<arcanum.engine.decision.Decision.ChooseReplacement>()
+        assertEquals(alice.id, where.player)
+        answer(arcanum.engine.decision.Answer.Replacement(where.options.single { it.text == "Exile it. You may cast it later from exile." }.index))
+        playOut()
         expect {
             carol.exile has trickster
             alice.hand.size shouldBe 1

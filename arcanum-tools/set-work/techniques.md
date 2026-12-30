@@ -572,3 +572,13 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A player the words name as putting counters is `Effect.PutCounters.by` (CR 122.6), also inside keyword actions.
 - A change to how a shared phrase is modelled moves many sets' tests at once: have a fresh reader check the changed
   expectations against the card texts before merging; bent expectations are where a real break hides.
+- Every resolved or fizzled spell sets out for the graveyard; what flashback, jump-start, an Adventure or an Omen do then are
+  ordinary replacements its controller orders (CR 616.1e), so "exile it instead" beside one asks `ChooseReplacement`.
+- A question asked with nothing on the Stack (a prevention's or replacement's "you may", "as enters", "when you do") takes its
+  words from `Cause.says`: give it to any new `Cause(...)` that runs steps, `text` to a new `WaitingTrigger` ability or rule-made
+  replacement, and `Step.May.text` where the step's own words are needed. Players never see stand-in text: probe it.
+- Who declares attacks or blocks is `Host.decider`; `Input.DeclareBlockers.player` stays the defending player. App code asks
+  `CombatChoices.declaring` (who) and `.side` (whose creatures), never `player == me`.
+- Test what a lent keyword does (attack with haste, be blocked with flying), not only `hasKeyword`. Cards a cost exiled are kept as
+  they were (`CastFacts.paidWithThen`), so `Objects.PaidWith` can be asked turns later.
+- `advanceTo` fails on an open decision: a question asked while combat damage is dealt needs a loop that passes on by hand.

@@ -20,6 +20,7 @@ EOE Edge of Eternities
 FDN Foundations
 FIN Final Fantasy
 FRA Reality Fracture
+FRF Fate Reforged
 GRN Guilds of Ravnica
 GTC Gatecrash
 HOB The Hobbit

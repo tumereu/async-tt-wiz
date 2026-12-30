@@ -83,11 +83,10 @@ internal object Casting {
                     names = Bindings(mapOf(arcanum.engine.resolution.Effects.FOLLOWS_SPELL to NamedValue.Objects(listOf(next)))))
             })
         }
-        val entering = arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Move(listOf(input.card), Zone.Battlefield,
-            listOf(Meaning.PlayedLand), under = input.player, tapped = tapped, controller = input.player, source = input.card))
-        if (entering is Progress.Waiting) return entering
+        // cr 51, CR 117.3c, 117.4: nobody has passed since this action, also while the land entering waits for a choice
         keepPriority(recorder, input.player)
-        return Progress.Done
+        return arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Move(listOf(input.card), Zone.Battlefield,
+            listOf(Meaning.PlayedLand), under = input.player, tapped = tapped, controller = input.player, source = input.card))
     }
 
     /** The land [card] as it is played: the [face] played is up as it enters, and one exiled face down is turned face up before it's played (CR 712.8,
@@ -333,8 +332,11 @@ internal object Casting {
                 if (d is Decision.May && (q is Question.OptionalCost || q is Question.Splice) && d.payable && look(act.state, act.recorder.prefs, here.copy(choices = Answers.apply(plan, q, Answer.YesNo(true)))) is Ways.None)
                     d.copy(payable = false) else d
             }
-            another = { ahead == Ways.Known }
+            // cr 51, CR 702.132a, 601.2h: a player chosen to assist may pay any amount: with too little of it the spell isn't cast
+            another = { ahead == Ways.Known && q !is Question.AssistAmount }
             c = c.copy(choices = Answers.apply(plan, q, answer))
+            // but no more than they can pay (CR 118.3)
+            if (q is Question.AssistAmount) Plan(act.state, c).let { then -> require((then.next() as? Question.AssistPay)?.let(then::mayAssist) != false) { NO_MANA } }
         }
         Payment.finishWithin(act, c, emptyList())
         return onStack

@@ -1,0 +1,1 @@
+3: Face-down permanents and others without a name no longer count as having a different name.

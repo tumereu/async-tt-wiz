@@ -94,7 +94,7 @@ internal class PlayedMana(
             val recorder = Recorder(board.snap.state.deepCopy(), board.snap.view, prefs).also { it.trial = true }
             var spent = emptyList<Int>()
             try {
-                val funds = Payment.playForMana(Act(recorder, Asker(answers, "played")), player, use, board.funds, begun) { owns, spending ->
+                val funds = Payment.playForMana(Act(recorder, Asker(answers, "played")).also { it.underway = 1 }, player, use, board.funds, begun) { owns, spending ->
                     val all = owns.flatMap { ways(board, it, spending) }.let { if (owns.size == 1) it else it.distinct() }
                     most = maxOf(most, all.size)
                     all.getOrNull(way)?.also { spent = it }

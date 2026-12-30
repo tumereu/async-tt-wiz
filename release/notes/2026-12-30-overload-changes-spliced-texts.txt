@@ -1,0 +1,1 @@
+3: An overloaded spell with another card spliced onto it now also changes that card's modes and later triggers to affect each creature or permanent they could target.

@@ -259,8 +259,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (!e.matches(m.onto, itemId)) return@mapNotNull null
             val own = c.abilities.mapNotNull { (it.ability as? Ability.Spell)?.instructions }
             if (own.isEmpty()) return@mapNotNull null
-            val text = if (!overloaded || own.all { it.targets.isEmpty() }) own
-                else listOf(c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded } ?: return@mapNotNull null)
+            // (cr 58: also where only a "When you do" trigger or a mode of it targets)
+            val text = if (!overloaded) own
+                else c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded }?.let { listOf(it) } ?: own.takeIf { it.none(::hasTargets) }
+                ?: return@mapNotNull null
             val whole = inOrder(text)
             // cr 54: of its modes, those chosen (CR 700.2c, d)
             val chosen = splicedModes(id).mapNotNull { whole.modes?.options?.getOrNull(it) }
@@ -270,6 +272,17 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             Spliceable(id, c.name ?: "", m, added, whole.modes,
                 other = c.abilities.filter { it.origin is AbilityOrigin.Printed && it.ability !is Ability.Spell }.map { it.ability })
         }
+    }
+
+    // cr 58
+    /** Whether something in [text] targets: itself, a mode of it, or an ability it makes (a "When you do" trigger, one it gives). */
+    private fun hasTargets(text: Instructions): Boolean {
+        fun slots(e: kotlinx.serialization.json.JsonElement): Boolean = when (e) {
+            is kotlinx.serialization.json.JsonObject -> (e["targets"] as? kotlinx.serialization.json.JsonArray)?.isNotEmpty() == true || e.values.any(::slots)
+            is kotlinx.serialization.json.JsonArray -> e.any(::slots)
+            else -> false
+        }
+        return text.targets.isNotEmpty() || slots(kotlinx.serialization.json.Json.encodeToJsonElement(Instructions.serializer(), text))
     }
 
     fun spliceKey(card: ObjectId) = "splice:$card"
@@ -761,7 +774,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val none = Value.Fixed(0)
         // With the least value it asks for none
         val fromNone = s.slot.min == none || Costs.READS_ANNOUNCED in kotlinx.serialization.json.Json.encodeToString(Value.serializer(), s.slot.min)
-        Costs.READS_ANNOUNCED in written(s.slot.copy(min = none, max = s.slot.max.takeUnless { fromNone }, divided = s.slot.divided.takeUnless { fromNone }))
+        Costs.READS_ANNOUNCED in Targets.written(s.slot.copy(min = none, max = s.slot.max.takeUnless { fromNone }, divided = s.slot.divided.takeUnless { fromNone }))
     }
 
     /** Whether a rule about some spells, or what lets this be cast now, may hold with one X and not with another: X counts in its mana value on the Stack (CR 202.3e, 601.3a). */
@@ -1420,11 +1433,26 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         // Its targets depend on a choice announced after the modes (CR 601.2b, 601.2c)
         if (mode.instructions.announcedChoices.isNotEmpty()) return false
         val open = !xOnlyZero() && ((instructions.announced + mode.instructions.announced).any { it !in choices.announced } || Costs.mentionsX(contributions) && "X" !in choices.announced)
-        return mode.instructions.targets.any { slot ->
-            slot.perPlayer == null && !(open && Costs.READS_ANNOUNCED in written(slot)) && (slot.onlyIf?.let { holdsAsCast(it) } ?: true) && runCatching {
-                targetQuestion(SlotOf(slot.name, slot, null), null)?.let { it.options.size < it.min } ?: false
-            }.getOrDefault(false)
+        // jou chunk 05: the mode's targets are chosen together, one about another's or different from it only as it leaves enough (CR 601.2c), and so with the targets of
+        // the spell itself that the mode's are about
+        val own = mode.instructions.targets.map { SlotOf("${it.name}@mode", it, 0) }
+        val before = instructions.targets.map { SlotOf(it.name, it, null) }.filter { b -> own.none { it.slot.name == b.slot.name } && own.any { Targets.readsTargetsOf(it, b) } }
+        var slots = (before + own).filter { s -> s.slot.onlyIf?.let { holdsAsCast(it) } ?: true }
+        if (open) slots.filter { Costs.READS_ANNOUNCED in Targets.written(it.slot) }.let { unknown ->
+            slots = slots.filter { s -> s !in unknown && unknown.none { Targets.readsTargetsOf(s, it) } }
         }
+        if (slots.none { it.modePosition != null }) return false
+        return runCatching { !laterTargets(slots).canAllBeChosen() }.getOrDefault(false)
+    }
+
+    /** The targets of [slots], none chosen yet, as they limit each other ([arcanum.engine.action.LaterTargets]). */
+    private fun laterTargets(slots: List<SlotOf>): arcanum.engine.action.LaterTargets {
+        fun reading(p: PlayerId?, seen: Map<String, List<TargetRef>>) =
+            eval.with(eval.ctx.copy(slotPlayer = p, names = seen.entries.fold(eval.ctx.names) { n, (k, v) -> n.with(k, NamedValue.Targets(v)) }))
+        return arcanum.engine.action.LaterTargets(slots, playersFor = { f -> snap.state.playersFrom(player).filter { eval.matches(f, it) } },
+            options = { s, p, seen -> Targets.options(snap, reading(p, seen), itemId, if (isSpell) null else sourceId, s.slot).filterNot { ref ->
+                s.slot.distinctFrom.any { other -> ref in seen[other].orEmpty() } } },
+            evaluator = ::reading)
     }
 
     /** For modes of which one may be chosen: whether some available mode leaves the next question answerable. */
@@ -1450,8 +1478,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         if (open.isEmpty() || open.size == 1 && next is Question.Target) return null
         val announced = instructions.announced.all { it in choices.announced } && (!Costs.mentionsX(contributions) || "X" in choices.announced)
         for (s in open) {
-            val reads = written(s.slot)
-            if (!announced && Costs.READS_ANNOUNCED in reads || open.any { it.key != s.key && isAboutSlot(reads, it.slot.name) }) continue
+            val reads = Targets.written(s.slot)
+            if (!announced && Costs.READS_ANNOUNCED in reads || open.any { it.key != s.key && Targets.isAbout(reads, it.slot.name) }) continue
             // One for each of several players: each is asked in turn (CR 601.2c)
             s.slot.perPlayer?.let { f -> snap.state.playersFrom(player).filter { eval.matches(f, it) }.forEach { p -> untargeted(targetQuestion(s, p))?.let { return it } } }
             if (s.slot.perPlayer != null) continue
@@ -1465,16 +1493,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /** Whether a target slot still to come may have more to choose from the more is chosen for [q]: it is about the targets of [q]'s slot ("two target artifacts their controllers control"),
      * or for an optional cost about how many times one was paid. */
     fun opensLaterSlots(q: Question): Boolean = Targets.slots(instructions, choices.modes).any { s ->
-        s.key !in choices.targets && if (q is Question.Target) s.key != q.slot.key && isAboutSlot(written(s.slot), q.slot.slot.name) else "\"times-paid\"" in written(s.slot)
+        s.key !in choices.targets && if (q is Question.Target) s.key != q.slot.key && Targets.isAbout(Targets.written(s.slot), q.slot.slot.name) else "\"times-paid\"" in Targets.written(s.slot)
     }
 
-    /** What [slot] is about, serialized. */
-    private fun written(slot: arcanum.api.TargetSlot): String =
-        kotlinx.serialization.json.Json.encodeToString(arcanum.api.TargetSlot.serializer(), slot.copy(name = "", distinctFrom = emptyList()))
-
-    /** Whether the serialized [slot] is about the targets of the slot named [name] ([arcanum.api.Objects.Target], [arcanum.api.Players.Target]), or about whether some slots' are legal
-     * ([arcanum.api.Condition.TargetsLegal]). The name alone says nothing: "creature" is a card type too. */
-    private fun isAboutSlot(slot: String, name: String): Boolean = "\"slot\":\"$name\"" in slot || "\"slots\":[" in slot
+    /** jou chunk 05: whether what a slot still to come can target depends on the targets chosen for the open slot [key] (CR 601.2c): one of its candidates may leave none. */
+    fun laterSlotsRead(key: String): Boolean {
+        val slots = targetSlots()
+        val open = slots.firstOrNull { it.key == key.substringBefore(":") } ?: return false
+        return slots.any { it.key !in choices.targets && it.key != open.key && Targets.readsTargetsOf(it, open) }
+    }
 
     /** CR 601.2d: a divided amount with a single target in its slot goes all to that target, without asking. */
     fun wholeShares(): List<arcanum.engine.state.DividedShare> = targetSlots().mapNotNull { slot ->

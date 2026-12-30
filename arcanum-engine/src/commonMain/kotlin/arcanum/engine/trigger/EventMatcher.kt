@@ -323,7 +323,8 @@ internal object EventMatcher {
         is EventPattern.Transform -> (change as? Change.Face)?.takeIf { Meaning.Transformed in it.meanings && e.matches(pattern.objects, it.id) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))))) }.orEmpty()
         is EventPattern.TurnedFaceUp -> (change as? Change.Status)?.takeIf {
-            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.matches(pattern.objects, it.id)
+            // jou fixes: a permanent (CR 708.8): not a card in a hand drawn face down (CR 121.8)
+            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.board.state.obj(it.id)?.zone != arcanum.api.Zone.Hand && e.matches(pattern.objects, it.id)
         }?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))),
             // CR 702.37f, 702.168e: the X of the morph or disguise cost it was turned up for
             x = it.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) }.orEmpty()

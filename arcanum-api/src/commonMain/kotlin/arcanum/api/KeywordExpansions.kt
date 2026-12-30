@@ -118,7 +118,7 @@ object KeywordExpansions {
         // this card this way, you may cast it by paying [cost] rather than its mana cost."
         // war fixes: the reveal is its owner's choice as the card is drawn, and only that reveal triggers (linked abilities, CR 603.11, 607.2h)
         is Keyword.Miracle -> listOf(
-            Ability.Static(listOf(Mechanic.RevealFirstDraw), affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
+            Ability.Static(listOf(Mechanic.RevealFirstDraw()), affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
             Ability.Triggered(Trigger.On(EventPattern.Reveal(ObjectFilter.Is(Objects.Self), PlayerFilter.You, thisWay = true)),
                 Instructions(steps = listOf(Step.May(listOf(Step.Do(Effect.Cast(Objects.Self, PlayKind.Cast, cost = keyword.cost, caster = Players.You, keyword = Keyword.Miracle.Kind))), Players.You))),
                 functionsIn = listOf(Zone.Hand)))

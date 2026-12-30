@@ -75,7 +75,9 @@ internal object War {
     val SEARCH_IF_INSTEAD_SEARCH_REVEAL_HAND = Regex("""Search your library for (?:up to (\w+)|an?) (.+?)\. If (.+?), instead search your library for (?:up to (\w+)|an?) (.+?)\. Reveal (?:those cards|them|it|that card), put (?:them|it) into your hand, then shuffle\.""")
     // war fixes: God-Eternal Kefnet: "You may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery
     // card this way, …" (a static ability and the triggered ability linked to it, one paragraph)
-    val REVEAL_FIRST_DRAW_THEN = Regex("""You may reveal the first card you draw each turn as you draw it\. (Whenever you reveal .+)""")
+    // jou chunk 05: also "Reveal the first card you draw on each of your turns. Whenever you reveal a land card this way, … . Whenever you reveal a nonland card
+    // this way, …" (every trigger after it is linked to it)
+    val REVEAL_FIRST_DRAW_THEN = Regex("""(You may reveal the first card you draw each turn as you draw it|Reveal the first card you draw on each of your turns)\. (Whenever you reveal .+)""")
     // war fixes: God-Eternal Kefnet's trigger: "you reveal an instant or sorcery card this way"
     val YOU_REVEAL_THIS_WAY = Regex("""you reveal an? (.+?) this way""")
     // war fixes: God-Eternal Kefnet: "copy that card and you may cast the copy." (a copy of the event's card, made where it is)

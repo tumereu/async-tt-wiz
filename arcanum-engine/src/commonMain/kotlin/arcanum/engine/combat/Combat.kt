@@ -407,9 +407,9 @@ internal object Combat {
         data class Fixed(val assignments: List<Assignment>) : Plan
         data class Choice(
             val amount: Int, val among: List<TargetRef>, val lethal: List<Share>, val trampleTo: TargetRef?, val suggested: List<Share>,
-            // mom
-            /** "As though it weren't blocked": all the damage to this one is also legal (CR 510.1c). */
-            val allTo: TargetRef? = null,
+            // mom, cr 58
+            /** "As though it weren't blocked": what is also legal, besides a division among [among] (CR 510.1c). */
+            val unblocked: Decision.AsUnblocked? = null,
             /** The only other legal division, when the creature's own assignment would be fixed. */
             val only: List<Share>? = null,
             // cr 33
@@ -458,21 +458,35 @@ internal object Combat {
         val helpers = SharedLethal.helpers(snap, later, by)
         val plan = ownAssignmentOf(snap, id, assigned, helpers)
         // mom: "you may have it assign its combat damage as though it weren't blocked": a blocked attacker may instead give all of it to what
-        // it attacks (CR 510.1c)
+        // it attacks (CR 510.1b, c); cr 58, CR 702.19c: with trample over planeswalkers, all but the attacked planeswalker's loyalty to its controller
         val attack = snap.state.combat!!.attackers.firstOrNull { it.id == id }?.takeIf { it.blocked && has(snap, id, Mechanic.AssignsDamageAsThoughUnblocked) }
             ?: return plan
         val target = struck(snap, attack) ?: return plan
         val n = amount(snap, id)
         // cr 51: another tramples over what it blocks with this one's damage
-        if (!SharedLethal.completes(snap, assigned + Assignment(id, target, n), helpers, by)) return plan
+        if (n <= 0 || !SharedLethal.completes(snap, assigned + Assignment(id, target, n), helpers, by)) return plan
+        val walker = trampledWalker(snap, attack)
+        val least = unblockedTargets(snap, attack).map { t ->
+            Share(t, if (walker != null && t == TargetRef.Object(walker)) SharedLethal.least(snap, id, walker, assigned, helpers, blocker = false, walker = true) else 0) }
+        // (its own way may not do, when another tramples over that planeswalker with this one's damage)
+        fun stands(shares: List<Share>) = SharedLethal.completes(snap, assigned + shares.filter { it.amount > 0 }.map { Assignment(id, it.target, it.amount) }, helpers, by)
+        val all = listOf(Share(target, n))
         return when (plan) {
-            is Plan.Choice -> plan.copy(among = (plan.among + target).distinct(), allTo = target)
+            is Plan.Choice -> plan.copy(unblocked = Decision.AsUnblocked(least, only = plan.trampleTo == null), suggested = plan.suggested.takeIf(::stands) ?: all)
             is Plan.Fixed -> {
                 val own = plan.assignments.map { Share(it.target, it.amount) }
-                Plan.Choice(n, (own.map { it.target } + target).distinct(), emptyList(), null, own.ifEmpty { listOf(Share(target, n)) }, allTo = target, only = own)
+                val lethal = own.mapNotNull { s -> (s.target as? TargetRef.Object)?.let { Share(it, SharedLethal.least(snap, id, it.id, assigned, helpers)) } }
+                Plan.Choice(n, own.map { it.target }, lethal + least.dropLast(1).filter { l -> own.none { it.target == l.target } }, null,
+                    own.takeIf { it.isNotEmpty() && stands(it) } ?: all, Decision.AsUnblocked(least, only = true), only = own)
             }
         }
     }
+
+    // cr 58
+    /** Who [attack]'s damage goes to as though it weren't blocked, in the order they get it: what it attacks (CR 510.1b), and with trample over
+     * planeswalkers then the planeswalker's controller (CR 702.19c). */
+    fun unblockedTargets(snap: Snapshot, attack: Attacker): List<TargetRef> = listOfNotNull(struck(snap, attack),
+        trampledWalker(snap, attack)?.let { snap.board.controller(it) }?.let { TargetRef.Player(it) })
 
     private fun ownAssignmentOf(snap: Snapshot, id: ObjectId, assigned: List<Assignment>, helpers: List<SharedLethal.Helper>): Plan {
         val s = snap.state
@@ -561,8 +575,8 @@ internal object Combat {
         }
         // CR 702.22j, k: banding gives the assignment to the other player
         val player = assigner(snap, next)
-        val decision = Decision.Divide(decisionId(recorder.state, player, "combat-damage:$next"), player, next, plan.amount, plan.among,
-            minEach = 0, lethal = plan.lethal, suggested = plan.suggested)
+        val decision = Decision.Divide(decisionId(recorder.state, player, "combat-damage:$next"), player, next, plan.amount,
+            (plan.among + plan.unblocked?.least.orEmpty().map { it.target }).distinct(), minEach = 0, lethal = plan.lethal, suggested = plan.suggested, unblocked = plan.unblocked)
         return Progress.Waiting(Pending(decision, Continuation.TurnBased(action)))
     }
 
@@ -575,24 +589,24 @@ internal object Combat {
         val snap = Snapshot(recorder.state)
         val plan = assignmentOf(snap, source, action.assigned, action.attackers.drop(1)) as? Plan.Choice ?: throw IllegalStateException("No choice for $source")
         val shares = (answer as? Answer.Division)?.shares ?: throw IllegalArgumentException("Expected a division of damage")
-        require(shares.all { it.target in plan.among && it.amount >= 0 }) { "Damage goes only to ${plan.among}" }
+        val among = (plan.among + plan.unblocked?.least.orEmpty().map { it.target }).distinct()
+        require(shares.all { it.target in among && it.amount >= 0 }) { "Damage goes only to $among" }
         require(shares.map { it.target }.distinct().size == shares.size) { "Each one once" }
         require(shares.sumOf { it.amount } == plan.amount) { "Assign all ${plan.amount} damage" }
         val given = shares.filter { it.amount > 0 }
-        // mom: all of it to what it attacks, as though it weren't blocked (CR 510.1c); else its own assignment
-        if (plan.allTo != null && given == listOf(Share(plan.allTo, plan.amount))) {
-            return continueAssigning(recorder, action.copy(assigned = action.assigned + Assignment(source, plan.allTo, plan.amount), attackers = action.attackers.drop(1)))
-        }
-        plan.only?.let { only -> require(given.toSet() == only.filter { it.amount > 0 }.toSet()) { "Damage as assigned: $only, or all to ${plan.allTo}" } }
-        if (plan.allTo != null && plan.allTo != plan.trampleTo && plan.allTo != plan.walker) require(given.none { it.target == plan.allTo }) { "All the damage or none to ${plan.allTo}" }
-        plan.walker?.let { w ->
-            val blockersLethal = plan.lethal.all { l -> l.target == w || shares.filter { it.target == l.target }.sumOf { it.amount } >= l.amount }
-            require(given.none { it.target == w } || blockersLethal) { "Trample over planeswalkers: the planeswalker gets damage only after lethal damage to each blocker (CR 702.19c)" }
-        }
-        plan.trampleTo?.let { defender ->
-            val toDefender = shares.filter { it.target == defender }.sumOf { it.amount }
-            val allLethal = plan.lethal.all { l -> shares.filter { it.target == l.target }.sumOf { it.amount } >= l.amount }
-            require(toDefender == 0 || allLethal) { "Trample: the defender gets damage only after lethal damage to each blocker (CR 702.19b)" }
+        // mom: as though it weren't blocked (CR 510.1c); else its own assignment
+        if (plan.unblocked?.allows(given) != true) {
+            plan.only?.let { only -> require(given.toSet() == only.filter { it.amount > 0 }.toSet()) { "Damage as assigned: $only, or all past the blockers" } }
+            require(given.all { it.target in plan.among }) { "All the damage or none past the blockers" }
+            plan.walker?.let { w ->
+                val blockersLethal = plan.lethal.all { l -> l.target == w || shares.filter { it.target == l.target }.sumOf { it.amount } >= l.amount }
+                require(given.none { it.target == w } || blockersLethal) { "Trample over planeswalkers: the planeswalker gets damage only after lethal damage to each blocker (CR 702.19c)" }
+            }
+            plan.trampleTo?.let { defender ->
+                val toDefender = shares.filter { it.target == defender }.sumOf { it.amount }
+                val allLethal = plan.lethal.all { l -> shares.filter { it.target == l.target }.sumOf { it.amount } >= l.amount }
+                require(toDefender == 0 || allLethal) { "Trample: the defender gets damage only after lethal damage to each blocker (CR 702.19b)" }
+            }
         }
         val assignments = shares.filter { it.amount > 0 }.map { Assignment(source, it.target, it.amount) }
         // cr 51, CR 510.1e: the total has to be legal once the rest have assigned theirs

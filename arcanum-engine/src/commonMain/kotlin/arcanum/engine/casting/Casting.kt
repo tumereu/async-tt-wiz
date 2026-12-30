@@ -220,6 +220,12 @@ internal object Casting {
         return advance(recorder, continuation.copy(choices = choices), start)
     }
 
+    // jou fixes
+    /** Whether the open cast or activation [open] can still be taken back: not once its payment, stopped by a question, showed a player a card from a
+     * library (a mana ability that has resolved draws one, CR 605.3b, 734.1). One drawn while a spell is being cast or another ability activated is
+     * face down (CR 121.8): taken back, it is on top of the library again, seen by nobody. */
+    fun canCancel(open: Continuation.Announcing): Boolean = open.choices.paying?.seen != true
+
     /** [Input.Cancel]: [player] takes back their open cast or activation, everything it did, last first (CR 601.2,
      * D58). Only the player casting or activating it may. */
     fun cancel(recorder: Recorder, continuation: Continuation, player: arcanum.engine.state.PlayerId): Progress {

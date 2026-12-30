@@ -44,7 +44,7 @@ class WarFixesTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
-        Ability.Static(listOf(Mechanic.RevealFirstDraw), affects = Affected.Players(Players.You)),
+        Ability.Static(listOf(Mechanic.RevealFirstDraw()), affects = Affected.Players(Players.You)),
         triggered(Trigger.On(EventPattern.Reveal(or(instant, ObjectFilter.Type(arcanum.api.CardType.Sorcery)), PlayerFilter.You, thisWay = true)),
             doing(Effect.CopyCard(Objects.EventObject(EventRole.Object), owner = Players.You, bind = "copy")),
             Step.May(listOf(doing(Effect.Cast(Objects.Bound("copy"), PlayKind.Cast, caster = Players.You,

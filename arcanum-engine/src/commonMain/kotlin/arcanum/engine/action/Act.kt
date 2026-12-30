@@ -131,6 +131,13 @@ internal class Producing(val source: ObjectId) {
 internal class Act(val recorder: Recorder, val asker: Asker) {
     val state: GameState get() = recorder.state
 
+    // jou fixes
+    /** CR 121.8: how many spells are being cast and abilities activated right now, one while another's costs are paid: a card drawn meanwhile is
+     * kept face down in its owner's hand until all of them are cast or activated ([Actions.turnUpDrawn]). */
+    var underway: Int = 0
+    /** The cards drawn since and kept face down, in the order drawn. */
+    val drawnFaceDown: MutableList<DrawnFaceDown> = mutableListOf()
+
     /** Keys of the replacements whose "instead" instructions are running: they don't apply to their own events (CR 614.5). */
     val replacing: MutableSet<String> = mutableSetOf()
     // hob

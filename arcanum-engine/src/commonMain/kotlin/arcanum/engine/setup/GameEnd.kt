@@ -199,6 +199,7 @@ internal object GameEnd {
             is Continuation.TurnBased -> when (val a = c.action) {
                 is TurnAction.CleanupDiscard -> a.answers
                 is TurnAction.Untap -> a.answers
+                is TurnAction.UnspentMana -> a.answers
                 is TurnAction.CombatDamage, is TurnAction.Skip -> emptyList()
             }
             is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> emptyList()
@@ -221,6 +222,7 @@ internal object GameEnd {
         is Continuation.TurnBased -> when (val a = c.action) {
             is TurnAction.CleanupDiscard -> c.copy(action = a.copy(answers = given))
             is TurnAction.Untap -> c.copy(action = a.copy(answers = given))
+            is TurnAction.UnspentMana -> c.copy(action = a.copy(answers = given))
             is TurnAction.CombatDamage, is TurnAction.Skip -> c
         }
         is Continuation.Announcing, is Continuation.Setup, is Continuation.Loop -> c

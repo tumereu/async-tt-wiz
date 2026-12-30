@@ -218,14 +218,17 @@ internal object FraPhrases {
     private val YOU_DISCARD_SELF = Regex("""you discard (.+)""")
     private val ATTACKS_A_PLAYER_ALONE = Regex("""(a creature you control) attacks a player alone""")
 
-    private val OPPONENT_CASTS_SPELL_WITH = Regex("""an opponent casts an? (spell with .+)""")
+    private val PLAYER_CASTS_SPELL_WITH = Regex("""(an opponent|a player) casts an? (spell with .+)""")
     private val BEGINNING_OF_EACH_OPPONENTS_DRAW = Regex("""the beginning of each opponent's draw step""")
 
     fun event(text: String, self: Set<String>): EventPattern? {
         // fra chunk 01: "you cast this spell" (CR 603.6: it triggers from the Stack)
         if (text == "you cast this spell") return EventPattern.Cast(ObjectFilter.Is(Objects.Self), PlayerFilter.You)
         // fra chunk 05: "an opponent casts a spell with mana value 2 or less"
-        OPPONENT_CASTS_SPELL_WITH.matchEntire(text)?.let { m -> return EventPattern.Cast(Filters.noun(m.groupValues[1]) ?: return null, PlayerFilter.Opponent) }
+        // jou chunk 05: "a player casts a spell with mana value 3 or less" (this object's controller too)
+        PLAYER_CASTS_SPELL_WITH.matchEntire(text)?.let { m ->
+            return EventPattern.Cast(Filters.noun(m.groupValues[2]) ?: return null, if (m.groupValues[1] == "a player") PlayerFilter.Any else PlayerFilter.Opponent)
+        }
         // fra chunk 08: "the beginning of each opponent's draw step"
         if (BEGINNING_OF_EACH_OPPONENTS_DRAW.matches(text)) return EventPattern.StepBegins(arcanum.api.TurnStep.Draw, PlayerFilter.Opponent)
         // fra chunk 05: "you activate a loyalty ability", "an opponent activates a loyalty ability" (CR 606)

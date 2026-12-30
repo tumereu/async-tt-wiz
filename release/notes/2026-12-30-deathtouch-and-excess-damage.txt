@@ -1,0 +1,1 @@
+3: Damage from a creature with deathtouch now counts as lethal when the excess damage of the other creatures in that combat is worked out.

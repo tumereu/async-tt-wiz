@@ -1,0 +1,1 @@
+3: A card exiled until a creature leaves the battlefield now returns when that creature's owner leaves the game, even if the creature was phased out.

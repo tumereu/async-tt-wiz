@@ -16,6 +16,7 @@ import arcanum.api.Effect
 import arcanum.api.Instructions
 import arcanum.api.Keyword
 import arcanum.api.Mechanic
+import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayKind
@@ -121,20 +122,16 @@ class DungeonRoomWordingsTest {
     )
 
     // CR 309.4c, 701.9a, 701.21a: "Discard a card and sacrifice a creature, an artifact, and a land." The discard, then three different
-    // permanents chosen (each choice excludes the ones before it) and sacrificed at once
+    // permanents, one for each, chosen together (CR 609.3: as many as can be) and sacrificed at once
     @Test
     fun discardAndSacrificeOneOfEach() {
-        fun yours(type: CardType, vararg earlier: String) = ObjectFilter.And(listOf(type(type), ObjectFilter.ControlledBy(PlayerFilter.You)) +
-            earlier.map { ObjectFilter.Not(ObjectFilter.Is(bound(it))) })
-        fun choose(bind: String, filter: ObjectFilter) =
-            Step.Choose(Choice.Objects(filter, min = Value.Fixed(1), max = Value.Fixed(1)), bind = bind, chooser = Players.You)
         assertEquals(
             listOf(Instructions(steps = listOf(
                 Step.Do(Effect.Discard(Players.You, Value.Fixed(1), filter = ObjectFilter.Any)),
-                choose("sacrificed1", yours(CardType.Creature)),
-                choose("sacrificed2", yours(CardType.Artifact, "sacrificed1")),
-                choose("sacrificed3", yours(CardType.Land, "sacrificed1", "sacrificed2")),
-                Step.Do(Effect.Sacrifice(Objects.Union(listOf(bound("sacrificed1"), bound("sacrificed2"), bound("sacrificed3"))))),
+                Step.Choose(Choice.Objects(ObjectFilter.And(listOf(ObjectFilter.Category(ObjectCategory.Permanent), ObjectFilter.ControlledBy(PlayerFilter.Is(Players.You)))),
+                    min = Value.Fixed(3), max = Value.Fixed(3), oneEach = listOf(type(CardType.Creature), type(CardType.Artifact), type(CardType.Land))),
+                    bind = "sacrificed", chooser = Players.You),
+                Step.Do(Effect.Sacrifice(bound("sacrificed"))),
             ))),
             rooms("Gloomwater Warren", "Forgotten Pit" to "Discard a card and sacrifice a creature, an artifact, and a land."),
         )

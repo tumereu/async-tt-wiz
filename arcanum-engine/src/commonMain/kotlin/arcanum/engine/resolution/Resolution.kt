@@ -402,11 +402,11 @@ internal object Resolution {
         val meaning = if (fizzled) Meaning.Fizzled else Meaning.Resolved
         // reaudit cr 13, CR 112.2: its controller as it resolves, and what it does as theirs (before it leaves the Stack)
         val cause = causeOf(act, item)
-        // cr 50, CR 725.1b: the spell that ended the turn is exiled with everything else on the Stack: none of its later instructions (cipher, epic, paradigm)
+        // cr 50, CR 725.1b: the spell that ended the turn has been exiled with everything else on the Stack ([Effect.EndTurn]): none of its later instructions (cipher, epic, paradigm)
         // are followed, and nothing it does as it finishes resolving (an Adventure, an Omen, the graveyard) happens
-        if (!fizzled && act.state.turn.endingTurn && item.kind == StackItemKind.Spell && act.state.obj(item.id) != null) {
+        if (!fizzled && act.state.turn.endingTurn && item.kind == StackItemKind.Spell) {
             act.record(Change.StackItemRemoved(item, null, listOf(meaning)))
-            Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(Meaning.Exiled))))
+            if (act.state.obj(item.id) != null) Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Exile, meanings = listOf(Meaning.Exiled))))
             return
         }
         // CR 702.50a: epic's spell abilities, the last of the spell's instructions

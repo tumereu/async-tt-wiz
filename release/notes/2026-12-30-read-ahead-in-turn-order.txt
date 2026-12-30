@@ -1,0 +1,1 @@
+3: When Sagas with read ahead enter together, players choose their chapters in turn order.

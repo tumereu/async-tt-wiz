@@ -1556,16 +1556,11 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, counters = counters), postBind = "put")))
         }
         // "Sacrifice a creature, an artifact, and a land." (one of each, sacrificed at once, CR 701.21a): three different permanents,
-        // an artifact creature counting as one of them only (each choice excludes the ones before it)
+        // an artifact creature counting as one of them only
         MechanicWordings.SACRIFICE_LIST.matchEntire(sentence)?.let { m ->
             val nouns = m.groupValues[1].split(LazyRegexes.AND_LIST).map { it.removeArticle() }
-            val binds = nouns.indices.map { "sacrificed${it + 1}" }
-            val chooses = nouns.zip(binds).mapIndexed { n, (noun, bind) ->
-                val earlier = binds.take(n).map { ObjectFilter.Not(ObjectFilter.Is(Objects.Bound(it))) }
-                Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You), *earlier.toTypedArray()),
-                    Value.Fixed(1), Value.Fixed(1)), bind = bind, chooser = Players.You)
-            }
-            return chooses + Step.Do(Effect.Sacrifice(Objects.Union(binds.map { Objects.Bound(it) })))
+            // cr 57, CR 609.3, 101.3: chosen together, one for each noun, as many as can be
+            return listOf(gtcOneOfEach(nouns, Players.You, "sacrificed") ?: return null, Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
         }
         // "Discard a card and sacrifice a creature, an artifact, and a land." (the discard, then the sacrifice)
         MechanicWordings.DISCARD_AND_SACRIFICE.matchEntire(sentence)?.let { m ->

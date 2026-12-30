@@ -36700,7 +36700,6 @@ internal class Sentences(
         // neo chunk 06: "Enchanted land is a 3/3 red Spirit creature with haste. It's still a land." (layers 4, 5, 6, 7b; "still a land" keeps its
         // other types, CR 205.1b, [OracleParser.stillA]; without it the creature type replaces them, CR 205.1a)
         Neo.ATTACHED_IS_CREATURE.matchEntire(line)?.let { m ->
-            if (!Rtr.ATTACHED_SUBJECT.matches(m.groupValues[1])) return@let
             return Ability.Static(gtcBecomes(m.groupValues[2], attached) ?: return@let, affects = Affected.Objects(attached))
         }
         // neo chunk 06: "If enchanted land would be destroyed, instead sacrifice this Aura and that land gains indestructible until end of turn." (a

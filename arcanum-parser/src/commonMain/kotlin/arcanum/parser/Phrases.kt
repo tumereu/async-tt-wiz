@@ -2052,8 +2052,9 @@ internal object Conditions {
                 Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt()))
         }
         // blb chunk 12: "Kitsa's power is 3 or greater"
-        SELF_POWER_AT_LEAST.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let { m ->
-            return Condition.ObjectMatches(Objects.Self, ObjectFilter.Power(Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt())))
+        // m14 chunk 01: also "enchanted creature's power is 4 or greater"
+        SELF_POWER_AT_LEAST.matchEntire(text)?.let { m -> tappedSubject(m.groupValues[1], self)?.let { it to m } }?.let { (of, m) ->
+            return Condition.ObjectMatches(of, ObjectFilter.Power(Comparison.AtLeast, Value.Fixed(m.groupValues[2].toInt())))
         }
         // blb chunk 11: "another creature entered the battlefield under your control this turn" (looks back over the turn)
         if (text == "another creature entered the battlefield under your control this turn")

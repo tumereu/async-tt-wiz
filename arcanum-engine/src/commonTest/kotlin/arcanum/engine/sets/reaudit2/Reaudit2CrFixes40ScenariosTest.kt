@@ -187,10 +187,10 @@ class Reaudit2CrFixes40ScenariosTest {
         bob.castsWithoutCosts(annexation, target = grotto)
         playOut()
         assertEquals(bob.id, view()[card(grotto)]!!.controller)
-        assertEquals(listOf(bob), lookers())
-        // no permanent, so nobody controls it (CR 400.7)
+        // CR 406.3: who was allowed to look at it goes on, though the permission is Bob's now and nobody's once the land has left
+        assertEquals(listOf(alice, bob), lookers())
         move(grotto, Zone.Graveyard)
-        assertEquals(emptyList(), lookers())
+        assertEquals(listOf(alice, bob), lookers())
     }
 
     // ---- 10. Backup grants nothing a copy effect added (CR 702.165c, 707.9a)

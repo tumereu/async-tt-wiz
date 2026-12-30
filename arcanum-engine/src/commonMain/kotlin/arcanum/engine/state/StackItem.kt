@@ -175,6 +175,9 @@ data class ObjectSnapshot(
     // ori sweep
     /** A spell that couldn't be copied ([arcanum.api.Mechanic.CantBeCopied], CR 707.10, 608.2h). */
     val cantBeCopied: Boolean = false,
+    // cr 61
+    /** Its base power when that wasn't its power (CR 208.4b, 608.2h): effects or counters modified it; null: the power of its [characteristics]. */
+    val basePower: Int? = null,
 ) {
     /** This with its part in the combat of [state], the one it was seen in (CR 506.4): whether it was attacking (alone), blocking, blocked or unblocked. */
     internal fun inCombatOf(state: GameState): ObjectSnapshot {
@@ -196,8 +199,8 @@ data class ObjectSnapshot(
 }
 
 /** The statuses of [o] an [ObjectSnapshot] keeps: all but those of copying and merging, which its characteristics show, and when it last
- * transformed, which nothing asks once it has left (CR 701.27g). */
+ * transformed (CR 701.27g) and who may go on looking at it (CR 406.3), which nothing asks once it has left. */
 internal fun snapshotStatuses(o: GameObject): List<ObjectStatus> =
     if (o.statuses.isEmpty()) o.statuses
     else o.statuses.filter { it !is ObjectStatus.Merged && it !is ObjectStatus.FixedCopies && it !is ObjectStatus.GainedInCopying && it !is ObjectStatus.FaceParts &&
-        it !is ObjectStatus.LastTransformed }
+        it !is ObjectStatus.LastTransformed && it !is ObjectStatus.LookedAtBy }

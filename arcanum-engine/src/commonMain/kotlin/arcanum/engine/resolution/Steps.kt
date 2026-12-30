@@ -800,7 +800,7 @@ internal object Steps {
             objects is Objects.Each || objects is Objects.Where || objects is Objects.Except || objects is Objects.Union || objects is Objects.Random
         fun nonePermanent(objects: Objects) = scope.affected(objects).none { state.obj(it)?.zone == arcanum.api.Zone.Battlefield }
         return when (val effect = (actions.singleOrNull() as? Step.Do)?.effect) {
-            is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { state.obj(it) != null }
+            is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { Casts.canBeOnStack(state, it) }
             is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
             is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).none { state.obj(it) != null || it in state.stackItems }
             is Effect.Destroy -> nonePermanent(effect.objects)

@@ -12,6 +12,7 @@ import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.cardsSeen
+import arcanum.engine.state.lookedAtBy
 import arcanum.engine.state.mergedAbove
 import arcanum.engine.state.mergedBelow
 import arcanum.engine.view.View
@@ -43,6 +44,8 @@ internal object Knowledge {
         o.faceDown && o.zone == Zone.Command -> o.owner == player
         // CR 702.143a: its owner may look at a foretold card
         o.faceDown && arcanum.engine.foretell.Foretell.mayLook(o, player) -> true
+        // cr 61, CR 406.3: one once allowed to look at it
+        o.faceDown && o.zone == Zone.Exile && player in o.lookedAtBy -> true
         else -> false
     }
 
@@ -203,26 +206,44 @@ internal object Knowledge {
         return now.filter { (id, _) -> state.obj(id)?.zone != Zone.Library || id in then }
     }
 
-    private fun looks(state: GameState, view: View): List<Pair<ObjectId, PlayerId?>> {
+    /** Who may look at what ([lookable]); [ending]: only by what may stop applying to them: a static ability, an effect that ends, "the player who controls …". */
+    private fun looks(state: GameState, view: View, ending: Boolean = false): List<Pair<ObjectId, PlayerId?>> {
+        fun reads(applied: arcanum.engine.view.AppliedMechanic, m: Mechanic.MayLookAt) = !ending || m.by != null ||
+            applied.effect?.let { state.effects[it] }?.duration != arcanum.api.Duration.Indefinitely
         val board = arcanum.engine.query.ViewBoard(state, view)
         val toPlayers = view.players.values.flatMap { p ->
             p.mechanics.flatMap { applied ->
-                val m = applied.mechanic as? Mechanic.MayLookAt ?: return@flatMap emptyList()
+                val m = (applied.mechanic as? Mechanic.MayLookAt)?.takeIf { reads(applied, it) } ?: return@flatMap emptyList()
                 val e = arcanum.engine.query.Evaluator(board, arcanum.engine.query.Context(applied.controller, applied.source, applied.names, affectedPlayer = p.id))
                 e.objects(m.objects).map { it to (if (m.reveal) null else p.id) }
             }
         }
         val toObjects = view.objects.values.flatMap { o ->
             o.mechanics.flatMap { applied ->
-                val m = applied.mechanic as? Mechanic.MayLookAt ?: return@flatMap emptyList()
+                val m = (applied.mechanic as? Mechanic.MayLookAt)?.takeIf { reads(applied, it) } ?: return@flatMap emptyList()
                 if (m.reveal) listOf(o.id to null) else lookers(state, board, applied, m).map { o.id to it }
             }
         }
         return (toPlayers + toObjects).filter { state.obj(it.first) != null }.distinct()
     }
 
+    // cr 61
+    /** CR 406.3: once a player is allowed to look at a card exiled face down, they may go on looking at it until it leaves exile, "even if the instruction allowing the
+     * player to do so no longer applies": kept with the card ([arcanum.engine.state.ObjectStatus.LookedAtBy]) before anything can end that permission, but for one
+     * an effect gives the same players for as long as the game lasts. */
+    fun keepLooking(recorder: arcanum.engine.change.Recorder) {
+        val state = recorder.state
+        if (state.exile.none { state.obj(it)?.faceDown == true }) return
+        looks(state, arcanum.engine.casting.Snapshot(state).view, ending = true).groupBy({ it.first }, { it.second }).forEach { (id, lookers) ->
+            val o = state.obj(id)?.takeIf { it.zone == Zone.Exile && it.faceDown } ?: return@forEach
+            val all = (o.lookedAtBy + lookers.filterNotNull()).distinct()
+            arcanum.engine.change.Changes.status(state, id, arcanum.engine.state.ObjectStatus.LookedAtBy.KEY,
+                arcanum.engine.state.ObjectStatus.LookedAtBy(all).takeIf { all.isNotEmpty() })?.let(recorder::record)
+        }
+    }
+
     /** cr 40: who may look at the card [m] is given to ([Mechanic.MayLookAt.by]). "The player who controls the permanent that exiled this card"
-     * (CR 702.75a) is nobody once that permanent has left the battlefield: it is a new object then (CR 400.7). */
+     * (CR 702.75a) is nobody once that permanent has left the battlefield: it is a new object then (CR 400.7); those it was go on looking ([keepLooking]). */
     private fun lookers(state: GameState, board: arcanum.engine.query.Board, applied: arcanum.engine.view.AppliedMechanic, m: Mechanic.MayLookAt): List<PlayerId> {
         val by = m.by ?: return listOf(applied.controller)
         if (by == Players.ControllerOf(Objects.Self) && applied.source?.let { state.obj(it) } == null) return emptyList()

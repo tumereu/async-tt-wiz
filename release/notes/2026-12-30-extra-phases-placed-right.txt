@@ -1,0 +1,1 @@
+3: Rules fix: extra combat, beginning and upkeep phases made during the end step now happen before the next turn, and effects that add phases only to your own turn or after a main phase no longer add them at other times.

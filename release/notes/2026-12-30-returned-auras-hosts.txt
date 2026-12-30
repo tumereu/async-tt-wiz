@@ -1,0 +1,1 @@
+3: Rules fix: Auras returned to the battlefield together are attached in turn order, and a permanent entering as a copy of an Aura can only be attached to what that Aura could enchant.

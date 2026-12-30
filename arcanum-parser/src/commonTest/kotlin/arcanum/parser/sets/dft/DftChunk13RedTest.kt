@@ -86,7 +86,9 @@ class DftChunk13RedTest {
         """,
     ) parsesTo abilities(
         spell(
-            Step.Repeat(n(2), listOf(doing(Effect.ExtraCombat()))),
+            // CR 500.8: only after a main phase under way
+            Step.If(Condition.Or(listOf(Condition.StepIs(TurnStep.PrecombatMain), Condition.StepIs(TurnStep.PostcombatMain))),
+                then = listOf(Step.Repeat(n(2), listOf(doing(Effect.ExtraCombat()))))),
             doing(Effect.CreateDelayedTrigger(stepBegins(TurnStep.BeginningOfCombat, PlayerFilter.Any),
                 Instructions(steps = listOf(untapIt(Objects.Each(and(creature, ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any))))))),
                 duration = Duration.EndOfTurn, repeats = true)),

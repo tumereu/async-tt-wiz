@@ -532,7 +532,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // reaudit cr 01: the one defending against it as it began attacking a planeswalker or battle, also once that was removed from
             // combat (CR 802.2a)
             attackers.mapNotNull { id -> state.combat?.attackers?.firstOrNull { it.id == id } ?: attackedBefore(id) }
-                .mapNotNull { it.defender ?: arcanum.engine.combat.Battles.defender(state, ::controllerOf, it.target) }.distinct()
+                .mapNotNull { it.defender ?: arcanum.engine.combat.Battles.defender(state, board, it.target) }.distinct()
         }
         // mom: the player protecting each battle (CR 310.8)
         is Players.ProtectorOf -> objects(players.battles).mapNotNull { state.obj(it)?.protector }.distinct()

@@ -32981,11 +32981,13 @@ internal class Sentences(
         // their card types, CR 205.1a, unless "They're still lands." follows)
         // dom chunk 03: Sylvan Awakening, "… become 2/2 Elemental creatures with reach, indestructible, and haste until your next turn" (the creature
         // types and abilities too, CR 205.1a, 613.1d, 613.1f; until that player's next turn begins, CR 611.2b)
+        // ths chunk 03: Anthousa, "up to three target lands you control each become 2/2 Warrior creatures until end of turn" (the targets, CR 601.2c)
         Dmr.BECOME_PT_CREATURES_UNTIL_EOT.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1]) ?: return null
             val duration = if (m.groupValues[6] == "your next turn") arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn
-            return listOf(Step.Do(Effect.ApplyMechanics(dmrBecomePtCreatures(m.groupValues[2], m.groupValues[3], m.groupValues[4], m.groupValues[5]) ?: return null,
-                Affected.Objects(Objects.Each(filter)), duration)))
+            val mechanics = dmrBecomePtCreatures(m.groupValues[2], m.groupValues[3], m.groupValues[4], m.groupValues[5]) ?: return null
+            val objects = if (m.groupValues[1].endsWith(" each")) ltrTarget(m.groupValues[1].removeSuffix(" each").replaceFirstChar { it.lowercase() }, context)
+                else Filters.noun(m.groupValues[1])?.let { Objects.Each(it) }
+            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(objects ?: return null), duration)))
         }
         // dmr chunk 06: "they return a permanent they control to its owner's hand." (that player chooses one as it resolves, CR 608.2d)
         Dmr.RETURNS_A_PERMANENT_THEY_CONTROL.matchEntire(sentence)?.let { m ->

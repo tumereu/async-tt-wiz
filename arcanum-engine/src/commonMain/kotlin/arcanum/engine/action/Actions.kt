@@ -2638,7 +2638,8 @@ internal object Actions {
     }
 
     /** war fixes: [card], just drawn into [player]'s hand ([drawn]: the card as it was in the library), as it is drawn: if it's the first card
-     * they draw in this turn, each [Mechanic.RevealFirstDraw] that applies reveals it, if they choose to (CR 701.20a, 701.20c), as that
+     * they draw in this turn, each [Mechanic.RevealFirstDraw] that applies reveals it, if they choose to (CR 701.20a, 701.20c; jou: without
+     * asking when it is mandatory, and one of their own turns only not in another player's), as that
      * ability's object's reveal ([arcanum.engine.change.CausedBy.source]: only that object's "Whenever you reveal … this way" triggers on it,
      * CR 607.2h): the card's own, working in the hand (miracle, CR 702.94a), then those on the player (God-Eternal Kefnet). A draw outside a
      * turn (the opening hand, CR 103.5) or one a replacement sent elsewhere reveals nothing. Each is asked as a yes or no about the card as it
@@ -2649,14 +2650,16 @@ internal object Actions {
         if (act.state.turn.number < 1 || act.state.obj(card)?.zone != Zone.Hand) return
         val view = act.view()
         val own = view[card]?.characteristics?.abilities.orEmpty().mapNotNull { it.ability as? arcanum.api.Ability.Static }
-            .filter { it.functionsIn?.contains(Zone.Hand) == true && Mechanic.RevealFirstDraw in it.mechanics }.map { card }
-        val given = view.players[player]?.mechanics.orEmpty().filter { it.mechanic is Mechanic.RevealFirstDraw }.mapNotNull { it.source }
-        if (own.isEmpty() && given.isEmpty() || drawsThisTurn(act, player) != 1) return
-        (own + given).forEach { source ->
+            .filter { it.functionsIn?.contains(Zone.Hand) == true }
+            .flatMap { a -> a.mechanics.filterIsInstance<Mechanic.RevealFirstDraw>().map { it to card } }
+        val given = view.players[player]?.mechanics.orEmpty().mapNotNull { m -> (m.mechanic as? Mechanic.RevealFirstDraw)?.let { r -> m.source?.let { r to it } } }
+        val reveals = (own + given).filter { (reveal, _) -> !reveal.yourTurnsOnly || act.state.turn.active == player }
+        if (reveals.isEmpty() || drawsThisTurn(act, player) != 1) return
+        reveals.forEach { (reveal, source) ->
             val itself = source == card
             // The ability's own "you may" sentence (miracle's, CR 702.94a, as it asks of this one card)
             val text = if (itself) "You may reveal this card as you draw it." else "You may reveal the first card you draw each turn as you draw it."
-            if (!act.yesNo(player, if (itself) drawn else source, text, about = if (itself) emptyList() else listOf(drawn))) return@forEach
+            if (!reveal.mandatory && !act.yesNo(player, if (itself) drawn else source, text, about = if (itself) emptyList() else listOf(drawn))) return@forEach
             act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(player, listOf(card)),
                 arcanum.engine.change.CausedBy(source, act.view()[source]?.characteristics?.name, player)))
         }

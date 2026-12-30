@@ -602,8 +602,11 @@ sealed interface Mechanic {
      * they draw in a turn, they may reveal it. On an object itself, working in the hand: that card as it is drawn, if it's the first card
      * its owner draws in the turn (miracle, CR 702.94a). A draw outside a turn (the opening hand, CR 103.5) is no such draw. The reveal is
      * this ability's: only a triggered ability of the same object "Whenever you reveal … this way" triggers on it
-     * ([EventPattern.Reveal.thisWay], CR 603.11, 607.2h); several such abilities each offer it, each asked (CR 701.20c). */
-    @Serializable @SerialName("reveal-first-draw") data object RevealFirstDraw : Mechanic
+     * ([EventPattern.Reveal.thisWay], CR 603.11, 607.2h); several such abilities each offer it, each asked (CR 701.20c).
+     *
+     * jou: "Reveal the first card you draw on each of your turns": [mandatory], revealed without a choice (CR 701.20a); [yourTurnsOnly], only
+     * the first card drawn in a turn of the affected player's own (CR 102.1). */
+    @Serializable @SerialName("reveal-first-draw") data class RevealFirstDraw(val mandatory: Boolean = false, val yourTurnsOnly: Boolean = false) : Mechanic
     // war chunk 03
     /** The affected players can't search a library (CR 701.23, 101.2): such a search doesn't happen, so they see none of its cards, find
      * nothing and it isn't searched for "whenever a player searches"; the rest of the instruction (a shuffle) still happens (CR 609.3).

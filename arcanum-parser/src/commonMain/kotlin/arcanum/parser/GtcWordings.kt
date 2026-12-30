@@ -19,7 +19,8 @@ internal object Gtc {
     // one-shot effects
     val REGENERATE = Regex("""Regenerate (.+)\.""")
     // m21 chunk 03b: also "… dealt this turn to Dogs you control" (the duration first)
-    val PREVENT_ALL_DAMAGE_TO = Regex("""Prevent all (combat )?damage that would be dealt (?:to (.+?) this turn(?: by (.+))?|this turn to (.+))\.""")
+    // jou chunk 05: also "to this creature by target creature this turn" (the source before the duration)
+    val PREVENT_ALL_DAMAGE_TO = Regex("""Prevent all (combat )?damage that would be dealt (?:to (.+?)(?: by (target [^.]+?))? this turn(?: by (.+))?|this turn to (.+))\.""")
     // iko chunk 06b: also all damage, "Prevent all damage that would be dealt this turn by creatures your opponents control."
     val PREVENT_ALL_COMBAT_DAMAGE_BY = Regex("""Prevent all (combat )?damage that would be dealt (?:this turn by (.+)|by (.+) this turn)\.""") // m15 chunk 04: "by ... this turn"
     val RETURN_ALL_TO_HAND = Regex("""Return all (.+) to their owners?'s? hands?\.""")

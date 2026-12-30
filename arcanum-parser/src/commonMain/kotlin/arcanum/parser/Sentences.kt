@@ -9415,9 +9415,14 @@ internal class Sentences(
         // card this way, …": a static ability and the triggered ability printed with it in one paragraph, linked: the trigger sees only reveals
         // the static made (CR 603.11, 607.2h, 701.20a)
         War.REVEAL_FIRST_DRAW_THEN.matchEntire(line)?.let { m ->
-            val trigger = line(m.groupValues[1]) as? Ability.Triggered ?: return null
-            if (((trigger.trigger as? arcanum.api.Trigger.On)?.events?.singleOrNull() as? EventPattern.Reveal)?.thisWay != true) return null
-            return listOf(Ability.Static(listOf(Mechanic.RevealFirstDraw), affects = Affected.Players(Players.You)), trigger)
+            // jou chunk 05: Keranos: "Reveal the first card you draw on each of your turns." (no choice, and only in your own turns), with two triggers after it
+            val mandatory = m.groupValues[1].startsWith("Reveal ")
+            val triggers = m.groupValues[2].split(" Whenever you reveal ").mapIndexed { i, part ->
+                val trigger = line(if (i == 0) part else "Whenever you reveal $part") as? Ability.Triggered ?: return null
+                if (((trigger.trigger as? arcanum.api.Trigger.On)?.events?.singleOrNull() as? EventPattern.Reveal)?.thisWay != true) return null
+                trigger
+            }
+            return listOf(Ability.Static(listOf(Mechanic.RevealFirstDraw(mandatory = mandatory, yourTurnsOnly = mandatory)), affects = Affected.Players(Players.You))) + triggers
         }
         // war chunk 14: Kaya, Bane of the Dead: "Your opponents and permanents your opponents control with hexproof can be the targets of spells
         // and abilities you control as though they didn't have hexproof." Players can have hexproof too (CR 702.11c), and hexproof from a
@@ -18404,7 +18409,7 @@ internal class Sentences(
         // gtc chunk 06: "Prevent all damage that would be dealt to target creature this turn." / "… to you this turn." (CR 615)
         Gtc.PREVENT_ALL_DAMAGE_TO.matchEntire(sentence)?.let { m ->
             val combat = if (m.groupValues[1].isEmpty()) null else true
-            val to = when (val who = m.groupValues[2].ifEmpty { m.groupValues[4] }) {
+            val to = when (val who = m.groupValues[2].ifEmpty { m.groupValues[5] }) {
                 "you" -> arcanum.api.RecipientFilter(players = PlayerFilter.You)
                 // kld chunk 04: Commencement of Festivities, "Prevent all combat damage that would be dealt to players this turn." (every player)
                 "players" -> arcanum.api.RecipientFilter(players = PlayerFilter.Any)
@@ -18422,15 +18427,17 @@ internal class Sentences(
                     else arcanum.api.RecipientFilter(objects = ObjectFilter.Is(gtcSubject(who, context) ?: return null))
             }
             // m15 chunk 04: Avacyn: the colour chosen as the ability resolves (CR 608.2d), the source's checked as it would deal damage (CR 609.7b)
-            val ofColor = m.groupValues[3] == "sources of the color of your choice"
+            val ofColor = m.groupValues[4] == "sources of the color of your choice"
             // woe chunk 10: "… this turn by creatures" (only damage those sources would deal)
             // kld chunk 04: Consulate Surveillance, "… by a source of your choice." (the source chosen as it resolves, CR 609.7a)
-            val chosen = m.groupValues[3] == "a source of your choice"
-            val by = if (chosen) ObjectFilter.Is(Objects.Bound("source"))
+            val chosen = m.groupValues[4] == "a source of your choice"
+            // jou chunk 05: "… to this creature by target creature this turn" (that creature as the source, CR 120.1, 609.7)
+            val by = if (m.groupValues[3].isNotEmpty()) ObjectFilter.Is(gtcSubject(m.groupValues[3], context) ?: return null)
+                else if (chosen) ObjectFilter.Is(Objects.Bound("source"))
                 else if (ofColor) ObjectFilter.OfColor(ColorRef.Chosen("color"))
                 // bfz chunk 06: Lithomancer's Focus, "… by colorless sources." (any colorless object, CR 105.2c, 609.7)
                 // frf chunk 04b: Channel Harm, "… by sources you don't control." (whatever they are, CR 120.1, 609.7)
-                else m.groupValues[3].takeIf { it.isNotEmpty() }?.let { who ->
+                else m.groupValues[4].takeIf { it.isNotEmpty() }?.let { who ->
                     if (who.startsWith("sources ")) preventedDamageSource("source " + who.removePrefix("sources ")) ?: return null
                     else Filters.noun(who.removeSuffix(" sources")) ?: return null
                 } ?: ObjectFilter.Any
@@ -20914,6 +20921,18 @@ internal class Sentences(
         return whole
     }
 
+    /** jou chunk 05: "Each player reveals the top card of their library. You may put the revealed cards into their owners' graveyards." (one reveal and one choice for
+     * all of them; "If you don't, …" after it reads whether you did, CR 608.2c, 608.2d) */
+    private fun jouTopCardsOfAll(sentence: String, context: Context): List<Step>? {
+        if (Jou.EACH_PLAYER_REVEALS_TOP.matches(sentence)) {
+            context.seen = "revealed"
+            return listOf(Step.Do(Effect.Reveal(Objects.LibraryCards(Players.Each(PlayerFilter.Any), Value.Fixed(1), fromTop = true), bind = "revealed")))
+        }
+        if (Jou.MAY_PUT_REVEALED_INTO_GRAVEYARDS.matches(sentence)) return listOf(Step.Pay(
+            steps = listOf(Step.Do(Effect.Move(Objects.Bound(context.seen ?: return null), Destination(Zone.Graveyard)))), payer = Players.You, bind = "put"))
+        return null
+    }
+
     /** jou: wordings of several sentences read as a whole; regexes in [Jou]. */
     private fun jouWhole(text: String, context: Context): List<Step>? {
         // jou chunk 05: the card in exile decides whether it is a God card and its name (CR 400.7j, 201.2a), not the permanent it was; its controller is who last
@@ -20971,6 +20990,12 @@ internal class Sentences(
             // vow chunk 04: a cleave sentence in square brackets ends inside them ("[… for the rest of the game.]")
             .map { if (it.endsWith(".") || it.endsWith(".]")) it else "$it." }.map { it.replaceFirstChar { c -> c.uppercase() } }
         return raw.fold(mutableListOf()) { acc, printed ->
+            // jou chunk 05: "Create a black Zombie creature token. Its power is equal to that card's power and its toughness is equal to that card's toughness.":
+            // the token's own values, set as it is created (CR 111.3), so one instruction
+            if (acc.lastOrNull()?.let { it.startsWith("Create a") && it.endsWith(" creature token.") } == true && Jou.ITS_PT_EQUAL_TO_THAT_CARDS.matches(printed)) {
+                acc[acc.size - 1] = acc.last().removeSuffix(".") + " with power equal to that card's power and toughness equal to that card's toughness."
+                return@fold acc
+            }
             // aer chunk 02: Lightning Runner, "you may pay eight {E}. If you pay, …" is "If you do, …" (CR 118.12)
             val sentence = if (printed.startsWith("If you pay, ") && acc.lastOrNull()?.contains("ou may pay ") == true) "If you do, " + printed.removePrefix("If you pay, ") else printed
             // chunk 14: "The flashback cost is equal to its mana cost." completes the sentence before it.
@@ -43837,9 +43862,9 @@ internal class Sentences(
         if (Eoe.EXILE_EACH_OPPONENTS_GRAVEYARD.matches(sentence))
             return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Opponent))), Destination(Zone.Exile))))
         // "You control target opponent during their next turn." (CR 724)
-        if (Eoe.YOU_CONTROL_TARGET_OPPONENT_NEXT_TURN.matches(sentence)) {
-            if (context.targets.none { it.name == "opponent" }) context.targets += TargetSlot("opponent", TargetKind.Players(PlayerFilter.Opponent), min = Value.Fixed(1), max = Value.Fixed(1))
-            return listOf(Step.Do(Effect.ControlNextTurn(Players.Target("opponent"), Players.You)))
+        // jou chunk 05: "You control target player during that player's next turn." (yourself too, CR 724.9)
+        Eoe.YOU_CONTROL_TARGET_PLAYER_NEXT_TURN.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.ControlNextTurn(if (m.groupValues[1] == "player") context.targetPlayer() else context.targetOpponent(), Players.You)))
         }
         // "your life total becomes half your starting life total, rounded up." (CR 119.5)
         // dom chunk 05: Torgaar, "up to one target player's life total becomes half their starting life total, rounded down." (CR 115.1, 119.5)
@@ -47346,6 +47371,7 @@ internal class Sentences(
             val times = Value.Quotient(context.thatMuch ?: return@let, Numbers.count(m.groupValues[1]) ?: return@let)
             return listOf(Step.Repeat(times, listOf(Step.Do(Effect.ExtraTurn(Players.You)))))
         }
+        jouTopCardsOfAll(sentence, context)?.let { return it } // jou
         // ltr chunk 09: "Erestor can't be blocked by more than one creature each combat this turn." (CR 509.1b)
         Ltr.CANT_BE_BLOCKED_BY_MORE_THAN_ONE_THIS_TURN.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return listOf(ltrUntilEndOfTurn(Objects.Self, Mechanic.MaximumBlockers(1)))

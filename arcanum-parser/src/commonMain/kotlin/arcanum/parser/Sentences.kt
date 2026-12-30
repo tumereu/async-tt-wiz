@@ -15653,7 +15653,10 @@ internal class Sentences(
             val controller = if (m.groupValues[2] == "your") Players.You else if (m.groupValues[2].isEmpty()) null else Players.OwnerOf(Objects.SelfAfter)
             val attachedTo = when (m.groupValues[3]) {
                 "" -> null
-                "player" -> Recipients(players = context.targetPlayer())
+                "target player" -> Recipients(players = context.targetPlayer())
+                // ths chunk 02: the permanent the dead creature's card was returned as ("return that card to the battlefield under its owner's control.
+                // Return this card to the battlefield attached to that creature at the beginning of the next end step.", CR 400.7j), never the one that died
+                "that creature" -> Recipients(objects = context.it as? Objects.Bound ?: return@let)
                 else -> Recipients(players = context.targetOpponent())
             }
             return listOf(Step.Do(Effect.Move(Objects.SelfAfter, Destination(Zone.Battlefield, controller = controller, attachedTo = attachedTo,
@@ -21984,8 +21987,10 @@ internal class Sentences(
         }
         // blb chunk 06: "Its controller draws a card." (the last target's controller, as it last existed, CR 608.2h)
         Blb.ITS_CONTROLLER_DRAWS.matchEntire(sentence)?.let { m ->
-            val target = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
-            return listOf(Step.Do(Effect.Draw(Players.ControllerOf(target), Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
+            // ths chunk 02: without a target, whose controller "its controller" is ("When enchanted creature dies, its controller draws a card.")
+            val player = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Players.ControllerOf(Objects.Target(it.name)) }
+                ?: playersIn("its controller", context) ?: return null
+            return listOf(Step.Do(Effect.Draw(player, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
         }
         // blb chunk 06: "Return target permanent card … from your graveyard to the battlefield with an indestructible counter on it."
         Blb.RETURN_TARGET_FROM_GRAVEYARD_WITH_COUNTER.matchEntire(sentence)?.let { m ->
@@ -32649,10 +32654,12 @@ internal class Sentences(
         }
         // mkm chunk 09: "Lands you control are every basic land type in addition to their other types." (layer 4; CR 305.7: each basic land type's
         // mana ability, their other types and abilities kept)
+        // ths chunk 02: also "Enchanted land is ..."
         Mkm.ARE_EVERY_BASIC_LAND_TYPE_IN_ADDITION.matchEntire(line)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1].removePrefix("Each ").replaceFirstChar { it.lowercase() }) ?: return@let
+            val affects = rtrSubject(m.groupValues[1]) ?: Affected.Objects(Objects.Each(
+                Filters.noun(m.groupValues[1].removePrefix("Each ").replaceFirstChar { it.lowercase() }) ?: return@let))
             val types = listOf("Plains", "Island", "Swamp", "Mountain", "Forest").map { arcanum.api.SubtypeRef.Literal(Subtype(it)) }
-            return Ability.Static(listOf(Mechanic.SetTypes(addSubtypes = types)), affects = Affected.Objects(Objects.Each(filter)))
+            return Ability.Static(listOf(Mechanic.SetTypes(addSubtypes = types)), affects = affects)
         }
         // mkm chunk 09: "Permanents your opponents control can't be turned face up during your turn." (CR 702.168d, 708.8)
         Mkm.CANT_BE_TURNED_FACE_UP.matchEntire(line)?.let { m ->

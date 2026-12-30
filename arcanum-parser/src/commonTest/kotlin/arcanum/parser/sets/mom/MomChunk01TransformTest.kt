@@ -101,6 +101,7 @@ class MomChunk01TransformTest {
 
     // CR 608.2h: the sacrificed permanent's mana value as it last existed; CR 310.6, 115.4: an opponent or a battle;
     // CR 611.2a: "It gains haste." has no duration, it lasts while that permanent stays (CR 400.7)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun vessaWidowOfAsh() = cardFaces(Layout.Transform,
         card(
@@ -115,9 +116,10 @@ class MomChunk01TransformTest {
         ) to abilities(
             activated(
                 cost(tap, CostPart.Sacrifice(CostObjects.Choose(and(another, or(creature, artifact)), n(1)), preBind = "sacrificed")),
-                damage(Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Bound("sacrificed"), arcanum.api.Combine.Single),
+                Step.BindValue(Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Bound("sacrificed"), arcanum.api.Combine.Single), "X"),
+                damage(Value.Bound("X"),
                     Recipients(target = "opponent or battle")),
-                Step.Do(Effect.GainLife(Players.You, Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Bound("sacrificed"), arcanum.api.Combine.Single))),
+                Step.Do(Effect.GainLife(Players.You, Value.Bound("X"))),
                 targets = listOf(TargetSlot("opponent or battle", TargetKind.Either(battle, PlayerFilter.Opponent), min = n(1), max = n(1))),
             ),
             transformAsSorcery("{5}{R/P}"),

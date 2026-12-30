@@ -264,7 +264,7 @@ class MshChunk10BlueTest {
     ) parsesTo abilities(
         Keyword.Improvise,
         Keyword.Flying,
-        static(has(Keyword.Improvise), affects = Objects.Each(and(not(creature), spellFilter, you))),
+        static(has(Keyword.Improvise), affects = Objects.Each(and(not(creature), spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
     )
 
     @Test

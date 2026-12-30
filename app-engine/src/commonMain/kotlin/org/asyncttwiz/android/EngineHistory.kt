@@ -177,7 +177,7 @@ object EngineEventText {
             is Input.SetupAnswer -> when (input.answer) {
                 Answer.Option("Keep") -> "${who(input.player)} kept$assumed"
                 Answer.Option("Mulligan") -> "${who(input.player)} took a mulligan"
-                else -> "${who(input.player)} chose"
+                else -> companionAhead(input, step, who(input.player)) { name(it, state, viewer, sight) } ?: "${who(input.player)} chose"
             }
             is Input.Answer -> when (input.answer) {
                 Answer.Option("Keep") -> "${actor()} kept$assumed"
@@ -270,6 +270,10 @@ object EngineEventText {
         }
         // HIS-300 (owner, 2026-12-25), CR 701.38a: "Bob voted for Ember Cub"
         if (before.voting != null) (input.answer as? Answer.Objects)?.let { a -> return Answered("$who voted for ${objects(a.chosen)}$assumed", named) }
+        // LOB-297, CR 103.2b: "Bob revealed Ember Stowaway as their companion"
+        if (decision is Decision.ChooseObjects && decision.revealsCompanion) (input.answer as? Answer.Objects)?.let { a ->
+            return Answered(companionWords(who, a.chosen.map { obj(it).text }) + assumed, named)
+        }
         val secretly = if (before.secret) " (secret)" else ""
         val text = when (val a = input.answer) {
             is Answer.YesNo -> when {
@@ -547,7 +551,7 @@ object EngineEventText {
         if (item == null) {
             val definition = (input.source as? ObjectId.Card)?.card?.let { card ->
                 state?.let { s -> s.objects[input.source] ?: s.objects.values.lastOrNull { it.card == card } }?.definition }
-            org.asyncttwiz.automatum.CastFlow.specialActionDone(definition, input.ability, name)?.let { return "$who $it" }
+            org.asyncttwiz.automatum.CastFlow.specialActionDone(definition, input.ability, name, own = input.player.value == viewer)?.let { return "$who $it" }
         }
         // HIS-091 (owner 2026-11-29): a mana ability used on its own says what was done and the mana it made: "You tapped Forest
         // for {G}"
@@ -1153,14 +1157,15 @@ object EngineEventText {
         ArrayList<Named>().also { later -> laterAnswers(event, state, viewer, names, departed, sight, later); targets(later) }
         val changes = event.engine?.changes.orEmpty()
         // What resolved, and (HIS-288, owner 2026-12-15) what an answer's resolution countered, by its controller
-        changes.filterIsInstance<Change.StackItemRemoved>().map { it.item }.forEach { item ->
+        changes.filterIsInstance<Change.StackItemRemoved>().forEach { removed ->
+            val item = removed.item
             val shown = when (val id = item.id) {
                 is ObjectId.Card -> name(id, state, viewer, sight)
                 else -> item.snapshots.firstOrNull { it.id == item.source }?.characteristics?.name ?: name(item.source, state, viewer, sight)
             } ?: item.copyOf?.let { name(it, state, viewer, sight) }
-            // CR 112.2: its controller as it left the Stack, who may have gained control of the spell since it was cast
+            // CR 112.2: its controller as it left the Stack, who may have gained control of the spell, or of a copy of one, since it was put there
             val controller = changes.asSequence().filterIsInstance<Change.ZoneChange>().flatMap { it.moves }
-                .firstOrNull { it.before.id == item.id }?.seen?.controller ?: item.controller
+                .firstOrNull { it.before.id == item.id }?.seen?.controller ?: removed.seen?.controller ?: item.controller
             shown?.let { marks += EventTextMark(it, controller.value) }
         }
         // HIS-234: the cards exiled face up from a library are public: their owner's
@@ -1224,6 +1229,22 @@ object EngineEventText {
             is Input.AgreedResult -> HistoryIcon.EMOJI_EVENTS
             else -> HistoryIcon.ADS_CLICK
         }
+    }
+
+    /** LOB-297: a companion chosen ahead of the open decision ([Input.SetupAnswer]), told from the cards a mulligan puts on the bottom (never none)
+     * by what it did; null for those. */
+    private fun companionAhead(input: Input.SetupAnswer, step: org.asyncttwiz.protocol.game.EngineStep?, who: String, name: (ObjectId) -> String?): String? {
+        val chosen = (input.answer as? Answer.Objects)?.chosen ?: return null
+        if (chosen.isNotEmpty() && step?.changes.orEmpty().none { it is Change.ObjectStatusChanged && it.id in chosen }) return null
+        return companionWords(who, chosen.map { name(it) ?: "a card" })
+    }
+
+    /** LOB-297: a companion chosen on the table: "You revealed Ember Stowaway as your companion"; none: said to its player only, as the other player
+     * isn't told that there was one to reveal. */
+    private fun companionWords(who: String, revealed: List<String>): String = when {
+        revealed.isNotEmpty() -> "$who revealed ${revealed.joinToString()} as ${if (who == "You") "your" else "their"} companion"
+        who == "You" -> "You chose no companion"
+        else -> "$who chose"
     }
 
     /** Whose colour an event shows in (HIS-005): an assumed input is the other player's (I-D56 §14); the server's own

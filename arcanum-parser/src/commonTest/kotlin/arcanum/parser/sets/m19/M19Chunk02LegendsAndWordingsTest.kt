@@ -61,7 +61,7 @@ class M19Chunk02LegendsAndWordingsTest {
     private fun controlledBy(players: Players) = ObjectFilter.ControlledBy(PlayerFilter.Is(players))
     /** "… for as long as this creature remains on the battlefield" (CR 611.2b) */
     private fun whileThisRemains(vararg mechanics: Mechanic) =
-        doing(Effect.ApplyMechanics(mechanics.toList(), affects = null, duration = Duration.UntilLeaves(Objects.Self)))
+        doing(Effect.ApplyMechanics(mechanics.toList(), affects = null, duration = Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield)))))
     private fun youMayPay(manaText: String) = Step.Pay(cost(mana(manaText)), payer = Players.You, bind = "paid")
 
     // CR 118.9 (cast without paying its mana cost, as the ability resolves), 608.2c (the cards not cast, the found one left in exile among

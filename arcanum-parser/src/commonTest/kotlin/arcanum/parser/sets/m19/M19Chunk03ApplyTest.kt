@@ -231,7 +231,7 @@ class M19Chunk03ApplyTest {
     ) parsesTo abilities(
         triggered(entersSelf,
             doing(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature)), Mechanic.SetPowerToughness(n(5), n(5))),
-                Affected.Objects(target("artifact")), Duration.UntilLeaves(Objects.Self))),
+                Affected.Objects(target("artifact")), Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))),
             targets = listOf(slot("artifact", and(artifact, you)))),
     )
 

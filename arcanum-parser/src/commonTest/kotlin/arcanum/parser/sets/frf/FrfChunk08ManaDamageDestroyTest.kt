@@ -149,7 +149,7 @@ class FrfChunk08ManaDamageDestroyTest {
         ),
     )
 
-    // CR 107.3c, 608.2h
+    // CR 107.3c, 608.2h: X is counted once, for the damage and the life
     @Test
     fun bitterSustenance() = card(
         name = "Bitter Sustenance",
@@ -157,7 +157,11 @@ class FrfChunk08ManaDamageDestroyTest {
         type = "Instant",
         text = "Bitter Sustenance deals X damage to any target and you gain X life, where X is the number of creatures you control.",
     ) parsesTo abilities(
-        spell(damage(count(creatureYouControl), toAny), doing(Effect.GainLife(Players.You, count(creatureYouControl))), targets = listOf(anyTarget)),
+        spell(
+            Step.BindValue(count(creatureYouControl), "X"),
+            damage(Value.Bound("X"), toAny), doing(Effect.GainLife(Players.You, Value.Bound("X"))),
+            targets = listOf(anyTarget),
+        ),
     )
 
     // CR 601.2d, 115.4 ("any number of targets": creatures, players, planeswalkers and battles)

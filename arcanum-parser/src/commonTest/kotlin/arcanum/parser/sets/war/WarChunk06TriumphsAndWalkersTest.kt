@@ -108,6 +108,7 @@ class WarChunk06TriumphsAndWalkersTest {
 
     // CR 702.41a (affinity for artifacts on creature and planeswalker spells you cast), 601.2f; CR 107.3a (X as the text defines it), 120.3;
     // CR 406.1, 608.2c (the artifact cards among the ten exiled ones put onto the battlefield)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun tezzeretKeeperOfTheSpan() = card(
         name = "Tezzeret, Keeper of the Span",
@@ -121,8 +122,8 @@ class WarChunk06TriumphsAndWalkersTest {
             [−8]: Exile the top ten cards of your library. Put all artifact cards from among them onto the battlefield.
         """,
     ) parsesTo abilities(
-        static(has(Keyword.Affinity(forWhat = artifact, printed = "artifacts")), affects = Objects.Each(and(or(creature, planeswalker), spellFilter, you))),
-        loyalty(2, damage(count(and(artifact, you)), eachOpponent), Step.Do(Effect.GainLife(Players.You, count(and(artifact, you))))),
+        static(has(Keyword.Affinity(forWhat = artifact, printed = "artifacts")), affects = Objects.Each(and(or(creature, planeswalker), spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))),
+        loyalty(2, Step.BindValue(Value.Count(Objects.Each(and(artifact, you))), "X"), damage(Value.Bound("X"), eachOpponent), Step.Do(Effect.GainLife(Players.You, Value.Bound("X")))),
         loyalty(-3, move(target("card"), Zone.Hand), targets = listOf(slot("card", inYourGraveyard(artifact)))),
         loyalty(-8, move(Objects.LibraryCards(Players.You, n(10), fromTop = true), Zone.Exile, postBind = "exiled"),
             move(Objects.Where(Objects.Bound("exiled"), artifact), Zone.Battlefield)),

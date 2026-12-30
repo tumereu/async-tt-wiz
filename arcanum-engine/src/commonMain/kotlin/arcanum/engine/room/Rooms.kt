@@ -98,7 +98,7 @@ internal object Rooms {
             val o = act.state.obj(id) ?: return@forEach
             if (!isRoom(o.definition)) return@forEach
             o.marks.filterIsInstance<ObjectMark.Unlocked>().forEach { mark ->
-                act.record(Change.Happened(GameEvent.Unlocked(o.controller ?: o.owner, id, face(mark.door), fully = false)))
+                act.record(Change.Happened(GameEvent.Unlocked(o.heldBy, id, face(mark.door), fully = false)))
             }
         }
     }

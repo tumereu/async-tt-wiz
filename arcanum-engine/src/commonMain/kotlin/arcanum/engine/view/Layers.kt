@@ -657,7 +657,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     }
 
     private fun evaluator(board: Board, e: ContinuousEffect, affected: ObjectId? = null) =
-        Evaluator(board, Context(you = e.you, self = e.self, names = e.names, affected = affected))
+        Evaluator(board, Context(you = e.you, self = e.self, names = e.names, affected = affected, origin = e.instance?.origin))
 
     private fun conditionHolds(board: WorkBoard, e: ContinuousEffect): Boolean =
         e.condition?.let { evaluator(board, e).holds(it) } ?: true

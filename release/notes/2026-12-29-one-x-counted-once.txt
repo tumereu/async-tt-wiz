@@ -1,0 +1,1 @@
+3: A card that uses one number X for several things, such as "draw X cards and lose X life" for the creatures you control, now counts it only once, even if the first part changes the count.

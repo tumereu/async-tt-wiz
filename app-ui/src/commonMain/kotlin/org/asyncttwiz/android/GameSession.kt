@@ -722,7 +722,7 @@ class GameSession(private val connection: GameConnection, private val credential
         if (action == GameAction.DeleteGame) return deleteGame(game)
         if (action is GameAction.SendChat || action is GameAction.SelectDeck || action is GameAction.TransferPreparedCard ||
             action is GameAction.SetStarter || action is GameAction.SetAlternateStarter || action is GameAction.ShowDeck ||
-            action == GameAction.Ready || action == GameAction.WithdrawReady) return false
+            action.readies || action == GameAction.WithdrawReady) return false
         val current = summary(game)
         if (current.lifecycle != GameLifecycle.LOBBY || current.preparationRound != game.preparationRound) return false
         return enqueue(game, action) != null
@@ -735,7 +735,7 @@ class GameSession(private val connection: GameConnection, private val credential
     }
     fun readiness(game: GameSummary, actor: String, action: GameAction): Boolean = measureLatency(game, action) {
         if (action !is GameAction.SetStarter && action !is GameAction.SetAlternateStarter && action !is GameAction.ShowDeck &&
-            action != GameAction.Ready && action != GameAction.WithdrawReady) return false
+            !action.readies && action != GameAction.WithdrawReady) return false
         val current = summary(game)
         val base = preparation(current) ?: return false
         val command = command(current, action) ?: return false

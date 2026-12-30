@@ -174,7 +174,7 @@ class Reaudit2Fixes03Test {
         name = "Grove Theorem R03", cost = "{4}{G}{U}", type = "Legendary Creature — Elder Dragon", pt = "6/6",
         text = "Instant and sorcery spells you cast from your hand have cascade.",
     ) parsesTo abilities(
-        static(has(Keyword.Cascade), affects = Objects.Each(and(or(instant, sorcery), spellFilter, you, ObjectFilter.WasCast(from = Zone.Hand),
+        static(has(Keyword.Cascade), affects = Objects.Each(and(or(instant, sorcery), spellFilter, ObjectFilter.WasCast(from = Zone.Hand, by = PlayerFilter.You),
             ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 }

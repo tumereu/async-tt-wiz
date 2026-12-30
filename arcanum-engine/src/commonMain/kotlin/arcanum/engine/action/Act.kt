@@ -39,16 +39,36 @@ internal class NeedDecision(val decision: Decision, val about: List<ObjectId> = 
  * decision's id.
  */
 internal class Asker(
-    private val answers: List<Answer>,
+    all: List<Answer>,
     private val prefix: String,
 ) {
     private var used = 0
 
+    // cr 49
+    /** The answers given before a player left the game ([Answer.Given]) that no question has taken yet, and how many there were. */
+    private val given: MutableList<Answer.Given> = all.filterIsInstance<Answer.Given>().toMutableList()
+    private val givenCount = given.size
+    /** The answers in the order of the questions. */
+    private val answers: List<Answer> = if (given.isEmpty()) all else all.filter { it !is Answer.Given }
+
     /** The id the next question gets. */
-    fun nextId(): DecisionId = DecisionId("$prefix.$used")
+    fun nextId(): DecisionId = DecisionId(if (givenCount == 0) "$prefix.$used" else "$prefix/$givenCount.${used + givenCount - given.size}")
+
+    /** cr 49, CR 800.4: the answer [decision] was given before a player left the game, if it was and the answer still fits it. */
+    fun given(state: GameState, decision: (DecisionId) -> Decision): Answer? {
+        if (given.isEmpty()) return null
+        val id = nextId()
+        val now = decision(id)
+        // CR 800.4f: a cost a player who left had chosen to pay isn't paid any more
+        if (now is Decision.May && now.cost != null && state.player(now.player).lost) return null
+        val at = given.indexOfFirst { arcanum.engine.setup.LeftPlayers.answers(state, it, now) }
+        if (at < 0) return null
+        last = { decision(id) }
+        return given.removeAt(at).answer
+    }
 
     fun ask(decision: (DecisionId) -> Decision): Answer {
-        val id = DecisionId("$prefix.$used")
+        val id = nextId()
         val answer = answers.getOrNull(used) ?: throw NeedDecision(decision(id))
         used++
         last = { decision(id) }
@@ -186,7 +206,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return ObjectSnapshot(
             id = id, owner = o.owner, controller = v?.controller ?: o.controller, zone = o.zone,
             characteristics = v?.characteristics, counters = o.counters, damage = o.damage, tapped = o.tapped,
-            token = o.token, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
+            token = o.isToken, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
             marks = o.marks,
             copiable = v?.copiable?.takeIf { it != arcanum.engine.view.Copiable.plain(o) },
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
@@ -250,6 +270,14 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     var voting: arcanum.engine.decision.Voting? = null
 
     private fun askOf(decision: (DecisionId) -> Decision): Answer {
+        val id = asker.nextId()
+        val answer = asker.given(state, decision) ?: askNow(decision)
+        // cr 49: what was asked, of the player who was to decide it, whoever answered
+        recorder.asked?.add(Answer.Given(decision(id), answer))
+        return answer
+    }
+
+    private fun askNow(decision: (DecisionId) -> Decision): Answer {
         if (state.players.none { it.lost }) return asker.ask(decision)
         val first = decision(asker.nextId())
         return when (val r = arcanum.engine.setup.LeftPlayers.redirect(state, first, resolving)) {

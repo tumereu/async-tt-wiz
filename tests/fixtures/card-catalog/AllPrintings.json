@@ -5453,6 +5453,39 @@
      "text": "{T}: Add {C}."
     },
     {
+     "uuid": "5d2b263f-9d22-397d-ae38-88bd7e58bb28",
+     "name": "Ember Stowaway",
+     "setCode": "E2E",
+     "number": "167",
+     "language": "English",
+     "layout": "normal",
+     "type": "Legendary Creature — Cat Nightmare",
+     "colors": [
+      "R"
+     ],
+     "colorIdentity": [
+      "R"
+     ],
+     "rarity": "common",
+     "availability": [
+      "paper"
+     ],
+     "legalities": {
+      "commander": "Legal",
+      "legacy": "Legal",
+      "modern": "Legal",
+      "vintage": "Legal",
+      "pauper": "Not Legal"
+     },
+     "identifiers": {
+      "scryfallOracleId": "097c9ecc-c3c9-339e-90cc-b21d845c3eed"
+     },
+     "manaCost": "{1}{R}",
+     "text": "Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nHaste",
+     "power": "3",
+     "toughness": "2"
+    },
+    {
      "uuid": "641e0b8a-c47b-3d1a-abe1-4bc026e39919",
      "name": "Ember Stride",
      "setCode": "E2E",

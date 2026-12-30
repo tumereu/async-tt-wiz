@@ -1,6 +1,8 @@
 package arcanum.parser.sets.mid
 
 import arcanum.api.*
+import arcanum.api.Step
+import arcanum.api.Value
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
@@ -23,6 +25,7 @@ class MidChunk06TransformTest {
 
     // CR 701.27a, 701.21a (sacrifice as a cost), 122.1, 608.2c ("Then if" counts the counter just put), 701.26 (untap it after it transforms), 602.5d
     // (sorcery timing); the back face's exile is remembered (607.2a), its X counted as it resolves (CR 107.3), "phases out" is 702.26b
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun hollowCellar() = cardFaces(Layout.Transform,
         card(
@@ -52,8 +55,9 @@ class MidChunk06TransformTest {
             triggered(attacksSelf,
                 Step.Pay(Cost(listOf(CostPart.Exile(CostObjects.Choose(creature, n(1)), from = Zone.Graveyard, remember = "exiled"))), payer = Players.You, bind = "paid"),
                 Step.If(Condition.Did("paid"), then = listOf(
-                    doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), exiledCreatures)),
-                    doing(Effect.GainLife(Players.You, exiledCreatures))))),
+                    Step.BindValue(exiledCreatures, "X"),
+                    doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), Value.Bound("X"))),
+                    doing(Effect.GainLife(Players.You, Value.Bound("X")))))),
             activated(manaCost("{4}"), doing(Effect.PhaseOut(Objects.Self))),
         ),
     )

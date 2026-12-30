@@ -16,6 +16,7 @@ import arcanum.api.RecipientFilter
 import arcanum.api.Step
 import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
+import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
@@ -204,6 +205,7 @@ class RixChunk07DamageDestroyDrawAbilitiesTest {
     )
 
     // CR 603.6a, 107.3i, 608.2h
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun championOfNightfall() = card(
         name = "Champion of Nightfall",
@@ -212,8 +214,8 @@ class RixChunk07DamageDestroyDrawAbilitiesTest {
         pt = "4/4",
         text = "When this creature enters, you draw X cards and you lose X life, where X is the number of Vampires you control.",
     ) parsesTo abilities(
-        count(and(sub("Vampire"), you)).let { x ->
-            triggered(entersSelf, doing(Effect.Draw(Players.You, x)), doing(Effect.LoseLife(Players.You, x)))
+        Value.Bound("X").let { x ->
+            triggered(entersSelf, Step.BindValue(Value.Count(Objects.Each(and(sub("Vampire"), you))), "X"), doing(Effect.Draw(Players.You, x)), doing(Effect.LoseLife(Players.You, x)))
         },
     )
 

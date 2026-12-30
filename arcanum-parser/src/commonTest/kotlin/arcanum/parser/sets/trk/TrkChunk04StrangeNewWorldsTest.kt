@@ -11,9 +11,9 @@ import kotlin.test.Test
 /** TRK chunk 04: "Strange new worlds" (the number of differently named lands you control, CR 201.2) and the cards around it. */
 class TrkChunk04StrangeNewWorldsTest {
     private val named = Value.CountDiffering(Objects.Each(and(land, you)), SharedQuality.Name)
+    private val counted = Value.Bound("X")
     private val isSelf = ObjectFilter.Is(Objects.Self)
     private fun dies(filter: ObjectFilter) = Trigger.On(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard))
-    private val minusX = Mechanic.ModifyPowerToughness(Value.Times(named, -1), Value.Times(named, -1))
     private val revealed = Objects.Bound("revealed")
     private fun costLess() = CostChange.Less(ManaCost.parse("{1}")!!, named)
     private fun Ability.word(): Ability = when (this) {
@@ -183,6 +183,7 @@ class TrkChunk04StrangeNewWorldsTest {
     )
 
     // CR 107.3, 608.2c (the number is the same through the whole resolution), 701.34
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun razingOfPraxis() = card(
         name = "Razing of Praxis",
@@ -191,8 +192,9 @@ class TrkChunk04StrangeNewWorldsTest {
         text = "Strange new worlds — All creatures get -X/-X until end of turn, where X is the number of differently named lands you control. If X is 6 or more, create two 2/1 red Klingon Warrior creature tokens with haste.",
     ) parsesTo abilities(
         spell(
-            untilEndOfTurn(Objects.Each(creature), minusX),
-            Step.If(Condition.Compare(named, Comparison.AtLeast, n(6)),
+            Step.BindValue(named, "X"),
+            untilEndOfTurn(Objects.Each(creature), Mechanic.ModifyPowerToughness(Value.Times(counted, -1), Value.Times(counted, -1))),
+            Step.If(Condition.Compare(counted, Comparison.AtLeast, n(6)),
                 then = listOf(create(creatureToken("Klingon Warrior", listOf(Color.Red), 2, 1, listOf(Keyword.Haste)), n(2)))),
         ).word(),
     )

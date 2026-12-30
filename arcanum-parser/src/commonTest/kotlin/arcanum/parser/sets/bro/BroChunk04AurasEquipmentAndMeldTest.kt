@@ -305,10 +305,11 @@ class BroChunk04AurasEquipmentAndMeldTest {
 
     // CR 701.42a, 713.1a: both attacking, both owned and controlled by you; CR 508.4: the melded permanent enters attacking what its
     // controller chooses, without having attacked; CR 603.2c ("whenever you attack" once per combat)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun varkonClaimedByRuin() {
         val engine = partner(creature, "Ruin Drake Engine", attacking)
-        val attackers = count(and(attacking, creature))
+        val attackers = Value.Bound("X")
         cardFaces(Layout.Meld("Ruin Drake Engine"),
             card(
                 name = "Varkon, Claimed by Ruin",
@@ -318,6 +319,7 @@ class BroChunk04AurasEquipmentAndMeldTest {
                 text = "Whenever you attack, each opponent loses X life and you gain X life, where X is the number of attacking creatures. If Varkon, Claimed by Ruin and a creature named Ruin Drake Engine are attacking, and you both own and control them, exile them, then meld them into Varkon, Lost to Ruin. It enters tapped and attacking.",
             ) to abilities(
                 triggered(youAttack,
+                    Step.BindValue(Value.Count(Objects.Each(and(attacking, creature))), "X"),
                     doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), attackers)),
                     doing(Effect.GainLife(Players.You, attackers)),
                     ifThen(Condition.And(listOf(Condition.ObjectMatches(Objects.Self, and(attacking, you, ObjectFilter.OwnedBy(PlayerFilter.You))),

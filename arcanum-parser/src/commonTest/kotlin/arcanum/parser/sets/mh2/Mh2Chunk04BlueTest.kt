@@ -315,7 +315,7 @@ class Mh2Chunk04BlueTest {
         Keyword.Kicker(listOf(manaCost("{1}"))),
         triggered(entersSelf,
             doing(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Island"))), replaceSubtypes = true)),
-                arcanum.api.Affected.Objects(target("land")), Duration.UntilLeaves(Objects.Self))),
+                arcanum.api.Affected.Objects(target("land")), Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield))))),
             targets = listOf(slot("land", land)), interveningIf = kicked),
         static(pt(1, 1), condition = Condition.Exists(and(sub("Island"), opponents), atLeast = 1)),
     )

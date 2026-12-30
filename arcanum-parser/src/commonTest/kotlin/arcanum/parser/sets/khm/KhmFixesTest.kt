@@ -91,13 +91,16 @@ class KhmFixesTest {
     // CR 712 (modal double-faced); front: the exiled card gains a triggered ability that works in exile (its intervening if, CR 603.4, 113.6k),
     // X counted on it as the ability resolves (CR 608.2h); back: "that many" is the combat damage dealt (CR 120.3, 510.2), lands among the
     // exiled cards playable while they stay exiled (CR 305.1, 400.7)
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun cosimaGodOfTheVoyage() {
         val voyage = CounterKind.Named("voyage")
-        val x = Value.Of(NumericProperty.Counters(voyage), Objects.Self, Combine.Single)
+        val counters = Value.Of(NumericProperty.Counters(voyage), Objects.Self, Combine.Single)
+        val x = Value.Bound("X")
         val gained = triggered(Trigger.On(listOf(EventPattern.ZoneChange(and(land, you), to = Zone.Battlefield))),
             Step.Pay(Cost(listOf(CostPart.PutCounters(voyage, Value.Fixed(1), CostObjects.Self))), payer = Players.You, bind = "paid"),
             Step.If(Condition.Not(Condition.Did("paid")), then = listOf(
+                Step.BindValue(counters, "X"),
                 doing(Effect.Move(Objects.Self, Destination(Zone.Battlefield, counters = listOf(CountersToPut(CounterKind.PowerToughness(1, 1), x))))),
                 doing(Effect.Draw(Players.You, x)))),
             interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Exile)), functionsIn = listOf(Zone.Exile))

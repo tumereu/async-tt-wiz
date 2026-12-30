@@ -809,6 +809,11 @@ object TestCards {
         "Vehicle becomes an artifact creature until end of turn.)\nYou may remove a loyalty counter from a planeswalker you control rather than pay this " +
         "Vehicle's crew cost.", "4", "4")
 
+    /** TRN-170 (CR 702.139a): a companion whose condition a deck of Mountains and cheap cards meets, castable from hand for {1}{R}. */
+    val stowaway = card("Ember Stowaway", "Legendary Creature — Cat Nightmare", "{1}{R}",
+        "Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into " +
+            "your hand from outside the game for {3} as a sorcery.)\nHaste", "3", "2")
+
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }
             .onEach { it.isAccessible = true }.map { it.get(this) as TestCard }.sortedBy { it.name }
@@ -816,9 +821,9 @@ object TestCards {
 }
 
 /** A deck: [entries] of cards, in this order (the library's order before the opening shuffle); [side] and [maybe] its Side
- * and Maybe, the cards outside the game (LOB-141). */
+ * and Maybe, the cards outside the game (LOB-141); [companion] the one of them its player chooses as their companion (LOB-293). */
 data class TestDeck(val name: String, val entries: List<Pair<TestCard, Int>>,
-    val side: List<Pair<TestCard, Int>> = emptyList(), val maybe: List<Pair<TestCard, Int>> = emptyList()) {
+    val side: List<Pair<TestCard, Int>> = emptyList(), val maybe: List<Pair<TestCard, Int>> = emptyList(), val companion: TestCard? = null) {
     val size get() = entries.sumOf { it.second }
 
     companion object {

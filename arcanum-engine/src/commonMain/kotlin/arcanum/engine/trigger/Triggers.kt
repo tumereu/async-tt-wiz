@@ -260,7 +260,7 @@ internal object Triggers {
                 if (ability == null || zones == null || Zone.Hand !in zones || m.to in zones ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
                 // the event names the card as it was in the hand
-                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin))
+                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin, keywordOf(c.abilities, inst.origin)))
             }
         }
 
@@ -279,12 +279,18 @@ internal object Triggers {
                 }
                 if (ability == null || !fromStack || Functioning.zones(ability, c.isInstantOrSorcery()) != setOf(Zone.Stack) ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
-                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, m.before.controller ?: o.owner, ability, inst.origin))
+                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, m.before.controller ?: o.owner, ability, inst.origin, keywordOf(c.abilities, inst.origin)))
             }
         }
 
-    /** One triggered ability of an object where it functions (CR 113.6). */
-    private data class Source(val id: ObjectId, val controller: PlayerId, val ability: Ability.Triggered, val origin: AbilityOrigin)
+    /** One triggered ability of an object where it functions (CR 113.6); [keyword]: the keyword it is the expansion of, null for any other. */
+    private data class Source(
+        val id: ObjectId, val controller: PlayerId, val ability: Ability.Triggered, val origin: AbilityOrigin, val keyword: arcanum.api.Keyword?,
+    )
+
+    /** dtk fixes: the keyword among [abilities] that the ability from [origin] is the expansion of; null for an ability of its own. */
+    private fun keywordOf(abilities: List<arcanum.engine.view.AbilityInstance>, origin: AbilityOrigin): arcanum.api.Keyword? =
+        (origin as? AbilityOrigin.Expansion)?.let { x -> abilities.firstOrNull { it.origin == x.keyword }?.ability as? arcanum.api.Keyword }
 
     private fun sources(state: GameState, view: View): List<Source> = view.objects.values.flatMap { o ->
         val c = o.characteristics ?: return@flatMap emptyList()
@@ -298,7 +304,7 @@ internal object Triggers {
             val expansion = instance.origin as? AbilityOrigin.Expansion
             if (expansion != null && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger } &&
                 c.abilities.any { it.origin == expansion.keyword && it.ability is arcanum.api.Keyword.Ward }) return@mapNotNull null
-            Source(o.id, o.controller ?: o.owner, ability, instance.origin)
+            Source(o.id, o.controller ?: o.owner, ability, instance.origin, keywordOf(c.abilities, instance.origin))
         }
     }
 
@@ -335,6 +341,9 @@ internal object Triggers {
         val cards = split.flatMap { EventMatcher.components(it) }
         val (back, ahead) = change.moves.filter { it !in split }.partition { m -> looksBack(m) && !fromAnywhere || leavesGraveyard(pattern, m) }
         fun part(moves: List<arcanum.engine.change.Move>) = if (moves.size == change.moves.size) change else moves.takeIf { it.isNotEmpty() }?.let { change.copy(moves = it) }
+        // cr 50, CR 603.6c, 603.10a: put there from the battlefield, they are seen by the abilities that existed just before, also one that left with them
+        if (cards.isNotEmpty() && (pattern as arcanum.api.EventPattern.ZoneChange).from == Zone.Battlefield)
+            return on(sight.back, part(back)) + on(sight.back?.let { sight.ahead ?: it }, change.copy(moves = cards)) + on(sight.ahead, part(ahead))
         return on(sight.back, part(back)) + on(sight.ahead, if (cards.isEmpty()) part(ahead) else change.copy(moves = ahead + cards))
     }
 
@@ -383,7 +392,7 @@ internal object Triggers {
             val check = Evaluator(nowBoard, Context(s.controller, s.id, names, event = instance, origin = s.origin))
             (s.ability.triggersOnlyIf?.let { check.holds(it) } ?: true) && (s.ability.interveningIf?.let { check.holds(it) } ?: true)
         }.let { limited(state, s, it) }.map { instance ->
-            WaitingTrigger(s.controller, s.ability, s.origin, s.id, sourceSeen ?: snapshot(nowBoard, s.id), instance, names = names)
+            WaitingTrigger(s.controller, s.ability, s.origin, s.id, sourceSeen ?: snapshot(nowBoard, s.id), instance, names = names, keyword = s.keyword)
         }
     }
 
@@ -417,7 +426,7 @@ internal object Triggers {
         val o = board.state.obj(id) ?: return board.snapshot(id)
         val v = board.view[id]
         return ObjectSnapshot(id, o.owner, v?.controller ?: o.controller, o.zone, v?.characteristics, o.counters, o.damage,
-            o.tapped, o.token, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o),
+            o.tapped, o.isToken, o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o),
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(board.state, o),
             stationsWithToughness = v?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,
             cantBeCopied = v?.has { it == arcanum.api.Mechanic.CantBeCopied } == true).inCombatOf(board.state)
@@ -663,8 +672,8 @@ internal object Triggers {
      * were none. */
     fun place(recorder: Recorder): Progress = place(recorder, emptyList())
 
-    fun resume(recorder: Recorder, continuation: Continuation.PlacingTriggers, answer: Answer): Progress =
-        place(recorder, continuation.answers + answer)
+    fun resume(recorder: Recorder, continuation: Continuation.PlacingTriggers, answer: Answer?): Progress =
+        place(recorder, continuation.answers + listOfNotNull(answer))
 
     private fun place(recorder: Recorder, answers: List<Answer>): Progress {
         Engine.view(recorder.state).let { stateTriggers(recorder, it, sources(recorder.state, it)) }
@@ -777,7 +786,7 @@ internal object Triggers {
             divided = divide(act, t, ability, choices.first, choices.second),
             snapshots = (listOfNotNull(t.sourceSeen) + t.snapshots).distinctBy { it.id }, event = t.event, delayedTrigger = t.delayedTrigger,
             delayedSince = t.delayedSince,
-            timestamp = act.state.nextTimestamp(),
+            timestamp = act.state.nextTimestamp(), keyword = t.keyword,
         )
         placing.current = null
         stateTriggerPlaced(act, t)
@@ -864,7 +873,7 @@ internal object Triggers {
             val pending = state.triggered.any { it.source == s.id && it.origin == s.origin } ||
                 state.stackItems.values.any { it.source == s.id && it.origin == s.origin }
             !pending && Evaluator(ViewBoard(state, view), Context(s.controller, s.id, grantedNames(state, s.id, s.origin))).holds((s.ability.trigger as Trigger.State).condition)
-        }.map { s -> WaitingTrigger(s.controller, s.ability, s.origin, s.id, null, TriggerEvent(), names = grantedNames(state, s.id, s.origin)) }
+        }.map { s -> WaitingTrigger(s.controller, s.ability, s.origin, s.id, null, TriggerEvent(), names = grantedNames(state, s.id, s.origin), keyword = s.keyword) }
         if (found.isEmpty()) return
         // afr sweep: no event causes a state trigger either, so "triggers an additional time" is checked as for room abilities (CR 603.2d)
         addWaiting(recorder, found + additionalWithoutEvent(state, found))

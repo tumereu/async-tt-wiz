@@ -258,6 +258,8 @@ data class TableItem(
     /** ZON-079 (owner, 2026-11-12): a card of the viewer's hand row from another zone: the zone of its pile, shown as a badge;
      * null for every other item. */
     val handZone: PlayZone? = null,
+    /** Owner, 2026-12-29: the viewer's revealed companion in their hand row, badged as such ([handZone] null: it is in no zone). */
+    val companion: Boolean = false,
     /** TBL-137 (owner notes 2026-11-14): an uncrewed Vehicle's "Crew N", drawn before its corner's P/T where it fits; null for
      * anything else (a crewed Vehicle is a creature and shows its P/T alone). */
     val crew: String? = null,
@@ -286,6 +288,8 @@ data class TableItem(
 ) {
     /** The card title's colour on the table: blue while it entered this turn, else the default text colour. */
     val titleColor: Int get() = if (enteredThisTurn) EnteredThisTurnTitleColor else NativeColors.DKGRAY
+    /** Whether it is a card of the viewer's hand row from elsewhere than their hand: another zone's (ZON-079) or their companion. */
+    val fromElsewhere: Boolean get() = handZone != null || companion
 }
 
 /** Lazily built, memoized drawings of public pile members, asked for only by cards that changed pile. Derived
@@ -939,8 +943,8 @@ object TablePresentation {
                     val slot = placed.slot
                     val item = card(c, b, b, player.accountId, PlayZone.HAND, hp.id, known = extra != null)
                     items[items.lastIndex] = if (extra == null) item.copy(raised = raised, cardTransform = face, handSlot = slot)
-                        else item.copy(id = "handRow/${extra.cardId}", raised = raised, handZone = extra.zone, owner = player.accountId,
-                            label = "${item.label}, from ${HandRow.zoneWord(extra.zone).lowercase()}", cardTransform = face, handSlot = slot)
+                        else item.copy(id = "handRow/${extra.cardId}", raised = raised, handZone = extra.zone, companion = extra.companion,
+                            owner = player.accountId, label = "${item.label}, ${extra.place}", cardTransform = face, handSlot = slot)
                 }
             } else if (!fan) {
             // ZON-079 (owner, 2026-11-12): your cards from other zones at the right end, after a thin divider
@@ -971,8 +975,7 @@ object TablePresentation {
                     handWidth, handHeight)
                 val item = card(c, b, b, player.accountId, PlayZone.HAND, hp.id, known = true)
                 items[items.lastIndex] = item.copy(id = "handRow/${extra.cardId}", raised = raised, handZone = extra.zone,
-                    owner = player.accountId,
-                    label = "${item.label}, from ${HandRow.zoneWord(extra.zone).lowercase()}")
+                    companion = extra.companion, owner = player.accountId, label = "${item.label}, ${extra.place}")
             } }
             }
             val field = fields[index]
@@ -1099,7 +1102,7 @@ object TablePresentation {
                         val card = entry.cardId?.let(byId::get)
                         OtherPlayableChip.Shown(entry.cardId?.let { face(card)?.name } ?: OtherPlayableChip.hiddenName(entry.zone),
                             OtherPlayableChip.zoneWord(entry.zone), if (entry.cardId == null) null else art(card, false), card?.id,
-                            OtherPlayableChip.pile(entry.zone))
+                            OtherPlayableChip.pile(entry.zone), entry.zone == org.asyncttwiz.automatum.OtherPlayable.COMPANION)
                     })
                 })
             }

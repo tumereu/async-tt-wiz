@@ -88,7 +88,7 @@ class LciChunk10EffectsTest {
             doing(Effect.Counter(target("ability"))),
             ifThen(Condition.Not(Condition.ObjectMatches(target("ability"), inZone(Zone.Stack))),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.LoseAbilities()), Affected.Objects(Objects.Where(Objects.Bound("countered source"),
-                    and(or(artifact, creature, planeswalker), inZone(Zone.Battlefield)))), Duration.UntilLeaves(Objects.Self)))),
+                    and(or(artifact, creature, planeswalker), inZone(Zone.Battlefield)))), Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Battlefield)))))),
             targets = listOf(slot("ability", or(and(ObjectFilter.Category(ObjectCategory.StackAbility), ObjectFilter.AbilityOf(kind = AbilityKind.Activated)),
                 and(ObjectFilter.Category(ObjectCategory.StackAbility), ObjectFilter.AbilityOf(kind = AbilityKind.Triggered))), min = 0))),
     )

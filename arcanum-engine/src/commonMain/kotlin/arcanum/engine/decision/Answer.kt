@@ -60,4 +60,9 @@ sealed interface Answer {
     @Serializable @SerialName("named-card") data class NamedCard(val definition: CardDefinition) : Answer
     /** [Decision.Manual]: done by hand. */
     @Serializable @SerialName("done") data object Done : Answer
+    // cr 49
+    /** The engine's own, never an answer a host sends: [answer], given to [question] before a player left the game (CR 800.4), kept in the
+     * [Continuation] that was waiting. Its flow is redone without that player, and may no longer ask the same questions in the same places: a
+     * question takes the answer given to that question. */
+    @Serializable @SerialName("given") data class Given(val question: Decision, val answer: Answer) : Answer
 }

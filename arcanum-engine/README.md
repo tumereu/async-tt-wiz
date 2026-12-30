@@ -228,7 +228,8 @@ just found that go on top of the searcher's library (CR 401.4) are ordered with 
 committed once done (D58) and redone with its answers when it waits (D29): the starting player (given, chosen by a given
 chooser, or chosen by a player a host-answered die roll picks, CR 103.1); companion reveals in turn order when the deck
 meets the condition (CR 103.2b; one counting from the format's minimum deck size needs `StartOptions.minimumDeckSize`,
-else it is left to the player); the host's shuffles (D25); opening hands; mulligans (CR 103.5: declarations in turn
+else it is left to the player); a player whose companion the host asked for beforehand (`StartOptions.companions`, none
+included) isn't asked, and `Companions.met` tells a host whether a deck may have one before any game; the host's shuffles (D25); opening hands; mulligans (CR 103.5: declarations in turn
 order, mulligans at once, then each puts as many cards on the bottom as mulligans taken, the first free in multiplayer,
 103.5c, or as `StartOptions.freeFirstMulligan` says; actions "any time you could mulligan", 103.5b, and starting hand sizes, 103.5a: see Status); opening-hand actions
 (CR 103.6a); turn 1 from its upkeep with priority.
@@ -239,6 +240,8 @@ then that player's bottom choice, then their next declaration). The open decisio
 who hasn't kept, and any other player who hasn't kept gives theirs ahead with `Input.SetupAnswer(player, answer)` (listed
 by `options`); the open decision is then asked again with a new id. Each player draws only from their own library, so
 the hands come out as an order of declarations by the rules would give them.
+A companion to be asked about (CR 103.2b) is then the first question of that player's own opening
+(`Mulligans.companions`), with every hand drawn, so nobody else waits for it.
 
 `Input.AgreedResult(result)` ends the game as the players agreed, at once, also while a decision is open (an announced
 cast is cancelled): a draw (CR 104.4i), or a win, every other remaining player conceding (CR 104.3a); the host vouches
@@ -758,10 +761,12 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   scenarios in `setup/LeftPlayersTest`): every question a flow asks goes through `Act.ask`, which decides one of a player who
   left: a cost they'd choose whether to pay isn't paid, without asking (800.4f); another choice an object asks of them is made by
   a player its controller chooses (another opponent of the controller if possible; one possible player: no question, 800.4g);
-  a choice the rules ask (no object, or its controller left too) by the next player in turn order (800.4h). A decision open as
-  its player concedes goes to that player at once (or to the controller's choice of who); an open cost choice stays open for
-  "no"; a payment (`ManaPayment`) is never handed to another player (800.4f), and another player's cast asking the one who left
-  goes on with its next question (assist: the caster pays it all).
+  a choice the rules ask (no object, or its controller left too) by the next player in turn order (800.4h). With a
+  decision open as a player leaves, the step that asks is redone at once without them: "until … leaves the battlefield" returns
+  happen first (610.3), the answers already given are used again for the same questions and dropped with what they were about
+  (`Answer.Given`, engine-only), and what is still to be decided is asked, of whoever decides it now. A cast or activation being
+  announced isn't redone: a payment (`ManaPayment`) is never handed to another player (800.4f), and another player's cast asking
+  the one who left goes on with its next question (assist: the caster pays it all).
 - By hand still: nothing is asked by hand any more (`Decision.Manual` is no longer asked; the type stays until the owner agrees
   its removal). What the engine doesn't carry out, `CardSupport.manualParts` names, so such a card isn't supported:
   - Keywords: none (`KeywordMeanings.moments` is empty; "bands with other" and the other keywords the API doesn't list aren't

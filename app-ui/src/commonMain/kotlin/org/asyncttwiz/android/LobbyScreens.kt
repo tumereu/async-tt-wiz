@@ -307,9 +307,17 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
                 // LOB-285 (owner, 2026-12-14): once a player has won the pod game's match, Ready asks first; another game stays
                 // playable, it only no longer counts
                 var question by remember(state.detail?.id) { mutableStateOf<String?>(null) }
+                // Owner, 2026-12-29: a deck with companions outside Main asks for the companion with every Ready
+                var companions by remember(state.detail?.id, own?.deck) { mutableStateOf(false) }
+                fun ready() {
+                    val choices = state.preparation?.let { org.asyncttwiz.protocol.game.CompanionChoices.cards(it, own?.deck) }.orEmpty()
+                    if (choices.isEmpty()) return controller.ready()
+                    AppLog.info("lobby", "Ready in ${state.detail?.id?.take(8)} asks for the companion: ${choices.map { it.definition.name }}")
+                    companions = true
+                }
                 ScreenButton(onClick = {
                     val asked = state.detail?.let { game -> game.podMatch?.let { PodBestOfText.readyQuestion(it, accountId, gameNames(game)) } }
-                    if (asked == null) controller.ready()
+                    if (asked == null) ready()
                     else {
                         AppLog.info("lobby", "Ready in ${state.detail?.id?.take(8)} asks first: the match is decided (${state.detail?.podMatch})")
                         question = asked
@@ -323,9 +331,17 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
                         })
                         DialogMainButton("Ready", {
                             AppLog.info("lobby", "Ready after the decided match confirmed")
-                            question = null; controller.ready()
+                            question = null; ready()
                         }, Modifier.testTag("match-decided-ready"))
                     }) { Text(text, style = MaterialTheme.typography.bodyLarge) }
+                }
+                val preparation = state.preparation
+                val game = state.detail
+                if (companions && preparation != null && game != null) own?.deck?.let { deck ->
+                    CompanionDialog(preparation, deck, org.asyncttwiz.protocol.game.CompanionChoices.last(game, deck), {
+                        AppLog.info("lobby", "Ready's companion dialog cancelled: not ready")
+                        companions = false
+                    }) { choice -> companions = false; controller.ready(choice) }
                 }
             }
         }

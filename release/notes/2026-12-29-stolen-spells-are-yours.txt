@@ -1,0 +1,1 @@
+3: When you gain control of a spell, the permanent it becomes now counts as yours from the start for every card that watches, and a copy of a creature spell keeps the changes made to it as it enters.

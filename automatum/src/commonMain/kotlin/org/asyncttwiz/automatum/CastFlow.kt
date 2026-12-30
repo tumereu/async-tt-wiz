@@ -426,6 +426,7 @@ class CastFlow private constructor(
             } ?: return null
             val words = when {
                 action.instructions.steps.any { (it as? arcanum.api.Step.Do)?.effect is arcanum.api.Effect.TurnFaceUp } -> "Turn face up"
+                keyword is Keyword.CompanionAbility -> PUT_INTO_HAND
                 keyword is Keyword.Suspend -> "Suspend ${keyword.amount}"
                 keyword != null -> keyword.text
                 else -> action.text?.ifBlank { null }
@@ -436,10 +437,13 @@ class CastFlow private constructor(
         /**
          * HIS-091: what a special action (CR 116.2) did, for its event text after its player's name: "unlocked Prop Room",
          * "turned Ember Mask face up", "foretold a card" (the card stays hidden), "plotted Ember Rider", "suspended Ember
-         * Comet"; [name] is the card's name when the reader may see it. Null for an ability that isn't one of these (it reads
+         * Comet", "put Ember Stowaway into their hand ({3})" (a companion, which both players know; [own]: the reader did it, "your
+         * hand"); [name] is the card's name when the reader may see it. Null for an ability that isn't one of these (it reads
          * as an activated ability).
          */
-        fun specialActionDone(definition: CardDefinition?, origin: AbilityOrigin, name: String?): String? {
+        fun specialActionDone(definition: CardDefinition?, origin: AbilityOrigin, name: String?, own: Boolean): String? {
+            if (companionAction(definition, origin)) return "put ${name ?: definition?.faces?.firstOrNull()?.name ?: "a card"} into ${if (own) "your" else "their"} hand" +
+                specialActionParts(definition, origin, null)?.first?.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
             val card = name ?: "a card"
             if (origin is AbilityOrigin.Rule) return when (origin.name) {
                 UNLOCK_LEFT, UNLOCK_RIGHT -> definition?.faces?.getOrNull(if (origin.name == UNLOCK_LEFT) 0 else 1)?.name
@@ -467,6 +471,15 @@ class CastFlow private constructor(
                 action.instructions.steps.any { (it as? arcanum.api.Step.Do)?.effect is arcanum.api.Effect.TurnFaceUp } -> "turned $card face up"
                 else -> null
             }
+        }
+
+        /** What a revealed companion's special action (CR 702.139a) is called on its chip and in its card's menu. */
+        const val PUT_INTO_HAND = "Put into hand"
+
+        /** Whether [origin] is the special action [definition]'s companion ability gives it outside the game (CR 702.139a, 116.2g). */
+        fun companionAction(definition: CardDefinition?, origin: AbilityOrigin): Boolean {
+            val printed = (origin as? AbilityOrigin.Expansion)?.keyword as? AbilityOrigin.Printed ?: return false
+            return definition?.faces?.getOrNull(printed.face)?.abilities?.getOrNull(printed.index) is Keyword.CompanionAbility
         }
 
         /** The engine's rule names of the special actions [ruleText] names (arcanum.engine Rooms, SpecialActions, Foretell). */

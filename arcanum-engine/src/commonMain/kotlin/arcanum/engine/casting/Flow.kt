@@ -82,7 +82,7 @@ internal class Snapshot(
         return ObjectSnapshot(
             id = id, owner = o.owner, controller = board.controller(id), zone = o.zone,
             characteristics = view[id]?.characteristics, counters = o.counters, damage = o.damage, tapped = o.tapped,
-            token = o.token, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
+            token = o.isToken, attachedTo = o.attachedTo, cast = o.cast, linked = o.linked, statuses = arcanum.engine.state.snapshotStatuses(o),
             marks = o.marks,
             frontFaceCost = arcanum.engine.query.FrontFaces.cost(state, o),
             stationsWithToughness = view[id]?.has { it == arcanum.api.Mechanic.StationsWithToughness } == true,

@@ -96,9 +96,25 @@ internal object Events {
         }
     }
 
-    fun resume(recorder: Recorder, continuation: Continuation.Event, answer: Answer): Progress {
+    fun resume(recorder: Recorder, continuation: Continuation.Event, answer: Answer?): Progress {
         val event = continuation.planned ?: return Progress.Done
-        return run(recorder, event, continuation.then, continuation.answers + answer)
+        return run(recorder, if (answer == null) withoutLeft(recorder.state, event) else event, continuation.then, continuation.answers + listOfNotNull(answer))
+    }
+
+    // cr 49
+    /** [event] without what left the game with a player (CR 800.4a): the objects gone, and damage to that player (CR 800.4e). */
+    private fun withoutLeft(s: arcanum.engine.state.GameState, event: PlannedEvent): PlannedEvent = when (event) {
+        is PlannedEvent.Damage -> event.copy(dealt = event.dealt.filter { d ->
+            when (val to = d.recipient) {
+                is arcanum.engine.state.TargetRef.Player -> !s.player(to.id).lost
+                is arcanum.engine.state.TargetRef.Object -> s.obj(to.id) != null
+            }
+        })
+        is PlannedEvent.Draw -> event
+        is PlannedEvent.Counters -> event.copy(on = event.on.filter { s.obj(it) != null })
+        is PlannedEvent.DeclareAttackers -> event.copy(attacks = event.attacks.filter { s.obj(it.attacker) != null })
+        is PlannedEvent.DeclareBlockers -> event.copy(blocks = event.blocks.filter { s.obj(it.blocker) != null && s.obj(it.attacker) != null })
+        is PlannedEvent.Move -> event.copy(ids = event.ids.filter { s.obj(it) != null })
     }
 
     private fun perform(act: Act, event: PlannedEvent) {

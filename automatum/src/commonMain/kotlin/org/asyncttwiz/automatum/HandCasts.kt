@@ -691,6 +691,7 @@ object HandCasts {
         // A special action or an ability from the hand: its keyword ("Plot", "Foretell", "Cycling", "Swampcycling") or the
         // word before its dash ("Channel"); a plain "cost: effect" ability is "Activate"
         is Input.Activate -> if (input.ability == FORETELL) "Foretell"
+            else if (CastFlow.companionAction(definition, input.ability)) CastFlow.PUT_INTO_HAND
             else CastFlow.abilityText(definition, input.ability)?.let { text ->
                 if (':' in text.substringBefore('(') && '—' !in text.substringBefore(':')) "Activate" else withoutSymbols(text).ifBlank { null }
             } ?: "Activate"

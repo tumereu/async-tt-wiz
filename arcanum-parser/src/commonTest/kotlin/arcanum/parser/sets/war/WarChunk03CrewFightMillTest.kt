@@ -120,7 +120,7 @@ class WarChunk03CrewFightMillTest {
     ) parsesTo abilities(
         static(pt(1, 0), affects = Objects.Each(creatureYouControl)),
         loyalty(1, add(ManaKind.Choose(n(1), colors = listOf(ColorRef.Literal(Color.Red), ColorRef.Literal(Color.Green)))),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.CantBeCountered), Affected.Objects(Objects.Each(and(creature, spellFilter, you))), Duration.EndOfTurn))),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.CantBeCountered), Affected.Objects(Objects.Each(and(creature, spellFilter, ObjectFilter.WasCast(by = PlayerFilter.You)))), Duration.EndOfTurn))),
         loyalty(-2, doing(Effect.Fight(target("creature"), target("second creature"))),
             targets = listOf(slot("creature", creatureYouControl), slot("second creature", and(creature, notYours)))),
     )

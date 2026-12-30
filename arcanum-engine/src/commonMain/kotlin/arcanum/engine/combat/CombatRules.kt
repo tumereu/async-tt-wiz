@@ -2,10 +2,13 @@ package arcanum.engine.combat
 
 import arcanum.engine.state.goadedBy
 import arcanum.engine.state.protector
+import arcanum.api.Ability
+import arcanum.api.Affected
 import arcanum.api.CardType
 import arcanum.api.Keyword
 import arcanum.api.Mechanic
 import arcanum.api.ObjectFilter
+import arcanum.api.Objects
 import arcanum.api.Recipients
 import arcanum.api.Zone
 import arcanum.engine.casting.Snapshot
@@ -455,44 +458,57 @@ internal object CombatRules {
         // CR 310.9c: only a battle's protector blocks the creatures attacking it; reaudit cr 01: one whose planeswalker or battle was removed
         // from combat may still be blocked by the player defending against it (CR 506.4c, 802.2a)
         if (defenderOf(snap, attack) != player) return Unable.Otherwise
-        val blockerOk = mechanics(snap, blocker).none { applied ->
-            val e = snap.evaluator(applied.controller, self = applied.source ?: blocker, names = applied.names)
-            when (val m = applied.mechanic) {
-                is Mechanic.CantBlock -> e.matches(m.attackers, attacker)
-                is Mechanic.CanBlockOnly -> !e.matches(m.attackers, attacker)
-                else -> false
-            }
-        }
-        if (!blockerOk) return Unable.Otherwise
-        // dtk chunk 08a: "can block Dragons as though it had reach" (CR 609.4)
+        // dtk chunk 08a: "can block Dragons as though it had reach": it blocks as it is, or exactly as if it had reach, never a mix of the two (CR 609.4)
         val asThoughReach = mechanics(snap, blocker).any { applied ->
             val m = applied.mechanic
             m is Mechanic.CanBlockAsThoughReach && snap.evaluator(applied.controller, self = applied.source ?: blocker, names = applied.names).matches(m.attackers, attacker)
         }
-        /** Whether [blocker] matches [filter], with [asThoughReach] as though it had reach. */
-        fun blockerMatches(e: Evaluator, filter: ObjectFilter): Boolean = when {
-            !asThoughReach -> e.matches(filter, blocker)
-            filter == ObjectFilter.HasKeyword(Keyword.Reach) -> true
-            filter is ObjectFilter.And -> filter.all.all { blockerMatches(e, it) }
-            filter is ObjectFilter.Or -> filter.any.any { blockerMatches(e, it) }
-            else -> e.matches(filter, blocker)
-        }
-        val attackerOk = mechanics(snap, attacker).none { applied ->
-            // "can't be blocked by creatures with greater power" given by another object compares with the attacker (Objects.Affected)
-            val e = snap.evaluator(applied.controller, self = applied.source ?: attacker, names = applied.names, affected = attacker)
-            when (val m = applied.mechanic) {
-                Mechanic.CantBeBlocked -> true
-                is Mechanic.CanBeBlockedOnlyBy -> !blockerMatches(e, m.blockers)
-                is Mechanic.CantBeBlockedBy -> e.matches(m.blockers, blocker)
-                // CR 702.16e: can't be blocked by creatures with the quality
-                is Mechanic.Protection -> e.matches(m.from, blocker)
-                else -> false
-            }
-        }
-        if (attackerOk) return null
+        fun allowed(withReach: Boolean) = !blockerRestricted(snap, blocker, attacker, withReach) && !attackerRefuses(snap, blocker, attacker, withReach)
+        if (allowed(withReach = false) || asThoughReach && allowed(withReach = true)) return null
+        if (blockerRestricted(snap, blocker, attacker, withReach = asThoughReach)) return Unable.Otherwise
         fun flies(id: ObjectId) = snap.view[id]?.characteristics?.hasKeyword(Keyword.Flying) == true
         val reach = asThoughReach || snap.view[blocker]?.characteristics?.hasKeyword(Keyword.Reach) == true
         return if (flies(attacker) && !flies(blocker) && !reach) Unable.AttackerFlies else Unable.Otherwise
+    }
+
+    /** Whether [blocker] matches [filter]; [withReach]: as if it had reach. */
+    private fun blockerMatches(e: Evaluator, blocker: ObjectId, filter: ObjectFilter, withReach: Boolean): Boolean = when {
+        !withReach -> e.matches(filter, blocker)
+        filter == ObjectFilter.HasKeyword(Keyword.Reach) -> true
+        filter is ObjectFilter.And -> filter.all.all { blockerMatches(e, blocker, it, true) }
+        filter is ObjectFilter.Or -> filter.any.any { blockerMatches(e, blocker, it, true) }
+        filter is ObjectFilter.Not -> !blockerMatches(e, blocker, filter.filter, true)
+        else -> e.matches(filter, blocker)
+    }
+
+    /** Whether a restriction on [blocker] keeps it from blocking [attacker] (CR 509.1b); [withReach]: as if it had reach, when "creatures without flying or
+     * reach can't block …" doesn't affect it. */
+    private fun blockerRestricted(snap: Snapshot, blocker: ObjectId, attacker: ObjectId, withReach: Boolean): Boolean = mechanics(snap, blocker).any { applied ->
+        val e = snap.evaluator(applied.controller, self = applied.source ?: blocker, names = applied.names)
+        val refuses = when (val m = applied.mechanic) {
+            is Mechanic.CantBlock -> e.matches(m.attackers, attacker)
+            is Mechanic.CanBlockOnly -> !e.matches(m.attackers, attacker)
+            else -> false
+        }
+        refuses && (!withReach || run {
+            val static = applied.source?.let { snap.view[it] }?.characteristics?.abilities?.firstOrNull { it.origin == applied.origin }?.ability as? Ability.Static
+            val each = ((static?.affects as? Affected.Objects)?.objects as? Objects.Each)?.filter
+            each == null || blockerMatches(e, blocker, each, true)
+        })
+    }
+
+    /** Whether a restriction on [attacker] keeps [blocker] from blocking it (CR 509.1b); [withReach]: as if the blocker had reach. */
+    private fun attackerRefuses(snap: Snapshot, blocker: ObjectId, attacker: ObjectId, withReach: Boolean): Boolean = mechanics(snap, attacker).any { applied ->
+        // "can't be blocked by creatures with greater power" given by another object compares with the attacker (Objects.Affected)
+        val e = snap.evaluator(applied.controller, self = applied.source ?: attacker, names = applied.names, affected = attacker)
+        when (val m = applied.mechanic) {
+            Mechanic.CantBeBlocked -> true
+            is Mechanic.CanBeBlockedOnlyBy -> !blockerMatches(e, blocker, m.blockers, withReach)
+            is Mechanic.CantBeBlockedBy -> blockerMatches(e, blocker, m.blockers, withReach)
+            // CR 702.16e: can't be blocked by creatures with the quality
+            is Mechanic.Protection -> blockerMatches(e, blocker, m.from, withReach)
+            else -> false
+        }
     }
 
     /** How many creatures [blocker] can block at once (CR 509.1a); null: any number. */

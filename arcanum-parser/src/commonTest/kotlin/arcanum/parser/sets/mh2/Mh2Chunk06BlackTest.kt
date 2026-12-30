@@ -112,6 +112,7 @@ class Mh2Chunk06BlackTest {
     )
 
     // CR 601.2h: the colours of mana spent to cast it
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun prismaticGourmand() = card(
         name = "Prismatic Gourmand",
@@ -121,8 +122,9 @@ class Mh2Chunk06BlackTest {
         pt = "5/5",
     ) parsesTo abilities(
         triggered(entersSelf,
-            doing(Effect.LoseLife(eachOpponentPlayers, Value.ManaSpent(distinctColors = true, of = Objects.Self))),
-            doing(Effect.GainLife(Players.You, Value.ManaSpent(distinctColors = true, of = Objects.Self))),
+            Step.BindValue(Value.ManaSpent(distinctColors = true, of = Objects.Self), "X"),
+            doing(Effect.LoseLife(eachOpponentPlayers, Value.Bound("X"))),
+            doing(Effect.GainLife(Players.You, Value.Bound("X"))),
             abilityWord = "Converge"),
     )
 

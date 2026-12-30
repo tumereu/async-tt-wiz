@@ -127,7 +127,7 @@ abstract class E2e {
     internal lateinit var aliceAccount: TestAccount
     /** The game's deal: each player's opening hand and library. */
     lateinit var deal: Deal
-    private lateinit var prepared: ServerSetup.Prepared
+    internal lateinit var prepared: ServerSetup.Prepared
 
     /** The same start for every test: the server's base dataset only, no engine boards of an earlier test's tables, Compose's
      * main dispatcher not waiting for a post the end of an earlier test dropped ([ComposeMainDispatcher]). */

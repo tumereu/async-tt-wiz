@@ -383,6 +383,7 @@ class LobbyController(private val api: Lobbies, private val credential: () -> St
     private fun owedBy(unseen: Collection<String>): String =
         unseen.joinToString { if (it == accountId()) "this player" else "the other player" }.ifEmpty { "nobody" }
     fun ready() = preparationActions.ready()
+    fun ready(companion: CompanionChoice) = preparationActions.ready(companion)
     fun withdrawReady() = preparationActions.withdrawReady()
     val preparationUndo: PreparationUndo get() = preparationActions.preparationUndo
     fun preparationUndoStep(): PreparationStep? = preparationActions.preparationUndoStep()

@@ -227,6 +227,11 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
      * them ("this happens immediately and isn't a state-based action", CR 702.145c): they give nobody priority in the cleanup step (CR 514.3a). */
     var besides = 0
 
+    // cr 49
+    /** When set, the questions the flows on this recorder ask and the answers they get are listed here, in order
+     * ([arcanum.engine.setup.GameEnd.concede]). */
+    var asked: MutableList<arcanum.engine.decision.Answer.Given>? = null
+
     /** Runs [block], whose changes are no state-based actions ([besides]). */
     inline fun <T> besides(block: () -> T): T {
         val before = changes.size
@@ -276,6 +281,8 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         }.let { c ->
             // CR 700.13: whether it is a crime, decided now ("you've committed a crime this turn" reads it later in the turn)
             if (c is Change.StackItemAdded && Meaning.Crime !in c.meanings && arcanum.engine.trigger.Crimes.committed(state, c)) c.copy(meanings = c.meanings + Meaning.Crime)
+            // cr 48, CR 112.2, 608.2h: who controls a copy of a spell that leaves the Stack, and what it is there
+            else if (c is Change.StackItemRemoved && c.seen == null && c.item.kind is arcanum.engine.state.StackItemKind.SpellCopy) c.copy(seen = arcanum.engine.query.Lki.copyLeaving(state, c.item))
             else c
         }
         val lookBack = applied.isEvent && arcanum.engine.trigger.Triggers.looksBack(applied)

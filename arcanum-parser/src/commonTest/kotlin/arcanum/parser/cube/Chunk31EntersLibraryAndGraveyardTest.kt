@@ -248,6 +248,7 @@ class Chunk31EntersLibraryAndGraveyardTest {
     )
 
     // CR 107.3c: X is defined by the text, for every X of the ability. CR 700.5: devotion.
+    // CR 107.3i, 608.2h: one X, found once: it is named before the first instruction with it
     @Test
     fun oracleOfTheDeepTide() = card(
         name = "Oracle of the Deep Tide",
@@ -257,10 +258,11 @@ class Chunk31EntersLibraryAndGraveyardTest {
         text = "When this creature enters, look at the top X cards of your library, where X is your devotion to blue. Put up to one of them on top of your library and the rest on the bottom of your library in a random order. If X is greater than or equal to the number of cards in your library, you win the game. (Each {U} in the mana costs of permanents you control counts toward your devotion to blue.)",
     ) parsesTo abilities(
         whenThisEnters(
+            Step.BindValue(Value.Devotion(listOf(Color.Blue), players = Players.You), "X"),
             Step.Do(Effect.LookAt(
                 Objects.LibraryCards(
                     Players.You,
-                    Value.Devotion(listOf(Color.Blue), players = Players.You),
+                    Value.Bound("X"),
                     fromTop = true,
                 ),
                 bind = "seen",
@@ -271,7 +273,7 @@ class Chunk31EntersLibraryAndGraveyardTest {
             Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("kept")), to = bottomInRandomOrder)),
             Step.If(
                 condition = Condition.Compare(
-                    left = Value.Devotion(listOf(Color.Blue), players = Players.You),
+                    left = Value.Bound("X"),
                     comparison = Comparison.AtLeast,
                     right = Value.Count(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
                 ),

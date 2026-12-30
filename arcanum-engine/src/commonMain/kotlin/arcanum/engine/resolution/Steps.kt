@@ -27,12 +27,10 @@ import arcanum.engine.state.TriggerEvent
 import arcanum.engine.view.Subtypes
 
 /** Zone changes collected to happen as one event (CR 608.2c, 608.2e): [moves], binding [postBind] in [scope]. Token creations
- * ([tokens], CR 608.2f) collected likewise are created as one event, then bound to [tokenBind] and put onto the battlefield
- * attacking [attacking] when that is set. */
+ * ([tokens], CR 608.2f) collected likewise are created as one event, then bound to [tokenBind]. */
 internal class Batched(
     val scope: Scope, val moves: List<PlannedMove>, val postBind: String?, val noRegeneration: Boolean = false,
-    val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null, val attacking: arcanum.engine.state.TargetRef? = null,
-    val attackChosen: Boolean = false,
+    val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null,
     /** khm fixes: the rest of the move's effect, once its objects have moved (what each became). */
     val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
     /** cr 32: a destruction's name for the permanents destroyed "this way", as they were: only those that moved (CR 608.2c, 702.12b). */
@@ -287,7 +285,7 @@ internal object Steps {
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
     }
 
-    private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
+    internal fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
         val saved = scope.actor
         scope.actor = player
         try { block() } finally { scope.actor = saved }
@@ -312,7 +310,7 @@ internal object Steps {
             creating.forEach { b ->
                 val ids = created.subList(at, at + b.tokens.size).flatten()
                 at += b.tokens.size
-                Effects.tokensCreated(b.scope, ids, b.attacking, b.tokenBind, b.attackChosen)
+                b.scope.bind(b.tokenBind, NamedValue.Objects(ids))
                 b.created?.invoke(ids)
             }
         }

@@ -1,0 +1,1 @@
+3: A split card counts as having both halves' names when you search for cards with different names or check a companion.

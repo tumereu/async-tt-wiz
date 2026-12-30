@@ -281,6 +281,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /** The modes chosen for the text of [card] spliced onto the spell, in the order they are followed (CR 601.2b, 700.2d). */
     fun splicedModes(card: ObjectId): List<Int> = (choices.costs[splicedModesKey(card)] as? NamedValue.Names)?.names.orEmpty().map { it.toInt() }
 
+    // cr 56
+    /** The entwine cost written in [splice]'s text (CR 702.42a, 702.47a: the spell gains it too): paid to choose all the modes of that text. */
+    private fun entwineOf(splice: Spliceable): Cost? = splice.other.firstNotNullOfOrNull { (it as? Keyword.Entwine)?.cost }
+
+    /** Whether all modes of [splice]'s text were chosen instead of just the number it says, for its [entwineOf] (as [timesOf] for the spell's own). */
+    private fun entwined(splice: Spliceable): Boolean = entwineOf(splice) != null &&
+        splice.modes?.let { modes -> splicedModes(splice.card).size.let { it == modes.options.size && it > printedModes(modes) } } == true
+
     /** Whether [splice]'s text has modes still to be chosen. */
     private fun modesOpen(splice: Spliceable): Boolean = splice.modes != null && choices.costs[splicedModesKey(splice.card)] == null
 
@@ -595,6 +603,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 // cr 54, CR 700.2h: what the modes chosen for its text cost more
                 splice.instructions.modes?.options.orEmpty().forEachIndexed { p, mode ->
                     mode.extraCost?.let { add(Costs.Contribution("mode:${splice.card}:$p", it)) } }
+                if (entwined(splice)) add(Costs.Contribution("entwine:${splice.card}", entwineOf(splice)!!))
             }
             permission?.first?.additionalCost?.let { add(Costs.Contribution(PERMISSION, it)) }
             // otj: a cost increase other objects give it that isn't mana ("cost an additional 3 life", CR 601.2f)
@@ -614,18 +623,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     /**
-     * What this activation (or special action) is paid with: its [own] cost or an alternative one (CR 118.9, 602.2b). hob: a free alternative
-     * ("you may pay {0} rather than pay the equip cost") is never worse, so it is used. aer chunk 01: with any other ("you may remove a loyalty
-     * counter from a planeswalker you control rather than pay ~'s crew cost") the player announces which one they pay (CR 601.2b): one part
-     * offering them all ([ALTERNATIVE]) until it is chosen, then the chosen cost alone. akh: each alternative takes the place of the cost of
-     * the keyword the ability stands for only ([keywordCostReplaced]).
+     * What this activation (or special action) is paid with: its [own] cost or an alternative one (CR 118.9, 602.2b). aer chunk 01: the player
+     * announces which one they pay (CR 601.2b): one part offering them all ([ALTERNATIVE]) until it is chosen, then the chosen cost alone. cr 56: a free
+     * one too ("you may pay {0} rather than pay the equip cost"): it is optional (CR 118.9b), and their own cost may be worth paying ("Equip—Discard a
+     * card"). akh: each alternative takes the place of the cost of the keyword the ability stands for only ([keywordCostReplaced]).
      */
     private fun activationCost(own: Cost): Costs.Contribution {
         val printed = Costs.Contribution("base", own, printed = Costs.Printed(null))
-        val alternatives = alternativeCosts()
-        alternatives.firstOrNull { c -> c.parts.all { p -> p is CostPart.Mana && p.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } } }
-            ?.let { return Costs.Contribution("base", keywordCostReplaced(own, it)) }
-        val others = alternatives.map { keywordCostReplaced(own, it) }
+        // The same cost from two effects, or the ability's own one, is one way
+        val others = alternativeCosts().map { keywordCostReplaced(own, it) }.distinct().filter { it != own }
         if (others.isEmpty()) return printed
         val chosen = (choices.names["$ONE_OF$ALTERNATIVE.0.0"] as? NamedValue.Number)?.value
             ?: return Costs.Contribution(ALTERNATIVE, Cost(listOf(CostPart.OneOf(listOf(own) + others))))
@@ -791,7 +797,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     private fun undecidedCosts(): List<Cost> = additionalCosts.filter { (inst, m) -> m.optional && optionalTimes(inst) == null }.map { it.second.cost } +
         spliceable.filter { choices.costs[spliceKey(it.card)] == null && canChooseFor(it) }.map { it.mechanic.cost } +
         spliceable.filter { modesOpen(it) && (choices.costs[spliceKey(it.card)] as? NamedValue.Number)?.value != 0 }
-            .flatMap { it.modes?.options.orEmpty().mapNotNull { mode -> mode.extraCost } } +
+            .flatMap { it.modes?.options.orEmpty().mapNotNull { mode -> mode.extraCost } + listOfNotNull(entwineOf(it)) } +
         (if (choices.names[MODES_ASKED] != null) emptyList() else instructions.modes?.options.orEmpty().mapNotNull { it.extraCost }) +
         total.parts.mapNotNull { it.part as? CostPart.OneOf }.flatMap { it.options }
 
@@ -944,7 +950,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val any = assistable > 0 || ownCostChange != null ||
             withGrantedAsSpell().any { inst -> (inst.ability as? Ability.Static)?.mechanics.orEmpty().any(::change) } ||
             snap.view.game.rules.any { change(it.mechanic) } ||
-            (instructions.modes?.options.orEmpty() + spliceable.flatMap { it.modes?.options.orEmpty() }).any { it.extraCost != null } || additionalCosts.any { it.second.keyword == Keyword.Entwine.Kind || it.second.times != null || it.second.reducesBy != null } ||
+            (instructions.modes?.options.orEmpty() + spliceable.flatMap { it.modes?.options.orEmpty() }).any { it.extraCost != null } || spliceable.any { entwineOf(it) != null } || additionalCosts.any { it.second.keyword == Keyword.Entwine.Kind || it.second.times != null || it.second.reducesBy != null } ||
             contributions.any { c -> c.cost.parts.any { it is CostPart.OneOf } } ||
             // Mana that rises with what is chosen ("{B}{B} for each creature type among them" read by a value)
             contributions.any { c -> c.cost.parts.any { it is CostPart.Mana && (it.times != null || it.x != null) } }
@@ -1479,13 +1485,21 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     private fun labels(part: CostPart.OneOf): List<String> = arcanum.engine.decision.Texts.toldApart(part.options.map { way ->
         arcanum.engine.decision.CostWords.of(way) { eval.value(it) } ?: way.parts.joinToString(", ") { label(it) } })
 
+    // cr 56
+    /** Whether way [i] of [q] could be paid now (CR 118.3): what it takes ([Answers.payable]), and of an activation's own and alternative costs
+     * ([activationCost]) the mana too, so that a free one alone isn't asked about. */
+    fun canPay(q: Question.OneOf, i: Int): Boolean = Answers.payable(this, q.part.options[i].parts) &&
+        (!q.key.startsWith(ALTERNATIVE) || arcanum.engine.Options.payableYet(withWay(q, q.labels[i])))
+
+    private fun withWay(q: Question.OneOf, label: String): Plan = Plan(base, c.copy(choices = Answers.apply(this, q, arcanum.engine.decision.Answer.Option(label))))
+
     /** aer fixes: the ways of [q] that can't be paid now (CR 118.3), by what they take ([Answers.payable]) or by their mana (no payment may exist,
      * [arcanum.engine.Options.payableYet]), when one of its ways is [Answers.askedAnyway]; else none is said ([Decision.ChooseOption.unpayable]). */
     private fun unpayableWays(q: Question.OneOf): List<String> =
         if (q.part.options.none { Answers.askedAnyway(it.parts) }) emptyList()
         else q.labels.filterIndexed { i, label ->
             !Answers.payable(this, q.part.options[i].parts) ||
-                !arcanum.engine.Options.payableYet(Plan(base, c.copy(choices = Answers.apply(this, q, arcanum.engine.decision.Answer.Option(label)))))
+                !arcanum.engine.Options.payableYet(withWay(q, label))
         }
 
     /** aer chunk 01: the name of a cost part [arcanum.engine.decision.CostWords] has no words for: [Costs.describe], but the counters a cost removes
@@ -1618,7 +1632,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             val raised = moreModes(q.modes)
             val counted = printedModes(q.modes)
             // CR 702.42a: entwine lets every mode be chosen instead of the printed number ([timesOf]: then its cost is added)
-            val entwine = q.splice == null && additionalCosts.any { it.second.keyword == arcanum.api.Keyword.Entwine.Kind }
+            // cr 56: a spliced text's own entwine is for the modes of that text
+            val entwine = if (q.splice != null) spliceable.firstOrNull { it.card == q.splice }?.let(::entwineOf) != null
+                else additionalCosts.any { it.second.keyword == arcanum.api.Keyword.Entwine.Kind }
             val max = if (entwine) maxOf(counted, q.modes.options.size) else counted
             // ecl: "Choose one. If …, choose both instead": exactly that many
             // dsk backfill: "choose one or more instead" keeps the minimum (CR 700.2d)
@@ -1643,7 +1659,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         is Question.Divide -> Decision.Divide(id, player, sourceId, q.amount, q.among, minEach = 1)
         // CR 118.3, 601.2h: an option that can't be paid isn't one; aer fixes: but told where one is asked about though it may be the only one left
         is Question.OneOf -> if (q.part.options.any { Answers.askedAnyway(it.parts) }) Decision.ChooseOption(id, player, sourceId, q.labels, unpayable = unpayableWays(q))
-            else Decision.ChooseOption(id, player, sourceId, q.labels.filterIndexed { i, _ -> Answers.payable(this, q.part.options[i].parts) })
+            else Decision.ChooseOption(id, player, sourceId, q.labels.filterIndexed { i, _ -> canPay(q, i) })
         is Question.CounterPick -> Decision.ChooseOption(id, player, sourceId, q.labels, "Choose a counter to remove")
         is Question.Objects -> Decision.ChooseObjects(id, player, sourceId, q.choice.options, q.choice.min, q.choice.max, q.choice.text,
             q.choice.total?.let { arcanum.api.Total(it.property, arcanum.api.Value.Fixed(eval.value(it.atLeast)), it.exactly) },

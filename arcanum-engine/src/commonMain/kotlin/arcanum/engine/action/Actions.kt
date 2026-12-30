@@ -202,7 +202,7 @@ internal object Actions {
         // exiled from the top of a library
         val outerChanging = act.changingZones
         act.changingZones = outerChanging + planned.map { it.id }
-        val replaced = try { inChoosingOrder(act, planned, asked = { askedFirst(act, cause, it, granting) }) { plan ->
+        val replaced = try { inChoosingOrder(act, planned, asked = { askedFirst(act, cause, it, granting || grantsItself(act, it)) }) { plan ->
             val o = act.obj(plan.id) ?: return@inChoosingOrder null
             // emn chunk 01: CR 111.8: a token that has left the battlefield stays in the zone it is in
             if (o.token && o.zone != Zone.Battlefield) return@inChoosingOrder null
@@ -225,7 +225,7 @@ internal object Actions {
             // rna chunk 02: and the replacements of its entering that other objects' static abilities would grant it there (CR 614.12), worked
             // out once for each way it may enter; cr 41: or the instruction ("It gains riot")
             val granted = { m: PlannedMove ->
-                if (m.to != Zone.Battlefield || !granting && !givenEntering(m.entersAs) && m.abilities.none(::changesEntering)) emptyList<Replacement>()
+                if (m.to != Zone.Battlefield || !granting && !givenEntering(m.entersAs) && m.abilities.none(::changesEntering) && !grantsItself(act, m)) emptyList<Replacement>()
                 else existing(m)?.let { (view, id) -> grantedEntering(act, m, view, id) }.orEmpty()
             }
             // reaudit cr 10, CR 614.12: and those of its own abilities it won't have there ("Creatures lose all abilities", a nonbasic land that is a
@@ -687,9 +687,21 @@ internal object Actions {
         ov.characteristics?.abilities.orEmpty().any { instance ->
             val static = instance.ability as? arcanum.api.Ability.Static
             static != null && (ov.zone == Zone.Battlefield || ov.zone == Zone.Command || static.functionsIn?.contains(ov.zone) == true) &&
-                static.mechanics.any { m -> m is Mechanic.GainAbilities && m.abilities.any(::changesEntering) }
+                givenEntering(static.mechanics)
         }
     }
+
+    // cr 56
+    /** CR 614.12: whether an ability of the object [m] moves, as it enters (the copy it enters as, what it has gained where it is), may give that object an
+     * ability that changes how it enters ("Creatures you control have riot." on a creature). */
+    private fun grantsItself(act: Act, m: PlannedMove): Boolean {
+        if (m.to != Zone.Battlefield || m.faceDown) return false
+        val face = act.state.obj(m.id)?.let { enteringFace(act, it, m) }?.let { f -> m.copyOf?.let { (_, except) -> arcanum.engine.view.Copiable.exceptions(f, except) } ?: f }
+        return grantsEntering(face?.abilities.orEmpty()) || m.copyOf == null && grantsEntering(act.view()[m.id]?.characteristics?.abilities.orEmpty().map { it.ability })
+    }
+
+    /** cr 56: whether one of [abilities] gives an ability that changes how its holder enters. */
+    private fun grantsEntering(abilities: List<arcanum.api.Ability>): Boolean = abilities.any { it is arcanum.api.Ability.Static && givenEntering(it.mechanics) }
 
     /** cr 41: whether [mechanics], what an effect makes of an object as it enters, give it an ability that changes how it enters. */
     private fun givenEntering(mechanics: List<Mechanic>): Boolean = mechanics.any { m -> m is Mechanic.GainAbilities && m.abilities.any(::changesEntering) }
@@ -2564,7 +2576,8 @@ internal object Actions {
                 // cr 22, CR 110.2: its own replacements are applied by the player it enters under by now
                 adjust = { r, s -> if (r.source == t.id && r.effect == null) r.copy(controller = s.o.controller ?: controller) else r },
                 extra = own,
-                more = { s -> if (granting || givenEntering(s.entersAs)) existing(s).let { (view, id) -> grantedThere(view, id, t.id) } else emptyList() },
+                // cr 56, CR 614.12: its own abilities may give it one too
+                more = { s -> if (granting || givenEntering(s.entersAs) || grantsEntering(s.there().definition.faces.getOrNull(s.o.face)?.abilities.orEmpty())) existing(s).let { (view, id) -> grantedThere(view, id, t.id) } else emptyList() },
                 eventUses = eventUses, used = early,
                 token = t.id,
             )?.takeUnless { barred(it) } ?: return@mapNotNull null

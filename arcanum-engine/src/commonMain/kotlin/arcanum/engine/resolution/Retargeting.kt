@@ -228,7 +228,8 @@ internal class Retargeting(
     private fun choose(chooser: PlayerId, asking: ObjectId, of: SlotOf, places: List<Int>, options: Map<TargetRef, PlayerId?>, now: Chosen): Chosen {
         val player = options.values.distinct().singleOrNull()
         val picked = Targeting.choose(act, chooser, asking, of.slot, options.keys.toList(), places.size, places.size, evaluator(of, now, player),
-            key = of.key + (player?.let { ":$it" } ?: ""), amounts = shares(of, places))
+            key = of.key + (player?.let { ":$it" } ?: ""), amounts = shares(of, places),
+            present = places.map { current.targets.getValue(of.key)[it] })
         return now.with(of.key, places, picked.map { it to options[it] })
     }
 
@@ -241,12 +242,17 @@ internal class Retargeting(
     // ---- The final set (CR 115.7e)
 
     /** Whether the targets can't be what they are [now] (CR 115.7d, e): the same twice for one word "target" (CR 115.3), a limit of a slot on its
-     * targets broken, a new target that isn't legal, or an old one that only the change made illegal. */
+     * targets broken (cr 56: by a new target, or for the unchanged ones by the change only: they may stay though they broke it already), a new target that
+     * isn't legal, or an old one that only the change made illegal. */
     private fun refused(now: Chosen): Boolean = targeted.any { of ->
         val refs = now.targets.getValue(of.key)
         val before = current.targets.getValue(of.key)
         refs.distinct().size != refs.size ||
-            refs.indices.groupBy { now.player(of.key, it) }.any { (p, places) -> Targeting.groupRefusal(of.slot, places.map { refs[it] }, evaluator(of, now, p)) != null } ||
+            refs.indices.groupBy { now.player(of.key, it) }.any { (p, places) ->
+                val group = places.map { refs[it] }
+                val stood = before.indices.filter { current.player(of.key, it) == p }.map { before[it] }
+                Targeting.groupRefusal(of.slot, group, evaluator(of, now, p)) != null &&
+                    (group.toSet() != stood.toSet() || Targeting.groupRefusal(of.slot, stood, evaluator(of, current, p)) == null) } ||
             refs.indices.any { i -> !isLegal(of, i, now) && before.indexOf(refs[i]).let { it < 0 || isLegal(of, it, current) } }
     }
 

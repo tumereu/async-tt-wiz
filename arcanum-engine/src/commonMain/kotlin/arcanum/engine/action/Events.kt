@@ -70,6 +70,14 @@ sealed interface PlannedEvent {
         val tapped: Boolean = false, override val controller: PlayerId, override val source: ObjectId? = null,
     ) : PlannedEvent
 
+    // cr 56
+    /** [controller] plays the land [card] with its [face] up from where several effects of different terms let them (CR 305.1, 611.3d): they say with which,
+     * then it is played with that one. */
+    @Serializable @SerialName("play-land")
+    data class PlayLand(val card: ObjectId, val face: Int, override val controller: PlayerId) : PlannedEvent {
+        override val source: ObjectId get() = card
+    }
+
     // jou fixes
     /** CR 121.8: [cards], drawn while a spell was being cast or an ability activated and just turned face up, now that it is cast or activated: what
      * lets or makes their players reveal them as they are drawn does so now. The spell or ability is cast or activated whatever is
@@ -139,6 +147,7 @@ internal object Events {
         is PlannedEvent.DeclareAttackers -> event.copy(attacks = event.attacks.filter { s.obj(it.attacker) != null })
         is PlannedEvent.DeclareBlockers -> event.copy(blocks = event.blocks.filter { s.obj(it.blocker) != null && s.obj(it.attacker) != null })
         is PlannedEvent.Move -> event.copy(ids = event.ids.filter { s.obj(it) != null })
+        is PlannedEvent.PlayLand -> event
         is PlannedEvent.RevealDrawn -> event.copy(cards = event.cards.filter { s.obj(it.card) != null })
     }
 
@@ -176,6 +185,7 @@ internal object Events {
             is PlannedEvent.Move -> Actions.move(act, cause, event.ids.map {
                 PlannedMove(it, event.to, controller = event.under, tapped = event.tapped, meanings = event.meanings)
             })
+            is PlannedEvent.PlayLand -> perform(act, arcanum.engine.casting.Casting.landPlay(act, event) ?: return)
             is PlannedEvent.RevealDrawn -> Actions.revealDrawn(act, event.cards)
         }
     }

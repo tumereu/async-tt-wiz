@@ -2644,6 +2644,9 @@ internal object Conditions {
 // chunk 20
 internal const val SACRIFICED = "sacrificed"
 
+/** ths chunk 06a: the card a permanent sacrificed for a cost became ("the sacrificed card", CR 400.7j). */
+internal const val SACRIFICED_CARD = "sacrificed card"
+
 /** Token descriptions ("a 2/2 black Zombie creature token", CR 111.4). */
 internal object Tokens {
     /** "a Treasure token", "two 1/1 white Spirit creature tokens with flying": how many and what (CR 111.10, 111.4). */

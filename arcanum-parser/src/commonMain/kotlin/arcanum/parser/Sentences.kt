@@ -6404,6 +6404,40 @@ internal class Sentences(
         attempt(context) { soi07Effect(sentence, context) }?.let { return it } // soi chunk 07
         attempt(context) { dtkEffect(sentence, context) }?.let { return it } // dtk
         attempt(context) { bfzEffect(sentence, context) }?.let { return it } // bfz
+        attempt(context) { thsEffect(sentence, context) }?.let { return it } // ths
+        return null
+    }
+
+    /** ths: single-sentence effects; regexes in [Ths]. */
+    private fun thsEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 06a: "Choose target creature an opponent controls. … Target creature you control fights that creature." (CR 701.14a): the target named
+        // before, found before this sentence adds its own; never another "that creature" (a trigger's), so that this sentence isn't read as part of
+        // what a delayed trigger before it does ("When that creature dies this turn, you gain 3 life.")
+        Ths.TARGET_FIGHTS_THAT_CREATURE.matchEntire(sentence)?.let { m ->
+            val that = context.targets.lastOrNull { !noCreatureSlot(it) } ?: return null
+            val first = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
+            return listOf(Step.Do(Effect.Fight(first, Objects.Target(that.name))))
+        }
+        // chunk 06a: "Choose target creature card in your graveyard. Return that card and the sacrificed card to the battlefield under your control at
+        // the beginning of your next upkeep." (one delayed trigger, both at once, CR 603.7; the card the sacrificed creature became, CR 400.7j:
+        // [OracleParser] has the spell's additional cost name it)
+        Ths.RETURN_THAT_AND_SACRIFICED_AT_NEXT_UPKEEP.matchEntire(sentence)?.let {
+            val that = context.it as? Objects.Target ?: return null
+            return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.Upkeep, PlayerFilter.You)),
+                Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Union(listOf(that, Objects.Bound(SACRIFICED_CARD))),
+                    Destination(Zone.Battlefield, controller = Players.You))))))))
+        }
+        return null
+    }
+
+    /** ths: wordings of several sentences read as one; regexes in [Ths]. */
+    private fun thsWhole(text: String, context: Context): List<Step>? {
+        // chunk 06a: "The controller of target instant or sorcery spell copies it. That player may choose new targets for the copy.": that player's
+        // copy, and their choice (CR 707.10, 707.10c)
+        Ths.CONTROLLER_OF_TARGET_COPIES_IT.matchEntire(text)?.let { m ->
+            val spell = context.target("spell", Filters.noun(m.groupValues[1]) ?: return null)
+            return listOf(Step.Do(Effect.CopySpell(spell, controller = Players.ControllerOf(spell), newTargets = true)))
+        }
         return null
     }
 
@@ -7721,7 +7755,7 @@ internal class Sentences(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(source), RecipientFilter(players = PlayerFilter.You)),
                     additional = Instructions(steps = listOf(back)), bind = "prevented")), null, arcanum.api.Duration.EndOfTurn, uses = 1)))
         }
-        return frfWhole(text, context)
+        return attempt(context) { frfWhole(text, context) } ?: thsWhole(text, context)
     }
 
     /** frf: wordings of several sentences read as one; regexes in [Frf]. */
@@ -18916,9 +18950,11 @@ internal class Sentences(
         }
         // gtc chunk 09: "Target creature an opponent controls blocks this turn if able." (CR 509.1c)
         Gtc.BLOCKS_IF_ABLE.matchEntire(sentence)?.let { m ->
-            val objects = gtcSubject(m.groupValues[1], context) ?: return null
+            // ths chunk 06a: "Target creature gets -2/-0 until end of turn and attacks this turn if able." is another rule's
+            val objects = gtcSubject(m.groupValues[1], context) ?: return@let
             // mkm chunk 08: "Target creature attacks or blocks this turn if able." (CR 508.1d, 509.1c)
-            val mustAttack = if (m.groupValues[2] == "attacks or blocks") listOf(Mechanic.MustAttack()) else emptyList()
+            // ths chunk 06a: "Target creature an opponent controls attacks this turn if able." (CR 508.1d)
+            val mustAttack = if (m.groupValues[2] == "blocks") emptyList() else listOf(Mechanic.MustAttack())
             val duration = if (m.groupValues[4] == "combat") arcanum.api.Duration.EndOfCombat else eot
             // mkm chunk 10: "Target creature an opponent controls blocks that Wolf this combat if able." (the attacker of the event, named now)
             // afr chunk 10: "up to one target creature blocks it this combat if able." (the same, CR 509.1c)
@@ -18939,7 +18975,8 @@ internal class Sentences(
                 return listOf(Step.Bind(Objects.EventObject(EventRole.Object), "attacker"),
                     apply(listOf(Mechanic.MustBlock(ObjectFilter.Is(Objects.Bound("attacker")))), objects, duration))
             }
-            return listOf(apply(mustAttack + Mechanic.MustBlock(ObjectFilter.Any), objects, duration))
+            val mustBlock = if (m.groupValues[2] == "attacks") emptyList() else listOf(Mechanic.MustBlock(ObjectFilter.Any))
+            return listOf(apply(mustAttack + mustBlock, objects, duration))
         }
         // gtc chunk 09: "Other creatures that player controls can't block this turn." (the last target's controller)
         if (sentence == "Other creatures that player controls can't block this turn.") {
@@ -25890,7 +25927,7 @@ internal class Sentences(
         val PLAYER_MANIFESTS_DREAD = Regex("""(Its controller|The exiled card's owner) manifests dread\.""")
         // one chunk 07: "When it's put into a graveyard this turn" (from the battlefield: in another zone it is a new object, CR 400.7)
         // stx chunk 08: also "When the permanent you don't control dies this turn" (the target named so, Devouring Tendrils)
-        val WHEN_IT_DIES_THIS_TURN = Regex("""When (?:it|the (permanent) you don't control)(?: dies| is put into a graveyard|'s put into a graveyard) this turn, (.+)""")
+        val WHEN_IT_DIES_THIS_TURN = Regex("""When (?:it|that creature|the (permanent) you don't control)(?: dies| is put into a graveyard|'s put into a graveyard) this turn, (.+)""")
         // dsk chunk 04
         val TRIGGERS_ONLY_ONCE_EVER = Regex("""This ability triggers only once\.""")
         val CANT_BE_BLOCKED_BY = Regex("""(.+) can't be blocked by (.+)\.""")
@@ -26046,7 +26083,7 @@ internal class Sentences(
         // afr chunk 05: also "Return this card to the battlefield tapped." in an ability that works in the graveyard (CR 113.6b)
         val RETURN_SELF_FROM_GRAVEYARD_TO_BATTLEFIELD = Regex("""Return (.+?)(?: from your graveyard)? to the battlefield( tapped)?(?: with (an?|\w+) (\S+) counters? on it)?\.""") // mh3 chunk 12: "with two +1/+1 counters"
         val TARGET_PLAYER_MILLS_SACRIFICED = Regex("""Target player (mills cards|discards a number of cards|discards cards) equal to (?:(the sacrificed \w+)'s|its) (mana value|power|toughness)\.""") // ori chunk 04: discards
-        val PUT_UP_TO_TARGET_ON_BOTTOM = Regex("""Put up to (\w+) target (.+) from your graveyard on the bottom of your library\.""")
+        val PUT_UP_TO_TARGET_ON_BOTTOM = Regex("""Put up to (\w+) target (.+) from your graveyard on the bottom of your library(?: in any order)?\.""") // ths chunk 06a: in any order
         // war chunk 05: also "target opponent's library" (Saheeli's Silverwing)
         val LOOK_TOP_OF_TARGET_LIBRARY = Regex("""Look at the top (card|(\w+) cards) of (target|each) (player|opponent)'s library\.""")
         val AT_NEXT_UPKEEP = Regex("""(.+) at the beginning of the next turn's upkeep\.""")
@@ -27570,7 +27607,8 @@ internal class Sentences(
         // hob chunk 10: "Gandalf gets +1/+1 until end of turn and deals 1 damage to each opponent."
         Hob.GETS_AND_DEALS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             return listOf(hobPump(Objects.Self, m.groupValues[2].toInt(), m.groupValues[3].toInt()),
-                Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.Each(PlayerFilter.Opponent)), Value.Fixed(m.groupValues[4].toInt()), Objects.Self)))
+                Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = if (m.groupValues[5] == "you") Players.You else Players.Each(PlayerFilter.Opponent)),
+                    Value.Fixed(m.groupValues[4].toInt()), Objects.Self)))
         }
         // hob chunk 10: "he deals 3 damage divided as you choose among one, two, or three targets." (CR 601.2d, 115.4)
         Hob.DEALS_DIVIDED_AMONG.matchEntire(sentence)?.takeIf { it.groupValues[1].isEmpty() || isSelf(it.groupValues[1]) }?.let { m ->
@@ -39404,14 +39442,20 @@ internal class Sentences(
         }
         // sos chunk 12: 'Until end of turn, any number of target creatures you control each get +1/+0 and gain "When this creature dies, draw a
         // card."'; jou chunk 01: '… any number of target creatures each gain "Whenever this creature attacks, …"' (no bonus)
-        Sos.ANY_NUMBER_TARGET_EACH_GET_AND_GAIN.matchEntire(sentence)?.let { m ->
-            val noun = m.groupValues[1]
+        // ths chunk 06a: "up to two target creatures you control each gain …" (CR 601.2c)
+        Sos.TARGETS_EACH_GET_AND_GAIN.matchEntire(sentence)?.let { m ->
+            val (min, max) = when (val quantity = m.groupValues[1]) {
+                "any number of" -> 0 to null
+                "one or two" -> 1 to 2
+                else -> 0 to (Numbers.count(quantity.removePrefix("up to ")) ?: return null)
+            }
+            val noun = m.groupValues[2]
             val filter = Filters.noun(noun) ?: Filters.noun(noun.replace("creatures", "creature")) ?: return null
             val name = Filters.slotName(noun.replace("creatures", "creature"))
-            val granted = Sentences(setOf("this creature")).line(sosSentence(m.groupValues[4])) ?: return null
-            context.targets += sosSlot(name, filter, min = 0, max = null)
-            val bonus = if (m.groupValues[2].isEmpty()) emptyList()
-                else listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[2]) ?: return null, ptChange(m.groupValues[3]) ?: return null))
+            val granted = Sentences(setOf("this creature")).line(sosSentence(m.groupValues[5])) ?: return null
+            context.targets += sosSlot(name, filter, min, max)
+            val bonus = if (m.groupValues[3].isEmpty()) emptyList()
+                else listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[3]) ?: return null, ptChange(m.groupValues[4]) ?: return null))
             return listOf(sosUntilEndOfTurn(Objects.Target(name), *(bonus + Mechanic.GainAbilities(listOf(granted))).toTypedArray()))
         }
         // sos chunk 12: 'Until end of turn, creatures you control get +2/+2 and gain menace and "Whenever this creature attacks, you gain 1 life."'

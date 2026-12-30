@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 407
+    const val VERSION: Int = 408
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -658,7 +658,9 @@ object OracleParser {
         val revealed = reads("revealed")
         // iko chunk 06b: "the creature tapped to pay this spell's additional cost"
         val tapped = reads(TAPPED_FOR_COST)
-        if (!sacrificed && !exiled && !revealed && !tapped) return abilities
+        // ths chunk 06a: "return … the sacrificed card": the card the sacrificed permanent became (CR 400.7j)
+        val sacrificedCard = reads(SACRIFICED_CARD)
+        if (!sacrificed && !sacrificedCard && !exiled && !revealed && !tapped) return abilities
         return abilities.map { ability ->
             val static = ability as? Ability.Static ?: return@map ability
             val additional = static.mechanics.singleOrNull() as? arcanum.api.Mechanic.AdditionalCost ?: return@map ability
@@ -668,7 +670,8 @@ object OracleParser {
                 return@map static.copy(mechanics = listOf(additional.copy(cost = arcanum.api.Cost(listOf(arcanum.api.CostPart.OneOf(options.map { o ->
                     o.copy(parts = listOf((o.parts.single() as arcanum.api.CostPart.Sacrifice).copy(preBind = SACRIFICED))) }))))))
             val named = when (val part = additional.cost.parts.singleOrNull()) {
-                is arcanum.api.CostPart.Sacrifice -> part.takeIf { sacrificed && it.preBind == null }?.copy(preBind = SACRIFICED)
+                is arcanum.api.CostPart.Sacrifice -> part.copy(preBind = part.preBind ?: SACRIFICED.takeIf { sacrificed },
+                    postBind = part.postBind ?: SACRIFICED_CARD.takeIf { sacrificedCard })
                 is arcanum.api.CostPart.Exile -> part.takeIf { exiled && it.preBind == null && it.postBind == null && it.remember == null }?.copy(postBind = "exiled")
                 is arcanum.api.CostPart.Reveal -> part.takeIf { revealed && it.bind == null && it.what is arcanum.api.CostObjects.Choose }?.copy(bind = "revealed")
                 is arcanum.api.CostPart.TapObjects -> part.takeIf { tapped && it.bind == null }?.copy(bind = TAPPED_FOR_COST)

@@ -80,6 +80,16 @@ internal object TargetSpans {
         val slots = instructions.targets
         if (slots.isEmpty()) return slots
         val phrases = phrases(text)
+        val spans = paired(slots, text, phrases, instructions)
+            // ths chunk 06a: the sentences after a delayed trigger's may be the spell's own: "Choose target creature an opponent controls. When that
+            // creature dies this turn, you gain 3 life. Target creature you control fights that creature."
+            ?: phrases(text, afterTrigger = true).takeIf { it.size > phrases.size }?.let { paired(slots, text, it, instructions) }
+            ?: slots.map { slot -> slot.span?.takeIf { it in phrases } }
+        return slots.zip(spans).map { (slot, span) -> slot.copy(span = span) }
+    }
+
+    /** The span of each of [slots] among [phrases] of [text], in order; null when they don't pair up. */
+    private fun paired(slots: List<TargetSlot>, text: String, phrases: List<TextSpan>, instructions: Instructions): List<TextSpan?>? {
         val unnamed = if (slots.size > 1 && phrases.isNotEmpty()) actionSlots(instructions) else emptySet()
         fun assign(slot: Int, phrase: Int): List<TextSpan?>? {
             if (slot == slots.size) return if (phrase == phrases.size) emptyList() else null
@@ -98,8 +108,7 @@ internal object TargetSpans {
                 assign(slot + 1, phrase)?.let { return listOf(phrases[phrase - 1]) + it }
             return null
         }
-        val spans = assign(0, 0) ?: slots.map { slot -> slot.span?.takeIf { it in phrases } }
-        return slots.zip(spans).map { (slot, span) -> slot.copy(span = span) }
+        return assign(0, 0)
     }
 
     /** Whether [second] exists exactly when [first] doesn't: their conditions are each other's negation. */
@@ -137,13 +146,16 @@ internal object TargetSpans {
     /** The target phrases of [text], in order: each "target"/"targets" naming targets, with its count words in front and
      * the rest of its noun phrase after it. Text in quotation marks (another ability's) is left out, and so is a reflexive
      * trigger's sentence and what follows it ("When you do, …", "When a creature card is exiled this way, …", CR 603.12):
-     * its targets are its own, chosen when it triggers. */
-    fun phrases(text: String): List<TextSpan> {
+     * its targets are its own, chosen when it triggers. With [afterTrigger], only a delayed trigger's own sentence ("When that creature dies
+     * this turn, …") is left out, not what follows it. */
+    fun phrases(text: String, afterTrigger: Boolean = false): List<TextSpan> {
         val found = mutableListOf<TextSpan>()
-        val reflexive = REFLEXIVE.find(text)?.range?.first ?: text.length
+        val delayed = if (afterTrigger) DELAYED_THIS_TURN.find(text)?.range else null
+        val reflexive = REFLEXIVE.findAll(text).map { it.range.first }.firstOrNull { it != delayed?.first } ?: text.length
         for (m in TARGET_WORD.findAll(text)) {
             val at = m.range.first
             if (at >= reflexive) break
+            if (delayed != null && at in delayed) continue
             if (quoted(text, at)) continue
             val before = text.substring(0, at)
             val count = COUNT.find(before)
@@ -216,6 +228,8 @@ internal object TargetSpans {
     private val COUNT_WORDS = Regex("^(up to (?:$NUMBER)|one, two, or three|one or two|one or more|any number of|$NUMBER) ")
     /** A reflexive trigger's sentence inside the text (CR 603.12): "When"/"Whenever" beginning a later sentence. */
     private val REFLEXIVE = Regex("(?<=[.!]\\s|\\n)(?:When|Whenever)\\b")
+    /** The sentence of a delayed trigger for the turn on an object named before it (CR 603.7b, c). */
+    private val DELAYED_THIS_TURN = Regex("(?<=[.!]\\s|\\n)When (?:that \\w+|it) [^.,]+ this turn, [^.]*\\.")
     /** What begins another target phrase after "or" ("and/or up to one target sorcery card"). */
     private val NEXT_TARGET = Regex("^ (?:(?:up to (?:$NUMBER)|any number of|$NUMBER) (?:other )?|any (?:other )?|another )?targets?\\b",
         RegexOption.IGNORE_CASE)

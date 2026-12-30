@@ -17,6 +17,18 @@ internal object M14 {
     // m14 chunk 03: Festering Newt: "That creature gets -4/-4 instead if you control a creature named Bogbrew Witch."
     val IT_GETS = Regex("""(?:It|That creature) gets ([+-]\d+)/([+-]\d+)""")
 
+    // m14 chunk 03: Elixir of Immortality
+    val SHUFFLE_SELF_AND_YOUR_GRAVEYARD = Regex("""Shuffle (.+?) and your graveyard into their owner's library\.""")
+
+    // m14 chunk 03: Savage Summoning
+    val NEXT_SPELL_FLASH_UNCOUNTERABLE_WITH_COUNTER = Regex("""(The next .+? spell you cast this turn can be cast as though it had flash\.) That spell can't be countered\. That creature enters with an additional (\S+) counter on it\.""")
+
+    // m14 chunk 03: Shadowborn Demon: "there are fewer than six creature cards in your graveyard"
+    val THERE_ARE_FEWER_THAN = Regex("""there are fewer than (\w+) (.+)""")
+
+    // m14 chunk 03: Chandra's Phoenix
+    val OPPONENT_IS_DEALT_DAMAGE_BY = Regex("""an opponent is dealt damage by an? (.+)""")
+
     // m14 chunk 03: Guardian of the Ages: "it loses defender and gains trample."
     val LOSES_KEYWORD_AND_GAINS = Regex("""(.+?) loses ([a-z ]+) and gains ([a-z ]+)\.""")
 }

@@ -7636,7 +7636,20 @@ internal class Sentences(
                 prevent.dropLast(1) + Step.Do(apply.copy(mechanics = listOf(prevention.copy(additional = additional, bind = "prevented"))))
             }
         }
-        return m15Whole(text)
+        return m15Whole(text) ?: m14Whole(text, context)
+    }
+
+    /** m14: wordings of several sentences read as one; regexes in [M14]. */
+    private fun m14Whole(text: String, context: Context): List<Step>? {
+        // chunk 03: Savage Summoning: all three are about the next such spell and the creature it becomes (CR 611.2f, 400.7a, 614.1c), also
+        // when that spell didn't need the flash
+        M14.NEXT_SPELL_FLASH_UNCOUNTERABLE_WITH_COUNTER.matchEntire(text)?.let { m ->
+            val flash = (effect(m.groupValues[1], context)?.singleOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return@let
+            val counter = Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), to = Zone.Battlefield),
+                modify = listOf(Modification.EntersWithCounters(Counters.kind(m.groupValues[2]) ?: return@let, Value.Fixed(1))))
+            return listOf(Step.Do(flash.copy(mechanics = flash.mechanics + Mechanic.CantBeCountered + counter)))
+        }
+        return null
     }
 
     /** ori: static lines; regexes in [Ori]. */
@@ -20683,6 +20696,13 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), postBind = "exiled"))) + (if (exiledCard != null) listOf(Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled")))) else emptyList()) +
                 Step.Do(Effect.Shuffle(Players.You))))
         }
+        // m14 chunk 03: Elixir of Immortality: each card goes to its owner's library (CR 400.3), so another player's artifact has its owner shuffle too;
+        // one shuffle a player, also when nothing moved (CR 701.24c-d)
+        M14.SHUFFLE_SELF_AND_YOUR_GRAVEYARD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            val graveyard = Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))
+            return listOf(Step.Do(Effect.Move(Objects.Union(listOf(Objects.Self, graveyard)), Destination(Zone.Library))),
+                Step.Do(Effect.Shuffle(Players.Each(PlayerFilter.Or(listOf(PlayerFilter.You, PlayerFilter.Is(Players.OwnerOf(Objects.Self))))))))
+        }
         // fdn chunk 11b: Feldon's Cane (CR 701.24, 400.3)
         if (sentence == "Shuffle your graveyard into your library.") {
             return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), Destination(Zone.Library))),
@@ -21461,6 +21481,7 @@ internal class Sentences(
         }
         // blb chunk 03: "Other creatures are Food artifacts in addition to their other types and have "[ability]"." (CR
         // 205.1b, 613.1d, f)
+        // m14 chunk 03: Dismiss into Dream, "Each creature your opponents control is an Illusion in addition to its other types and has "[ability]"."
         Blb.ARE_IN_ADDITION.matchEntire(line)?.let { m ->
             val affected = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
             val (types, subtypes) = typesAndSubtypes(m.groupValues[2]) ?: return null
@@ -25430,7 +25451,7 @@ internal class Sentences(
         val YOU_ATTACK_WITH_ONE_OR_MORE = Regex("""you attack with (?:at least (\w+)|(\w+) or more) (.+)""")
         // lci chunk 05: also "If you do, it enters with a finality counter on it and is a Vampire in addition to its other types."
         val CAST_THIS_WAY_ENTERS_WITH = Regex("""If (?:you cast a spell this way, that creature|you do, it) enters with (a|an|one|two) (\S+) counters? on it(?: and is an? ([A-Z]\w+) in addition to its other types)?\.""")
-        val ARE_IN_ADDITION = Regex("""(.+) (?:are|is) (?:an? )?([A-Za-z ]+?) in addition to (?:their|its) other types(?: and (?:have|has) "(.+?)\.?")?\.?""")
+        val ARE_IN_ADDITION = Regex("""(?:Each )?(.+) (?:are|is) (?:an? )?([A-Za-z ]+?) in addition to (?:their|its) other types(?: and (?:have|has) "(.+?)\.?")?\.?""")
         val ENCHANTED_IS_A_COLORLESS = Regex("""Enchanted permanent is a colorless ([A-Za-z ]+?) with "(.+)" and loses all other card types and abilities\.""")
         val MAY_CAST_FROM_GRAVEYARD_BY = Regex("""Until end of turn, you may cast (.+?) from your graveyard by (foraging|paying \d+ life) in addition to (?:paying )?their other costs\.""")
         val PUT_COUNTERS_FOR_EACH = Regex("""Put (a|an|one|two|three) (\S+) counters? on (.+?) for each (.+)\.""")
@@ -30932,9 +30953,10 @@ internal class Sentences(
         }
         // fdn chunk 10b: "This land becomes a 3/3 creature with vigilance and all creature types. It's still a land." (for good, CR 611.2a; layers 4 and 7b)
         Fdn.SELF_BECOMES_CREATURE_WITH_ALL_TYPES.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val keywords = keywords(m.groupValues[4]) ?: return@let
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Creature)), Mechanic.AllCreatureTypes,
-                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())), Mechanic.GainAbilities(keywords)),
+            // m14 chunk 03: Mutavault, "becomes a 2/2 creature with all creature types" (no keyword)
+            val gained = if (m.groupValues[4].isEmpty()) null else Mechanic.GainAbilities(keywords(m.groupValues[4]) ?: return@let)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOfNotNull<Mechanic>(Mechanic.SetTypes(add = listOf(CardType.Creature)), Mechanic.AllCreatureTypes,
+                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())), gained),
                 Affected.Objects(Objects.Self), if (m.groupValues[5].isEmpty()) arcanum.api.Duration.Indefinitely else arcanum.api.Duration.EndOfTurn)))
         }
         // fdn chunk 09: "Destroy all creatures. You gain 1 life for each creature destroyed this way." (the count is of those destroyed, CR 608.2c)

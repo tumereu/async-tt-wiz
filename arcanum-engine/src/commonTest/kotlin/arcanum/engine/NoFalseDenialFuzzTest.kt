@@ -126,6 +126,16 @@ class NoFalseDenialFuzzTest {
     )
     private val combinationSpells = listOf("{G/U}{R/W}{B}", "{2/U}{2/R}{2/W}", "{U/P}{R/P}{W/P}", "{S}{U}{R}", "{C}{U}", "{X}{U}{R}", "{U}{R}{W}", "{W}{U}{B}{R}{G}", "{G}{U}{C}{C}")
         .mapIndexed { i, cost -> Cards.invent("Deny Combination $i", cost, "Sorcery", "Draw a card.") } + Cards.invent("Deny Combined Elk", "{U}{U}{R}{R}", "Creature — Elk", "", "3/3")
+    /** Spells whose targets are chosen before their cost is known, each creature taking {1} off (CR 601.2c, 601.2f): some of them targeted twice, by a mode, any number of them, as many as X. */
+    private val perCreature = Cards.invent("Deny Thaumaturge", "{1}{U}", "Creature — Human Wizard", "Each instant and sorcery spell you cast costs {1} less to cast for each creature it targets.", "2/1")
+    private val targetingSpells = listOf("Deny Banishing", "Deny Burst", "Deny Many Targets",
+        Cards.invent("Deny Twin Vigor", "{3}{W}", "Instant", "Up to two target creatures each get +1/+1 until end of turn."),
+        Cards.invent("Deny Twofold", "{3}{G}", "Instant", "Target creature gains flying until end of turn. Target creature gets +2/+0 until end of turn."),
+        Cards.invent("Deny Spark Pair", "{3}{R}", "Sorcery", "Deny Spark Pair deals 1 damage to target creature and 1 damage to target player."),
+        Cards.invent("Deny Command", "{3}{G}", "Instant", "Choose two —\n• Put a +1/+1 counter on target creature.\n• Tap target creature.\n• You gain 2 life."),
+        Cards.invent("Deny X Rally", "{X}{2}{W}", "Sorcery", "Tap X target creatures."),
+        Cards.invent("Deny Strive", "{2}{G}", "Instant", "Strive — This spell costs {1}{G} more to cast for each target beyond the first.\nAny number of target creatures each get +1/+1 until end of turn."),
+    )
     /** These read a creature's being tapped: floating first (tapping it) may make them castable where they weren't, which isn't a false denial
      * (castability §1.2). */
     private val readTapped = setOf("Deny Banishing", "Deny Burst")
@@ -204,6 +214,15 @@ class NoFalseDenialFuzzTest {
         alice.hand(*combinationSpells.shuffled(rnd).take(4).toTypedArray())
     }
 
+    private fun Scenario.targetingBoard(seed: Long) {
+        val rnd = Random(seed)
+        repeat(1 + rnd.nextInt(2)) { alice.battlefield(perCreature) }
+        alice.battlefield(*List(rnd.nextInt(4)) { listOf("Plains", "Mountain", "Forest").random(rnd) }.toTypedArray())
+        repeat(rnd.nextInt(2)) { alice.battlefield(creatures.random(rnd)) }
+        if (rnd.nextBoolean()) bob.battlefield(creatures.random(rnd), tapped = rnd.nextBoolean())
+        alice.hand(*targetingSpells.shuffled(rnd).take(4).toTypedArray())
+    }
+
     @Test
     fun aCardLeftOutHasNoWayToBeCast() = nothingLeftOutCanBeCast(BOARDS) { board(it) }
 
@@ -214,6 +233,10 @@ class NoFalseDenialFuzzTest {
     // jou chunk 04. CR 106.1, 106.6, 107.4, 601.2g, 605.4a, 609.4b: mana in any combination of colors, with all that tells its colors apart
     @Test
     fun aCardLeftOutHasNoWayToBeCastWithManaInAnyCombination() = nothingLeftOutCanBeCast(COMBINATION_BOARDS) { combinationBoard(it) }
+
+    // jou chunk 04. CR 601.2c, 601.2f: a reduction for each creature the spell targets, before they are chosen
+    @Test
+    fun aCardLeftOutHasNoWayToBeCastForLessPerCreatureTargeted() = nothingLeftOutCanBeCast(TARGETING_BOARDS) { targetingBoard(it) }
 
     // CR 601.2g, 605.3a: on those boards, whatever is chosen before, Autotap's suggestion pays
     @Test
@@ -399,6 +422,7 @@ class NoFalseDenialFuzzTest {
         const val BOARDS = 200
         const val OTHER_BOARDS = 100
         const val COMBINATION_BOARDS = 80
+        const val TARGETING_BOARDS = 80
         const val FLOATS = 150
         const val PAYMENTS = 60
         /** Floating first is the slow part: every so many boards. */

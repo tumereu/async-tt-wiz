@@ -2668,11 +2668,12 @@ internal class Sentences(
         // chunk 36: "This creature attacks each combat if able." (a requirement, CR 508.1d)
         // afr chunk 08: "This creature attacks or blocks each combat if able." (CR 508.1d, 509.1c)
         // bfz chunk 06: "This creature attacks each combat if able unless you control another Ally." (no requirement while the condition holds)
+        // jou chunk 04: "This creature blocks each combat if able." (CR 509.1c)
         ATTACKS_EACH_COMBAT.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             val unless = it.groupValues[3]
             if (ABOUT_THE_ATTACK.containsMatchIn(unless)) return@let
             val condition = if (unless.isEmpty()) null else arcanum.api.Condition.Not(Conditions.condition(unless, self) ?: return@let)
-            return Ability.Static(listOf(Mechanic.MustAttack()) + listOfNotNull(Mechanic.MustBlock(ObjectFilter.Any).takeIf { _ -> it.groupValues[2].isNotEmpty() }),
+            return Ability.Static(listOfNotNull(Mechanic.MustAttack().takeIf { _ -> "attacks" in it.groupValues[2] }, Mechanic.MustBlock(ObjectFilter.Any).takeIf { _ -> "blocks" in it.groupValues[2] }),
                 affects = Affected.Objects(Objects.Self), condition = condition)
         }
         // chunk 36: "This creature can't be blocked except by creatures with flying or reach." (CR 509.1b)
@@ -3242,6 +3243,9 @@ internal class Sentences(
             Mechanic.GainAbilities(m.groupValues[1].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return null })
         } ?: when (predicate) {
             "attacks each combat if able" -> Mechanic.MustAttack()
+            // jou chunk 04: "gets +4/+1 and blocks each combat if able" (CR 509.1c), "gets +3/+2 and can't attack alone" (CR 506.5)
+            "blocks each combat if able" -> Mechanic.MustBlock(ObjectFilter.Any)
+            "can't attack alone" -> Mechanic.CantAttackAlone
             "can't block" -> Mechanic.CantBlock(attackers = ObjectFilter.Any)
             "can't attack" -> Mechanic.CantAttack() // dmr chunk 06: "Non-Eye creatures you control can't attack." (CR 508.1c)
             "can't be blocked" -> Mechanic.CantBeBlocked
@@ -11160,9 +11164,9 @@ internal class Sentences(
                     remember = true, atRandom = true))))))
         }
         // thb chunk 07a: Ashiok's Erasure: "Your opponents can't cast spells with the same name as the exiled card." (the card its linked ability
-        // exiled, CR 607.2a; none once that card leaves exile, CR 400.7)
+        // exiled, CR 607.2a; none once that card leaves exile, CR 400.7); jou chunk 04: "… as a card exiled with Godsend." (any of them)
         Thb.CANT_CAST_SAME_NAME_AS_EXILED.matchEntire(line)?.let { m ->
-            val exiled = exiledCard ?: return@let
+            val exiled = if (m.groupValues[2].isEmpty()) exiledCard ?: return@let else if (isSelf(m.groupValues[2])) Objects.Remembered(EXILED_WITH) else return@let
             val players = if (m.groupValues[1] == "Players") PlayerFilter.Any else PlayerFilter.Opponent
             return Ability.Static(listOf(Mechanic.CantCast(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.SameNameAs(exiled)))),
                 affects = Affected.Players(Players.Each(players)))
@@ -15379,6 +15383,8 @@ internal class Sentences(
             val objects = when {
                 // vcube chunk 06: also "that creature", the one target named before
                 on == "that creature" && context.targets.singleOrNull()?.max == Value.Fixed(1) -> Objects.Target(context.targets.single().name)
+                // jou chunk 04: "Choose any number of target creatures. Double … on each of them." (none may be chosen, CR 115.6)
+                on == "each of them" && context.it is Objects.Target -> context.it ?: return null
                 on == "those creatures" || on == "each of those creatures" -> Objects.Target(context.targets.lastOrNull()?.name ?: return null)
                 on.startsWith("target ") -> on.removePrefix("target ").let { context.target(Filters.slotName(it), Filters.noun(it) ?: return null) }
                 on.startsWith("each ") -> Objects.Each(Filters.noun(on.removePrefix("each ")) ?: return null)
@@ -25989,7 +25995,7 @@ internal class Sentences(
         val OF_THOSE_TOKENS = Regex("""create (\w+) of those tokens""")
         // chunk 36
         val YOU_DISCARD_ONE_OR_MORE = Regex("""you discard one or more (.+)""")
-        val ATTACKS_EACH_COMBAT = Regex("""(.+) attacks( or blocks)? each combat if able(?: unless (.+))?\.""")
+        val ATTACKS_EACH_COMBAT = Regex("""(.+?) (attacks or blocks|attacks|blocks) each combat if able(?: unless (.+))?\.""")
         val CANT_BE_BLOCKED_EXCEPT_BY = Regex("""(.+) can't be blocked except by (.+)\.""")
         val IN_YOUR_GRAVEYARD_HAVE = Regex("""(.+) in your graveyard have (.+)\.""")
         val DURING_YOUR_TURN_STATIC = Regex("""During your turn, (.+)""")
@@ -26014,7 +26020,7 @@ internal class Sentences(
         // dom chunk 02: also led by "is legendary, " ("Enchanted creature is legendary, gets +1/+1, and has flying, vigilance, and lifelink.")
         val SUBJECT_PREDICATES = Regex("""(.+?) ((?:gets?|has|have|can't|doesn't|can attack|attacks|loses) .+|is legendary, .+)\.""")
         // emn chunk 02: "gets +3/+1 and must be blocked by an Eldrazi if able"
-        val PREDICATE_SPLIT = Regex(""",? and (?:it )?(?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is|must be) )|, (?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is|must be) )""")
+        val PREDICATE_SPLIT = Regex(""",? and (?:it )?(?=(?:gets?|has|have|can't|doesn't|can attack|attacks|blocks|assigns|loses|is|must be) )|, (?=(?:gets?|has|have|can't|doesn't|can attack|attacks|blocks|assigns|loses|is|must be) )""")
         val GETS_PT = Regex("""gets? ([+-]\d+)/([+-]\d+)(?: for each (.+))?""")
         val HAS_KEYWORDS = Regex("""(?:has|have) (.+)""")
         val MAY_PLAY_FROM_TOP = Regex("""[Yy]ou may (play|cast) (.+?) from the top of your library\.""")
@@ -33773,6 +33779,14 @@ internal class Sentences(
             val per = Value.SharedColors(Objects.Tested, listOf(ColorRef.Remembered(CHOSEN_COLOR)))
             return Ability.Static(listOf(Mechanic.CostChange(Filters.all(spells, ObjectFilter.ControlledBy(PlayerFilter.You)),
                 arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[2]) ?: return null, per))), affects = Affected.Objects(Objects.Self))
+        }
+        // jou chunk 04: "Each instant and sorcery spell you cast costs {1} less to cast for each creature it targets." (each creature once, however many
+        // times it is a target, CR 115.3; read after the targets are chosen, CR 601.2c, 601.2f)
+        Jou.COSTS_LESS_FOR_EACH_IT_TARGETS.matchEntire(line)?.let { m ->
+            val spells = Filters.noun("${m.groupValues[1]} spells you cast") ?: return null
+            val targeted = Filters.all(Filters.noun(m.groupValues[3]) ?: return null, ObjectFilter.TargetedBy(Objects.Tested))
+            return Ability.Static(listOf(Mechanic.CostChange(spells, arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[2]) ?: return null,
+                Value.Count(Objects.Each(targeted))))), affects = Affected.Objects(Objects.Self))
         }
         return null
     }
@@ -47247,6 +47261,18 @@ internal class Sentences(
             val objects = if (isSelf(subject)) Objects.Self
                 else if (subject == "It") context.it ?: context.targets.singleOrNull()?.let { Objects.Target(it.name) } else ltrTarget(subject.replaceFirstChar { it.lowercase() }, context)
             if (objects != null) return listOf(ltrUntilEndOfTurn(objects, Mechanic.MustBeBlocked))
+        }
+        // jou chunk 04: "Whenever equipped creature blocks or becomes blocked by one or more creatures, you may exile one of those creatures.": of those it
+        // blocked or was blocked by, one still on the battlefield, chosen as this resolves, not a target (CR 115.10a, 400.7, 608.2d)
+        Jou.MAY_EXILE_ONE_OF_THOSE.matchEntire(sentence)?.takeIf { context.event is EventPattern.Block || context.event is EventPattern.BecomesBlocked }?.let {
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.InZone(Zone.Battlefield), Value.Fixed(0), Value.Fixed(1), from = Objects.EventObject(EventRole.OtherCombatant)),
+                bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile))))
+        }
+        // jou chunk 04: "Remove all +1/+1 counters from this creature: For each five counters removed this way, take an extra turn after this one." (CR 500.7)
+        Jou.EXTRA_TURN_FOR_EACH_COUNTERS_REMOVED.matchEntire(sentence)?.takeIf { context.removedKind != null }?.let { m ->
+            val times = Value.Quotient(context.thatMuch ?: return@let, Numbers.count(m.groupValues[1]) ?: return@let)
+            return listOf(Step.Repeat(times, listOf(Step.Do(Effect.ExtraTurn(Players.You)))))
         }
         // ltr chunk 09: "Erestor can't be blocked by more than one creature each combat this turn." (CR 509.1b)
         Ltr.CANT_BE_BLOCKED_BY_MORE_THAN_ONE_THIS_TURN.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {

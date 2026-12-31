@@ -52,9 +52,10 @@ sealed interface CastOp {
     @Serializable @SerialName("hand-choice") data class HandChoice(val way: Int, val times: List<Int>, val choices: CastChoices,
         /** STK-140: which extra each of [times] counts ([org.asyncttwiz.automatum.CastExtraChip.key]); null: by place. */
         val keys: List<String>? = null) : CastOp
-    /** The open question answered, an earlier one changed or opened again, or another way ([CastChange]). [stops]: with only the payment
-     * left the panel shows it and waits for Cast (STK-023: a tap in a raised hand card's panel), else the cast goes out. */
-    @Serializable @SerialName("update") data class Update(val change: CastChange, val choices: CastChoices, val stops: Boolean = false) : CastOp
+    /** The open question answered, an earlier one changed or opened again, or another way ([CastChange]). With only the payment
+     * left the cast goes out, Autotap paying (STK-023). [raised]: a tap in the panel a raised hand card opened, neither Cast's own answer nor a
+     * target picked on the table: there a payment the player makes by hand (STK-163), or a number only stepped, waits for Cast. */
+    @Serializable @SerialName("update") data class Update(val change: CastChange, val choices: CastChoices, val raised: Boolean = false) : CastOp
     /** STK-024: a source tapped (or a chip) whose uses are [ways]; [belongs] tells the payment's uses of it. */
     @Serializable @SerialName("tap") data class Tap(val ways: List<ManaUse>, val belongs: ManaBelongs, val what: String,
         val current: List<ManaUse>, val taps: ManaTapsWire, val autotap: Boolean) : CastOp

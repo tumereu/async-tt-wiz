@@ -1,0 +1,1 @@
+2: Playing a card whose only choice you just made no longer waits for another press.

@@ -306,9 +306,21 @@ internal object Resolution {
         }
         // "If this is the second time this ability has resolved this turn" counts this resolution
         item.origin?.let { origin ->
-            val o = act.state.obj(source) ?: return@let
             val turn = act.state.turn.number
             val key = origin.key
+            val o = act.state.obj(source)
+            if (o == null) {
+                // cr 63, CR 113.7a: the source has left, which changes nothing about the ability: its resolutions and activations this turn are the turn's events
+                var resolved = 1
+                var activated = 0
+                act.state.eventsOf(turn).forEach { c ->
+                    if (c is Change.StackItemRemoved && Meaning.Resolved in c.meanings && c.item.source == source && c.item.origin?.key == key) resolved++
+                    val use = (c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.Activated
+                    if (use != null && use.source == source && use.ability == key) activated++
+                }
+                names = names.with(Evaluator.USES_RESOLVED, NamedValue.Number(resolved)).with(Evaluator.USES_ACTIVATED, NamedValue.Number(activated))
+                return@let
+            }
             val count = (o.uses.resolutions.firstOrNull { it.key == key && it.turn == turn }?.count ?: 0) + 1
             val resolutions = o.uses.resolutions.filterNot { it.key == key && it.turn == turn } + TurnCount(key, turn, count)
             act.record(arcanum.engine.change.Changes.uses(act.state, source, o.uses.copy(resolutions = resolutions)))

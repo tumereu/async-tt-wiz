@@ -1,0 +1,1 @@
+3: Rules fix: an effect that copies "the exiled card" now makes a copy of each card when it exiled several, and permanents that phase in together see each other do it.

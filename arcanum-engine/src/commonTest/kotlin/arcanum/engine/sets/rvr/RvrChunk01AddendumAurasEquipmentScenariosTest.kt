@@ -236,8 +236,7 @@ class RvrChunk01AddendumAurasEquipmentScenariosTest {
         }
         alice.activates(twinHouses)
         resolveAll()
-        may(true)
-        option("tap")
+        may(true) // untapped, it can only be tapped (CR 608.2d, 701.26b)
         resolveAll()
         expect {
             sentry.tapped shouldBe true

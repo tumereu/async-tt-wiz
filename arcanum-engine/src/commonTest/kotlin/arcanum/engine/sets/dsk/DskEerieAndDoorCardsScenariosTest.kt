@@ -126,7 +126,7 @@ class DskEerieAndDoorCardsScenariosTest {
         alice.hand(spectralWaltzers)
         alice.casts(spectralWaltzers)
         resolveAll()
-        if (pending is Decision.ChooseOption) option("unlock")
+        // no door is unlocked, so locking one is no option (CR 608.2d)
         if (pending is Decision.ChooseObjects) alice.chooses(foyer)
         if (pending is Decision.ChooseOption) option("Dim Foyer")
         resolveAll()

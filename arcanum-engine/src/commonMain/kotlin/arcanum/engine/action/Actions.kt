@@ -71,6 +71,9 @@ internal data class PlannedMove(
     val counters: List<Pair<CounterKind, Int>> = emptyList(),
     val meanings: List<Meaning> = emptyList(),
     val attachTo: TargetRef? = null,
+    // m14 sweep
+    /** All an effect attaches it to when they are several, [attachTo] the first: its controller chooses one as it enters (CR 301.5c, 303.4d). */
+    val attachAmong: List<TargetRef> = emptyList(),
     val transformed: Boolean = false,
     // cr 54
     /** [transformed] only because it is night and it has daybound as it enters (CR 702.145b): judged again once it enters as a copy (CR 616.1c, d, f). */
@@ -613,10 +616,11 @@ internal object Actions {
      * Equipment or Fortification that is not an Aura enters unattached unless it can legally be attached to what is named. Any other
      * permanent enters unattached. [board] sees the entering permanent when it is a token not yet created. cr 57, CR 303.4f, 614.12: whether it is a
      * creature, an Aura or an Equipment is judged as it will be [there], attached to the host given, with the continuous effects in force; null: as [face] says.
+     * Not [choose]: only whether it enters, nobody asked.
      */
     internal fun entering(
         act: Act, id: ObjectId, controller: PlayerId, face: arcanum.api.FaceDefinition, named: TargetRef?,
-        board: arcanum.engine.query.Board = act.board(), there: (TargetRef?) -> arcanum.engine.view.Characteristics? = { null },
+        board: arcanum.engine.query.Board = act.board(), choose: Boolean = true, there: (TargetRef?) -> arcanum.engine.view.Characteristics? = { null },
     ): Entering {
         val will = if (named != null || face.subtypes.any { it.name == "Aura" }) there(named) else null
         val types = will?.types ?: face.types
@@ -652,6 +656,7 @@ internal object Actions {
             .flatMap { zone -> act.state.players.flatMap { act.state.zone(zone, it.id) }.distinct() }
         val objects = (act.state.phasedIn + elsewhere).filter { legal(TargetRef.Object(it)) }
         val players = act.state.players.map { it.id }.filter { legal(TargetRef.Player(it)) }
+        if (!choose) return Entering(objects.isNotEmpty() || players.isNotEmpty(), null)
         val chosen = when {
             objects.isEmpty() && players.isEmpty() -> null
             players.isEmpty() -> act.chooseObjects(controller, id, objects, 1, 1, "Enchant").firstOrNull()?.let { TargetRef.Object(it) }
@@ -671,14 +676,49 @@ internal object Actions {
         val undefined = m.attachTo == TargetRef.Object(m.id)
         if (o.zone == Zone.Stack && m.attachTo != null && !undefined) return m
         val face = enteringFace(act, o, m) ?: return if (undefined) m.copy(attachTo = null) else m
+        val r = enteringOneOf(m.attachAmong, m.attachTo, act, m.controller ?: o.owner, m.id) { named -> enters(act, o, m, face, named) }
+        if (r.enters) return if (r.host == m.attachTo) m else m.copy(attachTo = r.host)
+        return if (o.zone == Zone.Stack) m.notEntering(Zone.Graveyard).copy(to = Zone.Graveyard, attachTo = null, controller = null) else null
+    }
+
+    /** [entering] for the card [o] that [m] moves with [face] up, attached to [named]. */
+    private fun enters(act: Act, o: GameObject, m: PlannedMove, face: arcanum.api.FaceDefinition, named: TargetRef?, choose: Boolean = true): Entering {
         val player = m.controller ?: o.owner
         // cr 61, CR 303.4f, 614.12, 702.16c: what it may enchant, protection included, is judged of the Aura it will be there (a copy's colours, its controller)
         val board = EnteringBoard(act.board(), m.id, player) { entered(act, o, m)?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch)[id] } }
-        val r = entering(act, m.id, player, face, m.attachTo, board, there = { host -> entered(act, o, m)?.let { (scratch, id) ->
-            scratch._objects[id] = scratch.objOrThrow(id).copy(attachedTo = host.takeIf { !undefined })
+        return entering(act, m.id, player, face, named, board, choose = choose, there = { host -> entered(act, o, m)?.let { (scratch, id) ->
+            scratch._objects[id] = scratch.objOrThrow(id).copy(attachedTo = host.takeIf { it != TargetRef.Object(m.id) })
             arcanum.engine.Engine.view(scratch)[id]?.characteristics } })
-        if (r.enters) return if (r.host == m.attachTo) m else m.copy(attachTo = r.host)
-        return if (o.zone == Zone.Stack) m.notEntering(Zone.Graveyard).copy(to = Zone.Graveyard, attachTo = null, controller = null) else null
+    }
+
+    // m14 sweep
+    /** [entering] ([enters], given what it is attached to) for what an effect attaches to [named], or to the several of [among]: its controller chooses one of
+     * those it can be attached to (CR 301.5c, 303.4d); to none of them, it is as with one it can't be attached to (CR 301.5e, 303.4i). */
+    private fun enteringOneOf(among: List<TargetRef>, named: TargetRef?, act: Act, controller: PlayerId, id: ObjectId, enters: (TargetRef?) -> Entering): Entering {
+        if (among.size < 2) return enters(named)
+        val legal = among.filter { host -> enters(host).let { it.enters && it.host == host } }
+        return enters(when (legal.size) { 0 -> named; 1 -> legal.single(); else -> chooseHost(act, controller, id, legal, "Attach") })
+    }
+
+    /** The one of several [hosts], objects or players, that [chooser] has [attachment] attached to. */
+    fun chooseHost(act: Act, chooser: PlayerId, attachment: ObjectId, hosts: List<TargetRef>, text: String): TargetRef? {
+        val objects = hosts.mapNotNull { (it as? TargetRef.Object)?.id }
+        val players = hosts.mapNotNull { (it as? TargetRef.Player)?.id }
+        return when {
+            players.isEmpty() -> act.chooseObjects(chooser, attachment, objects, 1, 1, text).firstOrNull()?.let { TargetRef.Object(it) }
+            objects.isEmpty() -> act.choosePlayer(chooser, attachment, players)?.let { TargetRef.Player(it) }
+            else -> act.chooseTargets(chooser, attachment, Keyword.Enchant.SLOT, hosts, 1, 1).firstOrNull()
+        }
+    }
+
+    /** Whether the card [id], put onto the battlefield under [controller]'s control as it is, would stay in its zone: an Aura with nothing to enchant
+     * (CR 303.4g), or a card an effect keeps from entering (CR 614.17d). */
+    fun wouldNotEnter(act: Act, id: ObjectId, controller: PlayerId): Boolean {
+        val o = act.state.obj(id)?.takeIf { it.zone != Zone.Battlefield && it.zone != Zone.Stack } ?: return false
+        val m = PlannedMove(id, Zone.Battlefield, controller = controller)
+        if (prohibited(m, enteringProhibitions(act)) { EnteringBoard(act.board(), id, controller) { entered(act, o, m)?.let { (scratch, there) -> arcanum.engine.Engine.view(scratch)[there] } } }) return true
+        val face = enteringFace(act, o, m) ?: return false
+        return !enters(act, o, m, face, named = null, choose = false).enters
     }
 
     /** mh3 sweep: entering as a copy, it is checked as it will exist (CR 614.12, 707.2): the copied object's own "enters with" replacements
@@ -2219,6 +2259,9 @@ internal object Actions {
         val attacking: ((PlayerId) -> TargetRef?)? = null,
         /** What a permanent spell keeps for the permanent it becomes, of the spell a copy of one was (CR 400.7d, 707.10). */
         val memory: Bindings = Bindings.EMPTY,
+        // m14 sweep
+        /** As [PlannedMove.attachAmong], for each token. */
+        val attachAmong: List<TargetRef> = emptyList(),
     )
 
     /** The tokens of one [TokenRequest] as they will be created, replacements applied. */
@@ -2247,7 +2290,7 @@ internal object Actions {
         val prepared = requests.map { r ->
             // reaudit cr 16, CR 800.4b, d: no token is created under the control of a player who has left the game
             if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip,
-                owner = r.defaultController ?: r.controller, marks = r.marks, memory = r.memory)
+                owner = r.defaultController ?: r.controller, marks = r.marks, memory = r.memory, attachAmong = r.attachAmong)
                 ?.also { p -> skip = (p.tokens.maxOf { it.timestamp } - act.state.nextTimestamp() + 1).toInt() }
         }
         val all = stampedInTurnOrder(act, prepared.flatMap { it?.tokens.orEmpty() })
@@ -2403,7 +2446,7 @@ internal object Actions {
     private fun prepareTokens(
         act: Act, cause: Cause, values: arcanum.engine.state.CopiableValues, count: Int, controller: PlayerId, tapped: Boolean,
         attachTo: TargetRef?, withCounters: List<Pair<CounterKind, Int>>, fromSpellCopy: arcanum.engine.state.CastFacts?, skip: Int, owner: PlayerId,
-        marks: List<arcanum.api.ObjectMark> = emptyList(), memory: Bindings = Bindings.EMPTY,
+        marks: List<arcanum.api.ObjectMark> = emptyList(), memory: Bindings = Bindings.EMPTY, attachAmong: List<TargetRef> = emptyList(),
     ): PreparedTokens? {
         if (count <= 0) return null
         act.actionsBegun++
@@ -2681,8 +2724,8 @@ internal object Actions {
             val face = if (t.bestowed) arcanum.engine.view.Copiable.bestowed(printed) else printed
             // cr 48, CR 608.3f: a copy of an Aura spell becomes attached to what it was just found to target legally, as the spell itself does ([auraEntering])
             if (copy != null && t.attachedTo != null && face.subtypes.any { it.name == "Aura" }) return@mapNotNull t
-            val r = entering(act, t.id, t.controller ?: t.owner, face, t.attachedTo, proposedBoard()) { host ->
-                existing(TokenEntering(t.copy(attachedTo = host), entersAs = entersAs[t.id].orEmpty(), form = forms[t.id].orEmpty())).let { (view, id) -> view[id]?.characteristics } }
+            val r = enteringOneOf(attachAmong, t.attachedTo, act, t.controller ?: t.owner, t.id) { named -> entering(act, t.id, t.controller ?: t.owner, face, named, proposedBoard()) { host ->
+                existing(TokenEntering(t.copy(attachedTo = host), entersAs = entersAs[t.id].orEmpty(), form = forms[t.id].orEmpty())).let { (view, id) -> view[id]?.characteristics } } }
             if (!r.enters) null else if (r.host == t.attachedTo) t else t.copy(attachedTo = r.host)
         }
         // CR 310.9a, 310.12a, 111.6: as a battle token enters, its controller chooses its protector, as for a battle card ([commitMoves])
@@ -2866,6 +2909,13 @@ internal object Actions {
             n = modifyAmount(act, n, r) ?: n
         }
         return n
+    }
+
+    // m14 sweep
+    /** Whether [player] can draw [count] cards, as far as effects saying how many cards they can draw go (CR 121.2b, 121.3: an empty library doesn't matter). */
+    fun canDraw(act: Act, player: PlayerId, count: Int): Boolean {
+        val max = act.view().players[player]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.MaxDrawsPerTurn)?.count }.minOrNull() ?: return true
+        return drawsThisTurn(act, player) + count <= max
     }
 
     private fun drawsThisTurn(act: Act, player: PlayerId): Int = act.state.eventsOf(act.state.turn.number).count { c ->

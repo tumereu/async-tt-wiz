@@ -305,7 +305,7 @@ class MshChunk18MulticoloredMoreTest {
         static(Mechanic.ModifyPowerToughness(Value.Times(count(and(equipment, ObjectFilter.Attached(to = Objects.Self))), 2), n(0))),
         activated(manaCost("{3}{W}{B}"),
             Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, counters = listOf(arcanum.api.CountersToPut(CounterKind.Finality, n(1)))), postBind = "returned")),
-            Step.Choose(Choice.Objects(and(equipment, you), n(0), n(1)), bind = "equipment", chooser = Players.You),
+            Step.Choose(Choice.Objects(and(equipment, you, ObjectFilter.AttachableTo(Objects.Bound("returned"))), n(0), n(1)), bind = "equipment", chooser = Players.You),
             Step.Do(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = Objects.Bound("returned"))))),
     )
 

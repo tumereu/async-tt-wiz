@@ -112,6 +112,14 @@ sealed interface ObjectStatus {
         companion object { const val KEY = "phased-out-under" }
     }
 
+    // cr 67
+    /** Phased out: what it was as it phased out ([seen]). It is treated as though it doesn't exist (CR 702.26b), so what still refers to it uses it as it
+     * most recently existed (CR 113.7a, 608.2h, 702.2e); gone once it phases in. */
+    @Serializable @SerialName("phased-out-as") data class PhasedOutAs(val seen: ObjectSnapshot) : ObjectStatus {
+        override val key: String get() = KEY
+        companion object { const val KEY = "phased-out-as" }
+    }
+
     /** dmu: phased out and held out while [player] controls [source] (CR 611.2b, 702.26b): it doesn't phase in during untap steps meanwhile. */
     @Serializable @SerialName("held-phased-out-while") data class HeldPhasedOutWhile(val source: ObjectId, val player: PlayerId) : ObjectStatus {
         override val key: String get() = KEY
@@ -294,6 +302,8 @@ internal val GameObject.heldPhasedOut: Boolean get() = statuses.status<ObjectSta
 internal val GameObject.phasedOutIndirectly: Boolean get() = statuses.status<ObjectStatus.PhasedOutIndirectly>() != null
 internal val GameObject.heldPhasedOutWhile: ObjectStatus.HeldPhasedOutWhile? get() = statuses.status<ObjectStatus.HeldPhasedOutWhile>()
 internal val GameObject.phasedOutUnder: ObjectStatus.PhasedOutUnder? get() = statuses.status<ObjectStatus.PhasedOutUnder>()
+/** What a phased-out permanent was as it phased out (CR 608.2h); null for every other object. */
+internal val GameObject.phasedOutAs: ObjectSnapshot? get() = if (!phasedOut) null else statuses.status<ObjectStatus.PhasedOutAs>()?.seen
 internal val GameObject.turnedFaceUp: Boolean get() = statuses.status<ObjectStatus.TurnedFaceUp>() != null
 internal val GameObject.lastTransformed: Long? get() = statuses.status<ObjectStatus.LastTransformed>()?.timestamp
 internal val GameObject.marksGained: List<MarkGained> get() = statuses.status<ObjectStatus.MarksGained>()?.records.orEmpty()

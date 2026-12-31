@@ -49,6 +49,7 @@ import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TriggerEvent
+import arcanum.engine.view.givenBy
 import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.Characteristics
 import arcanum.engine.view.Subtypes
@@ -1042,6 +1043,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     private fun ofThisInstance(paid: arcanum.engine.state.PaidCost, id: ObjectId): Boolean {
         if (id == ctx.self && GrantedMemory.ofACopy(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
         val instance = paid.instance ?: return true
+        // cr 67, CR 607.2i, 701.59c: a cost another object's ability gave the spell is read only by an ability the same one gave it
+        if (paid.keyword == null) return (ctx.origin ?: ctx.stackItem?.origin)?.givenBy == instance
         val from = ((ctx.origin ?: ctx.stackItem?.origin) as? arcanum.engine.view.AbilityOrigin.Expansion)?.keyword?.key ?: return true
         return from == instance
     }

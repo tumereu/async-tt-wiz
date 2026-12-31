@@ -203,4 +203,4 @@ data class ObjectSnapshot(
 internal fun snapshotStatuses(o: GameObject): List<ObjectStatus> =
     if (o.statuses.isEmpty()) o.statuses
     else o.statuses.filter { it !is ObjectStatus.Merged && it !is ObjectStatus.FixedCopies && it !is ObjectStatus.GainedInCopying && it !is ObjectStatus.FaceParts &&
-        it !is ObjectStatus.LastTransformed && it !is ObjectStatus.LookedAtBy }
+        it !is ObjectStatus.LastTransformed && it !is ObjectStatus.LookedAtBy && it !is ObjectStatus.PhasedOutAs }

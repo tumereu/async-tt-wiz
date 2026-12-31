@@ -5,29 +5,34 @@ import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.ObjectSnapshot
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.phasedOutAs
 import arcanum.engine.view.Characteristics
 import arcanum.engine.view.View
 
 /**
  * The board as the final [View] sees it, for flows that read the game after continuous effects (resolution,
- * triggers, state-based actions). An object that has left its zone reads as its last known information (CR 608.2h).
+ * triggers, state-based actions). An object that has left its zone reads as its last known information (CR 608.2h). cr 67: so does a phased-out
+ * permanent, treated as though it doesn't exist (CR 702.26b): as it was when it phased out.
  */
 internal class ViewBoard(override val state: GameState, val view: View, override val changingZones: Set<ObjectId> = emptySet()) : Board {
+    private fun phasedOutAs(id: ObjectId): ObjectSnapshot? = state.obj(id)?.phasedOutAs
+
     override fun characteristics(id: ObjectId): Characteristics? =
-        view[id]?.characteristics ?: if (state.obj(id) == null) snapshot(id)?.characteristics else null
+        phasedOutAs(id)?.let { return it.characteristics } ?: view[id]?.characteristics ?: if (state.obj(id) == null) snapshot(id)?.characteristics else null
 
     override fun controller(id: ObjectId): PlayerId? {
+        phasedOutAs(id)?.let { return it.controller ?: it.owner }
         view[id]?.let { return it.controller ?: it.owner }
         state.stackItems[id]?.let { return it.controller }
         return snapshot(id)?.let { it.controller ?: it.owner }
     }
     override fun createdBy(id: ObjectId): ObjectId? = view[id]?.copiable?.createdBy ?: super.createdBy(id)
     override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean =
-        if (state.obj(id) == null && view[id] == null) snapshot(id)?.ruledBy(mechanic) == true else view[id]?.has(mechanic) == true
+        phasedOutAs(id)?.ruledBy(mechanic) ?: if (state.obj(id) == null && view[id] == null) snapshot(id)?.ruledBy(mechanic) == true else view[id]?.has(mechanic) == true
     override fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = view[id]?.mechanics.orEmpty()
     override fun appliedMechanicsOf(player: PlayerId): List<arcanum.engine.view.AppliedMechanic> = view.players[player]?.mechanics.orEmpty()
     // cr 61: of one that left, as it last was there (CR 608.2h)
-    override fun basePower(id: ObjectId): Int? = view[id]?.basePower ?: if (state.obj(id) == null && view[id] == null) snapshot(id)?.basePower else null
+    override fun basePower(id: ObjectId): Int? = phasedOutAs(id)?.let { return it.basePower } ?: view[id]?.basePower ?: if (state.obj(id) == null && view[id] == null) snapshot(id)?.basePower else null
     override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = view.devotionAbilities[id].orEmpty()
 }
 

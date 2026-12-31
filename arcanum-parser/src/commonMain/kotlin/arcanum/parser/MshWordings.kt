@@ -194,7 +194,7 @@ internal object Msh {
     val MAY_EXILE_TOP_IF_HERO_PLAY = Regex("""You may exile the top card of your library\. If that card is an? (.+?), (.+?) gets \+(\d+)/\+(\d+) until end of turn\. You may play that card this turn\.""")
     val ASSIGN_DAMAGE_BY_TOUGHNESS = Regex("""[Uu]ntil end of turn, (.+) assign combat damage equal to their toughness rather than their power\.""")
     val BASE_PT_BECOME_THEY_GAIN = Regex("""[Uu]ntil end of turn, (.+?)'s base power and toughness become (\d+)/(\d+) and they gain (.+)\.""")
-    val MAY_CHOOSE_NEW_TARGETS_FOR_THAT_SPELL = Regex("""You may choose new targets for that spell\.""")
+    val MAY_CHOOSE_NEW_TARGETS_FOR_THAT_SPELL = Regex("""You may choose new targets for (?:that|the) spell\.""") // bng chunk 05b: the spell
     val CANT_BECOME_UNTAPPED_AS_LONG_AS_CONTROL = Regex("""That creature can't become untapped for as long as you control (.+)\.""")
     val THOSE_CREATURES_GAIN = Regex("""[Tt]hose creatures gain (.+) until end of turn\.""")
     val GAIN_CONTROL_TOTAL_MANA_VALUE = Regex("""Gain control of up to (\w+) target (.+?) with total mana value (\d+) or less for as long as (.+?) remains on the battlefield\.""")

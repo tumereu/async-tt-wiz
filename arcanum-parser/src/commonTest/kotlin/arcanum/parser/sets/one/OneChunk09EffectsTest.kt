@@ -117,7 +117,7 @@ class OneChunk09EffectsTest {
         activated(cost(mana("{3}"), tap), search(and(or(ObjectFilter.Super(Supertype.Basic), sub("Sphere"), sub("Locus")), land), reveal = true),
             move(Objects.Bound("found"), Zone.Hand), shuffle),
         activated(manaCost("{3}"), doing(Effect.ApplyMechanics(listOf(
-            Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature), addSubtypes = listOf(SubtypeRef.Literal(Subtype("Phyrexian")), SubtypeRef.Literal(Subtype("Construct")))),
+            Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature), addSubtypes = listOf(SubtypeRef.Literal(Subtype("Phyrexian")), SubtypeRef.Literal(Subtype("Construct"))), replaceSubtypes = true), // CR 205.1b
             Mechanic.SetPowerToughness(n(9), n(9)),
             Mechanic.LoseAbilities(),
             Mechanic.GainAbilities(listOf(Keyword.Indestructible, Keyword.Toxic(9)))), Affected.Objects(Objects.Self), Duration.Indefinitely)),

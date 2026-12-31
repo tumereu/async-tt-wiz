@@ -153,4 +153,25 @@ class CombatDivisionPanelTest {
             "Bob's creature blocks two of Alice's attackers and divides its 3 damage in Free: its card at the top left with power 3, each attacker's chip between − and +, 1 to the first (grey, not lethal) and 2 to the second (red ☠, lethal).")
         assertTrue(play.board.cards.any { it.id == blocker.id })
     }
+
+    // CMB-109, CR 510.1c: an attacker that may assign its damage as though it weren't blocked: with a part of it past the blockers the hint says why
+    // it can't be; with all of it past them, it can
+    @Test fun allOrNoneGoesPastTheBlockersAsThoughUnblocked() {
+        val blockers = field(f.b).take(2)
+        val attacker = dealer(f.a, blockers)
+        val among = blockers.map { ref(it.id) } + MtgRef.Player(f.b)
+        val division = DamageDivision(f.a, attacker.id, 4, among, blockers.map { ref(it.id) }.zip(listOf(1, 2)).toMap(),
+            mapOf(among[0] to 1, among[1] to 3, among[2] to 0), MtgRef.Player(f.b), unblocked = mapOf(among[2] to 0), pastOnlyUnblocked = true)
+        val draft = render(division, f.a, power = 4, keywords = emptyList(), free = org.asyncttwiz.automatum.Divisions.orderFree(division))
+        compose.onNodeWithText("Any division of all 4 damage.").assertExists()
+        fun oneLess(row: Int) { compose.onAllNodesWithContentDescription("One less")[row].performClick(); compose.waitForIdle() }
+        oneLess(1)
+        compose.onNodeWithText("Either all of the damage goes past the blockers or none of it.").assertExists()
+        compose.onNodeWithContentDescription("Tramples 1 to Bob").assertExists()
+        captureShot("$SCREENSHOTS/combat-division/as-though-unblocked.png",
+            "Alice's 4-power attacker may deal its damage as though it weren't blocked: after she took 1 back from the second of Bob's blockers, only that 1 goes past them to Bob, and the hint in red says either all of the damage goes past the blockers or none of it.")
+        oneLess(0); oneLess(1); oneLess(1)
+        assertEquals(null, draft.refusal)
+        compose.onNodeWithContentDescription("Tramples 4 to Bob").assertExists()
+    }
 }

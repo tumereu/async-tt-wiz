@@ -1240,17 +1240,7 @@ internal object Actions {
         // controller is the defending player for it (CR 509.4a); the attacker is blocked (CR 509.1h). Recorded once it is on the
         // battlefield, so "becomes blocked by a creature" sees the creature (CR 509.3d)
         moves.filter { it.blocking != null && it.to == Zone.Battlefield }.forEach { m ->
-            val combat = act.state.combat ?: return@forEach
-            val attacker = combat.attackers.firstOrNull { it.id == m.blocking } ?: return@forEach
-            val moved = all.first { it.before.id == m.id }.after
-            val controller = m.controller ?: act.state.obj(m.id)?.owner
-            val board = act.board()
-            if (controller == null || (attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, board, attacker.target)) != controller) return@forEach
-            // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
-            val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(moved.id, listOf(attacker.id), controller))
-            act.record(Change.Combat(combat, combat.copy(
-                attackers = combat.attackers.map { if (it.id in blocker.attackers) it.copy(blocked = true) else it },
-                blockers = combat.blockers + blocker)))
+            entersBlocking(act, all.first { it.before.id == m.id }.after.id, m.blocking!!, m.controller ?: act.state.obj(m.id)?.owner ?: return@forEach)
         }
         arcanum.engine.room.Rooms.enteredUnlocked(act, all.filter { it.before.zone == Zone.Stack && it.after.zone == Zone.Battlefield }.map { it.after.id })
         // fra: marks it enters with; becoming prepared makes its prepare spell's copy (CR 723.3a, c)
@@ -1556,10 +1546,11 @@ internal object Actions {
         // rvr fixes: damage a redirection shield moved to another recipient, its replacements applied in turn (CR 614.9, 616.1); reaudit cr 07,
         // CR 614.5: still part of the event, so with the replacements already applied to it, which don't apply again
         val redirected = mutableListOf<Pair<DamageDealt, Set<String>>>()
-        val proposedParts = parts.filter { it.amount > 0 }
+        // cr 60, CR 120.1a: no damage is dealt to what is no creature, planeswalker or battle: there is nothing to replace or prevent, nor lifelink
+        val proposedParts = parts.filter { it.amount > 0 && canBeDealtDamage(act, it.recipient) }
         // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced; aer fixes: 0 damage
         // too, which deals none (CR 120.8) but was chosen as much as a cost of 0 is paid (CR 118.5)
-        if (parts.any { recipientExists(act, it.recipient) }) act.actionsBegun++
+        if (parts.any { canBeDealtDamage(act, it.recipient) }) act.actionsBegun++
         // cr 41, CR 122.1c, 615.13: a shield counter's prevention effect prevents all the damage dealt to its permanent at once, though the counter goes
         // with the first of it
         val counters = shieldCounters(act)
@@ -1588,6 +1579,8 @@ internal object Actions {
                 used = part.used,
                 // reaudit cr 07, CR 615.12, 615.8: a prevention effect applied to damage that can't be prevented prevents none and isn't used up
                 keep = { r, d -> r.prevention != null && (cantBePrevented || unpreventable(act, d)) },
+                // cr 60, CR 616.1, 616.1f, 614.9: once redirected, the player it would be dealt to now, or its permanent's controller, chooses
+                affectedNow = { d -> affectedBy(act, d.recipient) },
                 hold = { (r, _), matching -> isShield(r).also { if (it) { part.shield = r; part.open = matching.map { m -> m.first } } } },
             )
         }
@@ -1613,7 +1606,7 @@ internal object Actions {
             }
         }
         Replacements.endEvent(act, eventUses)
-        val after = all.mapNotNull { it.left }.filter { recipientExists(act, it.recipient) && it.amount > 0 }
+        val after = all.mapNotNull { it.left }.filter { canBeDealtDamage(act, it.recipient) && it.amount > 0 }
         if (after.isEmpty()) {
             afterwards.forEach { it() }
             return DamageResult(emptyList(), 0)
@@ -2265,6 +2258,9 @@ internal object Actions {
         // m14 sweep
         /** As [PlannedMove.attachAmong], for each token. */
         val attachAmong: List<TargetRef> = emptyList(),
+        // bng chunk 05a
+        /** The attacking creature they are created blocking (CR 509.4). */
+        val blocking: ObjectId? = null,
     )
 
     /** The tokens of one [TokenRequest] as they will be created, replacements applied. */
@@ -2330,6 +2326,8 @@ internal object Actions {
         requests.forEachIndexed { i, r -> prepared[i]?.let { tokensAttack(act, cause, it, r.attacking) } }
         act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i, countersBy[o.id].orEmpty()) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
+        // bng chunk 05a: recorded once they are on the battlefield, so "becomes blocked by a creature" sees them (CR 509.3d)
+        requests.forEachIndexed { i, r -> r.blocking?.let { attacker -> prepared[i]?.tokens.orEmpty().forEach { entersBlocking(act, it.id, attacker, it.controller ?: it.owner) } } }
         prepared.forEach { p ->
             p ?: return@forEach
             Replacements.addLinked(act, p.linked)
@@ -2337,6 +2335,18 @@ internal object Actions {
         // CR 715.3a, b, 111.6: a Saga token enters with its lore counters, as a Saga card does
         sagasEnter(act, cause, all.map { it.id })
         return prepared.map { p -> p?.tokens.orEmpty().map { it.id } }
+    }
+
+    /** [id], just put onto the battlefield under [controller]'s control, is blocking [attacking] (CR 509.4, 509.1h), when it can be (CR 509.4a). */
+    private fun entersBlocking(act: Act, id: ObjectId, attacking: ObjectId, controller: PlayerId) {
+        val combat = act.state.combat ?: return
+        val attacker = combat.attackers.firstOrNull { it.id == attacking } ?: return
+        if ((attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, act.board(), attacker.target)) != controller) return
+        // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
+        val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(id, listOf(attacker.id), controller))
+        act.record(Change.Combat(combat, combat.copy(
+            attackers = combat.attackers.map { if (it.id in blocker.attackers) it.copy(blocked = true) else it },
+            blockers = combat.blockers + blocker)))
     }
 
     // cr 55
@@ -2793,12 +2803,14 @@ internal object Actions {
         is arcanum.api.TokenSpec.CopyOf -> e.objects(spec.objects).firstOrNull()?.let { copyValues(act, e, it, spec.except) }
     }
 
-    /** [tokenValues] of a token that's a copy of [of] with the exceptions [except]. */
+    /** [tokenValues] of a token that's a copy of [of] with the exceptions [except]; null when there is none to create. */
     fun copyValues(act: Act, e: Evaluator, of: ObjectId, except: List<CopyException>): arcanum.engine.state.CopiableValues? {
         val values = copiedForToken(act, of)?.takeIf { v -> v.faces.isNotEmpty() }
             ?: e.characteristics(of)?.let { c -> arcanum.engine.state.CopiableValues.of(FaceDefinition(c.name ?: "Copy", c.manaCost, c.colors,
                 c.supertypes, c.types, c.subtypes, c.power?.let { arcanum.api.PrintedNumber.Fixed(it) }, c.toughness?.let { arcanum.api.PrintedNumber.Fixed(it) }, identity = c.identity)) }
-        return values?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
+        return values?.let { arcanum.engine.view.Copiable.exceptions(it, except) }?.takeUnless { v ->
+            // cr 60, CR 111.5, 304.4, 307.4: nor is one created that would be a copy of an instant or sorcery card
+            v.faces.getOrNull(v.up)?.types.orEmpty().any { it == CardType.Instant || it == CardType.Sorcery } }
     }
 
     // ---- Library, hand and graveyard

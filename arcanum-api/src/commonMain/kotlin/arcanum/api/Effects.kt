@@ -238,6 +238,11 @@ sealed interface Effect {
         /** Marks each token has as it is created (an embalmed token, CR 702.128b), so the replacements of its own entering see them
          * (CR 614.12). */
         val marks: List<ObjectMark> = emptyList(),
+        // bng chunk 05a
+        /** The attacking creature each token is created blocking ("a token that's blocking that creature", CR 509.4): not declared as a blocker, so it
+         * never "blocked" and restrictions on blocking don't matter (CR 509.4b); not blocking when that creature is no longer attacking, or the
+         * token's controller isn't the defending player for it (CR 509.4a). */
+        val blocking: Objects? = null,
     ) : Effect
     // dsk gaps
     /** "Copy them" (CR 707.12): a copy of each card of [objects], created in the zone the card is in and owned by

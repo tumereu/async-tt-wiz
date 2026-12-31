@@ -115,6 +115,7 @@ internal object Triggers {
         found += arcanum.engine.turn.Monarch.inherent(state, change)
         // CR 702.179d: speed's inherent triggered ability
         found += arcanum.engine.turn.Speed.inherent(state, now, change)
+        noteDraws(recorder, now, change, sourcesNow)
         val delayedFired = mutableListOf<arcanum.engine.state.DelayedTrigger>()
         delayedNow(state).forEach { dt ->
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
@@ -140,6 +141,25 @@ internal object Triggers {
         if (found.isNotEmpty()) addWaiting(recorder, if (permanentEntered(state, now, change)) found.map { it.copy(enteringCaused = true) } else found)
         delayedFired.forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.Triggered))) }
         stateTriggers(recorder, now, sourcesNow)
+    }
+
+    /** Says in the host's log ([Recorder.notes]) how each ability that triggers on draws "except the first one they draw in each of their draw
+     * steps" took the draw [change] is: spared as that first one, or not (problem report MAAHAX). */
+    private fun noteDraws(recorder: Recorder, now: View, change: Change, sources: List<Source>) {
+        val draws = (change as? Change.ZoneChange)?.moves.orEmpty().filter { Meaning.Drew in it.meanings }
+        if (draws.isEmpty()) return
+        val state = recorder.state
+        for (s in sources) for (pattern in (s.ability.trigger as? Trigger.On)?.events.orEmpty()) {
+            val step = (pattern as? arcanum.api.EventPattern.Draw)?.exceptFirstIn ?: continue
+            val e = Evaluator(ViewBoard(state, now), Context(s.controller, s.id))
+            for (m in draws) if (e.matches(pattern.players, m.before.owner)) {
+                val first = EventMatcher.firstDrawIn(state, step, m.before.owner, m.before.id)
+                // The reason first: a host may cut a long line
+                recorder.notes += "${now[s.id]?.characteristics?.name} (${s.id}) " + (if (first) "doesn't trigger, the first" else "can trigger, not the first") +
+                    " card drawn in the player's own ${step.toString().lowercase()} step (CR 504.1): ${m.before.owner} drew ${m.before.id} in the " +
+                    "${state.turn.step} step of ${state.turn.active}'s turn ${state.turn.number}"
+            }
+        }
     }
 
     // ogw fix 13
@@ -551,10 +571,7 @@ internal object Triggers {
                 val at = events.indexOfLast { it === first }.takeIf { it >= 0 } ?: events.indexOfLast { it == first }
                 var before = if (at >= 0) events.take(at) else events
                 // within [during]: counted from the start of this step (its latest beginning: extra combats repeat steps)
-                trigger.during?.let { step ->
-                    val began = before.indexOfLast { it is Change.Step && it.after.step == step && it.before.step != step }
-                    before = before.drop(began + 1)
-                }
+                trigger.during?.let { step -> before = EventMatcher.sinceBegan(before, step) }
                 val earlier = before.flatMap { units(it, past = true) }
                 // hob: for that player ("an opponent draws their second card each turn": each opponent's own draws, CR 603.2)
                 fun same(a: TriggerEvent, b: TriggerEvent) = a.players.firstOrNull() == b.players.firstOrNull()

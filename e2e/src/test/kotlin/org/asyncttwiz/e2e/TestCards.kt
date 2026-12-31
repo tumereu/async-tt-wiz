@@ -822,6 +822,11 @@ object TestCards {
         "Vehicle becomes an artifact creature until end of turn.)\nYou may remove a loyalty counter from a planeswalker you control rather than pay this " +
         "Vehicle's crew cost.", "4", "4")
 
+    /** Problem report MAAHAX (Orcish Bowmasters' wording): a free creature that pings as it enters and on each card an opponent draws but the first
+     * of each of their draw steps (CR 504.1). */
+    val harrier = card("Ember Harrier", "Creature — Elemental Archer", "{0}", "When this creature enters and whenever an opponent draws a card except " +
+        "the first one they draw in each of their draw steps, this creature deals 1 damage to any target.", "1", "1")
+
     /** TRN-170 (CR 702.139a): a companion whose condition a deck of Mountains and cheap cards meets, castable from hand for {1}{R}. */
     val stowaway = card("Ember Stowaway", "Legendary Creature — Cat Nightmare", "{1}{R}",
         "Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into " +

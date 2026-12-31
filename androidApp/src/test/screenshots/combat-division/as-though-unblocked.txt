@@ -1,0 +1,1 @@
+Alice's 4-power attacker may deal its damage as though it weren't blocked: after she took 1 back from the second of Bob's blockers, only that 1 goes past them to Bob, and the hint in red says either all of the damage goes past the blockers or none of it.

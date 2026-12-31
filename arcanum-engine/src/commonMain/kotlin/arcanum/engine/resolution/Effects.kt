@@ -1659,7 +1659,9 @@ internal object Effects {
         val players = scope.players(effect.controller)
         val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, players.firstOrNull() ?: scope.actor) }
         val attacks: ((PlayerId) -> TargetRef?)? = if (chosen) { p -> chosenAttackTarget(act, p, scope.self) } else attacking?.let { to -> { _ -> to } }
-        val requests = players.flatMap { p -> made.map { values -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks, attachAmong = hosts) } }
+        val blocking = effect.blocking?.let { e.objects(it).firstOrNull() } // bng chunk 05a, CR 509.4
+        val requests = players.flatMap { p -> made.map { values -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks, attachAmong = hosts,
+            blocking = blocking) } }
         val batch = scope.batch
         if (batch != null) {
             // "for each …, create …": created with the other tokens of the loop, as one event; bound when they are
@@ -2313,13 +2315,19 @@ internal object Effects {
         if (after != combat) act.record(Change.Combat(combat, after, listOf(arcanum.engine.change.Meaning.RemovedFromCombat)))
     }
 
-    /** CR 701.12: nothing happens unless both can be exchanged; each gets a control effect for good. */
-    /** The two permanents whose control [effect] exchanges, each with its controller; null when it can't (CR 701.12a, b): one is gone, or one player
-     * controls both. */
+    /** What [effect] exchanges the control of, each with its controller now: permanents or spells on the Stack ("exchange control of this creature and that
+     * spell", CR 112.2); null when it can't (CR 701.12a, b), so that no part of the exchange happens: one is gone, or one player controls both. */
     internal fun exchanged(scope: Scope, effect: Effect.ExchangeControl): List<Pair<ObjectId, PlayerId>>? =
-        listOf(effect.first, effect.second).map { of -> onBattlefield(scope, of).firstOrNull()?.let { id -> scope.act.controllerOf(id)?.let { id to it } } ?: return null }
-            .takeIf { (a, b) -> a.second != b.second }
+        listOf(effect.first, effect.second).map { of ->
+            scope.affected(of).firstOrNull { scope.act.state.obj(it)?.zone == Zone.Battlefield || spellOnStack(scope.act.state, it) }
+                ?.let { id -> scope.act.controllerOf(id)?.let { id to it } } ?: return null
+        }.takeIf { (a, b) -> a.second != b.second }
 
+    private fun spellOnStack(state: arcanum.engine.state.GameState, id: ObjectId): Boolean = state.stackItems[id]?.kind.let {
+        it == arcanum.engine.state.StackItemKind.Spell || it is arcanum.engine.state.StackItemKind.SpellCopy }
+
+    /** CR 701.12: nothing happens unless both can be exchanged; each gets a control effect for good. bng: a spell's goes on for the permanent it becomes
+     * (CR 400.7a). */
     private fun exchangeControl(scope: Scope, effect: Effect.ExchangeControl) {
         val (first, second) = exchanged(scope, effect) ?: return
         val (a, ca) = first

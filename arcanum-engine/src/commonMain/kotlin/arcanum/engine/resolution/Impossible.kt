@@ -30,6 +30,7 @@ internal object Impossible {
      * Whether [steps] can't be chosen by [player], being impossible: not asked then and the choice is no, whichever step asks ("you
      * may …", "you may …. If you do, …", "each player may …"). One place for every such case:
      * - war fixes 3, CR 701.17b: a mill of more cards than their library holds, whatever is done after it.
+     * - cr 60, CR 121.2b, 121.3, 121.3a: a draw by who can't draw that many cards, whatever is done after it ("you may draw two cards, then discard a card").
      * - m14 sweep, CR 701.23, 101.2: a search of a library the player can't search, whatever is done after it (it isn't shuffled either).
      * - dtk sweep: when nothing they act on is there or can have it done ([cantBeDone]). m14 sweep: several actions when that goes for each of them; what
      *   only follows from them ("then shuffle", "when you do") is no action to choose.
@@ -46,6 +47,7 @@ internal object Impossible {
             is Effect.Mill -> return scope.players(first.players) == listOf(player) &&
                 scope.value(first.count) > scope.act.state.cardsIn(Zone.Library, player).size
             is Effect.Search -> return optional && Effects.cantSearch(scope, first)
+            is Effect.Draw -> if (optional && cantBeDone(scope, first)) return true
             else -> {}
         }
         if (optional) return noneCanBeDone(scope, actions, toNone = answerRead || actions.size > 1)

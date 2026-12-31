@@ -7414,10 +7414,13 @@ internal class Sentences(
     }
 
     /** soi chunk 01: what [text] names: "the exiled card" these instructions exiled; "that spell" a target spell; "that card", "that land" the last
-     * object target, else what "it" is. Null when an object target and a card chosen since could both be meant. */
+     * object target, else a card chosen by these instructions (m13 chunk 03b: Shimian Specter, "You choose a nonland card from it. Search … as that card":
+     * not the source, though "it" would be), else what "it" is. Null when an object target and a card chosen since could both be meant. */
     private fun soiNamedBefore(text: String, context: Context): Objects? {
         if (text == "the exiled card") return context.it.takeIf { it == Objects.Bound("exiled") }
         if (context.it == Objects.Bound("chosen") && context.targets.any { it.what is TargetKind.Objects }) return null
+        if (text == "that card" && context.it !is Objects.Bound && context.targets.none { it.what is TargetKind.Objects })
+            context.chosen.lastOrNull()?.let { return Objects.Bound(it) }
         return itReferent(text.removePrefix("that "), emptyList(), context)
     }
 
@@ -7853,7 +7856,31 @@ internal class Sentences(
         M13.COUNT_THEN_LIFE_BECOMES_THAT_NUMBER.matchEntire(text)?.let { m ->
             return listOf(Step.Do(Effect.SetLife(Players.You, context.value(m.groupValues[1]) ?: return null)))
         }
+        // chunk 03b: Gem of Becoming, as Yasharn's sentence with two cards
+        M13.SEARCH_FOR_EACH_REVEAL_INTO_HAND.matchEntire(text)?.let { m -> return searchForEach(m.groupValues[1].split(M13.COMMA_AND_LIST)) }
+        // chunk 03b: Mwonvuli Beast Tracker, as "Search your library for …, reveal it, then shuffle and put that card on top."
+        M13.SEARCH_AND_REVEAL_SHUFFLE_TO_TOP.matchEntire(text)?.let { m -> return searchToTop(m.groupValues[1], reveal = true) }
         return null
+    }
+
+    /** One search of your library for a card of each of [nouns] ("a Swamp card"), revealed and put into your hand together, then one shuffle (CR 701.23a,
+     * 701.23h); each of them may not be found (CR 701.23b). */
+    private fun searchForEach(nouns: List<String>): List<Step>? {
+        val filters = nouns.map { Filters.noun(it.removeArticle()) ?: return null }
+        val binds = filters.indices.map { if (it == 0) "found" else "found${it + 1}" }
+        return filters.zip(binds) { filter, bind -> Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(1), reveal = true,
+            zones = listOf(Zone.Library), bind = bind, searcher = Players.You)) } +
+            Step.Do(Effect.Move(Objects.Union(binds.map { Objects.Bound(it) }), Destination(Zone.Hand))) +
+            Step.Do(Effect.Shuffle(Players.You))
+    }
+
+    /** A search of your library for [noun] ("a creature card"), put on top after the shuffle, which it isn't part of (CR 701.24b). */
+    private fun searchToTop(noun: String, reveal: Boolean): List<Step>? {
+        val filter = Filters.searchedCard(noun.removeArticle()) ?: return null
+        return listOf(
+            Step.Do(Effect.Search(Players.You, filter, reveal = reveal, bind = "found", max = Value.Fixed(1), zones = listOf(Zone.Library), searcher = Players.You)),
+            Step.Do(Effect.Shuffle(Players.You, except = Objects.Bound("found"))),
+            Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Library, libraryPosition = 0))))
     }
 
     /** m13: single-sentence effects; regexes in [M13]. */
@@ -7871,7 +7898,18 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords(m.groupValues[1]) ?: return null), Mechanic.SetColors(emptyList()),
                 Mechanic.SetTypes(add = listOf(type))), Affected.Objects(it), arcanum.api.Duration.Indefinitely)))
         }
+        // chunk 03b: Void Stalker: shuffled right after, so which one is on top doesn't matter and isn't asked; the owners' libraries, once each (CR 400.3,
+        // 608.2h: also the owner of one that has left)
+        M13.PUT_SELF_AND_TARGET_ON_LIBRARIES_SHUFFLED.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            return shuffleSelfAndTarget(m.groupValues[2], context)
+        }
         return null
+    }
+
+    /** This object and "target [noun]" into their owners' libraries, which are shuffled (CR 400.3, 701.24a). */
+    private fun shuffleSelfAndTarget(noun: String, context: Context): List<Step>? {
+        val both = Objects.Union(listOf(Objects.Self, context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)))
+        return listOf(Step.Do(Effect.Move(both, Destination(Zone.Library))), Step.Do(Effect.Shuffle(Players.OwnerOf(both))))
     }
 
     /** frf: wordings of several sentences read as one; regexes in [Frf]. */
@@ -8646,13 +8684,7 @@ internal class Sentences(
         // znr chunk 07b: Yasharn: "search your library for a basic Forest card and a basic Plains card, reveal those cards, put them into your hand, then
         // shuffle." (one search, a card of each kind, CR 701.23a; either may not be found, CR 701.23b)
         Znr.SEARCH_FOR_TWO_CARDS.matchEntire(sentence)?.let { m ->
-            val first = Filters.noun(m.groupValues[1].removeArticle()) ?: return null
-            val second = Filters.noun(m.groupValues[2].removeArticle()) ?: return null
-            fun search(filter: ObjectFilter, bind: String) = Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(1), reveal = true,
-                zones = listOf(Zone.Library), bind = bind, searcher = Players.You))
-            return listOf(search(first, "found"), search(second, "found2"),
-                Step.Do(Effect.Move(Objects.Union(listOf(Objects.Bound("found"), Objects.Bound("found2"))), Destination(Zone.Hand))),
-                Step.Do(Effect.Shuffle(Players.You)))
+            return searchForEach(m.groupValues.drop(1))
         }
         // znr chunk 07b: Nahiri's Lithoforming: "Sacrifice X lands." (you choose that many you control, all of them if fewer, CR 701.21a; "this way"
         // afterwards: those sacrificed)
@@ -15673,9 +15705,7 @@ internal class Sentences(
         }
         // dsk chunk 09: "Shuffle this creature and target creature with a stun counter on it into their owners' libraries."
         SHUFFLE_SELF_AND_TARGET.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val noun = m.groupValues[2]
-            val both = Objects.Union(listOf(Objects.Self, context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)))
-            return listOf(Step.Do(Effect.Move(both, Destination(Zone.Library))), Step.Do(Effect.Shuffle(Players.OwnerOf(both))))
+            return shuffleSelfAndTarget(m.groupValues[2], context)
         }
         // dsk chunk 08: "Target opponent loses that much life." (the event's amount)
         TARGET_LOSES_THAT_MUCH.matchEntire(sentence)?.let { m ->
@@ -16620,11 +16650,7 @@ internal class Sentences(
             return listOf(Step.Do(if (m.groupValues[1].equals("scry", ignoreCase = true)) Effect.Scry(Players.You, n) else Effect.Surveil(Players.You, n)))
         }
         SEARCH_TO_TOP.matchEntire(sentence)?.let { m ->
-            val filter = Filters.searchedCard(m.groupValues[1].removeArticle()) ?: return null
-            return listOf(
-                Step.Do(Effect.Search(Players.You, filter, reveal = m.groupValues[2].isNotEmpty(), bind = "found", max = Value.Fixed(1), zones = listOf(Zone.Library), searcher = Players.You)),
-                Step.Do(Effect.Shuffle(Players.You, except = Objects.Bound("found"))),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Library, libraryPosition = 0))))
+            return searchToTop(m.groupValues[1], reveal = m.groupValues[2].isNotEmpty())
         }
         // rvr chunk 02: "Reveal a card from your hand." (a card you choose; "that card" names it after, CR 701.20a)
         REVEAL_FROM_YOUR_HAND.matchEntire(sentence)?.let { m ->
@@ -25217,9 +25243,11 @@ internal class Sentences(
         }
         // fra chunk 02: "Choose a creature type." (named for "the chosen type")
         if (sentence == "Choose a creature type.") return listOf(Step.Choose(arcanum.api.Choice.CreatureType, bind = "type", chooser = Players.You))
-        // fra chunk 02: "That player reveals their hand." (the target opponent of the sentence before)
+        // fra chunk 02: "That player reveals their hand." (the target opponent of the sentence before); m13 chunk 03b: else the player named before or the
+        // trigger's (Shimian Specter: the player dealt combat damage)
         if (sentence == "That player reveals their hand.") {
-            val player = context.targets.lastOrNull { it.what is TargetKind.Players }?.let { Players.Target(it.name) } ?: return null
+            val player = context.targets.lastOrNull { it.what is TargetKind.Players }?.let { Players.Target(it.name) }
+                ?: playersIn("that player", context) ?: return null
             context.player = player
             context.revealed = Objects.Bound("revealed")
             return listOf(Step.Do(Effect.Reveal(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))), bind = "revealed")))
@@ -25568,7 +25596,7 @@ internal class Sentences(
         val SELF_DEALS_TO_THAT_PLAYER = Regex("""(.+) deals (\d+) damage to that player\.""")
         val GAIN_LIFE_EQUAL_TO_THAT_CREATURES = Regex("""You gain life equal to that creature's (power|toughness)\.""")
         // trk chunk 11: also "any number of cards named …"
-        val SEARCH_UP_TO_REVEAL_INTO_HAND = Regex("""Search your library for (?:any number of|(up to )?(\w+)) (.+?)(, reveal them)?, put them into your hand, (?:then shuffle|shuffle, then (.+))\.""") // soi chunk 07: an exact number
+        val SEARCH_UP_TO_REVEAL_INTO_HAND = Regex("""Search your library for (?:any number of|(up to )?(\w+)) (.+?)(, reveal them)?, put (?:them|those cards) into your hand, (?:then shuffle|shuffle, then (.+))\.""") // m13 chunk 03b: those cards; soi chunk 07: an exact number
         // kld chunk 01: also this object's number ("target opponent loses life equal to this creature's power")
         val LOSES_LIFE_EQUAL_TO_SACRIFICED = Regex("""(Each opponent|Each player|Target player|Target opponent) loses life equal to (the sacrificed creature|.+?)'s (power|toughness)\.""")
         val RETURN_SELF_FROM_GRAVEYARD_TO_HAND = Regex("""Return (.+) from your graveyard to your hand\.""")

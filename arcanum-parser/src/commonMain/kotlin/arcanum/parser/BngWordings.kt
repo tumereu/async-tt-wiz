@@ -23,4 +23,6 @@ internal object Bng {
     // bng chunk 05a: Vortex Elemental
     val PUT_SELF_AND_COMBATANTS_ON_LIBRARIES =
         Regex("""Put (.+?) and each (.+?) blocking or blocked by it on top of their owners' libraries, then those players shuffle\.""")
+    // bng chunk 05b: "you may exchange control of this creature and that spell." (Perplexing Chimera)
+    val EXCHANGE_CONTROL_OF_SELF_AND_THAT_SPELL = Regex("""Exchange control of (.+) and that spell\.""")
 }

@@ -6474,6 +6474,9 @@ internal class Sentences(
             return listOf(Step.Bind(Objects.Union(listOf(Objects.Self, Objects.Each(others))), "put"),
                 Step.Do(Effect.Move(Objects.Bound("put"), Destination(Zone.Library))), Step.Do(Effect.Shuffle(Players.OwnerOf(Objects.Bound("put")))))
         }
+        // chunk 05b: "Exchange control of this creature and that spell." (the spell of a cast trigger, on the Stack; CR 701.12, 112.2)
+        if (context.event is EventPattern.Cast && Bng.EXCHANGE_CONTROL_OF_SELF_AND_THAT_SPELL.matchEntire(sentence)?.let { isSelf(it.groupValues[1]) } == true)
+            return listOf(Step.Do(Effect.ExchangeControl(Objects.Self, Objects.EventObject(EventRole.Object))))
         return null
     }
 
@@ -8121,7 +8124,10 @@ internal class Sentences(
         // mana ability's effect (CR 605.1a); with no color to choose, no mana (CR 106.5)
         Soi06.ADD_MANA_OF_THAT_COLOR.matchEntire(sentence)?.let { m ->
             val color = (steps.lastOrNull() as? Step.Choose)?.takeIf { !it.remember && it.chooser == Players.You }?.choice as? arcanum.api.Choice.Color ?: return null
-            return steps.dropLast(1) + Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(thbCount(m.groupValues[1], context) ?: return null, colors = color.among)), Players.You))
+            // bng chunk 05b: "Add one mana of that color for each charge counter on this artifact." (Astral Cornucopia)
+            val per = m.groupValues[2]
+            val amount = if (per.isEmpty()) thbCount(m.groupValues[1], context) else if (m.groupValues[1] == "one") perEach(per) else null
+            return steps.dropLast(1) + Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(amount ?: return null, colors = color.among)), Players.You))
         }
         return null
     }
@@ -21771,7 +21777,9 @@ internal class Sentences(
         // blb chunk 05: "Noncreature spells you cast cost {1} less to cast.", "Instant and sorcery spells you cast …" (CR 601.2f)
         // m21 chunk 02: "Creature spells with flying you cast cost {1} less to cast."
         Blb.SPELLS_YOU_CAST_COST.matchEntire(line)?.let { m ->
-            val spells = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }.replace(" and ", " or ") + " spell" + m.groupValues[2]) ?: return null
+            // bng chunk 05b: also a subtype, which keeps its capital ("Minotaur spells you cast")
+            val noun = m.groupValues[1].replace(" and ", " or ") + " spell" + m.groupValues[2]
+            val spells = Filters.noun(noun.replaceFirstChar { it.lowercase() }) ?: Filters.noun(noun) ?: return null
             val mana = ManaCost.parse(m.groupValues[3]) ?: return null
             val change = if (m.groupValues[4] == "more") arcanum.api.CostChange.More(mana, Value.Fixed(1)) else arcanum.api.CostChange.Less(mana, Value.Fixed(1))
             return Ability.Static(listOf(Mechanic.CostChange(Filters.all(spells, ObjectFilter.ControlledBy(PlayerFilter.You)), change = change)),
@@ -22974,6 +22982,8 @@ internal class Sentences(
             val payer = context.lastPlayer ?: Players.EventPlayer.takeIf { m.groupValues[1].startsWith("that player ", ignoreCase = true) && context.event != null }
                 // mom chunk 03: "that source's controller loses 2 life unless they pay {1}": the player who loses the life (CR 118.12a)
                 ?: ((steps.singleOrNull() as? Step.Do)?.effect as? Effect.LoseLife)?.players?.takeIf { it is Players.ControllerOf }
+                // bng chunk 05b: "Mogis deals 2 damage to that player unless they sacrifice a creature of their choice.": the player dealt the damage
+                ?: ((steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage)?.takeIf { it.to == Recipients(players = Players.EventPlayer) }?.to?.players
             // mh3 chunk 01: no payer read here ("counter target spell an opponent controls unless they pay {1}"): the target slots the effect
             // took are given back for the rule that reads it
             if (payer == null) { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return null }

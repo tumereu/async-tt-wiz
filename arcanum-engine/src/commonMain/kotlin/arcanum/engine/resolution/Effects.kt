@@ -2244,13 +2244,12 @@ internal object Effects {
         if (after != combat) act.record(Change.Combat(combat, after, listOf(arcanum.engine.change.Meaning.RemovedFromCombat)))
     }
 
-    /** CR 701.12: nothing happens unless both can be exchanged; each gets a control effect for good. */
+    /** CR 701.12: nothing happens unless both can be exchanged; each gets a control effect for good. bng: a spell's goes on for the permanent it becomes
+     * (CR 400.7a). */
     private fun exchangeControl(scope: Scope, effect: Effect.ExchangeControl) {
-        val a = onBattlefield(scope, effect.first).firstOrNull() ?: return
-        val b = onBattlefield(scope, effect.second).firstOrNull() ?: return
-        val ca = scope.act.controllerOf(a) ?: return
-        val cb = scope.act.controllerOf(b) ?: return
-        if (ca == cb) return
+        val (first, second) = exchanged(scope, effect) ?: return
+        val (a, ca) = first
+        val (b, cb) = second
         scope.act.recorder.atOnce { // cr 45, CR 701.12, 603.8
             applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(a),
                 extra = mapOf(EXCHANGE to NamedValue.Players(listOf(cb))))
@@ -2258,6 +2257,20 @@ internal object Effects {
                 extra = mapOf(EXCHANGE to NamedValue.Players(listOf(ca))))
         }
     }
+
+    // bng
+    /** What [effect] exchanges, each with its controller now: permanents or spells on the Stack ("exchange control of this creature and that spell", CR
+     * 112.2); null when one of them is gone or one player controls both, so that no part of the exchange happens (CR 701.12a, b). */
+    internal fun exchanged(scope: Scope, effect: Effect.ExchangeControl): Pair<Pair<ObjectId, PlayerId>, Pair<ObjectId, PlayerId>>? {
+        val (a, b) = listOf(effect.first, effect.second).map { side ->
+            val id = scope.affected(side).firstOrNull { scope.act.state.obj(it)?.zone == Zone.Battlefield || spellOnStack(scope.act.state, it) } ?: return null
+            id to (scope.act.controllerOf(id) ?: return null)
+        }
+        return (a to b).takeIf { a.second != b.second }
+    }
+
+    private fun spellOnStack(state: arcanum.engine.state.GameState, id: ObjectId): Boolean = state.stackItems[id]?.kind.let {
+        it == arcanum.engine.state.StackItemKind.Spell || it is arcanum.engine.state.StackItemKind.SpellCopy }
 
     private const val EXCHANGE = "\$new-controller"
 

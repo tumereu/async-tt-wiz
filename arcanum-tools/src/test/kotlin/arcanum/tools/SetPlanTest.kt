@@ -362,4 +362,19 @@ class SetPlanTest {
         val plan = auditPlan(auditCards(3))
         assertFalse(plan.batches.flatten().any { "When this creature" in it.model })
     }
+
+    /** The model of [text]'s only ability as an audit shows it. */
+    private fun rendered(text: String) = renderModel(abilityJson(abilities(creature(text)).single()))
+
+    @Test fun aLoneFieldThatCouldBeAnotherIsNamed() {
+        val remove = rendered("As long as your devotion to green is less than five, this creature isn't a creature.")
+        assertTrue("types(remove=[creature])" in remove, remove)
+        val add = rendered("{2}: Target creature becomes an artifact in addition to its other types until end of turn.")
+        assertTrue("types(add=[artifact])" in add, add)
+    }
+
+    @Test fun aLoneFieldThatIsAlwaysThereIsNotNamed() {
+        val draw = rendered("When this creature enters, draw a card.")
+        assertTrue("is(self)" in draw, draw)
+    }
 }

@@ -359,6 +359,8 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
         }
     }
     val label = actionLabel(flow)
+    // A land is played, never cast: its panel says so throughout
+    val panel = panelName(flow)
     val go = {
         AppLog.info("cast", "$label pressed in the cast panel of ${flow.cardId}: ${when {
             written.isNotEmpty() -> "takes ${written.joinToString { (n, to) -> "${n.key} written $to (was ${n.value})" }} first"
@@ -377,7 +379,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
     val onMain = MainButtonAction(MainAction(label, if (flow.activation) Icons.Outlined.Bolt else Icons.Outlined.AutoAwesome, refusal,
         "$label ${source.name}", run = go))
     Column(Modifier.fillMaxWidth()
-        .then(if (hidden) Modifier else Modifier.pointerInput(Unit) {}.semantics { contentDescription = "Cast panel" })
+        .then(if (hidden) Modifier else Modifier.pointerInput(Unit) {}.semantics { contentDescription = panel.replaceFirstChar { it.uppercase() } })
         .drawBehind {
             drawRect(Color.White.copy(alpha = shown))
             drawLine(AutomatumViolet.copy(alpha = shown), Offset(0f, 0f), Offset(size.width, 0f), 2.dp.toPx())
@@ -401,7 +403,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
                     cast.hand?.let { hand ->
                         // WEB-032: 1–9 choose a way, unless an open choice below has options of its own
                         if (hand.ways.size > 1) NumberedOptions(hand.ways.indices.map { index -> { cast.handWay(index) } })
-                        if (hand.ways.size > 1) Section("Cast as") {
+                        if (hand.ways.size > 1) Section(if (hand.ways.all { it.input is Input.PlayLand }) "Play as" else "Cast as") {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 hand.ways.forEachIndexed { index, chip -> WayChip(chip, index == hand.way, { cast.handWay(index) }, {}) }
                             }
@@ -415,7 +417,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
                         }
                     }
                     if (cast.hand == null && cast.ways.size > 1) NumberedOptions(cast.ways.map { way -> { if (way != flow.begin) cast.way(way) } })
-                    if (cast.hand == null && cast.ways.size > 1) Section("Cast as") {
+                    if (cast.hand == null && cast.ways.size > 1) Section(if (cast.ways.all { it is Input.PlayLand }) "Play as" else "Cast as") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (way in cast.ways) FilterChip(way == flow.begin, { if (way != flow.begin) cast.way(way) },
                                 label = { CardText(wayLabel(play, flow, way), style = TextStyle(fontSize = 12.sp)) })
@@ -423,7 +425,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
                     }
                     flow.steps.forEachIndexed { index, (decision, answer) -> AnsweredSection(cast, play, names, index, decision, answer, texts) }
                     when (val open = flow.pending) {
-                        null -> Text(if (flow.activation) "Ready." else "Ready to cast.", fontSize = 12.sp)
+                        null -> Text(readyText(flow), fontSize = 12.sp)
                         // STK-024 (owner 2026-11-07): the payment is the line below
                         is Decision.ManaPayment -> Unit
                         // A hand card's panel still choosing its way: Cast goes on to the targets (D1: or the permanents a cost picks)
@@ -444,7 +446,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = CircleShape, color = Color.White, border = BorderStroke(2.dp,
                 AutomatumViolet.copy(alpha = 1f - shown)), shadowElevation = if (hidden) 6.dp else 0.dp) {
-                HoldTip(if (hidden) "Show the cast panel" else "Hide the cast panel") { EyeButton(hidden = hidden, cast::toggleHidden) }
+                HoldTip(if (hidden) "Show the $panel" else "Hide the $panel") { EyeButton(hidden = hidden, cast::toggleHidden, panel) }
             }
             Spacer(Modifier.weight(1f))
             AnimatedVisibility(!hidden, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
@@ -1051,6 +1053,16 @@ fun castTitle(flow: CastShown, name: String) = when {
     flow.begin is Input.PlayLand -> "Play $name"
     flow.activation -> "Activate $name"
     else -> "Cast $name"
+}
+
+/** What the panel is called on its eye and to a screen reader. */
+fun panelName(flow: CastShown) = if (flow.begin is Input.PlayLand) "play panel" else "cast panel"
+
+/** What the panel says with nothing left to choose or pay. */
+fun readyText(flow: CastShown) = when {
+    flow.begin is Input.PlayLand -> "Ready to play."
+    flow.activation -> "Ready."
+    else -> "Ready to cast."
 }
 
 /** The panel's main button: Play for a land, Activate for an ability or special action (§3 I4), else Cast. */

@@ -359,8 +359,8 @@ class CastController(
     /**
      * ZON-079, ZON-080 (owner 2026-11-07): a tap on the raised hand card [cardId] (a double-tap, a drag, the "Cast…" chip):
      * a card without any choice (one complete way asking nothing before its payment) is cast at once as [start] does;
-     * otherwise the cast panel opens with its ways and extras ([hand]) and its questions, and stops before the payment so
-     * the player can see and change what pays. [known]: its chips when already worked out. False with a message when it
+     * otherwise the cast panel opens with its ways and extras ([hand]) and its questions; the answer that leaves only the
+     * payment sends it, Autotap paying (STK-023). [known]: its chips when already worked out. False with a message when it
      * can't be begun.
      */
     fun startFromHand(cardId: String, known: org.asyncttwiz.automatum.HandCastChips? = null): Boolean {
@@ -768,11 +768,12 @@ class CastController(
     }
 
     /** STK-140: the panel's Cast pressed: it gives the choice built up in the panel ([answering]: an X, several modes, a division), which goes
-     * on, out too with only the payment left; without one it casts ([cast]). */
+     * on, out too with only the payment left, whoever pays; without one it casts ([cast]). */
     fun press(answering: (() -> Unit)?) {
         if (answering == null) cast() else sending(answering)
     }
-    /** The answer being given sends a hand card's cast once only its payment is left: Cast's own ([press]) or a target picked on the table (STK-155). */
+    /** The answer being given sends a hand card's cast once only its payment is left, also one the player pays by hand: Cast's own
+     * ([press]) or a target picked on the table (STK-155). */
     private var sends = false
     private fun <T> sending(answer: () -> T): T {
         sends = true
@@ -1082,12 +1083,13 @@ class CastController(
         flow ?: return false
         if (busy) return false
         val c = choices()
-        // STK-023 (push review 2026-12-24): a raised hand card's panel stops at the payment until Cast: a tap in it (a mode, an option, a
-        // colour, "Change") only gives that answer. What Cast answers itself (STK-140) and the last target on the table (STK-155) send it
-        val stops = hand != null && !sends
+        // STK-023 (problem report JHP5PK; owner, 2026-12-31): an answer that leaves only the payment sends the cast, Autotap paying, also in a
+        // raised hand card's panel; there a payment made by hand waits for Cast (STK-163), unless Cast itself (STK-140) or the last target on
+        // the table (STK-155) gave the answer
+        val raised = hand != null && !sends
         // An answer goes on past a hand card's way: its targets are picked on the table from here
         choosing = false
-        return step(CastOp.Update(change, c, stops), null)
+        return step(CastOp.Update(change, c, raised), null)
     }
 
     private fun targetOf(f: CastShown, options: List<TargetRef>, item: TableItem): TargetRef? {

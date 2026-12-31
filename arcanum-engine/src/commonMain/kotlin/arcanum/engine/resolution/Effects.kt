@@ -132,23 +132,32 @@ internal object Effects {
                 moveOrBatch(scope, able.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
             }
             is Effect.Move -> move(scope, effect)
-            is Effect.Draw -> scope.players(effect.players).forEach { p ->
-                // reaudit2 fixes 05: the number determined for the draw, for a later "that many" (CR 608.2h)
-                val count = scope.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
-                scope.bind(effect.countBind, NamedValue.Number(count))
-                val drawn = Actions.draw(act, cause, p, count)
-                scope.bind(effect.preBind, NamedValue.Objects(drawn.keys.toList()))
-                scope.bind(effect.postBind, NamedValue.Objects(drawn.values.toList()))
+            is Effect.Draw -> {
+                // reaudit2 fixes 05: the number determined for the draw, for a later "that many" (CR 608.2h); cr 63: once, before anyone draws (here and below)
+                val count by lazy { scope.value(effect.count).coerceAtLeast(0) } // cr 30, CR 107.1b
+                scope.players(effect.players).forEach { p ->
+                    scope.bind(effect.countBind, NamedValue.Number(count))
+                    val drawn = Actions.draw(act, cause, p, count)
+                    scope.bind(effect.preBind, NamedValue.Objects(drawn.keys.toList()))
+                    scope.bind(effect.postBind, NamedValue.Objects(drawn.values.toList()))
+                }
             }
             is Effect.Discard -> discard(scope, effect)
             is Effect.Mill -> {
                 // cr 59, CR 101.4, 608.2f, 603.2c: the players mill at the same time, one event
-                val moves = scope.players(effect.players).flatMap { p -> Actions.milling(act, cause, p, scope.value(effect.count), taken = scope.leaving) }
+                val count by lazy { scope.value(effect.count) }
+                val moves = scope.players(effect.players).flatMap { p -> Actions.milling(act, cause, p, count, taken = scope.leaving) }
                 scope.bind(effect.preBind, NamedValue.Objects(moves.map { it.id }))
                 moveOrBatch(scope, moves, effect.postBind)
             }
-            is Effect.Scry -> scope.players(effect.players).forEach { p -> scry(scope, p, scope.value(effect.count), effect.bind) }
-            is Effect.Surveil -> scope.players(effect.players).forEach { p -> surveil(scope, p, scope.value(effect.count), effect.bind, effect.onTop) }
+            is Effect.Scry -> {
+                val count by lazy { scope.value(effect.count) }
+                scope.players(effect.players).forEach { p -> scry(scope, p, count, effect.bind) }
+            }
+            is Effect.Surveil -> {
+                val count by lazy { scope.value(effect.count) }
+                scope.players(effect.players).forEach { p -> surveil(scope, p, count, effect.bind, effect.onTop) }
+            }
             is Effect.Search -> search(scope, effect)
             is Effect.Shuffle -> {
                 val kept = effect.except?.let { scope.objects(it) }.orEmpty()
@@ -167,17 +176,22 @@ internal object Effects {
                 scope.bind(effect.bind, NamedValue.Objects(ids))
             }
             is Effect.GainLife -> {
-                val total = scope.players(effect.players).sumOf { Actions.gainLife(act, cause, it, scope.value(effect.amount)) }
+                val amount by lazy { scope.value(effect.amount) }
+                val total = scope.players(effect.players).sumOf { Actions.gainLife(act, cause, it, amount) }
                 scope.bind(effect.bind, NamedValue.Number(total))
             }
             is Effect.LoseLife -> {
-                val total = scope.players(effect.players).sumOf { Actions.loseLife(act, cause, it, scope.value(effect.amount)) }
+                val amount by lazy { scope.value(effect.amount) }
+                val total = scope.players(effect.players).sumOf { Actions.loseLife(act, cause, it, amount) }
                 scope.bind(effect.bind, NamedValue.Number(total))
             }
             // CR 119.5: setting a life total is gaining or losing the difference
-            is Effect.SetLife -> scope.players(effect.players).forEach { p ->
-                val diff = scope.value(effect.amount) - act.state.player(p).life
-                if (diff > 0) Actions.gainLife(act, cause, p, diff) else if (diff < 0) Actions.loseLife(act, cause, p, -diff)
+            is Effect.SetLife -> {
+                val amount by lazy { scope.value(effect.amount) }
+                scope.players(effect.players).forEach { p ->
+                    val diff = amount - act.state.player(p).life
+                    if (diff > 0) Actions.gainLife(act, cause, p, diff) else if (diff < 0) Actions.loseLife(act, cause, p, -diff)
+                }
             }
             is Effect.PutCounters -> putCounters(scope, effect)
             // CR 122.1, 702.62a: counters come off objects in any zone (time counters on a suspended card in exile)
@@ -222,8 +236,9 @@ internal object Effects {
                 // gtc: "Draw that many cards": the number actually removed
                 effect.bind?.let { scope.bind(it, NamedValue.Number(removed)) }
             }
-            is Effect.GivePlayerCounters -> scope.players(effect.players).forEach { p ->
-                Actions.putCounters(act, cause, TargetRef.Player(p), effect.kind, scope.value(effect.amount))
+            is Effect.GivePlayerCounters -> {
+                val amount by lazy { scope.value(effect.amount) }
+                scope.players(effect.players).forEach { p -> Actions.putCounters(act, cause, TargetRef.Player(p), effect.kind, amount) }
             }
             // ktk fixes, CR 701.19a: a regenerated permanent's controller taps it, whoever's effect regenerates it
             is Effect.Tap -> if (effect.objects == Objects.Bound(Actions.REGENERATED)) onBattlefield(scope, effect.objects).forEach { id ->
@@ -707,13 +722,17 @@ internal object Effects {
                 }
             }
             // CR 702.179c: speed increases (from none to the amount), at most 4
-            is Effect.IncreaseSpeed -> scope.players(effect.players).forEach { p ->
-                arcanum.engine.turn.Speed.set(act, p, arcanum.engine.turn.Speed.of(act.state, p) + scope.value(effect.amount))
+            is Effect.IncreaseSpeed -> {
+                val amount by lazy { scope.value(effect.amount) }
+                scope.players(effect.players).forEach { p -> arcanum.engine.turn.Speed.set(act, p, arcanum.engine.turn.Speed.of(act.state, p) + amount) }
             }
             // dft: speed goes down, not below the floor; no speed stays none (CR 702.179)
-            is Effect.ReduceSpeed -> scope.players(effect.players).forEach { p ->
-                val speed = arcanum.engine.turn.Speed.of(act.state, p)
-                if (speed > effect.atLeast) arcanum.engine.turn.Speed.set(act, p, maxOf(effect.atLeast, speed - scope.value(effect.amount)))
+            is Effect.ReduceSpeed -> {
+                val amount by lazy { scope.value(effect.amount) }
+                scope.players(effect.players).forEach { p ->
+                    val speed = arcanum.engine.turn.Speed.of(act.state, p)
+                    if (speed > effect.atLeast) arcanum.engine.turn.Speed.set(act, p, maxOf(effect.atLeast, speed - amount))
+                }
             }
             is Effect.PutCountersOf -> {
                 val board = scope.eval().board
@@ -1608,13 +1627,18 @@ internal object Effects {
         val act = scope.act
         val e = scope.eval()
         // CR 608.2b, 609.3: a copy of an object that's undefined (an illegal target, nothing exiled) with no last known information: no token
-        val values = Actions.tokenValues(act, e, effect.token) ?: run { scope.bind(effect.bind, NamedValue.Objects(emptyList())); return }
+        // cr 63, CR 607.3: of each of them, when "the exiled card" is several cards
+        val copied = (effect.token as? arcanum.api.TokenSpec.CopyOf)?.let { e.objects(it.objects).distinct() }.orEmpty()
+        val each = (if (copied.size > 1) copied.mapNotNull { Actions.copyValues(act, e, it, (effect.token as arcanum.api.TokenSpec.CopyOf).except) }
+            else listOfNotNull(Actions.tokenValues(act, e, effect.token)))
         val count = e.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
         val hosts = effect.attachedTo?.let { recipients(scope, it) }.orEmpty().distinct()
         val attachTo = hosts.firstOrNull()
         // woe chunk 01: an Aura token to be created attached to an object or player that is undefined (no target chosen, or the target
         // became illegal) isn't created (CR 303.4i); m15 sweep: any other token is, unattached (CR 301.5e, 303.4h)
-        if (effect.attachedTo != null && attachTo == null && values.faces.getOrNull(values.up)?.subtypes.orEmpty().any { it.name == "Aura" }) {
+        val made = if (effect.attachedTo == null || attachTo != null) each
+            else each.filterNot { values -> values.faces.getOrNull(values.up)?.subtypes.orEmpty().any { it.name == "Aura" } }
+        if (made.isEmpty()) {
             scope.bind(effect.bind, NamedValue.Objects(emptyList()))
             return
         }
@@ -1626,7 +1650,7 @@ internal object Effects {
         val players = scope.players(effect.controller)
         val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, players.firstOrNull() ?: scope.actor) }
         val attacks: ((PlayerId) -> TargetRef?)? = if (chosen) { p -> chosenAttackTarget(act, p, scope.self) } else attacking?.let { to -> { _ -> to } }
-        val requests = players.map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks, attachAmong = hosts) }
+        val requests = players.flatMap { p -> made.map { values -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks, attachAmong = hosts) } }
         val batch = scope.batch
         if (batch != null) {
             // "for each …, create …": created with the other tokens of the loop, as one event; bound when they are

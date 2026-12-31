@@ -147,6 +147,14 @@ internal data class PlannedMove(
 
     /** Entering under [player]'s control instead. */
     fun under(player: PlayerId): PlannedMove = copy(controller = player, defaultController = null)
+
+    // cr 63
+    /** Going to [zone] instead: a move onto the battlefield without what it would have entered with, as or attached to, when that isn't the battlefield, for
+     * it never enters (CR 614.6). Its counters are the caller's. */
+    fun notEntering(zone: Zone): PlannedMove = if (to != Zone.Battlefield || zone == Zone.Battlefield) this else copy(
+        copyOf = null, copyDuration = null, copiesUnder = emptyList(), copyCounters = emptyList(), copyTrigger = null, abilities = emptyList(),
+        entersAs = emptyList(), form = emptyList(), memory = Bindings.EMPTY, countersBy = emptyList(), marksIfPut = emptyList(),
+        marks = marks.filter { zone in arcanum.api.MarkRules.of(it).zones })
 }
 
 /** cr 20: [move]: the card components' own move (CR 731.3e); [then]: what follows in each "instead" that made it, which knows them by a name. */
@@ -670,7 +678,7 @@ internal object Actions {
         val face = enteringFace(act, o, m) ?: return if (undefined) m.copy(attachTo = null) else m
         val r = enteringOneOf(m.attachAmong, m.attachTo, act, m.controller ?: o.owner, m.id) { named -> enters(act, o, m, face, named) }
         if (r.enters) return if (r.host == m.attachTo) m else m.copy(attachTo = r.host)
-        return if (o.zone == Zone.Stack) m.copy(to = Zone.Graveyard, attachTo = null, controller = null) else null
+        return if (o.zone == Zone.Stack) m.notEntering(Zone.Graveyard).copy(to = Zone.Graveyard, attachTo = null, controller = null) else null
     }
 
     /** [entering] for the card [o] that [m] moves with [face] up, attached to [named]. */
@@ -966,7 +974,7 @@ internal object Actions {
         for (mod in r.mechanic.modify) {
             move = when (mod) {
                 Modification.Skip -> return null
-                is Modification.ChangeDestination -> move.copy(
+                is Modification.ChangeDestination -> move.notEntering(mod.to.zone).copy(
                     to = mod.to.zone,
                     position = mod.to.libraryPosition?.let { libraryPosition(it) },
                     tapped = move.tapped || mod.to.tapped, faceDown = mod.to.faceDown, transformed = mod.to.transformed,
@@ -2475,9 +2483,6 @@ internal object Actions {
             proposed = { s -> Change.Created(planned(s).mapIndexed { i, o -> Placed(o, act.state.battlefield.size + i) }) },
             modify = { s, r, _ ->
                 var result: List<Pair<arcanum.engine.state.CopiableValues, Int>>? = s
-                // "That many" (CR 614.1a): the tokens this event would create so far
-                val e = Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names,
-                    event = arcanum.engine.state.TriggerEvent(amount = s.sumOf { it.second })))
                 // Whether tokens of these values match the replacement's event ("creature tokens")
                 fun matches(f: arcanum.engine.state.CopiableValues): Boolean {
                     val pattern = r.mechanic.event as? arcanum.api.EventPattern.CreateToken ?: return true
@@ -2485,6 +2490,9 @@ internal object Actions {
                     return Evaluator(ProposedBoard(act.board(), mapOf(probe.id to probe)),
                         Context(you = r.controller, self = r.source, names = r.names)).matches(pattern.tokens, probe.id)
                 }
+                // "That many" (CR 614.1a): the tokens this event would create so far; cr 63: of those the replacement is about
+                val e = Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names,
+                    event = arcanum.engine.state.TriggerEvent(amount = s.sumOf { (f, k) -> if (matches(f)) k else 0 })))
                 var declined = false
                 r.mechanic.modify.forEach { mod ->
                     result = when (mod) {
@@ -2492,7 +2500,7 @@ internal object Actions {
                         // lci: "three times that many of those tokens" multiplies only the tokens the event names ("creature tokens",
                         // CR 614.1a)
                         is Modification.MultiplyAmount -> result?.map { (f, k) -> if (matches(f)) f to k * mod.factor else f to k }
-                        is Modification.AddAmount -> result?.map { (f, k) -> f to k + e.modifier(mod.amount) }
+                        is Modification.AddAmount -> result?.map { (f, k) -> if (matches(f)) f to k + e.modifier(mod.amount) else f to k }
                         // a copy of nothing adds no token (CR 609.3)
                         is Modification.AlsoCreate -> tokenValues(act, e, mod.token)?.let { v -> result?.plus(v to e.value(mod.count)) } ?: result
                         // fra: the matching tokens are created as another token instead, as many (CR 614.1a); as a copy of nothing, none (CR 609.3)
@@ -2779,13 +2787,15 @@ internal object Actions {
             val back = arcanum.api.PredefinedTokens.back(spec.name)
             if (back == null) arcanum.engine.state.CopiableValues.of(front) else arcanum.engine.state.CopiableValues(arcanum.api.Layout.Transform, listOf(front, back))
         }
-        is arcanum.api.TokenSpec.CopyOf -> {
-            val of = e.objects(spec.objects).firstOrNull()
-            val values = of?.let { copiedForToken(act, it)?.takeIf { v -> v.faces.isNotEmpty() } }
-                ?: of?.let { e.characteristics(it) }?.let { c -> arcanum.engine.state.CopiableValues.of(FaceDefinition(c.name ?: "Copy", c.manaCost, c.colors,
-                    c.supertypes, c.types, c.subtypes, c.power?.let { arcanum.api.PrintedNumber.Fixed(it) }, c.toughness?.let { arcanum.api.PrintedNumber.Fixed(it) }, identity = c.identity)) }
-            values?.let { arcanum.engine.view.Copiable.exceptions(it, spec.except) }
-        }
+        is arcanum.api.TokenSpec.CopyOf -> e.objects(spec.objects).firstOrNull()?.let { copyValues(act, e, it, spec.except) }
+    }
+
+    /** [tokenValues] of a token that's a copy of [of] with the exceptions [except]. */
+    fun copyValues(act: Act, e: Evaluator, of: ObjectId, except: List<CopyException>): arcanum.engine.state.CopiableValues? {
+        val values = copiedForToken(act, of)?.takeIf { v -> v.faces.isNotEmpty() }
+            ?: e.characteristics(of)?.let { c -> arcanum.engine.state.CopiableValues.of(FaceDefinition(c.name ?: "Copy", c.manaCost, c.colors,
+                c.supertypes, c.types, c.subtypes, c.power?.let { arcanum.api.PrintedNumber.Fixed(it) }, c.toughness?.let { arcanum.api.PrintedNumber.Fixed(it) }, identity = c.identity)) }
+        return values?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
     }
 
     // ---- Library, hand and graveyard

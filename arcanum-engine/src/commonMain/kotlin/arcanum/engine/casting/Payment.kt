@@ -781,8 +781,7 @@ internal object Payment {
             is CostPart.Loyalty -> {
                 // CR 606.4, 606.6: put or remove loyalty counters; a negative cost needs that many
                 // mh2: "cost an additional [+1]" (CR 606.4, 601.2f)
-                val n = eval.value(part.amount) + plan.snap.view.players[player]?.mechanics.orEmpty()
-                    .sumOf { (it.mechanic as? arcanum.api.Mechanic.AdditionalLoyaltyCost)?.amount ?: 0 }
+                val n = eval.value(part.amount) + additionalLoyalty(plan)
                 val o = s.obj(plan.sourceId) ?: refuse("It's gone")
                 if (n < 0 && o.counters(CounterKind.Loyalty) < -n) refuse("Not enough loyalty")
                 // hou sweep: a planeswalker loyalty counters can't be put on (it is a creature too) can't pay a cost that puts them (CR 118.3, 606.4)
@@ -1113,12 +1112,16 @@ internal object Payment {
         recorder.record(arcanum.engine.change.Changes.uses(recorder.state, source, o.uses.copy(activations = Legality.counted(o.uses.activations, key, recorder.state.turn.number))))
     }
 
+    /** The loyalty counters a loyalty ability [plan]'s player activates costs besides its own ("cost an additional [+1] to activate", CR 606.5). */
+    private fun additionalLoyalty(plan: Plan): Int = plan.snap.view.players[plan.player]?.mechanics.orEmpty()
+        .sumOf { (it.mechanic as? arcanum.api.Mechanic.AdditionalLoyaltyCost)?.amount ?: 0 }
+
     private fun finishAbility(recorder: Recorder, plan: Plan, names: Bindings, snapshots: List<ObjectSnapshot>, spent: List<ManaUnit>): Progress {
         val s = recorder.state
         val origin = plan.origin!!
-        // fra: a loyalty ability's cost, for "if you removed two or more loyalty counters to activate it"
+        // fra: a loyalty ability's cost, for "if you removed two or more loyalty counters to activate it"; cr 63, CR 606.5: with what else it costs
         val loyaltyCost = (plan.ability as? Ability.Activated)?.cost?.parts.orEmpty().filterIsInstance<CostPart.Loyalty>().firstOrNull()?.let { part ->
-            plan.snap.evaluator(plan.player, self = plan.sourceId, names = plan.names.with(names), stackItem = plan.item).value(part.amount)
+            plan.snap.evaluator(plan.player, self = plan.sourceId, names = plan.names.with(names), stackItem = plan.item).value(part.amount) + additionalLoyalty(plan)
         }
         // snc: the mana spent to activate it, for "If mana from a Treasure was spent to activate this ability" (CR 602.2b, 106.3)
         val manaFacts = if (spent.isEmpty()) null else CastFacts(manaSpent = spentByKind(spent), manaSources = spent.mapNotNull { it.source },

@@ -70,4 +70,27 @@ class DrawnWhileCastingFlowTest {
         assertEquals(PlayerId(alice), asked.player)
         assertEquals(drawn, (asked.source as ObjectId.Card).card.value)
     }
+
+    // CR 601.2g, 601.2h, 734.1: an artifact sacrificed for the mana can be exiled from the graveyard for the same spell's cost: the question follows the payment in the same private flow, its
+    // options in the flow's own state, and the payment can still be changed; nothing goes out before it is answered
+    @Test
+    fun whatTheManaBroughtIsOfferedInTheSameFlow() {
+        val bauble = table.put(alice, Zone.Battlefield, Cards.invent("Flow Bauble", "{0}", "Artifact", "{T}, Sacrifice this artifact: Add one mana of any color.")).single()
+        table.put(alice, Zone.Graveyard, "Island", "Forest")
+        val spell = table.put(alice, Zone.Hand, Cards.invent("Flow Delver", "{B}", "Sorcery", "As an additional cost to cast this spell, exile a card from your graveyard.\nYou gain 3 life.")).single()
+        val state = table.state()
+        val flow = CastFlow.start(table.source(state), alice, HandPlays.of(state, alice, null).of(spell).first(), CastFlow.Seeds(table::seed))
+        val payment = assertIs<Decision.ManaPayment>(flow.pending).suggestion
+        assertTrue(flow.pays(payment))
+        val asking = flow.answer(arcanum.engine.decision.Answer.ManaPayment(payment))
+        val asked = assertIs<Decision.ChooseObjects>(asking.pending)
+        assertEquals(3, asked.options.size)
+        val sacrificed = asked.options.single { asking.atwCard(it) == bauble }
+        assertEquals(Zone.Graveyard, asking.state.obj(sacrificed)?.zone)
+        assertIs<Decision.ManaPayment>(asking.back(0).pending)
+        val sent = asking.answer(arcanum.engine.decision.Answer.Objects(listOf(sacrificed))).sending(null)
+        assertNull(sent.flow.pending)
+        assertEquals(listOf(sacrificed), sent.flow.steps.map { it.second }.filterIsInstance<arcanum.engine.decision.Answer.Objects>().single().chosen)
+        assertEquals(2, sent.flow.state.player(PlayerId(alice)).graveyard.size)
+    }
 }

@@ -374,6 +374,11 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         while (changes.size > size) changes.removeAt(changes.lastIndex).let { takenBack?.add(it); state.revert(it) }
     }
 
+    // jou fixes 3
+    /** Set where a payment's mana abilities have resolved and what else it takes is chosen next (CR 601.2g, h): the changes made up to here stay while that is asked
+     * ([arcanum.engine.casting.AfterMana.keep]), so the objects to choose from are in the game. */
+    var keepUpTo: Int? = null
+
     /** When set, what [rollback] takes back is kept here too ([arcanum.engine.action.LibraryPlaces.readByOpenStep]). */
     var takenBack: MutableList<Change>? = null
 }

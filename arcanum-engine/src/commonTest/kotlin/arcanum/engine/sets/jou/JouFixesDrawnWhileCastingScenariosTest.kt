@@ -25,6 +25,8 @@ import arcanum.engine.sets.ltr.resolveAll
 import arcanum.engine.sets.tdm.Plain
 import arcanum.engine.state.CardId
 import arcanum.engine.state.ObjectId
+import arcanum.engine.sets.ogw.castable
+import arcanum.api.Zone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -37,15 +39,16 @@ import kotlin.test.assertTrue
  * spell can't be taken back any more. Here a triggered mana ability draws (CR 605.1b); a mana ability that has resolved on its own showed its card at once. */
 class JouFixesDrawnWhileCastingScenariosTest {
     /** "Whenever you tap a Swamp for mana, add an additional {B} and [players] draw a card": made from the wording that gains 1 life. */
-    private fun drawing(name: String, players: Players = Players.You): String {
+    private fun drawing(name: String, players: Players = Players.You, does: Effect = Effect.Draw(players, Value.Fixed(1))): String {
         val read = Cards.definition(Cards.invent("$name Pattern", "{2}", "Enchantment", "Whenever you tap a Swamp for mana, add an additional {B} and you gain 1 life."))
-        val draw = Step.Do(Effect.Draw(players, Value.Fixed(1)))
+        val draw = Step.Do(does)
         return Cards.define(name, read.copy(faces = read.faces.map { f -> f.copy(name = name, abilities = f.abilities.map { a ->
             (a as Ability.Triggered).copy(text = null, instructions = a.instructions.copy(steps = a.instructions.steps.map { if ((it as? Step.Do)?.effect is Effect.GainLife) draw else it }
                 .also { check(draw in it) { "No life gained by $a" } })) }) }))
     }
     private val mire = drawing("Whispering Mire Rite")
     private val sharedMire = drawing("Shared Mire Rite", Players.Each(PlayerFilter.Any))
+    private val millingMire = drawing("Milling Mire Rite", does = Effect.Mill(Players.You, Value.Fixed(1)))
     private val dirge = Cards.invent("Mire Dirge", "{B}{B}", "Sorcery", "You gain 2 life.")
     private val epiphany = Cards.invent("Mire Epiphany", "{4}{U}", "Sorcery", "You gain 5 life.\nMiracle {0}")
     private val idol = Cards.invent("Tidemark Idol", "{1}", "Artifact", "{1}: You gain 1 life.")
@@ -60,6 +63,10 @@ class JouFixesDrawnWhileCastingScenariosTest {
     private val eater = Cards.invent("Mire Card-Eater", "{1}", "Artifact", "Discard a card: Add {R}.")
     private val emberRite = Cards.invent("Ember Mire Chant", "{B}{B}{R}", "Sorcery", "You gain 3 life.")
     private val rant = Cards.invent("Mire Rant", "{5}{B}", "Instant", "You gain 6 life.\nMadness {B}")
+    private val bargain = Cards.invent("Mire Bargain", "{1}{B}", "Instant", "As an additional cost to cast this spell, discard a card.\nYou gain 2 life.")
+    private val bauble = Cards.invent("Mire Bauble", "{0}", "Artifact", "{T}, Sacrifice this artifact: Add one mana of any color.")
+    private val stitched = Cards.invent("Mire Stitchling", "{1}{B}", "Creature — Zombie", "As an additional cost to cast this spell, exile a creature card from your graveyard.", "3/3")
+    private val delver = Cards.invent("Mire Delver", "{1}{B}", "Sorcery", "As an additional cost to cast this spell, exile a card from your graveyard.\nYou gain 3 life.")
     private val purge = Cards.invent("Mire Purge", "{1}", "Artifact", "{0}: Discard a card.")
 
     private fun castAt(changes: List<Change>) = changes.indexOfFirst { it is Change.StackItemAdded && (Meaning.Cast in it.meanings || Meaning.Activated in it.meanings) }
@@ -349,6 +356,223 @@ class JouFixesDrawnWhileCastingScenariosTest {
             val by = applied.filterIsInstance<Change.Happened>().filter { c -> (c.event as? GameEvent.Revealed)?.ids.orEmpty().any { (it as? ObjectId.Card)?.card == card } }.map { it.by?.name }
             assertEquals(listOfNotNull(epiphany.takeIf { yes }, teller), by)
             if (casting) assertTrue(castAt(applied) < revealedAt(applied, card))
+        }
+    }
+
+    /** Pays the open payment with the abilities of [sources], those that make a choice of colour as [color] says. */
+    private fun Scenario.pays(vararg sources: String, color: arcanum.api.Color? = null) {
+        val pay = decision<Decision.ManaPayment>()
+        answer(Answer.ManaPayment(sources.map { name ->
+            pay.options.filterIsInstance<ManaUse.Ability>().filter { it.source == card(name) }.let { ways -> ways.firstOrNull { it.color == color } ?: ways.first() } }))
+    }
+
+    // CR 601.2g, 601.2h, 121.8: the cost is paid after the mana abilities, so the card one of them drew can be discarded for it, face down and unseen
+    @Test
+    fun aCardDrawnForTheManaCanPayTheRestOfTheCost() {
+        for (drawnOne in listOf(true, false)) scenario {
+            alice.battlefield(mire, "Swamp")
+            alice.hand(bargain, Plain.ogre, "Forest")
+            alice.library(epiphany, "Island")
+            val drawn = top()
+            perform(Input.Cast(alice.id, card(bargain)))
+            pays("Swamp")
+            val again = decision<Decision.ChooseObjects>()
+            assertEquals(setOf(card(Plain.ogre), card("Forest"), inHand(drawn)), again.options.toSet())
+            assertTrue(players.none { p -> Host.visible(state, p.id).any { (it as? ObjectId.Card)?.card == drawn } })
+            assertTrue(Input.Cancel(alice.id) in Engine.options(state, alice.id))
+            answer(Answer.Objects(listOf(if (drawnOne) inHand(drawn) else card(Plain.ogre))))
+            if (!drawnOne) may(false)
+            assertNull(pending)
+            expect {
+                stack.names shouldBe listOf(bargain)
+                alice.graveyard.names.toSet() shouldBe setOf(if (drawnOne) epiphany else Plain.ogre)
+            }
+        }
+    }
+
+    // CR 601.2g, 601.2h: nothing new to take: asked once, before the mana as ever
+    @Test
+    fun whatIsChosenIsntAskedAgainWhenTheManaBringsNothing() = scenario {
+        alice.battlefield(mire, "Mountain", "Island", bauble)
+        alice.hand(bargain, Plain.ogre, "Forest")
+        alice.library(epiphany, "Island")
+        perform(Input.Cast(alice.id, card(bargain)))
+        answer(Answer.Objects(listOf(card(Plain.ogre))))
+        pays("Mountain", bauble, color = arcanum.api.Color.Black)
+        assertNull(pending)
+        expect { alice.graveyard.names.toSet() shouldBe setOf(bauble, Plain.ogre) }
+    }
+
+    // CR 601.2g, 601.2h, 701.21a: an artifact sacrificed for the mana is in the graveyard by the time a card there is exiled; it is no creature card
+    @Test
+    fun anArtifactSacrificedForTheManaCanBeExiledForTheCost() {
+        for (spell in listOf(delver, stitched)) scenario {
+            alice.battlefield(bauble, "Swamp")
+            alice.hand(spell)
+            alice.graveyard(Plain.bear, Plain.ogre)
+            perform(Input.Cast(alice.id, card(spell)))
+            // no creature card comes of the mana: asked first, as ever
+            if (spell == stitched) answer(Answer.Objects(listOf(card(Plain.bear))))
+            pays(bauble, "Swamp", color = arcanum.api.Color.Black)
+            if (spell == delver) {
+                assertEquals(3, decision<Decision.ChooseObjects>().options.size)
+                answer(Answer.Objects(listOf(state.player(alice.id).graveyard.first { it != card(Plain.bear) && it != card(Plain.ogre) })))
+            }
+            assertNull(pending)
+            expect { alice.graveyard.names.toSet() shouldBe if (spell == delver) setOf(Plain.bear, Plain.ogre) else setOf(bauble, Plain.ogre) }
+        }
+    }
+
+    // CR 601.2g, 601.2h, 734.1: a creature card milled for the mana can be exiled for the cost; milled, it was seen, so the cast can't be taken back
+    @Test
+    fun aCardMilledForTheManaCanBeExiledForTheCost() = scenario {
+        alice.battlefield(millingMire, "Swamp")
+        alice.hand(stitched)
+        alice.graveyard(Plain.bear, Plain.ogre)
+        alice.library(Plain.bear, "Island")
+        val milled = top()
+        perform(Input.Cast(alice.id, card(stitched)))
+        pays("Swamp")
+        val again = decision<Decision.ChooseObjects>()
+        assertEquals(3, again.options.size)
+        assertFalse(Input.Cancel(alice.id) in Engine.options(state, alice.id))
+        answer(Answer.Objects(listOf(again.options.first { (it as ObjectId.Card).card == milled })))
+        expect {
+            stack.names shouldBe listOf(stitched)
+            alice.graveyard.names.toSet() shouldBe setOf(Plain.bear, Plain.ogre)
+        }
+    }
+
+    private val tithe = Cards.invent("Mire Grave Tithe", "{1}{B}", "Sorcery", "As an additional cost to cast this spell, exile three cards from your graveyard.\nYou gain 5 life.")
+
+    /** [chosen] answers [asked] with what is new alone: nothing of the payment done before the question is taken back or done again (D29). */
+    private fun Scenario.onlyWhatIsNew(asked: Decision, chosen: ObjectId) {
+        val outcome = Engine.perform(state, Input.Answer(asked.id, Answer.Objects(listOf(chosen))))
+        assertTrue(outcome.changes.none { it is Change.Reverted })
+        assertTrue(outcome.changes.none { it is Change.ZoneChange && Meaning.Sacrificed in it.meanings })
+        assertTrue(outcome.notes.none { "redone" in it }, outcome.notes.toString())
+    }
+
+    private fun Scenario.lifeOf() = state.player(alice.id).life
+
+    // CR 601.2g, 601.2h, 118.3: too few cards in the graveyard before the mana: castable while an artifact sacrificed for it makes up for them, and the payment suggested does
+    @Test
+    fun tooFewCardsBeforeTheManaAreEnoughAfterIt() {
+        for (inGraveyard in 1..3) scenario(players = 3) {
+            alice.battlefield(bauble, "Swamp", "Swamp")
+            alice.hand(tithe)
+            alice.graveyard(*List(inGraveyard) { Plain.bear }.toTypedArray())
+            assertEquals(inGraveyard >= 2, tithe in castable())
+            if (inGraveyard < 2) return@scenario
+            perform(Input.Cast(alice.id, card(tithe)))
+            val pay = decision<Decision.ManaPayment>()
+            val lands = pay.options.filterIsInstance<ManaUse.Ability>().filter { nameOf(state.objOrThrow(it.source)) == "Swamp" }.distinctBy { it.source }
+            val usesBauble = pay.suggestion.any { it is ManaUse.Ability && it.source == card(bauble) }
+            assertEquals(inGraveyard == 2, usesBauble, "the suggested payment sacrifices it only where it must")
+            if (inGraveyard == 2) assertFailsWith<IllegalArgumentException> { answer(Answer.ManaPayment(lands)) }
+            answer(Answer.ManaPayment(pay.suggestion))
+            // exactly three then: nothing to choose
+            assertNull(pending)
+            expect {
+                stack.names shouldBe listOf(tithe)
+                alice.exile.names.size shouldBe 3
+                alice.graveyard.names shouldBe emptyList()
+            }
+        }
+    }
+
+    // CR 601.2, 734.1: with the question after the mana open the cast can be taken back, all of it: nothing hidden was seen
+    @Test
+    fun aCastIsTakenBackWithTheQuestionAfterTheManaOpen() = scenario {
+        alice.battlefield(bauble, "Swamp")
+        alice.hand(delver)
+        alice.graveyard(Plain.bear, Plain.ogre)
+        val before = state.deepCopy()
+        perform(Input.Cast(alice.id, card(delver)))
+        pays(bauble, "Swamp", color = arcanum.api.Color.Black)
+        val asked = decision<Decision.ChooseObjects>()
+        assertTrue(asked.options.all { state.obj(it)?.zone == Zone.Graveyard }, "what is offered is where it is offered from")
+        assertFailsWith<IllegalArgumentException> { answer(Answer.Objects(emptyList())) }
+        onlyWhatIsNew(asked, card(Plain.ogre))
+        perform(Input.Cancel(alice.id))
+        assertNull(pending)
+        assertEquals(before.battlefield, state.battlefield)
+        assertEquals(before.player(alice.id), state.player(alice.id))
+        assertTrue(delver in castable())
+    }
+
+    /** "You may cast a sorcery spell from your hand" paying for it: made from "without paying its mana cost". */
+    private val litany = Cards.definition(Cards.invent("Mire Litany Pattern", "{1}", "Sorcery", "You may cast a sorcery spell from your hand without paying its mana cost.")).let { read ->
+        Cards.define("Mire Litany", read.copy(faces = read.faces.map { f -> f.copy(name = "Mire Litany", abilities = f.abilities.map { a -> (a as Ability.Spell).copy(text = null,
+            instructions = a.instructions.copy(steps = a.instructions.steps.map { paidFor(it) })) }) })) }
+    private fun paidFor(step: Step): Step = when (step) {
+        is Step.Do -> (step.effect as? Effect.Cast)?.let { Step.Do(it.copy(withoutPaying = false)) } ?: step
+        is Step.May -> step.copy(steps = step.steps.map(::paidFor))
+        else -> step
+    }
+
+    // CR 608.2g, 601.2g, 601.2h: the same for a spell cast while another resolves
+    @Test
+    fun aSpellCastWhileAnotherResolvesTakesWhatTheManaBrought() = scenario(players = 3) {
+        alice.battlefield(bauble, "Swamp")
+        alice.hand(litany, delver)
+        alice.graveyard(Plain.bear, Plain.ogre)
+        alice.castsWithoutCosts(litany)
+        resolve()
+        var guard = 0
+        while (pending !is Decision.ManaPayment) {
+            check(guard++ < 6) { "No payment asked: $pending" }
+            when (val d = pending) {
+                is Decision.May -> may(true)
+                is Decision.ChooseObjects -> answer(Answer.Objects(listOf(card(delver))))
+                else -> error("Asked $d")
+            }
+        }
+        pays(bauble, "Swamp", color = arcanum.api.Color.Black)
+        val asked = decision<Decision.ChooseObjects>()
+        assertEquals(3, asked.options.size)
+        assertTrue(asked.options.all { state.obj(it)?.zone == Zone.Graveyard })
+        val sacrificed = asked.options.first { nameOf(state.objOrThrow(it)) == bauble }
+        onlyWhatIsNew(asked, sacrificed)
+        answer(Answer.Objects(listOf(sacrificed)))
+        expect {
+            stack.names shouldBe listOf(delver)
+            alice.exile.names shouldBe listOf(bauble)
+            alice.graveyard.names.toSet() shouldBe setOf(litany, Plain.bear, Plain.ogre)
+        }
+    }
+
+    // CR 603.3, 601.2h: what triggers on an artifact sacrificed for the mana goes on the Stack once the spell is cast, once
+    @Test
+    fun whatTriggersOnTheManaIsPutOnTheStackAfterTheCast() = scenario {
+        val watcher = Cards.invent("Mire Tinkerer", "{B}", "Creature — Human", "Whenever you sacrifice an artifact, you gain 1 life.", "1/1")
+        alice.battlefield(bauble, "Swamp", watcher)
+        alice.hand(delver)
+        alice.graveyard(Plain.bear, Plain.ogre)
+        val life = lifeOf()
+        perform(Input.Cast(alice.id, card(delver)))
+        pays(bauble, "Swamp", color = arcanum.api.Color.Black)
+        answer(Answer.Objects(listOf(card(Plain.ogre))))
+        assertEquals(2, state.stack.size)
+        resolveAll()
+        assertEquals(life + 4, lifeOf())
+    }
+
+    // CR 800.4a: another player leaves while it is asked: the same payment goes on without them
+    @Test
+    fun aPlayerLeavesWithTheQuestionAfterTheManaOpen() = scenario(players = 3) {
+        alice.battlefield(bauble, "Swamp")
+        alice.hand(delver)
+        alice.graveyard(Plain.bear, Plain.ogre)
+        perform(Input.Cast(alice.id, card(delver)))
+        pays(bauble, "Swamp", color = arcanum.api.Color.Black)
+        perform(Input.Concede(bob.id))
+        val asked = decision<Decision.ChooseObjects>()
+        assertEquals(3, asked.options.size)
+        answer(Answer.Objects(listOf(card(Plain.ogre))))
+        expect {
+            stack.names shouldBe listOf(delver)
+            alice.graveyard.names.toSet() shouldBe setOf(bauble, Plain.bear)
         }
     }
 }

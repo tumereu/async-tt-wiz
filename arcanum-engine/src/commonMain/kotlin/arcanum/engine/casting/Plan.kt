@@ -117,7 +117,66 @@ internal sealed interface Question {
  * Stack item as chosen so far (put on a copy of the state, so filters that ask about "this spell" see it), its total
  * cost, and the next question. Recomputed on every call, so answers are read against the same question that was asked.
  */
-internal class Plan(private val base: GameState, val c: Continuation.Announcing, every: Boolean? = null) {
+internal class Plan(private val base: GameState, val c: Continuation.Announcing, every: Boolean? = null, private val paid: Boolean = false) {
+    // jou fixes 3
+    /** Whether this only pays for something else: its answers come with that payment. */
+    private val within = every == false
+
+    /** The game this is worked out on, without its Stack item. */
+    val start: GameState get() = base
+
+    /** What the mana abilities and other ways to pay this cost's mana may bring where ([Mana.Brought]); nothing once it is [paid]. */
+    val broughtByMana: Mana.Brought by lazy { if (paid || within || !paysMana) Mana.Brought.NOTHING else Mana.brought(snap, player, manaWays, !cantSpendMana) }
+
+    private val growing = mutableMapOf<CostPart, Boolean>()
+
+    /** Whether the objects [choice] of [part] may be more by the time the mana is paid ([AfterMana.mayBring]). */
+    fun mayGrow(part: CostPart, choice: Costs.ObjectChoice): Boolean = !paid && !within && growing.getOrPut(part) { AfterMana.mayBring(this, part, choice) }
+
+    /** The parts of the total cost whose objects are chosen after the mana is paid (CR 601.2g before 601.2h): those of which the payment may bring more. All others are chosen before. */
+    val waiting: List<KeyedPart> by lazy {
+        if (paid || within || !paysMana) emptyList()
+        else total.parts.filter { kp -> choices.names[OBJECTS + kp.key] == null && choiceOf(kp)?.let { mayGrow(kp.part, it) } == true }
+    }
+
+    /** What the part [kp] of the cost may take now, or null when it chooses no objects. */
+    fun choiceOf(kp: KeyedPart): Costs.ObjectChoice? =
+        Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
+
+    /** Why [kp] can't take the objects it asks of those there are now, or null. */
+    fun lacks(kp: KeyedPart): String? = if (choices.names[OBJECTS + kp.key] != null) null else choiceOf(kp)?.let(::shortfall)
+
+    /** The question of which objects or counters the part [kp] of the cost takes, or null when it is answered or there is none. */
+    fun objectsQuestion(kp: KeyedPart): Question? {
+        val part = kp.part
+        // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3); aer fixes: and
+        // from which of the chosen objects each of those it takes from among them comes
+        if (part is CostPart.RemoveCounters && picksCounters(part))
+            (counterProgress(kp.key, part, every && CounterCosts.counted(part.amount)) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
+        val choice = choiceOf(kp) ?: return null
+        return if (choices.names[OBJECTS + kp.key] == null) Question.Objects(kp.key, choice) else null
+    }
+
+    /** Whether the total mana cost is worked out from one of the names [written] that a part of the cost binds: in another part, or in what changes what the spell or ability costs. */
+    fun manaCostReads(written: List<String>): Boolean {
+        val json = kotlinx.serialization.json.Json
+        val texts = contributions.asSequence().flatMap { it.cost.parts }.filter { it is CostPart.Mana || it is CostPart.ManaCostOf || it is CostPart.ItsManaCostLess }
+                .map { json.encodeToString(CostPart.serializer(), it) } +
+            listOfNotNull(ownCostChange, permission?.first?.costChange).asSequence().map { json.encodeToString(CostChange.serializer(), it) } +
+            (snap0Abilities().map { it.ability } + grantedByNextSpells()).asSequence().filterIsInstance<Ability.Static>().map { json.encodeToString(Ability.serializer(), it) } +
+            listOfNotNull(alternative?.second).asSequence().map { json.encodeToString(Mechanic.serializer(), it) }
+        return texts.any { text -> written.any { it in text } }
+    }
+
+    /** What pays its mana, whatever the player picks ([Decision.ManaPayment.options]). */
+    fun manaOptions(): List<ManaUse> = Mana.options(snap, player, manaToPay, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom,
+        colorlessCost = total.hasColorless)
+
+    /** The payment Autotap suggests with [reserved] left alone, around the player's picks [pinned] and [exact] and without [removed]. */
+    fun suggestion(reserved: Mana.Reserved, pinned: List<ManaUse>, removed: List<ManaUse>, exact: List<ManaUse>): Mana.Suggestion =
+        suggested(pinned + owedTaps().orEmpty(), removed, exact) { cost, (pins, without, asGiven) -> Mana.suggestion(snap, player, cost, itemId, manaWays, !cantSpendMana, manaAsAnyColor, reserved, pins, without, asGiven,
+            xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, colorlessCost = total.hasColorless, last = payLast) }
+
     /** Whether a question with a single possible answer is asked too: of a player asked every choice ([GameState.askedEveryChoice]), not for a mana ability
      * that only pays for something (its answers come with the payment). */
     val every: Boolean = every ?: base.asksEvery(c.player)
@@ -1182,12 +1241,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 if (choices.names[PLAYER + kp.key] == null) return Question.Player(kp.key, snap.state.playersFrom(player).filter { eval.matches(part.filter, it) })
                 return@forEach
             }
-            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3); aer fixes: and
-            // from which of the chosen objects each of those it takes from among them comes
-            if (part is CostPart.RemoveCounters && picksCounters(part))
-                (counterProgress(kp.key, part, every && CounterCosts.counted(part.amount)) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
-            val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(part, it)) } ?: return@forEach
-            if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
+            // jou fixes 3: what the mana may bring more of is chosen after it
+            objectsQuestion(kp)?.let { q -> if (q !is Question.Objects || kp !in waiting) return q }
         }
         if (isManaAbility) manaChoiceQuestion()?.let { return it }
         if (isManaAbility) colorQuestion()?.let { return it }
@@ -1304,8 +1359,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             Costs.readsX(kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part))
         if (unannounced) return null
         if (choices.names[OBJECTS + kp.key] == null) {
-            Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(part, it)) }
-                ?.let(::shortfall)?.let { return it }
+            choiceOf(kp)?.let { choice -> shortfall(choice)?.takeIf { !mayGrow(part, choice) } }?.let { return it }
         }
         return if (Answers.payable(this, listOf(part))) null else "Can't pay ${Costs.describe(part)}"
     }
@@ -1414,8 +1468,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /** CR 601.2h: whether the parts still to choose objects for can each have their least number of different objects
      * ([Costs.eachHasItsOwn], within each [Costs.usesOf]). */
-    private fun distinctObjectsSuffice(): Boolean {
-        val open = total.parts.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
+    fun distinctObjectsSuffice(): Boolean {
+        val open = total.parts.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null && kp !in waiting }
         return open.groupBy { Costs.usesOf(it.part) }.values.all { parts ->
             parts.size < 2 || Costs.eachHasItsOwn(parts.flatMap { kp ->
                 val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
@@ -1730,7 +1784,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 orCosts = waysToPay.drop(1))
         } else Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom).let { options ->
             val suggested = suggested { cost, _ -> Mana.suggestion(snap, player, cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast) }
-            Decision.ManaPayment(id, player, sourceId, q.cost, options, suggested.uses,
+            // jou fixes 3: one after which the rest of the cost can be paid
+            val uses = if (waiting.isEmpty()) suggested.uses else AfterMana.payment(this).uses ?: suggested.uses
+            Decision.ManaPayment(id, player, sourceId, q.cost, options, uses,
                 costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen, orCosts = waysToPay.drop(1))
         }
     }

@@ -208,7 +208,7 @@ internal object Casting {
         // A payment that waited for a decision is redone with the answers so far (D29)
         continuation.choices.paying?.let { paying ->
             return Payment.finish(recorder, continuation.copy(choices = continuation.choices.copy(paying = null)), paying.uses, start,
-                paying.answers + answer)
+                paying.answers + answer, paying.kept)
         }
         val plan = Plan(recorder.state, continuation)
         val q = plan.next() ?: throw IllegalStateException("Nothing was asked")
@@ -218,6 +218,23 @@ internal object Casting {
         }
         val choices = Answers.apply(plan, q, answer)
         return advance(recorder, continuation.copy(choices = choices), start)
+    }
+
+    // jou fixes 3
+    /** [open], whose payment asks after its mana abilities, as another player leaves the game (CR 800.4a): what it had done is taken back already; it is paid the same way without them
+     * and asks again, or asks for its mana anew when that doesn't pay any more. */
+    fun payAgain(recorder: Recorder, open: Continuation.Announcing): Progress {
+        val from = recorder.changes.size
+        val paying = open.choices.paying!!
+        val c = open.copy(choices = open.choices.copy(paying = null))
+        return try {
+            Payment.finish(recorder, c, paying.uses, from, paying.answers)
+        } catch (refused: IllegalArgumentException) {
+            recorder.rollback(from)
+            recorder.keepUpTo = null
+            recorder.notes += "Paid anew after a player left: ${refused.message}"
+            advance(recorder, c, from)
+        }
     }
 
     // jou fixes
@@ -481,7 +498,7 @@ internal object Casting {
 
     /** Whether the mana asked of [plan]'s player for a spell an effect casts could be paid now (CR 118.3): with what they have, what their permanents make and the spell's
      * other ways. */
-    private fun mayPay(plan: Plan): Boolean = plan.owedTaps() != null && plan.waysToPay.any { cost -> arcanum.engine.mana.Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana,
+    private fun mayPay(plan: Plan): Boolean = AfterMana.payable(plan) && plan.owedTaps() != null && plan.waysToPay.any { cost -> arcanum.engine.mana.Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana,
         plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless) }
 
     /** How many questions and answers [look] looks at. */

@@ -3006,6 +3006,27 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.ModifyPowerToughness(bonus(m.groupValues[2], m.groupValues[5]), bonus(m.groupValues[3], m.groupValues[6]))),
                 affects = Affected.Objects(Objects.Union(listOf(Objects.Self, Objects.AttachedTo(Objects.Self)))))
         }
+        // bng chunk 05a: "Creatures your opponents control lose flying and can't have or gain flying." (CR 113.11, layer 6)
+        Bng.LOSE_AND_CANT_HAVE.matchEntire(line)?.takeIf { it.groupValues[2] == it.groupValues[3] }?.let { m ->
+            val objects = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
+            val kinds = keywordKinds(listOf(m.groupValues[2].replaceFirstChar { it.uppercase() })) ?: return null
+            return Ability.Static(kinds.map { Mechanic.CantHaveAbility(it) }, affects = Affected.Objects(Objects.Each(objects)))
+        }
+        // bng chunk 05a: "This creature has hexproof unless it's attacking or blocking."
+        Bng.HAS_KEYWORD_UNLESS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val keyword = OracleParser.keyword(m.groupValues[2].replaceFirstChar { it.uppercase() }) ?: return null
+            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(keyword))), affects = Affected.Objects(Objects.Self),
+                condition = arcanum.api.Condition.Not(Conditions.condition(m.groupValues[3], self) ?: return null))
+        }
+        // bng chunk 05a: "This creature can't be blocked unless all creatures defending player controls block it." (CR 509.1b)
+        Bng.BLOCKED_ONLY_BY_ALL.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            return Ability.Static(listOf(Mechanic.BlockedOnlyByAllCreatures), affects = Affected.Objects(Objects.Self))
+        }
+        // bng chunk 05a: "Creatures with power less than the number of Islands you control can't block this creature." (CR 509.1b)
+        Bng.CREATURES_CANT_BLOCK_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            return Ability.Static(listOf(Mechanic.CantBeBlockedBy(Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null)),
+                affects = Affected.Objects(Objects.Self))
+        }
         return null
     }
 
@@ -6435,6 +6456,24 @@ internal class Sentences(
         attempt(context) { dtkEffect(sentence, context) }?.let { return it } // dtk
         attempt(context) { bfzEffect(sentence, context) }?.let { return it } // bfz
         attempt(context) { thsEffect(sentence, context) }?.let { return it } // ths
+        attempt(context) { bngEffect(sentence, context) }?.let { return it } // bng
+        return null
+    }
+
+    /** bng: single-sentence effects; regexes in [Bng]. */
+    private fun bngEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 05a: "create a … token … that's blocking that creature." (the attacker this creature blocked, CR 509.4)
+        Bng.TOKEN_BLOCKING_THAT_CREATURE.matchEntire(sentence)?.takeIf { context.event is EventPattern.Block }?.let { m ->
+            val create = (effect("${m.groupValues[1]}.", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
+            return listOf(Step.Do(create.copy(blocking = Objects.EventObject(EventRole.OtherCombatant))))
+        }
+        // chunk 05a: "Put this creature and each creature blocking or blocked by it on top of their owners' libraries, then those players shuffle."
+        // ("it" is this creature; the creatures are found before any moves, so that their owners are known afterwards, CR 400.3)
+        Bng.PUT_SELF_AND_COMBATANTS_ON_LIBRARIES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val others = Filters.noun("${m.groupValues[2]} blocking or blocked by this creature") ?: return null
+            return listOf(Step.Bind(Objects.Union(listOf(Objects.Self, Objects.Each(others))), "put"),
+                Step.Do(Effect.Move(Objects.Bound("put"), Destination(Zone.Library))), Step.Do(Effect.Shuffle(Players.OwnerOf(Objects.Bound("put")))))
+        }
         return null
     }
 
@@ -11576,13 +11615,19 @@ internal class Sentences(
             return listOf(Step.May(listOf(Step.Do(Effect.Fight(Objects.Self, that))), player = Players.You))
         }
         // thb chunk 07a: Flummoxed Cyclops: "this creature can't block this combat." (until the combat ends, CR 509.1b, 511.3)
-        Thb.CANT_THIS_COMBAT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+        Thb.CANT_THIS_COMBAT.matchEntire(sentence)?.let { m ->
+            // bng chunk 05a: "[damage to target creature.] That creature can't block this combat."
+            val who = when {
+                isSelf(m.groupValues[1]) -> Objects.Self
+                m.groupValues[1] == "That creature" -> gtcSubject(m.groupValues[1], context)
+                else -> null
+            } ?: return@let
             val mechanics = when (m.groupValues[2]) {
                 "block" -> listOf(Mechanic.CantBlock(ObjectFilter.Any))
                 "attack" -> listOf(Mechanic.CantAttack())
                 else -> listOf(Mechanic.CantAttack(), Mechanic.CantBlock(ObjectFilter.Any))
             }
-            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Self), arcanum.api.Duration.EndOfCombat)))
+            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(who), arcanum.api.Duration.EndOfCombat)))
         }
         // thb chunk 07a: Elspeth Conquers Death: "Noncreature spells your opponents cast cost {2} more to cast until your next turn." (the static
         // wording's cost change as a rule change until your next turn, CR 611.2a, 601.2f)

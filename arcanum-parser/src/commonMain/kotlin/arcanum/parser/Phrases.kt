@@ -2226,6 +2226,9 @@ internal object Conditions {
             return Condition.Paid(arcanum.api.Keyword.Escape.Kind, times = 1, of = Objects.Self)
         }
         // chunk 32: "it's attacking" (about this permanent)
+        // bng chunk 05a: "unless it's attacking or blocking"
+        if (text == "it's attacking or blocking") return Condition.ObjectMatches(Objects.Self, ObjectFilter.Or(listOf(
+            ObjectFilter.HasStatus(arcanum.api.Status.Attacking), ObjectFilter.HasStatus(arcanum.api.Status.Blocking))))
         if (text == "it's attacking") return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasStatus(arcanum.api.Status.Attacking))
         CARD_TYPES_IN_GRAVEYARD.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null

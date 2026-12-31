@@ -1611,7 +1611,9 @@ internal object Effects {
         val players = scope.players(effect.controller)
         val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, players.firstOrNull() ?: scope.actor) }
         val attacks: ((PlayerId) -> TargetRef?)? = if (chosen) { p -> chosenAttackTarget(act, p, scope.self) } else attacking?.let { to -> { _ -> to } }
-        val requests = players.map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks) }
+        val blocking = effect.blocking?.let { e.objects(it).firstOrNull() } // bng chunk 05a, CR 509.4
+        val requests = players.map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks,
+            blocking = blocking) }
         val batch = scope.batch
         if (batch != null) {
             // "for each …, create …": created with the other tokens of the loop, as one event; bound when they are

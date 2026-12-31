@@ -11,4 +11,16 @@ internal object Bng {
     val IT_GAINS_AND_QUOTED = Regex("""It gains ([a-z ,]+?) and "(.+)"\.?""")
     // bng chunk 04: "spell with the same name as a card exiled with this creature" (Mindreaver)
     val SAME_NAME_AS_EXILED_WITH = Regex("""(.+?) with the same name as a card exiled with (.+)""")
+    // bng chunk 05a: "Creatures your opponents control lose flying and can't have or gain flying." (Archetype of Imagination)
+    val LOSE_AND_CANT_HAVE = Regex("""(.+) lose ([a-z ]+) and can't have or gain ([a-z ]+)\.""")
+    // bng chunk 05a: "This creature has hexproof unless it's attacking or blocking." (Tromokratis)
+    val HAS_KEYWORD_UNLESS = Regex("""(.+) has ([a-z ]+) unless (.+)\.""")
+    val BLOCKED_ONLY_BY_ALL = Regex("""(.+) can't be blocked unless all creatures defending player controls block (?:it|him|her)\.""")
+    // bng chunk 05a: "Creatures with power less than the number of Islands you control can't block this creature." (Kraken of the Straits)
+    val CREATURES_CANT_BLOCK_SELF = Regex("""(Creatures .+) can't block (.+)\.""")
+    // bng chunk 05a: "create a 1/1 white Cat Soldier creature token with vigilance that's blocking that creature." (Brimaz, King of Oreskos)
+    val TOKEN_BLOCKING_THAT_CREATURE = Regex("""([Cc]reate .+? tokens?(?: .+?)?) that(?:'s| are) blocking that creature\.""")
+    // bng chunk 05a: Vortex Elemental
+    val PUT_SELF_AND_COMBATANTS_ON_LIBRARIES =
+        Regex("""Put (.+?) and each (.+?) blocking or blocked by it on top of their owners' libraries, then those players shuffle\.""")
 }

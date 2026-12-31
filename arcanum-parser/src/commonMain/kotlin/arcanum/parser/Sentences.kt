@@ -23290,7 +23290,8 @@ internal class Sentences(
                 // isd chunk 06: "Regenerate all Werewolf creatures you control."
                 what.startsWith("all ") -> Objects.Each(Filters.noun(what.removePrefix("all ")) ?: return null)
                 what.startsWith("target ") -> context.target(Filters.slotName(what.removePrefix("target ")), Filters.noun(what.removePrefix("target ")) ?: return null)
-                else -> return null
+                // m13 chunk 01: "Regenerate equipped creature."
+                else -> attachedSubject(what) ?: return null
             }
             return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Regenerate(objects))))
         }
@@ -48075,7 +48076,10 @@ internal class Sentences(
         // soi chunk 04: X announced as the spell is cast (CR 107.3a)
         Ltr.TRAILING_IF_POWER.matchEntire(sentence)?.takeIf { it.groupValues[3] != "X" || isSpell || announcedX }?.let { m ->
             val before = context.targets.size
-            val prior = context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: context.it ?: Objects.Self.takeIf { !isSpell }
+            // m13 chunk 01: "Put a +1/+1 counter on equipped creature if it's blue.": the creature the instruction itself names (CR 608.2c), never
+            // the Equipment or Aura
+            val attached = Objects.AttachedTo(Objects.Self).takeIf { !isSpell && Ltr.NAMES_ATTACHED.containsMatchIn(m.groupValues[1]) }
+            val prior = attached ?: context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: context.it ?: Objects.Self.takeIf { !isSpell }
             // dom chunk 03: "Put a +1/+1 counter on it if it's a creature." after "target permanent …": the instruction's "it" is the object the
             // condition asks about, that target (CR 608.2c)
             val itBefore = context.it

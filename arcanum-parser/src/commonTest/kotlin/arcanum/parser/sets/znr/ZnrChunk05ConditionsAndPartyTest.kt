@@ -246,7 +246,7 @@ class ZnrChunk05ConditionsAndPartyTest {
     ) parsesTo abilities(
         loyalty(1,
             create(creatureToken("Kor Warrior", listOf(Color.White), 1, 1), bind = "token"),
-            Step.Choose(Choice.Objects(equipmentYouControl, n(0), n(1)), bind = "equipment", chooser = Players.You),
+            Step.Choose(Choice.Objects(and(equipment, you, ObjectFilter.AttachableTo(Objects.Bound("token"))), n(0), n(1)), bind = "equipment", chooser = Players.You),
             Step.Do(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = Objects.Bound("token"))))),
         loyalty(-2,
             Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, n(6), fromTop = true), Players.You, bind = "seen")),

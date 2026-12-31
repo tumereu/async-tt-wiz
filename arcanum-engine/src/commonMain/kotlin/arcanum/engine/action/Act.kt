@@ -147,7 +147,8 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     // cr 05
     /** The actions begun so far that count as done for "if you do" and "if they don't" whatever replacements made of them (CR 118.11, 118.12): draws, each
      * one a card was drawn for, a replacement replaced, or an empty library left undone (CR 121.3); grn fixes: damage proposed to a player or permanent
-     * still there, prevented or replaced too, and 0 damage; cr 47: counters put, life gained or lost and tokens created, replaced by fewer or none too. */
+     * still there, prevented or replaced too, and 0 damage; cr 47: counters put, life gained or lost and tokens created, replaced by fewer or none too;
+     * m14 fixes 2: what is done to all of a group, also with nothing in it. */
     var actionsBegun: Int = 0
     // emn
     /** While a spell's total cost is paid (CR 601.2g, h), who is casting it and the spell: what that player sacrifices, for a cost of it or of a mana

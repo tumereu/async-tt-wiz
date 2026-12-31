@@ -321,7 +321,7 @@ class HobChunk06EquipmentTest {
     ) parsesTo abilities(
         spell(untapIt(target("creature")), pump(target("creature"), 2, 2),
             Step.If(Condition.ObjectMatches(target("creature"), sub("Dwarf")), then = listOf(
-                Step.Choose(Choice.Objects(and(equipment, you), n(0), n(1)), bind = "equipment", chooser = Players.You),
+                Step.Choose(Choice.Objects(and(equipment, you, ObjectFilter.AttachableTo(target("creature"))), n(0), n(1)), bind = "equipment", chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Bound("equipment"), toObjects(target("creature")))))),
             targets = listOf(slot("creature", creatureYouControl))),
     )

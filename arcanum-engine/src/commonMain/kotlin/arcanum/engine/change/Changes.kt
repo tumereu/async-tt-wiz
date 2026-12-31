@@ -386,3 +386,10 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
 /** [this] + [delta], held at the largest and smallest [Int] instead of wrapping around: a life total, a counter count or marked
  * damage grown very large (a repeated loop) stays very large, never turning negative. */
 internal fun Int.plusSaturated(delta: Int): Int = (toLong() + delta).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
+// cr 65
+/** [this] times [factor], held likewise ("double", "twice that many", CR 701.10b, g). */
+internal fun Int.timesSaturated(factor: Int): Int = (toLong() * factor).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
+/** The numbers [of] each added up, held likewise. */
+internal inline fun <T> Iterable<T>.sumSaturated(of: (T) -> Int): Int = fold(0L) { sum, each -> sum + of(each) }.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()

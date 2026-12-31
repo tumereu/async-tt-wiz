@@ -245,9 +245,10 @@ data class WaitingTrigger(
 )
 
 /** reaudit7 cr 23: [searcher] is searching [library]'s library and has [found] these cards so far: until it is shuffled, further
- * instructions to search it are the same search (CR 701.23h), each finding cards not found yet. */
+ * instructions to search it are the same search (CR 701.23h), each finding cards not found yet. cr 65: [only], the cards a search of only a part of
+ * the library is of ("searches the top four cards of that library instead", CR 701.23f); null: all of them. */
 @Serializable
-data class LibrarySearch(val searcher: PlayerId, val library: PlayerId, val found: List<ObjectId>)
+data class LibrarySearch(val searcher: PlayerId, val library: PlayerId, val found: List<ObjectId>, val only: List<ObjectId>? = null)
 
 /** A turn-based action waiting for a choice (CR 703). */
 @Serializable

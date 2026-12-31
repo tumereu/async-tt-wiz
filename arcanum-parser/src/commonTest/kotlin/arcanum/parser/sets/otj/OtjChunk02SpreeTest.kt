@@ -139,7 +139,7 @@ class OtjChunk02SpreeTest {
         spreeMode("{2}", move(target("card"), Zone.Battlefield), targets = listOf(slot("card", graveyardCard(creature)))),
         spreeMode("{1}", move(target("card"), Zone.Battlefield), targets = listOf(slot("card", graveyardCard(or(sub("Mount"), sub("Vehicle")))))),
         spreeMode("{1}",
-            Step.Choose(Choice.Objects(yourCreature, n(1), n(1)), bind = "host", chooser = Players.You),
+            Step.Choose(Choice.Objects(and(yourCreature, ObjectFilter.AttachableBy(target("card"))), n(1), n(1)), bind = "host", chooser = Players.You),
             ifThen(Condition.NonEmpty("host"),
                 Step.Do(Effect.Move(target("card"), Destination(Zone.Battlefield, attachedTo = Recipients(objects = Objects.Bound("host"))))),
                 otherwise = listOf(move(Objects.Where(target("card"), not(sub("Aura"))), Zone.Battlefield))),

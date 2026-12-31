@@ -6376,7 +6376,7 @@ internal class Sentences(
         // player; one it can't enchant leaves it unattached, CR 701.3b, 303.4d)
         Mid.ATTACH_IT_TO_A_PLAYER.matchEntire(sentence)?.takeIf { it.groupValues[1] != "it" || context.it == null || context.it == Objects.Self }?.let {
             return listOf(
-                Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Any), bind = "player", chooser = Players.You),
+                Step.Choose(arcanum.api.Choice.Player(PlayerFilter.AttachableBy(Objects.Self)), bind = "player", chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Self, Recipients(players = Players.Bound("player")))))
         }
         // mid chunk 02: "For each creature card exiled this way, each opponent loses 1 life and you gain 1 life." (the rest once for each such
@@ -12176,14 +12176,12 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.Union(listOf(Objects.Self) + all), Destination(Zone.Exile))))
         }
         // afr chunk 09: "Exchange your hand and library" (every card of each zone goes to the other, an empty zone too, CR 701.12d, f): the
-        // cards of the second zone are bound before the first zone's cards join them
+        // cards of both zones move in one event (cr 65, CR 701.12a, 603.8: no moment has both zones' cards in one of them)
         Afr.EXCHANGE_YOUR_ZONES.matchEntire(sentence)?.takeIf { it.groupValues[1] != it.groupValues[2] }?.let { m ->
             fun zone(word: String) = when (word) { "hand" -> Zone.Hand; "graveyard" -> Zone.Graveyard; else -> Zone.Library }
             fun cards(zone: Zone) = Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.You)))
             val first = zone(m.groupValues[1]); val second = zone(m.groupValues[2])
-            return listOf(Step.Bind(cards(second), "exchanged"),
-                Step.Do(Effect.Move(cards(first), Destination(second))),
-                Step.Do(Effect.Move(Objects.Bound("exchanged"), Destination(first))))
+            return listOf(Step.Simultaneously(listOf(Step.Do(Effect.Move(cards(first), Destination(second))), Step.Do(Effect.Move(cards(second), Destination(first))))))
         }
         // afr chunk 09: 'target land you control becomes a creature with haste and "This creature's power and toughness are each equal to the number
         // of lands you control."' (for good, CR 611.2a; layers 4 and 6; the granted ability sets P/T in layer 7b, not as a characteristic-defining
@@ -13077,6 +13075,13 @@ internal class Sentences(
         return null
     }
 
+    // m14 fixes
+    /** [attachments] that can legally be attached to [host]: what a choice of an attachment for it offers (CR 608.2d, 701.3a, b). */
+    private fun attachableTo(attachments: ObjectFilter, host: Objects): ObjectFilter = Filters.all(attachments, ObjectFilter.AttachableTo(host))
+
+    /** [hosts] that [attachment] can legally be attached to: what a choice of what to attach it to offers (CR 608.2d, 701.3a, b). */
+    private fun attachableBy(hosts: ObjectFilter, attachment: Objects): ObjectFilter = Filters.all(hosts, ObjectFilter.AttachableBy(attachment))
+
     /** khm: sentences that change the steps before them. */
     private fun khmModify(sentence: String, steps: List<Step>, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
         // khm chunk 11: Reckless Crew, "For each of those tokens, you may attach an Equipment you control to it." (one token at a time, zero or one
@@ -13085,7 +13090,7 @@ internal class Sentences(
             val bound = bindTokens(steps) ?: return@let
             val filter = Filters.noun(m.groupValues[1]) ?: return@let
             return bound + Step.ForEach(arcanum.api.Each.Objects(Objects.Bound(TOKENS)), bind = "token", steps = listOf(
-                Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(0), max = Value.Fixed(1)), bind = "attached", chooser = Players.You),
+                Step.Choose(arcanum.api.Choice.Objects(attachableTo(filter, Objects.Bound("token")), min = Value.Fixed(0), max = Value.Fixed(1)), bind = "attached", chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Bound("attached"), Recipients(objects = Objects.Bound("token"))))))
         }
         // khm chunk 11: Kaldring, "If you do, it enters tapped." after a permission to play a card: what the spell or land played with it gets
@@ -23002,8 +23007,10 @@ internal class Sentences(
             val attachedTo = m.groupValues[6].takeIf { it.isNotEmpty() }?.let { if (isSelf(it)) arcanum.api.Recipients(objects = Objects.Self) else return null }
             val where = if (zones == "graveyard") ObjectFilter.InZone(Zone.Graveyard)
                 else ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard)))
+            // m14 fixes: an Aura that can't enchant it can't be put there (CR 303.4i, 608.2d); an Equipment can, unattached (CR 301.5e)
+            val fits = attachedTo?.objects?.let { ObjectFilter.Or(listOf(ObjectFilter.Not(ObjectFilter.Sub(Subtype("Aura"))), ObjectFilter.AttachableTo(it))) }
             return listOf(
-                Step.Choose(arcanum.api.Choice.Objects(Filters.all(filter, where, ObjectFilter.OwnedBy(PlayerFilter.You)),
+                Step.Choose(arcanum.api.Choice.Objects(Filters.all(*listOfNotNull(filter, where, ObjectFilter.OwnedBy(PlayerFilter.You), fits).toTypedArray()),
                     min = Value.Fixed(0), max = Value.Fixed(1)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, counters = counters, attachedTo = attachedTo))))
         }
@@ -27254,7 +27261,7 @@ internal class Sentences(
             val bind = create.bind ?: "token"
             val equipment = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
             return steps.dropLast(1) + Step.Do(create.copy(bind = bind)) +
-                Step.Choose(arcanum.api.Choice.Objects(equipment, Value.Fixed(0), Value.Fixed(1)), bind = "equipment", chooser = Players.You) +
+                Step.Choose(arcanum.api.Choice.Objects(attachableTo(equipment, Objects.Bound(bind)), Value.Fixed(0), Value.Fixed(1)), bind = "equipment", chooser = Players.You) +
                 Step.Do(Effect.Attach(Objects.Bound("equipment"), arcanum.api.Recipients(objects = Objects.Bound(bind))))
         }
         // hob chunk 06: "If it's a Dwarf, you may attach an Equipment you control to it."
@@ -27263,7 +27270,7 @@ internal class Sentences(
             val kind = Filters.noun(m.groupValues[1]) ?: return null
             val equipment = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
             return steps + Step.If(arcanum.api.Condition.ObjectMatches(target, kind), then = listOf(
-                Step.Choose(arcanum.api.Choice.Objects(equipment, Value.Fixed(0), Value.Fixed(1)), bind = "equipment", chooser = Players.You),
+                Step.Choose(arcanum.api.Choice.Objects(attachableTo(equipment, target), Value.Fixed(0), Value.Fixed(1)), bind = "equipment", chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Bound("equipment"), arcanum.api.Recipients(objects = target)))))
         }
         // hob chunk 13: "Untap another target creature you control. If that creature is a Bear, put a +1/+1 counter on it." ("that
@@ -32009,7 +32016,7 @@ internal class Sentences(
             val noun = m.groupValues[1] + " card"
             val card = context.target(Filters.slotName(noun), Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))
             val host = Filters.noun(m.groupValues[2]) ?: return null
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(host, Value.Fixed(1), Value.Fixed(1)), bind = "host", chooser = Players.You),
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(attachableBy(host, card), Value.Fixed(1), Value.Fixed(1)), bind = "host", chooser = Players.You),
                 Step.If(arcanum.api.Condition.NonEmpty("host"),
                     then = listOf(Step.Do(Effect.Move(card, Destination(Zone.Battlefield, attachedTo = arcanum.api.Recipients(objects = Objects.Bound("host")))))),
                     otherwise = listOf(Step.Do(Effect.Move(Objects.Where(card, ObjectFilter.Not(ObjectFilter.Sub(Subtype("Aura")))), Destination(Zone.Battlefield))))))
@@ -37908,13 +37915,18 @@ internal class Sentences(
             )
         }
         // mh3 chunk 12: "Reveal a card from your hand or the top card of your library. If you reveal a creature card this way, put it onto the battlefield."
-        // (one card, chosen among both; CR 701.20a)
+        // (one card, CR 701.20a; cr 65: which of the two is chosen before the top card is seen, CR 401.2)
         Mh3.REVEAL_FROM_HAND_OR_TOP_IF_PUT.matchEntire(text)?.let { m ->
             val kind = Filters.noun(m.groupValues[1]) ?: return@let
-            val among = Objects.Union(listOf(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true)))
+            val hand = Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))
+            val top = Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true)
+            val offered = listOf(arcanum.api.Condition.Exists(hand, atLeast = 1), arcanum.api.Condition.Compare(Value.Count(top), arcanum.api.Comparison.AtLeast, Value.Fixed(1)))
             val chosen = Objects.Bound("revealed")
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = among), bind = "revealed", chooser = Players.You),
+            return listOf(
+                Step.Choose(arcanum.api.Choice.Option(listOf(Mh3.FROM_HAND, Mh3.TOP_OF_LIBRARY), available = offered), bind = "where", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("where", Mh3.FROM_HAND),
+                    then = listOf(Step.Choose(arcanum.api.Choice.Objects(hand, Value.Fixed(1), Value.Fixed(1)), bind = "revealed", chooser = Players.You)),
+                    otherwise = listOf(Step.Bind(top, "revealed"))),
                 Step.Do(Effect.Reveal(chosen)),
                 Step.If(arcanum.api.Condition.ObjectMatches(chosen, kind), then = listOf(Step.Do(Effect.Move(chosen, Destination(Zone.Battlefield))))))
         }
@@ -38422,7 +38434,7 @@ internal class Sentences(
             return listOf(
                 Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, counters = listOf(arcanum.api.CountersToPut(Counters.kind(m.groupValues[1]) ?: return null,
                     Value.Fixed(1)))), postBind = "returned")),
-                Step.Choose(arcanum.api.Choice.Objects(equipment, Value.Fixed(0), Value.Fixed(1)), bind = "equipment", chooser = Players.You),
+                Step.Choose(arcanum.api.Choice.Objects(attachableTo(equipment, Objects.Bound("returned")), Value.Fixed(0), Value.Fixed(1)), bind = "equipment", chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = Objects.Bound("returned")))))
         }
         // msh chunk 10: "Exile all creatures. Each player may put any number of creature cards from their hand onto the battlefield. Then put
@@ -39637,8 +39649,10 @@ internal class Sentences(
             // mh3 chunk 07: "each creature you control" (overloaded, CR 702.96b): the creatures given the counter are the ones doubled
             val noun = Filters.noun(m.groupValues[3]) ?: return null
             val target = if (m.groupValues[2] == "each") Objects.Each(noun) else context.target(Filters.slotName(m.groupValues[3]), noun)
-            return listOf(Step.Do(Effect.PutCounters(target, kind, Value.Fixed(1))),
-                Step.Do(Effect.Action(arcanum.api.KeywordAction.Double(arcanum.api.Doubled.Counters(target, Counters.kind(m.groupValues[4]) ?: return null)))))
+            // cr 65, CR 701.10e, 614.6: "each creature that had a counter put on it this way" isn't one a replacement left without
+            val doubled = if (m.groupValues[5].isEmpty()) target else Objects.Bound("counted")
+            return listOf(Step.Do(Effect.PutCounters(target, kind, Value.Fixed(1), postBind = if (doubled == target) null else "counted")),
+                Step.Do(Effect.Action(arcanum.api.KeywordAction.Double(arcanum.api.Doubled.Counters(doubled, Counters.kind(m.groupValues[4]) ?: return null)))))
         }
         // sos chunk 09: "create a 0/0 green and blue Fractal creature token, then put this creature's counters on that token" (counters it had
         // as it last existed, CR 608.2h)
@@ -42672,7 +42686,7 @@ internal class Sentences(
         Fin.TRANSFORM_THEN_ATTACH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val filter = Filters.noun(m.groupValues[2]) ?: return null
             return listOf(Step.Do(Effect.Transform(Objects.Self)),
-                Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                Step.Choose(arcanum.api.Choice.Objects(attachableBy(filter, Objects.Self), Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Self, Recipients(objects = Objects.Bound("chosen")))))
         }
         // fin chunk 05: "You draw that many cards." after life lost or damage dealt (the event's amount)
@@ -42728,7 +42742,7 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             val target = if (m.groupValues[3].isNotEmpty()) context.it ?: context.that ?: return null
                 else context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[2]) ?: return null)
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null), bind = "equipment", chooser = Players.You),
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(attachableTo(filter, target), Value.Fixed(0), null), bind = "equipment", chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = target))))
         }
         // fin chunk 08: "Each opponent mills X cards." (CR 701.17)
@@ -42935,7 +42949,7 @@ internal class Sentences(
             val equipment = ObjectFilter.Sub(Subtype("Equipment"))
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(granted)), arcanum.api.Affected.Objects(target), arcanum.api.Duration.EndOfTurn)),
                 Step.Do(Effect.PutCountersOf(target, Objects.Self)),
-                Step.Choose(arcanum.api.Choice.Objects(equipment, Value.Fixed(1), Value.Fixed(1), from = Objects.AttachmentsOf(Objects.Self, equipment)), bind = "equipment",
+                Step.Choose(arcanum.api.Choice.Objects(attachableTo(equipment, target), Value.Fixed(1), Value.Fixed(1), from = Objects.AttachmentsOf(Objects.Self, equipment)), bind = "equipment",
                     chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = target))))
         }
@@ -43064,9 +43078,10 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield))),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
                 Step.If(arcanum.api.Condition.NonEmpty("chosen"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(steps = listOf(
-                    Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(0), Value.Fixed(1), from = Objects.Bound("chosen")), bind = "equipment",
+                    // m14 fixes: one that such a permanent can have, then a permanent that can have it (CR 608.2d); none chosen, none is asked for
+                    Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.AttachableTo(Objects.Each(onto)), Value.Fixed(0), Value.Fixed(1), from = Objects.Bound("chosen")), bind = "equipment",
                         chooser = Players.You),
-                    Step.Choose(arcanum.api.Choice.Objects(onto, Value.Fixed(1), Value.Fixed(1)), bind = "samurai", chooser = Players.You),
+                    Step.Choose(arcanum.api.Choice.Objects(attachableBy(onto, Objects.Bound("equipment")), Value.Fixed(1), Value.Fixed(1)), bind = "samurai", chooser = Players.You),
                     Step.Do(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = Objects.Bound("samurai")))))))))))
         }
         // fin chunk 12: "Exile the top card of your library. You may play it until your next end step."
@@ -43113,10 +43128,11 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), arcanum.api.Affected.Objects(target), arcanum.api.Duration.EndOfTurn)),
                 Step.Do(Effect.Untap(target)),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Haste))), arcanum.api.Affected.Objects(target), arcanum.api.Duration.EndOfTurn)),
-                Step.Choose(arcanum.api.Choice.Objects(Filters.all(ObjectFilter.Sub(Subtype("Equipment")), ObjectFilter.ControlledBy(PlayerFilter.You)), Value.Fixed(0), Value.Fixed(1)),
-                    bind = "equipment", chooser = Players.You),
-                Step.Do(Effect.Attach(equipment, Recipients(objects = target))),
-                Step.If(arcanum.api.Condition.NonEmpty("equipment"), then = listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(
+                Step.Choose(arcanum.api.Choice.Objects(attachableTo(Filters.all(ObjectFilter.Sub(Subtype("Equipment")), ObjectFilter.ControlledBy(PlayerFilter.You)), target),
+                    Value.Fixed(0), Value.Fixed(1)), bind = "equipment", chooser = Players.You),
+                // m14 fixes: "if you do": not when it was attached to that creature already, which attaching it again does nothing about (CR 701.3b)
+                Step.Pay(steps = listOf(Step.Do(Effect.Attach(equipment, Recipients(objects = target)))), payer = Players.You, mandatory = true, bind = "attached"),
+                Step.If(arcanum.api.Condition.Did("attached"), then = listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(
                     arcanum.api.TurnStep.End, PlayerFilter.Any)), Instructions(steps = listOf(Step.Do(Effect.Unattach(equipment)))))))))
         }
         // fin chunk 12: "Exile the top card of that player's library. You may cast it. If you don't, create a Treasure token."
@@ -45040,7 +45056,9 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Destroy(land)),
                 Step.Do(Effect.Search(controller, Filters.noun(m.groupValues[2]) ?: return null, Value.Fixed(1), zones = listOf(Zone.Library), bind = "found",
                     searcher = controller)),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = true, counters = listOf(arcanum.api.CountersToPut(kind, Value.Fixed(1)))))),
+                // cr 65, CR 110.2a: that player puts it there, so it enters under their control
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, controller = controller, tapped = true,
+                    counters = listOf(arcanum.api.CountersToPut(kind, Value.Fixed(1)))))),
                 Step.Do(Effect.Shuffle(controller)))
         }
         // tdm chunk 09: "there is an additional combat phase after this phase followed by an additional main phase. When you next attack this turn,

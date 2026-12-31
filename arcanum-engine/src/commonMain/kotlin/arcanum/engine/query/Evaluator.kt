@@ -1,5 +1,8 @@
 package arcanum.engine.query
 
+import arcanum.engine.change.plusSaturated
+import arcanum.engine.change.sumSaturated
+import arcanum.engine.change.timesSaturated
 import arcanum.engine.state.mutations
 import arcanum.engine.state.copyOfCard
 import arcanum.engine.state.dealtCombatDamage
@@ -108,6 +111,10 @@ internal interface Board {
     /** m21 fixes: [mechanicsOf] with where each comes from, for evaluating them as their source does. */
     fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = emptyList()
 
+    // m14 fixes
+    /** What applies to [player], with where each comes from; none for a board without a view. */
+    fun appliedMechanicsOf(player: PlayerId): List<arcanum.engine.view.AppliedMechanic> = emptyList()
+
     /** lci: its base power (CR 208.4b), its power after layer 7b; null when not worked out (then its power is read). */
     fun basePower(id: ObjectId): Int? = null
 
@@ -188,12 +195,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
      * reconfigure (CR 303.4d, 301.5c, 301.6, 310.10, 701.3b). */
     private fun attachable(attachment: ObjectId, host: ObjectId): Boolean {
         // m14 chunk 02: an attachment that has left can't be attached to anything (CR 400.7)
-        if (attachment == host || state.obj(attachment) == null || state.obj(host)?.zone != Zone.Battlefield) return false
+        if (attachment == host || state.obj(attachment) == null || state.obj(host)?.let { it.zone == Zone.Battlefield && !it.phasedOut } != true) return false
         val a = board.characteristics(attachment) ?: return false
         val h = board.characteristics(host) ?: return false
         val owner = board.controller(attachment) ?: return false
         val e = Evaluator(board, Context(owner, attachment))
-        val mechanics = board.mechanicsOf(attachment)
+        val mechanics = attachingRules(attachment, a)
         val legal = when {
             a.isType(CardType.Battle) -> false
             a.hasSubtype(Subtype("Aura")) -> !a.isType(CardType.Creature) && mechanics.filterIsInstance<arcanum.api.Mechanic.CanEnchant>().all { m ->
@@ -214,6 +221,38 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         return legal && allowed && board.appliedMechanicsOf(host).none { applied ->
             val p = applied.mechanic as? arcanum.api.Mechanic.Protection ?: return@none false
             Evaluator(board, Context(applied.controller, applied.source ?: host, applied.names)).matches(p.from, attachment)
+        }
+    }
+
+    // m14 fixes
+    /** What [attachment] says of what it can be attached to, among its mechanics: a card that isn't on the battlefield is judged by its own
+     * abilities, as it will be there (CR 303.4f, i, 301.5e). */
+    private fun attachingRules(attachment: ObjectId, c: Characteristics): List<arcanum.api.Mechanic> =
+        if (state.obj(attachment)?.zone == Zone.Battlefield) board.mechanicsOf(attachment)
+        else c.abilities.flatMap { a ->
+            when (val ability = a.ability) {
+                is Ability.Static -> ability.mechanics
+                is arcanum.api.Keyword.Enchant -> listOf(arcanum.api.Mechanic.CanEnchant(ability.what))
+                else -> emptyList()
+            }
+        }
+
+    /** Whether the Aura [attachment] could legally be attached to [player] as both are (CR 303.4, 701.3b): each of its enchant abilities allows
+     * the player, who has no protection from it (CR 702.16c); no Aura that's also a creature (CR 303.4d) or a battle (CR 310.10). */
+    private fun attachable(attachment: ObjectId, player: PlayerId): Boolean {
+        if (state.obj(attachment) == null || state.player(player).lost) return false
+        val a = board.characteristics(attachment) ?: return false
+        if (!a.hasSubtype(Subtype("Aura")) || a.isType(CardType.Creature) || a.isType(CardType.Battle)) return false
+        val e = Evaluator(board, Context(board.controller(attachment) ?: return false, attachment))
+        return attachingRules(attachment, a).filterIsInstance<arcanum.api.Mechanic.CanEnchant>().all { m ->
+            when (val what = m.what) {
+                is arcanum.api.TargetKind.Players -> e.matches(what.filter, player)
+                is arcanum.api.TargetKind.Either -> e.matches(what.players, player)
+                is arcanum.api.TargetKind.Objects -> false
+            }
+        } && board.appliedMechanicsOf(player).none { applied ->
+            val p = applied.mechanic as? arcanum.api.Mechanic.Protection ?: return@none false
+            Evaluator(board, Context(applied.controller, applied.source, applied.names)).matches(p.from, attachment)
         }
     }
 
@@ -374,11 +413,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
      * abilities); phased-out permanents are treated as though they don't exist (CR 702.26b). */
     fun each(filter: ObjectFilter): List<ObjectId> = inZonesOf(filter).filter { matches(filter, it) }
 
+    private fun ownZones(filter: ObjectFilter): Set<Zone> = mixedZones(filter) ?: zonesIn(filter).ifEmpty { defaultZones(filter) }
+
+    // m14 sweep
+    /** The zones [each] looks in for [filter]. */
+    fun looksIn(filter: ObjectFilter): Set<Zone> = ownZones(filter) + prospectiveZones(filter)
+
     /** The objects [each] looks at for [filter]: everything in the zones it names (the battlefield, or the Stack, when
      * it names none; both for "spell or creature", ecl). */
     fun inZonesOf(filter: ObjectFilter): List<ObjectId> {
         // rvr: "a card from their hand or a permanent they control": each alternative looks where it names, or where it would alone
-        val own = mixedZones(filter) ?: zonesIn(filter).ifEmpty { defaultZones(filter) }
+        val own = ownZones(filter)
         val zones = own + prospectiveZones(filter)
         return zones.flatMap { zone ->
             when (zone) {
@@ -565,6 +610,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is PlayerFilter.ThisTurn -> History.happened(this, filter.event, player = player)
         // dmr fixes: the latest turn that player began (CR 800.4i); with 3+ players it can be older than last turn
         is PlayerFilter.LastTurn -> state.turn.turnStarted[player]?.let { History.happened(this, filter.event, player = player, turn = it) } ?: false
+        is PlayerFilter.AttachableBy -> objects(filter.attachment).any { attachable(it, player) } // m14 fixes
     }
 
     // ---- Object filters
@@ -713,6 +759,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ObjectFilter.HasTapAbility -> c?.abilities.orEmpty().any { a -> (a.ability as? Ability.Activated)?.cost?.parts?.any { it == CostPart.TapSelf } == true } // rvr
             is ObjectFilter.HasMechanic -> board.mechanicsOf(id).any { it == filter.mechanic } // trk
             is ObjectFilter.AttachableBy -> objects(filter.attachment).any { attachable(it, id) } // rvr
+            is ObjectFilter.AttachableTo -> objects(filter.hosts).any { attachable(id, it) } // m14 fixes
             is ObjectFilter.AbilityOf -> matchesAbility(filter, id)
             is ObjectFilter.WasCast -> (facts(id)?.castFrom ?: prospectiveCastFrom(id))?.let { filter.from == null || it == filter.from } == true &&
                 // xln fixes: who cast it (CR 601.2a), the player about to when it is being cast
@@ -1245,7 +1292,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.PlayerCounters -> players(value.players).sumOf { state.player(it).counters(value.kind) }
         // m19: "loses all counters" (CR 122.1)
         is Value.AllPlayerCounters -> players(value.players).sumOf { p -> state.player(p).counters.sumOf { it.count } }
-        is Value.LifeOf -> players(value.players).sumOf { state.player(it).life }
+        is Value.LifeOf -> players(value.players).sumSaturated { state.player(it).life }
         is Value.HandSize -> players(value.players).sumOf { state.cardsIn(Zone.Hand, it).size }
         // CR 700.5: mana symbols of those colours among the mana costs of permanents they control
         is Value.Devotion -> {
@@ -1287,10 +1334,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.AbilityUsesThisTurn -> boundNumber(ctx.names[if (value.resolved) USES_RESOLVED else USES_ACTIVATED])
         is Value.Excess -> boundNumber(ctx.names[EXCESS_PREFIX + value.name])
         Value.DividedShare -> ctx.dividedShare ?: 0
-        is Value.Sum -> value.parts.sumOf { value(it) }
-        is Value.Difference -> value(value.from) - value(value.minus)
-        is Value.Times -> value(value.value) * value.factor
-        is Value.Half -> value(value.value).let { if (value.roundUp) (it + 1) / 2 else it / 2 }
+        is Value.Sum -> value.parts.sumSaturated { value(it) }
+        is Value.Difference -> (value(value.from).toLong() - value(value.minus)).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        is Value.Times -> value(value.value).timesSaturated(value.factor)
+        is Value.Half -> value(value.value).let { if (value.roundUp) it.plusSaturated(1) / 2 else it / 2 }
         is Value.Max -> value.parts.maxOfOrNull { value(it) } ?: 0
         // rtr chunk 09: how many of the colours (each counted once) the objects have (CR 105.2)
         is Value.SharedColors -> {
@@ -1311,7 +1358,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
      */
     fun modifier(value: Value, multiplied: Boolean = false): Int = when {
         multiplied || value is Value.Fixed -> value(value)
-        value is Value.Times -> value(value.value).coerceAtLeast(0) * value.factor
+        value is Value.Times -> value(value.value).coerceAtLeast(0).timesSaturated(value.factor)
         value is Value.If -> modifier(if (holds(value.condition)) value.then else value.otherwise)
         else -> value(value).coerceAtLeast(0)
     }
@@ -1407,8 +1454,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val recorded = events.subList(at + 1, events.size)
             .mapNotNull { ((it as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.AttackedWithPower) }
         val declared = (events[at] as arcanum.engine.change.Change.Combat).after?.attackers.orEmpty()
-        if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumOf { board.characteristics(it.id)?.power ?: 0 } }
-        return recorded.sumOf { it.power }
+        if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumSaturated { board.characteristics(it.id)?.power ?: 0 } }
+        return recorded.sumSaturated { it.power }
     }
 
     /** Mana value; X counts its announced value on the Stack (CR 202.3e), also for a spell that has left the Stack and is
@@ -1427,7 +1474,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     private fun combine(how: Combine, values: List<Int>): Int = when (how) {
         Combine.Single -> values.firstOrNull() ?: 0
-        Combine.Total -> values.sum()
+        Combine.Total -> values.sumSaturated { it }
         Combine.Greatest -> values.maxOrNull() ?: 0
         Combine.Least -> values.minOrNull() ?: 0
     }
@@ -1772,7 +1819,7 @@ internal object History {
                 (e.objects.firstOrNull { it.role == arcanum.api.EventRole.Object || it.role == arcanum.api.EventRole.Before }
                     ?: e.objects.firstOrNull())?.ids.orEmpty()
             }.distinct().size
-            arcanum.api.Measure.Amount -> instances(evaluator, event, changes).sumOf { it.amount ?: 0 }
+            arcanum.api.Measure.Amount -> instances(evaluator, event, changes).sumSaturated { it.amount ?: 0 }
             // mkm: each source once, however often it dealt damage
             arcanum.api.Measure.Sources -> instances(evaluator, event, changes).flatMap { e ->
                 e.objects.filter { it.role == arcanum.api.EventRole.Source }.flatMap { it.ids }

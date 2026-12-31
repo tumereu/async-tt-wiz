@@ -1,0 +1,1 @@
+3: When something is attached, the game offers only Equipment, Auras and creatures that fit together, no longer asks "you may attach it" when nothing can be attached, and lets you choose which of several new tokens gets the Equipment.

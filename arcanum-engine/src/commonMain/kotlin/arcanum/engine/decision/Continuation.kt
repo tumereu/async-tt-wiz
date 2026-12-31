@@ -206,7 +206,7 @@ data class Choices(
 data class Assisting(val player: PlayerId?, val amount: Int? = null, val uses: List<ManaUse>? = null, val spent: List<arcanum.engine.state.ManaUnit>? = null)
 
 /** A payment being redone with its [uses] and the [answers] to the decisions it asked so far (D29). jou fixes: [seen]: before it asked, it took a card
- * from a library to where a player sees it, or revealed one, so it can't be taken back any more (CR 734.1). */
+ * from a library to where a player sees it, or revealed one, or something was decided at random, so it can't be taken back any more (CR 734.1). */
 @Serializable
 data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList(), val seen: Boolean = false)
 

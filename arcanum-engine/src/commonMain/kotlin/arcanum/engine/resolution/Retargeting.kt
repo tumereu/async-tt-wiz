@@ -36,6 +36,9 @@ internal class Retargeting(
     private val allowed: (List<TargetRef>) -> List<TargetRef> = { it },
 ) {
     companion object {
+        /** The most sets of targets [leadingOn] tries for one choice. */
+        private const val SEARCH = 1_000
+
         /** [act]'s game with [copy] put on top of the Stack, to judge targets in; the game itself stays as it is. */
         fun withCopy(act: Act, copy: StackItem): Act =
             Act(Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs), Asker.NONE).also { it.record(Change.StackItemAdded(copy, it.state.stack.size, listOf(Meaning.Copied))) }
@@ -101,7 +104,7 @@ internal class Retargeting(
         var now = current
         for (of in targeted) for (places in parts(of)) {
             val chosen = places.map { now.targets.getValue(of.key)[it] }
-            val options = legal(of, places, now).filterKeys { it !in chosen }
+            val options = leadingOn(of, places, legal(of, places, now).filterKeys { it !in chosen }, now, mustChange = true)
             if (!possible(of, places, options, now)) return current
             now = choose(chooser, asking, of, places, options, now)
         }
@@ -212,13 +215,40 @@ internal class Retargeting(
      */
     private fun mayBecome(of: SlotOf, places: List<Int>, now: Chosen, stays: Boolean = false): Map<TargetRef, PlayerId?>? {
         val refs = now.targets.getValue(of.key)
-        val legal = legal(of, places, now)
+        val could = legal(of, places, now)
+        val legal = leadingOn(of, places, could, now)
         val lost = places.filter { isLegal(of, it, current) && !isLegal(of, it, now) }
         if (lost.isEmpty() && legal.keys.all { ref -> places.any { refs[it] == ref } }) return null
         val differs = differs(of, now)
-        val keep = if (refs.size < 2 && !stays) emptyList() else places.filter { it !in lost && refs[it] !in legal && refs[it] !in differs }
+        val keep = if (refs.size < 2 && !stays) emptyList() else places.filter { it !in lost && refs[it] !in could && refs[it] !in differs }
         val options = keep.associate { refs[it] to now.player(of.key, it) } + legal
         return if (possible(of, places, options, now)) options else if (lost.isNotEmpty()) emptyMap() else null
+    }
+
+    // jou sweep
+    /**
+     * Those of [options] for the [places] of [of] after which the targets chosen later can still make a legal set (CR 115.7d, e, 707.10c), as when a spell is cast
+     * ([arcanum.engine.action.LaterTargets]): each of them staying, unless it [mustChange], or becoming another. Only where a later one is about these or must differ from them; a
+     * search too long to finish takes an option as good (the final set is checked, [refused]).
+     */
+    private fun leadingOn(of: SlotOf, places: List<Int>, options: Map<TargetRef, PlayerId?>, now: Chosen, mustChange: Boolean = false): Map<TargetRef, PlayerId?> {
+        val later = targeted.drop(targeted.indexOfFirst { it.key == of.key } + 1)
+        if (later.none { Targets.readsTargetsOf(it, of) }) return options
+        val turns = (parts(of).dropWhile { it != places }.drop(1).map { of to it }) + later.flatMap { slot -> parts(slot).map { slot to it } }
+        var budget = SEARCH
+        fun groups(all: List<TargetRef>, size: Int, from: Int = 0): Sequence<List<TargetRef>> = sequence {
+            if (size == 0) yield(emptyList()) else for (i in from..all.size - size) for (rest in groups(all, size - 1, i + 1)) yield(listOf(all[i]) + rest)
+        }
+        fun completes(at: Int, chosen: Chosen): Boolean {
+            if (budget-- <= 0) return true
+            val (slot, its) = turns.getOrNull(at) ?: return !refused(chosen)
+            if (!mustChange && completes(at + 1, chosen)) return true
+            val refs = its.map { chosen.targets.getValue(slot.key)[it] }
+            val others = legal(slot, its, chosen).filterKeys { it !in refs || !mustChange && its.size > 1 }
+            return groups(others.keys.toList(), its.size).any { group -> completes(at + 1, chosen.with(slot.key, its, group.map { it to others[it] })) }
+        }
+        return options.filterKeys { ref -> groups(options.keys.filter { it != ref }, places.size - 1).any { more ->
+            completes(0, now.with(of.key, places, (listOf(ref) + more).map { it to options[it] })) } }
     }
 
     private fun possible(of: SlotOf, places: List<Int>, options: Map<TargetRef, PlayerId?>, now: Chosen): Boolean =

@@ -23,6 +23,8 @@ internal object Answers {
                 if (!d.allows(chosen.size)) refuse("Choose at most ${d.fewerThanAll} modes, or all of them (CR 702.42a)")
                 if (chosen.any { i -> d.options.getOrNull(i)?.available != true }) refuse("Not an available mode")
                 if (!d.repeatable && chosen.distinct().size != chosen.size) refuse("A mode can be chosen only once")
+                // jou sweep, CR 700.2a: modes that can't have their targets together
+                if (q.splice == null && !d.repeatable && !plan.modesFit(chosen.sorted())) refuse("Those modes can't each have a legal target together")
                 // blb: CR 700.2i: at most the limit's worth of pawprints
                 d.pawprintLimit?.let { limit -> if (chosen.sumOf { i -> d.options[i].pawprints } > limit) refuse("More than $limit {P} worth of modes") }
                 // CR 700.2d, 608.2c: the modes are done in the order the card prints them, whatever order they were picked in

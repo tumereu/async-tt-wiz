@@ -244,10 +244,15 @@ class CastFlow private constructor(
             replay(Context(source, player, seeds, extras, extraKeys, quick), begin, answers, strict = true)
 
         /** Whether [continuation] is part of casting or playing the card (CR 601.2, 305.1), which the caster's device
-         * keeps to itself (I-D11), rather than what follows it: such as revealing a card drawn while casting it, which is seen only once
-         * the spell is cast (CR 121.8, [PlannedEvent.RevealDrawn]), so the cast is no longer theirs to drop. */
-        internal fun private(continuation: Continuation): Boolean =
-            continuation is Continuation.Announcing || continuation is Continuation.Event && continuation.planned !is PlannedEvent.RevealDrawn
+         * keeps to itself (I-D11), rather than what is no longer theirs to drop: what follows it, such as revealing a card drawn while casting it, which is
+         * seen only once the spell is cast (CR 121.8, [PlannedEvent.RevealDrawn]), and a payment that has shown a card from a library, which the
+         * engine doesn't take back either (CR 734.1, [Input.Cancel], [arcanum.engine.decision.Paying.seen]: a land tapped for mana whose
+         * triggered mana ability drew a card with miracle). */
+        internal fun private(continuation: Continuation): Boolean = when (continuation) {
+            is Continuation.Announcing -> continuation.choices.paying?.seen != true
+            is Continuation.Event -> continuation.planned !is PlannedEvent.RevealDrawn
+            else -> false
+        }
 
         internal class Context(val source: Source, val player: String, val seeds: Seeds, val extras: List<Int>? = null,
             val extraKeys: List<String>? = null, val quick: Boolean = false)

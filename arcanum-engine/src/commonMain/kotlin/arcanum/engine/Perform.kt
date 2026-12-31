@@ -100,7 +100,7 @@ internal object Perform {
                 }
                 is Input.Cancel -> {
                     require((open.continuation as? Continuation.Announcing)?.let(Casting::canCancel) != false) {
-                        "It can't be taken back any more: a card from a library has been seen (CR 734.1)" }
+                        "It can't be taken back any more: a card from a library or a random result has been seen (CR 734.1)" }
                     recorder.record(Changes.pending(recorder.state, null))
                     Casting.cancel(recorder, open.continuation, input.player)
                 }

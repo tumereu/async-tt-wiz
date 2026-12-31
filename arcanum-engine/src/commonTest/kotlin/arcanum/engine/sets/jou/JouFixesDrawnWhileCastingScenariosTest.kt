@@ -449,7 +449,7 @@ class JouFixesDrawnWhileCastingScenariosTest {
     private fun Scenario.onlyWhatIsNew(asked: Decision, chosen: ObjectId) {
         val outcome = Engine.perform(state, Input.Answer(asked.id, Answer.Objects(listOf(chosen))))
         assertTrue(outcome.changes.none { it is Change.Reverted })
-        assertTrue(outcome.changes.none { it is Change.ZoneChange && Meaning.Sacrificed in it.meanings })
+        assertTrue(outcome.changes.none { it is Change.ZoneChange && it.moves.any { m -> Meaning.Sacrificed in m.meanings } })
         assertTrue(outcome.notes.none { "redone" in it }, outcome.notes.toString())
     }
 

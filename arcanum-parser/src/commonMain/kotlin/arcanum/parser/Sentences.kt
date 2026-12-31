@@ -14261,6 +14261,16 @@ internal class Sentences(
             return steps.dropLast(1) + loop.copy(steps = loop.steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = listOf(
                 Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.Bound("opponent")), amount, source = Objects.Self)))))
         }
+        // m13 chunk 07: Thundermaw Hellkite: "it deals 1 damage to each creature with flying your opponents control. Tap those creatures.": the
+        // creatures the damage was aimed at, named before it is dealt (CR 608.2c), never the trigger's own object
+        if (sentence == "Tap those creatures." || sentence == "Untap those creatures.") {
+            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage
+            (damage?.takeIf { it.also.isEmpty() }?.to?.objects as? Objects.Each)?.let { group ->
+                val those = Objects.Bound("those")
+                return steps.dropLast(1) + Step.Bind(group, "those") + steps.last() +
+                    Step.Do(if (sentence.startsWith("Tap")) Effect.Tap(those) else Effect.Untap(those))
+            }
+        }
         // chunk 26: "Untap those creatures." after an effect on them; blb chunk 08: "Untap them."
         if (sentence == "Untap those creatures." || sentence == "Untap them.") {
             val last = (steps.lastOrNull() as? Step.Do)?.effect
@@ -19064,9 +19074,9 @@ internal class Sentences(
         // gtc chunk 09: "Untap that creature." / "Untap those creatures."; neo chunk 07: "Tap that creature." (in a becomes-attached trigger the
         // creature attached to, CR 701.3a)
         Gtc.UNTAP_THAT.matchEntire(sentence)?.let { m ->
-            // dtk fixes 3: "those creatures" are never this one object
+            // dtk fixes 3: "those creatures" are never this one object; m13 chunk 07: nor the one the trigger is about
             val objects = gtcSubject(if (m.groupValues[2] == "those creatures") "it" else "That creature", context)
-                ?.takeIf { it != Objects.Self || m.groupValues[2] != "those creatures" } ?: return null
+                ?.takeIf { (it != Objects.Self && it !is Objects.EventObject) || m.groupValues[2] != "those creatures" } ?: return null
             return listOf(Step.Do(if (m.groupValues[1] == "Tap") Effect.Tap(objects) else Effect.Untap(objects)))
         }
         // gtc chunk 03: "pay any amount of life." (CR 119.4, 107.1b: any number from 0 up to your life total)

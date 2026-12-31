@@ -9,6 +9,7 @@
 # Waiters take turns: each writes a ticket in $L/queue, and only the oldest few (one per slot) may try the slots, so a
 # build can't lose every 20-second race for hours while newer ones win (a set lane waited 3 hours and timed out,
 # 2026-12-23).
+# A release's full verify holds every other build while it runs (see held below).
 # Run from the repository (or worktree) root.
 #   gradle-slot.sh <gradle tasks and options>
 set -u
@@ -21,7 +22,7 @@ slots=${ARCANUM_GRADLE_SLOTS:-2}
 L=$HOME/projects/atw-cache/locks
 mkdir -p "$L"
 begin=$SECONDS; end=$((SECONDS + 10800))
-suite=0; filtered=0
+suite=0; filtered=0; heldtold=0
 for a in "$@"; do
   [[ $a == :androidApp:testDebugUnitTest || $a == androidApp:testDebugUnitTest ]] && suite=1
   [[ $a == --tests || $a == --tests=* ]] && filtered=1
@@ -62,7 +63,21 @@ my_turn() {
   done
   ((ahead < slots))
 }
+# While a release's full verify runs (scripts/full-verify.sh on release/<version>), every other build waits for it,
+# merge gates too: it names itself in $L/release-hold. That wait doesn't count toward the 3 hours.
+held() {
+  local pid
+  [ -e "$L/release-hold" ] || return 1
+  [[ $PWD == */full-verify-* ]] && return 1
+  pid=$(cut -d' ' -f1 "$L/release-hold" 2>/dev/null)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then return 0; fi
+  rm -f "$L/release-hold"; return 1
+}
 while :; do
+  if held; then
+    ((heldtold)) || echo "gradle-slot: waiting for the release's full verify to finish ($L/release-hold)" >&2
+    heldtold=1; end=$((SECONDS + 10800)); sleep 20; continue
+  fi
   my_turn || { ((SECONDS > end)) && { echo "No Gradle slot free for 3 hours" >&2; exit 75; }; sleep 20; continue; }
   for ((n = 1; n <= slots; n++)); do
     exec 9>"$L/heavy-$n.lock"

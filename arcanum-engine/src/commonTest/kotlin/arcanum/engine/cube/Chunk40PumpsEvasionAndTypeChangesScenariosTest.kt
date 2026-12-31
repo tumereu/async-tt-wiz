@@ -295,8 +295,7 @@ class Chunk40PumpsEvasionAndTypeChangesScenariosTest {
 
         alice.activates("Fateknitter", target = ogre)
         allPass()
-        yes()
-        answer(Answer.Option("tap"))
+        yes() // untapped, it can only be tapped (CR 608.2d, 701.26b)
         expect { ogre.tapped shouldBe true }
     }
 
@@ -316,8 +315,7 @@ class Chunk40PumpsEvasionAndTypeChangesScenariosTest {
         // CR 702.84a: haste lets it use {T} at once
         alice.activates("Fateknitter", target = ogre)
         allPass()
-        yes()
-        answer(Answer.Option("tap"))
+        yes() // untapped, it can only be tapped (CR 608.2d, 701.26b)
         expect { ogre.tapped shouldBe true }
 
         advanceTo(TurnStep.End)

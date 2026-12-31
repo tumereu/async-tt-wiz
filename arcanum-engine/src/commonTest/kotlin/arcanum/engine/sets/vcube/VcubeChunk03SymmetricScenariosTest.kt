@@ -193,7 +193,8 @@ class VcubeChunk03SymmetricScenariosTest {
         bob.hand(bear)
         alice.casts(unveil)
         allPass()
-        alice.chooses(mantle)
+        // m14 sweep, CR 608.2d: so it isn't offered
+        (pending as? Decision.ChooseObjects)?.takeIf { it.player == alice.id }?.let { d -> assertFalse(card(mantle) in d.options); alice.chooses() }
         bob.chooses(bear)
         playOut()
         expect {

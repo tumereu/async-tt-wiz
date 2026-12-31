@@ -1,0 +1,1 @@
+3: The game no longer asks "you may" when it can't be done (a counter on a creature that has left, tapping a tapped creature, drawing or searching when an effect forbids it), and doesn't offer cards that would stay where they are, like an Aura with nothing to enchant.

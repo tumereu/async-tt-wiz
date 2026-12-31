@@ -3033,7 +3033,12 @@ internal class Sentences(
 
     /** chunk 30: "first strike", "trample and haste": keywords named in a sentence. */
     private fun keywords(text: String): List<Ability>? =
-        text.split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.replaceFirstChar { c -> c.uppercase() }) ?: return null }
+        // m13 chunk 03a: "protection from black and from red" is two protection abilities (CR 702.16g)
+        M13.PROTECTION_FROM_COLOR_AND_FROM_COLOR.replace(text) { "protection from ${it.groupValues[1]}, protection from ${it.groupValues[2]}" }
+            .split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.replaceFirstChar { c -> c.uppercase() }) ?: return null }
+
+    /** What a sentence's "for each [phrase]" counts: distinct qualities, objects, or another number. */
+    private fun forEachCount(phrase: String): Value? = amongCount(phrase) ?: Filters.objects(phrase)?.let { Value.Count(it) } ?: perEach(phrase)
 
     private val AMONG_KINDS = Regex("""(basic land type|color) among (.+)""")
 
@@ -6474,10 +6479,13 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Graveyard))),
                 Destination(Zone.Hand))))
         }
-        // chunk 06b: "Exile all cards from all opponents' hands and graveyards."
-        if (Ths.EXILE_OPPONENTS_HANDS_AND_GRAVEYARDS.matches(sentence)) return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(
-            ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard))), ObjectFilter.OwnedBy(PlayerFilter.Opponent))),
-            Destination(Zone.Exile))))
+        // chunk 06b: "Exile all cards from all opponents' hands and graveyards."; m13 chunk 03a: Worldfire: every player's, "from all hands and
+        // graveyards" (one move, CR 406.2)
+        Ths.EXILE_ALL_HANDS_AND_GRAVEYARDS.matchEntire(sentence)?.let { m ->
+            val there = ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard)))
+            val cards = if (m.groupValues[1].isEmpty()) there else Filters.all(there, ObjectFilter.OwnedBy(PlayerFilter.Opponent))
+            return listOf(Step.Do(Effect.Move(Objects.Each(cards), Destination(Zone.Exile))))
+        }
         // chunk 06b: "up to X target creatures each gain intimidate and haste until end of turn, where X is your devotion to black" (X as the targets
         // are chosen, CR 601.2c, 603.3d)
         Ths.UP_TO_X_TARGETS_GAIN.matchEntire(sentence)?.takeIf { announcedX }?.let { m ->
@@ -7854,6 +7862,14 @@ internal class Sentences(
         M13.TARGET_DISCARDS_HAND.matchEntire(sentence)?.let { m ->
             val player = if (m.groupValues[1] == "player") context.targetPlayer() else context.targetOpponent()
             return listOf(Step.Do(Effect.Discard(player, Value.Fixed(1), ObjectFilter.Any, objects = Objects.Each(handOf(player)))))
+        }
+        // chunk 03a: Xathrid Gorgon, after "Put a petrification counter on target creature.": for as long as it stays, whether or not it keeps the
+        // counter (CR 611.2a; CR 205.1b; layers 4, 5 and 6, CR 613.1d-f)
+        M13.GAINS_AND_BECOMES_COLORLESS_TYPE_IN_ADDITION.matchEntire(sentence)?.let { m ->
+            val it = gtcSubject("It", context)?.takeIf { it != Objects.Self } ?: return null
+            val type = if (m.groupValues[2] == "artifact") CardType.Artifact else CardType.Enchantment
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords(m.groupValues[1]) ?: return null), Mechanic.SetColors(emptyList()),
+                Mechanic.SetTypes(add = listOf(type))), Affected.Objects(it), arcanum.api.Duration.Indefinitely)))
         }
         return null
     }
@@ -12849,8 +12865,13 @@ internal class Sentences(
         // Koma: "Tap target permanent. Its activated abilities can't be activated this turn." (the object named before, mana abilities too,
         // CR 602.5, 611.2a)
         Khm.ITS_ACTIVATED_ABILITIES_CANT_BE_ACTIVATED.matchEntire(sentence)?.let { m ->
-            val objects = context.it ?: return@let
-            val duration = if (m.groupValues[1] == "this turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilYourNextTurn
+            // m13 chunk 03a: Xathrid Gorgon: no duration, so for as long as it stays (CR 611.2a), of the target named before; never this object
+            val objects = (if (m.groupValues[1].isEmpty()) gtcSubject("It", context)?.takeIf { it != Objects.Self } else context.it) ?: return@let
+            val duration = when (m.groupValues[1]) {
+                "" -> arcanum.api.Duration.Indefinitely
+                "this turn" -> arcanum.api.Duration.EndOfTurn
+                else -> arcanum.api.Duration.UntilYourNextTurn
+            }
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeActivated(manaAbilities = true)), Affected.Objects(objects), duration)))
         }
         // Open the Omenpaths: "Add two mana of any one color and two mana of any other color. [Spend this mana only to …]" (one colour chosen, then
@@ -17723,7 +17744,7 @@ internal class Sentences(
             val spent = Afr.MANA_FROM_SPENT_TO_CAST_THIS_SPELL.matchEntire(m.groupValues[4])?.let { s ->
                 Value.ManaSpent(of = Objects.Self, source = Filters.noun(s.groupValues[1]) ?: return null) }
             // znr chunk 06: also "for each creature in your party" (a number, not objects, CR 700.8a)
-            val per = spent ?: amongCount(m.groupValues[4]) ?: Filters.objects(m.groupValues[4])?.let { Value.Count(it) } ?: perEach(m.groupValues[4]) ?: return null
+            val per = spent ?: forEachCount(m.groupValues[4]) ?: return null
             fun amount(n: Int): Value = when (n) { 0 -> Value.Fixed(0); 1 -> per; else -> Value.Times(per, n) }
             return listOf(Step.Do(Effect.ApplyMechanics(
                 listOf(Mechanic.ModifyPowerToughness(amount(m.groupValues[2].toInt()), amount(m.groupValues[3].toInt()))),
@@ -21724,9 +21745,15 @@ internal class Sentences(
             if (options.size < 2) return@let
             val forms = options.map { o ->
                 val f = Mh3.CHOICE_PT_CREATURE_WITH.matchEntire(o) ?: return@let
-                Step.If(arcanum.api.Condition.Chose("form", o), then = listOf(Step.Modify(Modification.EntersAs(listOf(
-                    Mechanic.SetPowerToughness(Value.Fixed(f.groupValues[1].toInt()), Value.Fixed(f.groupValues[2].toInt())),
-                    Mechanic.GainAbilities(keywords(f.groupValues[3]) ?: return@let))))))
+                val (subtypes, artifact, abilities) = f.groupValues.drop(3)
+                // m13 chunk 03a: Primal Clay: the types a form names are added to its own (CR 205.1b); without "in addition to its other types" they
+                // would replace them (CR 205.1a), which no card says
+                val types = if (subtypes.isEmpty() && artifact.isEmpty()) null else if (m.groupValues[3].isEmpty()) return@let else Mechanic.SetTypes(
+                    add = if (artifact.isEmpty()) listOf(CardType.Creature) else listOf(CardType.Artifact, CardType.Creature),
+                    addSubtypes = if (subtypes.isEmpty()) emptyList() else spmSubtypes(subtypes) ?: return@let)
+                val gained = if (abilities.isEmpty()) null else Mechanic.GainAbilities(keywords(abilities) ?: return@let)
+                Step.If(arcanum.api.Condition.Chose("form", o), then = listOf(Step.Modify(Modification.EntersAs(listOfNotNull(
+                    Mechanic.SetPowerToughness(Value.Fixed(f.groupValues[1].toInt()), Value.Fixed(f.groupValues[2].toInt())), types, gained)))))
             }
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(
                 Modification.AsEnters(listOf(Step.Choose(arcanum.api.Choice.Option(options), bind = "form", chooser = Players.You)) + forms)))),
@@ -23504,7 +23531,13 @@ internal class Sentences(
         // rtr chunk 07: "All creatures get -1/-1 until end of turn."
         Rtr.ALL_GET_UNTIL_EOT.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[2]) ?: return null, ptChange(m.groupValues[3]) ?: return null)),
+            // m13 chunk 03a: Mutilate: "… until end of turn for each Swamp you control." (counted once, as it resolves, CR 608.2h)
+            val per = m.groupValues[4].takeIf { it.isNotEmpty() }?.let { forEachCount(it) ?: return null }
+            fun change(text: String): Value? {
+                if (per == null) return ptChange(text)
+                return when (val n = text.toIntOrNull() ?: return null) { 0 -> Value.Fixed(0); 1 -> per; else -> Value.Times(per, n) }
+            }
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(change(m.groupValues[2]) ?: return null, change(m.groupValues[3]) ?: return null)),
                 Affected.Objects(Objects.Each(filter)), arcanum.api.Duration.EndOfTurn)))
         }
         // rtr chunk 08: "Each creature deals 1 damage to its controller." (each creature a source, all at once, CR 120.3)
@@ -25560,7 +25593,7 @@ internal class Sentences(
         // rtr chunk 07
         val ATTACKS_YOU_OR_PLANESWALKER = Regex("""an? (.+) attacks you( or a planeswalker you control)?""")
         // rtr chunk 08
-        val ALL_GET_UNTIL_EOT = Regex("""All (.+) get ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn\.""") // mh3 chunk 02: X
+        val ALL_GET_UNTIL_EOT = Regex("""All (.+) get ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn(?: for each (.+))?\.""") // mh3 chunk 02: X; m13 chunk 03a: for each
         val EACH_DEALS_TO_ITS_CONTROLLER = Regex("""Each (\w+) deals (\d+) damage to its controller\.""")
         val EXILE_TARGET_AND_SAME_NAME = Regex("""(You may )?([Ee]xile|[Dd]estroy) target (.+) and all (other )?(.+?)( that player controls| its controller controls)? with the same name as that \w+( until (.+?) leaves the battlefield)?\.""") // bro chunk 08: "all tokens that player controls"; rna chunk 06b: "all other nonland permanents", "until this creature leaves the battlefield"
         val NOT_NAMED = Regex("""(.+) not named (.+)""")

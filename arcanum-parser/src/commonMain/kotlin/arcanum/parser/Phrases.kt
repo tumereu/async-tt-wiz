@@ -2277,9 +2277,11 @@ internal object Conditions {
         }
         CARDS_IN_YOUR_GRAVEYARD.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
-            if (m.groupValues[2] == "a single") return Condition.PlayerExists(PlayerFilter.Where(Condition.Exists(ObjectFilter.And(listOf(
+            if (m.groupValues[2] == "a single graveyard") return Condition.PlayerExists(PlayerFilter.Where(Condition.Exists(ObjectFilter.And(listOf(
                 ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Tested)))), atLeast = n)), atLeast = 1)
-            return Condition.Exists(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), atLeast = n)
+            // m13 chunk 03a: Battle of Wits: "you have 200 or more cards in your library" (CR 401.1)
+            val zone = if (m.groupValues[2] == "your library") Zone.Library else Zone.Graveyard
+            return Condition.Exists(ObjectFilter.And(listOf(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.You))), atLeast = n)
         }
         CONTROL_N_OR_MORE.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
@@ -2603,7 +2605,7 @@ internal object Conditions {
     }
     // one chunk 09: also "you have nine or more cards in your graveyard"
     // thb chunk 06b: also "there are ten or more cards in a single graveyard" (any one player's, CR 404.1)
-    private val CARDS_IN_YOUR_GRAVEYARD = Regex("""(?:there are|you have) (\w+) or more cards in (your|a single) graveyard""")
+    private val CARDS_IN_YOUR_GRAVEYARD = Regex("""(?:there are|you have) (\w+) or more cards in (your graveyard|a single graveyard|your library)""")
     private val CONTROL_N_OR_MORE = Regex("""you control (\w+) or more (\w+)""")
     private val CONTROL_N_WITH_DIFFERENT_NAMES = Regex("""you control (\w+) or more (.+) with different (names|powers)""")
     // chunk 26

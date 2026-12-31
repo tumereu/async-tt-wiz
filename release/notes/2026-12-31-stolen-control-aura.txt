@@ -1,0 +1,1 @@
+3: Rules fix: if you take control of an Aura that says "you control enchanted creature", you now get the creature too.

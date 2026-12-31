@@ -421,6 +421,10 @@ object TestCards {
     /** TBL-254 (VCUBE chunk 10): a free creature whose chosen colour every card is in addition to its other colours. */
     val tinter = card("Ember Tinter", "Artifact Creature — Scarecrow", "{0}", "As this creature enters, choose a color.\nAll cards that aren't on " +
         "the battlefield, spells, and permanents are the chosen color in addition to their other colors.", "1", "3")
+    /** STK-023 (problem report JHP5PK): a land whose one choice, a colour, is made as it is played. */
+    val refuge = card("Ember Refuge", "Land", "", "This land enters tapped. As it enters, choose a color.\n{T}: Add one mana of the chosen color.")
+    /** STK-023 (problem report JHP5PK): a spell of one mana with a mode to choose and no targets. */
+    val respite = card("Ember Respite", "Sorcery", "{R}", "Choose one —\n• You gain 2 life.\n• Draw a card.")
     /** A free creature with a trigger of its own when another of its controller's creatures dies (with an Ember Martyr
      * dying: two different triggers, one of a source that has left the battlefield; problem report 3UE2NW). */
     val mourner = card("Ember Mourner", "Creature — Elemental", "{0}", "Whenever another creature you control dies, you gain 1 life.", "1", "1")

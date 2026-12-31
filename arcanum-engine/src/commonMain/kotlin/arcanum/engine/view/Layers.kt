@@ -836,9 +836,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 op.withAll != null -> ColoredWithAll(p.coloredWithAll?.otherwise ?: c.colors, p.coloredWithAll?.by.orEmpty() + op.withAll)
                 else -> p.coloredWithAll?.let { it.copy(otherwise = op.on(it.otherwise)) }
             })
+            // bng chunk 05a, CR 113.11: a keyword it can't have isn't gained, nor are the abilities the keyword stands for
             // cr 19, CR 400.7b: a grant that goes on applying and the static ability it came from give the same ability once
-            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) ||
-                keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
+            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + p.cantHave.fold(op.abilities) { given, kind -> given.without(kind) }
+                .filterNot { keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
             is Op.Lose -> p.copy(chars = c.copy(abilities = when {
                 op.keyword != null && op.quality != null -> (p.controller ?: state.objOrThrow(id).owner).let { controller -> c.abilities.withoutThose { inst ->
                     arcanum.engine.query.KeywordQualities.isOf(board, state, id, controller, inst, op.keyword, op.quality) } }
@@ -1116,9 +1117,6 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         is AbilityOrigin.Printed, is AbilityOrigin.LandType, is AbilityOrigin.Spliced -> true
         else -> false
     }
-
-    private fun AbilityInstance.isKeywordIn(kinds: Set<KeywordKind>): Boolean =
-        kinds.isNotEmpty() && (ability as? Keyword)?.kind in kinds
 
     /** Without keyword [kind] and the abilities of its expansion. */
     private fun List<AbilityInstance>.without(kind: KeywordKind): List<AbilityInstance> = withoutThose { (it.ability as? Keyword)?.kind == kind }

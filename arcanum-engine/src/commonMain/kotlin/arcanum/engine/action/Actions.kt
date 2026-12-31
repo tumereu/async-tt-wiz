@@ -1240,17 +1240,7 @@ internal object Actions {
         // controller is the defending player for it (CR 509.4a); the attacker is blocked (CR 509.1h). Recorded once it is on the
         // battlefield, so "becomes blocked by a creature" sees the creature (CR 509.3d)
         moves.filter { it.blocking != null && it.to == Zone.Battlefield }.forEach { m ->
-            val combat = act.state.combat ?: return@forEach
-            val attacker = combat.attackers.firstOrNull { it.id == m.blocking } ?: return@forEach
-            val moved = all.first { it.before.id == m.id }.after
-            val controller = m.controller ?: act.state.obj(m.id)?.owner
-            val board = act.board()
-            if (controller == null || (attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, board, attacker.target)) != controller) return@forEach
-            // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
-            val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(moved.id, listOf(attacker.id), controller))
-            act.record(Change.Combat(combat, combat.copy(
-                attackers = combat.attackers.map { if (it.id in blocker.attackers) it.copy(blocked = true) else it },
-                blockers = combat.blockers + blocker)))
+            entersBlocking(act, all.first { it.before.id == m.id }.after.id, m.blocking!!, m.controller ?: act.state.obj(m.id)?.owner ?: return@forEach)
         }
         arcanum.engine.room.Rooms.enteredUnlocked(act, all.filter { it.before.zone == Zone.Stack && it.after.zone == Zone.Battlefield }.map { it.after.id })
         // fra: marks it enters with; becoming prepared makes its prepare spell's copy (CR 723.3a, c)
@@ -2265,6 +2255,9 @@ internal object Actions {
         // m14 sweep
         /** As [PlannedMove.attachAmong], for each token. */
         val attachAmong: List<TargetRef> = emptyList(),
+        // bng chunk 05a
+        /** The attacking creature they are created blocking (CR 509.4). */
+        val blocking: ObjectId? = null,
     )
 
     /** The tokens of one [TokenRequest] as they will be created, replacements applied. */
@@ -2330,6 +2323,8 @@ internal object Actions {
         requests.forEachIndexed { i, r -> prepared[i]?.let { tokensAttack(act, cause, it, r.attacking) } }
         act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i, countersBy[o.id].orEmpty()) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
+        // bng chunk 05a: recorded once they are on the battlefield, so "becomes blocked by a creature" sees them (CR 509.3d)
+        requests.forEachIndexed { i, r -> r.blocking?.let { attacker -> prepared[i]?.tokens.orEmpty().forEach { entersBlocking(act, it.id, attacker, it.controller ?: it.owner) } } }
         prepared.forEach { p ->
             p ?: return@forEach
             Replacements.addLinked(act, p.linked)
@@ -2337,6 +2332,18 @@ internal object Actions {
         // CR 715.3a, b, 111.6: a Saga token enters with its lore counters, as a Saga card does
         sagasEnter(act, cause, all.map { it.id })
         return prepared.map { p -> p?.tokens.orEmpty().map { it.id } }
+    }
+
+    /** [id], just put onto the battlefield under [controller]'s control, is blocking [attacking] (CR 509.4, 509.1h), when it can be (CR 509.4a). */
+    private fun entersBlocking(act: Act, id: ObjectId, attacking: ObjectId, controller: PlayerId) {
+        val combat = act.state.combat ?: return
+        val attacker = combat.attackers.firstOrNull { it.id == attacking } ?: return
+        if ((attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, act.board(), attacker.target)) != controller) return
+        // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
+        val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(id, listOf(attacker.id), controller))
+        act.record(Change.Combat(combat, combat.copy(
+            attackers = combat.attackers.map { if (it.id in blocker.attackers) it.copy(blocked = true) else it },
+            blockers = combat.blockers + blocker)))
     }
 
     // cr 55

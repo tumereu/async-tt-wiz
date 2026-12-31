@@ -1030,7 +1030,7 @@ internal object Actions {
                 // fin: "Lands you control enter untapped" (CR 614.1d), in the chosen order with "enters tapped" (CR 616.1e)
                 Modification.EntersUntapped -> if (move.to == Zone.Battlefield) move.copy(tapped = false) else move
                 // trk: "instead it enters tapped and attacking": its controller chooses what it attacks as it enters (CR 508.4)
-                Modification.EntersAttacking -> if (move.to != Zone.Battlefield || move.attacking != null || act.state.combat == null) move
+                Modification.EntersAttacking -> if (move.to != Zone.Battlefield || move.attacking != null || arcanum.engine.combat.Combat.toEnter(act.state) == null) move
                     else move.copy(attacking = arcanum.engine.resolution.Effects.chosenAttackTarget(act, move.controller ?: act.controllerOf(move.id)
                         ?: act.state.obj(move.id)!!.owner, r.source))
                 // fin: transforming and coin flips aren't zone changes
@@ -1221,10 +1221,12 @@ internal object Actions {
         // Put onto the battlefield attacking (CR 508.4): not declared as an attacker. Recorded just before the zone change,
         // so it is attacking as it enters ("if it's attacking", CR 603.4).
         // CR 508.4a: never attacking a player who left the game, or a planeswalker or battle no longer there to be attacked
+        // cr 62, CR 506.3a, b, f: nor when it isn't a creature there, or another player's than the attacking player
         moves.filter { it.attacking != null && it.to == Zone.Battlefield && arcanum.engine.combat.Combat.canEnterAttacking(act, it.attacking!!) }.forEach { m ->
-            val combat = act.state.combat ?: return@forEach
+            val combat = arcanum.engine.combat.Combat.toEnter(act.state) ?: return@forEach
             val after = all.first { it.before.id == m.id }.after.id
-            act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
+            if (!arcanum.engine.combat.Combat.canBeAttacker(scratch, after)) return@forEach
+            act.record(Change.Combat(act.state.combat, arcanum.engine.combat.Combat.withAttackers(combat,
                 listOf(arcanum.engine.combat.Combat.attacker(act.state, act.board(), after, m.attacking!!)))))
         }
         act.record(Change.ZoneChange(placedAsArranged(all, arranged)))
@@ -2196,7 +2198,7 @@ internal object Actions {
 
     // ---- Tapping (CR 701.26)
 
-    fun tap(act: Act, ids: List<ObjectId>, tapped: Boolean, meanings: List<Meaning> = emptyList(), cause: Cause? = null): List<ObjectId> =
+    fun tap(act: Act, ids: List<ObjectId>, tapped: Boolean, meanings: List<Meaning> = emptyList(), cause: Cause? = null): List<ObjectId> = act.recorder.tapsTogether {
         ids.distinct().filter { act.obj(it)?.zone == Zone.Battlefield && act.obj(it)?.tapped != tapped }.filter {
             // msh: "can't become untapped"
             tapped || act.view()[it]?.has { m -> m == Mechanic.CantBecomeUntapped } != true
@@ -2211,6 +2213,7 @@ internal object Actions {
             act.record(Changes.tap(act.state, it, tapped, meanings).let { c ->
                 if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) })
         }
+    }
 
     // reaudit cr 16
     /** CR 800.4b: whether [m] would put its object onto the battlefield or the Stack under the control of a player who has left the game:
@@ -2323,7 +2326,9 @@ internal object Actions {
         val byDefault = requests.singleOrNull()?.let { r -> r.defaultController?.let { p -> all.map { t ->
             if (t.controller == r.controller) t.copy(controller = p) else t } } } ?: all
         val countersBy = prepared.flatMap { it?.countersBy.orEmpty().entries }.associate { it.key to it.value }
-        requests.forEachIndexed { i, r -> prepared[i]?.let { tokensAttack(act, cause, it, r.attacking) } }
+        // cr 62, CR 506.3a, b, f: the tokens as they will exist, each a creature of the attacking player's or not
+        val there by lazy { act.state.deepCopy().also { it.apply(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i) })) } }
+        requests.forEachIndexed { i, r -> prepared[i]?.let { p -> tokensAttack(act, cause, p, r.attacking) { arcanum.engine.combat.Combat.canBeAttacker(there, it) } } }
         act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i, countersBy[o.id].orEmpty()) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
         // bng chunk 05a: recorded once they are on the battlefield, so "becomes blocked by a creature" sees them (CR 509.3d)
@@ -2356,16 +2361,15 @@ internal object Actions {
      * ([arcanum.engine.combat.Combat.canEnterAttacking]); not declared as attackers. Recorded just before the tokens are created, as for a card
      * ([commitMoves]), so each is attacking as it enters ("if it's attacking", CR 603.4, 702.190b).
      */
-    private fun tokensAttack(act: Act, cause: Cause, prepared: PreparedTokens, attacking: ((PlayerId) -> TargetRef?)?) {
-        if (act.state.combat == null) return
+    private fun tokensAttack(act: Act, cause: Cause, prepared: PreparedTokens, attacking: ((PlayerId) -> TargetRef?)?, canBeAttacker: (ObjectId) -> Boolean) {
+        val combat = arcanum.engine.combat.Combat.toEnter(act.state) ?: return
         fun attack(token: GameObject, target: (PlayerId) -> TargetRef?): arcanum.engine.state.Attacker? =
-            target(token.controller ?: token.owner)?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }
+            if (!canBeAttacker(token.id)) null else target(token.controller ?: token.owner)?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }
                 ?.let { arcanum.engine.combat.Combat.attacker(act.state, act.board(), token.id, it) }
         val attackers = prepared.tokens.filter { it.id in prepared.entersAttacking }
             .mapNotNull { t -> attack(t) { arcanum.engine.resolution.Effects.chosenAttackTarget(act, it, cause.source) } } +
             (if (attacking == null) emptyList() else prepared.tokens.filter { it.id !in prepared.entersAttacking }.mapNotNull { attack(it, attacking) })
-        val combat = act.state.combat
-        if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
+        if (attackers.isNotEmpty()) act.record(Change.Combat(act.state.combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
     }
 
     // cr 48
@@ -2430,7 +2434,7 @@ internal object Actions {
                 is Modification.EntersAs -> now.copy(entersAs = now.entersAs + mod.mechanics)
                 is Modification.EntersWithAbilities -> now.copy(entersAs = now.entersAs + Mechanic.GainAbilities(mod.abilities))
                 // trk: "instead it enters tapped and attacking" (CR 508.4): chosen as the tokens are created
-                Modification.EntersAttacking -> now.copy(attacking = now.attacking || act.state.combat != null)
+                Modification.EntersAttacking -> now.copy(attacking = now.attacking || arcanum.engine.combat.Combat.toEnter(act.state) != null)
                 // cr 03: "as enters" steps of its own (tribute: an opponent chosen may put counters on it, CR 702.104a, 614.12), run as for a
                 // card entering: what they give it (tapped, counters, marks, what was chosen, abilities and effects as it enters) is its
                 is Modification.AsEnters -> {
@@ -2761,12 +2765,12 @@ internal object Actions {
     }
 
     /** The values a token that's a copy of [id] gets (CR 707.2): as it is, or as it last existed if it has left its zone or the
-     * instructions being run moved it from the battlefield ("destroy it … create a token that's a copy of it", CR 608.2h). */
-    private fun copiedForToken(act: Act, id: ObjectId): arcanum.engine.state.CopiableValues? {
+     * instructions being run moved it from the battlefield ("destroy it … create a token that's a copy of it", CR 608.2h), unless [asCard]. */
+    private fun copiedForToken(act: Act, id: ObjectId, asCard: Boolean = false): arcanum.engine.state.CopiableValues? {
         val copiable = arcanum.engine.view.Copiable(act.state)
         if (act.state.obj(id) == null && id !in act.state.stackItems) return copiable.lastKnownForToken(id) ?: copiable.forToken(id)
         val item = act.recorder.by?.item
-        if (item == null || act.state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack }) return copiable.forToken(id)
+        if (asCard || item == null || act.state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack }) return copiable.forToken(id)
         val log = act.state.log
         // the move that made it, looked for only since the instructions' Stack item was put on the Stack
         for (i in log.indices.reversed()) {
@@ -2800,15 +2804,15 @@ internal object Actions {
             val back = arcanum.api.PredefinedTokens.back(spec.name)
             if (back == null) arcanum.engine.state.CopiableValues.of(front) else arcanum.engine.state.CopiableValues(arcanum.api.Layout.Transform, listOf(front, back))
         }
-        is arcanum.api.TokenSpec.CopyOf -> e.objects(spec.objects).firstOrNull()?.let { copyValues(act, e, it, spec.except) }
+        is arcanum.api.TokenSpec.CopyOf -> e.objects(spec.objects).firstOrNull()?.let { copyValues(act, e, it, spec) }
     }
 
-    /** [tokenValues] of a token that's a copy of [of] with the exceptions [except]; null when there is none to create. */
-    fun copyValues(act: Act, e: Evaluator, of: ObjectId, except: List<CopyException>): arcanum.engine.state.CopiableValues? {
-        val values = copiedForToken(act, of)?.takeIf { v -> v.faces.isNotEmpty() }
+    /** [tokenValues] of a token that's a copy of [of], one of [spec]'s objects; null when there is none to create. */
+    fun copyValues(act: Act, e: Evaluator, of: ObjectId, spec: arcanum.api.TokenSpec.CopyOf): arcanum.engine.state.CopiableValues? {
+        val values = copiedForToken(act, of, spec.asCard)?.takeIf { v -> v.faces.isNotEmpty() }
             ?: e.characteristics(of)?.let { c -> arcanum.engine.state.CopiableValues.of(FaceDefinition(c.name ?: "Copy", c.manaCost, c.colors,
                 c.supertypes, c.types, c.subtypes, c.power?.let { arcanum.api.PrintedNumber.Fixed(it) }, c.toughness?.let { arcanum.api.PrintedNumber.Fixed(it) }, identity = c.identity)) }
-        return values?.let { arcanum.engine.view.Copiable.exceptions(it, except) }?.takeUnless { v ->
+        return values?.let { arcanum.engine.view.Copiable.exceptions(it, spec.except) }?.takeUnless { v ->
             // cr 60, CR 111.5, 304.4, 307.4: nor is one created that would be a copy of an instant or sorcery card
             v.faces.getOrNull(v.up)?.types.orEmpty().any { it == CardType.Instant || it == CardType.Sorcery } }
     }

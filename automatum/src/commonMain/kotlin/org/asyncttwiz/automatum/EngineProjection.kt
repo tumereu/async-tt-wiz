@@ -291,7 +291,8 @@ object EngineProjection {
     /** The combat lanes: the engine's combat (a pair per attacker, blockers in the pair of the first attacker they block,
      * also blocking the others' pairs, CMB-031), else the attack staged before it is declared. */
     private fun combat(state: GameState, table: TableState, game: String): CombatArea? {
-        val combat = state.combat
+        // While attackers are declared, the attack staged: what was put onto the battlefield attacking before that (CR 508.4) is in its lane again after it
+        val combat = state.combat?.takeUnless { it.undeclared && state.turn.step == arcanum.api.TurnStep.DeclareAttackers }
         fun card(id: ObjectId) = (id as? ObjectId.Card)?.card?.value
         fun target(t: TargetRef) = ((t as? TargetRef.Object)?.id as? ObjectId.Card)?.card?.value
         if (combat != null) {

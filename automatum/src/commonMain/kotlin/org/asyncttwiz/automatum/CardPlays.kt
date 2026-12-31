@@ -313,7 +313,7 @@ class CardPlays private constructor(
         /** CMB-047 (owner, 2026-12-01): the declaration under way while nobody holds priority (CR 508.1, 509.1), or null. */
         private fun declaring(state: GameState): CardPlay.Declaring? = when {
             state.priority.holder != null -> null
-            state.turn.step == arcanum.api.TurnStep.DeclareAttackers && state.combat == null -> CardPlay.Declaring.Attackers
+            state.turn.step == arcanum.api.TurnStep.DeclareAttackers && !state.attackersDeclared -> CardPlay.Declaring.Attackers
             state.turn.step == arcanum.api.TurnStep.DeclareBlockers && state.combat?.let { !it.blocksDecided && it.attackers.isNotEmpty() } == true ->
                 CardPlay.Declaring.Blockers
             else -> null

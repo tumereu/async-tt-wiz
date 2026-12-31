@@ -185,7 +185,7 @@ data class PlayerControl(val player: PlayerId, val controller: PlayerId, val com
 data class PriorityState(val holder: PlayerId?, val passes: Int = 0)
 
 /** The current combat (CR 506): attacking creatures and what they attack, blockers and what they block. It exists from
- * the declaration of attackers (CR 508.1) to the end of combat (CR 511.3). */
+ * the declaration of attackers (CR 508.1), or a creature put onto the battlefield attacking before it (CR 508.4), to the end of combat (CR 511.3). */
 @Serializable
 data class CombatState(
     val attackers: List<Attacker> = emptyList(),
@@ -208,6 +208,9 @@ data class CombatState(
     /** Creatures whose controller declined to pay their cost to block when another player chose that they block
      * ([arcanum.api.Mechanic.YouChooseTheirBlocks], CR 509.1c, d): they can't be chosen again in this combat. */
     val blockCostsDeclined: List<ObjectId> = emptyList(),
+    // cr 62
+    /** Attackers are yet to be declared: the [attackers] so far were put onto the battlefield attacking in the beginning of combat step (CR 506.1, 508.4). */
+    val undeclared: Boolean = false,
 ) {
     /** [id] is a blocking creature (CR 509.1g), also once each creature it blocked has left combat. */
     internal fun isBlocking(id: ObjectId): Boolean = blockers.any { it.id == id }

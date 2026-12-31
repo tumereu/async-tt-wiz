@@ -321,7 +321,8 @@ internal object Steps {
         if (scope.batch != null) return block()
         val batch = mutableListOf<Batched>()
         scope.batch = batch
-        try { block() } finally { scope.batch = null }
+        // cr 62: what the players tap or untap meanwhile becomes so together (CR 608.2f, 603.2c)
+        try { scope.act.recorder.tapsTogether(block) } finally { scope.batch = null }
         flush(scope.act, scope.cause, batch)
     }
 
@@ -413,9 +414,12 @@ internal object Steps {
             val rest = step.steps.drop(creating.size + putting.size)
             // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it
             val first = rest.firstOrNull()?.let { s -> scopes.map { Effects.asResolvesNow(it, s) } }.orEmpty()
-            if (rest.isNotEmpty()) scopes.forEachIndexed { i, sc ->
+            fun eachInTurn() = scopes.forEachIndexed { i, sc ->
                 if (!gone(sc, step)) askingFor(sc, step.bind, scopes) { run(sc, listOf(first[i]) + rest.drop(1)) }
             }
+            // cr 62, CR 608.2f, 603.2c: tapping or untapping each is done to all of them at once
+            if (rest.singleOrNull().let { it is Step.Do && (it.effect is Effect.Tap || it.effect is Effect.Untap) }) scope.act.recorder.tapsTogether(::eachInTurn)
+            else if (rest.isNotEmpty()) eachInTurn()
         }
         // Names bound inside the loop become the group of all of them (CR 608.2c)
         var merged = outer

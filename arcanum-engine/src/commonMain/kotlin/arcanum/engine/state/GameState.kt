@@ -74,6 +74,9 @@ data class GameState internal constructor(
     val turn: TurnState get() = _turn
     val priority: PriorityState get() = _priority
     val combat: CombatState? get() = _combat
+    // cr 62
+    /** Whether attackers were declared this combat (CR 508.1), none perhaps: [combat] may exist before that ([CombatState.undeclared]). */
+    val attackersDeclared: Boolean get() = _combat?.undeclared == false
     /** The states of the game the engine codes by hand ([GameStatus]: day and night), in key order. */
     val statuses: List<GameStatus> get() = _statuses
     /** Tagged events (D33): every applied event change with its turn number. Questions about "this turn" and "last

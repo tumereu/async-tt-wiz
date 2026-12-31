@@ -446,8 +446,34 @@ internal object Legality {
         val (board, spell) = asFace() ?: (snap to card)
         val flash = board.view[spell]?.characteristics?.hasKeyword(Keyword.Flash) == true || ownConditionalFlash(board, player, spell)
         // cr 47: its own "as though it had flash if …" is judged for the caster on that spell ([ownAsThoughFlash])
-        return instantSpeed(board, player, spell, types, flash, alternative, someX = choosesX) || spell != card && cardAsThoughFlash(snap, card)
+        return instantSpeed(board, player, spell, types, flash, alternative, someX = choosesX) ||
+            spell != card && (cardAsThoughFlash(snap, card) || beginsWithOwnFlash(snap, player, card) { board to spell })
     }
+
+    // cr 62
+    /** CR 601.3d: whether [player] may begin to cast [card] as though it had flash by the own words of the [spell] it is cast as, whatever is announced for it: "has
+     * flash" or "you may cast this spell as though it had flash" under a condition met now, on [snap], with the card still where it is ("if you have seven or
+     * more cards in hand"). Such a cast goes on when the condition stops being met (CR 601.6a). A condition on X is judged as proposed ([flashLostAsProposed]). */
+    private fun beginsWithOwnFlash(snap: Snapshot, player: PlayerId, card: ObjectId, spell: () -> Pair<Snapshot, ObjectId>): Boolean {
+        if (snap.state.obj(card)?.definition?.faces.orEmpty().none { f -> f.abilities.any(::givesFlash) }) return false
+        val (board, id) = spell()
+        val eval = snap.evaluator(player, self = card)
+        return board.view[id]?.characteristics?.abilities.orEmpty().any { inst ->
+            val static = inst.ability as? Ability.Static ?: return@any false
+            static.affects == arcanum.api.Affected.Objects(arcanum.api.Objects.Self) &&
+                static.mechanics.any { m -> m == Mechanic.InstantSpeed || m is Mechanic.GainAbilities && Keyword.Flash in m.abilities } &&
+                static.condition?.let { !readsX(it) && eval.holds(it) } ?: true
+        }
+    }
+
+    private fun readsX(condition: arcanum.api.Condition): Boolean =
+        Costs.readsX(FORMAT.encodeToString(arcanum.api.Condition.serializer(), condition))
+
+    private val FORMAT = kotlinx.serialization.json.Json
+
+    /** [Announced.Spell.cardAsThoughFlash][arcanum.engine.decision.Announced.Spell.cardAsThoughFlash] of [card] as [way] begins its cast. */
+    fun begunAsThoughFlash(snap: Snapshot, player: PlayerId, card: ObjectId, way: arcanum.engine.input.CastWay, face: Int, faceDown: Boolean): Boolean =
+        cardAsThoughFlash(snap, card) || !faceDown && beginsWithOwnFlash(snap, player, card) { (if (way.fused) null else asFace(snap, player, card, face)) ?: (snap to card) }
 
     private fun grantsFlash(m: Mechanic): Boolean = m is Mechanic.GainAbilities && Keyword.Flash in m.abilities
 
@@ -554,7 +580,7 @@ internal object Legality {
         snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
 
     /** Whether the spell [plan] proposes was begun with an effect that lets it be cast as though it had flash whatever is announced for it: the
-     * permission it is cast with, or one about the card itself. */
+     * permission it is cast with, or one about the card itself; cr 62: or its own words, their condition met then (CR 601.6a). */
     private fun begunAsThoughFlash(plan: Plan): Boolean =
         plan.permission?.first?.asThoughFlash == true || (plan.c.what as? arcanum.engine.decision.Announced.Spell)?.cardAsThoughFlash == true
 

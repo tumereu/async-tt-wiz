@@ -87,6 +87,8 @@ internal object CombatRules {
         if (view == null || !onBattlefield(snap, id) || !creature(snap, id) || snap.board.controller(id) != player) return Unable.Otherwise
         if (o.tapped) return Unable.Tapped
         if (view.characteristics?.isType(CardType.Battle) == true) return Unable.Otherwise
+        // cr 62: it was put onto the battlefield attacking already (CR 508.4)
+        if (!snap.state.attackersDeclared && snap.state.combat?.attackers.orEmpty().any { it.id == id }) return Unable.Otherwise
         if (view.summoningSick && !view.has { it == Mechanic.IgnoresSummoningSickness }) return Unable.NewThisTurn
         if (target != null && target !in attackTargets(snap, player)) return Unable.Otherwise
         val despiteDefender = view.has { it == Mechanic.CanAttackDespiteDefender }

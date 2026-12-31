@@ -115,7 +115,7 @@ fun DivisionRows(draft: DivisionDraft, play: TableBoard, names: Map<String, Stri
                     }
                 }
             }
-            Text(draft.refusal ?: divisionHint(draft, division.trampleTo?.let { refName(play, names, it) }), Modifier.weight(1f),
+            Text(draft.refusal ?: divisionHint(draft, division.trampleTo?.takeUnless { division.pastOnlyUnblocked }?.let { refName(play, names, it) }), Modifier.weight(1f),
                 fontSize = 11.sp, lineHeight = 13.sp,
                 maxLines = 2, color = if (draft.refusal != null) PreviewRed else Color(0xff4b5a5f))
         }
@@ -197,7 +197,8 @@ fun lethal(play: TableBoard, division: DamageDivision, ref: MtgRef, amount: Int)
 /**
  * CMB-033 (owner playtest 2026-11-06): with trample, what tramples over as a compact chip on the panel's bottom line
  * ("Tramples 2 → Bob" with the defender's round avatar, or the planeswalker's or battle's tiny art), red with ☠ when it is
- * lethal to them, grey when not. Nothing to choose: it is what the creatures don't get.
+ * lethal to them, grey when not. Nothing to choose: it is what the creatures don't get. CMB-109: "Past the blockers 2 → Bob" when it
+ * gets there only as though the attacker weren't blocked: that isn't trampling.
  */
 @Composable
 fun TrampleChip(draft: DivisionDraft, play: TableBoard, names: Map<String, String>) {
@@ -206,13 +207,14 @@ fun TrampleChip(draft: DivisionDraft, play: TableBoard, names: Map<String, Strin
     val amount = draft.shares[target] ?: 0
     val lethal = lethal(play, division, target, amount)
     val name = refName(play, names, target)
+    val how = if (division.pastOnlyUnblocked) "Past the blockers" else "Tramples"
     val ink = if (lethal) Color.White else Color(0xff37474f)
     Row(Modifier.heightIn(min = 30.dp).background(if (lethal) PreviewRed else Color(0xffe3e7e9), RoundedCornerShape(50))
         .padding(start = 10.dp, end = 4.dp).semantics(mergeDescendants = true) {
-            contentDescription = "Tramples $amount to $name"; if (lethal) stateDescription = "lethal" },
+            contentDescription = "$how $amount to $name"; if (lethal) stateDescription = "lethal" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         if (lethal) Text("☠", color = ink, fontSize = 12.sp, lineHeight = 14.sp)
-        Text("Tramples", color = ink, fontSize = 12.sp, lineHeight = 14.sp)
+        Text(how, color = ink, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1)
         Text("$amount", color = ink, fontSize = 15.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
         Text("→", color = ink, fontSize = 13.sp, lineHeight = 15.sp)
         when (target) {

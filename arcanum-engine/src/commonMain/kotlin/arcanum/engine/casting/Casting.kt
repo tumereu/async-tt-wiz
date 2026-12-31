@@ -184,7 +184,7 @@ internal object Casting {
             alternativeAsCast = alternative?.second,
             permissionKeyword = (permitted?.first?.ability as? arcanum.engine.view.AbilityOrigin.Expansion)?.root?.let { root ->
                 (snap.view[input.card]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.ability as? arcanum.api.Keyword)?.kind },
-            cardAsThoughFlash = Legality.cardAsThoughFlash(snap, input.card)), AnnounceStage.Modes,
+            cardAsThoughFlash = Legality.begunAsThoughFlash(snap, input.player, input.card, way, face, faceDown)), AnnounceStage.Modes,
             Choices(names = names, modes = if (way.fused) listOf(0, 1) else emptyList(), from = o.zone))
         return advance(recorder, c, start)
     }

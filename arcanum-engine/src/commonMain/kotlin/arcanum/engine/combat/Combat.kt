@@ -53,6 +53,19 @@ internal object Combat {
         return attack?.takeIf { !it.targetRemoved }?.target
     }
 
+    // cr 62
+    /** The combat a creature may be put onto the battlefield attacking in (CR 508.4): the current one, or, in the combat phase before attackers are declared, a new one
+     * they are yet to be declared in; null outside the combat phase. */
+    fun toEnter(s: GameState): CombatState? = s.combat ?:
+        CombatState(undeclared = true).takeIf { s.turn.step == TurnStep.BeginningOfCombat || s.turn.step == TurnStep.DeclareAttackers }
+
+    /** CR 506.3, 506.3a, b, f: whether [id], as it is on the battlefield of [s], can be an attacking creature: a creature that isn't a battle too, controlled by
+     * the attacking player. */
+    fun canBeAttacker(s: GameState, id: ObjectId): Boolean {
+        val o = Snapshot(s).view[id] ?: return false
+        return o.controller == s.turn.active && o.characteristics?.let { it.isType(CardType.Creature) && !it.isType(CardType.Battle) } == true
+    }
+
     // cr 34
     /** CR 508.4a, b: whether a creature may enter, or be made, attacking [target]: a player still in the game, a planeswalker a defending player controls or
      * a battle one protects; else it is never an attacking creature. */
@@ -73,7 +86,7 @@ internal object Combat {
 
     /** Whether the game waits for attackers or blockers to be declared (CR 508.1, 509.1). */
     fun waitingForDeclaration(s: GameState): Boolean = when (s.turn.step) {
-        TurnStep.DeclareAttackers -> s.combat == null
+        TurnStep.DeclareAttackers -> !s.attackersDeclared
         TurnStep.DeclareBlockers -> s.combat != null && pendingDefenders(Snapshot(s)).isNotEmpty()
         else -> false
     }
@@ -108,13 +121,13 @@ internal object Combat {
     fun beginDeclareAttackers(recorder: Recorder) {
         val s = recorder.state
         if (!CombatRules.anyAttacker(Snapshot(s), s.turn.active)) {
-            recorder.record(Change.Combat(s.combat, CombatState(), listOf(Meaning.AttackersDeclared)))
+            recorder.record(Change.Combat(s.combat, s.combat?.copy(undeclared = false) ?: CombatState(), listOf(Meaning.AttackersDeclared)))
         }
     }
 
     fun declareAttackers(recorder: Recorder, input: Input.DeclareAttackers): Progress {
         val s = recorder.state
-        require(s.turn.step == TurnStep.DeclareAttackers && s.combat == null) { "Attackers are declared at the start of the declare attackers step" }
+        require(s.turn.step == TurnStep.DeclareAttackers && !s.attackersDeclared) { "Attackers are declared at the start of the declare attackers step" }
         require(input.player == s.turn.active) { "Only the active player declares attackers (CR 508.1)" }
         val snap = Snapshot(s)
         CombatRules.illegalAttack(snap, input.player, input.attacks)?.let { throw IllegalArgumentException("Illegal attack: $it") }
@@ -124,7 +137,7 @@ internal object Combat {
             require(CombatRules.canPayToAttack(snap, input.player, input.attacks)) { "Illegal attack: the cost to attack can't be paid (CR 508.1d)" }
             return arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.DeclareAttackers(input.attacks, controller = input.player))
         }
-        attack(recorder.state, recorder::record, input.attacks)
+        attack(recorder, input.attacks)
         return Progress.Done
     }
 
@@ -156,21 +169,22 @@ internal object Combat {
         arcanum.engine.trigger.Triggers.addWaiting(act.recorder, linked)
     }
 
-    /** CR 508.1f, k: [attacks] become attacking creatures, tapped unless they have vigilance; [record] makes each change. */
-    fun attack(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
-        tapForAttack(state, record, attacks)
-        becomeAttacking(state, record, attacks)
+    /** CR 508.1f, k: [attacks] become attacking creatures, tapped unless they have vigilance. */
+    fun attack(recorder: Recorder, attacks: List<arcanum.engine.input.Attack>) {
+        tapForAttack(recorder, attacks)
+        becomeAttacking(recorder.state, recorder::record, attacks)
     }
 
     /** CR 508.1f: the chosen attackers without vigilance become tapped; CR 508.1g, j, 702.154a: the creatures enlisted are
      * tapped as the optional cost to attack. Done before the other costs to attack are paid ([payCosts]), so none of them taps
      * for mana towards those costs ([CombatRules.tappedByAttack]). */
-    fun tapForAttack(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
+    fun tapForAttack(recorder: Recorder, attacks: List<arcanum.engine.input.Attack>) {
         // rna: an attacker is tapped because it is declared ("if it isn't being declared as an attacker"); an enlisted creature as a cost
         val attackers = attacks.map { it.attacker }.toSet()
-        CombatRules.tappedByAttack(Snapshot(state), attacks).forEach {
-            record(Changes.tap(state, it, meanings = if (it in attackers) listOf(Meaning.DeclaredAsAttacker) else emptyList()))
-        }
+        val (declared, enlisted) = CombatRules.tappedByAttack(Snapshot(recorder.state), attacks).partition { it in attackers }
+        // cr 62, CR 508.1f, 603.2c: the attackers become tapped together, as one event
+        recorder.tapsTogether { declared.forEach { recorder.record(Changes.tap(recorder.state, it, meanings = listOf(Meaning.DeclaredAsAttacker))) } }
+        enlisted.forEach { recorder.record(Changes.tap(recorder.state, it)) }
     }
 
     /** CR 508.1k: [attacks] become attacking creatures, once [tapForAttack] has tapped them and the costs are paid ([state] is the
@@ -180,8 +194,10 @@ internal object Combat {
         // CR 508.1k: they become attacking creatures: each one the active player still controls, not one that left to pay a cost to attack (CR 508.1j)
         val board = Snapshot(state).board
         val still = attacks.filter { onBattlefield(state, it.attacker) && board.controller(it.attacker) == state.turn.active }
-        record(Change.Combat(null, CombatState(attackers = still.map { a -> attacker(state, board, a.attacker, a.target, a.band) },
-            hadAttackers = attacks.isNotEmpty()), listOf(Meaning.AttackersDeclared)))
+        // cr 62, CR 508.4: beside those already attacking, put onto the battlefield so in the beginning of combat step
+        val combat = state.combat
+        record(Change.Combat(combat, CombatState(attackers = combat?.attackers.orEmpty() + still.map { a -> attacker(state, board, a.attacker, a.target, a.band) },
+            hadAttackers = combat?.hadAttackers == true || attacks.isNotEmpty()), listOf(Meaning.AttackersDeclared)))
         // afr pack tactics ("if you attacked with creatures with total power 6 or greater this combat") reads their power as
         // declared: from the view of the game now, the one the attack triggers were just detected in (no extra layer run)
         val view = Snapshot(state).view
@@ -251,8 +267,10 @@ internal object Combat {
     fun block(state: GameState, record: (Change) -> Unit, player: PlayerId, blocks: List<arcanum.engine.input.Block>) {
         val snap = Snapshot(state)
         val combat = state.combat!!
+        // cr 62, CR 509.1g: each chosen creature the player still controls, not one that left to pay a cost to block (CR 509.1f)
+        val still = blocks.filter { onBattlefield(state, it.blocker) && snap.board.controller(it.blocker) == player }
         // CR 702.22h: blocking a member of a band blocks the whole band
-        val blockers = blocks.groupBy { it.blocker }.map { (b, bs) -> Banding.blocks(combat, Blocker(b, bs.map { it.attacker }, player)) }
+        val blockers = still.groupBy { it.blocker }.map { (b, bs) -> Banding.blocks(combat, Blocker(b, bs.map { it.attacker }, player)) }
         // CR 509.1g: they become blocking creatures; CR 509.1h: with the last declaration, attackers become blocked or
         // unblocked in the same event, so triggers on it see the final state (CR 509.3c, 509.3g)
         val blocked = blockers.flatMap { it.attackers }.toSet()

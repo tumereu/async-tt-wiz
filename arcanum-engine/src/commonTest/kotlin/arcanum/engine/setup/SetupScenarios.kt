@@ -115,7 +115,7 @@ internal fun Scenario.playTurn(attack: Boolean = false, cast: Boolean = true) {
         allPass()
     }
     playUntil(TurnStep.DeclareAttackers, number)
-    if (state.combat == null && state.turn.step == TurnStep.DeclareAttackers) {
+    if (!state.attackersDeclared && state.turn.step == TurnStep.DeclareAttackers) {
         val attacks = if (!attack) emptyList() else
             Engine.options(state, me).filterIsInstance<Input.DeclareAttackers>().flatMap { it.attacks }.distinctBy { it.attacker }
         perform(Input.DeclareAttackers(me, attacks))

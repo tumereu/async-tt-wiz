@@ -13932,6 +13932,7 @@ internal class Sentences(
     /** Sentences that change the step before them ("If this spell was kicked, it deals 4 damage instead.", "It can't be
      * regenerated."). */
     private fun modify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        copyOfTheCardExiled(sentence, steps, context)?.let { return it }
         neoModify(sentence, steps)?.let { return it } // neo
         momModify(sentence, steps, context)?.let { return it } // mom
         otjModify(sentence, steps, context)?.let { return it } // otj
@@ -15945,6 +15946,22 @@ internal class Sentences(
             else -> false
         }
         return if (elsewhere(filter)) Objects.Bound(bound) else Objects.Where(Objects.Bound(bound), ObjectFilter.Category(arcanum.api.ObjectCategory.Card))
+    }
+
+    /** cr 62: "Exile target land. Create a token that's a copy of that card.": a permanent exiled from the battlefield is copied as the card it became in
+     * exile, a double-faced one's front face (CR 109.2, 400.7, 712.8a), not as the permanent it was. */
+    private fun copyOfTheCardExiled(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        if (" copy of that card" !in sentence || !Inr.CREATE_COPY_OF_THAT.matches(sentence)) return null
+        val target = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Exile && it.postBind == null }?.objects as? Objects.Target ?: return null
+        val filter = (context.targets.find { it.name == target.slot }?.what as? TargetKind.Objects)?.filter ?: return null
+        if (zoneNamed(filter).let { it != null && it != Zone.Battlefield } || filter is ObjectFilter.Or) return null
+        val before = context.it
+        context.it = Objects.Bound("exiled")
+        val created = effect(sentence, context)
+        val copy = ((created?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken)
+        val spec = (copy?.token as? arcanum.api.TokenSpec.CopyOf)?.takeIf { it.objects == Objects.Bound("exiled") }
+        if (copy == null || spec == null) { context.it = before; return null }
+        return akhNameLastExile(steps)!! + Step.Do(copy.copy(token = spec.copy(asCard = true)))
     }
 
     private fun zoneNamed(filter: ObjectFilter): Zone? = when (filter) {

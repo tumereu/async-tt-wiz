@@ -602,7 +602,7 @@ internal object Options {
     private fun declarations(snap: Snapshot, player: PlayerId): List<Input> {
         val s = snap.state
         return when {
-            s.combat == null -> {
+            !s.attackersDeclared -> {
                 if (player != s.turn.active) return emptyList()
                 val targets = CombatRules.attackTargets(snap, player)
                 // CR 508.1d: from the least that obeys the requirements (none without any), one more attacker, another

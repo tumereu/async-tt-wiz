@@ -665,7 +665,8 @@ internal object Steps {
         } catch (n: arcanum.engine.action.NeedDecision) {
             return waiting(n)
         }
-        allowed.forEach { id ->
+        // cr 62, CR 502.3, 603.2c: they untap simultaneously, as one event
+        recorder.countersTogether { recorder.tapsTogether { allowed.forEach { id ->
             val o = recorder.state.obj(id) ?: return@forEach
             // ltr chunk 03: "remove a +1/+1 counter from it instead. If you do, untap it." (CR 614.1a; without one it stays tapped);
             // reaudit cr 01: only "during your untap step"; cr 47: "untap it" is replaced in turn by the next such effect (CR 616.1f)
@@ -679,7 +680,7 @@ internal object Steps {
             } else {
                 recorder.record(Changes.tap(recorder.state, id, tapped = false))
             }
-        }
+        } } }
         return Progress.Done
     }
 

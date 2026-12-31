@@ -7644,12 +7644,17 @@ internal class Sentences(
         // chunk 10h: a requirement on every such creature while the turn lasts (CR 509.1c, 611.2c), and who chooses their blocks (CR 509.1a): said
         // only of all the creatures of the players named, so that one player chooses a whole declaration
         Frf.CREATURES_BLOCK_THIS_TURN_IF_ABLE.matchEntire(sentence)?.let { m ->
-            val group = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
+            val group = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }.removePrefix("each ")) ?: return@let
             val block = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustBlock(ObjectFilter.Any)), Affected.Objects(Objects.Each(group)), arcanum.api.Duration.EndOfTurn))
             if (m.groupValues[2].isEmpty()) return listOf(block)
             if (group != Filters.noun("creatures your opponents control")) return null
             return listOf(block, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.YouChooseTheirBlocks), Affected.Players(Players.Each(PlayerFilter.Opponent)),
                 arcanum.api.Duration.EndOfTurn)))
+        }
+        // m13 chunk 02a: every player's declaration of blockers (CR 509.1a, 802.4): no creature is made to block, so the chooser may also leave all out
+        Frf.YOU_CHOOSE_WHICH_CREATURES_BLOCK.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.YouChooseTheirBlocks), Affected.Players(Players.Each(PlayerFilter.Any)),
+                if (m.groupValues[1] == "combat") arcanum.api.Duration.EndOfCombat else arcanum.api.Duration.EndOfTurn)))
         }
         // chunk 01: Cloudform: no duration, so for as long as it stays (CR 611.2a); still an enchantment (CR 205.3h)
         Frf.BECOMES_AN_AURA.matchEntire(sentence)?.takeIf { m ->

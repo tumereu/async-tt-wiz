@@ -1952,6 +1952,11 @@ internal object Conditions {
         // trk chunk 08: "this spell is the first spell you've cast this game": judged as it is cast, counting itself (CR 601.2i)
         if (text == "this spell is the first spell you've cast this game")
             return Condition.AsCast(Condition.Compare(Value.SpellsCastThisGame(Players.You), arcanum.api.Comparison.Equal, Value.Fixed(1)))
+        // m13 chunk 02a: Vampire Nocturnus: "the top card of your library is black", "… is a creature card": whichever card is on top now (CR 611.3a), and
+        // no card at all is neither
+        M13.TOP_CARD_OF_YOUR_LIBRARY_IS.matchEntire(text)?.let { m ->
+            return Condition.ObjectMatches(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), Filters.searchedCard(m.groupValues[1]) ?: return@let)
+        }
         // akh chunk 06: Approach of the Second Sun: "this spell was cast from your hand and you've cast another spell named Approach of the Second Sun
         // this game" (another: besides this one, counted as its casting finished, CR 601.2i; one countered or cast from anywhere counts too)
         Akh.CAST_FROM_HAND_AND_ANOTHER_NAMED.matchEntire(text)?.let { m ->

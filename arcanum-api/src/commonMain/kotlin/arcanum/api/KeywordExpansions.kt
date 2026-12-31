@@ -236,7 +236,8 @@ object KeywordExpansions {
             instead = Instructions(steps = listOf(
                 Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile), postBind = "rebound")),
                 Step.Do(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.Upkeep, PlayerFilter.You)),
-                    Instructions(steps = listOf(Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("rebound"), withoutPaying = true, how = PlayKind.Cast, caster = Players.You))), player = Players.You))))))))),
+                    Instructions(steps = listOf(Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("rebound"), withoutPaying = true, how = PlayKind.Cast, caster = Players.You))), player = Players.You))),
+                    text = "At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.")))))),
             // xln fixes: "If this spell was cast from your hand" (CR 702.88a): its controller's, not an opponent's (CR 400.3)
             condition = Condition.CastFrom(Zone.Hand, of = Objects.Self, owner = PlayerFilter.You), affects = Affected.Objects(Objects.Self)))
         // CR 702.147a: "This creature can't block" and "When this creature attacks, sacrifice it at end of combat."
@@ -244,7 +245,7 @@ object KeywordExpansions {
             Ability.Static(listOf(Mechanic.CantBlock(attackers = ObjectFilter.Any)), affects = Affected.Objects(Objects.Self)),
             Ability.Triggered(Trigger.On(EventPattern.Attack(ObjectFilter.Is(Objects.Self))),
                 steps(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.EndOfCombat, whose = PlayerFilter.Any)),
-                    steps(Effect.Sacrifice(Objects.Self, by = Players.You))))))
+                    steps(Effect.Sacrifice(Objects.Self, by = Players.You)), text = "Sacrifice this creature at end of combat."))))
         // CR 702.124a, k: deck construction in Commander only
         Keyword.Partner, Keyword.ChooseABackground -> emptyList()
         // CR 702.28b: can't be blocked by creatures without shadow, and can block only creatures with shadow
@@ -312,7 +313,8 @@ object KeywordExpansions {
             // cr 28, CR 608.3g: a delayed trigger the spell's static ability creates as the permanent enters, a token its copy becomes too, whatever
             // abilities the permanent will have
             Ability.Static(listOf(Mechanic.DelayedTriggerAsEnters(Trigger.On(EventPattern.StepBegins(TurnStep.End, whose = PlayerFilter.Any)), warpExile,
-                Condition.Paid(Keyword.Warp.Kind, times = 1, of = Objects.Self))), affects = Affected.Objects(Objects.Self)),
+                Condition.Paid(Keyword.Warp.Kind, times = 1, of = Objects.Self),
+                text = "Exile this permanent at the beginning of the next end step. Its owner may cast this card after the current turn has ended for as long as it remains exiled.")), affects = Affected.Objects(Objects.Self)),
         )
         // eoe: CR 702.184a: "Tap another untapped creature you control: Put a number of charge counters on this permanent equal to the
         // tapped creature's power. Activate only as a sorcery." (or another number a static ability says, 702.184c)
@@ -341,7 +343,7 @@ object KeywordExpansions {
                 EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound("back")), from = Zone.Battlefield),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.Indefinitely)),
             Step.Do(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.End, whose = PlayerFilter.Any)),
-                steps(Effect.Move(Objects.Bound("back"), Destination(Zone.Exile))))))),
+                steps(Effect.Move(Objects.Bound("back"), Destination(Zone.Exile))), text = "Exile this permanent at the beginning of the next end step.")))),
             ActivationRules(timing = Timing.Sorcery, activatedBy = PlayerFilter.You)))
         // CR 702.41a: "This spell costs {1} less to cast for each [text] you control."
         is Keyword.Affinity -> static(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), CostChange.Less(ManaCost(listOf(ManaSymbol.Generic(1))),
@@ -710,7 +712,8 @@ object KeywordExpansions {
                 Step.Do(Effect.CreateDelayedTrigger(Trigger.On(listOf(
                     EventPattern.ZoneChange(ObjectFilter.Is(land), from = Zone.Battlefield, to = Zone.Graveyard),
                     EventPattern.ZoneChange(ObjectFilter.Is(land), to = Zone.Exile))),
-                    Instructions(steps = listOf(Step.Do(Effect.Move(returned, Destination(Zone.Battlefield, tapped = true, controller = Players.You))))))),
+                    Instructions(steps = listOf(Step.Do(Effect.Move(returned, Destination(Zone.Battlefield, tapped = true, controller = Players.You))))),
+                    text = "When that land dies or is put into exile, return it to the battlefield tapped under your control.")),
             )
         }
         // CR 701.41a: a +1/+1 counter on each of the targets

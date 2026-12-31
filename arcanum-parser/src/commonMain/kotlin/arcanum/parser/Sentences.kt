@@ -6443,6 +6443,10 @@ internal class Sentences(
         return null
     }
 
+    /** ths: [objects] don't untap during their controllers' next untap steps (CR 502.3). */
+    private fun dontUntapNext(objects: Objects): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(objects),
+        arcanum.api.Duration.ThroughNextStep(arcanum.api.TurnStep.Untap, Players.ControllerOf(objects))))
+
     /** ths: single-sentence effects; regexes in [Ths]. */
     private fun thsEffect(sentence: String, context: Context): List<Step>? {
         // chunk 06a: "Choose target creature an opponent controls. … Target creature you control fights that creature." (CR 701.14a): the target named
@@ -6451,6 +6455,15 @@ internal class Sentences(
         // sweep: "Tap each creature that attacked this turn and it doesn't untap during its controller's next untap step."
         Ths.TAP_EACH_AND_IT.matchEntire(sentence)?.let { m ->
             return thsItOfEach("It ${m.groupValues[2]}", effect("${m.groupValues[1]}.", context) ?: return null, context)
+        }
+        // fixes 2: "Creatures don't untap during their controllers' next untap steps.": a rule about whatever is a creature in each player's next untap step
+        // (CR 611.2c, 502.3); but "each attacking creature", "each creature that attacked this turn" can only be the ones it is true of now: no creature
+        // is attacking in an untap step (CR 511.3), and that turn is over
+        Ths.DONT_UNTAP_DURING_CONTROLLERS_NEXT.matchEntire(sentence)?.let { m ->
+            val filters = m.groupValues[1].replaceFirstChar { it.lowercase() }.split(" and each ").map { Filters.noun(it) ?: return@let }
+            val group = Objects.Each(filters.singleOrNull() ?: ObjectFilter.Or(filters))
+            if (!Ths.TRUE_ONLY_NOW.containsMatchIn(m.groupValues[1])) return listOf(dontUntapNext(group))
+            return listOf(Step.Bind(group, "those"), dontUntapNext(Objects.Bound("those")))
         }
         Ths.TARGET_FIGHTS_THAT_CREATURE.matchEntire(sentence)?.let { m ->
             val that = context.targets.lastOrNull { !noCreatureSlot(it) } ?: return null
@@ -6501,10 +6514,10 @@ internal class Sentences(
             if ((slot.max == Value.Fixed(1)) != (m.groupValues[4] == "that creature")) return null
             val blocked = Objects.Each(Filters.all(Filters.noun(m.groupValues[2] + m.groupValues[3]) ?: return null,
                 ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Is(Objects.Bound(slot.name)), ObjectFilter.Any), role = EventRole.OtherCombatant)))
-            val steps = listOfNotNull(
-                Step.Do(if (m.groupValues[1] == "tap") Effect.Tap(blocked) else Effect.Destroy(blocked)),
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(blocked), arcanum.api.Duration.ThroughNextStep(
-                    arcanum.api.TurnStep.Untap, Players.ControllerOf(blocked)))).takeIf { m.groupValues[5].isNotEmpty() })
+            fun acts(on: Objects) = Step.Do(if (m.groupValues[1] == "tap") Effect.Tap(on) else Effect.Destroy(on))
+            val those = Objects.Bound("those")
+            // fixes 2: "it" is each of those creatures, never whatever fits the words later (CR 608.2c, 611.2c)
+            val steps = if (m.groupValues[5].isEmpty()) listOf(acts(blocked)) else listOf(Step.Bind(blocked, those.name), acts(those), dontUntapNext(those))
             return listOf(Step.Bind(Objects.Target(slot.name), slot.name), Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(
                 EventPattern.StepBegins(arcanum.api.TurnStep.EndOfCombat, PlayerFilter.Any)), Instructions(steps = steps), duration = arcanum.api.Duration.EndOfTurn)))
         }
@@ -12812,8 +12825,9 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustAttack(), Mechanic.MustAttack(playerOtherThan = Players.You)),
                 Affected.Objects(Objects.Each(filter)), arcanum.api.Duration.UntilYourNextTurn)))
         }
-        // Icebreaker Kraken: "artifacts and creatures target opponent controls don't untap during that player's next untap step." (the objects are
-        // fixed as it resolves, CR 611.2c; through that player's next untap step, CR 502.3)
+        // Icebreaker Kraken: "artifacts and creatures target opponent controls don't untap during that player's next untap step." (ths fixes
+        // 2: whatever that player controls as that step comes, what arrives later too: a rule, not a change of characteristics, CR 611.2c, 502.3);
+        // also "Lands target player controls don't untap during their next untap step."
         Khm.THEY_CONTROL_DONT_UNTAP_DURING_THAT_PLAYERS_NEXT.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
             val player = if (m.groupValues[2] == "opponent") context.targetOpponent() else context.targetPlayer()

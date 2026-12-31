@@ -29,6 +29,9 @@ internal object Ths {
     val CANT_ATTACK_DURING_EXTRA_TURNS = Regex("""(.+) can't attack during extra turns\.""")
     val AT_NEXT_END_OF_COMBAT_BLOCKED_BY = Regex("""At this turn's next end of combat, (tap|destroy) (?:each (\S+)|all (\S+)s) that (?:was|were) blocked by """ +
         """(one of those creatures|that creature) this turn( and it doesn't untap during its controller's next untap step)?\.""")
+    // ths fixes 2
+    val DONT_UNTAP_DURING_CONTROLLERS_NEXT = Regex("""(?:(?:Each|All) )?(.+?) (?:don't untap during their controllers?'s? next untap steps?|doesn't untap during its controller's next untap step)\.""")
+    val TRUE_ONLY_NOW = Regex("""\b(?:(?:non)?(?:attacking|blocking)|(?:un)?blocked|this turn|this combat)\b""")
     // ths sweep
     val TAP_EACH_AND_IT = Regex("""((?:Tap|Untap) each [^.,]+?) and it ([^.]+\.)""")
     val TARGET_WORD = Regex("""\btargets?\b""", RegexOption.IGNORE_CASE)

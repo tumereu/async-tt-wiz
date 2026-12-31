@@ -8,7 +8,7 @@ internal object Khm {
     // khm chunk 11: Koll: "it was enchanted or equipped" (a dies trigger's object as it last existed)
     val IT_WAS_ATTACHED = Regex("""it was (enchanted or equipped|equipped or enchanted|enchanted|equipped)""")
     // khm chunk 11: Icebreaker Kraken: "artifacts and creatures target opponent controls don't untap during that player's next untap step."
-    val THEY_CONTROL_DONT_UNTAP_DURING_THAT_PLAYERS_NEXT = Regex("""(.+?) target (opponent|player) controls don't untap during that player's next untap step\.""")
+    val THEY_CONTROL_DONT_UNTAP_DURING_THAT_PLAYERS_NEXT = Regex("""(.+?) target (opponent|player) controls don't untap during (?:that player's|their) next untap step\.""")
     // khm chunk 11: Surtland Flinger: "If the sacrificed creature was a Giant, this creature deals twice that much damage instead."
     val IF_SACRIFICED_WAS_DEALS_TWICE_INSTEAD = Regex("""If the sacrificed (?:creature|permanent) was (.+?), (.+?) deals twice that much damage instead\.""")
     // khm chunk 11: Replicating Ring: 'create eight colorless snow artifact tokens named Replicated Ring with "{T}: Add one mana of any color."'

@@ -224,6 +224,32 @@ class Reaudit2CrFixes60ScenariosTest {
         }
     }
 
+    // ---- 7. A choice to draw more cards than one may
+
+    private val archivist = Cards.invent("Veiled Librarian C60", "{1}{U}{U}", "Creature — Human", "Each opponent can't draw more than one card each turn.", "2/2")
+    private val savant = Cards.invent("Tidewell Reader C60", "{1}{U}", "Creature — Merfolk", "When this creature enters, you may draw two cards. If you do, you lose 2 life.", "1/3")
+    private val looter = Cards.invent("Tidewell Sifter C60", "{1}{U}", "Creature — Merfolk", "When this creature enters, you may draw two cards, then discard a card.", "1/3")
+
+    // CR 121.2b: Alice could draw one of the two, but can't choose to draw two: she isn't asked; Bob, the Librarian's controller, may
+    @Test
+    fun whoCantDrawThatManyCantChooseTo() = listOf(savant, looter).forEach { card ->
+        listOf(true, false).forEach { limited ->
+            scenario(players = 3) {
+                libraries()
+                bob.battlefield(archivist)
+                val caster = if (limited) alice else bob
+                caster.hand(card, "Plains")
+                turn(1, active = caster)
+                caster.castsWithoutCosts(card)
+                resolveStack()
+                assertEquals(!limited, pending is Decision.May, "$card, limited: $limited")
+                if (!limited) return@scenario
+                assertEquals(1, alice.hand.size, card)
+                assertEquals(20, alice.life, card)
+            }
+        }
+    }
+
     // ---- 8. Who chooses after damage is redirected
 
     private val brand = Cards.invent("Scapegoat Brand C60", "{2}{W}", "Enchantment — Aura", "Enchant creature\nAll damage that would be dealt to you is dealt to enchanted creature instead.")

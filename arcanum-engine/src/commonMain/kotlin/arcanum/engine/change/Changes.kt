@@ -297,6 +297,7 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         arcanum.engine.action.LibraryPlaces.follow(this, change)
         val deferred = together
         if (deferred != null && change is Change.Counters) deferred += change
+        else if (parts > 0 && change is Change.Status && change.flag == arcanum.engine.state.StatusFlag.PhasedOut && !change.after) phasingIn += change
         else if (change.isEvent) arcanum.engine.trigger.Triggers.detect(this, change, before, viewBefore)
         // CR 506.4: what an event takes out of combat leaves it at once (combat changes set combat as they mean it)
         if (change.isEvent && change !is Change.Combat) arcanum.engine.combat.Combat.removeWhatLeft(this)
@@ -339,13 +340,23 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     internal var parts = 0
         private set
 
+    // cr 63
+    /** The permanents phasing in within [atOnce] so far: what triggers on that sees all of them phased in (CR 502.1, 603.10). */
+    private val phasingIn = mutableListOf<Change>()
+
     /** Runs [block], whose changes are the parts of one event that happen at the same time (permanents phasing in and out, CR 502.1, 702.26; an exchange,
      * CR 701.12): the game is never as it is between two of them, so the state triggers (CR 603.8) and the designations a condition gives (CR 702.195a) are
-     * looked for once, after the last. A block that stops for a decision looks for none: it is run again once answered (D29). */
+     * looked for once, after the last, and so is what triggers on permanents phasing in. A block that stops for a decision looks for none: it is run again once answered (D29). */
     fun <T> atOnce(block: () -> T): T {
         val before = changes.size
         parts++
-        val made = try { block() } finally { parts-- }
+        val made = try { block() } catch (stopped: Throwable) { phasingIn.clear(); throw stopped } finally { parts-- }
+        if (parts == 0 && phasingIn.isNotEmpty()) {
+            // only those still made (a rollback inside the block took the others back)
+            val kept = phasingIn.filter { p -> changes.any { it === p } }
+            phasingIn.clear()
+            if (kept.isNotEmpty()) arcanum.engine.trigger.Triggers.detect(this, kept.singleOrNull() ?: Change.Simultaneous(kept), null)
+        }
         if (parts == 0 && changes.size > before) arcanum.engine.trigger.Triggers.afterAll(this)
         return made
     }

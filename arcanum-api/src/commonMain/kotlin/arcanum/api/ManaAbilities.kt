@@ -6,8 +6,9 @@ package arcanum.api
  * - Activated (CR 605.1a): no target in its instructions or any mode (an "up to one" target is still a target,
  *   CR 115.6); could add mana ([Effect.AddMana], or doubling the mana in a pool, in any step it can reach: inside
  *   pays, mays, ifs, loops and modes); not a loyalty ability (no [CostPart.Loyalty]); and neither its cost nor its
- *   effect moves a card to or from a library (draw, mill, surveil, search, reveal until, explore, manifest, cloak,
- *   connive, discover, a move to a library or of library cards, a cost that mills or exiles from a library).
+ *   effect moves a card to or from a library (draw, mill, surveil, search, reveal until, explore, manifest, manifest
+ *   dread, cloak, connive, discover, learn, recruit, a move to a library, of library cards or of what was looked at
+ *   there, a cost that mills, exiles from a library or puts something on the bottom of one).
  * - Triggered (CR 605.1b): no target; it triggers only from mana abilities ("whenever you tap a land for mana",
  *   [EventPattern.Tap] with `forMana`); and it could add mana.
  * - Everything else is not (spells, CR 605.5b; static, keyword and special-action abilities).
@@ -60,7 +61,9 @@ private fun Instructions.couldAddMana(): Boolean = effects().any {
 
 private fun Instructions.movesLibraryCard(): Boolean {
     val selfReplacements = replacements + modes?.options.orEmpty().flatMap { it.instructions.replacements }
-    return effects().any { it.movesLibraryCard() } ||
+    // cr 63: "Look at the top card of your library. … you may put it into your hand": the card is moved by a name it got while looked at
+    val looks = effects().any { (it as? Effect.LookAt)?.objects is Objects.LibraryCards || (it as? Effect.Reveal)?.objects is Objects.LibraryCards }
+    return effects().any { it.movesLibraryCard() || looks && it is Effect.Move && it.objects is Objects.Bound } ||
         selfReplacements.any { r -> r.modify.any { it is Modification.ChangeDestination && it.to.zone == Zone.Library } }
 }
 
@@ -72,16 +75,17 @@ private fun Effect.movesLibraryCard(): Boolean = when (this) {
 }
 
 private fun KeywordAction.movesLibraryCard(): Boolean = when (this) {
-    is KeywordAction.Explore, is KeywordAction.Manifest, is KeywordAction.Cloak, is KeywordAction.Connive,
-    is KeywordAction.Discover -> true
+    is KeywordAction.Explore, is KeywordAction.Manifest, is KeywordAction.ManifestDread, is KeywordAction.Cloak, is KeywordAction.Connive,
+    is KeywordAction.Discover, KeywordAction.Learn, KeywordAction.Recruit -> true
     else -> false
 }
 
 private fun Cost.movesLibraryCard(): Boolean = parts.any { part ->
     when (part) {
-        is CostPart.Mill -> true
+        is CostPart.Mill, is CostPart.PutOnBottomOfLibrary -> true
         is CostPart.Exile -> part.from == Zone.Library
         is CostPart.OneOf -> part.options.any { it.movesLibraryCard() }
+        is CostPart.Repeated -> part.cost.movesLibraryCard()
         is CostPart.Action -> part.action.movesLibraryCard()
         else -> false
     }

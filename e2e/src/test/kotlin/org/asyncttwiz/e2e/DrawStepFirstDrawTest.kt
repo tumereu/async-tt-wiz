@@ -3,7 +3,6 @@ package org.asyncttwiz.e2e
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
 import arcanum.engine.decision.Decision
-import org.asyncttwiz.android.AppLog
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,7 +42,9 @@ class DrawStepFirstDrawTest : E2e() {
         assertEquals(19, alice.state.player(alice.me).life, "no ping in her draw step")
         assertEquals(hand + 1, alice.state.player(alice.me).hand.size, "she drew her card for the turn")
         assertEquals(library - 1, alice.state.player(alice.me).library.size)
-        assertTrue(AppLog.text().lines().any { "Ember Harrier" in it && "doesn't trigger" in it && "draw step" in it }, "the log says why")
+        // The game's own log, which a problem report carries, says why
+        val log = alice.engine { device.repro(codec).log }
+        assertTrue(log.any { "Ember Harrier" in it && "doesn't trigger" in it && "draw step" in it }, "the log says why: ${log.takeLast(20)}")
         // Any other card she draws pings her
         alice.playFromHand("Ember Reading", this)
         bobPings(19)

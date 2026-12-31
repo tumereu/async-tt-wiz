@@ -154,9 +154,10 @@ internal object Triggers {
             val e = Evaluator(ViewBoard(state, now), Context(s.controller, s.id))
             for (m in draws) if (e.matches(pattern.players, m.before.owner)) {
                 val first = EventMatcher.firstDrawIn(state, step, m.before.owner, m.before.id)
-                recorder.notes += "${now[s.id]?.characteristics?.name} (${s.id}) " + (if (first) "doesn't trigger" else "can trigger") +
-                    " on ${m.before.owner} drawing ${m.before.id} in the ${state.turn.step} step of ${state.turn.active}'s turn ${state.turn.number}: " +
-                    (if (first) "the" else "not the") + " first card they drew in their own ${step.toString().lowercase()} step (CR 504.1)"
+                // The reason first: a host may cut a long line
+                recorder.notes += "${now[s.id]?.characteristics?.name} (${s.id}) " + (if (first) "doesn't trigger, the first" else "can trigger, not the first") +
+                    " card drawn in the player's own ${step.toString().lowercase()} step (CR 504.1): ${m.before.owner} drew ${m.before.id} in the " +
+                    "${state.turn.step} step of ${state.turn.active}'s turn ${state.turn.number}"
             }
         }
     }

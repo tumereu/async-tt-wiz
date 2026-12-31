@@ -284,7 +284,7 @@ internal object Replacements {
             val e = Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names))
             // mkm: "skip that draw instead" applies with no card to draw too (CR 614.11)
             r.key !in act.replacing && (r.mechanic.instead != null || arcanum.api.Modification.Skip in r.mechanic.modify) &&
-                (pattern.exceptFirstIn?.let { step -> !arcanum.engine.trigger.EventMatcher.firstDrawIn(act.state, step, player) } ?: true) &&
+                (pattern.exceptFirstIn?.let { step -> !arcanum.engine.trigger.EventMatcher.firstDrawIn(act.state, step, player, card = null) } ?: true) &&
                 e.matches(pattern.players, player) &&
                 // reaudit cr 07, CR 614.11, 614.1a: only a replacement of this draw: one of draws a cycling ability causes doesn't replace the draw
                 // step's, and one whose condition doesn't hold doesn't apply

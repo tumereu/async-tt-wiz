@@ -363,9 +363,7 @@ internal object Steps {
         // the step's player read with the effect's own names (exert: "its controller's next untap step", CR 701.43a)
         // snc fixes: an effect made during this very step lasts through the next such step, not this one ("attacks during its controller's
         // next combat phase if able", made during that player's declare attackers step, CR 508.1d, 611.2a)
-        val events = s.eventsOf(s.turn.number)
-        val began = events.indexOfLast { it is Change.Step && it.after.step == step && it.before.step != step }
-        val madeThisStep = events.drop(began + 1).filterIsInstance<Change.EffectAdded>().map { it.effect.id }.toSet()
+        val madeThisStep = arcanum.engine.trigger.EventMatcher.sinceBegan(s.eventsOf(s.turn.number), step).filterIsInstance<Change.EffectAdded>().map { it.effect.id }.toSet()
         // afr chunk 10: "this creature" in the step's player is the effect's source ("tap it and up to one target creature … They don't untap
         // during their controllers' next untap steps", CR 502.3)
         endEffectsNamed(recorder, except = madeThisStep) { d, you, names, source ->

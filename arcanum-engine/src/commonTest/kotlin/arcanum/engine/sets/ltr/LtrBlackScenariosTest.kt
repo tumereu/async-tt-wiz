@@ -341,18 +341,90 @@ class LtrBlackScenariosTest {
     fun orcishArrowmastersPunishExtraDraws() = scenario {
         alice.battlefield("Swamp", "Swamp")
         alice.hand(s.orcishArrowmasters)
-        val study = Cards.invent("Shirefolk Quick Study", "{U}", "Instant", "Draw a card.")
         bob.battlefield("Island")
-        bob.hand(study)
+        bob.hand(quickStudy)
         bob.library(p.ogre, p.ogre)
         alice.casts(s.orcishArrowmasters)
         playOut("bob")
         expect { bob.life shouldBe 19 }
         assertEquals(1, tokens("Orc Army Token").size)
         alice.passes()
-        bob.casts(study)
+        bob.casts(quickStudy)
         playOut("bob")
         expect { bob.life shouldBe 18 }
+    }
+
+    private val quickStudy = Cards.invent("Shirefolk Quick Study", "{U}", "Instant", "Draw a card.")
+
+    /** The first card Bob draws in his draw step doesn't trigger it, and the log says so; one drawn in his upkeep and a second one in the
+     * draw step do. */
+    // CR 504.1, 603.2: problem report MAAHAX: "except the first one they draw in each of their draw steps" is the draw step's own draw
+    @Test
+    fun orcishArrowmastersSpareTheDrawStepsFirstDraw() = scenario {
+        alice.battlefield(s.orcishArrowmasters)
+        bob.battlefield("Island", "Island")
+        bob.hand(quickStudy, quickStudy)
+        bob.library(p.ogre, p.ogre, p.ogre, p.ogre)
+        turn(number = 2, active = bob, step = TurnStep.Upkeep)
+        bob.casts(quickStudy)
+        playOut("bob")
+        expect { bob.life shouldBe 19 }
+        // the draw step's own draw, though he drew in his upkeep
+        bob.passes()
+        val noted = alice.passes().notes
+        assertEquals(TurnStep.Draw, state.turn.step)
+        expect {
+            bob.hand.size shouldBe 3
+            bob.life shouldBe 19
+        }
+        assertTrue(state.stack.isEmpty() && state.triggered.isEmpty(), "nothing triggered: ${state.stack}")
+        assertTrue(noted.any { "Orcish Arrowmasters" in it && "doesn't trigger" in it && "draw step" in it }, "the log says why: $noted")
+        // the second card he draws in the same step
+        bob.casts(quickStudy)
+        playOut("bob")
+        expect { bob.life shouldBe 18 }
+    }
+
+    /** In a game of three each opponent's first draw of their own draw step is spared; a card drawn in another opponent's draw step isn't. */
+    // CR 504.1, 603.2, 102.2
+    @Test
+    fun orcishArrowmastersSpareEachOpponentsOwnDrawStep() = scenario(players = 3) {
+        players.forEach { it.library(p.ogre, p.ogre, p.ogre, p.ogre) }
+        alice.battlefield(s.orcishArrowmasters)
+        bob.battlefield("Island", "Island")
+        bob.hand(quickStudy, quickStudy)
+        advanceTo(TurnStep.Draw, turn = 2)
+        expect { bob.hand.size shouldBe 3 }
+        assertTrue(state.stack.isEmpty() && state.triggered.isEmpty(), "Bob's own first draw: ${state.stack}")
+        advanceTo(TurnStep.Draw, turn = 3)
+        assertEquals(carol.id, state.turn.active)
+        expect { carol.hand.size shouldBe 1 }
+        assertTrue(state.stack.isEmpty() && state.triggered.isEmpty(), "Carol's own first draw: ${state.stack}")
+        // Bob's first draw of Carol's draw step is in no draw step of his
+        carol.passes()
+        alice.passes()
+        bob.casts(quickStudy)
+        playOut("bob")
+        expect {
+            bob.life shouldBe 19
+            carol.life shouldBe 20
+        }
+    }
+
+    /** Two draw steps in a row are two: the first card drawn in the additional one is spared too. */
+    // CR 500.8, 504.1
+    @Test
+    fun orcishArrowmastersSpareTheFirstDrawOfAnAdditionalDrawStep() = scenario {
+        alice.battlefield(s.orcishArrowmasters)
+        bob.library(p.ogre, p.ogre, p.ogre, p.ogre)
+        turn(number = 2, active = bob, step = TurnStep.Upkeep)
+        state._turn = state.turn.withExtraPhases(listOf(TurnStep.Draw))
+        advanceTo(TurnStep.PrecombatMain)
+        expect {
+            bob.hand.size shouldBe 2
+            bob.life shouldBe 20
+        }
+        assertTrue(state.stack.isEmpty() && state.triggered.isEmpty(), "nothing triggered: ${state.stack}")
     }
 
     /** A 3/3 black Wraith copy attacks; at the end step it is exiled unless Gorthaur is the Ring-bearer. */

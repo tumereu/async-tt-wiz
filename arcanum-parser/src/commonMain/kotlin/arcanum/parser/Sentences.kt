@@ -3159,6 +3159,10 @@ internal class Sentences(
         }
     }
 
+    /** ths sweep: [instruction] of "For each [noun], ..." with "that <noun>'s controller" (or owner) said as "its controller", the same player. */
+    private fun itsPlayer(noun: String, instruction: String): String =
+        Ths.THAT_ONES_PLAYER.replace(instruction) { if (it.groupValues[1] in noun.split(' ')) "its ${it.groupValues[2]}" else it.value }
+
     /** ths chunk 05: "For each creature exiled this way, its controller draws a card.": [instruction] once for each of [each], about that one (CR 608.2c), never once
      * with its number multiplied by how many there are. Null when it doesn't read, or reads as about something else. What a player does ("its controller ...") is
      * done in turn order (CR 101.4, 121.2c, 608.2f). An instruction with targets of its own isn't read. */
@@ -3183,7 +3187,8 @@ internal class Sentences(
 
     /** ths chunk 05: "For each creature, its controller loses 1 life.": of objects that are there, an instruction about each of them. */
     private fun thsEachObject(sentence: String, context: Context): List<Step>? {
-        val (noun, instruction) = Grn.FOR_EACH_OBJECT.matchEntire(sentence)?.destructured ?: return null
+        val (noun, said) = Grn.FOR_EACH_OBJECT.matchEntire(sentence)?.destructured ?: return null
+        val instruction = itsPlayer(noun, said)
         if (namesTheObject(noun, instruction) == null) return null
         return eachOnItsOwn(Objects.Each(Filters.noun(noun) ?: return null), "$instruction.", context)
     }
@@ -6391,7 +6396,7 @@ internal class Sentences(
             // ths chunk 05: however it names the card; a permanent's controller is who last controlled it, not who the exiled card's owner is (CR 108.4a, 608.2h):
             // [thsForEachGoneThisWay] reads that, from the move
             namesTheObject(m.groupValues[1], m.groupValues[3])?.let { certain ->
-                if (m.groupValues[2] == "exiled" && Ths.ITS_CONTROLLER.containsMatchIn(m.groupValues[3])) return null
+                if (m.groupValues[2] == "exiled" && Ths.ITS_CONTROLLER.containsMatchIn(itsPlayer(m.groupValues[1], m.groupValues[3]))) return null
                 eachOnItsOwn(Objects.Where(exiled, filter), m.groupValues[3], context, bind = "card")?.let { return it }
                 if (certain) return null
             }
@@ -6443,6 +6448,10 @@ internal class Sentences(
         // chunk 06a: "Choose target creature an opponent controls. … Target creature you control fights that creature." (CR 701.14a): the target named
         // before, found before this sentence adds its own; never another "that creature" (a trigger's), so that this sentence isn't read as part of
         // what a delayed trigger before it does ("When that creature dies this turn, you gain 3 life.")
+        // sweep: "Tap each creature that attacked this turn and it doesn't untap during its controller's next untap step."
+        Ths.TAP_EACH_AND_IT.matchEntire(sentence)?.let { m ->
+            return thsItOfEach("It ${m.groupValues[2]}", effect("${m.groupValues[1]}.", context) ?: return null, context)
+        }
         Ths.TARGET_FIGHTS_THAT_CREATURE.matchEntire(sentence)?.let { m ->
             val that = context.targets.lastOrNull { !noCreatureSlot(it) } ?: return null
             val first = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
@@ -9691,7 +9700,8 @@ internal class Sentences(
             val triggers = m.groupValues[2].split(" Whenever you reveal ").mapIndexed { i, part ->
                 val trigger = line(if (i == 0) part else "Whenever you reveal $part") as? Ability.Triggered ?: return null
                 if (((trigger.trigger as? arcanum.api.Trigger.On)?.events?.singleOrNull() as? EventPattern.Reveal)?.thisWay != true) return null
-                trigger
+                val words = if (i == 0) part else "Whenever you reveal $part"
+                TargetSpans.placedAt(trigger, words, line.indexOf(words))
             }
             return listOf(Ability.Static(listOf(Mechanic.RevealFirstDraw(mandatory = mandatory, yourTurnsOnly = mandatory)), affects = Affected.Players(Players.You))) + triggers
         }
@@ -13901,6 +13911,7 @@ internal class Sentences(
         fraModify(sentence, steps, context)?.let { return it } // fra
         dmuModify(sentence, steps, context)?.let { return it } // dmu
         thsForEachGoneThisWay(sentence, steps, context)?.let { return it } // ths: after dmu's and stx's token wordings
+        thsItOfEach(sentence, steps, context)?.let { return it } // ths
         woeModify(sentence, steps, context)?.let { return it } // woe
         rvrModify(sentence, steps, context)?.let { return it } // rvr
         oneModify(sentence, steps, context)?.let { return it } // one: after hob's and fra's own "mana value was" wordings
@@ -29339,8 +29350,10 @@ internal class Sentences(
         Tmt.WHENEVER_THIS_TURN.matchEntire(text)?.let { m ->
             val (trigger, onlyIf) = trigger(m.groupValues[1]) ?: return null
             if (onlyIf != null) return null
-            val read = instructions(m.groupValues[2], event = trigger.events.first()) ?: return null
-            return listOf(Step.Do(delayed(trigger, m.groupValues[2], read).copy(duration = arcanum.api.Duration.EndOfTurn, repeats = true)))
+            val (words, after) = delayedAndAfter(m.groupValues[2])
+            val read = instructions(words, event = trigger.events.first()) ?: return null
+            return listOf(Step.Do(delayed(trigger, words, read).copy(duration = arcanum.api.Duration.EndOfTurn, repeats = true))) +
+                after.flatMap { effect(it, context) ?: return null }
         }
         // tmt chunk 02: "Choose target creature an opponent controls. Exile that creature until this creature leaves the battlefield. If this
         // creature's sneak cost was paid, instead exile the chosen creature." (CR 610.3)
@@ -34985,6 +34998,7 @@ internal class Sentences(
      * permanent that was moved or destroyed, by the player who last controlled it (CR 608.2h), who needn't own the card it became. */
     private fun thsForEachGoneThisWay(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         val m = Ths.FOR_EACH_GONE_THIS_WAY_ITS_PLAYER.matchEntire(sentence) ?: return null
+        val instruction = itsPlayer(m.groupValues[1], m.groupValues[3]).takeIf { it.startsWith("its ") } ?: return null
         val last = (steps.lastOrNull() as? Step.Do)?.effect
         val (named, bind, gone) = when {
             m.groupValues[2] == "exiled" && last is Effect.Move && last.to.zone == Zone.Exile && last.preBind == null -> Triple(last.copy(preBind = "permanent"), "permanent", last.objects)
@@ -34995,7 +35009,18 @@ internal class Sentences(
             ?: (gone as? Objects.Target)?.let { t -> (context.targets.singleOrNull { it.name == t.slot }?.what as? TargetKind.Objects)?.filter }
         val kind = if (m.groupValues[1] == "permanent") null else Filters.noun(m.groupValues[1]) ?: return null
         val each = Objects.Bound(bind).let { if (kind == null || kind == all) it else Objects.Where(it, kind) }
-        return steps.dropLast(1) + Step.Do(named) + (eachOnItsOwn(each, m.groupValues[3], context) ?: return null)
+        return steps.dropLast(1) + Step.Do(named) + (eachOnItsOwn(each, instruction, context) ?: return null)
+    }
+
+    /** ths sweep: "Tap each creature that attacked this turn. It doesn't untap during its controller's next untap step.": "it" is each of them, named before the
+     * instruction that may change what names them (CR 608.2c), never this object. */
+    private fun thsItOfEach(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        if (!sentence.startsWith("It ")) return null
+        val last = (steps.lastOrNull() as? Step.Do)?.effect
+        val group = when (last) { is Effect.Tap -> last.objects; is Effect.Untap -> last.objects; else -> null } as? Objects.Each ?: return null
+        val those = Objects.Bound("those")
+        return steps.dropLast(1) + Step.Bind(group, "those") + Step.Do(if (last is Effect.Tap) last.copy(objects = those) else (last as Effect.Untap).copy(objects = those)) +
+            (eachOnItsOwn(those, sentence, context) ?: return null)
     }
 
     /** dmu: sentences that change the step before them. */
@@ -41886,8 +41911,10 @@ internal class Sentences(
             for (sentence in sentences(first)) firstSteps += effect(sentence, context) ?: return null
             val creature = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
             val dies = EventPattern.ZoneChange(ObjectFilter.Is(creature), from = Zone.Battlefield, to = Zone.Graveyard)
-            val delayed = eclDiesThisTurnInstructions(m.groupValues[2], dies) ?: return null
-            return firstSteps + Step.Do(delayed(arcanum.api.Trigger.On(dies), m.groupValues[2], delayed).copy(duration = arcanum.api.Duration.EndOfTurn))
+            val (words, after) = delayedAndAfter(m.groupValues[2])
+            val delayed = eclDiesThisTurnInstructions(words, dies) ?: return null
+            return firstSteps + Step.Do(delayed(arcanum.api.Trigger.On(dies), words, delayed).copy(duration = arcanum.api.Duration.EndOfTurn)) +
+                after.flatMap { effect(it, context) ?: return null }
         }
         // ecl chunk 13: "Discard a card. If you do, draw a card." (a mandatory cost paid on resolution, CR 118.12)
         Ecl.DISCARD_IF_YOU_DO.matchEntire(text)?.let { m ->
@@ -42006,6 +42033,15 @@ internal class Sentences(
                     Step.May(listOf(Step.Do(Effect.Move(seen, Destination(Zone.Graveyard)))), player = Players.You))))
         }
         return null
+    }
+
+    /** ths sweep: what follows "When that creature dies this turn, " as the delayed trigger's own words and the sentences after them that are the spell's or
+     * ability's again: from the first one that names a target of its own and nothing said before ("... draw a card. Target opponent loses 1 life."), whose
+     * target is chosen as the spell is cast (CR 601.2c, 603.7a). */
+    private fun delayedAndAfter(text: String): Pair<String, List<String>> {
+        val all = sentences(text)
+        val at = all.withIndex().firstOrNull { (i, it) -> i > 0 && Ths.TARGET_WORD.containsMatchIn(it) && !Ths.REFERS_BACK.containsMatchIn(it) }?.index ?: all.size
+        return if (at == all.size) text to emptyList() else all.take(at).joinToString(" ") to all.drop(at)
     }
 
     /** ecl chunk 12: what a delayed "when that creature dies this turn" trigger does; "its power" is the creature's as it last existed. */

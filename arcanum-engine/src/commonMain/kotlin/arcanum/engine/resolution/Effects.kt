@@ -1928,7 +1928,8 @@ internal object Effects {
             val ids = e.objects(perController)
             // ths chunk 06c: a group described by what it is or did ("each creature that was blocked by one of those creatures this turn") is found now,
             // one creature or none too: later in the turn or in the next one other creatures may fit the description (CR 608.2c, 608.2h)
-            if (ids.size > 1 || perController is Objects.Each) {
+            // ths sweep: and so is what this object is attached to ("tap enchanted creature. It doesn't untap ..."), which it may leave or move from before then
+            if (ids.size > 1 || perController is Objects.Each || perController is Objects.AttachedTo) {
                 val one = Objects.Bound(EACH_OBJECT)
                 ids.forEach { id ->
                     applyMechanics(scope, mechanics, Affected.Objects(one), Duration.ThroughNextStep(duration.step, arcanum.api.Players.ControllerOf(one)),
@@ -2227,7 +2228,7 @@ internal object Effects {
             // a log the host may have trimmed; its source too (CR 603.7d: a spell leaves the Stack right after creating it)
             snapshots = (refs + listOfNotNull(source)).distinct().mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
             oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn, inPhase = inPhase, interveningIf = interveningIf,
-            text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.words, trigger),
+            text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.words, trigger, scope.cause.item?.modes.orEmpty()),
         )))
     }
 

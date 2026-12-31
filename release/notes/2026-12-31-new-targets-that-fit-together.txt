@@ -1,0 +1,1 @@
+3: When you choose new targets for a spell or a copy, only targets that leave a legal choice for its other targets are offered. Before, picking a wrong first one left all the targets as they were.

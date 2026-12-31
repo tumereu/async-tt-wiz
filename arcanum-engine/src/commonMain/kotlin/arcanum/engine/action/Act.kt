@@ -533,7 +533,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         if (options.isEmpty() || options.size == 1 && !asksEvery(player)) options.firstOrNull() else chooseTargets(player, source, slot, options, 1, 1).single()
 
     /** A random result, answered by the host at once (D25). */
-    fun random(player: PlayerId, source: ObjectId?, what: RandomKind): Answer = ask { Decision.Random(it, player, source, what) }
+    fun random(player: PlayerId, source: ObjectId?, what: RandomKind): Answer =
+        ask { Decision.Random(it, player, source, what) }.also { if (what !is RandomKind.Objects || what.count < what.among.size) randomSeen = true }
+
+    // jou sweep
+    /** Whether something was decided at random here, which a player knows by now: what is done with it isn't taken back for another result (CR 734.1). */
+    var randomSeen: Boolean = false
+        private set
 
     /** [player] pays mana [cost] while something resolves (CR 118.12, 608.2g): how is asked ([Decision.ManaPayment], with
      * the engine's suggestion, §7.8), then it is paid. [xCost]: the cost contains {X} (mh3 fixes, CR 106.6). [reserved]: what the rest of the

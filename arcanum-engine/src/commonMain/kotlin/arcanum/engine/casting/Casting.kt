@@ -222,7 +222,7 @@ internal object Casting {
 
     // jou fixes
     /** Whether the open cast or activation [open] can still be taken back: not once its payment, stopped by a question, showed a player a card from a
-     * library (a mana ability that has resolved draws one, CR 605.3b, 734.1). One drawn while a spell is being cast or another ability activated is
+     * library or a random result (a mana ability that has resolved draws one, CR 605.3b, 734.1). One drawn while a spell is being cast or another ability activated is
      * face down (CR 121.8): taken back, it is on top of the library again, seen by nobody. */
     fun canCancel(open: Continuation.Announcing): Boolean = open.choices.paying?.seen != true
 

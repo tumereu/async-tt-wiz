@@ -57,7 +57,8 @@ internal object Triggers {
         is Change.ZoneChange -> change.moves.any { looksBack(it) || it.from == Zone.Graveyard }
         is Change.Removed -> true
         is Change.Attached -> change.before != null && change.after != change.before
-        is Change.Status -> change.flag == StatusFlag.PhasedOut
+        // cr 63, CR 603.10b: phasing out, not phasing in
+        is Change.Status -> change.flag == StatusFlag.PhasedOut && change.after
         // aer chunk 02: a spell being countered (CR 603.10e): judged while it was still on the Stack
         is Change.StackItemRemoved -> Meaning.Countered in change.meanings
         else -> false
@@ -348,9 +349,13 @@ internal object Triggers {
     }
 
     /** An event other than a zone change that looks back for [pattern]: control passing looks back for "loses control of" and "gains
-     * control of … from" (CR 603.10d), not for "gains control of" alone. */
-    private fun looksBackFor(pattern: arcanum.api.EventPattern, change: Change): Boolean =
-        change !is Change.Happened || (pattern as? arcanum.api.EventPattern.ControlChange)?.from != null
+     * control of … from" (CR 603.10d), not for "gains control of" alone. cr 63: an attachment moving to another object looks back for "becomes
+     * unattached" (CR 603.10c), not for "becomes attached". */
+    private fun looksBackFor(pattern: arcanum.api.EventPattern, change: Change): Boolean = when (change) {
+        is Change.Happened -> (pattern as? arcanum.api.EventPattern.ControlChange)?.from != null
+        is Change.Attached -> pattern !is arcanum.api.EventPattern.Attach
+        else -> true
+    }
 
     /** CR 603.10a: a card leaving a graveyard looks back for an ability that triggers on that (not for one that triggers on it entering
      * the battlefield, CR 603.6a). */

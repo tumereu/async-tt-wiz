@@ -1,5 +1,7 @@
 package arcanum.engine.resolution
 
+import arcanum.engine.change.sumSaturated
+import arcanum.engine.change.timesSaturated
 import arcanum.engine.state.mergedAbove
 import arcanum.engine.state.status
 import arcanum.engine.state.turned
@@ -91,13 +93,13 @@ internal object Effects {
                     act.record(Change.Happened(arcanum.engine.change.GameEvent.Fought(a, b)))
                     val power = e.property(arcanum.api.NumericProperty.Power, a)
                     // CR 701.14c: fighting itself, it deals damage to itself once, twice its power
-                    val result = Actions.damage(act, cause, if (a == b) listOf(DamageDealt(a, TargetRef.Object(a), 2 * power)) else listOf(
+                    val result = Actions.damage(act, cause, if (a == b) listOf(DamageDealt(a, TargetRef.Object(a), power.timesSaturated(2))) else listOf(
                         DamageDealt(a, TargetRef.Object(b), power),
                         DamageDealt(b, TargetRef.Object(a), e.property(arcanum.api.NumericProperty.Power, b)),
                     ))
                     // tla: the damage the first dealt to the second, and its excess (CR 120.4a)
                     effect.bind?.let { bind ->
-                        scope.bind(bind, NamedValue.Number(result.dealt.filter { it.source == a && it.recipient == TargetRef.Object(b) }.sumOf { it.amount }))
+                        scope.bind(bind, NamedValue.Number(result.dealt.filter { it.source == a && it.recipient == TargetRef.Object(b) }.sumSaturated { it.amount }))
                         scope.bind(Evaluator.EXCESS_PREFIX + bind, NamedValue.Number(result.excessTo[TargetRef.Object(b)] ?: 0))
                     }
                 } else effect.bind?.let { bind ->
@@ -160,8 +162,13 @@ internal object Effects {
             }
             is Effect.Search -> search(scope, effect)
             is Effect.Shuffle -> {
-                val kept = effect.except?.let { scope.objects(it) }.orEmpty()
-                scope.players(effect.library).forEach { Actions.shuffle(act, it, kept, scope.self) }
+                val players = scope.players(effect.library)
+                fun shuffle(player: PlayerId) = Actions.shuffle(act, player, effect.except?.let { scope.objects(it) }.orEmpty(), scope.self)
+                // cr 65, CR 608.2c, 701.24a: cards an instruction before put into a library (or took out of it) whose move still waits for the other
+                // players' are moved before it is shuffled
+                val waiting = players.filter { p -> scope.batch.orEmpty().any { b -> b.moves.any { m -> act.state.obj(m.id).let { it?.owner == p && (m.to == Zone.Library || it.zone == Zone.Library) } } } }
+                (players - waiting.toSet()).forEach(::shuffle)
+                if (waiting.isNotEmpty()) scope.batch?.add(Batched(scope, emptyList(), null, then = { waiting.forEach(::shuffle) }))
             }
             is Effect.Reorder -> reorder(scope, effect)
             is Effect.Reveal -> {
@@ -177,12 +184,12 @@ internal object Effects {
             }
             is Effect.GainLife -> {
                 val amount by lazy { scope.value(effect.amount) }
-                val total = scope.players(effect.players).sumOf { Actions.gainLife(act, cause, it, amount) }
+                val total = scope.players(effect.players).sumSaturated { Actions.gainLife(act, cause, it, amount) }
                 scope.bind(effect.bind, NamedValue.Number(total))
             }
             is Effect.LoseLife -> {
                 val amount by lazy { scope.value(effect.amount) }
-                val total = scope.players(effect.players).sumOf { Actions.loseLife(act, cause, it, amount) }
+                val total = scope.players(effect.players).sumSaturated { Actions.loseLife(act, cause, it, amount) }
                 scope.bind(effect.bind, NamedValue.Number(total))
             }
             // CR 119.5: setting a life total is gaining or losing the difference
@@ -877,7 +884,7 @@ internal object Effects {
     }
 
     private fun setLife(scope: Scope, player: PlayerId, to: Int) {
-        val diff = to - scope.act.state.player(player).life
+        val diff = (to.toLong() - scope.act.state.player(player).life).coerceIn(-Int.MAX_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         if (diff > 0) Actions.gainLife(scope.act, scope.cause, player, diff) else if (diff < 0) Actions.loseLife(scope.act, scope.cause, player, -diff)
     }
 
@@ -910,7 +917,7 @@ internal object Effects {
         val act = scope.act
         val told = damageParts(scope, effect)
         // rna chunk 09: the amount determined for the damage, before prevention and replacement, for a later "that much" (CR 608.2h)
-        scope.bind(effect.amountBind, NamedValue.Number(told.sumOf { it.amount }))
+        scope.bind(effect.amountBind, NamedValue.Number(told.sumSaturated { it.amount }))
         val parts = effect.excessTo?.let { redirectExcess(scope, told, it) } ?: told
         effect.postBind?.let { scope.bind(it, NamedValue.Objects(emptyList())) }
         if (parts.isEmpty() && scope.objects(effect.source).isEmpty()) return
@@ -982,7 +989,7 @@ internal object Effects {
         }
         if (effect.also.isEmpty()) return parts
         // CR 107.1b: an amount below 0 is 0, taking nothing from the other
-        return parts.groupBy { it.recipient }.map { (_, own) -> own.first().copy(amount = own.sumOf { it.amount.coerceAtLeast(0) }) }
+        return parts.groupBy { it.recipient }.map { (_, own) -> own.first().copy(amount = own.sumSaturated { it.amount.coerceAtLeast(0) }) }
     }
 
     /** rvr fixes, CR 608.2f: one action on several objects, "each deals damage …", is processed simultaneously: the damage of every
@@ -995,7 +1002,7 @@ internal object Effects {
         val first = scopes.firstOrNull()
         val result = if (first == null || parts.isEmpty()) Actions.DamageResult(emptyList(), 0) else Actions.damage(first.act, first.cause, parts, effect.cantBePrevented)
         // As told, before prevention and replacement (CR 608.2h)
-        val amount = effect.amountBind?.let { mapOf(it to NamedValue.Number(told.sumOf { (_, parts) -> parts.sumOf { p -> p.amount } })) }.orEmpty()
+        val amount = effect.amountBind?.let { mapOf(it to NamedValue.Number(told.sumSaturated { (_, parts) -> parts.sumSaturated { p -> p.amount } })) }.orEmpty()
         return amount + damageNames(effect, result)
     }
 
@@ -1433,12 +1440,14 @@ internal object Effects {
             val allowed = effect.zones.filter { it != Zone.Library || !cantSearchLibrary(act, searcher, owner, scope.cause.controller) }
             if (allowed.isEmpty()) return@forEach
             val zones = if (effect.zonesChosen) searchedZones(scope, searcher, allowed) else allowed
-            // akh: "that player searches the top four cards of that library instead" (CR 701.23f): only that many from the top are searched
-            val top = if (Zone.Library in zones) searchedTop(scope, searcher, owner) else null
-            val cards = zones.flatMap { z -> act.state.cardsIn(z, owner).let { if (z == Zone.Library && top != null) it.take(top) else it } }
-            act.show(searcher, cards)
             // CR 701.23h: several searches of a library before it is shuffled are one search, for all those cards: a card is found once
             val before = act.searches.firstOrNull { it.searcher == searcher && it.library == owner }
+            // akh: "that player searches the top four cards of that library instead" (CR 701.23f): only that many from the top are searched
+            // cr 65: the same ones by every instruction of one search, though some have left the library since (CR 701.23h)
+            val only = if (Zone.Library !in zones) null else if (before != null) before.only
+                else searchedTop(scope, searcher, owner)?.let { act.state.cardsIn(Zone.Library, owner).take(it) }
+            val cards = zones.flatMap { z -> act.state.cardsIn(z, owner).let { if (z == Zone.Library && only != null) it.filter { id -> id in only } else it } }
+            act.show(searcher, cards)
             if (Zone.Library in zones && before == null) act.record(Change.Happened(GameEvent.Searched(searcher, owner)))
             zones.forEach { z -> scope.bind(Evaluator.SEARCHED_PREFIX + (effect.bind ?: "") + ":" + z, NamedValue.Number(1)) }
             val e = scope.eval()
@@ -1470,7 +1479,7 @@ internal object Effects {
                 require(mustFind.all { id -> chosen.any { alike(id, it) } }) { "A matching card in a public zone must be found (CR 701.23b)" }
             }
             if (Zone.Library in zones) act.searches = act.searches - listOfNotNull(before).toSet() +
-                arcanum.engine.decision.LibrarySearch(searcher, owner, before?.found.orEmpty() + chosen)
+                arcanum.engine.decision.LibrarySearch(searcher, owner, before?.found.orEmpty() + chosen, only)
             if (effect.differentNames) {
                 require(e.allDiffer(arcanum.api.SharedQuality.Name, chosen)) { "The cards must have different names" }
             }

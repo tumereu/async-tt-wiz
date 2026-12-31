@@ -129,5 +129,25 @@ internal class LaterTargets(
         if (size == 0) yield(emptyList()) else for (i in from..all.size - size) for (rest in groups(all, size - 1, i + 1)) yield(listOf(all[i]) + rest)
     }
 
-    private companion object { const val SEARCH = 2_000 }
+    companion object {
+        private const val SEARCH = 2_000
+
+        // jou sweep
+        /**
+         * The most of the [available] modes of [instructions], up to [max], whose targets can be chosen together, as [fit] says of some of them (CR 700.2a, b): [max] itself unless
+         * a mode's targets must differ from another's or are about them ("Each mode must target a different player" with fewer players than modes).
+         */
+        fun mostModes(instructions: arcanum.api.Instructions, available: List<Int>, max: Int, fit: (List<Int>) -> Boolean): Int {
+            val top = minOf(max, available.size)
+            if (instructions.modes?.repeatable == true || top < 2) return max
+            val slots = available.map { i -> instructions.modes!!.options[i].instructions.targets.map { SlotOf(it.name, it, i) } }
+            val apart = slots.indices.none { i -> slots.indices.any { j -> i != j && slots[i].any { a -> slots[j].any { b -> b.slot.name in a.slot.distinctFrom || a.slot.name != b.slot.name &&
+                slots[i].none { it.slot.name == b.slot.name } && Targets.readsTargetsOf(a, b) } } } }
+            if (apart) return max
+            fun some(size: Int, from: Int = 0): Sequence<List<Int>> = sequence {
+                if (size == 0) yield(emptyList()) else for (i in from..available.size - size) for (rest in some(size - 1, i + 1)) yield(listOf(available[i]) + rest)
+            }
+            return (top downTo 1).firstOrNull { size -> some(size).any(fit) } ?: 0
+        }
+    }
 }

@@ -100,8 +100,9 @@ class AfrChunk09ExileExchangeAndDifferencesTest {
             subtypes = listOf(Subtype("Dog"), Subtype("Illusion")), power = PrintedNumber.Star(), toughness = PrintedNumber.Star(),
             abilities = listOf(static(Mechanic.SetPowerToughness(Value.Times(Value.Count(Objects.Each(yourHand)), 2), Value.Times(Value.Count(Objects.Each(yourHand)), 2)),
                 characteristicDefining = true)))))),
-        loyalty(-10, Step.Bind(cardsIn(Zone.Library), "exchanged"), doing(Effect.Move(cardsIn(Zone.Hand), Destination(Zone.Library))),
-            doing(Effect.Move(Objects.Bound("exchanged"), Destination(Zone.Hand))), shuffle,
+        // cr 65, CR 701.12d: both zones' cards move at once
+        loyalty(-10, Step.Simultaneously(listOf(doing(Effect.Move(cardsIn(Zone.Hand), Destination(Zone.Library))),
+            doing(Effect.Move(cardsIn(Zone.Library), Destination(Zone.Hand))))), shuffle,
             emblem(playerStatic(Mechanic.NoMaximumHandSize))),
     )
 

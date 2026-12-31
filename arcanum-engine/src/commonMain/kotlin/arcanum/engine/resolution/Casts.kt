@@ -364,11 +364,16 @@ internal object Casts {
                 } else among.singleOrNull() ?: controller
             }
             if (chooser != controller) modesChosenBy?.invoke(chooser)
-            val chosen = if (none) emptyList() else if (used.isEmpty() && min == max && max == m.options.size && !m.repeatable) options.map { it.index }
-                else (act.ask { Decision.Modes(it, chooser, source, options, min, max, m.repeatable, m.pawprintLimit) } as Answer.Modes).chosen
-            require(chosen.size <= max) { "At most $max modes" }
+            // jou sweep, CR 700.2b: no more modes than can have their targets together ("Each mode must target a different player"); too few for the least, the ability is removed
+            fun fit(some: List<Int>) = !required || together(arcanum.engine.casting.Targets.slots(instructions, some)).canAllBeChosen()
+            val most = if (none) max else LaterTargets.mostModes(instructions, options.filter { it.available }.map { it.index }, max, ::fit)
+            if (!none && most < min) return null
+            val chosen = if (none) emptyList() else if (used.isEmpty() && min == most && most == m.options.size && !m.repeatable) options.map { it.index }
+                else (act.ask { Decision.Modes(it, chooser, source, options, min, most, m.repeatable, m.pawprintLimit) } as Answer.Modes).chosen
+            require(chosen.size <= most) { "At most $most modes" }
             require(chosen.none { it in used }) { "Mode already chosen: $chosen" }
             require(chosen.none { it in illegal }) { "Mode without legal targets: $chosen" }
+            require(most == max || fit(chosen.sorted())) { "Modes without legal targets together: $chosen" }
             // emn fixes, CR 603.3c, 700.2b: with no mode chosen the ability is removed from the Stack
             if (required && chosen.isEmpty()) return null
             if (o != null && (m.onlyUnchosen || m.onlyUnchosenThisTurn) && chosen.isNotEmpty()) {

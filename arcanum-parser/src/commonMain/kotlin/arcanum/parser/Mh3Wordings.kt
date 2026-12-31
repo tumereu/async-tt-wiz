@@ -230,6 +230,9 @@ internal object Mh3 {
     val MAY_PUT_EXILED_IF_ELSE_HAND = Regex("""You may put the exiled card onto the battlefield if it's an? (.+?)\. If you don't put it onto the battlefield, put it into its owner's hand\.""")
     /** "Reveal a card from your hand or the top card of your library. If you reveal a creature card this way, put it onto the battlefield." */
     val REVEAL_FROM_HAND_OR_TOP_IF_PUT = Regex("""Reveal a card from your hand or the top card of your library\. If you reveal an? (.+?) this way, put it onto the battlefield\.""")
+    /** The two it may be, as the player chooses between them. */
+    const val FROM_HAND = "a card from your hand"
+    const val TOP_OF_LIBRARY = "the top card of your library"
     /** "you may remove a counter from another target permanent or opponent" (of any kind, CR 122.1) */
     val REMOVE_COUNTER_FROM_TARGET_OR_PLAYER = Regex("""([Yy]ou may )?[Rr]emove a counter from (another )?target (permanent|creature|artifact) or (opponent|player)\.""")
     /** "Kaalia attacks an opponent" (a player, not a planeswalker or battle, CR 508.1b) */

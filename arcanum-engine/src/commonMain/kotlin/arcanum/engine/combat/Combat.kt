@@ -14,6 +14,7 @@ import arcanum.engine.change.Changes
 import arcanum.engine.change.DamageDealt
 import arcanum.engine.change.Meaning
 import arcanum.engine.change.Recorder
+import arcanum.engine.change.sumSaturated
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Assignment
 import arcanum.engine.decision.Continuation
@@ -462,7 +463,7 @@ internal object Combat {
      * damage already marked on it (CR 120.4a, 702.19b, c); cr 25: any [assigned] by a creature with deathtouch is lethal damage. */
     fun need(snap: Snapshot, target: ObjectId, assigned: List<Assignment>, blocker: Boolean, walker: Boolean): Need {
         val shares = assigned.filter { it.target == TargetRef.Object(target) }
-        val sum = shares.sumOf { it.amount }
+        val sum = shares.sumSaturated { it.amount }
         val lethal = if (!blocker || shares.any { it.amount > 0 && has(snap, it.source, Mechanic.Deathtouch) }) 0
             // iko: under "lethal damage ... is determined by their power" the blocker's power (CR 702.19b, 120.6)
             else (snap.view[target]?.lethalDamageMeasure ?: 0) - (snap.state.obj(target)?.damage ?: 0) - sum

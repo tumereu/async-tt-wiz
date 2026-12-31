@@ -2945,6 +2945,10 @@ internal class Sentences(
         AS_ENTERS_CHOOSE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val name = CARD_NAME.matchEntire(m.groupValues[3])
             val choose = when {
+                // m13 chunk 02b: Stuffy Doll: "choose a player" (any player, its controller too; no target, CR 607.2d, 614.12a)
+                (m.groupValues[3] == "a player" || m.groupValues[3] == "an opponent") && m.groupValues[2].isEmpty() ->
+                    Step.Choose(arcanum.api.Choice.Player(if (m.groupValues[3] == "a player") PlayerFilter.Any else PlayerFilter.Opponent),
+                        bind = CHOSEN_OPPONENT, remember = true, chooser = Players.You)
                 // dsk chunk 14: "choose a color" (kept on the permanent, CR 607.2d)
                 m.groupValues[3] == "a color" && m.groupValues[2].isEmpty() ->
                     Step.Choose(arcanum.api.Choice.Color(), bind = CHOSEN_COLOR, remember = true, chooser = Players.You)
@@ -7709,7 +7713,7 @@ internal class Sentences(
             context.lastPlayer = player
             return listOf(Step.Do(Effect.Reveal(Objects.Random(Objects.Each(handOf(player)), Value.Fixed(1)), bind = "revealed")))
         }
-        return m15Effect(sentence, context)
+        return attempt(context) { m15Effect(sentence, context) } ?: m13Effect(sentence, context)
     }
 
     /** m15: single-sentence effects; regexes in [M15]. */
@@ -7832,7 +7836,26 @@ internal class Sentences(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(source), RecipientFilter(players = PlayerFilter.You)),
                     additional = Instructions(steps = listOf(back)), bind = "prevented")), null, arcanum.api.Duration.EndOfTurn, uses = 1)))
         }
-        return attempt(context) { frfWhole(text, context) } ?: thsWhole(text, context)
+        return attempt(context) { frfWhole(text, context) } ?: m13Whole(text, context) ?: thsWhole(text, context)
+    }
+
+    /** m13: wordings of several sentences; regexes in [M13]. */
+    private fun m13Whole(text: String, context: Context): List<Step>? {
+        // chunk 02b: Touch of the Eternal: counted once, as it resolves (CR 608.2h); the life is gained or lost (CR 119.5)
+        M13.COUNT_THEN_LIFE_BECOMES_THAT_NUMBER.matchEntire(text)?.let { m ->
+            return listOf(Step.Do(Effect.SetLife(Players.You, context.value(m.groupValues[1]) ?: return null)))
+        }
+        return null
+    }
+
+    /** m13: single-sentence effects; regexes in [M13]. */
+    private fun m13Effect(sentence: String, context: Context): List<Step>? {
+        // chunk 02b: Wit's End: the whole hand at once, with nothing to choose (CR 701.9a)
+        M13.TARGET_DISCARDS_HAND.matchEntire(sentence)?.let { m ->
+            val player = if (m.groupValues[1] == "player") context.targetPlayer() else context.targetOpponent()
+            return listOf(Step.Do(Effect.Discard(player, Value.Fixed(1), ObjectFilter.Any, objects = Objects.Each(handOf(player)))))
+        }
+        return null
     }
 
     /** frf: wordings of several sentences read as one; regexes in [Frf]. */
@@ -10783,6 +10806,10 @@ internal class Sentences(
     /** dom chunk 05: the card chooses an object as it enters ("As this creature enters, choose another creature you control."): "the chosen creature"
      * in its other abilities is that creature, kept on the permanent (CR 607.2d). */
     var domChosenObject = false
+
+    /** m13 chunk 02b: the card chooses a player as it enters ("As this creature enters, choose a player."): "the chosen player" in its other
+     * abilities is that player, kept on the permanent (CR 607.2d). */
+    var m13ChosenPlayer = false
 
     /** dom chunk 04: "a source of your choice": a permanent, a spell on the Stack (a permanent spell too) or a face-up object in the
      * command zone; cr 08: or any object another waiting object or effect refers to, as the source of an ability on the Stack (CR 609.7a). */
@@ -14057,8 +14084,9 @@ internal class Sentences(
             return steps.take(at) + Step.Do(put.copy(postBind = name)) + steps.drop(at + 1) +
                 Step.Do(delayed(arcanum.api.Trigger.On(dies), m.groupValues[1], then))
         }
+        // m13 chunk 02b: Spelltwine, "Copy those cards."
         // afr chunk 05: also "Copy that card." and after a die roll ("Exile target … card from a graveyard. Roll a d20. Copy that card.")
-        if (sentence == "Copy them." || sentence == "Copy it." || sentence == "Copy that card." || times != null) {
+        if (sentence == "Copy them." || sentence == "Copy it." || sentence == "Copy that card." || sentence == "Copy those cards." || times != null) {
             val at = steps.indexOfLast { st -> !(st is Step.Do && (st.effect is Effect.RollDie || st.effect is Effect.Remember)) }.takeIf { it >= 0 } ?: return null
             val move = ((steps[at] as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Exile } ?: return null
             val bind = move.postBind ?: "exiled"
@@ -14084,6 +14112,11 @@ internal class Sentences(
         // dsk gaps: "You may cast any number of the copies." / "You may cast the copy." after copying cards: each copy may be
         // cast (CR 707.12a), paying its costs
         // trk chunk 07: also "You may cast the copies without paying their mana costs." (CR 118.9)
+        // m13 chunk 02b: Spelltwine: an instruction, not a permission: each copy that can be cast is, in the order its caster chooses (CR 608.2g, 707.12)
+        if (sentence == "Cast the copies if able without paying their mana costs.") {
+            val copy = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.CopyCard) ?: return null
+            return steps + Step.Do(Effect.Cast(Objects.Bound(copy.bind), PlayKind.Cast, withoutPaying = true, caster = Players.You))
+        }
         CAST_THE_COPIES.matchEntire(sentence)?.let { m ->
             val copy = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.CopyCard) ?: return null
             val free = m.groupValues[1].isNotEmpty()
@@ -20203,6 +20236,8 @@ internal class Sentences(
                 min = Value.Fixed(1), max = Value.Fixed(1))
             Recipients(target = name)
         }
+        // m13 chunk 02b: Stuffy Doll: the player chosen as this permanent entered (CR 607.2d), as it last remembered if it left (CR 608.2h)
+        "the chosen player" -> if (m13ChosenPlayer) Recipients(players = Players.Remembered(CHOSEN_OPPONENT)) else null
         "that player" -> Recipients(players = context.lastPlayer ?: context.event?.let { ownerNamedBy(it) ?: Players.EventPlayer } ?: return null)
         // frf chunk 04b: Friendly Fire: the target and the player the sentence before named, one damage event (CR 608.2f)
         "that creature and that player" -> context.lastPlayer?.let { player -> gtcSubject("that creature", context)?.let { Recipients(objects = it, players = player) } }
@@ -23653,6 +23688,15 @@ internal class Sentences(
         Rtr.THAT_PLAYER_OR_PLANESWALKERS_CONTROLLER_DISCARDS.matchEntire(sentence)?.let { m ->
             val slot = context.targets.lastOrNull { it.what is TargetKind.Either } ?: return null
             val count = if (m.groupValues[1] == "X") Value.Announced(name = "X") else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
+            // m13 chunk 02b: the same player does both, in this order (CR 608.2c): the one targeted, or the targeted planeswalker's controller
+            if (m.groupValues[2].isNotEmpty()) {
+                val player = Players.Each(PlayerFilter.Or(listOf(PlayerFilter.Is(Players.Target(slot.name)), PlayerFilter.Is(Players.ControllerOf(Objects.Target(slot.name))))))
+                val sacrificed = Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)
+                val filter = Filters.all(Filters.noun(m.groupValues[3]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
+                return listOf(Step.Do(Effect.Discard(player, count, ObjectFilter.Any)),
+                    Step.Choose(arcanum.api.Choice.Objects(filter, sacrificed, sacrificed), bind = "sacrificed", chooser = player),
+                    Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
+            }
             return listOf(
                 Step.Do(Effect.Discard(Players.Target(slot.name), count, ObjectFilter.Any)),
                 Step.Do(Effect.Discard(Players.ControllerOf(Objects.Target(slot.name)), count, ObjectFilter.Any)))
@@ -25479,7 +25523,8 @@ internal class Sentences(
         val PUT_THAT_MANY_COUNTERS_ON_IT = Regex("""Put that many (\S+) counters on it\.""")
         val IT_DEALS_DAMAGE_EQUAL_TO_ITS_POWER = Regex("""It deals damage equal to its power to target (.+)\.""")
         val PLAYER_OR_PLANESWALKER = Regex("""(player|opponent) or (planeswalker|battle)""")
-        val THAT_PLAYER_OR_PLANESWALKERS_CONTROLLER_DISCARDS = Regex("""That player or that planeswalker's controller discards (\w+) cards?\.""")
+        // m13 chunk 02b: Nicol Bolas, Planeswalker: also "…, then sacrifices seven permanents of their choice"
+        val THAT_PLAYER_OR_PLANESWALKERS_CONTROLLER_DISCARDS = Regex("""That player or that planeswalker's controller discards (\w+) cards?(?:, then sacrifices (\w+) (.+?) of their choice)?\.""")
         val THOSE_PLAYERS_EACH_DISCARD = Regex("""Those players each discard (\w+) cards?( at random)?\.""")
         val TARGET_PLAYER_WHO_LOST_LIFE_LOSES = Regex("""Target player who lost life this turn loses (\d+) life\.""")
         // kld chunk 04: also "target player's"; akh chunk 07: Dispossess, also "with the chosen name"

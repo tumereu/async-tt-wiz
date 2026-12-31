@@ -530,6 +530,7 @@ class TdmChunk04BeholdAndDragonsTest {
                             objects = bound("found"),
                             to = Destination(
                                 zone = Zone.Battlefield,
+                                controller = Players.ControllerOf(objects = target("land")), // cr 65, CR 110.2a
                                 tapped = true,
                                 counters = listOf(CountersToPut(kind = CounterKind.Stun, amount = n(1))),
                             ),

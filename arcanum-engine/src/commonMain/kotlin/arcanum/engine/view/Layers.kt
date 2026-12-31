@@ -29,6 +29,8 @@ import arcanum.api.Zone
 import arcanum.api.ActivationRules
 import arcanum.api.Cost
 import arcanum.api.CostPart
+import arcanum.engine.change.plusSaturated
+import arcanum.engine.change.timesSaturated
 import arcanum.engine.query.Board
 import arcanum.engine.query.Context
 import arcanum.engine.query.Evaluator
@@ -651,7 +653,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         o.counters.mapNotNull { entry ->
             val mechanic = when (val kind = entry.kind) {
                 is CounterKind.PowerToughness -> if (layer == Layer.PowerToughnessModify && o.zone == Zone.Battlefield) {
-                    Mechanic.ModifyPowerToughness(arcanum.api.Value.Fixed(kind.power * entry.count), arcanum.api.Value.Fixed(kind.toughness * entry.count))
+                    Mechanic.ModifyPowerToughness(arcanum.api.Value.Fixed(kind.power.timesSaturated(entry.count)), arcanum.api.Value.Fixed(kind.toughness.timesSaturated(entry.count)))
                 } else null
                 is CounterKind.Keyword -> if (layer == Layer.Ability) {
                     (kind.keyword as? Keyword)?.let { Mechanic.GainAbilities(listOf(it)) }
@@ -847,7 +849,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             }))
             is Op.CantHave -> p.copy(chars = c.copy(abilities = c.abilities.without(op.keyword)), cantHave = p.cantHave + op.keyword)
             is Op.SetPT -> p.copy(chars = c.copy(power = op.power ?: c.power, toughness = op.toughness ?: c.toughness))
-            is Op.ModifyPT -> p.copy(chars = c.copy(power = (c.power ?: 0) + op.power, toughness = (c.toughness ?: 0) + op.toughness))
+            is Op.ModifyPT -> p.copy(chars = c.copy(power = (c.power ?: 0).plusSaturated(op.power), toughness = (c.toughness ?: 0).plusSaturated(op.toughness)))
             Op.Switch -> p.copy(chars = c.copy(power = c.toughness, toughness = c.power))
             is Op.Name -> p.copy(chars = c.copy(name = op.name))
             is Op.Text -> {

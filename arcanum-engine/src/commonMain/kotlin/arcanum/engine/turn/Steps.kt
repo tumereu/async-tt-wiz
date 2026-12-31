@@ -399,6 +399,7 @@ internal object Steps {
         val (forCombat, waiting) = s.turn.controlNext.partition { combatBegins && it.combatOnly && it.player == s.turn.active }
         val turn = if (forCombat.isEmpty()) s.turn else s.turn.withControls(s.turn.controls + forCombat).copy(controlNext = waiting)
         recorder.record(Changes.step(s, turn.begun(step), listOf(Meaning.StepBegan)))
+        arcanum.engine.action.Knowledge.endForecast(recorder, step)
         // CR 500.4: effects that last until this step end as it begins
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == step && untilStepMatches(recorder.state, d, you) }
     }
@@ -504,6 +505,7 @@ internal object Steps {
             arcanum.engine.sba.ControlChanges.notice(recorder)
             recorder.record(Changes.step(recorder.state, recorder.state.turn.begun(first), listOf(Meaning.StepBegan)))
         }
+        arcanum.engine.action.Knowledge.endForecast(recorder, first)
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == first && untilStepMatches(recorder.state, d, you) }
         return passed
     }

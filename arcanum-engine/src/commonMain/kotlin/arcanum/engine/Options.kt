@@ -205,8 +205,10 @@ internal object Options {
     /** Whether it pays with the cost fallen as far as it can ([Plan.mostFall]) and all the mana that may come to be spent on it ([Plan.mayOpen], CR 106.6). */
     private fun paysAtBest(plan: Plan): Boolean {
         val opens = plan.manaMayOpen
-        if (!opens && !plan.anyReduction) return false
-        val most = if (plan.anyReduction) plan.mostFall ?: return true else ManaCost(emptyList())
+        if (!opens && !plan.anyReduction && plan.mayDelve == 0) return false
+        val fall = if (plan.anyReduction) plan.mostFall ?: return true else ManaCost(emptyList())
+        // cr 69, CR 702.66a: each card still to be sacrificed or discarded may pay for one generic mana
+        val most = if (plan.mayDelve == 0) fall else ManaCost(fall.symbols + arcanum.api.ManaSymbol.Generic(plan.mayDelve))
         // cr 45, CR 601.2b, 601.2f: however its hybrid symbols are announced
         return plan.waysToPay.flatMap { arcanum.engine.casting.Costs.readings(it, listOf(most to 0)) }.distinct()
             .any { cost -> if (opens) mayPay(plan, cost, plan::mayOpen) else mayPay(plan, cost) }

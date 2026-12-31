@@ -57,7 +57,7 @@ internal object Knowledge {
     fun visible(state: GameState, view: View, player: PlayerId): Set<ObjectId> {
         // CR 701.20a: cards the step waiting on the open decision revealed on its way to it (Pending.reveals), to everyone
         val own = ownVisible(state, view, player) + components(state) + state.pending?.revealedIds.orEmpty().filter { state.obj(it) != null } +
-            revealedForTriggers(state) + revealedForCosts(state)
+            revealedForTriggers(state) + revealedForCosts(state) + forecast(state)
         val controlled = arcanum.engine.turn.Control.controlledBy(state, player) ?: return own
         return own + ownVisible(state, view, controlled).filter { state.obj(it)?.zone != Zone.Outside }
     }
@@ -70,6 +70,17 @@ internal object Knowledge {
         .filter { it.kind !is arcanum.engine.state.StackItemKind.SpellCopy }
         .flatMap { (it.names[arcanum.engine.casting.Payment.REVEALED_FOR_COST] as? arcanum.engine.state.NamedValue.Objects)?.ids.orEmpty() }
         .filter { state.obj(it) != null }
+
+    // cr 69
+    /** CR 702.57b: the cards in hands that a forecast ability was activated of during this upkeep step. */
+    private fun forecast(state: GameState): List<ObjectId> = state.players.flatMap { it.hand }.filter { arcanum.engine.state.ObjectStatus.ForecastRevealed in state.obj(it)?.statuses.orEmpty() }
+
+    /** CR 702.57b: [step] begins: unless it is an upkeep step, no card stays revealed for a forecast ability. */
+    fun endForecast(recorder: arcanum.engine.change.Recorder, step: arcanum.api.TurnStep) {
+        if (step != arcanum.api.TurnStep.Upkeep) forecast(recorder.state).forEach { id ->
+            arcanum.engine.change.Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.ForecastRevealed.key, null)?.let(recorder::record)
+        }
+    }
 
     /** war fixes, CR 701.20a: "If revealing a card causes a triggered ability to trigger, the card remains revealed until that triggered
      * ability leaves the stack": the cards revealed for the triggered abilities ("Whenever you reveal …", miracle's) waiting to be put on the

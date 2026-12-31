@@ -654,12 +654,13 @@ internal object Effects {
             )))
             is Effect.RevealUntil -> revealUntil(scope, effect)
             // CR 702.55a, b: the card is exiled haunting the creature (its memory under the keyword's id)
-            is Effect.Haunt -> scope.objects(effect.card).firstOrNull { act.state.obj(it)?.zone == Zone.Graveyard }?.let { card ->
+            // cr 69, CR 731.3c, 713.8c: every card a merged or melded permanent became, each haunting it
+            is Effect.Haunt -> scope.objects(effect.card).filter { act.state.obj(it)?.zone == Zone.Graveyard }.takeIf { it.isNotEmpty() }?.let { cards ->
                 val creature = scope.objects(effect.creature).firstOrNull()
-                val exiled = Actions.move(act, scope.cause, listOf(PlannedMove(card, Zone.Exile, meanings = listOf(Meaning.Exiled))))[card]
-                    ?.takeIf { act.state.obj(it)?.zone == Zone.Exile }
-                if (exiled != null && creature != null)
-                    act.record(Change.Memory(exiled, arcanum.api.Keyword.Haunt.id, null, arcanum.engine.state.NamedValue.Objects(listOf(creature))))
+                val moved = Actions.move(act, scope.cause, cards.map { PlannedMove(it, Zone.Exile, meanings = listOf(Meaning.Exiled)) })
+                cards.mapNotNull { moved[it] }.filter { act.state.obj(it)?.zone == Zone.Exile }.forEach { exiled ->
+                    if (creature != null) act.record(Change.Memory(exiled, arcanum.api.Keyword.Haunt.id, null, arcanum.engine.state.NamedValue.Objects(listOf(creature))))
+                }
             }
             // CR 702.95a, c: soulbond's pairing
             is Effect.Pair -> scope.affected(effect.objects).firstOrNull()?.let { first ->

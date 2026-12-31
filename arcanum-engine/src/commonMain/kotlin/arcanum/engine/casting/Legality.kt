@@ -970,7 +970,7 @@ internal object Legality {
         }
         when (ability.rules.timing) {
             Timing.Sorcery -> if (!sorceryTiming(snap, player) && !activatesAtInstantSpeed(snap, player, source, instance)) return "only as a sorcery (CR 602.5d)"
-            Timing.AsThisCard -> if (cantCast(snap, player, source, CastWay()) != null) return "only when this card could be cast"
+            Timing.AsThisCard -> if (!couldBeginToCast(snap, player, source)) return "only when this card could be cast"
             Timing.Any, Timing.Instant -> Unit
         }
         return usedUp(snap, source, instance)
@@ -1094,13 +1094,24 @@ internal object Legality {
         snap.view[source]?.mechanics.orEmpty().any { (it.mechanic as? arcanum.api.Mechanic.AsThoughNotActivated)?.label == label }
     } ?: false
 
+    // cr 69
+    /** CR 702.62a, c: whether [player] could begin to cast [card] by putting it onto the Stack from where it is, whatever it would then cost: in some way, as any of its faces (an
+     * instant Adventure of a creature card, CR 716.3a, the other half of a split card), both halves fused, face down or for another alternative cost. */
+    private fun couldBeginToCast(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean {
+        if (cantCast(snap, player, card, CastWay()) == null) return true
+        val o = snap.state.obj(card) ?: return false
+        return castableFaces(o).any { face -> (listOf(null) + alternativeCosts(snap, card, player, face = face).map { it.first.origin }).any { alternative ->
+            cantCast(snap, player, card, CastWay(face, alternative)) == null } } ||
+            fusable(o) && cantCast(snap, player, card, CastWay(0, fused = true)) == null
+    }
+
     private fun cantTakeSpecialAction(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance, action: Ability.SpecialAction): String? {
         if (snap.state.obj(source) == null) return "no such object"
         if (!hasPriority(snap, player)) return "$player doesn't have priority"
         notTheirs(snap, player, source, instance)?.let { return it }
         when (action.timing) {
             Timing.Sorcery -> if (!sorceryTiming(snap, player)) return "only as a sorcery"
-            Timing.AsThisCard -> if (cantCast(snap, player, source, CastWay()) != null) return "only when this card could be cast"
+            Timing.AsThisCard -> if (!couldBeginToCast(snap, player, source)) return "only when this card could be cast"
             else -> Unit
         }
         usedUp(snap, source, instance)?.let { return it }

@@ -84,7 +84,7 @@ internal object Payment {
         val progress = try {
             pay(act, c, uses)
         } catch (n: NeedDecision) {
-            val seen = arcanum.engine.action.Knowledge.libraryCardsSeen(recorder, mark)
+            val seen = arcanum.engine.action.Knowledge.libraryCardsSeen(recorder, mark) || act.randomSeen
             recorder.rollback(mark)
             return Progress.Waiting(Pending(n.decision, c.copy(choices = c.choices.copy(paying = Paying(uses, answers, seen)),
                 made = c.made + recorder.madeSince(from))))

@@ -256,7 +256,7 @@ class KhmChunk11EffectsTriggersTest {
                 Value.Sum(listOf(Value.Count(Objects.Each(and(sub("Vehicle"), you))), Value.Count(Objects.Each(and(equipment, you))))),
                 controller = Players.You, bind = "tokens")),
             Step.ForEach(Each.Objects(Objects.Bound("tokens")), bind = "token", steps = listOf(
-                Step.Choose(Choice.Objects(and(equipment, you), min = n(0), max = n(1)), bind = "attached", chooser = Players.You),
+                Step.Choose(Choice.Objects(and(equipment, you, ObjectFilter.AttachableTo(Objects.Bound("token"))), min = n(0), max = n(1)), bind = "attached", chooser = Players.You),
                 Step.Do(Effect.Attach(Objects.Bound("attached"), Recipients(objects = Objects.Bound("token"))))))),
     )
 

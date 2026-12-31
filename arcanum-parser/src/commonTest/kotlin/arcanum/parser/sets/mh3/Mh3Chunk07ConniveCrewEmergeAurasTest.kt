@@ -179,10 +179,11 @@ class Mh3Chunk07ConniveCrewEmergeAurasTest {
             Overload {4}{G}{G} (You may cast this spell for its overload cost. If you do, change "target" in its text to "each.")
         """,
     ) parsesTo abilities(
-        spell(counters(target("creature")), doing(Effect.Action(KeywordAction.Double(Doubled.Counters(target("creature"), p1p1)))),
+        // cr 65, CR 701.10e: doubled only on those a counter was really put on
+        spell(doing(Effect.PutCounters(target("creature"), p1p1, n(1), postBind = "counted")), doing(Effect.Action(KeywordAction.Double(Doubled.Counters(Objects.Bound("counted"), p1p1)))),
             targets = listOf(slot("creature", creatureYouControl))),
-        Keyword.Overload(manaCost("{4}{G}{G}"), Instructions(steps = listOf(counters(Objects.Each(creatureYouControl)),
-            doing(Effect.Action(KeywordAction.Double(Doubled.Counters(Objects.Each(creatureYouControl), p1p1))))))),
+        Keyword.Overload(manaCost("{4}{G}{G}"), Instructions(steps = listOf(doing(Effect.PutCounters(Objects.Each(creatureYouControl), p1p1, n(1), postBind = "counted")),
+            doing(Effect.Action(KeywordAction.Double(Doubled.Counters(Objects.Bound("counted"), p1p1))))))),
     )
 
     // CR 701.10b: doubling power gives +X/+0, X its power as it resolves; both effects until end of turn

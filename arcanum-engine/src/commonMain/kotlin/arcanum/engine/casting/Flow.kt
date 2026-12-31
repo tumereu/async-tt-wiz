@@ -39,6 +39,7 @@ internal class ViewBoard(override val state: GameState, val view: View) : Board 
     // cr 61, CR 208.4b
     override fun basePower(id: ObjectId): Int? = view[id]?.basePower ?: if (state.obj(id) == null && view[id] == null) snapshot(id)?.basePower else null
     override fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = view[id]?.mechanics.orEmpty()
+    override fun appliedMechanicsOf(player: PlayerId): List<arcanum.engine.view.AppliedMechanic> = view.players[player]?.mechanics.orEmpty()
     override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = view.devotionAbilities[id].orEmpty()
 
     private val faceUp = mutableMapOf<ObjectId, List<arcanum.engine.view.AbilityInstance>>()

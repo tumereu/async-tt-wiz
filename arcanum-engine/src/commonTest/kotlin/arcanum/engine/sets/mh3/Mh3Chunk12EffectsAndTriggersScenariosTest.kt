@@ -11,6 +11,7 @@ import arcanum.engine.sets.blb.may
 import arcanum.engine.sets.blb.resolveAll
 import arcanum.engine.sets.blb.targets
 import arcanum.engine.sets.ltr.hits
+import arcanum.engine.sets.ltr.playOut
 import arcanum.engine.sets.ltr.unblocked
 import arcanum.engine.sets.spm.loreChapter
 import kotlin.test.Test
@@ -261,7 +262,7 @@ class Mh3Chunk12EffectsAndTriggersScenariosTest {
         }
     }
 
-    // CR 701.20a: the top card of the library may be the one revealed; a creature goes onto the battlefield
+    // CR 701.20a, 401.2: the top card of the library may be the one revealed, chosen without seeing it; a creature goes onto the battlefield
     @Test
     fun korvanRevealsTheTopCard() = scenario {
         alice.battlefield(korvan, bear, ogre, "Forest")
@@ -269,7 +270,7 @@ class Mh3Chunk12EffectsAndTriggersScenariosTest {
         alice.library(titan, "Island")
         alice.activates(korvan, choosing = listOf(bear, ogre))
         resolveAll()
-        alice.chooses(titan)
+        answer(Answer.Option("the top card of your library"))
         resolveAll()
         expect { alice.battlefield has titan }
     }
@@ -282,8 +283,8 @@ class Mh3Chunk12EffectsAndTriggersScenariosTest {
         alice.library(titan, "Island")
         alice.activates(korvan, choosing = listOf(bear, ogre))
         resolveAll()
-        alice.chooses(anthem)
-        resolveAll()
+        answer(Answer.Option("a card from your hand"))
+        playOut(anthem)
         expect {
             alice.hand has anthem
             alice.library has titan

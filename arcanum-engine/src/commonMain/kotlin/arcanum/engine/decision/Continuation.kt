@@ -206,7 +206,7 @@ data class Choices(
 data class Assisting(val player: PlayerId?, val amount: Int? = null, val uses: List<ManaUse>? = null, val spent: List<arcanum.engine.state.ManaUnit>? = null)
 
 /** A payment being redone with its [uses] and the [answers] to the decisions it asked so far (D29). jou fixes: [seen]: before it asked, it took a card
- * from a library to where a player sees it, or revealed one, so it can't be taken back any more (CR 734.1). */
+ * from a library to where a player sees it, or revealed one, or something was decided at random, so it can't be taken back any more (CR 734.1). */
 @Serializable
 data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList(), val seen: Boolean = false)
 
@@ -237,9 +237,10 @@ data class WaitingTrigger(
 )
 
 /** reaudit7 cr 23: [searcher] is searching [library]'s library and has [found] these cards so far: until it is shuffled, further
- * instructions to search it are the same search (CR 701.23h), each finding cards not found yet. */
+ * instructions to search it are the same search (CR 701.23h), each finding cards not found yet. cr 65: [only], the cards a search of only a part of
+ * the library is of ("searches the top four cards of that library instead", CR 701.23f); null: all of them. */
 @Serializable
-data class LibrarySearch(val searcher: PlayerId, val library: PlayerId, val found: List<ObjectId>)
+data class LibrarySearch(val searcher: PlayerId, val library: PlayerId, val found: List<ObjectId>, val only: List<ObjectId>? = null)
 
 /** A turn-based action waiting for a choice (CR 703). */
 @Serializable

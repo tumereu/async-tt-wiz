@@ -147,7 +147,8 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     // cr 05
     /** The actions begun so far that count as done for "if you do" and "if they don't" whatever replacements made of them (CR 118.11, 118.12): draws, each
      * one a card was drawn for, a replacement replaced, or an empty library left undone (CR 121.3); grn fixes: damage proposed to a player or permanent
-     * still there, prevented or replaced too, and 0 damage; cr 47: counters put, life gained or lost and tokens created, replaced by fewer or none too. */
+     * still there, prevented or replaced too, and 0 damage; cr 47: counters put, life gained or lost and tokens created, replaced by fewer or none too;
+     * m14 fixes 2: what is done to all of a group, also with nothing in it. */
     var actionsBegun: Int = 0
     // emn
     /** While a spell's total cost is paid (CR 601.2g, h), who is casting it and the spell: what that player sacrifices, for a cost of it or of a mana
@@ -533,7 +534,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         if (options.isEmpty() || options.size == 1 && !asksEvery(player)) options.firstOrNull() else chooseTargets(player, source, slot, options, 1, 1).single()
 
     /** A random result, answered by the host at once (D25). */
-    fun random(player: PlayerId, source: ObjectId?, what: RandomKind): Answer = ask { Decision.Random(it, player, source, what) }
+    fun random(player: PlayerId, source: ObjectId?, what: RandomKind): Answer =
+        ask { Decision.Random(it, player, source, what) }.also { if (what !is RandomKind.Objects || what.count < what.among.size) randomSeen = true }
+
+    // jou sweep
+    /** Whether something was decided at random here, which a player knows by now: what is done with it isn't taken back for another result (CR 734.1). */
+    var randomSeen: Boolean = false
+        private set
 
     /** [player] pays mana [cost] while something resolves (CR 118.12, 608.2g): how is asked ([Decision.ManaPayment], with
      * the engine's suggestion, §7.8), then it is paid. [xCost]: the cost contains {X} (mh3 fixes, CR 106.6). [reserved]: what the rest of the

@@ -52,7 +52,8 @@ class StxChunk11MoveTest {
             Exile Swap of Fates.
         """,
     ) parsesTo abilities(
-        spell(Step.Bind(cardsIn(Zone.Graveyard), "exchanged"), move(cardsIn(Zone.Hand), Zone.Graveyard), move(Objects.Bound("exchanged"), Zone.Hand),
+        // cr 65, CR 701.12d: both zones' cards move at once
+        spell(Step.Simultaneously(listOf(move(cardsIn(Zone.Hand), Zone.Graveyard), move(cardsIn(Zone.Graveyard), Zone.Hand))),
             move(Objects.Self, Zone.Exile)),
     )
 

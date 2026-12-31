@@ -12176,14 +12176,12 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.Union(listOf(Objects.Self) + all), Destination(Zone.Exile))))
         }
         // afr chunk 09: "Exchange your hand and library" (every card of each zone goes to the other, an empty zone too, CR 701.12d, f): the
-        // cards of the second zone are bound before the first zone's cards join them
+        // cards of both zones move in one event (cr 65, CR 701.12a, 603.8: no moment has both zones' cards in one of them)
         Afr.EXCHANGE_YOUR_ZONES.matchEntire(sentence)?.takeIf { it.groupValues[1] != it.groupValues[2] }?.let { m ->
             fun zone(word: String) = when (word) { "hand" -> Zone.Hand; "graveyard" -> Zone.Graveyard; else -> Zone.Library }
             fun cards(zone: Zone) = Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.You)))
             val first = zone(m.groupValues[1]); val second = zone(m.groupValues[2])
-            return listOf(Step.Bind(cards(second), "exchanged"),
-                Step.Do(Effect.Move(cards(first), Destination(second))),
-                Step.Do(Effect.Move(Objects.Bound("exchanged"), Destination(first))))
+            return listOf(Step.Simultaneously(listOf(Step.Do(Effect.Move(cards(first), Destination(second))), Step.Do(Effect.Move(cards(second), Destination(first))))))
         }
         // afr chunk 09: 'target land you control becomes a creature with haste and "This creature's power and toughness are each equal to the number
         // of lands you control."' (for good, CR 611.2a; layers 4 and 6; the granted ability sets P/T in layer 7b, not as a characteristic-defining
@@ -37917,13 +37915,18 @@ internal class Sentences(
             )
         }
         // mh3 chunk 12: "Reveal a card from your hand or the top card of your library. If you reveal a creature card this way, put it onto the battlefield."
-        // (one card, chosen among both; CR 701.20a)
+        // (one card, CR 701.20a; cr 65: which of the two is chosen before the top card is seen, CR 401.2)
         Mh3.REVEAL_FROM_HAND_OR_TOP_IF_PUT.matchEntire(text)?.let { m ->
             val kind = Filters.noun(m.groupValues[1]) ?: return@let
-            val among = Objects.Union(listOf(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true)))
+            val hand = Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))
+            val top = Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true)
+            val offered = listOf(arcanum.api.Condition.Exists(hand, atLeast = 1), arcanum.api.Condition.Compare(Value.Count(top), arcanum.api.Comparison.AtLeast, Value.Fixed(1)))
             val chosen = Objects.Bound("revealed")
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = among), bind = "revealed", chooser = Players.You),
+            return listOf(
+                Step.Choose(arcanum.api.Choice.Option(listOf(Mh3.FROM_HAND, Mh3.TOP_OF_LIBRARY), available = offered), bind = "where", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("where", Mh3.FROM_HAND),
+                    then = listOf(Step.Choose(arcanum.api.Choice.Objects(hand, Value.Fixed(1), Value.Fixed(1)), bind = "revealed", chooser = Players.You)),
+                    otherwise = listOf(Step.Bind(top, "revealed"))),
                 Step.Do(Effect.Reveal(chosen)),
                 Step.If(arcanum.api.Condition.ObjectMatches(chosen, kind), then = listOf(Step.Do(Effect.Move(chosen, Destination(Zone.Battlefield))))))
         }
@@ -39646,8 +39649,10 @@ internal class Sentences(
             // mh3 chunk 07: "each creature you control" (overloaded, CR 702.96b): the creatures given the counter are the ones doubled
             val noun = Filters.noun(m.groupValues[3]) ?: return null
             val target = if (m.groupValues[2] == "each") Objects.Each(noun) else context.target(Filters.slotName(m.groupValues[3]), noun)
-            return listOf(Step.Do(Effect.PutCounters(target, kind, Value.Fixed(1))),
-                Step.Do(Effect.Action(arcanum.api.KeywordAction.Double(arcanum.api.Doubled.Counters(target, Counters.kind(m.groupValues[4]) ?: return null)))))
+            // cr 65, CR 701.10e, 614.6: "each creature that had a counter put on it this way" isn't one a replacement left without
+            val doubled = if (m.groupValues[5].isEmpty()) target else Objects.Bound("counted")
+            return listOf(Step.Do(Effect.PutCounters(target, kind, Value.Fixed(1), postBind = if (doubled == target) null else "counted")),
+                Step.Do(Effect.Action(arcanum.api.KeywordAction.Double(arcanum.api.Doubled.Counters(doubled, Counters.kind(m.groupValues[4]) ?: return null)))))
         }
         // sos chunk 09: "create a 0/0 green and blue Fractal creature token, then put this creature's counters on that token" (counters it had
         // as it last existed, CR 608.2h)
@@ -45051,7 +45056,9 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Destroy(land)),
                 Step.Do(Effect.Search(controller, Filters.noun(m.groupValues[2]) ?: return null, Value.Fixed(1), zones = listOf(Zone.Library), bind = "found",
                     searcher = controller)),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = true, counters = listOf(arcanum.api.CountersToPut(kind, Value.Fixed(1)))))),
+                // cr 65, CR 110.2a: that player puts it there, so it enters under their control
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, controller = controller, tapped = true,
+                    counters = listOf(arcanum.api.CountersToPut(kind, Value.Fixed(1)))))),
                 Step.Do(Effect.Shuffle(controller)))
         }
         // tdm chunk 09: "there is an additional combat phase after this phase followed by an additional main phase. When you next attack this turn,

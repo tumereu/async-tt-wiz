@@ -67,11 +67,14 @@ class SoiSweepTest {
     @Test
     fun itIsTheCardJustNamed() {
         val elfCard = sub("Elf")
+        val anyMilled = arcanum.api.Condition.Compare(arcanum.api.Value.Count(Objects.Where(Objects.Bound("milled"), elfCard)), arcanum.api.Comparison.AtLeast,
+            arcanum.api.Value.Fixed(1))
         val find = "search your library for a creature card, reveal it, put it into your hand, then shuffle."
         val gain = "If it's an Elf card, you gain 2 life."
         listOf("When this creature enters,", "When this creature dies,", "Whenever this creature attacks,", "Whenever another creature enters,").forEach { trigger ->
             assertEquals(ifThen(isOne("put found", elfCard), gainLife(2)), ifStep("$trigger $find $gain", elf), trigger)
-            assertEquals(ifThen(isOne("milled", elfCard), gainLife(2)), ifStep("$trigger mill a card. $gain", elf), trigger)
+            // cr 65, CR 701.17d: any one of the cards, when a replacement made the one milled several
+            assertEquals(ifThen(anyMilled, gainLife(2)), ifStep("$trigger mill a card. $gain", elf), trigger)
             assertEquals(ifThen(isOne("discarded", elfCard), gainLife(2)), ifStep("$trigger discard a card. $gain", elf), trigger)
             assertEquals(ifThen(isOne("drawn", elfCard), gainLife(2)), ifStep("$trigger draw a card and reveal it. $gain", elf), trigger)
         }

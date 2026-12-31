@@ -1,5 +1,8 @@
 package arcanum.engine.query
 
+import arcanum.engine.change.plusSaturated
+import arcanum.engine.change.sumSaturated
+import arcanum.engine.change.timesSaturated
 import arcanum.engine.state.mutations
 import arcanum.engine.state.copyOfCard
 import arcanum.engine.state.dealtCombatDamage
@@ -1289,7 +1292,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.PlayerCounters -> players(value.players).sumOf { state.player(it).counters(value.kind) }
         // m19: "loses all counters" (CR 122.1)
         is Value.AllPlayerCounters -> players(value.players).sumOf { p -> state.player(p).counters.sumOf { it.count } }
-        is Value.LifeOf -> players(value.players).sumOf { state.player(it).life }
+        is Value.LifeOf -> players(value.players).sumSaturated { state.player(it).life }
         is Value.HandSize -> players(value.players).sumOf { state.cardsIn(Zone.Hand, it).size }
         // CR 700.5: mana symbols of those colours among the mana costs of permanents they control
         is Value.Devotion -> {
@@ -1331,10 +1334,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.AbilityUsesThisTurn -> boundNumber(ctx.names[if (value.resolved) USES_RESOLVED else USES_ACTIVATED])
         is Value.Excess -> boundNumber(ctx.names[EXCESS_PREFIX + value.name])
         Value.DividedShare -> ctx.dividedShare ?: 0
-        is Value.Sum -> value.parts.sumOf { value(it) }
-        is Value.Difference -> value(value.from) - value(value.minus)
-        is Value.Times -> value(value.value) * value.factor
-        is Value.Half -> value(value.value).let { if (value.roundUp) (it + 1) / 2 else it / 2 }
+        is Value.Sum -> value.parts.sumSaturated { value(it) }
+        is Value.Difference -> (value(value.from).toLong() - value(value.minus)).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        is Value.Times -> value(value.value).timesSaturated(value.factor)
+        is Value.Half -> value(value.value).let { if (value.roundUp) it.plusSaturated(1) / 2 else it / 2 }
         is Value.Max -> value.parts.maxOfOrNull { value(it) } ?: 0
         // rtr chunk 09: how many of the colours (each counted once) the objects have (CR 105.2)
         is Value.SharedColors -> {
@@ -1355,7 +1358,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
      */
     fun modifier(value: Value, multiplied: Boolean = false): Int = when {
         multiplied || value is Value.Fixed -> value(value)
-        value is Value.Times -> value(value.value).coerceAtLeast(0) * value.factor
+        value is Value.Times -> value(value.value).coerceAtLeast(0).timesSaturated(value.factor)
         value is Value.If -> modifier(if (holds(value.condition)) value.then else value.otherwise)
         else -> value(value).coerceAtLeast(0)
     }
@@ -1451,8 +1454,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val recorded = events.subList(at + 1, events.size)
             .mapNotNull { ((it as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.AttackedWithPower) }
         val declared = (events[at] as arcanum.engine.change.Change.Combat).after?.attackers.orEmpty()
-        if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumOf { board.characteristics(it.id)?.power ?: 0 } }
-        return recorded.sumOf { it.power }
+        if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumSaturated { board.characteristics(it.id)?.power ?: 0 } }
+        return recorded.sumSaturated { it.power }
     }
 
     /** Mana value; X counts its announced value on the Stack (CR 202.3e), also for a spell that has left the Stack and is
@@ -1471,7 +1474,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     private fun combine(how: Combine, values: List<Int>): Int = when (how) {
         Combine.Single -> values.firstOrNull() ?: 0
-        Combine.Total -> values.sum()
+        Combine.Total -> values.sumSaturated { it }
         Combine.Greatest -> values.maxOrNull() ?: 0
         Combine.Least -> values.minOrNull() ?: 0
     }
@@ -1816,7 +1819,7 @@ internal object History {
                 (e.objects.firstOrNull { it.role == arcanum.api.EventRole.Object || it.role == arcanum.api.EventRole.Before }
                     ?: e.objects.firstOrNull())?.ids.orEmpty()
             }.distinct().size
-            arcanum.api.Measure.Amount -> instances(evaluator, event, changes).sumOf { it.amount ?: 0 }
+            arcanum.api.Measure.Amount -> instances(evaluator, event, changes).sumSaturated { it.amount ?: 0 }
             // mkm: each source once, however often it dealt damage
             arcanum.api.Measure.Sources -> instances(evaluator, event, changes).flatMap { e ->
                 e.objects.filter { it.role == arcanum.api.EventRole.Source }.flatMap { it.ids }

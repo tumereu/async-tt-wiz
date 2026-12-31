@@ -1,0 +1,1 @@
+3: Rules fix: Eladamri, Korvecdal asks whether to reveal a card from your hand or the top card of your library before you see the top card.

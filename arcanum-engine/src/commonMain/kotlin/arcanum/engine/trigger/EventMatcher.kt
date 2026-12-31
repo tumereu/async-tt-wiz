@@ -1,5 +1,6 @@
 package arcanum.engine.trigger
 
+import arcanum.engine.change.sumSaturated
 import arcanum.engine.state.castOrNone
 import arcanum.api.EventPattern
 import arcanum.api.EventRole
@@ -192,7 +193,7 @@ internal object EventMatcher {
                     recipients.filterIsInstance<TargetRef.Object>().map { it.id }.takeIf { it.isNotEmpty() }
                         ?.let { listOf(RoleObjects(EventRole.Object, it)) }.orEmpty(),
                 players = recipients.filterIsInstance<TargetRef.Player>().map { it.id },
-                amount = group.sumOf { if (pattern.excess) it.excess else it.amount },
+                amount = group.sumSaturated { if (pattern.excess) it.excess else it.amount },
             )
         }
         // dom chunk 05: "a white instant or sorcery spell causes you to gain life": only the gains its resolution makes, by its effect or by

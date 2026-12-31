@@ -92,8 +92,11 @@ internal object AfterMana {
 
     // ---- A question after the mana: what was done stays done while it waits
 
-    /** The game as it was before [kept], the last changes made to [state]. */
-    fun before(state: GameState, kept: List<Change>): GameState = state.deepCopy().also { s -> kept.asReversed().forEach { s.revert(it) } }
+    /** The game as it was before [kept], the last changes made to [state], and with its timestamp counter at [counter] then: taking changes back leaves that where it is (CR 613.7). */
+    fun before(state: GameState, kept: List<Change>, counter: Long): GameState = state.deepCopy().also { s ->
+        kept.asReversed().forEach { s.revert(it) }
+        s.rewindTimestampCounter(counter)
+    }
 
     /** [recorder], where [kept] was done before the question now answered, brought to what [redone] has done since the same start (D29): the changes both have stay, others are
      * taken back, and what is new is passed on, with the triggered abilities found then. */

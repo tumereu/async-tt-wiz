@@ -112,7 +112,7 @@ internal object GameEnd {
             undone.asReversed().forEach { recorder.record(Change.Reverted(it)) }
             keep = keep!!.copy(continuation = when (val c = keep.continuation) {
                 is Continuation.Announcing -> c.copy(made = c.made.dropLast(undone.size))
-                is Continuation.Resolving -> c.copy(kept = emptyList())
+                is Continuation.Resolving -> c.copy(kept = emptyList(), keptFrom = 0)
                 else -> c
             })
         }

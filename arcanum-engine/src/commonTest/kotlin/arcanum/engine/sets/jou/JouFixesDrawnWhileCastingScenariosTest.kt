@@ -448,9 +448,9 @@ class JouFixesDrawnWhileCastingScenariosTest {
     /** [chosen] answers [asked] with what is new alone: nothing of the payment done before the question is taken back or done again (D29). */
     private fun Scenario.onlyWhatIsNew(asked: Decision, chosen: ObjectId) {
         val outcome = Engine.perform(state, Input.Answer(asked.id, Answer.Objects(listOf(chosen))))
+        assertTrue(outcome.notes.none { "redone" in it }, outcome.notes.toString())
         assertTrue(outcome.changes.none { it is Change.Reverted })
         assertTrue(outcome.changes.none { it is Change.ZoneChange && it.moves.any { m -> Meaning.Sacrificed in m.meanings } })
-        assertTrue(outcome.notes.none { "redone" in it }, outcome.notes.toString())
     }
 
     private fun Scenario.lifeOf() = state.player(alice.id).life

@@ -167,10 +167,11 @@ internal object Resolution {
             val steps = stepsOf(item)
             // jou fixes 3: a step that has done something already as it asked ([Continuation.Resolving.kept]) is redone on the game as it was, and only what is new passed on
             val done = c.kept
-            val on = if (done.isEmpty()) recorder else Recorder(arcanum.engine.casting.AfterMana.before(recorder.state, done), prefs = recorder.prefs).also { it.asked = recorder.asked }
-            c = c.copy(kept = emptyList())
+            val on = if (done.isEmpty()) recorder else Recorder(arcanum.engine.casting.AfterMana.before(recorder.state, done, c.keptFrom), prefs = recorder.prefs).also { it.asked = recorder.asked }
+            c = c.copy(kept = emptyList(), keptFrom = 0)
             fun passOn() { if (on !== recorder) arcanum.engine.casting.AfterMana.passOn(recorder, done, on) }
             val mark = on.changes.size
+            val counter = on.state.timestampCounter
             val act = Act(on, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item; it.searches = c.searches }
             try {
                 // dsk gaps: "Do this only once each turn" (CR 603.2h): once its action was taken this turn, it does nothing
@@ -210,7 +211,7 @@ internal object Resolution {
                 val reveals = arcanum.engine.action.Knowledge.revealsSince(on, mark)
                 val kept = arcanum.engine.casting.AfterMana.keep(on, mark)
                 passOn()
-                return Progress.Waiting(Pending(n.decision, c.copy(kept = kept), reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting))
+                return Progress.Waiting(Pending(n.decision, c.copy(kept = kept, keptFrom = if (kept.isEmpty()) 0 else counter), reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting))
             }
         }
     }

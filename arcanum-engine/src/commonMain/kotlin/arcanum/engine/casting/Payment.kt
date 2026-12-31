@@ -80,10 +80,11 @@ internal object Payment {
 
     /** [keptBefore]: jou fixes 3: what the payment has done already as it asked after its mana abilities ([Paying.kept]): redone from its start on the game as it was then,
      * and only what is new passed on. */
-    fun finish(recorder: Recorder, c: Continuation.Announcing, uses: List<ManaUse>, from: Int, answers: List<Answer> = emptyList(), keptBefore: Int = 0): Progress {
+    fun finish(recorder: Recorder, c: Continuation.Announcing, uses: List<ManaUse>, from: Int, answers: List<Answer> = emptyList(), keptBefore: Int = 0, keptFrom: Long = 0): Progress {
         val done = c.made.takeLast(keptBefore)
-        val on = if (done.isEmpty()) recorder else Recorder(AfterMana.before(recorder.state, done), prefs = recorder.prefs)
+        val on = if (done.isEmpty()) recorder else Recorder(AfterMana.before(recorder.state, done, keptFrom), prefs = recorder.prefs)
         val mark = on.changes.size
+        val counter = on.state.timestampCounter
         val act = Act(on, Asker(answers, askerPrefix(on.state, "pay")))
         val progress = try {
             pay(act, c, uses)
@@ -91,7 +92,7 @@ internal object Payment {
             val seen = arcanum.engine.action.Knowledge.libraryCardsSeen(on, mark) || act.randomSeen
             val kept = AfterMana.keep(on, mark)
             if (on !== recorder) AfterMana.passOn(recorder, done, on)
-            return Progress.Waiting(Pending(n.decision, c.copy(choices = c.choices.copy(paying = Paying(uses, answers, seen, kept.size)),
+            return Progress.Waiting(Pending(n.decision, c.copy(choices = c.choices.copy(paying = Paying(uses, answers, seen, kept.size, if (kept.isEmpty()) 0 else counter)),
                 made = if (on === recorder) c.made + recorder.madeSince(from) else c.made.dropLast(done.size) + kept)))
         }
         // jou fixes, CR 121.8: the spell is cast or the ability activated: that stays done while a player is asked whether to reveal what they drew

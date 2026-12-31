@@ -824,9 +824,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 // cr 05: "targets only a single …" counts the different objects and players (CR 115.9c), "with a single target" each
                 // time one was chosen (CR 115.9a)
                 val targets = state.stackItems[id]?.targets?.values?.flatten().orEmpty().let { if (filter.distinct) it.distinct() else it }
-                targets.size == 1 && (filter.target.let { f -> f == null || (targets[0] as? TargetRef.Object)?.id?.let { matches(f, it) } == true } ||
+                // cr 60, CR 115.9b, c: a target that has left the zone it was in, or the game, is ignored: what it last was doesn't count
+                targets.size == 1 && (filter.target.let { f -> f == null || (targets[0] as? TargetRef.Object)?.id?.let { isStillThere(it) && matches(f, it) } == true } ||
                     // mh2: "a single permanent or player"
-                    filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
+                    filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { !state.player(it).lost && matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
             is ObjectFilter.CouldProduce -> c != null && (couldProduceNow(id, filter.mana) ?: couldProduce(c, filter.mana, id))
@@ -834,6 +835,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
     }
+
+    // cr 60
+    /** Whether [id], as it was when it became a target, is still where it was (CR 115.9b): an object that changed zones is a new one (CR 400.7). */
+    private fun isStillThere(id: ObjectId): Boolean = state.obj(id)?.let { !it.phasedOut } ?: (id in state.stackItems)
 
     private fun matchesAbility(filter: ObjectFilter.AbilityOf, id: ObjectId): Boolean = matchesAbility(filter, state.stackItems[id] ?: return false)
 

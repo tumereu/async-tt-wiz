@@ -1513,10 +1513,11 @@ internal object Actions {
         // rvr fixes: damage a redirection shield moved to another recipient, its replacements applied in turn (CR 614.9, 616.1); reaudit cr 07,
         // CR 614.5: still part of the event, so with the replacements already applied to it, which don't apply again
         val redirected = mutableListOf<Pair<DamageDealt, Set<String>>>()
-        val proposedParts = parts.filter { it.amount > 0 }
+        // cr 60, CR 120.1a: no damage is dealt to what is no creature, planeswalker or battle: there is nothing to replace or prevent, nor lifelink
+        val proposedParts = parts.filter { it.amount > 0 && canBeDealtDamage(act, it.recipient) }
         // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced; aer fixes: 0 damage
         // too, which deals none (CR 120.8) but was chosen as much as a cost of 0 is paid (CR 118.5)
-        if (parts.any { recipientExists(act, it.recipient) }) act.actionsBegun++
+        if (parts.any { canBeDealtDamage(act, it.recipient) }) act.actionsBegun++
         // cr 41, CR 122.1c, 615.13: a shield counter's prevention effect prevents all the damage dealt to its permanent at once, though the counter goes
         // with the first of it
         val counters = shieldCounters(act)
@@ -1545,6 +1546,8 @@ internal object Actions {
                 used = part.used,
                 // reaudit cr 07, CR 615.12, 615.8: a prevention effect applied to damage that can't be prevented prevents none and isn't used up
                 keep = { r, d -> r.prevention != null && (cantBePrevented || unpreventable(act, d)) },
+                // cr 60, CR 616.1, 616.1f, 614.9: once redirected, the player it would be dealt to now, or its permanent's controller, chooses
+                affectedNow = { d -> affectedBy(act, d.recipient) },
                 hold = { (r, _), matching -> isShield(r).also { if (it) { part.shield = r; part.open = matching.map { m -> m.first } } } },
             )
         }
@@ -1570,7 +1573,7 @@ internal object Actions {
             }
         }
         Replacements.endEvent(act, eventUses)
-        val after = all.mapNotNull { it.left }.filter { recipientExists(act, it.recipient) && it.amount > 0 }
+        val after = all.mapNotNull { it.left }.filter { canBeDealtDamage(act, it.recipient) && it.amount > 0 }
         if (after.isEmpty()) {
             afterwards.forEach { it() }
             return DamageResult(emptyList(), 0)
@@ -2747,12 +2750,14 @@ internal object Actions {
         is arcanum.api.TokenSpec.CopyOf -> e.objects(spec.objects).firstOrNull()?.let { copyValues(act, e, it, spec.except) }
     }
 
-    /** [tokenValues] of a token that's a copy of [of] with the exceptions [except]. */
+    /** [tokenValues] of a token that's a copy of [of] with the exceptions [except]; null when there is none to create. */
     fun copyValues(act: Act, e: Evaluator, of: ObjectId, except: List<CopyException>): arcanum.engine.state.CopiableValues? {
         val values = copiedForToken(act, of)?.takeIf { v -> v.faces.isNotEmpty() }
             ?: e.characteristics(of)?.let { c -> arcanum.engine.state.CopiableValues.of(FaceDefinition(c.name ?: "Copy", c.manaCost, c.colors,
                 c.supertypes, c.types, c.subtypes, c.power?.let { arcanum.api.PrintedNumber.Fixed(it) }, c.toughness?.let { arcanum.api.PrintedNumber.Fixed(it) }, identity = c.identity)) }
-        return values?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
+        return values?.let { arcanum.engine.view.Copiable.exceptions(it, except) }?.takeUnless { v ->
+            // cr 60, CR 111.5, 304.4, 307.4: nor is one created that would be a copy of an instant or sorcery card
+            v.faces.getOrNull(v.up)?.types.orEmpty().any { it == CardType.Instant || it == CardType.Sorcery } }
     }
 
     // ---- Library, hand and graveyard

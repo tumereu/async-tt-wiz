@@ -207,6 +207,10 @@ sealed interface ObjectFilter {
      * (CR 303.4d), an Equipment to a creature (CR 301.5c), a Fortification to a land (CR 301.6), never to itself or to a permanent
      * with protection from it (CR 702.16c, d) ("attach target Aura … to another permanent" chooses only among these). */
     @Serializable @SerialName("attachable-by") data class AttachableBy(val attachment: Objects) : ObjectFilter
+    // m14 fixes
+    /** An Aura, Equipment or Fortification that could legally be attached to one of the permanents [hosts] as they are (CR 701.3a, b; the
+     * converse of [AttachableBy]): "you may attach an Equipment you control to it" chooses only among these (CR 608.2d). */
+    @Serializable @SerialName("attachable-to") data class AttachableTo(val hosts: Objects) : ObjectFilter
     /** An ability (on the Stack, or being activated) of [kind] (any when null), whose source matches [source], labelled
      * [label] ("activated or triggered ability you control from an artifact source", "an exhaust ability"). Its
      * controller is the ability's controller. Spells and abilities in other filters are matched as Stack objects too. A special
@@ -546,6 +550,10 @@ sealed interface PlayerFilter {
      * reference moves on as their next turn begins, CR 800.4i); a player who hasn't had a turn yet passes none ("unless that
      * player cast a spell or put a nontoken permanent onto the battlefield during their last turn"). */
     @Serializable @SerialName("last-turn") data class LastTurn(val event: EventPattern) : PlayerFilter
+    // m14 fixes
+    /** A player one of [attachment], an Aura, could legally be attached to as it is: its enchant abilities allow the player, who has no
+     * protection from it (CR 303.4, 701.3a, b, 702.16c; [ObjectFilter.AttachableBy] for permanents). */
+    @Serializable @SerialName("attachable-by") data class AttachableBy(val attachment: Objects) : PlayerFilter
 }
 
 // vcube chunk 10

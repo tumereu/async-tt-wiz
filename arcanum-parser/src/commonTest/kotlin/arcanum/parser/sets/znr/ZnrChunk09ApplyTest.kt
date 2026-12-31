@@ -57,7 +57,7 @@ class ZnrChunk09ApplyTest {
 
     @Test
     fun steadfastBlow() = card(name = "Steadfast Blow", cost = "{W}", type = "Instant",
-        text = "Target creature gets +2/+2 until end of turn. If it's a Warrior, you may attach an Equipment you control to it.") parsesTo abilities(spell(pump(target("creature"), 2, 2), ifThen(Condition.ObjectMatches(target("creature"), sub("Warrior")), Step.Choose(Choice.Objects(and(equipment, you), n(0), n(1)), bind = "equipment", chooser = Players.You), doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = target("creature"))))), targets = listOf(slot("creature", creature))))
+        text = "Target creature gets +2/+2 until end of turn. If it's a Warrior, you may attach an Equipment you control to it.") parsesTo abilities(spell(pump(target("creature"), 2, 2), ifThen(Condition.ObjectMatches(target("creature"), sub("Warrior")), Step.Choose(Choice.Objects(and(equipment, you, ObjectFilter.AttachableTo(target("creature"))), n(0), n(1)), bind = "equipment", chooser = Players.You), doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = target("creature"))))), targets = listOf(slot("creature", creature))))
 
     @Test
     fun sejiriWard() = cardFaces(Layout.ModalDoubleFaced,

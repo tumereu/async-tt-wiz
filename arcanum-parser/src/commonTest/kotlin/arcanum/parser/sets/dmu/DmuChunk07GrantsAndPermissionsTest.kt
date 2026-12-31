@@ -224,7 +224,9 @@ class DmuChunk07GrantsAndPermissionsTest {
     ) parsesTo abilities(
         Keyword.FirstStrike, Keyword.Vigilance, Keyword.Lifelink,
         triggered(entersSelf,
-            Step.Choose(Choice.Objects(and(or(sub("Aura"), equipment), or(inZone(Zone.Hand), inZone(Zone.Graveyard)), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)),
+            Step.Choose(Choice.Objects(and(or(sub("Aura"), equipment), or(inZone(Zone.Hand), inZone(Zone.Graveyard)), ObjectFilter.OwnedBy(PlayerFilter.You),
+                // CR 303.4i, 608.2d: not an Aura that can't enchant it
+                or(not(sub("Aura")), ObjectFilter.AttachableTo(Objects.Self))), n(0), n(1)),
                 bind = "chosen", chooser = Players.You),
             doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, attachedTo = Recipients(objects = Objects.Self))))),
     )

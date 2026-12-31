@@ -227,7 +227,7 @@ class KhmChunk08ConditionsEffectsTest {
         spell(
             untilEndOfTurn(Objects.Each(and(sub("Vehicle"), you)), Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature))),
             Step.Choose(Choice.Objects(and(sub("Dwarf"), you), n(1), n(1)), bind = "chosen", chooser = Players.You),
-            Step.Choose(Choice.Objects(and(equipment, you), n(0), null), bind = "equipment", chooser = Players.You),
+            Step.Choose(Choice.Objects(and(equipment, you, ObjectFilter.AttachableTo(Objects.Bound("chosen"))), n(0), null), bind = "equipment", chooser = Players.You),
             doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = Objects.Bound("chosen")))),
         ),
     )

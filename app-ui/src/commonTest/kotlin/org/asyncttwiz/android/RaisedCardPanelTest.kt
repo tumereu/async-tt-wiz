@@ -1,5 +1,6 @@
 package org.asyncttwiz.android
 
+import arcanum.api.Color
 import arcanum.api.Zone
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -16,8 +17,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * STK-023, STK-040, STK-140, STK-155 (push review 2026-12-24): the cast panel a tap on the raised hand card opens stops before the payment
- * until Cast: a tap on a mode in it marks the mode and shows what pays. A cast begun from a chip still goes out at once.
+ * STK-023, STK-040, STK-140, STK-155 (problem report JHP5PK; owner, 2026-12-31): the cast panel a tap on the raised hand card opens sends the
+ * cast as soon as an answer leaves only the payment, Autotap paying, as from a chip. It waits for Cast only where the player pays by hand.
  */
 class RaisedCardPanelTest {
     private val charm = Card("Cinder Charm", "{R}", "Instant", "Choose one —\n• Cinder Charm deals 1 damage to any target.\n• You gain 2 life.")
@@ -26,41 +27,84 @@ class RaisedCardPanelTest {
     private val blast = Card("Cinder Blast", "{X}{R}", "Sorcery", "Kicker {1}\nYou gain X life.")
     private val dasher = Card("Ember Dasher", "{R}", "Creature — Goblin", "Kicker {1}\nDash {1}{R}", "2", "1")
     private val hydra = Card("Ember Hydra", "{R}", "Creature — Hydra", "Multikicker {1}\nDash {1}{R}", "1", "1")
+    private val refuge = Card("Ember Refuge", null, "Land", "This land enters tapped. As it enters, choose a color.\n{T}: Add one mana of the chosen color.")
     private val mountain = Card("Mountain", null, "Basic Land — Mountain")
     private val gain = Answer.Modes(listOf(1))
     private val damage = Answer.Modes(listOf(0))
     private val sent = mutableListOf<List<Input>>()
 
-    /** Alice's cast of [card] with [lands] Mountains, begun by [begin]. */
-    private fun cast(card: Card, lands: Int = 1, begin: CastController.(String) -> Boolean): CastController {
+    /** Alice's cast of [card] with [lands] Mountains, begun by [begin]; [autotap]: her "Autotap mana sources". */
+    private fun cast(card: Card, lands: Int = 1, autotap: Boolean = true, begin: CastController.(String) -> Boolean): CastController {
         val scene = EngineScene()
         repeat(lands) { scene.put(ALICE, Zone.Battlefield, mountain) }
         val (id) = scene.put(ALICE, Zone.Hand, card)
         val play = scene.board(ALICE)
-        return CastController(ALICE, { play }, { }, engineSend = { sent += it; null }).also { assertTrue(it.begin(id.card.value)) }
+        return CastController(ALICE, { play }, { }, engineSend = { sent += it; null }).also {
+            it.autotap = autotap
+            assertTrue(it.begin(id.card.value))
+        }
     }
 
     private fun life(player: String) = TableItem("life/$player", TableBounds(0f, 0f, 10f, 10f), "Life", "20", owner = player, kind = TableItemKind.LIFE)
     private fun CastController.pending() = flow?.pending
 
-    // STK-023, STK-040: the life mode tapped: nothing goes out, the Mountain pays and Cast is ready; another mode can still be tapped; Cast sends it
-    @Test fun aTapOnAModeWaitsForCast() {
+    // STK-023, STK-024, STK-040 (JHP5PK): the life mode tapped: the Mountain pays and it goes out with no further press
+    @Test fun aTapOnAModeSendsIt() {
         val cast = cast(charm) { startFromHand(it) }
         assertNotNull(cast.hand, "the raised card's panel")
         assertIs<Decision.Modes>(cast.pending())
         assertTrue(cast.answer(gain))
+        assertEquals(gain, sent.single().filterIsInstance<Input.Answer>().first { it.answer is Answer.Modes }.answer)
+        assertTrue(sent.single().filterIsInstance<Input.Answer>().any { it.answer is Answer.ManaPayment }, "Autotap paid")
+        assertNull(cast.flow, "sent, the panel is gone")
+    }
+
+    // STK-023, CR 614.12a (JHP5PK): a land's colour tapped plays it at once, nothing being left to pay, whether Autotap is on or off
+    @Test fun aTapOnALandsColourPlaysIt() {
+        for (autotap in listOf(true, false)) {
+            sent.clear()
+            val cast = cast(refuge, lands = 0, autotap = autotap) { startFromHand(it) }
+            assertIs<Decision.ChooseColor>(cast.pending())
+            assertTrue(cast.answer(Answer.ColorChoice(Color.Green)))
+            assertIs<Input.PlayLand>(sent.single().first())
+            assertNull(cast.flow, "played, the panel is gone")
+        }
+    }
+
+    // STK-023, STK-135 (JHP5PK: "Ready to cast." for a land): a land's panel says play throughout, a spell's cast
+    @Test fun aLandsPanelSaysPlay() {
+        val land = assertNotNull(cast(refuge) { startFromHand(it) }.flow)
+        assertEquals(listOf("Play Ember Refuge", "Ready to play.", "play panel"), listOf(castTitle(land, "Ember Refuge"), readyText(land), panelName(land)))
+        val spell = assertNotNull(cast(charm) { startFromHand(it) }.flow)
+        assertEquals(listOf("Cast Cinder Charm", "Ready to cast.", "cast panel"), listOf(castTitle(spell, "Cinder Charm"), readyText(spell), panelName(spell)))
+    }
+
+    // STK-023, STK-163, STK-024: with Autotap off the mode only leaves the payment open; a Mountain tapped pays it, and Cast sends it
+    @Test fun withAutotapOffItWaitsForCast() {
+        val cast = cast(charm, autotap = false) { startFromHand(it) }
+        assertTrue(cast.answer(gain))
         assertEquals(emptyList(), sent, "nothing goes out on the tap")
         assertIs<Decision.ManaPayment>(cast.pending())
-        assertTrue(cast.paid, "the Mountain pays")
-        // Changed in place to the mode with a target and back: still nothing goes out
-        assertTrue(cast.change(0, damage))
-        assertIs<Decision.Targets>(cast.pending())
-        assertTrue(cast.back(0))
-        assertTrue(cast.answer(gain))
+        assertEquals(false, cast.paid, "nothing is chosen first")
+        assertTrue(cast.tapSource(cast.payableSources().single()))
+        assertTrue(cast.paid)
         assertEquals(emptyList(), sent)
         assertTrue(cast.cast())
-        assertEquals(gain, sent.single().filterIsInstance<Input.Answer>().first { it.answer is Answer.Modes }.answer)
-        assertNull(cast.flow, "sent, the panel is gone")
+        assertEquals(1, sent.size)
+    }
+
+    // STK-023, STK-163, STK-024: sources tapped on the table before the mode: the payment is the player's, so it waits for Cast
+    @Test fun withSourcesPickedOnTheTableItWaitsForCast() {
+        val cast = cast(charm, lands = 2) { startFromHand(it) }
+        val another = cast.payableSources().first { it !in cast.paySources() }
+        assertTrue(cast.tapSource(another))
+        assertTrue(cast.custom)
+        assertTrue(cast.answer(gain))
+        assertEquals(emptyList(), sent, "nothing goes out on the tap")
+        assertIs<Decision.ManaPayment>(cast.pending())
+        assertEquals(setOf(another), cast.paySources())
+        assertTrue(cast.cast())
+        assertEquals(1, sent.size)
     }
 
     // STK-155: a mode with a target goes on to it, and the last target picked on the table sends the spell

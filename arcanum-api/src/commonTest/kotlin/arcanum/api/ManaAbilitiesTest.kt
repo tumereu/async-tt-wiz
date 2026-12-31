@@ -69,6 +69,15 @@ class ManaAbilitiesTest {
         assertFalse(ability.isManaAbility())
     }
 
+    // CR 605.1a: "{T}: Add {U}. Look at the top card of your library. You may put it into your hand."; nor does recruiting leave it one; merely looking does
+    @Test
+    fun aCardLookedAtInTheLibraryAndTakenIsMoved() {
+        val look = Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), Players.You, bind = "looked"))
+        assertTrue(tapFor(addMana("{U}"), look).isManaAbility())
+        assertFalse(tapFor(addMana("{U}"), look, Step.May(listOf(Step.Do(Effect.Move(Objects.Bound("looked"), Destination(Zone.Hand)))), Players.You)).isManaAbility())
+        assertFalse(tapFor(addMana("{U}"), Step.Do(Effect.Action(KeywordAction.Recruit))).isManaAbility())
+    }
+
     // CR 605.1a: an ability that can't add mana ("{T}: You gain 1 life.").
     @Test
     fun noManaNoManaAbility() {

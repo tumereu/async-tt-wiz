@@ -272,6 +272,10 @@ internal class ContinuousEffect(
     /** cr 19: the origin of the ability it gives, when it is a static ability's grant that goes on ([EffectObject.grantedAs]). */
     val keeps: AbilityOrigin? = null,
 ) {
+    // cr 63
+    /** The same effect with [player] as its "you". */
+    fun under(player: PlayerId) = ContinuousEffect(key, timestamp, cda, mechanics, player, self, names, affects, locked, condition, holder, instance, effect, granted, keeps)
+
     fun mechanicsIn(layer: Layer) = mechanics.withIndex().filter { Layers.layerOf(it.value, cda) == layer }
 
     /** Everything it is made of, for [Layers.checkShortcuts]'s comparisons. */
@@ -702,7 +706,15 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             .toSet()
     }
 
-    private fun resolve(board: WorkBoard, e: ContinuousEffect, layer: Layer): Resolved {
+    /** cr 63: [e] with its "you" as it is on [board]: a static ability's is its object's controller, whom an effect of layer 2 applied since it was
+     * gathered may have changed (CR 109.5, 613.8a: "You control enchanted creature" depends on what gives another player control of the Aura). */
+    private fun current(board: WorkBoard, e: ContinuousEffect): ContinuousEffect {
+        val you = e.holder?.let { board.controller(it) } ?: return e
+        return if (you == e.you) e else e.under(you)
+    }
+
+    private fun resolve(board: WorkBoard, asGathered: ContinuousEffect, layer: Layer): Resolved {
+        val e = current(board, asGathered)
         if (!exists(board, e)) return Resolved(false, emptySet(), emptyMap())
         val affected = affected(board, e)
         val mechanics = e.mechanicsIn(layer)

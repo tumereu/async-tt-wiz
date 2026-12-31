@@ -198,6 +198,8 @@ internal object Impossible {
             is Effect.ApplyMechanics -> (effect.affects as? Affected.Objects)?.objects?.let { of ->
                 (of == Objects.Self || of is Objects.Target || of is Objects.EventObject || of is Objects.Bound) &&
                     scope.affected(of).none { state.obj(it) != null || it in state.stackItems } } == true
+            // cr 67, CR 701.60d: what is suspected can't become suspected again
+            is Effect.Mark -> !effect.remove && scope.affected(effect.objects).none { Actions.canBeMarked(act, it, effect.mark) }
             is Effect.Action -> (effect.action as? KeywordAction.Goad)?.let { permanents(it.objects).isEmpty() } == true
             else -> false
         }

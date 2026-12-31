@@ -1,0 +1,1 @@
+3: Protection from the card type of your choice now really protects against the type you chose.

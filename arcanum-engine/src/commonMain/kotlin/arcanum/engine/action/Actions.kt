@@ -1363,8 +1363,9 @@ internal object Actions {
             is Mechanic.SetTypes -> {
                 val added = m.addSubtypes.filterIsInstance<arcanum.api.SubtypeRef.Literal>().map { it.subtype }
                 val removed = m.removeSubtypes.filterIsInstance<arcanum.api.SubtypeRef.Literal>().map { it.subtype }
-                f.copy(types = ((if (m.replaceTypes) m.add else f.types + m.add) - m.remove.toSet()).distinct(),
-                    subtypes = ((if (m.replaceSubtypes || m.replaceTypes) added else f.subtypes + added) - removed.toSet()).distinct())
+                // cr 67: as the continuous effect changes them (CR 205.1a, b): "a Borg artifact creature" is still an Aura or a Siege
+                val types = arcanum.engine.view.TypeChanges.types(f.types, m.add, m.replaceTypes, m.remove)
+                f.copy(types = types, subtypes = arcanum.engine.view.TypeChanges.subtypes(f.types, types, f.subtypes, added, m.replaceSubtypes, removed))
             }
             is Mechanic.GainAbilities -> f.copy(abilities = f.abilities + m.abilities)
             else -> f
@@ -2113,13 +2114,26 @@ internal object Actions {
 
     /** Puts [amount] counters of [kind] on [holder] (CR 122.6), after replacements ("one more", "twice that many");
      * returns how many were put. */
-    fun putCounters(act: Act, cause: Cause?, holder: TargetRef, kind: CounterKind, amount: Int, meanings: List<Meaning> = emptyList(), putter: PlayerId? = null): Int {
+    fun putCounters(act: Act, cause: Cause?, holder: TargetRef, kind: CounterKind, amount: Int, meanings: List<Meaning> = emptyList(), putter: PlayerId? = null): Int =
+        proposeCounters(act, cause, holder, kind, amount, meanings, putter)?.invoke() ?: 0
+
+    // cr 67
+    /** Counters of [kind] to put on [holder], [amount] of them, for [putCountersTogether]. */
+    class CountersPut(val cause: Cause?, val holder: TargetRef, val kind: CounterKind, val amount: Int)
+
+    /** Puts the counters of each of [puts] at once (CR 608.2e, f): what replaces or forbids each is judged before any is put. Returns how many each put. */
+    fun putCountersTogether(act: Act, puts: List<CountersPut>): List<Int> =
+        puts.map { proposeCounters(act, it.cause, it.holder, it.kind, it.amount) }.map { it?.invoke() ?: 0 }
+
+    /** Works out what [putCounters] puts, after replacements, and gives what puts it and says how many; null when none can be put at all. */
+    private fun proposeCounters(act: Act, cause: Cause?, holder: TargetRef, kind: CounterKind, amount: Int, meanings: List<Meaning> = emptyList(),
+                                putter: PlayerId? = null): (() -> Int)? {
         // cr 52: [putter] puts them where that isn't who controls the effect
         fun by(c: Change.Counters): Change = if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, putter ?: cause.controller, cause.item?.id))
-        if (amount <= 0) return 0
-        if (holder is TargetRef.Object && act.obj(holder.id) == null) return 0
+        if (amount <= 0) return null
+        if (holder is TargetRef.Object && act.obj(holder.id) == null) return null
         // one: "you can't get additional poison counters this turn" (CR 101.2: a "can't" wins)
-        if (holder is TargetRef.Player && act.view().players[holder.id]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGetCounters(kind) }) return 0
+        if (holder is TargetRef.Player && act.view().players[holder.id]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantGetCounters(kind) }) return null
         // cr 47, CR 118.11, 118.12: put as far as "if you do" asks, though replacements leave none of them; not where an effect says they can't be put
         if (canPutCounters(act, cause, holder, kind)) act.actionsBegun++
         val affected = when (holder) {
@@ -2133,10 +2147,12 @@ internal object Actions {
             proposed = { n -> by(Changes.counters(act.state, holder, kind, n, meanings.filter { it == arcanum.engine.change.Meaning.Paid })) },
             modify = { n, r, _ -> modifyAmount(act, n, r) },
             instead = { r, instance -> runInstead(act, r, instance) }, linked = linked) ?: 0
-        // fra: the counters put name their cause too ("whenever you put one or more loyalty counters on a planeswalker")
-        if (final > 0) act.record(by(Changes.counters(act.state, holder, kind, final, meanings)))
-        Replacements.addLinked(act, linked)
-        return final.coerceAtLeast(0)
+        return {
+            // fra: the counters put name their cause too ("whenever you put one or more loyalty counters on a planeswalker")
+            if (final > 0) act.record(by(Changes.counters(act.state, holder, kind, final, meanings)))
+            Replacements.addLinked(act, linked)
+            final.coerceAtLeast(0)
+        }
     }
 
     // cr 08
@@ -3001,6 +3017,16 @@ internal object Actions {
             val marked = act.state.objOrThrow(id)
             arcanum.engine.change.Changes.status(act.state, id, arcanum.engine.state.ObjectStatus.MarksGained(emptyList()).key, marked.gaining(record))?.let(act::record)
         }
+    }
+
+    // cr 67
+    /** Whether [id] can be given [mark] now: it is where objects have that mark, no effect says it can't, and it doesn't have one that can't be given again
+     * (CR 701.60a, d, 723.3a; [arcanum.api.MarkRule.onlyOnce]). */
+    fun canBeMarked(act: Act, id: ObjectId, mark: arcanum.api.ObjectMark): Boolean {
+        val o = act.state.obj(id) ?: return false
+        val rule = arcanum.api.MarkRules.of(mark)
+        return o.zone in rule.zones && !o.phasedOut && !(rule.onlyOnce && mark in o.marks) &&
+            act.view()[id]?.has { it == Mechanic.CantBecomeMarked(mark) } != true
     }
 
     /** [id] gets or loses [mark]: a mark that gives a copy to cast does that as it is gained and lost (prepared, CR 723.3a–c). */

@@ -203,14 +203,15 @@ class CompanionTest : E2e() {
         waitUntil("her land played, on the server") { alice.field("Mountain").size == 1 && alice.engine { device.session.pending.isEmpty() } }
         assertTrue(bob.shows(dialog), "Bob still chooses: ${bob.screen()}")
         bob.node(ok).performClick()
-        waitUntil("Alice is shown the reveal: ${alice.screen()}", along = listOf(bob)) { alice.showsRevealOk() }
+        // Nobody plays along from here: that would press Bob's Keep, or end Alice's turn, before they are looked at
+        waitUntil("Alice is shown the reveal: ${alice.screen()}") { alice.showsRevealOk() }
         assertTrue(alice.showsText("${bob.name} revealed their companion"), alice.screen())
         alice.revealOk()
         assertEquals(1, alice.field("Mountain").size, "her land stands")
         assertTrue(alice.inOwnMain(), "still her main phase")
-        waitUntil("Bob's own Keep and Mulligan: ${bob.screen()}", along = listOf(alice)) { bob.showsControl("Keep") && bob.showsControl("Mulligan") }
+        waitUntil("Bob's own Keep and Mulligan: ${bob.screen()}") { bob.showsControl("Keep") && bob.showsControl("Mulligan") }
         bob.tap("Keep")
-        waitUntil("Bob's keep on the server", along = listOf(alice)) { bob.engine { device.session.pending.isEmpty() } && bob.state.turn.number == 1 }
+        waitUntil("Bob's keep on the server") { bob.engine { device.session.pending.isEmpty() } && bob.state.turn.number == 1 }
         assertEquals(1, alice.field("Mountain").size, "her land stands on his keep too")
     }
 

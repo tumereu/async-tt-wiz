@@ -159,7 +159,7 @@ class FinChunk05SidequestsAndTransformsTest {
         ) to abilities(
             triggered(beginningOfCombatOnYourTurn, pump(target("creature"), 2, 0), targets = listOf(slot("creature", creatureYouControl))),
             triggered(endOfCombatOnYourTurn, transformSelf,
-                Step.Choose(Choice.Objects(creatureYouControl, n(1), n(1)), bind = "chosen", chooser = Players.You),
+                Step.Choose(Choice.Objects(and(creatureYouControl, ObjectFilter.AttachableBy(Objects.Self)), n(1), n(1)), bind = "chosen", chooser = Players.You),
                 doing(Effect.Attach(Objects.Self, Recipients(objects = Objects.Bound("chosen")))),
                 interveningIf = Condition.PlayerExists(PlayerFilter.Where(Condition.HappenedThisTurn(EventPattern.Damage(ObjectFilter.Any,
                     RecipientFilter(players = PlayerFilter.Is(Players.Tested)), combat = true), atLeast = 6, measure = Measure.Amount)), atLeast = 1)),

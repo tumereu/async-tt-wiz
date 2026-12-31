@@ -6,7 +6,6 @@ import arcanum.api.Color
 import arcanum.api.Each
 import arcanum.api.Effect
 import arcanum.api.Modification
-import arcanum.api.Objects
 import arcanum.api.Step
 import arcanum.engine.CardSupport
 import arcanum.engine.action.Act
@@ -114,9 +113,10 @@ internal class Scope(
 internal object Steps {
     fun run(scope: Scope, steps: List<Step>) = steps.forEachIndexed { i, step ->
         val batch = scope.batch
+        val after = steps.drop(i + 1)
         // cr 59, CR 608.2c: what a later one of these steps reads by the name it gets as it moves can't wait for the others' moves
-        if (batch != null && readLater(steps, i)) try { scope.batch = null; run(scope, step, sacrificedNext(steps, i)) } finally { scope.batch = batch }
-        else run(scope, step, sacrificedNext(steps, i))
+        if (batch != null && readLater(steps, i)) try { scope.batch = null; run(scope, step, after) } finally { scope.batch = batch }
+        else run(scope, step, after)
     }
 
     // cr 59
@@ -131,31 +131,35 @@ internal object Steps {
     /** The names steps give what they moved, in their stored form. */
     private val POST_BIND = Regex("\"postBind\":\"([^\"]+)\"")
 
-    /** trk sweep: whether [steps]' step [i] chooses objects a later step sacrifices ("each opponent sacrifices a creature"): one that
+    /** trk sweep: whether [step] chooses objects a step [after] it sacrifices ("each opponent sacrifices a creature"): one that
      * can't be sacrificed can't be chosen (CR 701.21a). */
-    private fun sacrificedNext(steps: List<Step>, i: Int): Boolean {
-        val step = steps[i] as? Step.Choose ?: return false
-        return step.choice is Choice.Objects && steps.drop(i + 1).any { later ->
-            // cr 22: "Sacrifice a creature, an artifact, and a land.": each choice is one of those sacrificed together
-            ((later as? Step.Do)?.effect as? Effect.Sacrifice)?.objects?.let { of -> val chosen = arcanum.api.Objects.Bound(step.bind)
-                of == chosen || of is arcanum.api.Objects.Union && chosen in of.parts } == true
-        }
+    private fun sacrificedNext(step: Step.Choose, after: List<Step>): Boolean = after.any { later ->
+        // cr 22: "Sacrifice a creature, an artifact, and a land.": each choice is one of those sacrificed together
+        ((later as? Step.Do)?.effect as? Effect.Sacrifice)?.objects?.let { of -> val chosen = arcanum.api.Objects.Bound(step.bind)
+            of == chosen || of is arcanum.api.Objects.Union && chosen in of.parts } == true
     }
 
-    /** One step on its own. [Resolution] runs a resolving spell's or ability's own steps one at a time, so one of them that chooses objects
-     * a later one sacrifices ("that player sacrifices a creature or planeswalker of their choice. If the player can't, …") is looked up
-     * among them ([ownStepSacrificedNext]): one that can't be sacrificed isn't offered there either (CR 701.21a, 118.12). */
-    fun run(scope: Scope, step: Step) = run(scope, step, sacrificing = step is Step.Choose && ownStepSacrificedNext(scope, step))
+    // m14 sweep
+    /** The move onto the battlefield a step [after] [step] makes of what it chooses, as the cards are, face up and attached to nothing it names: a card
+     * that would stay where it is can't be chosen (CR 303.4g, 608.2d, 614.17d; [Actions.wouldNotEnter]). */
+    private fun putThereNext(step: Step.Choose, after: List<Step>): Effect.Move? = after.firstNotNullOfOrNull { later ->
+        ((later as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.objects == arcanum.api.Objects.Bound(step.bind) } }?.takeIf { move ->
+        move.to.let { it.zone == arcanum.api.Zone.Battlefield && it.attachedTo == null && !it.faceDown && !it.transformed && it.entersAs.isEmpty() } }
 
-    /** akh chunk 05: whether [step] is one of the resolving item's own steps ([Resolution.stepsOf], the same step objects) that a later
-     * one of them sacrifices the choice of ([sacrificedNext]). */
-    private fun ownStepSacrificedNext(scope: Scope, step: Step): Boolean {
-        val steps = scope.cause.item?.let { Resolution.stepsOf(it) } ?: return false
+    /** One step on its own. [Resolution] runs a resolving spell's or ability's own steps one at a time, so the steps after one of them that chooses
+     * ("that player sacrifices a creature or planeswalker of their choice. If the player can't, …") are looked up among them ([afterOwnStep]): what
+     * can't be done with a choice isn't offered there either (CR 608.2d, 701.21a, 118.12). */
+    fun run(scope: Scope, step: Step) = run(scope, step, after = if (step is Step.Choose) afterOwnStep(scope, step) else emptyList())
+
+    /** akh chunk 05: when [step] is one of the resolving item's own steps ([Resolution.stepsOf], the same step objects), those after it. */
+    private fun afterOwnStep(scope: Scope, step: Step): List<Step> {
+        val steps = scope.cause.item?.let { Resolution.stepsOf(it) } ?: return emptyList()
         val i = steps.indexOfFirst { it === step }
-        return i >= 0 && sacrificedNext(steps, i)
+        return if (i < 0) emptyList() else steps.drop(i + 1)
     }
 
-    private fun run(scope: Scope, step: Step, sacrificing: Boolean) {
+    /** [after]: the steps after [step] in the same list, which say what a choice is for. */
+    private fun run(scope: Scope, step: Step, after: List<Step>) {
         // cr 29, CR 104.1: the game ends at once when a player wins or all but one have lost: no instruction after that is followed
         if (arcanum.engine.setup.GameEnd.over(scope.act.state)) return
         // What the step's changes are made by, for history (D33): this scope's source and Stack item
@@ -170,7 +174,7 @@ internal object Steps {
                 // cr 54, CR 702.145c, f: and a daybound or nightbound permanent the instruction before left with the wrong face up transforms
                 arcanum.engine.turn.DayNight.atOnce(scope.act)
             }
-            if (sacrificing && step is Step.Choose) choose(scope, step, sacrificing = true) else runStep(scope, step)
+            if (step is Step.Choose) choose(scope, step, after) else runStep(scope, step)
         } finally {
             recorder.by = outer
         }
@@ -206,7 +210,7 @@ internal object Steps {
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
-                if (cantChoose(scope, player, step.steps)) return
+                if (Impossible.cantChoose(scope, player, step.steps, answerRead = false)) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -233,7 +237,7 @@ internal object Steps {
                     times++
                 } while (times < REPEAT_LIMIT && scope.holds(step.condition))
             }
-            is Step.Choose -> choose(scope, step)
+            is Step.Choose -> choose(scope, step, emptyList())
             is Step.Vote -> vote(scope, step)
             // Text a definition couldn't express: not carried out. CardSupport.manualParts names it, so the card isn't supported
             is Step.Manual -> Unit
@@ -380,7 +384,7 @@ internal object Steps {
             // objects or players, processed simultaneously: one damage event
             damageNames = Effects.dealDamageTogether(scopes, damage)
         } else if (step.together) {
-            step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes.filterNot { gone(it, step) }, s, step.bind, sacrificedNext(step.steps, i)) }
+            step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes.filterNot { gone(it, step) }, s, step.bind, step.steps.drop(i + 1)) }
         } else if (step.each is Each.Objects && scopes.size > 1 && step.steps.any(::casts)) {
             // rvr fixes, CR 608.2f: casting each of several objects ("for each card exiled this way, copy it, and you may cast the copy")
             // can't be done simultaneously: the resolving spell's controller chooses the order, one object at a time
@@ -444,23 +448,23 @@ internal object Steps {
     /** One step of a "together" loop for every player's [scopes]. "Each player may search …, put them onto the
      * battlefield, then shuffle": each decides in turn order (CR 101.4), then those who do take the inner steps one by
      * one together, so the cards are put onto the battlefield before anyone shuffles. */
-    private fun stepTogether(scope: Scope, scopes: List<Scope>, s: Step, bind: String, sacrificing: Boolean = false) {
+    private fun stepTogether(scope: Scope, scopes: List<Scope>, s: Step, bind: String, after: List<Step> = emptyList()) {
         // ecl: "each opponent exiles cards … until …": a process each player repeats on their own, its moves done one by one (CR 608.2c)
         if (s is Step.RepeatWhile) { scopes.forEach { askingFor(it, bind, scopes) { run(it, listOf(s)) } }; return }
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (cantChoose(sc, player, s.steps)) return@filter false
+                if (Impossible.cantChoose(sc, player, s.steps, answerRead = false)) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
-            s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
+            s.steps.forEachIndexed { i, inner -> stepTogether(scope, doing, inner, bind, s.steps.drop(i + 1)) }
             return
         }
         if (damageTogether(scopes, s) || lossTogether(scopes, s)) return
         // cr 52, CR 608.2f, 608.2h: whom of them "if" is true for is known before anything is done for any of them
         val held = (s as? Step.If)?.takeIf { scopes.size > 1 }?.let { i -> scopes.map { if (it.holds(i.condition)) i.copy(condition = TRUE) else i.copy(condition = arcanum.api.Condition.Not(TRUE)) } }
         val each = held ?: scopes.map { Effects.asResolvesNow(it, s) }
-        together(scope) { scopes.forEachIndexed { i, sc -> sc.batch = scope.batch; askingFor(sc, bind, scopes) { run(sc, each[i], sacrificing) }; sc.batch = null } }
+        together(scope) { scopes.forEachIndexed { i, sc -> sc.batch = scope.batch; askingFor(sc, bind, scopes) { run(sc, each[i], after) }; sc.batch = null } }
     }
 
     /** soi sweep, CR 608.2f: the damage one step of a "together" loop deals for each of [scopes] ("Each opponent may sacrifice a creature. This spell deals 3
@@ -503,7 +507,7 @@ internal object Steps {
      * does instead for several objects of one event (CR 614.6). [scope]: the replacement's own. */
     fun runTogether(scope: Scope, scopes: List<Scope>, steps: List<Step>) {
         if (scopes.size == 1) return run(scopes.single(), steps)
-        steps.forEachIndexed { i, step -> stepTogether(scope, scopes, step, bind = "", sacrificing = sacrificedNext(steps, i)) }
+        steps.forEachIndexed { i, step -> stepTogether(scope, scopes, step, bind = "", after = steps.drop(i + 1)) }
     }
 
     /**
@@ -560,7 +564,8 @@ internal object Steps {
     }
 
     /** A choice made during resolution (CR 608.2d): bound as [Step.Choose.bind], kept as card memory when [Step.Choose.remember]. */
-    /** [sacrificing]: the chosen objects are sacrificed next, so one that can't be sacrificed isn't offered (CR 701.21a). */
+    /** [after]: the steps after it: an object they can't do with what they do with the choice isn't offered (CR 608.2d; [sacrificedNext], [putThereNext],
+     * [Impossible.possible]). */
     /** khm: "choose 1, 2, or 3 at random": one of the numbers or options, picked by the host's randomness as a die's result is (D25), each
      * equally likely; no die is rolled (CR 706), so nothing that counts rolls sees it. Null: nothing to pick from. */
     /** The options of [choice] that can be chosen now: those whose [Choice.Option.available] condition holds (iko: "a kind of counter
@@ -586,7 +591,7 @@ internal object Steps {
         return options[pick - 1]
     }
 
-    private fun choose(scope: Scope, step: Step.Choose, sacrificing: Boolean = false) {
+    private fun choose(scope: Scope, step: Step.Choose, after: List<Step>) {
         val act = scope.act
         // inr sweep: "an opponent chooses" with several opponents: the controller picks which one chooses (CR 102.3), not the first
         val chooser = scope.players(step.chooser).let { all -> act.whoChooses(scope.you, scope.self, all) } ?: return
@@ -640,9 +645,12 @@ internal object Steps {
                 // owner, 2026-12-27: a wish doesn't offer a conspiracy or dungeon card, which it can't bring into the game; that it is one only the chooser may see
                 val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) || arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) }
                 val e2 = scope.eval()
+                val sacrificing = sacrificedNext(step, after)
+                val putThere = putThereNext(step, after)
                 val options = pool.filter { isThere(act, it) && e2.matches(choice.filter, it) &&
                     !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.causedBy)) &&
+                    !(putThere != null && arcanum.engine.action.Actions.wouldNotEnter(act, it, putThere.to.controller?.let { c -> scope.players(c).firstOrNull() } ?: scope.actor)) &&
                     (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) &&
                     // cr 38, CR 201.2b: "with different names": not one that has no name
                     (choice.distinct == null || e2.canDiffer(choice.distinct!!, it)) } + referred
@@ -674,7 +682,7 @@ internal object Steps {
                 // cr 08: a permanent spell chosen as a source is also the permanent it becomes (CR 609.7a)
                 NamedValue.Objects(if (choice.orReferredTo) chosen + chosen.mapNotNull { Referred.becomes(act.state, act.view(), it) } else chosen)
             }
-            is Choice.Option -> NamedValue.Option(act.chooseOption(chooser, source, offered(choice, e).ifEmpty { return }))
+            is Choice.Option -> NamedValue.Option(act.chooseOption(chooser, source, Impossible.possible(scope, step, offered(choice, e), after).ifEmpty { return }))
             // mh2: "Choose a card name that hasn't been chosen from among …": the names chosen before are kept by the source
             is Choice.CardNameAmong -> {
                 val key = arcanum.engine.query.GrantedMemory.ownKey(scope.names, CHOSEN_NAMES + step.bind)
@@ -757,7 +765,7 @@ internal object Steps {
                 else -> { withActor(scope, payer) { Costs.pay(scope, payer, cost) }; PayOutcome.Paid }
             }
         } else {
-            if (cantChoose(scope, payer, step.steps)) PayOutcome.CouldNotPay
+            if (Impossible.cantChoose(scope, payer, step.steps, optional = !step.mandatory)) PayOutcome.CouldNotPay
             else if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
@@ -774,43 +782,6 @@ internal object Steps {
                     scope.batch.orEmpty().drop(waiting).any { it.moves.isNotEmpty() || it.tokens.isNotEmpty() }) PayOutcome.Paid
                 else PayOutcome.CouldNotPay
             }
-        }
-    }
-
-    /**
-     * CR 608.2d: whether the optional [steps] can't be chosen by [player], being impossible: not asked then and the choice is no, whichever step asks ("you
-     * may …", "you may …. If you do, …", "each player may …"). One place for every such case:
-     * - war fixes 3, CR 701.17b: a mill of more cards than their library holds, whatever is done after it.
-     * - dtk sweep: one action when nothing it acts on is there: a cast, a look ("You may look at each face-down creature …" with none), a move, a
-     *   destruction, a sacrifice, a tap or untap of what has left or never was (CR 400.7), damage when nothing would be dealt any (frf chunk 04b; what has
-     *   left, has phased out or is no longer a creature, planeswalker or battle, CR 120.1a, 702.26b), a fight without both creatures (CR 701.14b).
-     * - m14 chunk 02, CR 701.3b: an attachment to what none of the objects can be attached to.
-     *
-     * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
-     * your hand"): skipping those would tell what a hidden card is.
-     */
-    private fun cantChoose(scope: Scope, player: PlayerId, steps: List<Step>): Boolean {
-        val state = scope.act.state
-        // a number named for the steps ([Step.BindValue]) is no action of theirs
-        val actions = arcanum.engine.mana.Mana.numbersInPlace(arcanum.api.Instructions(steps = steps)).steps.filterNot { it is Step.BindValue }
-        ((actions.firstOrNull() as? Step.Do)?.effect as? Effect.Mill)?.let { mill ->
-            return scope.players(mill.players) == listOf(player) && scope.value(mill.count) > state.cardsIn(arcanum.api.Zone.Library, player).size
-        }
-        fun lookedFor(objects: Objects) =
-            objects is Objects.Each || objects is Objects.Where || objects is Objects.Except || objects is Objects.Union || objects is Objects.Random
-        fun nonePermanent(objects: Objects) = scope.affected(objects).none { state.obj(it)?.zone == arcanum.api.Zone.Battlefield }
-        return when (val effect = (actions.singleOrNull() as? Step.Do)?.effect) {
-            is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { Casts.canBeOnStack(state, it) }
-            is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
-            is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).none { state.obj(it) != null || it in state.stackItems }
-            is Effect.Destroy -> nonePermanent(effect.objects)
-            is Effect.Sacrifice -> nonePermanent(effect.objects)
-            is Effect.Tap -> nonePermanent(effect.objects)
-            is Effect.Untap -> nonePermanent(effect.objects)
-            is Effect.DealDamage -> effect.parts.none { part -> Effects.recipients(scope, part.to).any { Actions.canBeDealtDamage(scope.act, it) } }
-            is Effect.Attach -> Effects.attachesNothing(scope, effect)
-            is Effect.Fight -> listOf(effect.first, effect.second).any { side -> scope.affected(side).none { Effects.creatureOnBattlefield(scope, it) } }
-            else -> false
         }
     }
 

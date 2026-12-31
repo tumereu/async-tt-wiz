@@ -117,8 +117,8 @@ class FinChunk12RedTest {
             move(Objects.Bound("chosen"), Zone.Battlefield).thisWayNow("put onto the battlefield this way"),
             doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             ifThen(Condition.NonEmpty("put onto the battlefield this way"), reflexive(
-                Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), n(1), from = Objects.Bound("put onto the battlefield this way")), bind = "equipment", chooser = Players.You),
-                Step.Choose(Choice.Objects(and(sub("Samurai"), you), n(1), n(1)), bind = "samurai", chooser = Players.You),
+                Step.Choose(Choice.Objects(ObjectFilter.AttachableTo(Objects.Each(and(sub("Samurai"), you))), n(0), n(1), from = Objects.Bound("put onto the battlefield this way")), bind = "equipment", chooser = Players.You),
+                Step.Choose(Choice.Objects(and(sub("Samurai"), you, ObjectFilter.AttachableBy(Objects.Bound("equipment"))), n(1), n(1)), bind = "samurai", chooser = Players.You),
                 doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = Objects.Bound("samurai"))))))),
     )
 
@@ -252,9 +252,10 @@ class FinChunk12RedTest {
         spell(
             doing(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(target("creature")), Duration.EndOfTurn)),
             untapIt(target("creature")), gains(target("creature"), Keyword.Haste),
-            Step.Choose(Choice.Objects(and(equipment, you), n(0), n(1)), bind = "equipment", chooser = Players.You),
-            doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = target("creature")))),
-            ifThen(Condition.NonEmpty("equipment"), delayed(stepBegins(TurnStep.End, PlayerFilter.Any), doing(Effect.Unattach(Objects.Bound("equipment"))))),
+            Step.Choose(Choice.Objects(and(equipment, you, ObjectFilter.AttachableTo(target("creature"))), n(0), n(1)), bind = "equipment", chooser = Players.You),
+            // CR 608.2c, 701.3b: "if you do": the Equipment was attached, not on that creature already
+            Step.Pay(steps = listOf(doing(Effect.Attach(Objects.Bound("equipment"), Recipients(objects = target("creature"))))), payer = Players.You, mandatory = true, bind = "attached"),
+            ifThen(Condition.Did("attached"), delayed(stepBegins(TurnStep.End, PlayerFilter.Any), doing(Effect.Unattach(Objects.Bound("equipment"))))),
             targets = listOf(slot("creature", creature))),
     )
 

@@ -79,6 +79,8 @@ internal object Effects {
     fun perform(scope: Scope, effect: Effect) {
         val act = scope.act
         val cause = scope.cause
+        // m14 fixes 2, CR 118.12: done to all of a group, it is done also when nothing is in the group
+        if (Impossible.doneToAll(effect) && !Impossible.cantBeDone(scope, effect)) act.actionsBegun++
         when (effect) {
             is Effect.DealDamage -> dealDamage(scope, effect)
             is Effect.Fight -> {
@@ -251,34 +253,21 @@ internal object Effects {
                 else Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
             is Effect.Untap -> Actions.tap(act, onBattlefield(scope, effect.objects), false)
             is Effect.Attach -> {
-                val to = recipients(scope, effect.to).firstOrNull() ?: return
                 // CR 701.3b: what can't legally be attached to it doesn't move
                 // (several at once: their new timestamps in APNAP order, CR 613.7m)
-                Actions.inTimestampOrder(act.state, attachableTo(scope, effect.objects, to), act::controllerOf).forEach { Actions.attach(act, it, to) }
+                // m14 fixes, CR 301.5c, 303.4d: to be attached to more than one (two tokens made instead of one), each goes to the one its
+                // controller chooses, all chosen before any moves
+                val hosts = recipients(scope, effect.to)
+                Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf)
+                    .mapNotNull { id -> hostOf(scope, id, hosts)?.let { id to it } }.forEach { (id, host) -> Actions.attach(act, id, host) }
             }
             is Effect.Unattach -> onBattlefield(scope, effect.objects).forEach { Actions.attach(act, it, null) }
             // CR 701.28: only a transforming double-faced permanent transforms; it gets a new timestamp (CR 613.7g). What
             // represents it decides, not its copiable values (CR 712.7): a double-faced token does, a copy on a one-faced card doesn't
             is Effect.Transform -> {
                 val transformed = mutableListOf<ObjectId>()
-                // emn chunk 05, CR 701.27g: a permanent's own activated or triggered ability transforms it only if it hasn't transformed since
-                // the ability was put on the Stack (a delayed triggered ability: since it was created)
-                val ownAbility = scope.cause.item?.takeIf { it.ability is arcanum.api.Ability.Activated || it.ability is arcanum.api.Ability.Triggered }
                 Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach { id ->
-                    val o = act.state.objOrThrow(id)
-                    // CR 701.27, 101.2: "can't transform" wins over the instruction
-                    if (act.view()[id]?.has { it == Mechanic.CantTransform } == true) return@forEach
-                    if (ownAbility != null && ownAbility.source == id && (o.lastTransformed ?: 0L) > (ownAbility.delayedSince ?: ownAbility.timestamp)) return@forEach
-                    // cr 04, CR 712.12a: a face-down double-faced permanent can't transform
-                    if (o.faceDown) return@forEach
-                    // mid sweep: daybound and nightbound say "This permanent can't transform except due to its daybound (nightbound) ability"
-                    // (CR 702.145b, e): only day and night transform it ([arcanum.engine.turn.DayNight.check])
-                    if (act.view()[id]?.characteristics?.abilities.orEmpty().any { it.ability == arcanum.api.Keyword.Daybound || it.ability == arcanum.api.Keyword.Nightbound }) return@forEach
-                    // msh: a modal double-faced permanent transforms too (CR 701.27a); no permanent into an instant or sorcery face (701.27e)
-                    val layout = o.definition.layout
-                    if (layout != Layout.Transform && layout != Layout.ModalDoubleFaced) return@forEach
-                    val other = o.definition.faces.getOrNull(1 - o.face) ?: return@forEach
-                    if (arcanum.api.CardType.Instant in other.types || arcanum.api.CardType.Sorcery in other.types) return@forEach
+                    if (!canTransform(scope, id)) return@forEach
                     turnOver(act, id)
                     transformed += id
                 }
@@ -847,14 +836,24 @@ internal object Effects {
     private fun onBattlefield(scope: Scope, objects: Objects): List<ObjectId> =
         scope.affected(objects).filter { scope.act.state.obj(it)?.zone == Zone.Battlefield }.distinct()
 
-    /** The [objects] on the battlefield that can legally be attached to [host] as they are (CR 701.3a, b). */
-    private fun attachableTo(scope: Scope, objects: Objects, host: TargetRef): List<ObjectId> = onBattlefield(scope, objects).filter {
-        TargetRef.Object(it) != host && arcanum.engine.sba.StateBasedActions.canBeAttached(scope.act, it, host) }
+    /** Those of [hosts] that [attachment], on the battlefield, can legally be attached to as they are (CR 701.3a, b). */
+    private fun hostsFor(scope: Scope, attachment: ObjectId, hosts: List<TargetRef>): List<TargetRef> = hosts.distinct().filter {
+        TargetRef.Object(attachment) != it && arcanum.engine.sba.StateBasedActions.canBeAttached(scope.act, attachment, it) }
+
+    // m14 fixes
+    /** The one of [hosts] an effect attaches [attachment] to: of several it can be attached to, the one its controller chooses (CR 301.5c, 301.6,
+     * 303.4d, 608.2d); null when it can be attached to none (CR 701.3b). */
+    private fun hostOf(scope: Scope, attachment: ObjectId, hosts: List<TargetRef>): TargetRef? {
+        val act = scope.act
+        val legal = hostsFor(scope, attachment, hosts)
+        if (legal.size < 2) return legal.firstOrNull()
+        return Actions.chooseHost(act, act.controllerOf(attachment) ?: return null, attachment, legal, arcanum.engine.decision.Texts.sentence(scope.cause, "attach", "Attach"))
+    }
 
     /** m14 chunk 02: whether [attach] would attach nothing: no host, or nothing that can be attached to it (CR 608.2d, 701.3b). */
     internal fun attachesNothing(scope: Scope, attach: Effect.Attach): Boolean {
-        val host = recipients(scope, attach.to).firstOrNull() ?: return true
-        return attachableTo(scope, attach.objects, host).isEmpty()
+        val hosts = recipients(scope, attach.to)
+        return onBattlefield(scope, attach.objects).none { hostsFor(scope, it, hosts).isNotEmpty() }
     }
 
     /** Whether [id] is on the battlefield and not phased out (CR 702.26b). */
@@ -975,7 +974,12 @@ internal object Effects {
      * opponent controls") is dealt their sum: one source's damage to one recipient, which a replacement effect changes once (CR 614.5).
      */
     private fun damageParts(scope: Scope, effect: Effect.DealDamage): List<DamageDealt> {
-        val source = scope.objects(effect.source).firstOrNull() ?: return emptyList()
+        val sources = scope.objects(effect.source)
+        // m14 sweep: "it" is each of the tokens a replacement made instead of the one (CR 608.2c, 614.1a), each dealing its own damage at once (CR 608.2f)
+        val token = effect.source as? Objects.Bound
+        if (token != null && sources.size > 1 && !scope.eval().mergedMoved(token)) return sources.flatMap { id ->
+            damageParts(Scope(scope.act, scope.cause, scope.names.with(token.name, NamedValue.Objects(listOf(id))), scope.event, scope.actor, scope.batch, scope.entering, scope.seen), effect) }
+        val source = sources.firstOrNull() ?: return emptyList()
         val divided = scope.cause.item?.divided.orEmpty()
         val parts = effect.parts.flatMap { part ->
             recipients(scope, part.to).map { r ->
@@ -1090,7 +1094,9 @@ internal object Effects {
         scope.bind(effect.preBind, NamedValue.Objects(ids + spellCopies))
         val from = ids.firstOrNull()?.let { act.state.obj(it)?.zone }
         val controller = dest.controller?.let { e.players(it).firstOrNull() } ?: scope.actor
-        val attachTo = dest.attachedTo?.let { recipients(scope, it).firstOrNull() }
+        // m14 sweep: of several (two tokens made instead of one), the one each one's controller chooses as it enters
+        val hosts = dest.attachedTo?.let { recipients(scope, it) }.orEmpty().distinct()
+        val attachTo = hosts.firstOrNull()
         val counters = dest.counters.map { it.kind to e.value(it.amount) }
         // CR 508.4: "attacking" chosen by each creature's controller as it enters (asked per creature, in the moves below)
         val attacking = dest.attacking?.takeIf { it != arcanum.api.AttackTarget.Chosen }?.let { attackTarget(scope, it) }
@@ -1151,7 +1157,7 @@ internal object Effects {
                 tapped = dest.tapped, faceDown = dest.faceDown, counters = counters, meanings = meaningsOf(from, dest.zone),
                 // m15 chunk 04, CR 303.4i: attached to nothing there is (phased out, gone): what can never be a host, so an Aura stays where it is and
                 // its controller chooses nothing else for it
-                attachTo = attachTo ?: TargetRef.Object(id).takeIf { dest.attachedTo != null }, transformed = dest.transformed, attacking = attacks, blocking = blocking,
+                attachTo = attachTo ?: TargetRef.Object(id).takeIf { dest.attachedTo != null }, attachAmong = hosts, transformed = dest.transformed, attacking = attacks, blocking = blocking,
                 randomOrder = dest.randomOrder && dest.zone == Zone.Library && ids.size > 1,
                 entersAs = if (dest.zone == Zone.Battlefield) dest.entersAs else emptyList(),
                 faceDownAs = dest.faceDownAs?.takeIf { dest.faceDown && dest.zone == Zone.Battlefield },
@@ -1514,6 +1520,14 @@ internal object Effects {
             (!m.ownLibraryOnly || owner == searcher) && (!m.onlyCausedByThemselves || causer == searcher)
         }
 
+    // m14 sweep
+    /** Whether [effect] searches only libraries and its searcher can't search any of them. */
+    internal fun cantSearch(scope: Scope, effect: Effect.Search): Boolean {
+        val searcher = scope.players(effect.searcher).firstOrNull() ?: scope.actor
+        return effect.zones.all { it == Zone.Library } && scope.players(effect.library).let { owners ->
+            owners.isNotEmpty() && owners.all { cantSearchLibrary(scope.act, searcher, it, scope.cause.controller) } }
+    }
+
     /** "Put them back in any order" (CR 401.4): the chooser's order, first on top. */
     private fun reorder(scope: Scope, effect: Effect.Reorder) {
         val act = scope.act
@@ -1627,7 +1641,8 @@ internal object Effects {
         val each = (if (copied.size > 1) copied.mapNotNull { Actions.copyValues(act, e, it, (effect.token as arcanum.api.TokenSpec.CopyOf).except) }
             else listOfNotNull(Actions.tokenValues(act, e, effect.token)))
         val count = e.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
-        val attachTo = effect.attachedTo?.let { recipients(scope, it).firstOrNull() }
+        val hosts = effect.attachedTo?.let { recipients(scope, it) }.orEmpty().distinct()
+        val attachTo = hosts.firstOrNull()
         // woe chunk 01: an Aura token to be created attached to an object or player that is undefined (no target chosen, or the target
         // became illegal) isn't created (CR 303.4i); m15 sweep: any other token is, unattached (CR 301.5e, 303.4h)
         val made = if (effect.attachedTo == null || attachTo != null) each
@@ -1644,7 +1659,7 @@ internal object Effects {
         val players = scope.players(effect.controller)
         val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, players.firstOrNull() ?: scope.actor) }
         val attacks: ((PlayerId) -> TargetRef?)? = if (chosen) { p -> chosenAttackTarget(act, p, scope.self) } else attacking?.let { to -> { _ -> to } }
-        val requests = players.flatMap { p -> made.map { values -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks) } }
+        val requests = players.flatMap { p -> made.map { values -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks, attachAmong = hosts) } }
         val batch = scope.batch
         if (batch != null) {
             // "for each …, create …": created with the other tokens of the loop, as one event; bound when they are
@@ -1652,6 +1667,29 @@ internal object Effects {
             return
         }
         scope.bind(effect.bind, NamedValue.Objects(Actions.createTokensTogether(act, scope.cause, requests).flatten()))
+    }
+
+    /** Whether the permanent [id] can transform as [scope]'s effect tells it to (CR 701.27). */
+    internal fun canTransform(scope: Scope, id: ObjectId): Boolean {
+        val act = scope.act
+        // emn chunk 05, CR 701.27g: a permanent's own activated or triggered ability transforms it only if it hasn't transformed since
+        // the ability was put on the Stack (a delayed triggered ability: since it was created)
+        val ownAbility = scope.cause.item?.takeIf { it.ability is arcanum.api.Ability.Activated || it.ability is arcanum.api.Ability.Triggered }
+        val o = act.state.objOrThrow(id)
+        // CR 701.27, 101.2: "can't transform" wins over the instruction
+        if (act.view()[id]?.has { it == Mechanic.CantTransform } == true) return false
+        if (ownAbility != null && ownAbility.source == id && (o.lastTransformed ?: 0L) > (ownAbility.delayedSince ?: ownAbility.timestamp)) return false
+        // cr 04, CR 712.12a: a face-down double-faced permanent can't transform
+        if (o.faceDown) return false
+        // mid sweep: daybound and nightbound say "This permanent can't transform except due to its daybound (nightbound) ability"
+        // (CR 702.145b, e): only day and night transform it ([arcanum.engine.turn.DayNight.check])
+        if (act.view()[id]?.characteristics?.abilities.orEmpty().any { it.ability == arcanum.api.Keyword.Daybound || it.ability == arcanum.api.Keyword.Nightbound }) return false
+        // msh: a modal double-faced permanent transforms too (CR 701.27a); no permanent into an instant or sorcery face (701.27e)
+        val layout = o.definition.layout
+        if (layout != Layout.Transform && layout != Layout.ModalDoubleFaced) return false
+        val other = o.definition.faces.getOrNull(1 - o.face) ?: return false
+        if (arcanum.api.CardType.Instant in other.types || arcanum.api.CardType.Sorcery in other.types) return false
+        return true
     }
 
     /** emn chunk 05: the double-faced permanent [id] transforms (CR 701.27a), by an effect or by day and night: its other face up, a new timestamp
@@ -2276,12 +2314,16 @@ internal object Effects {
     }
 
     /** CR 701.12: nothing happens unless both can be exchanged; each gets a control effect for good. */
+    /** The two permanents whose control [effect] exchanges, each with its controller; null when it can't (CR 701.12a, b): one is gone, or one player
+     * controls both. */
+    internal fun exchanged(scope: Scope, effect: Effect.ExchangeControl): List<Pair<ObjectId, PlayerId>>? =
+        listOf(effect.first, effect.second).map { of -> onBattlefield(scope, of).firstOrNull()?.let { id -> scope.act.controllerOf(id)?.let { id to it } } ?: return null }
+            .takeIf { (a, b) -> a.second != b.second }
+
     private fun exchangeControl(scope: Scope, effect: Effect.ExchangeControl) {
-        val a = onBattlefield(scope, effect.first).firstOrNull() ?: return
-        val b = onBattlefield(scope, effect.second).firstOrNull() ?: return
-        val ca = scope.act.controllerOf(a) ?: return
-        val cb = scope.act.controllerOf(b) ?: return
-        if (ca == cb) return
+        val (first, second) = exchanged(scope, effect) ?: return
+        val (a, ca) = first
+        val (b, cb) = second
         scope.act.recorder.atOnce { // cr 45, CR 701.12, 603.8
             applyMechanics(scope, listOf(Mechanic.ControlledBy(Players.Bound(EXCHANGE))), null, Duration.Indefinitely, null, locked = listOf(a),
                 extra = mapOf(EXCHANGE to NamedValue.Players(listOf(cb))))

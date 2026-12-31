@@ -169,7 +169,7 @@ class MidChunk02DayboundTest {
             Keyword.Enchant(TargetKind.Players(PlayerFilter.Any)),
             Ability.Static(listOf(Mechanic.Replacement(EventPattern.Transform(and(ObjectFilter.Is(Objects.Self), ObjectFilter.Named("Curse of Bloodworms"))),
                 modify = listOf(Modification.AsTransforms(listOf(
-                    Step.Choose(Choice.Player(PlayerFilter.Any), bind = "player", chooser = Players.You),
+                    Step.Choose(Choice.Player(PlayerFilter.AttachableBy(Objects.Self)), bind = "player", chooser = Players.You),
                     doing(Effect.Attach(Objects.Self, Recipients(players = Players.Bound("player")))),
                 ))))), affects = Affected.Objects(Objects.Self)),
             triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.Is(Players.AttachedTo(Objects.Self))), loseLife(1, Players.EventPlayer), gainLife(1)),

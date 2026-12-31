@@ -1,0 +1,1 @@
+3: Rules fix: each hand and graveyard is really shuffled into its library (Turtles in Time, Step Between Worlds), so you no longer draw the same cards back.

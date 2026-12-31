@@ -1,5 +1,8 @@
 package arcanum.engine.action
 
+import arcanum.engine.change.plusSaturated
+import arcanum.engine.change.sumSaturated
+import arcanum.engine.change.timesSaturated
 import arcanum.engine.state.copyOfCard
 import arcanum.engine.state.castOrNone
 import arcanum.engine.state.dealtCombatDamage
@@ -1492,7 +1495,7 @@ internal object Actions {
         /** The excess damage dealt to each recipient (CR 120.4a). */
         val excessTo: Map<TargetRef, Int> = emptyMap(),
     ) {
-        val total: Int get() = dealt.sumOf { it.amount }
+        val total: Int get() = dealt.sumSaturated { it.amount }
     }
 
     /**
@@ -1595,9 +1598,9 @@ internal object Actions {
                 // iko sweep: lethal damage measured as for the damage itself (by power under LethalDamageByPower, CR 120.4a, 120.6)
                 val overLethal = if (!c.isType(CardType.Creature)) 0 else {
                     val lethal = if (before.deathtouch) 0 else ((view[r.id]?.lethalDamageMeasure ?: c.toughness ?: 0) - o.damage - before.amount).coerceAtLeast(0)
-                    before.overLethal + (d.amount - (if (deathtouch) minOf(1, lethal) else lethal)).coerceAtLeast(0)
+                    before.overLethal.plusSaturated((d.amount - (if (deathtouch) minOf(1, lethal) else lethal)).coerceAtLeast(0))
                 }
-                val amount = before.amount + d.amount
+                val amount = before.amount.plusSaturated(d.amount)
                 val now = DealtSoFar(amount, overLethal, maxOf(overLethal,
                     if (c.isType(CardType.Planeswalker)) amount - o.counters(CounterKind.Loyalty) else 0,
                     if (c.isType(CardType.Battle)) amount - o.counters(CounterKind.Defense) else 0), before.deathtouch || deathtouch && d.combat)
@@ -1681,12 +1684,12 @@ internal object Actions {
         // reduce your life total to less than 1", "if your life total would be reduced to 0 or less") sees them too
         val gains = lifelink.values.mapNotNull { (player, amount) -> lifeGain(act, cause, player, amount)?.let { player to it } }
         lifeLosses.forEach { (player, losses) ->
-            reduceLife(act, cause, player, losses, byDamage = true, gained = gains.filter { it.first == player }.sumOf { it.second.amount })
+            reduceLife(act, cause, player, losses, byDamage = true, gained = gains.filter { it.first == player }.sumSaturated { it.second.amount })
         }
         gains.forEach { (player, gain) -> makeGain(act, player, gain) }
         Replacements.addLinked(act, linked)
         afterwards.forEach { it() }
-        return DamageResult(dealt, dealt.sumOf { it.excess }, dealt.groupingBy { it.recipient }.fold(0) { n, d -> n + d.excess })
+        return DamageResult(dealt, dealt.sumSaturated { it.excess }, dealt.groupingBy { it.recipient }.fold(0) { n, d -> n.plusSaturated(d.excess) })
     }
 
     /** cr 41: one source's damage to one recipient, as the event's replacement and prevention effects leave it so far (null: none is left); [used]: those
@@ -1720,7 +1723,7 @@ internal object Actions {
     private fun shieldShares(act: Act, shield: Replacement, hit: List<DamagePart>, others: List<DamagePart>): List<Int> {
         fun left(r: Replacement): Int = act.state.effects[(r.prevention as Prevention.Shield).effect]?.amountLeft ?: 0
         val parts = hit.map { it.left!! }
-        val total = parts.sumOf { it.amount }
+        val total = parts.sumSaturated { it.amount }
         val covered = hit.all { part -> part.open.all(::isShield) } && hit.first().open.filter { r ->
             hit.all { part -> part.open.any { it.key == r.key } } && others.none { part -> part.open.any { it.key == r.key } } }.sumOf(::left) >= total
         val ask = parts.map { it.source }.distinct().size > 1 && total > left(shield) && !covered
@@ -1728,7 +1731,7 @@ internal object Actions {
         val source = shield.source?.takeIf { act.state.obj(it) != null || it in act.state.stackItems }
         // as much as it can of one after another: of the damage each source deals, what the player chose
         fun inTurn(most: List<Int>, amount: Int): List<Int> { var left = amount; return most.map { minOf(left, it).also { share -> left -= share } } }
-        val sources = parts.groupBy { it.source }.mapValues { (_, dealt) -> dealt.sumOf { it.amount } }
+        val sources = parts.groupBy { it.source }.mapValues { (_, dealt) -> dealt.sumSaturated { it.amount } }
         val shares = if (!ask) inTurn(parts.map { it.amount }, left(shield)) else {
             val refs = sources.keys.map { TargetRef.Object(it) }
             fun shares(amounts: List<Int>) = refs.zip(amounts) { ref, n -> arcanum.engine.decision.Share(ref, n) }
@@ -1772,10 +1775,10 @@ internal object Actions {
         for (mod in r.mechanic.modify) {
             damage = when (mod) {
                 Modification.Skip -> return null
-                is Modification.MultiplyAmount -> damage.copy(amount = damage.amount * mod.factor)
+                is Modification.MultiplyAmount -> damage.copy(amount = damage.amount.timesSaturated(mod.factor))
                 // khm chunk 08: "half that damage, rounded down/up" (CR 107.1a)
                 is Modification.DivideAmount -> damage.copy(amount = divide(damage.amount, mod))
-                is Modification.AddAmount -> damage.copy(amount = damage.amount + e.modifier(mod.amount))
+                is Modification.AddAmount -> damage.copy(amount = damage.amount.plusSaturated(e.modifier(mod.amount)))
                 // lci: "an amount … less than Ojer's power … deals damage equal to Ojer's power instead" (CR 614.1a)
                 is Modification.RaiseAmountTo -> damage.copy(amount = maxOf(damage.amount, e.value(mod.amount)))
                 is Modification.ChangeRecipient -> recipientsOf(e, mod.to).firstOrNull()
@@ -2006,7 +2009,7 @@ internal object Actions {
      * life lost. [gained]: the life the same event has them gain (lifelink, CR 120.4d), which the reduction is what is left after.
      */
     private fun reduceLife(act: Act, cause: Cause?, player: PlayerId, losses: List<LifeLoss>, byDamage: Boolean = false, gained: Int = 0): Int {
-        val total = losses.sumOf { it.amount.coerceAtLeast(0) }
+        val total = losses.sumSaturated { it.amount.coerceAtLeast(0) }
         // mh1 chunk 06a: a replacement of a reduction by damage only ("damage that would reduce your life total …", CR 120.3a) leaves other
         // losses alone
         fun applies(r: Replacement) = (r.mechanic.event as? arcanum.api.EventPattern.LifeTotalReduced)?.let { !it.byDamage || byDamage } == true
@@ -2014,7 +2017,7 @@ internal object Actions {
         var final = total
         if (total > 0 && Replacements.candidates(act, cause).any { applies(it) }) {
             val linked = mutableListOf<WaitingTrigger>()
-            val life = act.state.player(player).life + gained
+            val life = act.state.player(player).life.plusSaturated(gained)
             // mh1 chunk 06a: "… reduces it to 1 instead": the reduction leaves that much life (CR 614.1a)
             val result = Replacements.apply(act, cause, total, player, null,
                 proposed = { n -> Changes.life(act.state, player, gained - n, listOf(Meaning.LifeLost)) },
@@ -2054,7 +2057,7 @@ internal object Actions {
         loseLife(act, cause, player, amount, listOf(Meaning.LifePaid, Meaning.LifeLost))
 
     /** khm chunk 08: [n] divided as [mod] says, rounded down or up (CR 107.1a). */
-    private fun divide(n: Int, mod: Modification.DivideAmount): Int = if (mod.roundUp) (n + mod.divisor - 1) / mod.divisor else n / mod.divisor
+    private fun divide(n: Int, mod: Modification.DivideAmount): Int = if (mod.roundUp) n.plusSaturated(mod.divisor - 1) / mod.divisor else n / mod.divisor
 
     /** One replacement's change to an amount (doubling, "plus one", skipping: null). */
     fun modifyAmount(act: Act, n: Int, r: Replacement): Int? {
@@ -2063,10 +2066,10 @@ internal object Actions {
         r.mechanic.modify.forEach { mod ->
             amount = when (mod) {
                 Modification.Skip -> return null
-                is Modification.MultiplyAmount -> amount * mod.factor
+                is Modification.MultiplyAmount -> amount.timesSaturated(mod.factor)
                 // khm chunk 08: "half that many …, rounded down" (CR 107.1a)
                 is Modification.DivideAmount -> divide(amount, mod)
-                is Modification.AddAmount -> amount + e.modifier(mod.amount)
+                is Modification.AddAmount -> amount.plusSaturated(e.modifier(mod.amount))
                 else -> amount
             }
         }
@@ -2449,14 +2452,14 @@ internal object Actions {
                 }
                 // "That many" (CR 614.1a): the tokens this event would create so far; cr 63: of those the replacement is about
                 val e = Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names,
-                    event = arcanum.engine.state.TriggerEvent(amount = s.sumOf { (f, k) -> if (matches(f)) k else 0 })))
+                    event = arcanum.engine.state.TriggerEvent(amount = s.sumSaturated { (f, k) -> if (matches(f)) k else 0 })))
                 var declined = false
                 r.mechanic.modify.forEach { mod ->
                     result = when (mod) {
                         Modification.Skip -> null
                         // lci: "three times that many of those tokens" multiplies only the tokens the event names ("creature tokens",
                         // CR 614.1a)
-                        is Modification.MultiplyAmount -> result?.map { (f, k) -> if (matches(f)) f to k * mod.factor else f to k }
+                        is Modification.MultiplyAmount -> result?.map { (f, k) -> if (matches(f)) f to k.timesSaturated(mod.factor) else f to k }
                         is Modification.AddAmount -> result?.map { (f, k) -> if (matches(f)) f to k + e.modifier(mod.amount) else f to k }
                         // a copy of nothing adds no token (CR 609.3)
                         is Modification.AlsoCreate -> tokenValues(act, e, mod.token)?.let { v -> result?.plus(v to e.value(mod.count)) } ?: result

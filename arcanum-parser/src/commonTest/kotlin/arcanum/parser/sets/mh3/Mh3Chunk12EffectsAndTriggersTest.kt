@@ -319,9 +319,13 @@ class Mh3Chunk12EffectsAndTriggersTest {
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = creature),
             affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         activated(cost(mana("{G}"), tap, arcanum.api.CostPart.TapObjects(arcanum.api.CostObjects.Choose(creature, n(2)))),
-            Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Union(listOf(
-                Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                Objects.LibraryCards(Players.You, n(1), fromTop = true)))), bind = "revealed", chooser = Players.You),
+            // cr 65, CR 401.2: chosen before the top card is seen
+            Step.Choose(Choice.Option(listOf("a card from your hand", "the top card of your library"), available = listOf(
+                Condition.Exists(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1),
+                Condition.Compare(Value.Count(Objects.LibraryCards(Players.You, n(1), fromTop = true)), Comparison.AtLeast, n(1)))), bind = "where", chooser = Players.You),
+            Step.If(Condition.Chose("where", "a card from your hand"),
+                then = listOf(Step.Choose(Choice.Objects(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(1), n(1)), bind = "revealed", chooser = Players.You)),
+                otherwise = listOf(Step.Bind(Objects.LibraryCards(Players.You, n(1), fromTop = true), "revealed"))),
             Step.Do(Effect.Reveal(Objects.Bound("revealed"))),
             Step.If(Condition.ObjectMatches(Objects.Bound("revealed"), creature), then = listOf(move(Objects.Bound("revealed"), Zone.Battlefield))),
             rules = anyTime.copy(condition = Condition.YourTurn)),

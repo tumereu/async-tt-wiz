@@ -506,7 +506,8 @@ sealed interface Step {
      * opponent sacrifices a creature": one event, so "one or more" triggers trigger once); use it for every "each
      * player/opponent [does something]" (CR 101.4). A name bound inside is one per player and, for the joint action and
      * after the loop, the group of all of them. [startingWith]: turn order starting with that player ("starting with
-     * you"). */
+     * you"). bng: several choices of each player, all made before the next player's ("each player separates all permanents they control into three
+     * piles"), are a loop of choices that isn't [together]. */
     @Serializable @SerialName("for-each") data class ForEach(
         val each: Each, val bind: String, val steps: List<Step>, val together: Boolean = false, val startingWith: Players? = null,
     ) : Step

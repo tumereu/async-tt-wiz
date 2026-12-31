@@ -309,6 +309,14 @@ sealed interface Effect {
         /** True: only combat damage, false: only noncombat damage, null: any ("the next 1 combat damage", CR 510.2); other damage passes and
          * leaves the shield's amount as it is. */
         val combat: Boolean? = null,
+        // bng
+        /** "If damage is prevented this way, …": what the shield also does right after each damage event it prevented some of, without the Stack
+         * (CR 615.5), once for all it prevented of that event's damage (CR 615.13), the number named [bind] ([Value.Bound]; also the event's amount,
+         * [Value.EventAmount]). It isn't done when nothing was prevented: damage that can't be prevented leaves the shield as it is (CR 615.12).
+         * It may read what the spell or ability making the shield named, its targets included. Not with [redirectTo], which prevents nothing. */
+        val additional: Instructions? = null,
+        /** Names the damage prevented of that event, for [additional]. */
+        val bind: String? = null,
     ) : Effect
     /** Remove [objects] from combat (CR 506.4). */
     @Serializable @SerialName("remove-from-combat") data class RemoveFromCombat(val objects: Objects) : Effect

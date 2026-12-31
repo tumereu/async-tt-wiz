@@ -1571,7 +1571,8 @@ internal object Actions {
                 // CR 615.12: damage that can't be prevented isn't, but a prevention effect's additional effect still
                 // applies to it, once (615.12a)
                 // snc sweep: a shield counter's "and remove a shield counter from it" is such an additional effect (CR 122.1c)
-                skip = { r, d -> r.prevention != null && !r.prevention.hasAdditional && r.prevention !is Prevention.ShieldCounter &&
+                // bng: a shield with an amount does its additional effect only for damage it prevented ("If damage is prevented this way")
+                skip = { r, d -> r.prevention != null && (!r.prevention.hasAdditional || isShield(r)) && r.prevention !is Prevention.ShieldCounter &&
                     (cantBePrevented || unpreventable(act, d)) ||
                     notLess(act, d, r) },
                 extra = preventions(act, counters),
@@ -1894,7 +1895,7 @@ internal object Actions {
         val shields = act.state.effects.values.filter { it.amountLeft != null }.sortedBy { it.timestamp }.mapNotNull { shield ->
             val m = shield.mechanics.filterIsInstance<Mechanic.Prevention>().firstOrNull() ?: return@mapNotNull null
             Replacement(Mechanic.Replacement(m.event), shield.controller, shield.source, shield.names, null, own = false,
-                key = "shield:${shield.id.value}", prevention = Prevention.Shield(shield.id, m.redirectTo),
+                key = "shield:${shield.id.value}", prevention = Prevention.Shield(shield.id, m.redirectTo, m.additional, m.bind),
                 // ktk sweep: what a choice among them says (CR 616.1e)
                 text = "${if (m.redirectTo == null) "Prevent" else "Redirect"} the next ${shield.amountLeft} damage")
         }
@@ -1970,14 +1971,34 @@ internal object Actions {
                 val shield = act.state.effects[p.effect] ?: return d
                 val has = shield.amountLeft ?: return d
                 // reaudit cr 07, CR 615.7: no more than this damage's share of a shield hit by several sources at once
-                val prevented = minOf(has, d.amount, share ?: has)
-                if (prevented <= 0) return d
-                if (has - prevented <= 0) act.record(Change.EffectRemoved(shield, listOf(Meaning.ShieldUsed)))
-                else act.record(Change.EffectUpdated(shield, shield.copy(amountLeft = has - prevented)))
-                d.amount - prevented
+                val stopped = minOf(has, d.amount, share ?: has)
+                if (stopped <= 0) return d
+                if (has - stopped <= 0) act.record(Change.EffectRemoved(shield, listOf(Meaning.ShieldUsed)))
+                else act.record(Change.EffectUpdated(shield, shield.copy(amountLeft = has - stopped)))
+                p.additional?.let { afterShield(act, r, p, it.steps, stopped, instance, afterwards, prevented) }
+                d.amount - stopped
             }
         }
         return if (left > 0) d.copy(amount = left) else null
+    }
+
+    /** bng, CR 615.5, 615.7: the additional effect of shield [r] ("If damage is prevented this way, …"), queued in [afterwards] once for all the damage it
+     * prevents of the event ([stopped] of this part of it; [prevented] adds them up by effect). */
+    private fun afterShield(
+        act: Act, r: Replacement, p: Prevention.Shield, steps: List<arcanum.api.Step>, stopped: Int, instance: TriggerEvent,
+        afterwards: MutableList<() -> Unit>, prevented: MutableMap<String, Int>,
+    ) {
+        val key = "${r.key}:prevented"
+        val before = prevented[key]
+        prevented[key] = (before ?: 0).plusSaturated(stopped)
+        if (before != null) return
+        afterwards += {
+            val total = prevented.getValue(key)
+            val names = p.bind?.let { r.names.with(it, NamedValue.Number(total)) } ?: r.names
+            act.recorder.notes += "Shield ${r.key} of ${r.controller} prevented $total of the event's damage, and does its additional effect (CR 615.5)"
+            val cause = Cause(r.controller, r.source, key = "prevented:${act.state.nextTimestamp()}", says = Replacements.says(r, steps))
+            arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(act, cause, names, instance.copy(amount = total)), steps)
+        }
     }
 
     // ---- Life (CR 119)

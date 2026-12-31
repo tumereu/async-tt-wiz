@@ -33,8 +33,9 @@ internal object Frf {
     val TARGETS_CONTROLLER_REVEALS_AT_RANDOM = Regex("""Target ([^.]+?)'s controller reveals a card at random from their hand\.""")
     // frf chunk 04b: Channel Harm: "Prevent all damage that would be dealt to … . If damage is prevented this way, you may have Channel Harm deal
     // that much damage to target creature."
+    // bng chunk 05c: also "Prevent the next X damage …" (Acolyte's Reward)
     val PREVENT_THEN_DEALS_THAT_MUCH =
-        Regex("""(Prevent all [^.]+\.) (If damage is prevented this way, (?:(you may have) (.+?) deal|(.+?) deals) that much damage to (any target|target [^.]+)\.)""")
+        Regex("""(Prevent (?:all|the next) [^.]+\.) (If damage is prevented this way, (?:(you may have) (.+?) deal|(.+?) deals) that much damage to (any target|target [^.]+)\.)""")
     // frf chunk 10h: Brutal Hordechief: "Creatures your opponents control block this turn if able, and you choose how those creatures block."
     val CREATURES_BLOCK_THIS_TURN_IF_ABLE = Regex("""(Creatures .+?) block this turn if able(, and you choose how those creatures block)?\.""")
 }

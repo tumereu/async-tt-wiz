@@ -6467,6 +6467,16 @@ internal class Sentences(
             val create = (effect("${m.groupValues[1]}.", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
             return listOf(Step.Do(create.copy(blocking = Objects.EventObject(EventRole.OtherCombatant))))
         }
+        // chunk 05c: "Target creature and all other creatures with the same name as that creature get -3/-3 until end of turn." (every player's; which ones is
+        // fixed as this resolves, CR 611.2c; a nameless creature shares its name with none, CR 201.2a)
+        Bng.TARGET_AND_SAME_NAME_GET.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val others = Filters.noun(m.groupValues[2]) ?: return null
+            val change = Mechanic.ModifyPowerToughness(ptChange(m.groupValues[3]) ?: return null, ptChange(m.groupValues[4]) ?: return null)
+            val target = context.target(Filters.slotName(m.groupValues[1]), filter)
+            val all = Objects.Union(listOf(target, Objects.Each(Filters.all(ObjectFilter.Not(ObjectFilter.Is(target)), others, ObjectFilter.SameNameAs(target)))))
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(change), Affected.Objects(all), arcanum.api.Duration.EndOfTurn)))
+        }
         // chunk 05a: "Put this creature and each creature blocking or blocked by it on top of their owners' libraries, then those players shuffle."
         // ("it" is this creature; the creatures are found before any moves, so that their owners are known afterwards, CR 400.3)
         Bng.PUT_SELF_AND_COMBATANTS_ON_LIBRARIES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -6551,6 +6561,35 @@ internal class Sentences(
         Ths.CONTROLLER_OF_TARGET_COPIES_IT.matchEntire(text)?.let { m ->
             val spell = context.target("spell", Filters.noun(m.groupValues[1]) ?: return null)
             return listOf(Step.Do(Effect.CopySpell(spell, controller = Players.ControllerOf(spell), newTargets = true)))
+        }
+        return bngWhole(text)
+    }
+
+    /** bng: wordings of several sentences read as one; regexes in [Bng]. */
+    private fun bngWhole(text: String): List<Step>? {
+        // chunk 05c: Whims of the Fates: you, then each other player in turn order, separate all your permanents (CR 101.4 set aside by "starting with you"),
+        // each seeing the piles made before; the third pile is what the first two leave, and any pile may be empty (CR 700.3). Then one pile of each
+        // player's is picked at random, and they are all sacrificed as one event (CR 608.2f). After the first loop a pile's name holds every player's, so
+        // each player's own is what they control of it
+        Bng.EACH_SEPARATES_INTO_THREE_PILES_SACRIFICES_ONE.matchEntire(text)?.let { m ->
+            val kind = Filters.noun(m.groupValues[1]) ?: return null
+            val player = Players.Bound("player")
+            val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(player))
+            val first = ObjectFilter.Is(Objects.Bound("first pile"))
+            val second = ObjectFilter.Is(Objects.Bound("second pile"))
+            fun pile(vararg which: ObjectFilter) = Filters.all(kind, theirs, *which)
+            fun makes(name: String, text: String, vararg among: ObjectFilter) =
+                Step.Choose(arcanum.api.Choice.Objects(pile(*among), Value.Fixed(0), null), bind = name, chooser = player, text = text)
+            fun lost(vararg which: ObjectFilter) = listOf(Step.Bind(Objects.Each(pile(*which)), "lost"))
+            val everyone = arcanum.api.Each.Players(Players.Each(PlayerFilter.Any))
+            return listOf(
+                Step.ForEach(everyone, "player", startingWith = Players.You, steps = listOf(
+                    makes("first pile", "First of three piles"), makes("second pile", "Second of three piles", ObjectFilter.Not(first)))),
+                Step.ForEach(everyone, "player", together = true, steps = listOf(
+                    Step.Choose(arcanum.api.Choice.Option(listOf("first", "second", "third")), bind = "pile", chooser = player, atRandom = true),
+                    Step.If(arcanum.api.Condition.Chose("pile", "first"), then = lost(first), otherwise = listOf(
+                        Step.If(arcanum.api.Condition.Chose("pile", "second"), then = lost(second), otherwise = lost(ObjectFilter.Not(first), ObjectFilter.Not(second))))))),
+                Step.Do(Effect.Sacrifice(Objects.Bound("lost"))))
         }
         return null
     }
@@ -7879,7 +7918,14 @@ internal class Sentences(
         Frf.PREVENT_THEN_DEALS_THAT_MUCH.matchEntire(text)?.takeIf { isSelf(it.groupValues[4].ifEmpty { it.groupValues[5] }) }?.let { m ->
             return attempt(context) {
                 val prevent = effect(m.groupValues[1], context) ?: return@attempt null
-                val apply = (prevent.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return@attempt null
+                val prevents = (prevent.lastOrNull() as? Step.Do)?.effect
+                // bng chunk 05c: Acolyte's Reward, "Prevent the next X damage … If damage is prevented this way, ~ deals that much damage to any target.":
+                // the shield does it each time it prevents some (CR 615.5, 615.7)
+                if (prevents is Effect.PreventDamage && prevents.additional == null && prevents.redirectTo == null && m.groupValues[3].isEmpty()) {
+                    val back = Step.Do(Effect.DealDamage(gtcRecipients(m.groupValues[6], context) ?: return@attempt null, Value.Bound("prevented"), Objects.Self))
+                    return@attempt prevent.dropLast(1) + Step.Do(prevents.copy(additional = Instructions(steps = listOf(back)), bind = "prevented"))
+                }
+                val apply = prevents as? Effect.ApplyMechanics ?: return@attempt null
                 val prevention = apply.mechanics.singleOrNull() as? Mechanic.Prevention ?: return@attempt null
                 if (prevention.additional != null || prevention.bind != null) return@attempt null
                 val prevented = Value.Bound("prevented")
@@ -23399,7 +23445,9 @@ internal class Sentences(
         // dmr chunk 07: also "… to target creature this turn." (a shield on that object, CR 615.7)
         // dom chunk 04: Healing Grace, "… to any target this turn by a source of your choice." (the source chosen as it resolves, CR 609.7a)
         // ths chunk 06c: also "the next 1 combat damage" (only combat damage uses the shield up)
+        // bng chunk 05c: also "the next X damage", X announced or defined by "where X is …" (found as the shield is made, CR 608.2h)
         Rtr.PREVENT_NEXT_TO_YOU.matchEntire(sentence)?.let { m ->
+            val amount = mechanicCount(m.groupValues[1]) ?: return@let
             val to = when (m.groupValues[3]) {
                 "you" -> arcanum.api.Recipients(players = Players.You)
                 "any target" -> { context.anyTarget(); arcanum.api.Recipients(target = "any") }
@@ -23408,7 +23456,7 @@ internal class Sentences(
             val chosen = m.groupValues[4].isNotEmpty()
             return listOfNotNull(
                 SOURCE_OF_YOUR_CHOICE.takeIf { chosen },
-                Step.Do(Effect.PreventDamage(to, Value.Fixed(m.groupValues[1].toInt()),
+                Step.Do(Effect.PreventDamage(to, amount,
                     from = if (chosen) ObjectFilter.Is(Objects.Bound("source")) else ObjectFilter.Any, duration = arcanum.api.Duration.EndOfTurn,
                     combat = true.takeIf { m.groupValues[2].isNotEmpty() })))
         }
@@ -25550,7 +25598,7 @@ internal class Sentences(
         val CASTS_A_SPELL_FROM = Regex("""(a player|you) casts? an? (spell|.+ spell) from a graveyard""")
         val PUT_INTO_A_GRAVEYARD_FROM_ANYWHERE = Regex("""(.+) is put into a graveyard from anywhere""")
         // rtr chunk 03
-        val PREVENT_NEXT_TO_YOU = Regex("""Prevent the next (\d+) (combat )?damage that would be dealt to (you|any target|target [a-z ]+?) this turn( by a source of your choice)?\.""") // dom
+        val PREVENT_NEXT_TO_YOU = Regex("""Prevent the next (\d+|X) (combat )?damage that would be dealt to (you|any target|target [a-z ]+?) this turn( by a source of your choice)?\.""") // dom
         val THAT_PLAYER_SACRIFICES_UNLESS_PAYS_X = Regex("""That player sacrifices it unless they pay \{X\}, where X is its mana value\.""")
         val STEP_OF_ENCHANTED_CONTROLLER = Regex("""the beginning of the (upkeep|draw step) of enchanted (?:creature|permanent|land)'s controller""")
         val ENCHANTED_BECOMES_TAPPED = Regex("""enchanted (?:land|creature|permanent) becomes tapped""")
@@ -42087,7 +42135,8 @@ internal class Sentences(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("chosen")),
                     arcanum.api.Duration.UntilEndOfYourNextTurn))))
         }
-        return instructions(eclCap(text), event = dies)
+        // bng chunk 05c: Searing Blood, "deals 3 damage to the creature's controller": the creature that died, the only one there is
+        return instructions(eclCap(text).replace(" to the creature's controller", " to that creature's controller"), event = dies)
     }
 
     // ---- fin: Final Fantasy wordings (the set's parser tests, sets/fin/FinChunk*Test.kt); regexes in [Fin], phrases in [FinPhrases]

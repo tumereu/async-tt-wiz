@@ -2238,6 +2238,8 @@ internal object Effects {
     }
 
     private fun shield(scope: Scope, effect: Effect.PreventDamage, targets: List<TargetRef>, amount: Int) {
+        // bng, CR 608.2b, 615.7: nothing to shield (its only target illegal by now), or a shield of 0, does nothing
+        if (targets.isEmpty() || amount <= 0) return
         val objects = targets.filterIsInstance<TargetRef.Object>().map { it.id }
         val players = targets.filterIsInstance<TargetRef.Player>().map { it.id }
         val saved = scope.names
@@ -2251,7 +2253,8 @@ internal object Effects {
                 .with(REDIRECT_TO_PLAYERS, NamedValue.Players(refs.filterIsInstance<TargetRef.Player>().map { it.id }))
             arcanum.api.Recipients(objects = Objects.Bound(REDIRECT_TO), players = Players.Bound(REDIRECT_TO_PLAYERS))
         }
-        applyMechanics(scope, listOf(Mechanic.Prevention(pattern, redirectTo = redirect)), null, effect.duration, null, amountLeft = amount)
+        applyMechanics(scope, listOf(Mechanic.Prevention(pattern, additional = effect.additional, redirectTo = redirect, bind = effect.bind)), null, effect.duration, null,
+            amountLeft = amount)
         scope.names = saved
     }
 

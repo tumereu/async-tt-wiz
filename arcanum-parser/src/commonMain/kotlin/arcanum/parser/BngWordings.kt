@@ -25,4 +25,10 @@ internal object Bng {
         Regex("""Put (.+?) and each (.+?) blocking or blocked by it on top of their owners' libraries, then those players shuffle\.""")
     // bng chunk 05b: "you may exchange control of this creature and that spell." (Perplexing Chimera)
     val EXCHANGE_CONTROL_OF_SELF_AND_THAT_SPELL = Regex("""Exchange control of (.+) and that spell\.""")
+    // bng chunk 05c: "Target creature and all other creatures with the same name as that creature get -3/-3 until end of turn." (Bile Blight)
+    val TARGET_AND_SAME_NAME_GET =
+        Regex("""Target (.+?) and all other (.+?) with the same name as that (?:creature|permanent) get ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn\.""")
+    // bng chunk 05c: Whims of the Fates
+    val EACH_SEPARATES_INTO_THREE_PILES_SACRIFICES_ONE = Regex("""Starting with you, each player separates all (.+?) they control into three piles\. """ +
+        """Then each player chooses one of their piles at random and sacrifices those permanents\.""")
 }

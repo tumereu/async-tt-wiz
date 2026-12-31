@@ -863,7 +863,7 @@ sealed interface Mechanic {
      * CR 615). Shields with an amount that gets used up are [Effect.PreventDamage]. [additional]: what it also does,
      * immediately after the prevention (CR 615.5: "prevent that damage and each opponent mills that many cards"), with
      * the damage that would have been dealt as the event's amount ([Value.EventAmount]); for damage that can't be
-     * prevented it still happens (CR 615.12). */
+     * prevented it still happens (CR 615.12), but not that of a shield with an amount ([Effect.PreventDamage.additional]). */
     @Serializable @SerialName("prevention") data class Prevention(
         val event: EventPattern, val each: Value? = null,
         // dsk gaps

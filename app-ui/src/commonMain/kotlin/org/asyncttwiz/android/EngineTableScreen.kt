@@ -283,7 +283,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 // HIS-076 (owner playtest 2026-11-04 #5): live, the newest event just shown, yours too (your own action's
                 // text fades at the top like the other player's); quiet on open and return. HIS-168, HIS-236 (owner,
                 // 2026-11-22 and 2026-11-23): an undo, yours or the other player's, shows no text at the top
-                val told = t.forward.lastOrNull { !EngineEventText.hidden(it) }
+                val told = t.forward.lastOrNull { !EngineEventText.hidden(it, accountId) }
                 val undone = t.undone
                 when {
                     // HIS-097: a branch's take-back has its note instead

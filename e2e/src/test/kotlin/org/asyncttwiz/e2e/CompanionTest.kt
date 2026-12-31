@@ -164,8 +164,9 @@ class CompanionTest : E2e() {
         bob.openGame(game, this)
     }
 
-    // LOB-297, LOB-250, HIS-301: in a Random game both are dealt Alice's lent deck as the game starts, so nothing is asked at Ready: each table asks at
-    // once with the lobby's dialog, the Stowaway selected; Bob takes none, Alice takes it, and each is told only of the other's
+    // LOB-297, LOB-250, HIS-301, HIS-091: in a Random game both are dealt Alice's lent deck as the game starts, so nothing is asked at Ready: each table asks at
+    // once with the lobby's dialog, the Stowaway selected; Bob takes none, which Alice's table tells her nothing of, in no chip and not on her timeline
+    // (owner, 2026-12-31; it said "Bob chose"); Alice takes it, and Bob is shown that
     @Test fun aRandomGameAsksForTheCompanionOnTheTable() {
         randomGame(listOf(stowaways()), sameDeck = true)
         for (player in listOf(alice, bob)) {
@@ -183,6 +184,14 @@ class CompanionTest : E2e() {
         assertFalse(alice.showsRevealOk(), "nothing to OK for Alice")
         for (p in listOf(alice, bob)) assertEquals(listOf(true, false), listOf(alice, bob).map { of -> p.state.player(of.me).outside
             .any { arcanum.engine.state.ObjectStatus.RevealedCompanion in p.state.obj(it)!!.statuses } }, "Alice's alone, on ${p.name}'s table")
+        assertTrue(bob.showsText("${alice.name} revealed their companion"), bob.screen())
+        bob.revealOk()
+        waitUntil("both answers on Alice's phone", along = listOf(bob)) { listOf(alice, bob).all { it.engine { device.session.pending.isEmpty() } } && !alice.shown.behind }
+        fun chose(event: org.asyncttwiz.protocol.game.GameEvent) = org.asyncttwiz.android.EngineEventText.noCompanionOfAnother(event, alice.id)
+        val choices = alice.game!!.shown!!.line.filter(::chose)
+        assertTrue(choices.isNotEmpty(), "Bob's choice is on her line")
+        assertTrue(choices.none { org.asyncttwiz.android.EngineEventText.onTimeline(it, alice.id) }, "not on her timeline")
+        assertFalse(alice.told("${bob.name} chose"), "told nothing of it: ${alice.shownTexts}")
     }
 
     // LOB-297, TRN-027, TRN-062 (prod, 2026-12-29: one player's companion question held back both players' hands): Bob alone has a companion to choose;

@@ -1,0 +1,1 @@
+3: A land that an effect keeps from entering the battlefield can't be played: its Play is greyed and says why.

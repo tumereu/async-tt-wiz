@@ -25,9 +25,11 @@ sealed interface Input {
     @Serializable @SerialName("cast")
     data class Cast(val player: PlayerId, val card: ObjectId, val way: CastWay = CastWay()) : Input
 
-    /** [player] activates [ability] of [source] (CR 602), or takes a special action it offers (CR 116.2). */
+    /** [player] activates [ability] of [source] (CR 602), or takes a special action it offers (CR 116.2). [paying]: which cost they pay where an effect lets
+     * them pay another than its own ("You may pay {0} rather than pay the equip cost", CR 118.9b): its own or that one, whole; null: asked as it is
+     * announced where there are several (CR 601.2b). [arcanum.engine.Engine.options] lists one for each cost where one of them is free. */
     @Serializable @SerialName("activate")
-    data class Activate(val player: PlayerId, val source: ObjectId, val ability: AbilityOrigin) : Input
+    data class Activate(val player: PlayerId, val source: ObjectId, val ability: AbilityOrigin, val paying: arcanum.api.Cost? = null) : Input
 
     /** [player] passes priority (CR 117.3d); when all pass in a row, the top of the Stack resolves or the step ends
      * (CR 117.4, 500.2, D57). */

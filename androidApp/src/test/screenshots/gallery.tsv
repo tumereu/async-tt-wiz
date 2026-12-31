@@ -753,3 +753,5 @@ number	item	screenshot	catalog	decisions	sequence
 1166	The same moment for the player whose creatures they are: waiting, nothing to declare	chosen-blocks/1-waiting-bob.png	CMB-108 TRN-151		Chosen blocks
 1167	Both of the other player's creatures placed on one attacker	chosen-blocks/2-placed-alice.png	CMB-108 CMB-031		Chosen blocks
 1168	The blocks being chosen, as the waiting player sees them	chosen-blocks/2-placed-bob.png	CMB-108 CMB-043		Chosen blocks
+1169	An equip that may be paid with {0}: a chip for each cost, the one she can't pay greyed	chips/equip-free-cost.png	TBL-257 TBL-124
+1170	A land that can't enter the battlefield: its greyed Play tapped, saying why	chips/land-cant-enter.png	TBL-252 ZON-112 TBL-212

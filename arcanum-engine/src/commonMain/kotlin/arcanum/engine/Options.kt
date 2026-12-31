@@ -801,8 +801,8 @@ internal object Options {
         // Outside the game: the revealed companion's special action (CR 702.139a)
         return Legality.abilitySources(snap.state, player).asSequence().flatMap { id ->
             Legality.activatable(snap, id)
-                .filter { Legality.cantActivate(snap, player, id, it) == null }
-                .map { Input.Activate(player, id, it.origin) }
+                .flatMap { instance -> Legality.activations(snap, player, id, instance.origin)
+                    .filter { Legality.cantActivate(snap, player, id, instance, it.paying) == null } }
         }
     }
 }

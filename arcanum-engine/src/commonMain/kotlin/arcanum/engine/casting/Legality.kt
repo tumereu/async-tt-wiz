@@ -558,6 +558,22 @@ internal object Legality {
     private fun begunAsThoughFlash(plan: Plan): Boolean =
         plan.permission?.first?.asThoughFlash == true || (plan.c.what as? arcanum.engine.decision.Announced.Spell)?.cardAsThoughFlash == true
 
+    // tdm
+    /** Whether the spell [plan] proposes can be cast now without the additional cost of [key] that lets it be cast as though it had flash: an effect casts it,
+     * whose timing doesn't matter (CR 608.2g), it is cast when a sorcery could be, apart from the spell itself on the Stack (CR 307.1), or it is an instant.
+     * cr 67: or anything else lets it be cast then: its own flash or a granted one, an effect or a rule on its player, its alternative cost, another such
+     * additional cost (CR 601.3b, c, 702.8a). */
+    fun flashWithoutCost(plan: Plan, key: String): Boolean {
+        if (plan.byEffect || begunAsThoughFlash(plan) || sorceryTime(plan) || plan.flashByCost(besides = key)) return true
+        val c = plan.snap.view[plan.itemId]?.characteristics ?: return false
+        return instantSpeed(plan.snap, plan.player, plan.itemId, c.types, c.hasKeyword(Keyword.Flash), plan.alternative?.second, plan.item.announced["X"],
+            someX = xOpen(plan), byCost = false)
+    }
+
+    /** Whether the spell [plan] proposes could be cast now as a sorcery is, apart from the spell itself on the Stack (CR 307.1). */
+    private fun sorceryTime(plan: Plan): Boolean = plan.snap.state.let { s ->
+        s.turn.active == plan.player && s.stack.all { it == plan.itemId } && (s.turn.step == TurnStep.PrecombatMain || s.turn.step == TurnStep.PostcombatMain) }
+
     // vcube sweep
     /** Whether an effect gives card [o], seen as [seen], other types, subtypes, supertypes or colors than any of its faces, or all of them
      * together (a split card off the Stack, CR 709.4), has printed. */
@@ -756,12 +772,10 @@ internal object Legality {
             .filter { it.condition != null && Mechanic.InstantSpeed in it.mechanics }
         val x = plan.item.announced["X"]
         if (own.isEmpty() && x == null) return false
-        val st = plan.snap.state
-        val sorceryTime = st.turn.active == plan.player && st.stack.all { it == plan.itemId } &&
-            (st.turn.step == TurnStep.PrecombatMain || st.turn.step == TurnStep.PostcombatMain)
-        if (sorceryTime) return false
+        if (sorceryTime(plan)) return false
         val c = plan.snap.view[plan.itemId]?.characteristics ?: return false
-        if (instantSpeed(plan.snap, plan.player, plan.itemId, c.types, c.hasKeyword(Keyword.Flash), plan.alternative?.second, x, someX = xOpen(plan))) return false
+        if (instantSpeed(plan.snap, plan.player, plan.itemId, c.types, c.hasKeyword(Keyword.Flash), plan.alternative?.second, x, someX = xOpen(plan),
+                byCost = plan.flashByCost())) return false
         // otherwise its timing came from something else than its X, as the cast was begun
         return if (own.isNotEmpty()) own.none { plan.eval.holds(it.condition!!) }
             else (0..X_CONSIDERED).any { byFlashRule(plan.snap, plan.player, plan.itemId, it) }
@@ -769,10 +783,11 @@ internal object Legality {
 
     /** Whether [card] (of [types], [flash] when it has flash) may be cast any time [player] could cast an instant: an instant or with
      * flash (CR 307.1, 702.8a), or an effect or the [alternative] cost it is cast for lets it be cast as though it had flash. cr 47: with its X as [x], the
-     * one announced; with [someX], its X is still to be chosen and one of its values is enough (CR 601.3b). */
+     * one announced; with [someX], its X is still to be chosen and one of its values is enough (CR 601.3b). cr 67: [byCost]: an additional cost with flash can
+     * still be paid (CR 601.3c). */
     private fun instantSpeed(
         snap: Snapshot, player: PlayerId, card: ObjectId, types: List<CardType>, flash: Boolean, alternative: Mechanic.AlternativeCost?,
-        x: Int? = null, someX: Boolean = false,
+        x: Int? = null, someX: Boolean = false, byCost: Boolean = true,
     ): Boolean =
         CardType.Instant in types || flash ||
             snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && (it.source != card || it.effect != null) } ||
@@ -780,7 +795,7 @@ internal object Legality {
             // mh3: an alternative cost that lets the spell cast by paying it be cast as though it had flash (CR 601.3c)
             alternative?.flash == true ||
             // tdm: an additional cost whose payment lets it be cast as though it had flash (the cast then pays it)
-            snap.view[card]?.characteristics?.abilities.orEmpty().any { inst ->
+            byCost && snap.view[card]?.characteristics?.abilities.orEmpty().any { inst ->
                 (inst.ability as? arcanum.api.Ability.Static)?.mechanics.orEmpty().any { it is Mechanic.AdditionalCost && it.flash }
             }
 

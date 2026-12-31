@@ -807,23 +807,17 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         return when (op) {
             is Op.Control -> p.copy(controller = op.player)
             is Op.Types -> {
-                // CR 205.1a: setting card types keeps instant and sorcery
-                val types = (if (op.replaceTypes) op.add + c.types.filter { it == CardType.Instant || it == CardType.Sorcery } else c.types + op.add)
-                    .distinct().filterNot { it in op.remove }
-                // CR 205.1a: new subtypes replace those of the same kind only
-                val replacedKinds = if (op.replaceSubtypes) op.addSubtypes.map { Subtypes.kindOf(it) }.toSet() else emptySet()
-                // CR 205.1a: a subtype goes with its card type, unless it's also a subtype of a card type the object still has
-                val typesRemoved = (c.types - types.toSet()).isNotEmpty()
-                val kept = if (typesRemoved) c.subtypes.filter { s -> Subtypes.kindOf(s).types.any { it in types } } else c.subtypes
-                val noCreatureTypes = typesRemoved && SubtypeKind.Creature.types.none { it in types }
-                val subtypes = (kept.filterNot { Subtypes.kindOf(it) in replacedKinds } + op.addSubtypes).distinct() - op.removeSubtypes.toSet()
+                val types = TypeChanges.types(c.types, op.add, op.replaceTypes, op.remove)
+                val subtypes = TypeChanges.subtypes(c.types, types, c.subtypes, op.addSubtypes, op.replaceSubtypes, op.removeSubtypes)
+                val noCreatureTypes = (c.types - types.toSet()).isNotEmpty() && SubtypeKind.Creature.types.none { it in types }
+                val replacesCreatureTypes = op.replaceSubtypes && op.addSubtypes.any { Subtypes.kindOf(it) == SubtypeKind.Creature }
                 // CR 305.7: a land whose subtype is set to basic land types loses the abilities from its rules text and
                 // old land types (it gets the new types' mana abilities after layer 4)
                 val setsBasicLandType = op.replaceSubtypes && op.addSubtypes.any { it in Subtypes.basicLandTypes }
                 val abilities = if (setsBasicLandType && CardType.Land in types) c.abilities.filterNot { it.origin.isOwn() } else c.abilities
                 p.copy(chars = c.copy(
                     types = types, subtypes = subtypes, supertypes = (c.supertypes + op.addSupertypes).distinct() - op.removeSupertypes.toSet(),
-                    allCreatureTypes = c.allCreatureTypes && SubtypeKind.Creature !in replacedKinds && !noCreatureTypes, abilities = abilities,
+                    allCreatureTypes = c.allCreatureTypes && !replacesCreatureTypes && !noCreatureTypes, abilities = abilities,
                 ))
             }
             Op.AllCreatureTypes -> p.copy(chars = c.copy(allCreatureTypes = true))

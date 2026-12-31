@@ -1,0 +1,1 @@
+2: Orcish Bowmasters no longer deals damage for the first card you draw in your draw step.

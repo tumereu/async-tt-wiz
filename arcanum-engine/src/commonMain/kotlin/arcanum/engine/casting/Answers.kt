@@ -39,7 +39,7 @@ internal object Answers {
                 // CR 601.2b, 601.2h: an optional cost that can't be paid now is only declined (Decision.May.payable)
                 if (times > 0 && !q.mechanic.repeatable && !optionalPayable(plan, q.mechanic.cost.parts)) refuse("That cost can't be paid now")
                 // tdm: cast when only an instant could be, "as though it had flash if you [pay this cost]": it must be paid (CR 702.8a, 601.2b)
-                if (q.mechanic.flash && times == 0 && !plan.flashWithoutCost()) refuse("Cast as though it had flash only by paying that cost")
+                if (q.mechanic.flash && times == 0 && !Legality.flashWithoutCost(plan, q.key)) refuse("Cast as though it had flash only by paying that cost")
                 c.copy(costs = c.costs.with(q.key, NamedValue.Number(times)))
             }
             is Question.Splice -> {

@@ -291,7 +291,9 @@ data class PaidCost(
     val costIndex: Int? = null,
     // cr 18
     /** The [arcanum.engine.view.AbilityOrigin.key] of the keyword ability whose cost it is, for one whose trigger counts only its own payments (replicate,
-     * squad, casualty, conspire, offspring, blitz; CR 702.56b, 702.157b, 702.153b, 702.78b, 702.175b, 702.152b); null for the others. */
+     * squad, casualty, conspire, offspring, blitz; CR 702.56b, 702.157b, 702.153b, 702.78b, 702.175b, 702.152b); null for the others. cr 67: for a cost
+     * without a keyword that another object's ability gave the spell, what gave it ([arcanum.engine.view.givenBy]): "if evidence was collected", "if this
+     * spell's additional cost was paid" ask only about the cost the same text lists (CR 607.2i, 701.59c). */
     val instance: String? = null,
 ) {
     companion object {

@@ -610,17 +610,20 @@ internal object Steps {
                     phasedIn += id
                     if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.HeldPhasedOutWhile.KEY, null)?.let(recorder::record)
                     Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(recorder::record)
+                    arcanum.engine.action.Phasing.seenAs(recorder, id, null)
                 } else if (!o.phasedOut && snap.board.controller(id) == active && hasPhasing(snap, id)) {
                     phasedOut += id
                 }
             }
             // CR 702.26a: those with phasing phase out at the same time; m21: what is attached to them with them, indirectly (CR 702.26g-h)
             val indirect = arcanum.engine.action.Phasing.attachedTo(recorder.state, phasedOut)
+            val seen = (phasedOut + indirect).associateWith { snap.snapshot(it) } // cr 67
             (phasedOut - indirect).forEach {
                 recorder.record(Change.Status(it, StatusFlag.PhasedOut, false, true, listOf(Meaning.PhasedOut)))
                 arcanum.engine.action.Phasing.phasedOutUnder(recorder, it, active)
+                arcanum.engine.action.Phasing.seenAs(recorder, it, seen[it])
             }
-            arcanum.engine.action.Phasing.phaseOutIndirectly(recorder, indirect)
+            arcanum.engine.action.Phasing.phaseOutIndirectly(recorder, indirect, seen)
             arcanum.engine.action.Phasing.phaseInAttached(recorder, phasedIn)
         }
         // reaudit cr 01: CR 502.2, 732.2: second, after phasing, whether day becomes night or night becomes day, in every untap step (an

@@ -1,0 +1,1 @@
+3: Rules fix: an effect that would make a token copy of an instant or sorcery card now makes no token.

@@ -404,6 +404,24 @@ class EngineCombatTest {
         assertEquals("Craven Packmate can't block alone.", CombatFlow.blockRefusal(run(blocking), listOf(LaneBlock(bobPackmate, bear))))
     }
 
+    // CMB-034 (CR 509.1b): every creature may be staged against an attacker that only all of them together can block; too few are refused, saying so.
+    // With one of them tapped none can block it
+    @Test fun anAttackerThatAllCreaturesHaveToBlockIsOfferedToAll() {
+        Cards.invent("Looming Leviathan", "{5}{U}{U}", "Creature — Leviathan",
+            "This creature can't be blocked unless all creatures defending player controls block it.", "8/8")
+        val (leviathan, bear) = table.put(alice, Zone.Battlefield, "Looming Leviathan", "Stout Bear")
+        val (ogre, bobBear) = table.put(bob, Zone.Battlefield, "Hill Ogre", "Stout Bear")
+        val attacks = listOf(LaneAttack(leviathan), LaneAttack(bear))
+        val blocking = toBlockers(declaredAttackers(attacks))
+        val both = setOf(leviathan, bear)
+        assertEquals(mapOf(ogre to both, bobBear to both), CombatFlow.choices(run(blocking)).blocks.mapValues { it.value.toSet() })
+        assertEquals("Looming Leviathan can't be blocked unless all creatures defending player controls block it.",
+            CombatFlow.blockRefusal(run(blocking), listOf(LaneBlock(ogre, leviathan))))
+        assertEquals(null, CombatFlow.blockRefusal(run(blocking), listOf(LaneBlock(ogre, leviathan), LaneBlock(bobBear, leviathan))))
+        table.update(ogre) { it.copy(tapped = true) }
+        assertEquals(mapOf(bobBear to setOf(bear)), CombatFlow.choices(run(toBlockers(declaredAttackers(attacks)))).blocks.mapValues { it.value.toSet() })
+    }
+
     // CMB-107 (owner, 2026-12-24; CR 508.1d, 701.15b): the creatures that must attack are named: as their own text says, or goaded; not a tapped
     // one, one that only keeps another company, or any while attacking costs something; with room for fewer of them, each that could
     @Test fun theCreaturesThatMustAttackAreNamed() {

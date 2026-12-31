@@ -139,6 +139,12 @@ internal object Steps {
             of == chosen || of is arcanum.api.Objects.Union && chosen in of.parts } == true
     }
 
+    // cr 67
+    /** The mark a step [after] [step] gives what it chooses ("suspect one of the other creatures"): what can't get it can't be chosen (CR 608.2d,
+     * 701.60d; [arcanum.engine.action.Actions.canBeMarked]). */
+    private fun markedNext(step: Step.Choose, after: List<Step>): arcanum.api.ObjectMark? = after.firstNotNullOfOrNull { later ->
+        ((later as? Step.Do)?.effect as? Effect.Mark)?.takeIf { !it.remove && it.objects == arcanum.api.Objects.Bound(step.bind) }?.mark }
+
     // m14 sweep
     /** The move onto the battlefield a step [after] [step] makes of what it chooses, as the cards are, face up and attached to nothing it names: a card
      * that would stay where it is can't be chosen (CR 303.4g, 608.2d, 614.17d; [Actions.wouldNotEnter]). */
@@ -647,9 +653,11 @@ internal object Steps {
                 val e2 = scope.eval()
                 val sacrificing = sacrificedNext(step, after)
                 val putThere = putThereNext(step, after)
+                val marked = markedNext(step, after)
                 val options = pool.filter { isThere(act, it) && e2.matches(choice.filter, it) &&
                     !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.causedBy)) &&
+                    (marked == null || arcanum.engine.action.Actions.canBeMarked(act, it, marked)) &&
                     !(putThere != null && arcanum.engine.action.Actions.wouldNotEnter(act, it, putThere.to.controller?.let { c -> scope.players(c).firstOrNull() } ?: scope.actor)) &&
                     (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) &&
                     // cr 38, CR 201.2b: "with different names": not one that has no name

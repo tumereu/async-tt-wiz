@@ -215,6 +215,10 @@ sealed interface Mechanic {
     @Serializable @SerialName("cant-be-blocked-by") data class CantBeBlockedBy(val blockers: ObjectFilter) : Mechanic
     /** Can't be blocked except by [count] or more creatures (menace: 2, CR 702.111b). */
     @Serializable @SerialName("minimum-blockers") data class MinimumBlockers(val count: Int) : Mechanic
+    // bng chunk 05a
+    /** Can't be blocked unless all creatures defending player controls block it: the player defending against this attacker, no other opponent
+     * (CR 509.1b). When one of those creatures can't block it, none can. */
+    @Serializable @SerialName("blocked-only-by-all") data object BlockedOnlyByAllCreatures : Mechanic
     @Serializable @SerialName("can-block-only") data class CanBlockOnly(val attackers: ObjectFilter) : Mechanic
     /** Can't be blocked by more than [count] creatures. */
     @Serializable @SerialName("maximum-blockers") data class MaximumBlockers(val count: Int) : Mechanic

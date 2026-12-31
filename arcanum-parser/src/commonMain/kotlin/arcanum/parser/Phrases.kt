@@ -2134,10 +2134,14 @@ internal object Conditions {
         Soi06.condition(text, self)?.let { return it } // soi chunk 06
         // dsk chunk 13: "a land entered the battlefield under your control this turn"; afr chunk 01: "you had a land enter the battlefield under
         // your control this turn"
-        ENTERED_UNDER_YOUR_CONTROL_THIS_TURN.matchEntire(text)?.let { m ->
+        // blb chunk 08: "a Bird, Frog, Otter, or Rat entered the battlefield under your control this turn"; bng chunk 05b: "you had another creature
+        // enter the battlefield under your control last turn" (Ephara, God of the Polis): the game's previous turn, whoever's it was
+        ENTERED_UNDER_YOUR_CONTROL_THAT_TURN.matchEntire(text)?.let { m ->
             val noun = Filters.noun(m.groupValues[2]) ?: return null
-            return Condition.HappenedThisTurn(EventPattern.ZoneChange(Filters.all(*listOfNotNull(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)).takeIf { m.groupValues[1] == "another" },
-                noun, ObjectFilter.ControlledBy(PlayerFilter.You)).toTypedArray()), to = Zone.Battlefield), atLeast = 1, measure = arcanum.api.Measure.Events)
+            val entered = EventPattern.ZoneChange(Filters.all(*listOfNotNull(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)).takeIf { m.groupValues[1] == "another" },
+                noun, ObjectFilter.ControlledBy(PlayerFilter.You)).toTypedArray()), to = Zone.Battlefield)
+            return if (m.groupValues[3] == "last") Condition.HappenedLastTurn(entered, atLeast = 1, measure = arcanum.api.Measure.Events)
+            else Condition.HappenedThisTurn(entered, atLeast = 1, measure = arcanum.api.Measure.Events)
         }
         // dsk chunk 13: "you control a prime number of lands"
         YOU_CONTROL_PRIME_NUMBER_OF.matchEntire(text)?.let { m ->
@@ -2231,6 +2235,9 @@ internal object Conditions {
             return Condition.Paid(arcanum.api.Keyword.Escape.Kind, times = 1, of = Objects.Self)
         }
         // chunk 32: "it's attacking" (about this permanent)
+        // bng chunk 05a: "unless it's attacking or blocking"
+        if (text == "it's attacking or blocking") return Condition.ObjectMatches(Objects.Self, ObjectFilter.Or(listOf(
+            ObjectFilter.HasStatus(arcanum.api.Status.Attacking), ObjectFilter.HasStatus(arcanum.api.Status.Blocking))))
         if (text == "it's attacking") return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasStatus(arcanum.api.Status.Attacking))
         CARD_TYPES_IN_GRAVEYARD.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
@@ -2395,12 +2402,6 @@ internal object Conditions {
         DONT_CONTROL_A.matchEntire(text)?.let { m ->
             return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[1] + " you control") ?: return null, atLeast = 1))
         }
-        // blb chunk 08: "a Bird, Frog, Otter, or Rat entered the battlefield under your control this turn"
-        ENTERED_UNDER_YOUR_CONTROL_THIS_TURN.matchEntire(text)?.let { m ->
-            val noun = Filters.noun(m.groupValues[2]) ?: return null
-            return Condition.HappenedThisTurn(EventPattern.ZoneChange(Filters.all(*listOfNotNull(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)).takeIf { m.groupValues[1] == "another" },
-                noun, ObjectFilter.ControlledBy(PlayerFilter.You)).toTypedArray()), to = Zone.Battlefield), atLeast = 1, measure = Measure.Events)
-        }
         // blb chunk 07: "you gained or lost life this turn", "you gained and lost life this turn", "you've lost life this turn",
         // "an opponent lost life this turn" (CR 119.9, 119.10)
         LIFE_THIS_TURN.matchEntire(text)?.let { m ->
@@ -2561,7 +2562,7 @@ internal object Conditions {
     private val HAS_NO_COUNTERS_ON = Regex("""(.+) has no (\S+) counters on (?:it|him|her)""")
     private val HAS_FEWER_THAN_COUNTERS_ON = Regex("""(.+) has fewer than (\w+) (\S+) counters on (?:it|him|her)""")
     // znr chunk 05: also "you had another Cleric, Rogue, Warrior, or Wizard enter the battlefield under your control this turn" (not this object)
-    private val ENTERED_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""(?:you had )?(an?|another) (.+?) enter(?:ed)? the battlefield under your control this turn""")
+    private val ENTERED_UNDER_YOUR_CONTROL_THAT_TURN = Regex("""(?:you had )?(an?|another) (.+?) enter(?:ed)? the battlefield under your control (this|last) turn""")
     private val YOU_CONTROL_PRIME_NUMBER_OF = Regex("""you control a prime number of (.+)""")
     // dsk chunk 11
     private val COUNTERS_ON_IT_AT_LEAST = Regex("""there are (\w+) or more (\S+) counters on (.+)""")

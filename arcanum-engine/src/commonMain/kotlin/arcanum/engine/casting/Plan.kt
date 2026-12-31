@@ -42,6 +42,7 @@ import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
 import arcanum.engine.view.AbilityInstance
 import arcanum.engine.view.AbilityOrigin
+import arcanum.engine.view.givenBy
 import arcanum.engine.view.AppliedMechanic
 import arcanum.engine.view.Layers
 
@@ -541,7 +542,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      * unasked one counts as not paid); other conditions as the game is. */
     private fun holdsAsCast(condition: arcanum.api.Condition): Boolean = when (condition) {
         is arcanum.api.Condition.Paid -> condition.of == arcanum.api.Objects.Self && (additionalCosts
-            .filter { (_, m) -> m.keyword == condition.keyword }.sumOf { (inst, _) -> optionalTimes(inst) ?: 0 } >= condition.times ||
+            // cr 67, CR 607.2i, 701.59c: without a keyword, the cost its own text lists, not one another object's ability gives it
+            .filter { (inst, m) -> m.keyword == condition.keyword && (m.keyword != null || inst.origin.givenBy == null) }
+            .sumOf { (inst, _) -> optionalTimes(inst) ?: 0 } >= condition.times ||
             // CR 702.113b: the alternative cost chosen (awaken); soi chunk 04: or that a permission or an effect casts it for (flashback, madness)
             (condition.keyword != null && condition.times <= 1 &&
                 (alternative?.second?.keyword == condition.keyword || provisionalAlternative() == condition.keyword)))
@@ -563,17 +566,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         else -> false
     }
 
-    /** How often the optional cost of [inst] was chosen; null while not asked. */
-    /** tdm: the spell could be cast now without an additional cost that gives it flash: sorcery timing apart from the spell itself on the
-     * Stack (CR 307.1), or an instant; or one an effect casts, whose timing doesn't matter (CR 608.2g). */
-    fun flashWithoutCost(): Boolean {
-        if (byEffect) return true
-        val s = base
-        val sorceryTime = s.turn.active == player && s.stack.all { it == itemId } &&
-            (s.turn.step == arcanum.api.TurnStep.PrecombatMain || s.turn.step == arcanum.api.TurnStep.PostcombatMain)
-        return sorceryTime || snap.view[itemId]?.characteristics?.types?.contains(arcanum.api.CardType.Instant) == true
-    }
+    /** cr 67, CR 601.3c: whether an additional cost that lets the spell be cast as though it had flash is paid, or may still be ([besides]: another than that one). */
+    fun flashByCost(besides: String? = null): Boolean =
+        additionalCosts.any { (inst, m) -> m.flash && optionalKey(inst) != besides && optionalTimes(inst) != 0 }
 
+    /** How often the optional cost of [inst] was chosen; null while not asked. */
     fun optionalTimes(inst: AbilityInstance): Int? = (choices.costs[optionalKey(inst)] as? NamedValue.Number)?.value
 
     /** isd: why the total cost can't be paid, once that is known (CR 118.6: a spell with no mana cost cast for it, or a cost based on the
@@ -1445,6 +1442,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return runCatching { !laterTargets(slots).canAllBeChosen() }.getOrDefault(false)
     }
 
+    // jou sweep
+    /** CR 700.2a: whether the modes [some] of the spell or ability can have their targets together; taken as so where they depend on what is announced later ([modeWithoutTargets]). */
+    fun modesFit(some: List<Int>): Boolean {
+        if (some.size < 2 || some.any { instructions.modes?.options?.getOrNull(it)?.instructions?.announcedChoices?.isNotEmpty() == true }) return true
+        val slots = Targets.slots(instructions, some).filter { s -> s.slot.onlyIf?.let { holdsAsCast(it) } ?: true }
+        if (slots.any { Costs.READS_ANNOUNCED in Targets.written(it.slot) }) return true
+        return runCatching { laterTargets(slots).canAllBeChosen() }.getOrDefault(true)
+    }
+
     /** The targets of [slots], none chosen yet, as they limit each other ([arcanum.engine.action.LaterTargets]). */
     private fun laterTargets(slots: List<SlotOf>): arcanum.engine.action.LaterTargets {
         fun reading(p: PlayerId?, seen: Map<String, List<TargetRef>>) =
@@ -1665,15 +1671,19 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             // cr 56: a spliced text's own entwine is for the modes of that text
             val entwine = if (q.splice != null) spliceable.firstOrNull { it.card == q.splice }?.let(::entwineOf) != null
                 else additionalCosts.any { it.second.keyword == arcanum.api.Keyword.Entwine.Kind }
-            val max = if (entwine) maxOf(counted, q.modes.options.size) else counted
+            val printed = if (entwine) maxOf(counted, q.modes.options.size) else counted
             // ecl: "Choose one. If …, choose both instead": exactly that many
             // dsk backfill: "choose one or more instead" keeps the minimum (CR 700.2d)
             // reaudit fixes 02: "choose any number instead" may be none (CR 107.1c)
             val min = if (raised && q.modes.minIfCount != null) q.modes.minIfCount!!
                 else if (raised && q.modes.min == q.modes.max && !q.modes.upToMaxIf) counted else q.modes.min
-            Decision.Modes(id, modesChooser(q.modes, q.splice), q.splice ?: sourceId, q.modes.options.mapIndexed { i, m ->
+            val options = q.modes.options.mapIndexed { i, m ->
                 ModeOption(i, m.text, available = !(q.modes.onlyUnchosen && i in chosenBefore) && i !in chosenThisTurn && !modeWithoutTargets(m), pawprints = m.pawprints)
-            }, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit,
+            }
+            // jou sweep, CR 700.2a: no more modes than can have their targets together
+            val max = if (q.splice != null) printed else arcanum.engine.action.LaterTargets.mostModes(instructions, options.filter { it.available }.map { it.index }, printed, ::modesFit)
+                .let { if (it < printed) maxOf(it, min) else printed }
+            Decision.Modes(id, modesChooser(q.modes, q.splice), q.splice ?: sourceId, options, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit,
                 fewerThanAll = counted.takeIf { max > it + 1 })
         }
         is Question.OptionalCost -> if (q.mechanic.repeatable) Decision.ChooseNumber(id, player, sourceId, 0, null)
@@ -1824,5 +1834,5 @@ internal fun instanceOf(inst: AbilityInstance, keyword: arcanum.api.KeywordKind?
 internal fun paidCost(inst: AbilityInstance, m: Mechanic.AdditionalCost, times: Int): arcanum.engine.state.PaidCost {
     val origin = inst.origin as? AbilityOrigin.Expansion
     return arcanum.engine.state.PaidCost(m.keyword, times, costIndex = origin?.index?.takeIf { m.keyword == Keyword.Kicker.Kind },
-        instance = instanceOf(inst, m.keyword))
+        instance = if (m.keyword == null) inst.origin.givenBy else instanceOf(inst, m.keyword))
 }

@@ -807,23 +807,17 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         return when (op) {
             is Op.Control -> p.copy(controller = op.player)
             is Op.Types -> {
-                // CR 205.1a: setting card types keeps instant and sorcery
-                val types = (if (op.replaceTypes) op.add + c.types.filter { it == CardType.Instant || it == CardType.Sorcery } else c.types + op.add)
-                    .distinct().filterNot { it in op.remove }
-                // CR 205.1a: new subtypes replace those of the same kind only
-                val replacedKinds = if (op.replaceSubtypes) op.addSubtypes.map { Subtypes.kindOf(it) }.toSet() else emptySet()
-                // CR 205.1a: a subtype goes with its card type, unless it's also a subtype of a card type the object still has
-                val typesRemoved = (c.types - types.toSet()).isNotEmpty()
-                val kept = if (typesRemoved) c.subtypes.filter { s -> Subtypes.kindOf(s).types.any { it in types } } else c.subtypes
-                val noCreatureTypes = typesRemoved && SubtypeKind.Creature.types.none { it in types }
-                val subtypes = (kept.filterNot { Subtypes.kindOf(it) in replacedKinds } + op.addSubtypes).distinct() - op.removeSubtypes.toSet()
+                val types = TypeChanges.types(c.types, op.add, op.replaceTypes, op.remove)
+                val subtypes = TypeChanges.subtypes(c.types, types, c.subtypes, op.addSubtypes, op.replaceSubtypes, op.removeSubtypes)
+                val noCreatureTypes = (c.types - types.toSet()).isNotEmpty() && SubtypeKind.Creature.types.none { it in types }
+                val replacesCreatureTypes = op.replaceSubtypes && op.addSubtypes.any { Subtypes.kindOf(it) == SubtypeKind.Creature }
                 // CR 305.7: a land whose subtype is set to basic land types loses the abilities from its rules text and
                 // old land types (it gets the new types' mana abilities after layer 4)
                 val setsBasicLandType = op.replaceSubtypes && op.addSubtypes.any { it in Subtypes.basicLandTypes }
                 val abilities = if (setsBasicLandType && CardType.Land in types) c.abilities.filterNot { it.origin.isOwn() } else c.abilities
                 p.copy(chars = c.copy(
                     types = types, subtypes = subtypes, supertypes = (c.supertypes + op.addSupertypes).distinct() - op.removeSupertypes.toSet(),
-                    allCreatureTypes = c.allCreatureTypes && SubtypeKind.Creature !in replacedKinds && !noCreatureTypes, abilities = abilities,
+                    allCreatureTypes = c.allCreatureTypes && !replacesCreatureTypes && !noCreatureTypes, abilities = abilities,
                 ))
             }
             Op.AllCreatureTypes -> p.copy(chars = c.copy(allCreatureTypes = true))
@@ -836,9 +830,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 op.withAll != null -> ColoredWithAll(p.coloredWithAll?.otherwise ?: c.colors, p.coloredWithAll?.by.orEmpty() + op.withAll)
                 else -> p.coloredWithAll?.let { it.copy(otherwise = op.on(it.otherwise)) }
             })
+            // bng chunk 05a, CR 113.11: a keyword it can't have isn't gained, nor are the abilities the keyword stands for
             // cr 19, CR 400.7b: a grant that goes on applying and the static ability it came from give the same ability once
-            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) ||
-                keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
+            is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + p.cantHave.fold(op.abilities) { given, kind -> given.without(kind) }
+                .filterNot { keepsGrants && c.abilities.any { had -> had.origin == it.origin } }))
             is Op.Lose -> p.copy(chars = c.copy(abilities = when {
                 op.keyword != null && op.quality != null -> (p.controller ?: state.objOrThrow(id).owner).let { controller -> c.abilities.withoutThose { inst ->
                     arcanum.engine.query.KeywordQualities.isOf(board, state, id, controller, inst, op.keyword, op.quality) } }
@@ -1116,9 +1111,6 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         is AbilityOrigin.Printed, is AbilityOrigin.LandType, is AbilityOrigin.Spliced -> true
         else -> false
     }
-
-    private fun AbilityInstance.isKeywordIn(kinds: Set<KeywordKind>): Boolean =
-        kinds.isNotEmpty() && (ability as? Keyword)?.kind in kinds
 
     /** Without keyword [kind] and the abilities of its expansion. */
     private fun List<AbilityInstance>.without(kind: KeywordKind): List<AbilityInstance> = withoutThose { (it.ability as? Keyword)?.kind == kind }

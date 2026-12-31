@@ -37,6 +37,12 @@ internal object Phasing {
         Changes.status(recorder.state, id, status.key, status)?.let(recorder::record)
     }
 
+    // cr 67
+    /** [id] has just phased out, last seen as [seen] (CR 608.2h, 702.26b), or, with null, is phasing in and is what it is again. */
+    fun seenAs(recorder: Recorder, id: ObjectId, seen: arcanum.engine.state.ObjectSnapshot?) {
+        Changes.status(recorder.state, id, ObjectStatus.PhasedOutAs.KEY, seen?.let { ObjectStatus.PhasedOutAs(it) })?.let(recorder::record)
+    }
+
     // cr 49
     /** Whether [id] can't phase in for as long as a player controls an object (CR 611.2b, 702.26f): while that one is phased in under their control. Once it
      * isn't, the effect has ended, and its status is taken off with the next check ([arcanum.engine.sba.StateBasedActions]). */
@@ -63,11 +69,12 @@ internal object Phasing {
         arcanum.engine.sba.StateBasedActions.Bestow.cease(recorder, id)
     }
 
-    /** [indirect] phase out with the permanents they are attached to (CR 702.26g). */
-    fun phaseOutIndirectly(recorder: Recorder, indirect: Collection<ObjectId>) = indirect.forEach { id ->
+    /** [indirect] phase out with the permanents they are attached to (CR 702.26g), last [seen] so before any of them phased out. */
+    fun phaseOutIndirectly(recorder: Recorder, indirect: Collection<ObjectId>, seen: Map<ObjectId, arcanum.engine.state.ObjectSnapshot?>) = indirect.forEach { id ->
         val o = recorder.state.obj(id)?.takeIf { !it.phasedOut && it.zone == Zone.Battlefield } ?: return@forEach
         recorder.record(Change.Status(id, StatusFlag.PhasedOut, o.phasedOut, true, listOf(Meaning.PhasedOut)))
         Changes.status(recorder.state, id, ObjectStatus.PhasedOutIndirectly.key, ObjectStatus.PhasedOutIndirectly)?.let(recorder::record)
+        seenAs(recorder, id, seen[id])
     }
 
     /** What phased out indirectly with [hosts], now phasing in: it phases in along with them, still attached (CR 702.26g). Then the prepared
@@ -84,6 +91,7 @@ internal object Phasing {
             frontier.forEach { id ->
                 recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
                 Changes.status(recorder.state, id, ObjectStatus.PhasedOutIndirectly.key, null)?.let(recorder::record)
+                seenAs(recorder, id, null)
             }
             all += frontier
         }

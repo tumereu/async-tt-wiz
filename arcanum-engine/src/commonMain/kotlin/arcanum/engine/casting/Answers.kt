@@ -23,6 +23,8 @@ internal object Answers {
                 if (!d.allows(chosen.size)) refuse("Choose at most ${d.fewerThanAll} modes, or all of them (CR 702.42a)")
                 if (chosen.any { i -> d.options.getOrNull(i)?.available != true }) refuse("Not an available mode")
                 if (!d.repeatable && chosen.distinct().size != chosen.size) refuse("A mode can be chosen only once")
+                // jou sweep, CR 700.2a: modes that can't have their targets together
+                if (q.splice == null && !d.repeatable && !plan.modesFit(chosen.sorted())) refuse("Those modes can't each have a legal target together")
                 // blb: CR 700.2i: at most the limit's worth of pawprints
                 d.pawprintLimit?.let { limit -> if (chosen.sumOf { i -> d.options[i].pawprints } > limit) refuse("More than $limit {P} worth of modes") }
                 // CR 700.2d, 608.2c: the modes are done in the order the card prints them, whatever order they were picked in
@@ -39,7 +41,7 @@ internal object Answers {
                 // CR 601.2b, 601.2h: an optional cost that can't be paid now is only declined (Decision.May.payable)
                 if (times > 0 && !q.mechanic.repeatable && !optionalPayable(plan, q.mechanic.cost.parts)) refuse("That cost can't be paid now")
                 // tdm: cast when only an instant could be, "as though it had flash if you [pay this cost]": it must be paid (CR 702.8a, 601.2b)
-                if (q.mechanic.flash && times == 0 && !plan.flashWithoutCost()) refuse("Cast as though it had flash only by paying that cost")
+                if (q.mechanic.flash && times == 0 && !Legality.flashWithoutCost(plan, q.key)) refuse("Cast as though it had flash only by paying that cost")
                 c.copy(costs = c.costs.with(q.key, NamedValue.Number(times)))
             }
             is Question.Splice -> {

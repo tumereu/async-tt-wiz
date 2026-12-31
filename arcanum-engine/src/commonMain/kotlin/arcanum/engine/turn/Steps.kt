@@ -363,9 +363,7 @@ internal object Steps {
         // the step's player read with the effect's own names (exert: "its controller's next untap step", CR 701.43a)
         // snc fixes: an effect made during this very step lasts through the next such step, not this one ("attacks during its controller's
         // next combat phase if able", made during that player's declare attackers step, CR 508.1d, 611.2a)
-        val events = s.eventsOf(s.turn.number)
-        val began = events.indexOfLast { it is Change.Step && it.after.step == step && it.before.step != step }
-        val madeThisStep = events.drop(began + 1).filterIsInstance<Change.EffectAdded>().map { it.effect.id }.toSet()
+        val madeThisStep = arcanum.engine.trigger.EventMatcher.sinceBegan(s.eventsOf(s.turn.number), step).filterIsInstance<Change.EffectAdded>().map { it.effect.id }.toSet()
         // afr chunk 10: "this creature" in the step's player is the effect's source ("tap it and up to one target creature … They don't untap
         // during their controllers' next untap steps", CR 502.3)
         endEffectsNamed(recorder, except = madeThisStep) { d, you, names, source ->
@@ -611,17 +609,20 @@ internal object Steps {
                     phasedIn += id
                     if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.HeldPhasedOutWhile.KEY, null)?.let(recorder::record)
                     Changes.status(recorder.state, id, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(recorder::record)
+                    arcanum.engine.action.Phasing.seenAs(recorder, id, null)
                 } else if (!o.phasedOut && snap.board.controller(id) == active && hasPhasing(snap, id)) {
                     phasedOut += id
                 }
             }
             // CR 702.26a: those with phasing phase out at the same time; m21: what is attached to them with them, indirectly (CR 702.26g-h)
             val indirect = arcanum.engine.action.Phasing.attachedTo(recorder.state, phasedOut)
+            val seen = (phasedOut + indirect).associateWith { snap.snapshot(it) } // cr 67
             (phasedOut - indirect).forEach {
                 recorder.record(Change.Status(it, StatusFlag.PhasedOut, false, true, listOf(Meaning.PhasedOut)))
                 arcanum.engine.action.Phasing.phasedOutUnder(recorder, it, active)
+                arcanum.engine.action.Phasing.seenAs(recorder, it, seen[it])
             }
-            arcanum.engine.action.Phasing.phaseOutIndirectly(recorder, indirect)
+            arcanum.engine.action.Phasing.phaseOutIndirectly(recorder, indirect, seen)
             arcanum.engine.action.Phasing.phaseInAttached(recorder, phasedIn)
         }
         // reaudit cr 01: CR 502.2, 732.2: second, after phasing, whether day becomes night or night becomes day, in every untap step (an

@@ -49,6 +49,7 @@ import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TriggerEvent
+import arcanum.engine.view.givenBy
 import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.Characteristics
 import arcanum.engine.view.Subtypes
@@ -510,11 +511,13 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** iko fixes: the creatures that blocked [id] this combat just before it was removed from combat (left the battlefield, CR 506.4), from
      * the log; empty when it wasn't blocked this combat. */
-    private fun blockedBefore(id: ObjectId): List<ObjectId> {
+    private fun blockedBefore(id: ObjectId, untilPhasedOut: Boolean = false): List<ObjectId> {
         if (state.combat == null) return emptyList()
         board.readingLog()
         for (i in state.log.indices.reversed()) {
-            val change = state.log[i].change as? arcanum.engine.change.Change.Combat ?: continue
+            val logged = state.log[i].change
+            if (untilPhasedOut && logged.phasesOut(id)) return emptyList()
+            val change = logged as? arcanum.engine.change.Change.Combat ?: continue
             val before = change.before ?: return emptyList()
             if (before.attackers.any { it.id == id }) return before.blockers.filter { id in it.attackers }.map { it.id }
         }
@@ -529,13 +532,31 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         board.readingLog()
         for (i in state.log.indices.reversed()) {
             val logged = state.log[i].change
-            if (untilPhasedOut && logged is arcanum.engine.change.Change.Status && logged.id == id && logged.after &&
-                logged.flag == arcanum.engine.state.StatusFlag.PhasedOut) return null
+            if (untilPhasedOut && logged.phasesOut(id)) return null
             val change = logged as? arcanum.engine.change.Change.Combat ?: continue
             change.before?.attackers?.firstOrNull { it.id == id }?.let { return it }
             if (change.before == null) return null
         }
         return null
+    }
+
+    private fun arcanum.engine.change.Change.phasesOut(id: ObjectId): Boolean =
+        this is arcanum.engine.change.Change.Status && this.id == id && after && flag == arcanum.engine.state.StatusFlag.PhasedOut
+
+    // bng chunk 05a
+    /** The creatures blocking [id] as it left the battlefield or phased out (CR 608.2h, 702.26b); none when it was removed from combat before that, or
+     * is still there: that ended its being blocked (CR 506.4). */
+    private fun blockersAsItLeft(id: ObjectId): List<ObjectId> = when {
+        state.obj(id)?.phasedOut == true -> blockedBefore(id, untilPhasedOut = true)
+        lki(id)?.blocked == true -> blockedBefore(id)
+        else -> emptyList()
+    }
+
+    /** The attackers [id] was blocking as it left the battlefield or phased out, as [blockersAsItLeft]. */
+    private fun blockedAsItLeft(id: ObjectId): List<ObjectId> = when {
+        state.obj(id)?.phasedOut == true -> attackersBlockedBefore(id, untilPhasedOut = true)
+        lki(id)?.blocking == true -> attackersBlockedBefore(id)
+        else -> emptyList()
     }
 
     // cr 43
@@ -634,11 +655,13 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** thb sweep: the attackers [blocker] was blocking this combat just before it was removed from combat (it left the battlefield, CR
      * 506.4), from the log; empty when it wasn't blocking this combat. */
-    private fun attackersBlockedBefore(blocker: ObjectId): List<ObjectId> {
+    private fun attackersBlockedBefore(blocker: ObjectId, untilPhasedOut: Boolean = false): List<ObjectId> {
         if (state.combat == null) return emptyList()
         board.readingLog()
         for (i in state.log.indices.reversed()) {
-            val change = state.log[i].change as? arcanum.engine.change.Change.Combat ?: continue
+            val logged = state.log[i].change
+            if (untilPhasedOut && logged.phasesOut(blocker)) return emptyList()
+            val change = logged as? arcanum.engine.change.Change.Combat ?: continue
             val before = change.before ?: return emptyList()
             before.blockers.firstOrNull { it.id == blocker }?.let { return it.attackers }
         }
@@ -775,13 +798,14 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // iko fixes: a creature that left the battlefield is removed from combat (CR 506.4), but its blockers stay blocking creatures
             // (CR 509.1h); "each creature blocking it" of that creature is read from how it was blocked before it left (CR 608.2h)
             is ObjectFilter.Blocking -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().any { b -> b.id == id &&
-                (b.attackers.any { it in them } || them.any { a -> state.combat?.attackers.orEmpty().none { it.id == a } && id in blockedBefore(a) }) } ||
+                (b.attackers.any { it in them } || them.any { a -> state.combat?.attackers.orEmpty().none { it.id == a } && id in blockersAsItLeft(a) }) } ||
                 // soi fixes: a blocker that has left the battlefield itself was blocking what it blocked as it left (CR 608.2h)
                 (them.isNotEmpty() && o == null && lki(id)?.blocking == true && attackersBlockedBefore(id).any { it in them }) }
             // thb sweep: a blocker that left the battlefield is removed from combat (CR 506.4), but the creatures it blocked stay blocked (CR
             // 509.1h); "each creature blocked by it" of that blocker is read from what it blocked before it left (CR 608.2h)
             is ObjectFilter.BlockedBy -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().let { blockers -> blockers.any { b ->
-                b.id in them && id in b.attackers } || them.any { b -> blockers.none { it.id == b } && id in attackersBlockedBefore(b) } } ||
+                b.id in them && id in b.attackers } || them.any { b -> blockers.none { it.id == b } && id in blockedAsItLeft(b) &&
+                    (o == null || state.combat?.attackers.orEmpty().any { it.id == id }) } } ||
                 // soi fixes: so was a blocked attacker blocked by those that blocked it as it left
                 (them.isNotEmpty() && o == null && lki(id)?.blocked == true && blockedBefore(id).any { it in them }) }
             ObjectFilter.SummoningSick -> o != null && summoningSick(o, controllerOf(id))
@@ -871,9 +895,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 // cr 05: "targets only a single …" counts the different objects and players (CR 115.9c), "with a single target" each
                 // time one was chosen (CR 115.9a)
                 val targets = state.stackItems[id]?.targets?.values?.flatten().orEmpty().let { if (filter.distinct) it.distinct() else it }
-                targets.size == 1 && (filter.target.let { f -> f == null || (targets[0] as? TargetRef.Object)?.id?.let { matches(f, it) } == true } ||
+                // cr 60, CR 115.9b, c: a target that has left the zone it was in, or the game, is ignored: what it last was doesn't count
+                targets.size == 1 && (filter.target.let { f -> f == null || (targets[0] as? TargetRef.Object)?.id?.let { isStillThere(it) && matches(f, it) } == true } ||
                     // mh2: "a single permanent or player"
-                    filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
+                    filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { !state.player(it).lost && matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
             is ObjectFilter.CouldProduce -> c != null && (couldProduceNow(id, filter.mana) ?: couldProduce(c, filter.mana, id))
@@ -881,6 +906,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
     }
+
+    // cr 60
+    /** Whether [id], as it was when it became a target, is still where it was (CR 115.9b): an object that changed zones is a new one (CR 400.7). */
+    private fun isStillThere(id: ObjectId): Boolean = state.obj(id)?.let { !it.phasedOut } ?: (id in state.stackItems)
 
     private fun matchesAbility(filter: ObjectFilter.AbilityOf, id: ObjectId): Boolean = matchesAbility(filter, state.stackItems[id] ?: return false)
 
@@ -1014,6 +1043,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     private fun ofThisInstance(paid: arcanum.engine.state.PaidCost, id: ObjectId): Boolean {
         if (id == ctx.self && GrantedMemory.ofACopy(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
         val instance = paid.instance ?: return true
+        // cr 67, CR 607.2i, 701.59c: a cost another object's ability gave the spell is read only by an ability the same one gave it
+        if (paid.keyword == null) return (ctx.origin ?: ctx.stackItem?.origin)?.givenBy == instance
         val from = ((ctx.origin ?: ctx.stackItem?.origin) as? arcanum.engine.view.AbilityOrigin.Expansion)?.keyword?.key ?: return true
         return from == instance
     }

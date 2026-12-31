@@ -5,6 +5,8 @@ import arcanum.api.CostObjects
 import arcanum.api.CostPart
 import arcanum.api.Effect
 import arcanum.api.EventPattern
+import arcanum.api.Instructions
+import arcanum.api.Keyword
 import arcanum.api.Mechanic
 import arcanum.api.MarkRules
 import arcanum.api.ObjectFilter
@@ -43,12 +45,16 @@ object Functioning {
         // CR 113.6e, f: how and from where this object can be played or cast (tla, ecl: "you may cast this spell as though it had
         // flash [if …]" works where the card is cast from, its condition checked as the static applies)
         ability.mechanics.all { it is Mechanic.MayPlay || it is Mechanic.CastRestriction || it == Mechanic.InstantSpeed } && ability.selfOnly() -> EVERYWHERE
+        // cr 60, CR 113.6e: an ability that gives this object another one about how it can be cast ("This spell has flash as long as …"): on the Stack only
+        // (whether it may be cast then: Legality.ownConditionalFlash)
+        ability.mechanics.all { it is Mechanic.GainAbilities && it.abilities.isNotEmpty() && it.abilities.all { a -> a == Keyword.Flash } } && ability.selfOnly() ->
+            setOf(Zone.Stack)
         // CR 113.6h: how it enters
         ability.mechanics.all { it is Mechanic.Replacement && it.event.isSelfEntering() } -> EVERYWHERE
         // mkm: "As this creature enters or is turned face up, …": how it enters (CR 113.6h), and as it turns on the battlefield (CR 614.1e)
         ability.mechanics.all { it is Mechanic.Replacement && (it.event.isSelfEntering() || it.event == SELF_TURNED_FACE_UP) } &&
             ability.mechanics.any { (it as Mechanic.Replacement).event.isSelfEntering() } -> EVERYWHERE
-        // CR 113.6d, g: what this spell costs, that it can't be countered
+        // CR 113.6d, g: what this spell costs, that it can't be countered or copied
         ability.mechanics.all { it.isOwnCastingRule() } && ability.selfOnly() -> setOf(Zone.Stack)
         // cr 20, CR 702.131a, b: ascend's static ability is a permanent's; on an instant or sorcery it is a spell ability, followed as it resolves
         ability.mechanics.all { it is Mechanic.GetsDesignation } -> setOf(Zone.Battlefield)
@@ -69,11 +75,47 @@ object Functioning {
             }
         }
         // An effect that puts this object onto the battlefield works where it is not: the graveyard (unearth-like)
-        val movesSelfOntoBattlefield = ability.instructions.steps.any {
-            it is Step.Do && it.effect is Effect.Move && (it.effect as Effect.Move).objects == Objects.Self &&
-                (it.effect as Effect.Move).to.zone == Zone.Battlefield
+        // cr 60: also in a step within another or in a delayed trigger it creates ("… at the beginning of the next end step"); not when its cost
+        // or something before it puts the object there first
+        return if (!ability.cost.putsSelfElsewhere() && returnsSelf(ability.instructions) == true) setOf(Zone.Graveyard) else usual
+    }
+
+    // cr 60
+    /** What [instructions] first do with where this object is (CR 113.6m): true, they put it onto the battlefield; false, they put it somewhere else, or
+     * wait for that to happen, so what they do with it afterwards says nothing about where the ability works; null, neither. */
+    private fun returnsSelf(instructions: Instructions): Boolean? =
+        returnsSelf(instructions.steps) ?: instructions.modes?.options.orEmpty().firstNotNullOfOrNull { returnsSelf(it.instructions) }
+
+    private fun returnsSelf(steps: List<Step>): Boolean? = steps.firstNotNullOfOrNull { step ->
+        when (step) {
+            is Step.Do -> returnsSelf(step.effect)
+            is Step.Simultaneously -> returnsSelf(step.steps)
+            is Step.Pay -> if (step.cost?.putsSelfElsewhere() == true) false else returnsSelf(step.steps)
+            is Step.May -> returnsSelf(step.steps)
+            is Step.If -> returnsSelf(step.then) ?: returnsSelf(step.otherwise)
+            is Step.ForEach -> returnsSelf(step.steps)
+            is Step.Repeat -> returnsSelf(step.steps)
+            is Step.RepeatWhile -> returnsSelf(step.steps)
+            is Step.Bind, is Step.BindValue, is Step.Modify, is Step.Choose, is Step.Vote, is Step.Manual -> null
         }
-        return if (movesSelfOntoBattlefield) setOf(Zone.Graveyard) else usual
+    }
+
+    private fun returnsSelf(effect: Effect): Boolean? = when (effect) {
+        is Effect.Move -> if (effect.objects == Objects.Self) effect.to.zone == Zone.Battlefield else null
+        is Effect.Sacrifice -> if (effect.objects == Objects.Self) false else null
+        is Effect.Destroy -> if (effect.objects == Objects.Self) false else null
+        is Effect.ReflexiveTrigger -> returnsSelf(effect.instructions)
+        is Effect.CreateDelayedTrigger ->
+            if ((effect.trigger as? Trigger.On)?.events.orEmpty().any { it.movesSelf() }) false else returnsSelf(effect.instructions)
+        else -> null
+    }
+
+    /** "When this creature dies", "when you sacrifice it". */
+    private fun EventPattern.movesSelf(): Boolean = this is EventPattern.ZoneChange && objects.isSelfMoving() && to != Zone.Battlefield ||
+        this is EventPattern.Sacrifice && objects.isSelfMoving() || this is EventPattern.Discard && cards.isSelfMoving()
+
+    private fun arcanum.api.Cost.putsSelfElsewhere(): Boolean = parts.any { part ->
+        part is CostPart.Sacrifice && part.what == CostObjects.Self || part is CostPart.Exile && part.what == CostObjects.Self
     }
 
     private fun triggeredZones(ability: Ability.Triggered, usual: Set<Zone>): Set<Zone> {
@@ -119,7 +161,7 @@ object Functioning {
 
     private fun Mechanic.isOwnCastingRule(): Boolean = when (this) {
         is Mechanic.AlternativeCost, is Mechanic.AdditionalCost, is Mechanic.PayManaBy, Mechanic.CantSpendMana,
-        is Mechanic.XAtLeast, Mechanic.CantBeCountered -> true
+        is Mechanic.XAtLeast, Mechanic.CantBeCountered, Mechanic.CantBeCopied -> true
         is Mechanic.CostChange -> what.isSelf()
         else -> false
     }

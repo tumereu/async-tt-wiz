@@ -6578,15 +6578,18 @@ internal class Sentences(
             val first = ObjectFilter.Is(Objects.Bound("first pile"))
             val second = ObjectFilter.Is(Objects.Bound("second pile"))
             fun pile(vararg which: ObjectFilter) = Filters.all(kind, theirs, *which)
-            fun makes(name: String, text: String, vararg among: ObjectFilter) =
-                Step.Choose(arcanum.api.Choice.Objects(pile(*among), Value.Fixed(0), null), bind = name, chooser = player, text = text)
+            fun makes(number: Int, name: String, text: String, vararg among: ObjectFilter) =
+                Step.Choose(arcanum.api.Choice.Objects(pile(*among), Value.Fixed(0), null, pile = arcanum.api.Choice.Pile(number, of = 3)), bind = name,
+                    chooser = player, text = text)
             fun lost(vararg which: ObjectFilter) = listOf(Step.Bind(Objects.Each(pile(*which)), "lost"))
             val everyone = arcanum.api.Each.Players(Players.Each(PlayerFilter.Any))
             return listOf(
                 Step.ForEach(everyone, "player", startingWith = Players.You, steps = listOf(
-                    makes("first pile", "First of three piles"), makes("second pile", "Second of three piles", ObjectFilter.Not(first)))),
+                    makes(1, "first pile", "First of three piles"), makes(2, "second pile", "Second of three piles", ObjectFilter.Not(first)))),
                 Step.ForEach(everyone, "player", together = true, steps = listOf(
-                    Step.Choose(arcanum.api.Choice.Option(listOf("first", "second", "third")), bind = "pile", chooser = player, atRandom = true),
+                    Step.Choose(arcanum.api.Choice.Option(listOf("first", "second", "third"), piles = listOf(Objects.Each(pile(first)),
+                        Objects.Each(pile(second)), Objects.Each(pile(ObjectFilter.Not(first), ObjectFilter.Not(second))))),
+                        bind = "pile", chooser = player, atRandom = true),
                     Step.If(arcanum.api.Condition.Chose("pile", "first"), then = lost(first), otherwise = listOf(
                         Step.If(arcanum.api.Condition.Chose("pile", "second"), then = lost(second), otherwise = lost(ObjectFilter.Not(first), ObjectFilter.Not(second))))))),
                 Step.Do(Effect.Sacrifice(Objects.Bound("lost"))))

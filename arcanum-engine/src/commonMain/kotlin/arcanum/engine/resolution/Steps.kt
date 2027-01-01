@@ -588,6 +588,11 @@ internal object Steps {
         }
         if (options.isEmpty()) return null
         val pick = (act.random(player, source, arcanum.engine.decision.RandomKind.Die(options.size, 1)) as arcanum.engine.decision.Answer.DieRolls).results.single()
+        // bng chunk 05c, CR 700.3: which of the player's piles it was, for the hosts to show
+        (choice as? Choice.Option)?.piles?.map { e.objects(it) }?.let { piles ->
+            act.record(Change.Happened(arcanum.engine.change.GameEvent.PilePicked(arcanum.engine.decision.SeparatedPiles(player, piles), pick - 1,
+                piles.flatten().map { id -> e.characteristics(id)?.name?.takeIf { it.isNotEmpty() } })))
+        }
         return options[pick - 1]
     }
 
@@ -662,10 +667,11 @@ internal object Steps {
                 // spells, which the table shows where they are)
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options && !arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) &&
                     act.state.obj(it)?.zone.let { z -> z != null && z != arcanum.api.Zone.Battlefield && z != arcanum.api.Zone.Stack } }.distinct()
-                val chosen = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
+                fun ask() = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
                     step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause, step), hidden, others, among = from != null,
                     // iko: "they" in the question's words is another player than the chooser (Mythic Reckoning's "you choose … for each player")
                     they = step.they?.let { scope.players(it) }.orEmpty())
+                val chosen = choice.pile?.let { act.makePile(chooser, it, options, ::ask) } ?: ask()
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }
                 // "with different powers": no two chosen share the quality (D32: a rule-breaking answer is refused)
                 choice.distinct?.let { quality ->

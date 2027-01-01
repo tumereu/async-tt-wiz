@@ -303,6 +303,10 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
 - **The pile choice** (two separated piles, an `Effect.SeparatePiles`) is a `Decision.ChooseOption` with options "first" and
   "second" and `piles` naming both piles' cards, `secondFaceDown` when the second is face down: a host shows the face-up piles'
   cards and only the count of a face-down one, whose cards only the separator has seen.
+- **More piles than two** (each player separates their permanents into three, CR 700.3) are made a pile a question, a
+  `Decision.ChooseObjects` for each but the last, which is the rest; `Pending.separating` has meanwhile the piles the players before
+  made and those made so far, which everyone may see. A pile picked at random is recorded as
+  `Change.Happened(GameEvent.PilePicked(separated, picked, names))`, no event (nothing triggers on it), so a host can show the pick.
 - **A way to pay that is the only one** ("you may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost",
   too weak to crew it) is taken without asking, but for one that removes a loyalty counter (`casting/Answers.askedAnyway`): the player is asked
   with every way as an option, `Decision.ChooseOption.unpayable` naming those that can't be paid now, which are refused. A host may answer it

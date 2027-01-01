@@ -105,7 +105,9 @@ class BngChunk05cPreventionAndPilesTest {
         val inFirst = ObjectFilter.Is(Objects.Bound("first pile"))
         val inSecond = ObjectFilter.Is(Objects.Bound("second pile"))
         val everyone = Each.Players(Players.Each(PlayerFilter.Any))
-        fun makes(pile: String, among: ObjectFilter, text: String): Step = Step.Choose(Choice.Objects(among, n(0), null), bind = pile, chooser = player, text = text)
+        fun makes(number: Int, pile: String, among: ObjectFilter, text: String): Step =
+            Step.Choose(Choice.Objects(among, n(0), null, pile = Choice.Pile(number, of = 3)), bind = pile, chooser = player, text = text)
+        val piles = listOf(and(theirs, inFirst), and(theirs, inSecond), and(theirs, not(inFirst), not(inSecond)))
         fun loses(pile: ObjectFilter): Step = Step.Bind(Objects.Each(pile), "lost")
         card(
             name = "Caprice of the Spinners",
@@ -116,13 +118,13 @@ class BngChunk05cPreventionAndPilesTest {
         ) parsesTo abilities(
             spell(
                 Step.ForEach(everyone, "player", startingWith = Players.You, steps = listOf(
-                    makes("first pile", theirs, "First of three piles"),
-                    makes("second pile", and(theirs, not(inFirst)), "Second of three piles"))),
+                    makes(1, "first pile", theirs, "First of three piles"),
+                    makes(2, "second pile", and(theirs, not(inFirst)), "Second of three piles"))),
                 Step.ForEach(everyone, "player", together = true, steps = listOf(
-                    Step.Choose(Choice.Option(listOf("first", "second", "third")), bind = "pile", chooser = player, atRandom = true),
-                    ifThen(Condition.Chose("pile", "first"), loses(and(theirs, inFirst)), otherwise = listOf(
-                        ifThen(Condition.Chose("pile", "second"), loses(and(theirs, inSecond)),
-                            otherwise = listOf(loses(and(theirs, not(inFirst), not(inSecond))))))))),
+                    Step.Choose(Choice.Option(listOf("first", "second", "third"), piles = piles.map { Objects.Each(it) }), bind = "pile", chooser = player,
+                        atRandom = true),
+                    ifThen(Condition.Chose("pile", "first"), loses(piles[0]), otherwise = listOf(
+                        ifThen(Condition.Chose("pile", "second"), loses(piles[1]), otherwise = listOf(loses(piles[2]))))))),
                 doing(Effect.Sacrifice(Objects.Bound("lost")))),
         )
     }

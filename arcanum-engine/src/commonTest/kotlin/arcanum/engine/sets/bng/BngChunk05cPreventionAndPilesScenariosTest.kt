@@ -5,7 +5,10 @@ import arcanum.api.Mechanic
 import arcanum.api.Players
 import arcanum.api.TurnStep
 import arcanum.api.Zone
+import arcanum.engine.Outcome
 import arcanum.engine.cards.Cards
+import arcanum.engine.change.Change
+import arcanum.engine.change.GameEvent
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.scenario.Scenario
@@ -24,6 +27,8 @@ import arcanum.engine.sets.bng.BngPlain.wolf
 import arcanum.engine.sets.dft.libraries
 import arcanum.engine.sets.ltr.playOut
 import arcanum.engine.sets.soi.offeredNumbers
+import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -351,13 +356,23 @@ class BngChunk05cPreventionAndPilesScenariosTest {
     // ---- Caprice of the Spinners (Whims of the Fates)
 
     /** The pile the open question is about, of the permanents named, all asked for, none necessary; then [player] makes it of [chosen]. */
-    private fun Scenario.piles(player: ScenarioPlayer, text: String, offered: List<String>, vararg chosen: String) {
+    private fun Scenario.piles(player: ScenarioPlayer, text: String, offered: List<String>, vararg chosen: String): Outcome {
         val asked = decision<Decision.ChooseObjects>()
         assertEquals(player.id, asked.player)
         assertEquals(text, asked.text)
         assertEquals(offered, asked.options.map { nameOf(state.obj(it)!!)!! })
         assertEquals(0, asked.min)
-        player.chooses(*chosen)
+        return player.chooses(*chosen)
+    }
+
+    private val noneMade = emptyList<Pair<PlayerId, List<List<String>>>>()
+
+    /** The piles every player sees while one is asked for, by name: those of the players before, and those the player asked now has made. */
+    private fun Scenario.made(): Pair<List<Pair<PlayerId, List<List<String>>>>, List<List<String>>> {
+        val now = state.pending!!.separating!!
+        assertEquals(3, now.of)
+        fun names(piles: List<List<ObjectId>>) = piles.map { pile -> pile.map { nameOf(state.obj(it)!!)!! } }
+        return now.made.map { it.player to names(it.piles) } to names(now.now)
     }
 
     // CR 700.3a, 608.2f: each player's own three piles, in turn order; then the piles picked at random are sacrificed together, one event for them all
@@ -370,12 +385,26 @@ class BngChunk05cPreventionAndPilesScenariosTest {
         random(Answer.DieRolls(listOf(1)), Answer.DieRolls(listOf(3)), Answer.DieRolls(listOf(2)))
         alice.castsWithoutCosts(caprice)
         resolve()
+        assertEquals(noneMade to emptyList(), made())
         piles(alice, "First of three piles", listOf(ox, golem, bell), ox)
+        assertEquals(noneMade to listOf(listOf(ox)), made())
         piles(alice, "Second of three piles", listOf(golem, bell), golem)
+        // Each player's piles are open to everyone as soon as they are made
+        val hers = alice.id to listOf(listOf(ox), listOf(golem), listOf(bell))
+        assertEquals(listOf(hers) to emptyList(), made())
         piles(bob, "First of three piles", listOf(bear, hawk, wolf), bear)
+        assertEquals(listOf(hers) to listOf(listOf(bear)), made())
         piles(bob, "Second of three piles", listOf(hawk, wolf), hawk)
+        assertEquals(listOf(hers, bob.id to listOf(listOf(bear), listOf(hawk), listOf(wolf))) to emptyList(), made())
         piles(carol, "First of three piles", listOf(goblin, rat))
-        piles(carol, "Second of three piles", listOf(goblin, rat), goblin)
+        val outcome = piles(carol, "Second of three piles", listOf(goblin, rat), goblin)
+        // Each pick with the player's piles, by name, before the one sacrifice; a host's record, no event of the turn
+        val picks = outcome.changes.filterIsInstance<Change.Happened>().map { it.event }.filterIsInstance<GameEvent.PilePicked>()
+        assertEquals(listOf(Triple(alice.id, 0, listOf(ox, golem, bell)), Triple(bob.id, 2, listOf(bear, hawk, wolf)), Triple(carol.id, 1, listOf(goblin, rat))),
+            picks.map { Triple(it.separated.player, it.picked, it.names) })
+        assertEquals(listOf(listOf(1, 1, 1), listOf(1, 1, 1), listOf(0, 1, 1)), picks.map { p -> p.separated.piles.map { it.size } })
+        assertEquals(listOf<String?>(goblin), picks.last().pile.map(picks.last()::nameOf))
+        assertEquals(0, state.log.count { ((it.change as? Change.Happened)?.event) is GameEvent.PilePicked })
         playOut()
         expect {
             alice.battlefield.names shouldBe listOf(golem, bell)

@@ -1219,20 +1219,17 @@ internal object Actions {
             scratch.apply(Change.ZoneChange(listOf(moved)))
             all += moved
         }
-        // Put onto the battlefield attacking (CR 508.4): not declared as an attacker. Recorded just before the zone change,
-        // so it is attacking as it enters ("if it's attacking", CR 603.4).
+        // Put onto the battlefield attacking (CR 508.4): not declared as an attacker.
         // CR 508.4a: never attacking a player who left the game, or a planeswalker or battle no longer there to be attacked
-        moves.filter { it.attacking != null && it.to == Zone.Battlefield && arcanum.engine.combat.Combat.canEnterAttacking(act, it.attacking!!) }.forEach { m ->
-            val combat = act.state.combat ?: return@forEach
-            val after = all.first { it.before.id == m.id }.after.id
-            act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
-                listOf(arcanum.engine.combat.Combat.attacker(act.state, act.board(), after, m.attacking!!)))))
-        }
+        val attackers = if (act.state.combat == null) emptyList() else
+            moves.filter { it.attacking != null && it.to == Zone.Battlefield && arcanum.engine.combat.Combat.canEnterAttacking(act, it.attacking!!) }
+                .map { m -> arcanum.engine.combat.Combat.attacker(act.state, act.board(), all.first { it.before.id == m.id }.after.id, m.attacking!!) }
         val enters = Change.ZoneChange(placedAsArranged(all, arranged))
         val blocking = moves.filter { it.blocking != null && it.to == Zone.Battlefield }
         val marked = moves.filter { m -> m.to == Zone.Battlefield && m.marks.any { it !is arcanum.api.ObjectMark.Named } }
-        if (blocking.isEmpty() && marked.isEmpty()) act.record(enters) else act.recorder.entersWith {
+        if (attackers.isEmpty() && blocking.isEmpty() && marked.isEmpty()) act.record(enters) else act.recorder.entersWith {
             act.record(enters)
+            entersAttacking(act, attackers)
             // rvr: put onto the battlefield blocking an attacking creature (CR 509.4). Recorded once it is on the battlefield, so "becomes blocked by a
             // creature" sees the creature (CR 509.3d)
             blocking.forEach { m ->
@@ -2369,12 +2366,13 @@ internal object Actions {
         val byDefault = requests.singleOrNull()?.let { r -> r.defaultController?.let { p -> all.map { t ->
             if (t.controller == r.controller) t.copy(controller = p) else t } } } ?: all
         val countersBy = prepared.flatMap { it?.countersBy.orEmpty().entries }.associate { it.key to it.value }
-        requests.forEachIndexed { i, r -> prepared[i]?.let { tokensAttack(act, cause, it, r.attacking) } }
+        val attackers = requests.flatMapIndexed { i, r -> prepared[i]?.let { tokensAttacking(act, cause, it, r.attacking) }.orEmpty() }
         // bng sweep, CR 723.3a, c: a token that enters prepared becomes it as a card does, with its prepare spell's copy
         fun castsCopy(mark: arcanum.api.ObjectMark) = arcanum.api.MarkRules.of(mark).permission == arcanum.api.MarkPermission.CastCopy
         act.recorder.entersWith {
             act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(if (o.marks.any(::castsCopy)) o.copy(marks = o.marks.filterNot(::castsCopy)) else o, start + i, countersBy[o.id].orEmpty()) },
                 if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
+            entersAttacking(act, attackers)
             // bng chunk 05a: recorded once they are on the battlefield, so "becomes blocked by a creature" sees them (CR 509.3d)
             requests.forEachIndexed { i, r -> r.blocking?.let { attacker -> prepared[i]?.tokens.orEmpty().forEach { entersBlocking(act, it.id, attacker, it.controller ?: it.owner) } } }
             byDefault.forEach { o -> o.marks.filter(::castsCopy).forEach { setMark(act, o.id, it, true) } }
@@ -2387,6 +2385,17 @@ internal object Actions {
         // CR 715.3a, b, 111.6: a Saga token enters with its lore counters, as a Saga card does
         sagasEnter(act, cause, all.map { it.id })
         return prepared.map { p -> p?.tokens.orEmpty().map { it.id } }
+    }
+
+    /** Those of [attackers], just put onto the battlefield, that can be attacking creatures are (CR 508.4): a creature and no battle, under the attacking
+     * player's control; anything else never is one (CR 506.3a, b, f). Recorded with their entering ([arcanum.engine.change.Recorder.entersWith]), so what
+     * triggers on it finds them attacking ("if it's attacking", CR 603.4). */
+    private fun entersAttacking(act: Act, attackers: List<arcanum.engine.state.Attacker>) {
+        val combat = act.state.combat ?: return
+        if (attackers.isEmpty()) return
+        val snap = arcanum.engine.casting.Snapshot(act.state)
+        val able = attackers.filter { arcanum.engine.combat.Combat.belongsInCombat(snap, it.id, act.state.turn.active) }
+        if (able.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, able)))
     }
 
     /** [id], just put onto the battlefield under [controller]'s control, is blocking [attacking] (CR 509.4, 509.1h), when it can be: that creature still
@@ -2407,19 +2416,16 @@ internal object Actions {
     /**
      * The tokens of [prepared] that enter attacking (CR 508.4): those a replacement has do so ("instead it enters tapped and attacking"; trk), each
      * attacking what its controller chooses, and with [attacking] every other one what that says, where one still can
-     * ([arcanum.engine.combat.Combat.canEnterAttacking]); not declared as attackers. Recorded just before the tokens are created, as for a card
-     * ([commitMoves]), so each is attacking as it enters ("if it's attacking", CR 603.4, 702.190b).
+     * ([arcanum.engine.combat.Combat.canEnterAttacking]); not declared as attackers. They become attackers as they are created ([entersAttacking]).
      */
-    private fun tokensAttack(act: Act, cause: Cause, prepared: PreparedTokens, attacking: ((PlayerId) -> TargetRef?)?) {
-        if (act.state.combat == null) return
+    private fun tokensAttacking(act: Act, cause: Cause, prepared: PreparedTokens, attacking: ((PlayerId) -> TargetRef?)?): List<arcanum.engine.state.Attacker> {
+        if (act.state.combat == null) return emptyList()
         fun attack(token: GameObject, target: (PlayerId) -> TargetRef?): arcanum.engine.state.Attacker? =
             target(token.controller ?: token.owner)?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }
                 ?.let { arcanum.engine.combat.Combat.attacker(act.state, act.board(), token.id, it) }
-        val attackers = prepared.tokens.filter { it.id in prepared.entersAttacking }
+        return prepared.tokens.filter { it.id in prepared.entersAttacking }
             .mapNotNull { t -> attack(t) { arcanum.engine.resolution.Effects.chosenAttackTarget(act, it, cause.source) } } +
             (if (attacking == null) emptyList() else prepared.tokens.filter { it.id !in prepared.entersAttacking }.mapNotNull { attack(it, attacking) })
-        val combat = act.state.combat
-        if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
     }
 
     // cr 48

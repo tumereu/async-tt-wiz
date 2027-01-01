@@ -25,6 +25,7 @@ import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.engine.cards.Cards
 import arcanum.engine.cards.face
+import arcanum.engine.change.Change
 import arcanum.engine.change.Changes
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -41,6 +42,8 @@ import arcanum.engine.sets.bng.BngPlain.wolf
 import arcanum.engine.sets.ltr.playOut
 import arcanum.engine.sets.ltr.resolveAll
 import arcanum.engine.sets.ogw.castable
+import arcanum.engine.state.ObjectId
+import arcanum.engine.state.StackItemKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -63,6 +66,14 @@ class BngSweepScenariosTest {
 
     private val pridemate = Cards.invent("BngSweep Pridemate", "{1}{W}{W}", "Creature — Cat Soldier",
         "Whenever this creature blocks a creature, create a 1/1 white Cat Soldier creature token with vigilance that's blocking that creature.", "3/4")
+    private val recruiter = Cards.invent("BngFix Recruiter", "{2}{R}", "Creature — Human Warrior",
+        "Whenever this creature attacks, you may put a creature card from your hand onto the battlefield tapped and attacking.", "2/2")
+    private val dawnGod = Cards.invent("BngFix God of Dawn", "{3}{W}", "Legendary Enchantment Creature — God",
+        "As long as your devotion to white is less than five, BngFix God of Dawn isn't a creature.\nWhen BngFix God of Dawn enters, if it's attacking, you gain 3 life.", "5/6")
+    private val mirrorRider = Cards.invent("BngFix Mirror Rider", "{3}{U}", "Creature — Human Wizard",
+        "Whenever this creature attacks, create a tapped and attacking token that's a copy of another target attacking creature.", "2/2")
+    private val statue = Cards.invent("BngFix Waking Statue", "{3}", "Artifact",
+        "{0}: This artifact becomes a 3/3 Golem artifact creature until end of turn.\nWhen this artifact enters, if it's attacking, you gain 3 life.")
     private val drillYard = Cards.invent("BngSweep Drill Yard", "{1}{W}", "Enchantment",
         "Creatures you control have \"When this creature enters, if it's attacking or blocking, you gain 3 life.\"")
     private val mirrorPool = Cards.invent("BngSweep Mirror Pool", "{2}{U}", "Sorcery", "Create a token that's a copy of target creature you control.")
@@ -98,6 +109,10 @@ class BngSweepScenariosTest {
     private val phantasm = Cards.invent("BngSweep Phantasm", "{1}{W}{W}", "Creature — Kor Spirit", """
         When this creature enters, exile up to one target nonland, nontoken permanent you don't control with mana value 4 or less.
         When this creature leaves the battlefield, the exiled card's owner creates an X/X blue Illusion creature token, where X is the mana value of the exiled card.
+    """, "2/2")
+    private val collectorOfDebts = Cards.invent("BngFix Debt Collector", "{1}{B}", "Creature — Zombie", """
+        When this creature enters, exile the top card of your library.
+        When this creature dies, put the exiled card into its owner's hand. You lose life equal to its mana value. If it's a creature card, you gain 4 life.
     """, "2/2")
     /** "When this creature enters, exile the top card of your library." and "When this creature dies, put the exiled card into its owner's hand. You lose
      * life equal to the exiled card's mana value.", written in the model. */
@@ -205,7 +220,70 @@ class BngSweepScenariosTest {
         }
     }
 
+    /** Only [attackers] ever attacked, and one ability triggered: the one that put the permanent onto the battlefield. */
+    private fun Scenario.onlyAttackers(vararg attackers: ObjectId) {
+        val changes = state.log.map { it.change }
+        assertEquals(attackers.toSet(), changes.filterIsInstance<Change.Combat>().flatMap { it.after?.attackers.orEmpty() }.map { it.id }.toSet())
+        assertEquals(1, changes.count { it is Change.StackItemAdded && it.item.kind == StackItemKind.Triggered })
+    }
+
+    // CR 506.3a, 603.4: a permanent that isn't a creature enters, but is never attacking: its own "if it's attacking" doesn't trigger
+    @Test
+    fun aNoncreaturePutOntoTheBattlefieldAttackingNeverAttacks() = scenario(players = 3) {
+        alice.battlefield(recruiter)
+        alice.hand(dawnGod)
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(recruiter, defender = "bob")
+        playOut(dawnGod, "carol")
+        expect { dawnGod.zone shouldBe Zone.Battlefield }
+        onlyAttackers(card(recruiter))
+    }
+
+    // CR 506.3a, 707.2: and so is a token: a copy of the artifact without what made it a creature
+    @Test
+    fun aNoncreatureTokenCreatedAttackingNeverAttacks() = scenario {
+        alice.battlefield(mirrorRider, statue)
+        alice.activates(statue)
+        resolveAll()
+        advanceTo(TurnStep.DeclareAttackers)
+        val (rider, awake) = card(mirrorRider) to card(statue)
+        alice.attacks(mirrorRider, statue)
+        playOut(statue)
+        assertEquals(1, state.battlefield.count { state.obj(it)!!.isToken })
+        onlyAttackers(rider, awake)
+    }
+
+    // CR 508.4, 603.4: a creature is attacking as it enters, so its "if" is true as the ability would trigger, and as it resolves
+    @Test
+    fun aCreatureThatEntersAttackingIsAttackingForItsOwnTrigger() = scenario {
+        alice.battlefield(recruiter)
+        alice.hand(stalwart)
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(recruiter)
+        playOut(stalwart)
+        assertEquals(2, state.combat!!.attackers.size)
+        expect { alice.life shouldBe 23 }
+    }
+
     // ---- "The exiled card" that is no longer in exile
+
+    // CR 608.2c, h: "its mana value" is the exiled card's (the Ogre's 3) as it last was in exile, not the creature's that died (2); CR 109.2: so is "it" a card
+    @Test
+    fun itsManaValueIsTheExiledCardsPutIntoTheHand() = scenario {
+        alice.battlefield("Swamp", "Swamp")
+        alice.library(ogre)
+        alice.hand(collectorOfDebts)
+        bob.hand(slay)
+        alice.casts(collectorOfDebts, paying = listOf("Swamp", "Swamp"))
+        resolveAll()
+        expect { alice.exile has ogre }
+        bob.castsWithoutCosts(slay, target = collectorOfDebts)
+        playOut()
+        expect {
+            alice.hand has ogre
+            alice.life shouldBe 21
+        }
+    }
 
     // CR 607.2a: no card exiled with it is in exile any more: a land shares no card type with "the exiled card"
     @Test

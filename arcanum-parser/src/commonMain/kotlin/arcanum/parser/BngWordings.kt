@@ -31,4 +31,7 @@ internal object Bng {
     // bng chunk 05c: Whims of the Fates
     val EACH_SEPARATES_INTO_THREE_PILES_SACRIFICES_ONE = Regex("""Starting with you, each player separates all (.+?) they control into three piles\. """ +
         """Then each player chooses one of their piles at random and sacrifices those permanents\.""")
+    // bng fixes: "put the exiled card into its owner's hand", "put the exiled card on the bottom of its owner's library"; group 1: onto the battlefield
+    val MOVES_THE_EXILED_CARD = Regex("""\b(?:[Pp]ut|[Rr]eturn) the exiled card (?:((?:on)?to the battlefield)|into|onto|to|on)\b""")
+    val OTHER_OBJECT = Regex("""\b(?:creature|permanent|land|artifact|enchantment|planeswalker|spell|token)s?\b""", RegexOption.IGNORE_CASE)
 }

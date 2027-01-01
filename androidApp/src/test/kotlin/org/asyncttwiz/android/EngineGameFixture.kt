@@ -42,7 +42,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     /** Alice's chosen companion is an Ember Stowaway (CR 702.139a), revealed as the game starts. */
     companion: Boolean = false,
     /** False: she hasn't chosen it yet; the game asks her (LOB-297, a deck dealt at random as the game started). */
-    companionChosen: Boolean = true) {
+    companionChosen: Boolean = true,
+    /** What the companion's text says after its companion ability. */
+    companionText: String = "Haste") {
     private val f = TableStatesFixture
     private class Invented(face: DefinitionFace, oracle: OracleCard) {
         val submitted = CardDefinition(face.name, listOf(face)).let { SubmittedDefinition(DeckJson.digest(it), it) }
@@ -554,7 +556,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     /** The dungeons as Alice's device brings them (OutsideCards), parsed as the server parses them. */
     val outside: List<SubmittedDefinition> = if (companion) listOf(CardDefinition("Ember Stowaway", listOf(DefinitionFace("stowaway", "Ember Stowaway",
         typeLine = "Legendary Creature — Cat Nightmare", manaCost = "{1}{R}", rulesText = "Companion — Each permanent card in your starting deck has " +
-            "mana value 2 or less. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nHaste",
+            "mana value 2 or less. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\n$companionText",
         power = "3", toughness = "2")), provider = "test").let { SubmittedDefinition(DeckJson.digest(it), it) }) else if (!dungeons) emptyList() else listOf(
         CardDefinition("Lantern Crypt", listOf(DefinitionFace("00000000-0000-5000-8000-0000000000d1", "Lantern Crypt", typeLine = "Dungeon",
             rulesText = """

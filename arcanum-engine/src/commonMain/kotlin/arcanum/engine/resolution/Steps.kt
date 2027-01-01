@@ -265,19 +265,22 @@ internal object Steps {
 
     // vcube
     /** CR 701.38a: each player votes in turn order from [Step.Vote.startingWith]; the votes given are open to the players still to vote
-     * ([Act.voting]), and are recorded together once all are in. Voting isn't targeting (CR 115.10a). */
+     * ([Act.voting]), and are recorded together once all are in. Voting isn't targeting (CR 115.10a). cr 66: votes given before a player left the
+     * game stand as they were given, theirs and those for what left with them too (CR 800.4i). */
     private fun vote(scope: Scope, step: Step.Vote) {
         val act = scope.act
         val first = scope.players(step.startingWith).firstOrNull() ?: scope.you
-        val voters = act.state.playersFrom(first)
+        fun words(theirs: Boolean) = arcanum.engine.decision.ChoiceQuestion.vote(scope.cause.words, theirs)
+        val votes = act.chosenAlready(scope.self, setOf(words(true), words(false))).map { (voter, chosen) -> arcanum.engine.decision.Vote(voter, chosen.single()) }.toMutableList()
+        val toVote = act.state.playersFrom(first) - votes.map { it.voter }.toSet()
+        val voters = votes.map { it.voter } + toVote
         val e = scope.eval()
         val options = e.inZonesOf(step.among).filter { act.state.obj(it) != null && e.matches(step.among, it) }
-        val votes = mutableListOf<arcanum.engine.decision.Vote>()
-        if (options.isNotEmpty()) voters.forEach { voter ->
+        if (options.isNotEmpty()) toVote.forEach { voter ->
             act.voting = arcanum.engine.decision.Voting(voters, votes.toList())
             // The card's "you" is the player it works for, another than the voter then
             val theirs = voter != scope.you
-            val chosen = act.chooseObjects(voter, scope.self, options, 1, 1, arcanum.engine.decision.ChoiceQuestion.vote(scope.cause.words, theirs),
+            val chosen = act.chooseObjects(voter, scope.self, options, 1, 1, words(theirs),
                 they = if (theirs) listOf(scope.you) else emptyList()).single()
             votes += arcanum.engine.decision.Vote(voter, chosen)
         }

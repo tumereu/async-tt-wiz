@@ -88,7 +88,7 @@ class MechanicWordingsTest {
         pt = "3/2",
         text = "As long as Bold Ringward is your Ring-bearer, it gets +2/+0.",
     ) parsesTo abilities(Ability.Static(listOf(Mechanic.ModifyPowerToughness(Value.Fixed(2), Value.Fixed(0))), Affected.Objects(Objects.Self),
-        condition = Condition.ObjectMatches(Objects.Self, yourRingBearer)))
+        condition = Condition.ObjectMatches(Objects.Self, ObjectFilter.And(listOf(ObjectFilter.InZone(arcanum.api.Zone.Battlefield)) + (yourRingBearer as ObjectFilter.And).all))))
 
     // ---- Soulbond (CR 702.95)
 

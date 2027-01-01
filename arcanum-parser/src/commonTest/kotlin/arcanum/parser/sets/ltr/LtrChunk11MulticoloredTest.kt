@@ -302,7 +302,7 @@ class LtrChunk11MulticoloredTest {
         pt = "1/3",
     ) parsesTo abilities(
         triggered(enters(or(ObjectFilter.Is(Objects.Self), and(another, legendary, creature, you))), ringTempts),
-        static(Mechanic.MustBeBlocked, condition = Condition.ObjectMatches(Objects.Self, yourRingBearer)),
+        static(Mechanic.MustBeBlocked, condition = Condition.ObjectMatches(Objects.Self, isYourRingBearer)),
     )
 
     // CR 701.20: a revealed land put onto the battlefield tapped

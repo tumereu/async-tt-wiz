@@ -265,12 +265,9 @@ internal object Effects {
             // CR 701.28: only a transforming double-faced permanent transforms; it gets a new timestamp (CR 613.7g). What
             // represents it decides, not its copiable values (CR 712.7): a double-faced token does, a copy on a one-faced card doesn't
             is Effect.Transform -> {
-                val transformed = mutableListOf<ObjectId>()
-                Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach { id ->
-                    if (!canTransform(scope, id)) return@forEach
-                    turnOver(act, id)
-                    transformed += id
-                }
+                // cr 66, CR 701.27a, 603.10: judged before any of them transforms, and all transform at once
+                val transformed = Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).filter { canTransform(scope, it) }
+                if (transformed.isNotEmpty()) turnOver(act, transformed)
                 // mid fixes: "if this creature didn't transform this way" (CR 701.27d)
                 effect.bind?.let { scope.bind(it, NamedValue.Objects(transformed)) }
             }
@@ -283,8 +280,11 @@ internal object Effects {
                     else Change.Status(id, StatusFlag.Flipped, false, true, listOf(Meaning.Flipped)))
             }
             // CR 116.2b, j: every way a permanent or a conspiracy in the command zone is turned face up, special actions included (CR 702.37e, 702.106c)
-            is Effect.TurnFaceUp -> Actions.inTimestampOrder(act.state, scope.affected(effect.objects).distinct().filter { act.state.obj(it)?.zone.let { z ->
-                z == Zone.Battlefield || z == Zone.Command || z == Zone.Exile } }, act::controllerOf).forEach { id ->
+            is Effect.TurnFaceUp -> act.recorder.turnedTogether { // cr 66, CR 603.10: all at once
+              val turned = mutableListOf<ObjectId>()
+              Actions.inTimestampOrder(act.state, scope.affected(effect.objects).distinct().filter { act.state.obj(it)?.zone.let { z ->
+                z == Zone.Battlefield || z == Zone.Command || z == Zone.Exile } }, act::controllerOf).map { it to
+                (act.state.objOrThrow(it).zone != Zone.Exile && act.view()[it]?.has { m -> m == Mechanic.CantBeTurnedFaceUp } == true) }.forEach { (id, cant) ->
                 val o = act.state.objOrThrow(id)
                 if (!o.faceDown) return@forEach
                 // mh3 chunk 12: "Turn the exiled card face up." a card exiled face down: everyone sees it (CR 406.3, 708.8)
@@ -293,7 +293,7 @@ internal object Effects {
                     act.record(Change.Status(id, StatusFlag.FaceDown, true, false, listOf(Meaning.TurnedFaceUp)))
                     return@forEach
                 }
-                if (act.view()[id]?.has { it == Mechanic.CantBeTurnedFaceUp } == true) return@forEach
+                if (cant) return@forEach
                 // CR 708.8: turned face up, everyone sees it; ktk fixes 3, CR 731.2f: every face-down card of it
                 act.record(Change.Shown(null, o.faceDownCards))
                 // CR 701.40g, 701.58g: a manifested or cloaked instant or sorcery card is revealed and left face down; nothing triggers
@@ -312,10 +312,14 @@ internal object Effects {
                 // CR 613.7f: it gets a new timestamp
                 act.record(Change.Restamped(id, o.timestamp, act.state.nextTimestamp()))
                 effect.counters.forEach { c -> Actions.putCounters(act, cause, TargetRef.Object(id), c.kind, scope.value(c.amount)) }
+                turned += id
+              }
+              turned.forEach { id ->
                 // mkm: CR 614.1e: "As this creature is turned face up, …" happens as it turns, before anything sees it face up
                 asTurnedFaceUp(scope, id)
                 // CR 702.106c: a conspiracy's hidden agenda reveals the chosen name
                 arcanum.engine.conspiracy.Conspiracies.revealed(act, id)
+              }
             }
             is Effect.TurnFaceDown -> Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach { id ->
                 val o = act.state.objOrThrow(id)
@@ -1708,16 +1712,19 @@ internal object Effects {
         return true
     }
 
-    /** emn chunk 05: the double-faced permanent [id] transforms (CR 701.27a), by an effect or by day and night: its other face up, a new timestamp
-     * (CR 613.7g), when it did kept on it (CR 701.27g), and what it does as it transforms ([asTransforms]). */
-    internal fun turnOver(act: arcanum.engine.action.Act, id: ObjectId) {
-        val o = act.state.objOrThrow(id)
-        val ts = act.state.nextTimestamp()
-        act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
-        act.record(Change.Restamped(id, o.timestamp, ts))
-        val status = arcanum.engine.state.ObjectStatus.LastTransformed(ts)
-        arcanum.engine.change.Changes.status(act.state, id, status.key, status)?.let(act::record)
-        asTransforms(act, id)
+    /** emn chunk 05: the double-faced permanents [ids] transform (CR 701.27a), by an effect or by day and night: each with its other face up, a new timestamp
+     * (CR 613.7g), when it did kept on it (CR 701.27g), and what it does as it transforms ([asTransforms]). cr 66: one event, which triggers look for
+     * once everything they do as they transform is done ([arcanum.engine.change.Recorder.turnedTogether]). */
+    internal fun turnOver(act: arcanum.engine.action.Act, ids: List<ObjectId>) = act.recorder.turnedTogether {
+        ids.forEach { id ->
+            val o = act.state.objOrThrow(id)
+            val ts = act.state.nextTimestamp()
+            act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
+            act.record(Change.Restamped(id, o.timestamp, ts))
+            val status = arcanum.engine.state.ObjectStatus.LastTransformed(ts)
+            arcanum.engine.change.Changes.status(act.state, id, status.key, status)?.let(act::record)
+        }
+        ids.forEach { asTransforms(act, it) }
     }
 
     /** CR 707.10: a copy of a spell or ability is put on the Stack (not cast); it may get new targets. */
@@ -2512,13 +2519,15 @@ internal object Effects {
     /**
      * Conniving (CR 701.50): one permanent at a time. CR 701.50c: several at once: the first player in APNAP order who controls (or last
      * controlled, CR 701.50b) one of them chooses which connives next, until each has. CR 701.50e: conniving 0 is no event, nothing happens.
+     * [bind] names those that connived (cr 66: none at 0, nor one whose conniving was replaced, CR 614.6).
      */
-    private fun connive(scope: Scope, action: KeywordAction.Connive) {
+    private fun connive(scope: Scope, action: KeywordAction.Connive, bind: String?) {
         val act = scope.act
         // cr 32, CR 701.50d, 608.2h: N is determined once, before any card is drawn
         val n = scope.value(action.count)
-        if (n <= 0) return
+        if (n <= 0) return scope.bind(bind, NamedValue.Objects(emptyList()))
         val counted = action.copy(count = Value.Fixed(n))
+        val from = act.recorder.changes.size
         var left = scope.objects(action.objects).distinct()
         while (true) {
             val owned = left.mapNotNull(lastControlled(scope))
@@ -2532,6 +2541,8 @@ internal object Effects {
             // cr 31, CR 701.50c, 603.2c: one after another: each puts its counters as an event of its own
             if (left.isNotEmpty()) act.recorder.nextCountersEvent()
         }
+        scope.bind(bind, NamedValue.Objects(act.recorder.changes.drop(from).mapNotNull { (it as? Change.Happened)?.event as? GameEvent.KeywordActionDone }
+            .filter { it.action == KeywordActionKind.Connive }.flatMap { it.objects }.distinct()))
     }
 
     /**
@@ -2633,7 +2644,7 @@ internal object Effects {
         if (action is KeywordAction.Discover && action.count !is Value.Fixed)
             return keywordAction(scope, action.copy(count = Value.Fixed(scope.value(action.count).coerceAtLeast(0))), bind)
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
-        if (action is KeywordAction.Connive) return connive(scope, action)
+        if (action is KeywordAction.Connive) return connive(scope, action, bind)
         // cr 24: several permanents endure together, each its controller's choice (CR 701.63a)
         if (action is KeywordAction.Endure && scope.objects(action.objects).distinct().size > 1) return endureTogether(scope, action)
         // soi chunk 03: investigating twice is investigating, then investigating again (CR 701.16a): each Clue is created by itself, so "whenever one or more

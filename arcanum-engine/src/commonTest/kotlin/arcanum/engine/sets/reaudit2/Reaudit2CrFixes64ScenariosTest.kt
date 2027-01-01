@@ -64,7 +64,11 @@ class Reaudit2CrFixes64ScenariosTest {
         assertEquals(20, alice.life)
         advanceTo(TurnStep.DeclareAttackers)
         bob.attacks(brute, defender = "alice")
-        advanceTo(TurnStep.EndOfCombat)
+        advanceTo(TurnStep.DeclareBlockers)
+        allPass()
+        // with both left she is asked again, and has Stay the Blow prevent all 6
+        (pending as? Decision.ChooseReplacement)?.let { again -> answer(Answer.Replacement(again.options.first { it.text.orEmpty().startsWith("The next time") }.index)) }
+        assertEquals(TurnStep.CombatDamage, state.turn.step)
         assertEquals(life, alice.life)
     } }
 

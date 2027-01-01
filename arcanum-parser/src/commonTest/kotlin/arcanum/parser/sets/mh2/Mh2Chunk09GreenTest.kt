@@ -233,6 +233,7 @@ class Mh2Chunk09GreenTest {
     )
 
     // CR 603.4: both kinds of spell cast this turn, checked at the end step
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun fairyTribute() = card(
         name = "Fairy Tribute",
@@ -240,7 +241,7 @@ class Mh2Chunk09GreenTest {
         type = "Enchantment",
         text = "At the beginning of each end step, if you've cast both a creature spell and a noncreature spell this turn, create a Clue token, a Food token, and a Treasure token.",
     ) parsesTo abilities(
-        triggered(stepBegins(TurnStep.End, PlayerFilter.Any), create(clue), create(food), createTreasure,
+        triggered(stepBegins(TurnStep.End, PlayerFilter.Any), Step.Simultaneously(listOf(create(clue), create(food), createTreasure)),
             interveningIf = Condition.And(listOf(
                 Condition.HappenedThisTurn(EventPattern.Cast(and(creature, spellFilter), PlayerFilter.You), atLeast = 1, measure = Measure.Events),
                 Condition.HappenedThisTurn(EventPattern.Cast(and(noncreature, spellFilter), PlayerFilter.You), atLeast = 1, measure = Measure.Events)))),

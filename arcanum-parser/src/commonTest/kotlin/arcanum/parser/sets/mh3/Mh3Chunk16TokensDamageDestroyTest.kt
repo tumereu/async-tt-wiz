@@ -160,6 +160,7 @@ class Mh3Chunk16TokensDamageDestroyTest {
         )),
     )
 
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun wurmcoilLarva() = card(
         name = "Larva of Wurmcoil",
@@ -175,8 +176,7 @@ class Mh3Chunk16TokensDamageDestroyTest {
         Keyword.Lifelink,
         triggered(
             diesSelf,
-            create(wurm(1, 2, Keyword.Deathtouch)),
-            create(wurm(2, 1, Keyword.Lifelink)),
+            Step.Simultaneously(listOf(create(wurm(1, 2, Keyword.Deathtouch)), create(wurm(2, 1, Keyword.Lifelink)))),
         ),
     )
 

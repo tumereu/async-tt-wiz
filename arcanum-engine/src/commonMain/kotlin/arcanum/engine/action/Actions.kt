@@ -492,7 +492,10 @@ internal object Actions {
      */
     private fun arrangeInLibraries(act: Act, cause: Cause?, planned: List<PlannedMove>, moves: List<PlannedMove>): List<PlannedMove> {
         val there = planned.filter { it.to == Zone.Library }.map { it.id }.toSet()
-        val together = moves.filter { it.to == Zone.Library && it.id !in there && it.position != null }
+        // avr chunk 02, CR 108.2b: tokens and copies of cards aren't cards to arrange
+        fun arranges(m: PlannedMove) = m.to == Zone.Library && m.id !in there && m.position != null &&
+            (act.state.isCard(m.id) || act.state.objOrThrow(m.id).let { o -> (o.mergedAbove + o.mergedBelow).any { !it.token && !it.copyOfCard } })
+        val together = moves.filter(::arranges)
             .groupBy { act.state.objOrThrow(it.id).owner to it.position }.filterValues { it.size > 1 }
         if (together.isEmpty()) return moves
         // m15 sweep, CR 101.4: several owners arrange theirs in turn order
@@ -501,7 +504,7 @@ internal object Actions {
             val order = act.order(at.first, cause?.source, cards.map { it.id }, "Order, first on top")
             at to ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
         }
-        return moves.map { m -> if (m.to != Zone.Library || m.id in there) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeAt(0) ?: m }
+        return moves.map { m -> if (!arranges(m)) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeAt(0) ?: m }
     }
 
     /**

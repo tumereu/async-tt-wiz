@@ -1117,9 +1117,10 @@ internal object Effects {
             // CR 401.4: cards put into one position of a library at once are arranged by their owner (first: topmost);
             // each move goes to the bottom below the last, or to the top above it
             // m15 chunk 04, CR 101.4: several owners arrange theirs in turn order
+            // avr chunk 02, CR 108.2b, 111.7: tokens and copies of cards aren't cards, so nobody arranges them; they go there beneath the cards
             val turnOrder = act.state.playersFrom(act.state.turn.active)
             ordered = ids.groupBy { act.state.obj(it)!!.owner }.entries.sortedBy { turnOrder.indexOf(it.key) }.flatMap { (owner, objects) ->
-                val cards = objects.flatMap { listOf(it) + components(it) }
+                val cards = objects.flatMap { listOf(it).filter(act.state::isCard) + components(it) }
                 // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
                 // (vcube fixes: counted without the cards moved, some of which may lie in that library)
                 val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).count { it !in objects } <= place
@@ -1130,10 +1131,12 @@ internal object Effects {
                         arcanum.engine.decision.Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY
                     else -> "Order, first on top"
                 })
-                if (cards.size > objects.size) arranged += order
+                if (objects.any { components(it).isNotEmpty() }) arranged += order
                 val chosen = order.filter { it in objects }
-                (if (bottom) chosen else chosen.reversed()).also { moving ->
+                val others = objects.filterNot { it in chosen }
+                val moved = (if (bottom) chosen else chosen.reversed()).also { moving ->
                     if (place <= 0) return@also
+                    others.forEach { deep[it] = Changes.Position.Bottom }
                     if (bottom) return@also moving.forEach { deep[it] = Changes.Position.Bottom }
                     // Right after the [place]th card that stays, whichever of the moved ones still lie above it in that library
                     val library = act.state.zone(Zone.Library, owner).toMutableList()
@@ -1145,6 +1148,7 @@ internal object Effects {
                         deep[id] = Changes.Position.At(at)
                     }
                 }
+                if (place == 0) others + moved else moved + others
             }
         }
         val position = place?.let { Actions.libraryPosition(it) }

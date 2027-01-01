@@ -17921,6 +17921,11 @@ internal class Sentences(
         RETURN_ALL_TO_HANDS.matchEntire(sentence)?.let { m ->
             return listOf(Step.Do(Effect.Move(Objects.Each(Filters.noun(m.groupValues[1] + m.groupValues[2]) ?: return null), Destination(Zone.Hand))))
         }
+        // avr chunk 02, CR 401.4: "Put all creatures on the bottom of their owners' libraries."
+        Avr.PUT_ALL_INTO_LIBRARIES.matchEntire(sentence)?.let { m ->
+            val each = Filters.noun(m.groupValues[1]) ?: return@let
+            return listOf(Step.Do(Effect.Move(Objects.Each(each), Destination(Zone.Library, libraryPosition = if (m.groupValues[2] == "top") 0 else -1))))
+        }
         // chunk 56: "Up to one target Blood token you control becomes a 2/2 black Bat creature with flying and haste in
         // addition to its other types." No duration: for good (CR 611.2a). Layers 4, 5, 6, 7b (CR 613.1).
         BECOMES_CREATURE.matchEntire(sentence)?.let { m ->
@@ -37890,6 +37895,11 @@ internal class Sentences(
         Mh3.UNTIL_EOT_AND_IT_GAINS.matchEntire(sentence)?.let { m ->
             val first = effect("${m.groupValues[1].replaceFirstChar { it.uppercase() }} until end of turn.", context) ?: return@let
             return first + (effect("It ${m.groupValues[2]} until end of turn.", context) ?: return@let)
+        }
+        // avr chunk 02: "Until end of turn, target creature gets +6/+6 and gains trample, and all creatures able to block it this turn do so."
+        Avr.UNTIL_EOT_AND_ALL_ABLE_TO_BLOCK_IT.matchEntire(sentence)?.let { m ->
+            val first = effect("${m.groupValues[1].replaceFirstChar { it.uppercase() }} until end of turn.", context) ?: return@let
+            return first + (effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return@let)
         }
         // mh3 chunk 07: "target opponent exiles the top card of their library, a card at random from their graveyard, and a card at random from
         // their hand." (the player chooses nothing, CR 701.13a); "cards exiled this way" are all of them

@@ -7,4 +7,8 @@ internal object Avr {
     // chunk 01: Infinite Reflection
     val ENTERS_ATTACHED_TO = Regex("""(.+) enters attached to an? (.+)""")
     val EACH_BECOMES_COPY_OF_THAT = Regex("""[Ee]ach (other )?(.+?) becomes a copy of (that (?:creature|permanent))\.""")
+    // chunk 02: Revenge of the Hunted
+    val UNTIL_EOT_AND_ALL_ABLE_TO_BLOCK_IT = Regex("""Until end of turn, (target .+?), and (all creatures able to block it this turn do so\.)""")
+    // chunk 02: Terminus
+    val PUT_ALL_INTO_LIBRARIES = Regex("""Put all (.+?) on (top|the bottom) of their owners' libraries\.""")
 }

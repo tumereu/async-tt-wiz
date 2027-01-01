@@ -2095,12 +2095,16 @@ internal class Sentences(
         // dsk chunk 13: "This permanent is a 3/4 Ninja creature and has hexproof." (layers 4, 7b and 6)
         SELF_IS_PT_CREATURE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val subtypes = m.groupValues[4].split(' ').filter { it.isNotEmpty() }.map { arcanum.api.SubtypeRef.Literal(Subtype(it.takeIf { s -> s in RulesWords.subtypes } ?: return null)) }
-            val keywords = m.groupValues[5].takeIf { it.isNotEmpty() }?.split(LazyRegexes.AND_LIST)?.map { OracleParser.keyword(it) ?: return null }
+            val keywords = m.groupValues[6].takeIf { it.isNotEmpty() }?.split(LazyRegexes.AND_LIST)?.map { OracleParser.keyword(it) ?: return null }
+            // dka chunk 06: "During turns other than yours, this artifact is a 2/3 Gargoyle artifact creature with flying.": an "artifact creature" keeps its
+            // other card types and the subtypes that aren't creature types (CR 205.1b)
+            val artifact = m.groupValues[5].isNotEmpty()
             // reaudit2 fixes 05: without "in addition to its other types" or "that's still a …" it sets its card type and creature types: Kaito
             // is then a Ninja creature, no longer a planeswalker nor a Kaito (CR 205.1a, 205.1b)
             val keeps = m.value.contains(" in addition to its other types") || m.value.contains(" that's still a")
             return Ability.Static(listOfNotNull(
-                Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = subtypes, replaceTypes = !keeps, replaceSubtypes = !keeps && subtypes.isNotEmpty()),
+                Mechanic.SetTypes(add = listOfNotNull(CardType.Artifact.takeIf { artifact }, CardType.Creature), addSubtypes = subtypes,
+                    replaceTypes = !keeps && !artifact, replaceSubtypes = !keeps && subtypes.isNotEmpty()),
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())),
                 keywords?.let { Mechanic.GainAbilities(it) },
             ), affects = Affected.Objects(Objects.Self))
@@ -26373,7 +26377,7 @@ internal class Sentences(
         val EACH_OF_THEM_IS_PT_SUBTYPE = Regex("""Each of them is an? (\d+)/(\d+) (\w+) in addition to its other types\.""")
         // dsk chunk 13
         // rvr chunk 03: also "… creature with indestructible that's still a planeswalker" (a reminder: it keeps its types, CR 205.1b)
-        val SELF_IS_PT_CREATURE = Regex("""(.+) is an? (\d+)/(\d+) ((?:[A-Z]\w+ )*)creature(?: in addition to its other types)?(?: (?:and (?:it )?has|with) (.+?))?(?: that's still an? (?:land|planeswalker|artifact|enchantment))?\.""") // mh3 chunk 10: in addition
+        val SELF_IS_PT_CREATURE = Regex("""(.+) is an? (\d+)/(\d+) ((?:[A-Z]\w+ )*)(artifact )?creature(?: in addition to its other types)?(?: (?:and (?:it )?has|with) (.+?))?(?: that's still an? (?:land|planeswalker|artifact|enchantment))?\.""") // mh3 chunk 10: in addition
         val MAY_CAST_SELF_FROM_GRAVEYARD_IF = Regex("""You may cast (.+) from your graveyard if (.+?)\. If you do, (.+) enters with an? (\S+) counter on it\.""")
         val PT_COLOR_TYPE_WITH_IN_ADDITION = Regex("""it's an? (\d+)/(\d+) (\w+) (\w+) creature with ([a-z ,]+?) in addition to its other types""")
         // mom chunk 07: Lazotep Convert "it's a 4/4 black Zombie in addition to its other colors and types" (no "creature")
@@ -35083,8 +35087,9 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CostChange(spells, change)), null, arcanum.api.Duration.EndOfTurn)))
         }
         // dmu chunk 05: "Otherwise, you may put it on the bottom of your library." (the card revealed, CR 401.4)
+        // dka chunk 06: "Then put the revealed card on the bottom of your library." (only after one card was revealed)
         Dmu.PUT_IT_ON_BOTTOM.matchEntire(sentence)?.let { m ->
-            val it = context.it ?: return null
+            val it = context.it?.takeIf { it == Objects.Bound("revealed") || !sentence.contains(" the revealed card ") } ?: return null
             val move = Step.Do(Effect.Move(it, Destination(Zone.Library, libraryPosition = -1)))
             return listOf(if (m.groupValues[1] == "P") move else Step.May(listOf(move), Players.You))
         }
@@ -40612,7 +40617,8 @@ internal class Sentences(
     /** spm: "Spend this mana only to cast spells from exile." (CR 106.6) */
     private fun spmSpendUse(use: String): ObjectFilter? = when (use) {
         "cast spells from exile" -> Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.WasCast(Zone.Exile))
-        else -> null
+        // dka chunk 06: "cast spells with flashback from a graveyard" (any player's graveyard; the spell has flashback, whatever it is cast for)
+        else -> Dka.CAST_SPELLS_FROM_A_GRAVEYARD.matchEntire(use)?.let { m -> Filters.noun(m.groupValues[1])?.let { Filters.all(it, ObjectFilter.WasCast(Zone.Graveyard)) } }
     }
 
     /** spm: sentences that change the steps before them. */
@@ -48393,6 +48399,14 @@ internal class Sentences(
             // reaudit fixes 12: the types and mana value are the spell's, judged on the face it is cast as (CR 601.3e)
             return listOf(castOneSpellFree(cardsInYourHand, Filters.all(kind, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost,
                 Value.Of(arcanum.api.NumericProperty.ManaValue, than, arcanum.api.Combine.Single)))))
+        }
+        // dka chunk 06: "Counter target spell. You may cast a spell that shares a card type with it from your hand without paying its mana cost." (with the
+        // target before it, as it last existed, CR 608.2h: its types on the Stack)
+        Dka.MAY_CAST_SHARING_TYPE_FREE.matchEntire(sentence)?.let { m ->
+            val with = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return@let
+            val kind = if (m.groupValues[1] == "spell") null else Filters.noun(m.groupValues[1]) ?: return@let
+            val shares = ObjectFilter.Shares(arcanum.api.SharedQuality.CardType, with)
+            return listOf(castOneSpellFree(cardsInYourHand, if (kind == null) shares else Filters.all(kind, shares)))
         }
         // ltr chunk 04: "If it had seven or more verse counters on it, take an extra turn after this one." (as it last existed, CR 608.2h)
         Ltr.IF_IT_HAD_N_OR_MORE_COUNTERS.matchEntire(sentence)?.let { m ->

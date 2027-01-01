@@ -14,4 +14,8 @@ internal object Dka {
     val IF_THAT_IS_PUT_INTO_GRAVEYARD_THIS_WAY = Regex("""If that (\w+) is put into a graveyard this way, (.+)""")
     // dka chunk 05b: "you and each permanent you control gain protection from the color of your choice until end of turn."
     val YOU_AND_GAIN_PROTECTION_OF_CHOICE = Regex("""You and (?:each )?([^.,]+? you control) gain protection from the color of your choice until end of turn\.""")
+    // dka chunk 06: "Spend this mana only to cast spells with flashback from a graveyard."
+    val CAST_SPELLS_FROM_A_GRAVEYARD = Regex("""cast (?:an? )?((?:[a-z ]+ )?spells?(?: with [a-z ]+)?) from a graveyard""")
+    // dka chunk 06: after "Counter target spell."
+    val MAY_CAST_SHARING_TYPE_FREE = Regex("""You may cast an? (.+?) that shares a card type with it from your hand without paying its mana cost\.""")
 }

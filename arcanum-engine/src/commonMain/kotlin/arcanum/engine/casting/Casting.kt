@@ -180,14 +180,12 @@ internal object Casting {
         permitted?.first?.ability?.root?.let { KeptGrants.asProposed(recorder, snap, input.card, onStack, it, input.player) }
         var names = Bindings.EMPTY
         if (faceDown) names = names.with(FACE_DOWN, NamedValue.Option(alternative!!.second.keyword?.id ?: "morph"))
-        // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
-        if (way.fused) names = names.with(Plan.MODES_ASKED, NamedValue.Number(1))
         val c = Continuation.Announcing(input.player, Announced.Spell(onStack, way, permitted?.second?.mechanic as? arcanum.api.Mechanic.MayPlay,
             alternativeAsCast = alternative?.second,
             permissionKeyword = (permitted?.first?.ability as? arcanum.engine.view.AbilityOrigin.Expansion)?.root?.let { root ->
                 (snap.view[input.card]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.ability as? arcanum.api.Keyword)?.kind },
             cardAsThoughFlash = asThoughFlash), AnnounceStage.Modes,
-            Choices(names = names, modes = if (way.fused) listOf(0, 1) else emptyList(), from = o.zone))
+            Choices(names = names, from = o.zone))
         return advance(recorder, c, start)
     }
 
@@ -214,7 +212,7 @@ internal object Casting {
         // A payment that waited for a decision is redone with the answers so far (D29)
         continuation.choices.paying?.let { paying ->
             return Payment.finish(recorder, continuation.copy(choices = continuation.choices.copy(paying = null)), paying.uses, start,
-                paying.answers + answer)
+                paying.answers + answer, paying.kept, paying.keptFrom)
         }
         val plan = Plan(recorder.state, continuation)
         val q = plan.next() ?: throw IllegalStateException("Nothing was asked")
@@ -224,6 +222,23 @@ internal object Casting {
         }
         val choices = Answers.apply(plan, q, answer)
         return advance(recorder, continuation.copy(choices = choices), start)
+    }
+
+    // jou fixes 3
+    /** [open], whose payment asks after its mana abilities, as another player leaves the game (CR 800.4a): what it had done is taken back already; it is paid the same way without them
+     * and asks again, or asks for its mana anew when that doesn't pay any more. */
+    fun payAgain(recorder: Recorder, open: Continuation.Announcing): Progress {
+        val from = recorder.changes.size
+        val paying = open.choices.paying!!
+        val c = open.copy(choices = open.choices.copy(paying = null))
+        return try {
+            Payment.finish(recorder, c, paying.uses, from, paying.answers)
+        } catch (refused: IllegalArgumentException) {
+            recorder.rollback(from)
+            recorder.keepUpTo = null
+            recorder.notes += "Paid anew after a player left: ${refused.message}"
+            advance(recorder, c, from)
+        }
     }
 
     // jou fixes
@@ -327,11 +342,9 @@ internal object Casting {
                 outsideSorceryTiming = true,
                 // khm chunk 01: "if this spell was foretold" (CR 702.143c)
                 marksAsCast = o.marks))?.let { recorder.record(it) }
-            // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
             return Continuation.Announcing(player, Announced.Spell(onStack, way, terms, byEffect = true, alternativeAsCast = offered.alternative),
                 AnnounceStage.Modes, if (faceDown) Choices(names = Bindings.EMPTY.with(FACE_DOWN, NamedValue.Option(offered.alternative?.keyword?.id ?: "morph")), from = o.zone)
-                    else if (!way.fused) Choices(from = o.zone)
-                    else Choices(names = Bindings.EMPTY.with(Plan.MODES_ASKED, NamedValue.Number(1)), modes = listOf(0, 1), from = o.zone))
+                    else Choices(from = o.zone))
                 .let { c -> if (assist == null) c else c.copy(choices = c.choices.copy(assist = assist)) }
         }
         // Of several, only those the spell can be cast in are offered (CR 601.2c, 601.2h, 608.2d): they can't take the choice back, and in another the spell wouldn't be cast
@@ -487,7 +500,7 @@ internal object Casting {
 
     /** Whether the mana asked of [plan]'s player for a spell an effect casts could be paid now (CR 118.3): with what they have, what their permanents make and the spell's
      * other ways. */
-    private fun mayPay(plan: Plan): Boolean = plan.owedTaps() != null && plan.waysToPay.any { cost -> arcanum.engine.mana.Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana,
+    private fun mayPay(plan: Plan): Boolean = AfterMana.payable(plan) && plan.owedTaps() != null && plan.waysToPay.any { cost -> arcanum.engine.mana.Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana,
         plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless) }
 
     /** How many questions and answers [look] looks at. */

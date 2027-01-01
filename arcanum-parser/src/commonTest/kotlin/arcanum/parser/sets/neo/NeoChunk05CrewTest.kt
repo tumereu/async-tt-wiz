@@ -113,6 +113,7 @@ class NeoChunk05CrewTest {
     )
 
     // CR 122.6 (enters with counters), 602.2 (removing a counter is a cost), 608.2c ("Then if": checked after the draw)
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun vaultcrackerHauler() = vehicleCard(
         "Vaultcracker Hauler", "{2}", "4/4",
@@ -125,7 +126,7 @@ class NeoChunk05CrewTest {
         activated(cost(mana("{2}"), tap, CostPart.RemoveCounters(kind = CounterKind.Named("charge"), amount = n(1), from = CostObjects.Self)),
             draw(1),
             ifThen(Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(CounterKind.Named("charge"), atLeast = 1))),
-                createTreasure(), create(pilotToken))),
+                Step.Simultaneously(listOf(createTreasure(), create(pilotToken))))),
         Keyword.Crew(3),
     )
 

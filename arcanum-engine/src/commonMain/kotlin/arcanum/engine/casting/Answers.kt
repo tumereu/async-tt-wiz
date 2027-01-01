@@ -371,7 +371,7 @@ internal object Answers {
             // aer chunk 01: one that can be paid in several ways, when one of them can; a keyword action as the cost it stands for ("you may collect
             // evidence 6": not with less in the graveyard, CR 701.59b; foraging is either of two costs, CR 701.61a)
             is CostPart.OneOf -> part.options.any { payable(plan, it.parts) }
-            is CostPart.Action -> Costs.asCostPart(part).let { p -> if (p is CostPart.Action) choosable(plan, p) else payable(plan, listOf(p)) }
+            is CostPart.Action -> Costs.asCostPart(part).let { p -> if (p is CostPart.Action) Costs.canPerform(plan.snap.state, plan.eval, p.action) && choosable(plan, p) else payable(plan, listOf(p)) }
             else -> choosable(plan, part)
         }
     }
@@ -379,7 +379,7 @@ internal object Answers {
     /** Whether the objects [part] asks its payer to choose can be found ([Plan.shortfall]); true for a part that asks for none. */
     private fun choosable(plan: Plan, part: CostPart): Boolean =
         Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
-            castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)?.let { plan.shortfall(plan.orTappedPaying(part, it)) == null } ?: true
+            castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)?.let { plan.shortfall(plan.orTappedPaying(part, it)) == null || plan.mayGrow(part, it) } ?: true
 
     /** Whether none of [ids] can't be sacrificed ([arcanum.api.Mechanic.CantBeSacrificed], CR 701.21a; znr chunk 07b: or can't for this cost,
      * [Costs.sacrificeBarred]). */

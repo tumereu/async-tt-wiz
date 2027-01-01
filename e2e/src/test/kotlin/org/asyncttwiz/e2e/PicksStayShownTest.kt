@@ -1,7 +1,11 @@
 package org.asyncttwiz.e2e
 
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import org.junit.Test
 import kotlin.test.assertFalse
@@ -54,6 +58,36 @@ class PicksStayShownTest : E2e() {
         waitUntil("the Glint picked instead: ${alice.screen()}") {
             alice.shows(hasContentDescription("Ember Glint, chosen") and inPanel) && alice.shows(hasContentDescription("Ember Flick") and inPanel)
         }
+        assertFalse(alice.refusalSeen, "no refusal or shake: ${alice.shownTexts}")
+    }
+
+    // STK-231, CR 601.2g, 601.2h: an artifact sacrificed for the mana can be exiled for the same spell's cost: with nothing else in the graveyard it pays for both at once; with an earlier
+    // spell there the cast panel asks once the mana is paid, the artifact among the cards
+    @Test fun anArtifactSacrificedForTheManaIsAmongTheCardsToExile() {
+        startGame(TestDeck("Tolls", listOf(TestCards.pearl to 20, TestCards.graveToll to 20)), TestDeck.glimmers(),
+            deal = { a, _ -> hand(a).count { it == "Ember Pearl" } >= 2 && hand(a).count { it == "Ember Grave Toll" } >= 2 })
+        bothOpen()
+        bothKeep(bobAway = false)
+        repeat(2) { n ->
+            alice.playFromHand("Ember Pearl", this)
+            aliceResolves("${n + 1} Pearls: ${alice.screen()}") { alice.field("Ember Pearl").size == n + 1 }
+        }
+        val graveyard = { alice.state.player(alice.me).graveyard }
+        alice.playFromHand("Ember Grave Toll", this)
+        aliceResolves("3 life for the first Toll: ${alice.screen()}") { alice.state.player(alice.me).life == 23 }
+        assertTrue(alice.named(graveyard(), "Ember Pearl").isEmpty() && alice.field("Ember Pearl").size == 1, "the first Pearl paid and was exiled")
+        alice.playFromHand("Ember Grave Toll", this)
+        val cast = hasClickAction() and hasAnyDescendant(hasText("Cast"))
+        val inPanelPearl = hasContentDescription("Ember Pearl") and inPanel
+        waitUntil("the cards to exile in the cast panel: ${alice.screen()}", along = listOf(bob)) {
+            if (!alice.shows(inPanelPearl) && alice.shows(cast and isEnabled())) alice.once { alice.nodes(cast and isEnabled())[0].performClick() }
+            alice.shows(inPanelPearl) && alice.shows(hasContentDescription("Ember Grave Toll") and inPanel)
+        }
+        alice.nodes(inPanelPearl)[0].performClick()
+        waitUntil("the Pearl picked: ${alice.screen()}") { alice.shows(hasContentDescription("Ember Pearl, chosen") and inPanel) && alice.settled(this) }
+        alice.nodes(cast and isEnabled())[0].performClick()
+        aliceResolves("3 life for the second: ${alice.screen()}") { alice.state.player(alice.me).life == 26 }
+        assertTrue(alice.named(graveyard(), "Ember Pearl").isEmpty() && alice.named(graveyard(), "Ember Grave Toll").size == 2, "the Pearl was exiled, the Tolls stay")
         assertFalse(alice.refusalSeen, "no refusal or shake: ${alice.shownTexts}")
     }
 

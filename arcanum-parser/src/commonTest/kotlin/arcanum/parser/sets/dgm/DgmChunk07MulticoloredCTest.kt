@@ -243,6 +243,7 @@ class DgmChunk07MulticoloredCTest {
         """,
     ) parsesTo abilities(Keyword.Lifelink, Keyword.Extort)
 
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun trostanisCaller() = card(
         name = "Trostani's Caller",
@@ -251,11 +252,11 @@ class DgmChunk07MulticoloredCTest {
         pt = "1/1",
         text = "When this creature enters, create a 2/2 white Knight creature token with vigilance, a 3/3 green Centaur creature token, and a 4/4 green Rhino creature token with trample.",
     ) parsesTo abilities(
-        Ability.Triggered(entersSelf, steps(
+        Ability.Triggered(entersSelf, steps(Step.Simultaneously(listOf(
             Step.Do(Effect.CreateToken(creatureToken("Knight", listOf(Color.White), 2, 2, listOf(Keyword.Vigilance)), n(1), Players.You)),
             Step.Do(Effect.CreateToken(creatureToken("Centaur", listOf(Color.Green), 3, 3), n(1), Players.You)),
             Step.Do(Effect.CreateToken(creatureToken("Rhino", listOf(Color.Green), 4, 4, listOf(Keyword.Trample)), n(1), Players.You)),
-        )),
+        )))),
     )
 
     @Test

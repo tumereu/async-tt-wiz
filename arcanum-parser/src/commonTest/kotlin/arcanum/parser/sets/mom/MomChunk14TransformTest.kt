@@ -306,6 +306,7 @@ class MomChunk14TransformTest {
     )
 
     // CR 701.27a, 702.15 (lifelink), 702.17 (reach): a {W/P} cost part is paid with {W} or 2 life (CR 107.4f)
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun gorgonaxReborn() = cardFaces(Layout.Transform,
         card(
@@ -332,7 +333,7 @@ class MomChunk14TransformTest {
             Keyword.Reach,
             Keyword.Lifelink,
             triggered(dies(or(ObjectFilter.Is(Objects.Self), and(another, not(token), sub("Hydra"), you))),
-                create(hydraToken(Keyword.Reach)), create(hydraToken(Keyword.Lifelink))),
+                Step.Simultaneously(listOf(create(hydraToken(Keyword.Reach)), create(hydraToken(Keyword.Lifelink))))),
         ),
     )
 

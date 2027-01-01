@@ -21,7 +21,8 @@ internal object Dmu {
     // dmu chunk 01: Balduvian Atrocity: "It gains haste." with no duration (until it leaves, CR 611.2a)
     val IT_GAINS = Regex("""It gains ([a-z ,]+)\.""")
     // dmu chunk 01: Heroic Charge
-    val THOSE_CREATURES_ALSO_GAIN = Regex("""If (.+?), those creatures also gain (.+) until end of turn\.""")
+    // dka chunk 05b: also without "also"
+    val THOSE_CREATURES_ALSO_GAIN = Regex("""If (.+?), those creatures (?:also )?gain (.+) until end of turn\.""")
     // dmu chunk 01: Temporal Firestorm
     val CHOOSE_UP_TO_X = Regex("""Choose up to X (.+)\.""")
     val THOSE_PHASE_OUT = Regex("""Those (?:permanents|creatures) phase out\.""")

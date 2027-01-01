@@ -7049,6 +7049,15 @@ internal class Sentences(
             return listOf(Step.ForEach(arcanum.api.Each.Players(players), bind = "player", together = true, steps = listOf(
                 Step.May(listOf(Step.Do(Effect.CopySpell(Objects.EventObject(EventRole.Object), controller = who, newTargets = true))), player = who))))
         }
+        // dka chunk 05b: "You and each permanent you control gain protection from the color of your choice until end of turn.": one colour, chosen as it
+        // resolves, for the player and the permanents they control then (CR 702.16b-f, 608.2d, 611.2c)
+        Dka.YOU_AND_GAIN_PROTECTION_OF_CHOICE.matchEntire(sentence)?.let { m ->
+            val objects = Filters.noun(m.groupValues[1]) ?: return null
+            val protection = listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Protection(ObjectFilter.OfColor(ColorRef.Chosen("color"))))))
+            return listOf(Step.Choose(arcanum.api.Choice.Color(), bind = "color", chooser = Players.You),
+                Step.Do(Effect.ApplyMechanics(protection, Affected.Players(Players.You), arcanum.api.Duration.EndOfTurn)),
+                Step.Do(Effect.ApplyMechanics(protection, Affected.Objects(Objects.Each(objects)), arcanum.api.Duration.EndOfTurn)))
+        }
         // vcube chunk 08: Memory Jar: every hand at once, face down for everyone (CR 406.3, 608.2f), then the draws, in turn order (CR 121.2c)
         Vcube.EACH_PLAYER_EXILES_HAND_DRAWS.matchEntire(sentence)?.let { m ->
             return listOf(
@@ -46676,6 +46685,10 @@ internal class Sentences(
         }
         // mh2 chunk 04: "Those creatures don't untap during their controller's next untap step." after tapping targets
         Mh2.THOSE_DONT_UNTAP_DURING_NEXT.matchEntire(sentence)?.let { m ->
+            // dka chunk 05b: after "If …, tap all attacking creatures." the sentence belongs to the If (CR 608.2c)
+            (steps.lastOrNull() as? Step.If)?.takeIf { it.otherwise.isEmpty() && it.then.isNotEmpty() }?.let { last ->
+                mh2Modify(sentence, last.then, context)?.let { return steps.dropLast(1) + last.copy(then = it) }
+            }
             val tapped = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Tap)?.objects ?: return@let
             // afr chunk 10: objects tapped together ("tap it and up to one target creature"): each through its own controller's next untap step
             // afr fixes: also a group that may have several controllers ("up to two target creatures"; the engine gives each object its own

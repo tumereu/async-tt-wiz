@@ -1,0 +1,1 @@
+3: Rules fix: a token copy of a clone that copies a double-faced creature no longer transforms, and a land sacrificed to its own awaken spell stays a land card.

@@ -115,7 +115,8 @@ internal object GameEnd {
             setup != null -> Setup.run(recorder, setup.stage, setup.options, emptyList())
             // CR 800.4f: another player's cast asked them to pay part of it (assist): their part isn't paid; the cast goes on with
             // its next question (the caster paying the rest), asked anew, so a payment is never handed to another player
-            keep != null && keep.continuation is Continuation.Announcing && keep.decision.player == player ->
+            // cr 71: also when the caster is paying the rest already: they are to pay their part now too
+            keep != null && (keep.continuation as? Continuation.Announcing)?.let { c -> keep.decision.player == player || c.choices.assist?.player == player } == true ->
                 Casting.advance(recorder, keep.continuation as Continuation.Announcing, recorder.changes.size)
             // ktk fixes: which effect skips a turn or step: the player who left takes none, and their effects are gone (CR 800.4a), so asked anew
             skip != null -> arcanum.engine.turn.Steps.resumeSkip(recorder, skip, null)

@@ -137,6 +137,7 @@ internal object Payment {
             val paid = payMana(act, plan, cost, with)
             spent = paid.first
             paidWith = paid.second
+            stillChosen(act, plan)
         } else if (uses.isNotEmpty()) refuse("Nothing to pay with mana")
         // mkm fix: a secret choice is revealed first, while its source is still there to keep it (costs are paid in any order, CR 601.2h)
         // cr 55, CR 601.2h: what another part taps before a part that takes a tapped permanent
@@ -585,6 +586,32 @@ internal object Payment {
     private class Moving(val ids: List<ObjectId>, val preBind: String?, val postBind: String?)
 
     /** Pays [parts], which are one event ([Costs.events]): one part, or several sacrifices or exiles one instruction names together. */
+    /** What the costs of [plan] read [snap] with. */
+    private fun costEvaluator(snap: Snapshot, plan: Plan): arcanum.engine.query.Evaluator =
+        // hob: a permission's cost reads the spell as the affected object, as the plan does
+        snap.evaluator(plan.player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
+            if (plan.isSpell) e.with(e.ctx.copy(affected = plan.itemId)) else e
+        }
+
+    // cr 71
+    /** CR 601.2g, 601.2h, 118.3: the mana abilities of a payment come before the rest of the cost, which is paid as the game is then: refuses it when what was
+     * chosen for a part doesn't fit it any more (a crew's total power, a creature to sacrifice that is none now). What has gone is refused as its part is paid. */
+    private fun stillChosen(act: Act, plan: Plan) {
+        val parts = plan.total.parts.mapNotNull { kp -> (Costs.objectsOf(kp.part) as? CostObjects.Choose)?.takeIf { !Costs.takesTapped(kp.part) }?.let { kp to it } }.ifEmpty { return }
+        val eval by lazy { costEvaluator(act.recorder.snapshot(), plan) }
+        parts.forEach { (kp, choose) ->
+            val ids = (plan.choices.names[Plan.OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty().ifEmpty { return@forEach }
+            if (ids.any { act.recorder.state.obj(it) == null }) return@forEach
+            ids.firstOrNull { !eval.matches(choose.filter, it) }?.let { refuse("$it can't pay that cost any more") }
+            choose.total?.let { total ->
+                val sum = ids.sumOf { eval.property(total.property, it) }
+                val least = eval.value(total.atLeast)
+                if (sum < least || total.exactly && sum != least)
+                    refuse("Their total ${arcanum.engine.decision.Texts.property(total.property)} must be ${if (total.exactly) "exactly" else "at least"} $least")
+            }
+        }
+    }
+
     private fun payParts(act: Act, plan: Plan, parts: List<KeyedPart>, bound: MutableMap<String, NamedValue>, snapshots: MutableList<ObjectSnapshot>) {
         val kp = parts.first()
         val recorder = act.recorder
@@ -592,10 +619,7 @@ internal object Payment {
         val player = plan.player
         val s = recorder.state
         val snap = recorder.snapshot()
-        // hob: a permission's cost reads the spell as the affected object, as the plan does
-        val eval = snap.evaluator(player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
-            if (plan.isSpell) e.with(e.ctx.copy(affected = plan.itemId)) else e
-        }
+        val eval = costEvaluator(snap, plan)
         fun objects(what: CostObjects, of: KeyedPart = kp): List<ObjectId> = when (what) {
             CostObjects.Self -> listOf(plan.sourceId)
             // aer sweep: CR 118.3, 400.7

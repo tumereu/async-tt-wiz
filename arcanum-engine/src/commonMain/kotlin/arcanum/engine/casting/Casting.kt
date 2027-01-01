@@ -180,14 +180,12 @@ internal object Casting {
         permitted?.first?.ability?.root?.let { KeptGrants.asProposed(recorder, snap, input.card, onStack, it, input.player) }
         var names = Bindings.EMPTY
         if (faceDown) names = names.with(FACE_DOWN, NamedValue.Option(alternative!!.second.keyword?.id ?: "morph"))
-        // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
-        if (way.fused) names = names.with(Plan.MODES_ASKED, NamedValue.Number(1))
         val c = Continuation.Announcing(input.player, Announced.Spell(onStack, way, permitted?.second?.mechanic as? arcanum.api.Mechanic.MayPlay,
             alternativeAsCast = alternative?.second,
             permissionKeyword = (permitted?.first?.ability as? arcanum.engine.view.AbilityOrigin.Expansion)?.root?.let { root ->
                 (snap.view[input.card]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.ability as? arcanum.api.Keyword)?.kind },
             cardAsThoughFlash = asThoughFlash), AnnounceStage.Modes,
-            Choices(names = names, modes = if (way.fused) listOf(0, 1) else emptyList(), from = o.zone))
+            Choices(names = names, from = o.zone))
         return advance(recorder, c, start)
     }
 
@@ -327,11 +325,9 @@ internal object Casting {
                 outsideSorceryTiming = true,
                 // khm chunk 01: "if this spell was foretold" (CR 702.143c)
                 marksAsCast = o.marks))?.let { recorder.record(it) }
-            // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
             return Continuation.Announcing(player, Announced.Spell(onStack, way, terms, byEffect = true, alternativeAsCast = offered.alternative),
                 AnnounceStage.Modes, if (faceDown) Choices(names = Bindings.EMPTY.with(FACE_DOWN, NamedValue.Option(offered.alternative?.keyword?.id ?: "morph")), from = o.zone)
-                    else if (!way.fused) Choices(from = o.zone)
-                    else Choices(names = Bindings.EMPTY.with(Plan.MODES_ASKED, NamedValue.Number(1)), modes = listOf(0, 1), from = o.zone))
+                    else Choices(from = o.zone))
                 .let { c -> if (assist == null) c else c.copy(choices = c.choices.copy(assist = assist)) }
         }
         // Of several, only those the spell can be cast in are offered (CR 601.2c, 601.2h, 608.2d): they can't take the choice back, and in another the spell wouldn't be cast

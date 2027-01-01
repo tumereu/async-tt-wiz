@@ -34,7 +34,7 @@ begin=$SECONDS; end=$((SECONDS + 10800))
 
 # What the build asks for, in GB, and its Kotlin daemon's heap. Large: whole suites, and anything that compiles the app,
 # the server or Wasm. Small: the Arcanum and shared modules' compiles, tools and chosen test classes.
-need=8 heap=5g suite=0 filtered=0 option=
+need=8 heap=6g suite=0 filtered=0 option=
 for a in "$@"; do
   if [ "$option" = --tests ]; then option=$a; continue; fi
   option=$a

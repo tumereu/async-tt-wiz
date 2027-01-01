@@ -236,7 +236,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     private fun delve(ability: Ability): Boolean = (ability as? Ability.Static)?.mechanics.orEmpty().any { it is Mechanic.PayManaBy && it.way == ManaPaymentWay.ExileFromGraveyard }
 
     /** Whether it has delve whatever leaves the battlefield, not from a permanent there ("Spells you cast have delve."). */
-    private val delvesOnItsOwn: Boolean by lazy { !isSpell || snap0Abilities().any { delve(it.ability) } || grantedByNextSpells().any(::delve) }
+    private val delvesOnItsOwn: Boolean by lazy { !isSpell || snap0Abilities().any { delve(it.ability) && it.origin.root !is AbilityOrigin.FromAbility } || grantedByNextSpells().any(::delve) }
 
     /** Whether [id], put into a graveyard for the cost, gets there and the spell still has delve then: tried alone on a copy of the game; true where a replacement asks something first. */
     private fun reachesGraveyard(id: ObjectId): Boolean {

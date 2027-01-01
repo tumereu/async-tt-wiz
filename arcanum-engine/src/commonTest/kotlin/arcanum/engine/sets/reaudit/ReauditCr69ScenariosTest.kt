@@ -19,6 +19,7 @@ import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.ScenarioPlayer
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.ltr.alternativeOf
+import arcanum.engine.sets.ltr.option
 import arcanum.engine.sets.ltr.playOut
 import arcanum.engine.state.NamedValue
 import arcanum.engine.state.TargetRef
@@ -112,7 +113,7 @@ class ReauditCr69ScenariosTest {
         lands(alice, "Island", 4)
         alice.hand(mimic)
         alice.casts(mimic)
-        playOut(ogre, may = copies)
+        if (copies) playOut(ogre) else playOut(may = false)
         option("+1/+1")
         playOut()
         assertEquals(null, pending)

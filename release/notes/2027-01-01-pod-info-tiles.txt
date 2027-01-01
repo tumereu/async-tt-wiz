@@ -1,0 +1,1 @@
+3: Pod info shows the draft's settings three per row on narrow phones too, as the pod setup does.

@@ -1952,6 +1952,11 @@ internal object Conditions {
         // trk chunk 08: "this spell is the first spell you've cast this game": judged as it is cast, counting itself (CR 601.2i)
         if (text == "this spell is the first spell you've cast this game")
             return Condition.AsCast(Condition.Compare(Value.SpellsCastThisGame(Players.You), arcanum.api.Comparison.Equal, Value.Fixed(1)))
+        // m13 chunk 02a: Vampire Nocturnus: "the top card of your library is black", "… is a creature card": whichever card is on top now (CR 611.3a), and
+        // no card at all is neither
+        M13.TOP_CARD_OF_YOUR_LIBRARY_IS.matchEntire(text)?.let { m ->
+            return Condition.ObjectMatches(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), Filters.searchedCard(m.groupValues[1]) ?: return@let)
+        }
         // akh chunk 06: Approach of the Second Sun: "this spell was cast from your hand and you've cast another spell named Approach of the Second Sun
         // this game" (another: besides this one, counted as its casting finished, CR 601.2i; one countered or cast from anywhere counts too)
         Akh.CAST_FROM_HAND_AND_ANOTHER_NAMED.matchEntire(text)?.let { m ->
@@ -2279,9 +2284,11 @@ internal object Conditions {
         }
         CARDS_IN_YOUR_GRAVEYARD.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
-            if (m.groupValues[2] == "a single") return Condition.PlayerExists(PlayerFilter.Where(Condition.Exists(ObjectFilter.And(listOf(
+            if (m.groupValues[2] == "a single graveyard") return Condition.PlayerExists(PlayerFilter.Where(Condition.Exists(ObjectFilter.And(listOf(
                 ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Tested)))), atLeast = n)), atLeast = 1)
-            return Condition.Exists(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), atLeast = n)
+            // m13 chunk 03a: Battle of Wits: "you have 200 or more cards in your library" (CR 401.1)
+            val zone = if (m.groupValues[2] == "your library") Zone.Library else Zone.Graveyard
+            return Condition.Exists(ObjectFilter.And(listOf(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.You))), atLeast = n)
         }
         CONTROL_N_OR_MORE.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
@@ -2599,7 +2606,7 @@ internal object Conditions {
     }
     // one chunk 09: also "you have nine or more cards in your graveyard"
     // thb chunk 06b: also "there are ten or more cards in a single graveyard" (any one player's, CR 404.1)
-    private val CARDS_IN_YOUR_GRAVEYARD = Regex("""(?:there are|you have) (\w+) or more cards in (your|a single) graveyard""")
+    private val CARDS_IN_YOUR_GRAVEYARD = Regex("""(?:there are|you have) (\w+) or more cards in (your graveyard|a single graveyard|your library)""")
     private val CONTROL_N_OR_MORE = Regex("""you control (\w+) or more (\w+)""")
     private val CONTROL_N_WITH_DIFFERENT_NAMES = Regex("""you control (\w+) or more (.+) with different (names|powers)""")
     // chunk 26

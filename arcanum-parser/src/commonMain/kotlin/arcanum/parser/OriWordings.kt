@@ -27,7 +27,8 @@ internal object Ori {
     // Psychic Rebuttal: "you may copy the spell countered this way."
     val IF_MAY_COPY_COUNTERED = Regex("""If (.+?), you may copy the spell countered this way\.""")
     // Talent of the Telepath: "You may cast an instant or sorcery spell from among them without paying its mana cost." (one, CR 608.2g)
-    val MAY_CAST_ONE_FROM_AMONG_FREE = Regex("""You may cast an? (.+?) spell from among them without paying its mana cost\.""")
+    // m13 chunk 02b: Mindclaw Shaman: "... from among those cards ..." (a revealed hand)
+    val MAY_CAST_ONE_FROM_AMONG_FREE = Regex("""You may cast an? (.+?) spell from among (?:them|those cards) without paying its mana cost\.""")
     // Ravaging Blaze: "[this] also deals X damage to that creature's controller."
     val ALSO_DEALS_TO_THAT_CONTROLLER = Regex("""(.+?)(?: also)? deals (\d+|X) damage to that (\w+)'s controller\.""")
     // Animist's Awakening: "untap those lands."

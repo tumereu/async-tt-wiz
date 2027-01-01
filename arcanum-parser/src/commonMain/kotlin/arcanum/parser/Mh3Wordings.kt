@@ -11,10 +11,11 @@ internal object Mh3 {
     /** "Exile up to one target …. If you do, …", "Exile target …. You may cast that card …": then a sentence about the exiled card. */
     val EXILE_THEN = Regex("""(Exile (?:up to one )?target [^.]+\.) ((?:If you do, |You may cast that card ).+)""")
     /** "As this creature enters, it becomes your choice of a 3/3 creature with flying, a 2/5 creature with vigilance, or …" (CR 614.12) */
-    val AS_ENTERS_BECOMES_YOUR_CHOICE = Regex("""As (.+) enters, it becomes your choice of (.+)\.""")
+    val AS_ENTERS_BECOMES_YOUR_CHOICE = Regex("""As (.+) enters, it becomes your choice of (.+?)( in addition to its other types)?\.""") // m13 chunk 03a: the ending
     /** The items of "A, B, or C". */
     val OR_LIST = Regex(""",? or |, """)
-    val CHOICE_PT_CREATURE_WITH = Regex("""an? (\d+)/(\d+) creature with (.+)""")
+    // m13 chunk 03a: Primal Clay: also "a 3/3 artifact creature", "a 1/6 Wall artifact creature with defender"
+    val CHOICE_PT_CREATURE_WITH = Regex("""an? (\d+)/(\d+) ((?:[A-Z]\w+ )*)(artifact )?creature(?: with (.+))?""")
     /** "You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast it." (blb; grn chunk 04: "… to cast
      * that spell."), "…, and you may spend colorless mana as though it were mana of any color to cast that spell." (CR 609.4b) */
     val MAY_CAST_REMAINS_EXILED_SPEND = Regex("""You may cast that card for as long as it remains exiled, and (mana of any type can be spent to cast (?:it|that spell)|you may spend (?:colorless )?mana as though it were mana of any color to cast that spell)\.""")

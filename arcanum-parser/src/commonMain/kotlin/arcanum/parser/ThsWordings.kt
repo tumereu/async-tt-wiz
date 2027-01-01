@@ -21,7 +21,8 @@ internal object Ths {
     // ths chunk 06b
     val EACH_PLAYER_RETURNS_ALL_TO_HAND = Regex("""Each player returns all (.+?) from their graveyard to their hand\.""")
     val EACH_PLAYER_TURNS_UP_THEN_PUTS = Regex("""Each player turns face up all cards they own exiled with (.+?), then puts all (.+? cards) among them onto the battlefield\.""")
-    val EXILE_OPPONENTS_HANDS_AND_GRAVEYARDS = Regex("""Exile all cards from all opponents' hands and graveyards\.""")
+    // m13 chunk 03a: also "from all hands and graveyards"
+    val EXILE_ALL_HANDS_AND_GRAVEYARDS = Regex("""Exile all cards from all (opponents' )?hands and graveyards\.""")
     val YOU_GAIN_LIFE_EQUAL_TO_THAT_CARDS_MANA_VALUE = Regex("""You gain life equal to (?:that card's|the card's|its) mana value\.""")
     val UP_TO_X_TARGETS_GAIN = Regex("""[Uu]p to X target (.+?) (?:each )?gain (.+) until end of turn\.""")
     val CONTROLLER_OF_TARGET_COPIES_IT = Regex("""The controller of target (.+?) copies it\. That player may choose new targets for the copy\.""")

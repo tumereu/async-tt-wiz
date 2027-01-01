@@ -119,7 +119,7 @@ internal object Khm {
     // khm chunk 08: The World Tree: "As long as you control six or more lands, lands you control have "{T}: Add one mana of any color."" (CR 611.3a)
     val AS_LONG_AS_LANDS_HAVE_QUOTED = Regex("""As long as (.+?), (lands you control) have "(.+)"""")
     // khm chunk 09: Koma: "Its activated abilities can't be activated this turn." (the object named before; mana abilities too, CR 602.5, 611.2a)
-    val ITS_ACTIVATED_ABILITIES_CANT_BE_ACTIVATED = Regex("""(?:Its|Their) activated abilities can't be activated (this turn|until your next turn)\.""")
+    val ITS_ACTIVATED_ABILITIES_CANT_BE_ACTIVATED = Regex("""(?:Its|Their) activated abilities can't be activated(?: (this turn|until your next turn))?\.""") // m13 chunk 03a: also for good, as a whole sentence
     // khm chunk 09: Open the Omenpaths: "Add two mana of any one color and two mana of any other color." (CR 105.1, 106.1)
     val ADD_MANA_ONE_COLOR_AND_ANOTHER = Regex("""Add (\w+) mana of any one color and (\w+) mana of any other color\.(?: Spend this mana only to (.+)\.)?""")
     // khm chunk 09: Skemfar Shadowsage, Basalt Ravager: "the greatest number of creatures you control that have a creature type in common" (CR 205.3m)

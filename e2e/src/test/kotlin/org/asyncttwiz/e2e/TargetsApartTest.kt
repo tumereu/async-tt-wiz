@@ -44,7 +44,9 @@ class TargetsApartTest : E2e() {
     @Test fun theTargetLiesApartAndItsArrowStaysWhileAliceResponds() {
         startGame(TestDeck("Pups and Flicks", listOf(TestCards.mountain to 10, TestCards.pup to 20, TestCards.flick to 10)),
             TestDeck("Flicks", listOf(TestCards.mountain to 20, TestCards.flick to 20)), aliceSettings = PlaySettings(mode = ResponseMode.Normal),
-            deal = { a, b -> hand(a).count { it == "Ash Pup" } >= 3 && "Ember Flick" in hand(a) && "Ember Flick" in hand(b) })
+            deal = { a, b -> hand(a).count { it == "Ash Pup" } >= 3 && "Ember Flick" in hand(a) &&
+                // One Flick he casts, one he could respond with: his Quick stops at Alice's response, which stays on the Stack to be looked at
+                hand(b).count { it == "Ember Flick" } >= 2 })
         bothOpen()
         bothKeep(bobAway = false)
         for (n in 1..3) {
@@ -84,7 +86,8 @@ class TargetsApartTest : E2e() {
             "Bob's arrow while Alice picks: ${alice.screen()}")
         // She picks Bob's life square: her Flick goes on the Stack over his, and once it is the top entry its own arrow shows
         alice.node(hasContentDescription("${bob.name}, life", substring = true)).performClick()
-        waitUntil("Alice's Flick on the Stack, its arrow at Bob", along = listOf(bob)) {
+        // Bob doesn't play along: that would let her Flick resolve before its arrow is looked at
+        waitUntil("Alice's Flick on the Stack, its arrow at Bob") {
             alice.state.stack.size == 2 && description(alice, "stack-target-arrows") == "Targets of the top Stack entry: ${bob.name}"
         }
         assertTrue(alice.leaks.leaks.isEmpty() && bob.leaks.leaks.isEmpty(), "${alice.leaks.leaks} ${bob.leaks.leaks}")

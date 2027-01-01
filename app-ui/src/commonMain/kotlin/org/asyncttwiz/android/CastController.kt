@@ -330,6 +330,10 @@ class CastController(
     private fun opening(cardId: String, text: String?) {
         session = nextSession()
         starting = cardId; startedAt = takeBacks(); startedRewinds = rewinds()
+        // Problem report G9GAL7: the board and the take-backs a cast began on, and who could act there
+        val play = current()
+        AppLog.info("cast", "Cast session $session of ${play?.let { cardName(it, cardId) } ?: cardId} ($cardId) begins on ${play?.let(::place) ?: "no board"}; " +
+            "take-backs $startedAt, rewinds $startedRewinds")
         hidden = false
         abilityText = text
     }
@@ -1055,7 +1059,7 @@ class CastController(
     /** I-D56 step C: sends a complete cast's own inputs on the board the player acts on now (worked out again when it
      * moved on meanwhile); the device shows it at once (its own pending event). */
     private fun sendEngine(planned: CastAnswer.Engine, ready: CastShown): Boolean {
-        val play = current() ?: run { showReady(ready); fail(CANT_ACT); return false }
+        val play = current() ?: return unsent(ready)
         if (play.board !== ready.board) {
             starting = null
             return step(CastOp.Replan(autotap), play, ready.version)
@@ -1071,6 +1075,25 @@ class CastController(
         fail(held?.let(::waitToCatchUp))
         return false
     }
+
+    /**
+     * The complete cast [ready] can't go out: the player can't act now. STK-210 (problem report G9GAL7; owner, 2027-01-01): where the game
+     * went back since it began (the other player's undo arrived while it was worked out), it is dropped as an open one is ([follow]); else it
+     * stays open, ready.
+     */
+    private fun unsent(ready: CastShown): Boolean {
+        val back = rewinds() != startedRewinds
+        AppLog.warn("cast", "Cast of ${cardName(ready.play, ready.cardId)} (session $session, worked out on ${place(ready.play)}) can't be sent: the player " +
+            "can't act now; take-backs $startedAt → ${takeBacks()}, rewinds $startedRewinds → ${rewinds()} (${lastTakeBack().ifEmpty { "none" }}): " +
+            if (back) "dropped, the game went back" else "kept open")
+        if (back) { drop(TABLE_CHANGED); return false }
+        showReady(ready); fail(CANT_ACT)
+        return false
+    }
+
+    /** Where [play] is, for the log: its board's number, turn and step, who holds priority and the Stack's size. */
+    private fun place(play: TableBoard): String = "board ${play.values?.number}" + (play.engine?.state?.let { s ->
+        " (turn ${s.turn.number} ${s.turn.step}, priority ${s.priority.holder?.value?.take(8)}, stack ${s.stack.size})" } ?: "")
 
     /** [done] (complete) shown ready to cast, after a send that couldn't go out yet. */
     private fun showReady(done: CastShown) {

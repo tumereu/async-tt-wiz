@@ -387,6 +387,43 @@ class EngineHandCastsTest {
         assertTrue(later.ways[1].affordable)
     }
 
+    // ZON-080, ZON-108, ZON-112, CR 118.9b (owner, 2026-12-31): where cycling may be paid with {0}, each cost is a chip, its own first, whichever can be
+    // done; one that costs no mana says its words beside "Cycling {0}"
+    @Test fun aFreeCyclingCostIsAChipOfItsOwn() {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, cards.invent("Ways Vantage", "{5}{U}", "Enchantment", "You may pay {0} rather than pay cycling costs."))
+        val (musing) = table.put(alice, Zone.Hand, cards.invent("Ember Musing", "{3}{R}", "Sorcery", "Draw two cards.\nCycling {1}"))
+        val (leech) = table.put(alice, Zone.Hand, cards.invent("Ways Leech", "{3}{B}", "Creature — Leech", "Cycling—Pay 2 life.", "2/2"))
+        fun shown(card: String) = assertNotNull(chips(card)).chips.map { Triple(it.name, it.cost, it.affordable) }
+        assertEquals(listOf(Triple("Cast", "{3}{R}", false), Triple("Cycling", "{1}", false), Triple("Cycling", "{0}", true)), shown(musing))
+        assertEquals(listOf(Triple("Cast", "{3}{B}", false), Triple("Cycling—Pay 2 life", null, true), Triple("Cycling", "{0}", true)), shown(leech))
+        assertEquals(CardPlay.Refusal.Mana, assertNotNull(chips(musing)).chips[1].refused?.refusal)
+        // Each says its cost in words too: a chip's details, a menu row
+        assertEquals(listOf(null, "Cycling {1}", "Cycling {0}"), assertNotNull(chips(musing)).chips.map { it.text })
+        assertEquals(listOf(null, "Cycling—Pay 2 life", "Cycling {0}"), assertNotNull(chips(leech)).chips.map { it.text })
+        table.put(alice, Zone.Battlefield, "Mountain")
+        assertEquals(listOf(Triple("Cast", "{3}{R}", false), Triple("Cycling", "{1}", true), Triple("Cycling", "{0}", true)), shown(musing))
+        // The {0} chip cycles at once, nothing asked or tapped
+        val state = table.state()
+        val flow = CastFlow.start(table.source(state), alice, assertNotNull(chips(musing)).chips[2].input, CastFlow.Seeds(table::seed))
+        assertNull(flow.pending)
+        assertEquals(1, flow.state.stack.size)
+    }
+
+    // ZON-112, ZON-107, TBL-252, CR 116.2a (owner, 2026-12-31): a land in the graveyard she may play that can't enter keeps its greyed Play chip, saying
+    // so; a double-faced card castable as a creature has it beside its live Cast
+    @Test fun aLandThatCantEnterKeepsItsGreyedPlay() {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, cards.invent("Ways Digger", "{2}{G}", "Creature — Badger", "You may play lands from your graveyard.", "2/3"))
+        table.put(table.bob, Zone.Battlefield, cards.invent("Ways Turnkey", "{2}", "Artifact Creature — Golem", "Permanent cards in graveyards can't enter the battlefield.", "2/1"))
+        val (forest) = table.put(alice, Zone.Graveyard, "Forest")
+        fun shown(card: String) = assertNotNull(chips(card)).chips.map { Triple(it.name, it.affordable, it.refused?.refusal) }
+        assertEquals(listOf(Triple("Play", false, CardPlay.Refusal.CantEnter)), shown(forest))
+        assertEquals(CardPlay.Refusal.CantEnter, assertNotNull(chips(forest)).refused?.refusal)
+        val (hand) = table.put(alice, Zone.Hand, "Forest")
+        assertEquals(listOf(Triple("Play", true, null)), shown(hand), "the hand's land isn't barred")
+    }
+
     // ZON-080, ZON-108 (batch B 2026-11-06): a split card's fused halves show as a chip even while they can't be cast (greyed)
     @Test fun fusedHalvesShowGreyed() {
         val fuse = "Fuse (You may cast one or both halves of this card from your hand.)"

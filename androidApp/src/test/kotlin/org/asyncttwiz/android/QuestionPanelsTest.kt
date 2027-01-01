@@ -495,9 +495,11 @@ class QuestionPanelsTest {
         val q = show(Decision.Divide(id("divide"), kit.me, null, 4, listOf(spark, cub), 0, suggested = listOf(Share(spark, 3), Share(cub, 1)),
             most = listOf(Share(spark, 3), Share(cub, 2)), prompt = "How much of the damage from each source is prevented? 4 in all."), null,
             withSource = false, slot = slot)
+        // Owner, 2026-12-31: titled by what is divided
+        compose.onNodeWithText("Divide 4 prevented damage").assertExists()
         compose.onNodeWithText("How much of the damage from each source is prevented? 4 in all.").assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/questions/divide-shield.png",
-            "Dividing what a shield prevents: the panel is titled \"Divide 4\", asks how much of the damage from each source is prevented, and has a row for Storm Spark with 3 and one for Ember Cub with 1, each with − and +.")
+            "Dividing what a shield prevents: the panel is titled \"Divide 4 prevented damage\", asks how much of the damage from each source is prevented, and has a row for Storm Spark with 3 and one for Ember Cub with 1, each with − and +.")
         compose.onNodeWithContentDescription("Value 1").performClick()
         compose.onNodeWithContentDescription("Number").performTextReplacement("3")
         compose.waitForIdle()

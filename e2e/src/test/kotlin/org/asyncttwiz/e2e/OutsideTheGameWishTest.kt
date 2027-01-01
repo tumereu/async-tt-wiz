@@ -10,6 +10,7 @@ import org.asyncttwiz.android.HandRow
 import org.asyncttwiz.protocol.Fault
 import org.asyncttwiz.protocol.Faults
 import org.asyncttwiz.protocol.PlayCard
+import org.asyncttwiz.protocol.game.ResponseMode
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -80,17 +81,17 @@ class OutsideTheGameWishTest : E2e() {
         }
         assertFalse(bob.shows(hasContentDescription("Ember Comet", substring = true)), "Bob isn't shown the Comet: ${bob.screen()}")
         val comet = alice.named(alice.state.player(alice.me).outside, "Ember Comet").single()
-        val stacked = Collections.synchronizedMap(HashMap<String, PlayCard>())
-        everyRun += {
-            for (p in listOf(alice, bob)) p.game?.shown?.board?.board?.let { board ->
-                CombatStackPresentation.stack(board, 28f, 40f).visible.firstOrNull()?.card?.takeIf { it.id == atw(comet) }?.let { stacked[p.id] = it } }
-        }
+        // In the Control response mode her own spell waits on the Stack for her to resolve it
+        alice.game!!.settings(alice.shown.settings.copy(mode = ResponseMode.FullControl))
+        waitUntil("Alice in Control", along = listOf(bob)) { alice.engine { device.settings.mode } == ResponseMode.FullControl && alice.settled(this) }
         alice.described(inRow).performClick()
         waitUntil("the Comet raised in her hand row") { alice.raisedInHand() == "Ember Comet" && alice.settled(this) }
         alice.described(inRow).performClick()
-        waitUntil("the Comet drawn on both Stacks, face up with its own card data") {
-            if (alice.stepArrow() == "Resolve" || alice.stepArrow() == "Pass") alice.once { alice.tap(alice.stepArrow()!!) }
-            listOf(alice, bob).all { p -> stacked[p.id]?.let { it.definition == TestCards.comet.digest && !it.covered } == true }
+        fun stacked(p: E2ePlayer): PlayCard? = p.game?.shown?.board?.board?.let { board ->
+            CombatStackPresentation.stack(board, 28f, 40f).visible.singleOrNull()?.card?.takeIf { it.id == atw(comet) } }
+        waitUntil("the Comet drawn on both Stacks, face up with its own card data", along = listOf(bob)) {
+            listOf(alice, bob).all { p -> stacked(p)?.let { it.definition == TestCards.comet.digest && !it.covered } == true &&
+                p.shows(hasContentDescription("Projection, Ember Comet", substring = true)) }
         }
         waitUntil("the Comet resolved", along = listOf(bob)) {
             if (alice.stepArrow() == "Resolve" || alice.stepArrow() == "Pass") alice.once { alice.tap(alice.stepArrow()!!) }

@@ -96,7 +96,7 @@ class OutsideCardsScreenshotTest {
         captureShot("$SCREENSHOTS/outside-cards/hand-row.png", "An Ember Rift lets Alice play a card from outside the game this turn: the three cards of her " +
             "deck's Side and Maybe are at the right end of her hand row, after the thin divider, each with a badge (an arrow leaving a box) in its top-right " +
             "corner; she tapped Opal Twin, which is raised with its Cast chip.")
-        // STK-044: in the Control response mode her own spell waits on the Stack
+        // In the Control response mode her own spell waits on the Stack
         kit.alice.settings(PlaySettings(mode = ResponseMode.FullControl))
         kit.scenario.confirmStops[kit.f.a] = false
         assertTrue(kit.toolkit.hand.chip(0), "the chip")

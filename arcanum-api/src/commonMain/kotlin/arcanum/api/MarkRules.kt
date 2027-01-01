@@ -51,6 +51,7 @@ sealed interface MarkPermission {
  * @property clears when it goes, besides its object leaving [zones]; empty: only then.
  * @property permission what it lets be cast from exile; null: nothing.
  * @property recordsTurn whether the turn it was gained is kept on the object: [permission]'s "after the turn".
+ * @property onlyOnce whether an object that has it can't be given it again (CR 701.60d, 723.3a): not a choice a player can make for it (CR 608.2d).
  */
 data class MarkRule(
     val name: String,
@@ -59,6 +60,8 @@ data class MarkRule(
     val clears: Set<MarkClear> = emptySet(),
     val permission: MarkPermission? = null,
     val recordsTurn: Boolean = false,
+    // cr 67
+    val onlyOnce: Boolean = false,
 )
 
 /**
@@ -80,7 +83,7 @@ object MarkRules {
     // CR 701.60a, c
     private val SUSPECTED = MarkRule("suspected", PERMANENT, abilities = listOf(Keyword.Menace,
         Ability.Static(listOf(Mechanic.CantBlock(ObjectFilter.Any)), affects = Affected.Objects(Objects.Self))),
-        clears = setOf(MarkClear.ByEffect))
+        clears = setOf(MarkClear.ByEffect), onlyOnce = true)
     // CR 702.171b
     private val SADDLED = MarkRule("saddled", PERMANENT, clears = setOf(MarkClear.EndOfTurn))
     // CR 720.3b
@@ -90,7 +93,7 @@ object MarkRules {
     // CR 701.40a
     private val MANIFESTED = MarkRule("manifested", PERMANENT, clears = setOf(MarkClear.TurnedFaceUp))
     // CR 723.3a–c
-    private val PREPARED = MarkRule("prepared", PERMANENT, clears = setOf(MarkClear.ByEffect, MarkClear.ItsCopyCast), permission = MarkPermission.CastCopy)
+    private val PREPARED = MarkRule("prepared", PERMANENT, clears = setOf(MarkClear.ByEffect, MarkClear.ItsCopyCast), permission = MarkPermission.CastCopy, onlyOnce = true)
     // CR 701.64b
     private val HARNESSED = MarkRule("harnessed", PERMANENT)
     // CR 702.185b: only a label: the permission to cast it comes from the warp ability's delayed trigger (702.185a)

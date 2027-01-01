@@ -703,7 +703,8 @@ object KeywordExpansions {
             val land = Objects.Target(action.slot)
             val returned = Objects.EventObject(EventRole.After)
             listOf(
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Creature)),
+                // cr 67: "a 0/0 land creature": it stays a land even when it was one only for a while
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Land, CardType.Creature)),
                     Mechanic.SetPowerToughness(Value.Fixed(0), Value.Fixed(0)), Mechanic.GainAbilities(listOf(Keyword.Haste))),
                     Affected.Objects(land), Duration.Indefinitely)),
                 Step.Do(Effect.PutCounters(land, CounterKind.PowerToughness(1, 1), action.amount)),

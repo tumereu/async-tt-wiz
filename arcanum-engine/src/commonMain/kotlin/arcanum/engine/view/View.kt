@@ -256,3 +256,13 @@ sealed interface AbilityOrigin {
             else -> this
         }
 }
+
+// cr 67
+/** What gave the ability of this origin to the object that has it, another object's ability or an effect, the same for every ability it gives; null for an
+ * ability of the object's own text. */
+internal val AbilityOrigin.givenBy: String? get() = when (this) {
+    is AbilityOrigin.FromEffect -> "e:${effect.value}"
+    is AbilityOrigin.FromAbility -> "g:$source/${by.key}"
+    is AbilityOrigin.Expansion -> keyword.givenBy
+    else -> null
+}

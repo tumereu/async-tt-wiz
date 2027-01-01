@@ -12949,6 +12949,9 @@ internal class Sentences(
         // CR 602.5, 611.2a)
         Khm.ITS_ACTIVATED_ABILITIES_CANT_BE_ACTIVATED.matchEntire(sentence)?.let { m ->
             // m13 chunk 03a: Xathrid Gorgon: no duration, so for as long as it stays (CR 611.2a), of the target named before; never this object
+            // m13 fixes 1: only as a sentence of its own: as the second half of one ("Until your next turn, up to one target creature gets -3/-0 and its
+            // activated abilities can't be activated.", Dovin Baan) that sentence's duration is its too, which the rules of the whole sentence read
+            if (m.groupValues[1].isEmpty() && context.sentence?.contains(sentence) != true) return@let
             val objects = (if (m.groupValues[1].isEmpty()) gtcSubject("It", context)?.takeIf { it != Objects.Self } else context.it) ?: return@let
             val duration = when (m.groupValues[1]) {
                 "" -> arcanum.api.Duration.Indefinitely

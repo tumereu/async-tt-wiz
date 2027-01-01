@@ -68,10 +68,10 @@ class M13Chunk03bLibrariesAndLifeScenariosTest {
         alice.life = 3
         bob.life = 7
         alice.hand(wurm)
+        carol.hand(strike, strike)
         alice.castsWithoutCosts(wurm)
         resolveAll()
         expect { alice.life shouldBe 7 }
-        carol.hand(strike, strike)
         carol.castsWithoutCosts(strike, target = "alice")
         resolveAll()
         carol.castsWithoutCosts(strike, target = "bob")

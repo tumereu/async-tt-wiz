@@ -131,8 +131,8 @@ class M13Chunk03aFormsAndSweepsScenariosTest {
     fun aCreatureBecomingACopyOfLoamHasTheChosenForm() = scenario(players = 3) {
         bob.battlefield(Plain.bear)
         carol.battlefield(Plain.flyer)
-        loamAs("a 1/6")
         alice.hand(mimicry)
+        loamAs("a 1/6")
         alice.castsWithoutCosts(mimicry, target = loam)
         resolveAll()
         assertNull(pending)
@@ -152,8 +152,8 @@ class M13Chunk03aFormsAndSweepsScenariosTest {
     // replace the copied ones, its types and abilities are added
     @Test
     fun aCopyOfLoamThatEntersChoosesItsOwnForm() = scenario(players = 3) {
-        loamAs("a 2/2")
         bob.hand(borrower)
+        loamAs("a 2/2")
         bob.castsWithoutCosts(borrower)
         resolveAll()
         playOut(loam, options = listOf("a 1/6"))

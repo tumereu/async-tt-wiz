@@ -112,6 +112,18 @@ class M13Chunk03aFormsAndSweepsTest {
     private fun forGood(vararg mechanics: Mechanic): Step =
         doing(Effect.ApplyMechanics(mechanics.toList(), Affected.Objects(target("creature")), Duration.Indefinitely))
 
+    // CR 611.2a, 602.5: a duration that begins the sentence is both halves' ("Its activated abilities can't be activated." of its own, above, has none)
+    @Test
+    fun dullingEdict() = card(
+        name = "Dulling Edict",
+        cost = "{1}{W}",
+        type = "Sorcery",
+        text = "Until your next turn, target creature gets -2/-0 and its activated abilities can't be activated.",
+    ) parsesTo abilities(
+        spell(doing(Effect.ApplyMechanics(listOf(pt(-2, 0), Mechanic.CantBeActivated(manaAbilities = true)), Affected.Objects(target("creature")),
+            Duration.UntilYourNextTurn)), targets = listOf(slot("creature", creature))),
+    )
+
     // CR 611.2c, 608.2h, 613.4c: every creature, for the Swamps of the spell's controller only
     @Test
     fun witherTheField() {

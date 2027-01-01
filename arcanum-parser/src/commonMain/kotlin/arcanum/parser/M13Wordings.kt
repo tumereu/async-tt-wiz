@@ -27,4 +27,7 @@ internal object M13 {
     val COMMA_AND_LIST = Regex(""", (?:and )?""")
     // m13 chunk 03b: Mwonvuli Beast Tracker: "search your library for a creature card with … and reveal it. Shuffle and put that card on top."
     val SEARCH_AND_REVEAL_SHUFFLE_TO_TOP = Regex("""[Ss]earch your library for (an? [^.]+?) and reveal it\. Shuffle and put (?:that card|it) on top\.""")
+
+    // m13 sweep: "[A], then [B] if [condition]."
+    val THEN_ONE_IF = Regex("""((?:(?! if )[^"])+?), then ([^",]+ if (?!able\b|possible\b)[^",]+\.)""")
 }

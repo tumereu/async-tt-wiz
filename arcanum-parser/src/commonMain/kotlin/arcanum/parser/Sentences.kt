@@ -4909,6 +4909,10 @@ internal class Sentences(
             // the trigger's object put in its place once the ability is read (itsOfTheTriggerObject, CR 603.10a, 608.2c)
             else if (event != null && triggerAboutOther(event) && w.groupValues[1] in ITS_NUMBERS)
                 Value.Of(ITS_NUMBERS.getValue(w.groupValues[1]), Objects.Self, arcanum.api.Combine.Single)
+            // m13 sweep: "Equipped creature gets +X/+0 until end of turn, where X is its toughness.": the creature's (CR 608.2c), never the Equipment's or Aura's
+            else if ((event == null || !triggerAboutOther(event)) && w.groupValues[1] in ITS_NUMBERS && !TARGET_WORD.containsMatchIn(text.substring(0, w.range.first)) &&
+                namesOnlyAttached(text.substring(0, w.range.first).substringAfterLast(". ")))
+                Value.Of(ITS_NUMBERS.getValue(w.groupValues[1]), Objects.AttachedTo(Objects.Self), arcanum.api.Combine.Single)
             // akh chunk 03: Onward // Victory "Target creature gets +X/+0 until end of turn, where X is its power." (a spell or activated ability):
             // "its" is the target the sentence begins with, not this object, its power as it resolves (CR 608.2h): left to IT_NUMBER below
             else if (event == null && w.groupValues[1] in ITS_NUMBERS && Akh.TARGET_SUBJECT_BEFORE_WHERE_X.containsMatchIn(text.substring(0, w.range.first))) null
@@ -5407,6 +5411,8 @@ internal class Sentences(
                     // creature enters, target creature you control gets +1/+1 until end of turn. You may put a -1/-1 counter on it.", CR 608.2c)
                     if (parsed != null && context.it == itBefore && context.targets.size == targetsFrom + 1 && self.none { sentence.contains(it, ignoreCase = true) } &&
                         (itBefore is Objects.EventObject || itBefore == Objects.Self)) context.targetInSelfTrigger()?.let { context.it = it }
+                    // m13 sweep: "Untap equipped creature. It gains first strike until end of turn.": the creature that sentence is about, not this Equipment or Aura
+                    if (parsed != null && context.it == itBefore && nextIt != null && steps.drop(stepsFrom).none { (it as? Step.Do)?.effect is Effect.Move }) attachedNamed(sentence, context, targetsFrom)?.let { context.it = it }
                     if (itNumber != null && itX == null && X_WORD.containsMatchIn(sentence))
                         itX = Value.Of(itNumber.second, itReferent(itNumber.first, steps, context)?.let { pickedReferent(it, itNumber.first, steps, context) }
                             ?: (if (itNumber.first == "creature" || itNumber.first == "permanent") sacrificedReferent(steps) else null) ?: return null,
@@ -16009,6 +16015,32 @@ internal class Sentences(
     private fun effect(sentence: String, context: Context): List<Step>? {
         // soi sweep: a trigger's "draw a card and reveal it" too: before the reader of two halves takes "it" for the trigger's object
         if (sentence == "Draw a card and reveal it.") attempt(context) { dmrEffect(sentence, context) }?.let { return it }
+        // m13 sweep: "Scry 1, then draw a card if you control a Goblin.": an "if" at the end of the last instruction is about that one only, asked
+        // after the instructions before it (CR 608.2c)
+        M13.THEN_ONE_IF.matchEntire(sentence)?.let { m -> attempt(context) { thenEffect(m, context) }?.let { return it } }
+        return sentenceEffect(sentence, context)?.let { steps -> leadingDuration(sentence)?.let { lastingAsLongAsTheRest(steps, it) } ?: steps }
+    }
+
+    /** m13 sweep: the duration a sentence begins with ("Until end of turn, ..."), which holds for everything it says (CR 611.2a). */
+    private fun leadingDuration(sentence: String): arcanum.api.Duration? = when {
+        sentence.startsWith("Until end of turn, ") -> arcanum.api.Duration.EndOfTurn
+        sentence.startsWith("Until your next turn, ") -> arcanum.api.Duration.UntilYourNextTurn
+        sentence.startsWith("Until the end of your next turn, ") -> arcanum.api.Duration.UntilEndOfYourNextTurn
+        else -> null
+    }
+
+    /** m13 sweep: [steps] of a sentence beginning with [duration]: a part read on its own ("... and that creature gains haste.") says none and was read as
+     * lasting for good; it lasts that long too. */
+    private fun lastingAsLongAsTheRest(steps: List<Step>, duration: arcanum.api.Duration): List<Step> = steps.map { step ->
+        when (step) {
+            is Step.Do -> (step.effect as? Effect.ApplyMechanics)?.takeIf { it.duration == arcanum.api.Duration.Indefinitely }?.let { Step.Do(it.copy(duration = duration)) } ?: step
+            is Step.If -> step.copy(then = lastingAsLongAsTheRest(step.then, duration), otherwise = lastingAsLongAsTheRest(step.otherwise, duration))
+            is Step.May -> step.copy(steps = lastingAsLongAsTheRest(step.steps, duration))
+            else -> step
+        }
+    }
+
+    private fun sentenceEffect(sentence: String, context: Context): List<Step>? {
         return attempt(context) { effectRules(sentence, context) }
             ?: attempt(context) { fraEffect(sentence, context) }
             ?: attempt(context) { sosLateEffect(sentence, context) } /* sos */
@@ -18375,29 +18407,7 @@ internal class Sentences(
             }
         }
         // "[A], then [B].": tried last, after the wordings that contain ", then" themselves.
-        THEN.matchEntire(sentence)?.let { m ->
-            val targetsBefore = context.targets.size
-            // mkm chunk 02: "you gain 2 life, surveil 2, then investigate" (a list: "[A], [B], then [C]")
-            val first = effect(m.groupValues[1] + ".", context) ?: listOfEffects(m.groupValues[1], context) ?: return null
-            // thb fixes: "Exile another target creature, then put a +1/+1 counter on it": a target the first part moves to a public zone is
-            // found there by the rest of the effect (CR 400.7j), so "it" is the card it became, not the target left behind nor a trigger's
-            // object (CR 608.2c); bound only when the second part names it
-            movedTargetThen(first, targetsBefore, m.groupValues[2], context)?.let { return it }
-            // dtk sweep: "manifest the top card of your library, then attach this Equipment to that creature": the one just put there (CR 608.2c)
-            val saysIt = IT_WORD.find(m.groupValues[2])?.range?.first?.let { at -> self.none { m.groupValues[2].substring(0, at).contains(it, ignoreCase = true) } } == true
-            if (namesPut(m.groupValues[2]) || saysIt && first.lastOrNull()?.let(::manifestsOne) == true) putThere(first, 0, context, targetsBefore)?.let { (named, bound) ->
-                val (it, that, manifested) = Triple(context.it, context.that, context.manifested)
-                context.it = bound; context.that = bound; context.manifested = bound
-                try { effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context)?.let { second -> return named + second } }
-                finally { if (context.it == bound) context.it = it; context.that = that; context.manifested = manifested }
-            }
-            // woe chunk 02: the second part may change the first ("return it to the battlefield …, then create a Role token attached to it")
-            modify(m.groupValues[2].replaceFirstChar { it.uppercase() }, first, context)?.let { return it }
-            // mom chunk 07: "Each opponent discards three cards, then mills three cards.": a half that is only a verb phrase keeps the subject
-            val subject = Fdn.PLAYER_SUBJECT.find(m.groupValues[1])?.value?.takeIf { Fdn.VERB_PHRASE.containsMatchIn(m.groupValues[2]) }
-            val second = effect(if (subject != null) "$subject ${m.groupValues[2]}" else m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return null
-            return first + second
-        }
+        THEN.matchEntire(sentence)?.let { m -> return thenEffect(m, context) }
         // snc chunk 07: "Each opponent sacrifices a creature of their choice, discards a card, and loses 4 life.": three verb phrases of one
         // subject, in the order written (CR 608.2c), read as "[A] and [B] and [C]"
         if (Fdn.PLAYER_SUBJECT.containsMatchIn(sentence)) Snc.VERB_LIST_OF_ONE_SUBJECT.matchEntire(sentence)?.let { m ->
@@ -18420,10 +18430,12 @@ internal class Sentences(
                 // in the second half is this creature, named last before it (CR 608.2c, the rules of English)
                 val outer = context.it
                 val selfLast = self.any { s -> sentence.substring(0, at).endsWith(" $s") }
-                if (selfLast) context.it = Objects.Self
+                // m13 sweep: "equipped creature gets +1/+1 and it gains trample": likewise the equipped or enchanted creature
+                val named = if (selfLast) Objects.Self else if (first == null) null else attachedNamed(sentence.substring(0, at), context, targets)
+                if (named != null) context.it = named
                 val second = first?.let { effect(if (subject != null) "$subject $rest" else rest.replaceFirstChar { it.uppercase() }, context) }
                 // what the second half named itself ("exile the top card of your library": "that card" afterwards) stays
-                if (selfLast && context.it == Objects.Self) context.it = outer
+                if (named != null && context.it == named) context.it = outer
                 if (first != null && second != null) return first + second
                 // war chunk 01: "… deals 4 damage to target creature and you gain life equal to the damage dealt this way.": a second half
                 // that changes the first, as after ", then" (CR 608.2c); tried only when it is no effect of its own
@@ -18437,6 +18449,51 @@ internal class Sentences(
         }
         return null
     }
+
+    /** "[A], then [B].": [m]'s two parts, in that order (CR 608.2c). */
+    private fun thenEffect(m: MatchResult, context: Context): List<Step>? {
+        val targetsBefore = context.targets.size
+        // mkm chunk 02: "you gain 2 life, surveil 2, then investigate" (a list: "[A], [B], then [C]")
+        val first = effect(m.groupValues[1] + ".", context) ?: listOfEffects(m.groupValues[1], context) ?: return null
+        // thb fixes: "Exile another target creature, then put a +1/+1 counter on it": a target the first part moves to a public zone is
+        // found there by the rest of the effect (CR 400.7j), so "it" is the card it became, not the target left behind nor a trigger's
+        // object (CR 608.2c); bound only when the second part names it
+        movedTargetThen(first, targetsBefore, m.groupValues[2], context)?.let { return it }
+        // dtk sweep: "manifest the top card of your library, then attach this Equipment to that creature": the one just put there (CR 608.2c)
+        val saysIt = IT_WORD.find(m.groupValues[2])?.range?.first?.let { at -> self.none { m.groupValues[2].substring(0, at).contains(it, ignoreCase = true) } } == true
+        if (namesPut(m.groupValues[2]) || saysIt && first.lastOrNull()?.let(::manifestsOne) == true) putThere(first, 0, context, targetsBefore)?.let { (named, bound) ->
+            val (it, that, manifested) = Triple(context.it, context.that, context.manifested)
+            context.it = bound; context.that = bound; context.manifested = bound
+            try { effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context)?.let { second -> return named + second } }
+            finally { if (context.it == bound) context.it = it; context.that = that; context.manifested = manifested }
+        }
+        // m13 sweep: "Put a +1/+1 counter on equipped creature, then it gains trample until end of turn."
+        val attached = attachedNamed(m.groupValues[1], context, targetsBefore)
+        val outer = context.it
+        if (attached != null) context.it = attached
+        try {
+            // woe chunk 02: the second part may change the first ("return it to the battlefield …, then create a Role token attached to it")
+            modify(m.groupValues[2].replaceFirstChar { it.uppercase() }, first, context)?.let { return it }
+            // mom chunk 07: "Each opponent discards three cards, then mills three cards.": a half that is only a verb phrase keeps the subject
+            val subject = Fdn.PLAYER_SUBJECT.find(m.groupValues[1])?.value?.takeIf { Fdn.VERB_PHRASE.containsMatchIn(m.groupValues[2]) }
+            val second = effect(if (subject != null) "$subject ${m.groupValues[2]}" else m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return null
+            return first + second
+        } finally { if (attached != null && context.it == attached) context.it = outer }
+    }
+
+    /** m13 sweep: the equipped or enchanted creature, when it is the one object [text] names, so that an "it" after it is that creature (CR 608.2c) and not this
+     * Equipment or Aura: in an ability of its own and in a trigger about itself; [targetsFrom]: how many targets were named before [text]. */
+    private fun attachedNamed(text: String, context: Context, targetsFrom: Int): Objects? {
+        val aboutSelf = when (val event = context.event) {
+            null -> context.it == null || context.it == Objects.Self
+            else -> context.it == Objects.Self || event is EventPattern.ZoneChange && event.objects == ObjectFilter.Is(Objects.Self) && context.it is Objects.EventObject
+        }
+        return Objects.AttachedTo(Objects.Self).takeIf { aboutSelf && context.targets.size == targetsFrom && namesOnlyAttached(text) }
+    }
+
+    /** m13 sweep: whether [text] names the equipped or enchanted creature and neither a target, this object nor an "it". */
+    private fun namesOnlyAttached(text: String): Boolean = !isSpell && Ltr.NAMES_ATTACHED.containsMatchIn(text) && !TARGET_WORD.containsMatchIn(text) &&
+        !IT_WORD.containsMatchIn(text) && self.none { text.contains(it, ignoreCase = true) }
 
     /** thb fixes: "[move target X to a public zone], then [B]" where [B] says "it" or "that card": [first] with the moved card bound
      * ("exiled"/"moved") and [B] read with "it" meaning that card (CR 400.7j, 608.2c); null when [first] doesn't end so (moving a target

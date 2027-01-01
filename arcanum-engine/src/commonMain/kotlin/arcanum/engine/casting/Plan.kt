@@ -45,6 +45,12 @@ import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.givenBy
 import arcanum.engine.view.AppliedMechanic
 import arcanum.engine.view.Layers
+import arcanum.engine.view.keywordOf
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** What a cast or activation asks next (CR 601.2b–h), in rules order. */
 internal sealed interface Question {
@@ -75,7 +81,7 @@ internal sealed interface Question {
         is AssistPay -> "AssistPay"
     }
 
-    /** [splice]: the card spliced onto the spell whose text has these modes (CR 702.47b); null for its own. */
+    /** [splice]: the card spliced onto the spell whose text has these modes (CR 702.47b), the spell itself for a fused one's right half (CR 702.102d); null for its own. */
     data class Modes(val modes: arcanum.api.Modes, val splice: ObjectId? = null) : Question { override val stage get() = AnnounceStage.Modes }
     data class OptionalCost(val key: String, val mechanic: Mechanic.AdditionalCost) : Question { override val stage get() = AnnounceStage.Modes }
     /** Whether to splice [splice] onto the spell (CR 702.47a). */
@@ -118,7 +124,75 @@ internal sealed interface Question {
  * Stack item as chosen so far (put on a copy of the state, so filters that ask about "this spell" see it), its total
  * cost, and the next question. Recomputed on every call, so answers are read against the same question that was asked.
  */
-internal class Plan(private val base: GameState, val c: Continuation.Announcing, every: Boolean? = null) {
+internal class Plan(private val base: GameState, val c: Continuation.Announcing, every: Boolean? = null, private val paid: Boolean = false) {
+    // jou fixes 3
+    /** Whether this only pays for something else: its answers come with that payment. */
+    private val within = every == false
+
+    /** The game this is worked out on, without its Stack item. */
+    val start: GameState get() = base
+
+    /** What the mana abilities and other ways to pay this cost's mana may bring where ([Mana.Brought]); nothing once it is [paid]. */
+    val broughtByMana: Mana.Brought by lazy { if (paid || within || !paysMana) Mana.Brought.NOTHING else Mana.brought(snap, player, manaWays, !cantSpendMana) }
+
+    private val growing = mutableMapOf<CostPart, Boolean>()
+
+    /** Whether the objects [choice] of [part] may be more by the time the mana is paid ([AfterMana.mayBring]). */
+    fun mayGrow(part: CostPart, choice: Costs.ObjectChoice): Boolean = !paid && !within && growing.getOrPut(part) { AfterMana.mayBring(this, part, choice) }
+
+    /** The parts of the total cost whose objects are chosen after the mana is paid (CR 601.2g before 601.2h): those of which the payment may bring more. All others are chosen before. */
+    val waiting: List<KeyedPart> by lazy {
+        if (paid || within || !paysMana) return@lazy emptyList()
+        val may = total.parts.filter { kp -> choices.names[OBJECTS + kp.key] == null && choiceOf(kp)?.let { mayGrow(kp.part, it) } == true }
+        // What the cost puts into the graveyard can be delved only when it is chosen before the mana ([delved], CR 702.66a): so it is where the mana isn't there without it
+        val first = if (ManaPaymentWay.ExileFromGraveyard !in manaWays) emptyList() else may.filter { toGraveyard(it.part) && lacks(it) == null }
+        if (first.isEmpty() || AfterMana.payment(this, waiting = may).uses != null) may else may - first
+    }
+
+    /** Whether not every payment of the mana will do: it must leave, or bring, what the rest of the cost takes after it: [waiting], or cards to discard at random that aren't there yet. */
+    val needsMana: Boolean by lazy { waiting.isNotEmpty() || total.parts.any(::randomMayGrow) && !sufficeFor(total.parts) }
+
+    /** Whether more cards may be there to discard at random for [kp] by the time the mana is paid. */
+    private fun randomMayGrow(kp: KeyedPart): Boolean = randomDiscard(kp)?.let { mayGrow(kp.part, it) } == true
+
+    /** What the part [kp] of the cost may take now, or null when it chooses no objects. */
+    fun choiceOf(kp: KeyedPart): Costs.ObjectChoice? =
+        Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
+
+    /** Why [kp] can't take the objects it asks of those there are now, or null. */
+    fun lacks(kp: KeyedPart): String? = if (choices.names[OBJECTS + kp.key] != null) null else choiceOf(kp)?.let(::shortfall)
+
+    /** The question of which objects or counters the part [kp] of the cost takes, or null when it is answered or there is none. */
+    fun objectsQuestion(kp: KeyedPart): Question? {
+        val part = kp.part
+        // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3); aer fixes: and
+        // from which of the chosen objects each of those it takes from among them comes
+        if (part is CostPart.RemoveCounters && picksCounters(part))
+            (counterProgress(kp.key, part, every && CounterCosts.counted(part.amount)) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
+        val choice = choiceOf(kp) ?: return null
+        return if (choices.names[OBJECTS + kp.key] == null) Question.Objects(kp.key, choice) else null
+    }
+
+    /** Whether the total mana cost is worked out from one of the names [written] that a part of the cost binds: in another part, or in what changes what the spell or ability costs. */
+    fun manaCostReads(written: List<String>): Boolean {
+        val json = kotlinx.serialization.json.Json
+        val texts = contributions.asSequence().flatMap { it.cost.parts }.filter { it is CostPart.Mana || it is CostPart.ManaCostOf || it is CostPart.ItsManaCostLess }
+                .map { json.encodeToString(CostPart.serializer(), it) } +
+            listOfNotNull(ownCostChange, permission?.first?.costChange).asSequence().map { json.encodeToString(CostChange.serializer(), it) } +
+            (snap0Abilities().map { it.ability } + grantedByNextSpells()).asSequence().filterIsInstance<Ability.Static>().map { json.encodeToString(Ability.serializer(), it) } +
+            listOfNotNull(alternative?.second).asSequence().map { json.encodeToString(Mechanic.serializer(), it) }
+        return texts.any { text -> written.any { it in text } }
+    }
+
+    /** What pays its mana, whatever the player picks ([Decision.ManaPayment.options]). */
+    fun manaOptions(): List<ManaUse> = Mana.options(snap, player, manaToPay, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom,
+        colorlessCost = total.hasColorless)
+
+    /** The payment Autotap suggests with [reserved] left alone, around the player's picks [pinned] and [exact] and without [removed]. */
+    fun suggestion(reserved: Mana.Reserved, pinned: List<ManaUse>, removed: List<ManaUse>, exact: List<ManaUse>): Mana.Suggestion =
+        suggested(pinned + owedTaps().orEmpty(), removed, exact) { cost, (pins, without, asGiven) -> Mana.suggestion(snap, player, cost, itemId, manaWays, !cantSpendMana, manaAsAnyColor, reserved, pins, without, asGiven,
+            xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, colorlessCost = total.hasColorless, last = payLast) }
+
     /** Whether a question with a single possible answer is asked too: of a player asked every choice ([GameState.askedEveryChoice]), not for a mana ability
      * that only pays for something (its answers come with the payment). */
     val every: Boolean = every ?: base.asksEvery(c.player)
@@ -197,7 +271,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         if (isSpecialAction) needed += sourceId
         val life = mutableListOf<arcanum.engine.mana.LifeAmount>()
         total.parts.forEach { kp ->
-            val chosen = (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty()
+            // cr 64: and the object whose effect gave the ability ("Sacrifice [this Equipment]")
+            val chosen = (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty() +
+                ((Costs.objectsOf(kp.part) as? arcanum.api.CostObjects.These)?.objects?.takeIf { it == arcanum.api.Objects.Granter }?.let(eval::objects).orEmpty())
             when (val part = kp.part) {
                 CostPart.TapSelf -> tapped += sourceId
                 is CostPart.TapObjects -> tapped += chosen
@@ -209,10 +285,49 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 is CostPart.Discard -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PayLife -> life += arcanum.engine.mana.LifeAmount.of(snap.state, player, eval, part.amount)
                 is CostPart.Loyalty -> needed += sourceId
+                // cr 64: the Equipment to unattach, the permanent to exert
+                is CostPart.Action -> needed += chosen + Costs.actsOn(part.action)?.let(eval::objects).orEmpty()
                 else -> if (Costs.objectsOf(part) == arcanum.api.CostObjects.Self) needed += sourceId else needed += chosen
             }
         }
-        return Mana.Reserved(tapped, leaving, needed, life)
+        return Mana.Reserved(tapped, leaving, needed, life, delved)
+    }
+
+    // cr 69
+    /** CR 601.2h, 702.66a: the cards the rest of the cost puts into [player]'s graveyard, by what is chosen for it: with the total cost paid in any order, a creature sacrificed or a card
+     * discarded for it can then be exiled for delve. Not a token, another player's card or one that would go elsewhere instead (CR 614.6). */
+    val delved: Set<ObjectId> by lazy {
+        if (arcanum.api.ManaPaymentWay.ExileFromGraveyard !in manaWays) return@lazy emptySet()
+        total.parts.filter { toGraveyard(it.part) }.flatMap { (choices.names[OBJECTS + it.key] as? NamedValue.Objects)?.ids.orEmpty() }.distinct().filter { id ->
+            val o = snap.state.obj(id)
+            o != null && !o.isToken && o.owner == player && reachesGraveyard(id)
+        }.toSet()
+    }
+
+    private fun toGraveyard(part: CostPart): Boolean = part is CostPart.Sacrifice || part is CostPart.Discard && !part.random || part is CostPart.PutIntoGraveyard
+
+    private fun delve(ability: Ability): Boolean = (ability as? Ability.Static)?.mechanics.orEmpty().any { it is Mechanic.PayManaBy && it.way == ManaPaymentWay.ExileFromGraveyard }
+
+    /** Whether it has delve whatever leaves the battlefield, not from a permanent there ("Spells you cast have delve."). */
+    private val delvesOnItsOwn: Boolean by lazy { !isSpell || snap0Abilities().any { delve(it.ability) && it.origin.root !is AbilityOrigin.FromAbility } || grantedByNextSpells().any(::delve) }
+
+    /** Whether [id], put into a graveyard for the cost, gets there and the spell still has delve then: tried alone on a copy of the game; true where a replacement asks something first. */
+    private fun reachesGraveyard(id: ObjectId): Boolean {
+        val act = arcanum.engine.action.Act(arcanum.engine.change.Recorder(snap.state.deepCopy(), snap.view, snap.prefs), arcanum.engine.action.Asker.NONE)
+        val meaning = if (snap.state.obj(id)?.zone == Zone.Hand) arcanum.engine.change.Meaning.Discarded else arcanum.engine.change.Meaning.Sacrificed
+        return try {
+            arcanum.engine.action.Actions.move(act, arcanum.engine.action.Cause(player, itemId, key = "delve"), listOf(arcanum.engine.action.PlannedMove(id, Zone.Graveyard, meanings = listOf(meaning))))[id]
+                ?.let { act.state.obj(it)?.zone == Zone.Graveyard } == true && (delvesOnItsOwn || act.view()[itemId]?.characteristics?.abilities.orEmpty().any { delve(it.ability) })
+        } catch (_: arcanum.engine.action.NeedDecision) {
+            true
+        }
+    }
+
+    /** The most cards that what is still to be chosen may put into [player]'s graveyard to delve ([delved]); an upper bound. */
+    val mayDelve: Int by lazy {
+        if (arcanum.api.ManaPaymentWay.ExileFromGraveyard !in manaWays) return@lazy 0
+        val open = total.parts.any { toGraveyard(it.part) && choices.names[OBJECTS + it.key] == null } || undecidedCosts().any { cost -> cost.parts.any(::toGraveyard) }
+        if (!open) 0 else (snap.state.battlefield + snap.state.player(player).hand).count { id -> id != itemId && snap.state.obj(id)?.let { !it.isToken && it.owner == player } == true }
     }
 
     /** Owner, 2026-12-27: the permanent Autotap uses last for this cost ([Mana.suggest]): the source of an ability that makes it a creature ("{2}: This land
@@ -260,19 +375,71 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (!e.matches(m.onto, itemId)) return@mapNotNull null
             val own = c.abilities.mapNotNull { (it.ability as? Ability.Spell)?.instructions }
             if (own.isEmpty()) return@mapNotNull null
+            // cr 69: an X of its mana cost only, not of an additional cost its text asks
+            val xOfItsManaCost = c.manaCost?.symbols.orEmpty().any { it is ManaSymbol.Variable } && c.abilities.none { a ->
+                (a.ability as? Ability.Static)?.mechanics.orEmpty().any { m -> m is Mechanic.AdditionalCost && Costs.includesX(m.cost) } }
             // (cr 58: also where only a "When you do" trigger or a mode of it targets)
             val text = if (!overloaded) own
                 else c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded }?.let { listOf(it) } ?: own.takeIf { it.none(::hasTargets) }
                 ?: return@mapNotNull null
-            val whole = inOrder(text)
-            // cr 54: of its modes, those chosen (CR 700.2c, d)
-            val chosen = splicedModes(id).mapNotNull { whole.modes?.options?.getOrNull(it) }
-            val added = whole.copy(modes = whole.modes?.copy(options = chosen),
-                announced = (whole.announced + chosen.flatMap { it.instructions.announced }).distinct(),
-                announcedChoices = (whole.announcedChoices + chosen.flatMap { it.instructions.announcedChoices }).distinct())
-            Spliceable(id, c.name ?: "", m, added, whole.modes,
+            val whole = inOrder(if (xOfItsManaCost) text.map(::withoutX) else text)
+            Spliceable(id, c.name ?: "", m, withChosenModes(whole, id), whole.modes,
                 other = c.abilities.filter { it.origin is AbilityOrigin.Printed && it.ability !is Ability.Spell }.map { it.ability })
         }
+    }
+
+    /** cr 54: [whole], the text of a part of the spell, with only those of its modes that were chosen for it, kept under [part] (CR 700.2c, d). */
+    private fun withChosenModes(whole: Instructions, part: ObjectId): Instructions {
+        val modes = whole.modes ?: return whole
+        val chosen = splicedModes(part).mapNotNull { modes.options.getOrNull(it) }
+        return whole.copy(modes = modes.copy(options = chosen),
+            announced = (whole.announced + chosen.flatMap { it.instructions.announced }).distinct(),
+            announcedChoices = (whole.announcedChoices + chosen.flatMap { it.instructions.announcedChoices }).distinct())
+    }
+
+    // cr 71
+    /** The right half of a fused split spell: its [instructions], with those of its [modes] chosen so far only. */
+    private class RightHalf(val instructions: Instructions, val modes: arcanum.api.Modes?)
+
+    /** The right half of a fused split spell, followed after the left one as a text of its own (CR 702.102d), as a card spliced onto the spell is ([Instructions.spliced]):
+     * with its own targets, and modes of its own chosen for it (CR 601.2b, 700.2a), kept under the spell ([splicedModesKey]); null for any other spell. */
+    private val rightHalf: RightHalf? by lazy {
+        if (!fused) null else inOrder(halfAbilities(right = true)).let { whole -> RightHalf(withChosenModes(whole, itemId), whole.modes) }
+    }
+
+    /** What the spell abilities of one half of a fused split spell do, a keyword's (ascend's) too, a gift first (CR 702.174j). */
+    private fun halfAbilities(right: Boolean): List<Instructions> = spellAbilities().filter { inst ->
+        ((inst.origin.root as? AbilityOrigin.Printed)?.takeIf { it.card == null }?.face == 0) != right
+    }.partition(::isGift).let { (gifts, others) -> gifts + others }.map { (it.ability as Ability.Spell).instructions }
+
+    /** Whether the right half of a fused split spell has modes still to be chosen. */
+    private val rightModesOpen: Boolean get() = rightHalf?.modes != null && choices.costs[splicedModesKey(itemId)] == null
+
+    // cr 69
+    /** [text], spliced onto a spell from a card with {X} in its mana cost, with 0 for that X: the spell gains the text but not the mana cost, so nothing defines X in it
+     * (CR 107.3j, 702.47c), whatever X the spell has of its own. An activated ability in it with an X of its own keeps that (CR 107.3k). */
+    private fun withoutX(text: Instructions): Instructions {
+        val json = kotlinx.serialization.json.Json
+        val x = json.encodeToJsonElement(Value.serializer(), Value.Announced("X"))
+        val castX = json.encodeToJsonElement(Value.serializer(), Value.CastX(arcanum.api.Objects.Self))
+        val zero = json.encodeToJsonElement(Value.serializer(), Value.Fixed(0))
+        fun announcesX(e: JsonElement?): Boolean =
+            (((e as? JsonObject)?.get("announced")) as? JsonArray)?.any { it == JsonPrimitive("X") } == true
+        fun walk(e: JsonElement): JsonElement = when (e) {
+            x, castX -> zero
+            is JsonArray -> JsonArray(e.map(::walk))
+            is JsonObject -> {
+                val type = (e["type"] as? JsonPrimitive)?.content
+                val cost = (e["cost"] as? JsonPrimitive)?.content
+                if (type == "activated" && announcesX(e["instructions"])) e
+                else JsonObject(e.mapValues { (key, value) ->
+                    if (key == "announced" && value is JsonArray) JsonArray(value.filter { it != JsonPrimitive("X") })
+                    else walk(value)
+                } + if (type == "mana" && cost != null && "{X}" in cost && (e["x"] ?: JsonNull) == JsonNull) mapOf("x" to zero) else emptyMap())
+            }
+            else -> e
+        }
+        return json.decodeFromJsonElement(Instructions.serializer(), walk(json.encodeToJsonElement(Instructions.serializer(), text)))
     }
 
     // cr 58
@@ -367,6 +534,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         divided = choices.divided,
         modes = choices.modes,
         modesChooser = (if (choices.names[MODES_ASKED] != null) modesChooser()
+            else if (rightHalf?.modes != null && !rightModesOpen) modesChooser(rightHalf?.modes, itemId)
             else spliced.firstOrNull { it.modes != null && !modesOpen(it) }?.let { modesChooser(it.modes, it.card) })?.takeIf { it != player },
         announced = choices.announced,
         names = publicNames(choices.names).let { if (isSpell) it else it.with(arcanum.engine.query.GrantedMemory.names(base, sourceId, origin)) },
@@ -380,8 +548,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             }
         }.takeIf { it.isNotEmpty() }?.let { arcanum.engine.state.CastFacts(paid = it) },
         // neo fixes: the keyword this ability expands, as the source has it now (CR 702.122e, 113.7a)
-        keyword = if (isSpell) null else (origin as? AbilityOrigin.Expansion)?.let { x ->
-            plain.view[sourceId]?.characteristics?.abilities?.firstOrNull { it.origin == x.keyword }?.ability as? Keyword },
+        keyword = if (isSpell) null else plain.view.keywordOf(base, origin, plain.view[sourceId]?.characteristics?.abilities.orEmpty()),
     )
 
     /** The board with the provisional item on the Stack. Its view is worked out once while [base] stays as it is
@@ -466,10 +633,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return own + snap.view[itemId]?.characteristics?.abilities.orEmpty().filter { it.origin !in origins }
     }
 
-    /** What the spell does: its own text, then that of the cards spliced onto it, each a part of its own (CR 702.47b, c). */
+    /** What the spell does: its own text, then the right half's of a fused split spell (CR 702.102d), then that of the cards spliced onto it, each a part of its
+     * own (CR 702.47b, c). */
     private fun spellInstructions(): Instructions {
         val own = ownInstructions()
-        val added = spliced.map { it.instructions }
+        val added = listOfNotNull(rightHalf?.instructions) + spliced.map { it.instructions }
         return if (added.isEmpty()) own else own.copy(announced = (own.announced + added.flatMap { it.announced }).distinct(),
             announcedChoices = (own.announcedChoices + added.flatMap { it.announcedChoices }).distinct(), spliced = added,
             splicedAbilities = spliced.flatMap { it.other })
@@ -479,13 +647,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         if (overloaded) {
             snap0Abilities().firstNotNullOfOrNull { (it.ability as? Keyword.Overload)?.instructions }?.let { return it }
         }
-        // gtc: CR 702.102d: a fused split spell follows its left half's instructions, then its right half's; each half's
-        // targets are its own (as two modes, so a slot name both use is kept apart, CR 700.2d)
-        if (fused) {
-            val halves = spellAbilities().map { (it.ability as Ability.Spell).instructions }
-            return Instructions(modes = arcanum.api.Modes(halves.map { arcanum.api.Mode(it) }, min = halves.size, max = halves.size, chooser = arcanum.api.Players.You),
-                announced = halves.flatMap { it.announced }.distinct())
-        }
+        // gtc, cr 71, CR 702.102d: a fused split spell follows its left half's instructions, then its right half's ([rightHalf])
+        if (fused) return inOrder(halfAbilities(right = false))
         // cr 19, CR 702.174j: a gift happens before any other spell ability of the card, its chosen modes too
         val (gifts, others) = spellAbilities().partition(::isGift)
         return inOrder((gifts + others).map { (it.ability as Ability.Spell).instructions })
@@ -607,6 +770,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             choices.modes.forEachIndexed { p, index ->
                 instructions.modes?.options?.getOrNull(index)?.extraCost?.let { add(Costs.Contribution("mode:$p", it)) }
             }
+            rightHalf?.instructions?.modes?.options.orEmpty().forEachIndexed { p, mode -> mode.extraCost?.let { add(Costs.Contribution("mode:right:$p", it)) } }
             // CR 702.47a: each splice cost is an additional cost
             spliced.forEach { splice ->
                 add(Costs.Contribution(spliceKey(splice.card), splice.mechanic.cost))
@@ -688,10 +852,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     /** The keyword whose expansion this activated ability is (cycling, crew), as the source is now. */
-    fun keyword(): Keyword? {
-        val expansion = origin as? AbilityOrigin.Expansion ?: return null
-        return snap.view[sourceId]?.characteristics?.abilities?.firstOrNull { it.origin == expansion.keyword }?.ability as? Keyword
-    }
+    fun keyword(): Keyword? = snap.view.keywordOf(base, origin, snap.view[sourceId]?.characteristics?.abilities.orEmpty())
 
     private fun snap0Face() = plain.state.obj(itemId)?.let { o -> o.definition.faces.getOrNull(o.face) }
 
@@ -758,7 +919,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      * targets or what its costs use: "costs {2} less if it targets a tapped creature", emerge, harmonize), any other object has a
      * reduction, whether it applies yet or not (its amount may read the target: "Equip abilities that target this creature cost
      * {2} less", "costs {1} less for each target"), or another player may still assist (CR 702.132a); or mana may then be spent on it that can't be yet
-     * ([manaMayOpen]). Which choice does it is for the caller to try.
+     * ([manaMayOpen]), or what is chosen for the cost may then be delved ([mayDelve]). Which choice does it is for the caller to try.
      */
     val manaMayCome: Boolean get() {
         if (!payableWithGaps) return false
@@ -768,7 +929,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /** Whether the mana may be there with more chosen though it isn't now, so with a bigger X where it isn't with a smaller one: it may cost less ([anyReduction]), or more mana may be spent on it
      * ([manaMayOpen]; CR 106.6, 202.3e, 601.2f). */
-    val payableWithGaps: Boolean get() = anyReduction || manaMayOpen
+    val payableWithGaps: Boolean get() = anyReduction || manaMayOpen || mayDelve > 0
 
     /** Whether what may be chosen for this depends on a value it announces ("target permanent with mana value X", "Sacrifice a creature with mana value X"), or whether it can be cast at all: with one
      * value there may be nothing to choose, or a rule against it, where there isn't with another (CR 202.3e, 601.2b, c, e, h). */
@@ -817,6 +978,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         spliceable.filter { choices.costs[spliceKey(it.card)] == null && canChooseFor(it) }.map { it.mechanic.cost } +
         spliceable.filter { modesOpen(it) && (choices.costs[spliceKey(it.card)] as? NamedValue.Number)?.value != 0 }
             .flatMap { it.modes?.options.orEmpty().mapNotNull { mode -> mode.extraCost } + listOfNotNull(entwineOf(it)) } +
+        (if (rightModesOpen) rightHalf?.modes?.options.orEmpty().mapNotNull { it.extraCost } else emptyList()) +
         (if (choices.names[MODES_ASKED] != null) emptyList() else instructions.modes?.options.orEmpty().mapNotNull { it.extraCost }) +
         total.parts.mapNotNull { it.part as? CostPart.OneOf }.flatMap { it.options }
 
@@ -969,7 +1131,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         val any = assistable > 0 || ownCostChange != null ||
             withGrantedAsSpell().any { inst -> (inst.ability as? Ability.Static)?.mechanics.orEmpty().any(::change) } ||
             snap.view.game.rules.any { change(it.mechanic) } ||
-            (instructions.modes?.options.orEmpty() + spliceable.flatMap { it.modes?.options.orEmpty() }).any { it.extraCost != null } || spliceable.any { entwineOf(it) != null } || additionalCosts.any { it.second.keyword == Keyword.Entwine.Kind || it.second.times != null || it.second.reducesBy != null } ||
+            (instructions.modes?.options.orEmpty() + rightHalf?.modes?.options.orEmpty() + spliceable.flatMap { it.modes?.options.orEmpty() }).any { it.extraCost != null } || spliceable.any { entwineOf(it) != null } || additionalCosts.any { it.second.keyword == Keyword.Entwine.Kind || it.second.times != null || it.second.reducesBy != null } ||
             contributions.any { c -> c.cost.parts.any { it is CostPart.OneOf } } ||
             // Mana that rises with what is chosen ("{B}{B} for each creature type among them" read by a value)
             contributions.any { c -> c.cost.parts.any { it is CostPart.Mana && (it.times != null || it.x != null) } }
@@ -1134,9 +1296,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         // chosen depends on them ("If this spell's additional cost was paid, choose both instead")
         val modesFirst = instructions.modes?.maxIf == null
         fun ownModes(): Question? = instructions.modes?.takeIf { choices.names[MODES_ASKED] == null }?.let { Question.Modes(it) }?.let { modesChooserQuestion(it) ?: it }
+        // cr 71, CR 702.102b, 700.2a: then those of a fused split spell's right half
+        fun rightModes(): Question? = rightHalf?.modes?.takeIf { rightModesOpen }?.let { Question.Modes(it, itemId) }?.let { modesChooserQuestion(it) ?: it }
+        val rightFirst = rightHalf?.modes?.maxIf == null
         if (modesFirst) ownModes()?.let { return it }
+        if (rightFirst) rightModes()?.let { return it }
         additionalCosts.forEach { (inst, m) -> if (m.optional && optionalTimes(inst) == null) return Question.OptionalCost(optionalKey(inst), m) }
         if (!modesFirst) ownModes()?.let { return it }
+        if (!rightFirst) rightModes()?.let { return it }
         spliceable.forEach {
             val chosen = choices.costs[spliceKey(it.card)] as? NamedValue.Number
             if (chosen == null && canChooseFor(it)) return Question.Splice(spliceKey(it.card), it)
@@ -1188,12 +1355,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 if (choices.names[PLAYER + kp.key] == null) return Question.Player(kp.key, snap.state.playersFrom(player).filter { eval.matches(part.filter, it) })
                 return@forEach
             }
-            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3); aer fixes: and
-            // from which of the chosen objects each of those it takes from among them comes
-            if (part is CostPart.RemoveCounters && picksCounters(part))
-                (counterProgress(kp.key, part, every && CounterCosts.counted(part.amount)) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
-            val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(part, it)) } ?: return@forEach
-            if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
+            // jou fixes 3: what the mana may bring more of is chosen after it
+            objectsQuestion(kp)?.let { q -> if (q !is Question.Objects || kp !in waiting) return q }
         }
         if (isManaAbility) manaChoiceQuestion()?.let { return it }
         if (isManaAbility) colorQuestion()?.let { return it }
@@ -1201,7 +1364,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         if (assistable > 0) {
             val a = choices.assist ?: return Question.Assist(snap.state.playersFrom(player).filter { it != player })
             if (assistingLeft) return if (total.hasMana && manaToPay.symbols.isNotEmpty()) Question.Pay(manaToPay) else null
-            if (a.player != null && a.amount == null) return Question.AssistAmount(a.player, assistable)
+            if (a.player != null && a.amount == null) return Question.AssistAmount(a.player, mostAssist(a.player))
             if (a.player != null && (a.amount ?: 0) > 0 && a.uses == null) return Question.AssistPay(a.player, ManaCost(listOf(ManaSymbol.Generic(a.amount!!))))
         }
         if (total.hasMana && manaToPay.symbols.isNotEmpty()) return Question.Pay(manaToPay)
@@ -1238,6 +1401,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /** Whether the mana [q] asks of the assisting player could be paid now (CR 118.3). */
     fun mayAssist(q: Question.AssistPay): Boolean = Mana.mayPay(snap, q.player, q.cost, itemId, xCost = total.hasX, manaFrom = manaFrom, colorlessCost = total.hasColorless)
+
+    // cr 71
+    /** The most of [assistable] that [player], chosen to assist, could pay now (CR 118.3): only that much can be said to be paid. */
+    private fun mostAssist(player: PlayerId): Int =
+        (assistable downTo 1).firstOrNull { mayAssist(Question.AssistPay(player, ManaCost(listOf(ManaSymbol.Generic(it))))) } ?: 0
 
     /** CR 800.4f: the player chosen to assist left the game: "that cost is not paid", so their part is 0 and the caster pays the
      * whole cost; nobody else is asked. */
@@ -1310,8 +1478,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             Costs.readsX(kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part))
         if (unannounced) return null
         if (choices.names[OBJECTS + kp.key] == null) {
-            Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(part, it)) }
-                ?.let(::shortfall)?.let { return it }
+            choiceOf(kp)?.let { choice -> shortfall(choice)?.takeIf { !mayGrow(part, choice) } }?.let { return it }
         }
         return if (Answers.payable(this, listOf(part))) null else "Can't pay ${Costs.describe(part)}"
     }
@@ -1418,13 +1585,19 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return if (used.isEmpty()) choice else choice.copy(options = choice.options.filter { it !in used })
     }
 
+    // cr 62
+    /** The cards a cost discarding at random picks among (CR 701.9b), those the other parts don't take, as they are paid before it (CR 601.2h); null for any other part. */
+    private fun randomDiscard(kp: KeyedPart): Costs.ObjectChoice? = Costs.randomDiscard(snap, player, setOf(itemId, sourceId), kp.part, eval)
+
     /** CR 601.2h: whether the parts still to choose objects for can each have their least number of different objects
-     * ([Costs.eachHasItsOwn], within each [Costs.usesOf]). */
-    private fun distinctObjectsSuffice(): Boolean {
-        val open = total.parts.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
+     * ([Costs.eachHasItsOwn], within each [Costs.usesOf]), but for those the mana may bring objects for. */
+    fun distinctObjectsSuffice(): Boolean = sufficeFor(total.parts.filter { it !in waiting && !randomMayGrow(it) })
+
+    private fun sufficeFor(some: List<KeyedPart>): Boolean {
+        val open = some.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
         return open.groupBy { Costs.usesOf(it.part) }.values.all { parts ->
-            parts.size < 2 || Costs.eachHasItsOwn(parts.flatMap { kp ->
-                val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
+            parts.size < 2 && parts.none { (it.part as? CostPart.Discard)?.random == true } || Costs.eachHasItsOwn(parts.flatMap { kp ->
+                val choice = randomDiscard(kp) ?: Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
                     ?: return@flatMap emptyList()
                 List(choice.min) { choice.options }
             })
@@ -1736,7 +1909,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 orCosts = waysToPay.drop(1))
         } else Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom).let { options ->
             val suggested = suggested { cost, _ -> Mana.suggestion(snap, player, cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast) }
-            Decision.ManaPayment(id, player, sourceId, q.cost, options, suggested.uses,
+            // jou fixes 3: one after which the rest of the cost can be paid
+            val uses = if (!needsMana) suggested.uses else AfterMana.payment(this).uses ?: suggested.uses
+            Decision.ManaPayment(id, player, sourceId, q.cost, options, uses,
                 costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen, orCosts = waysToPay.drop(1))
         }
     }

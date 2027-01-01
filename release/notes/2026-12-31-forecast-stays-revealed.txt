@@ -1,0 +1,1 @@
+3: Rules fix: a card whose forecast ability was used stays revealed until that upkeep ends.

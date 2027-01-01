@@ -96,7 +96,8 @@ sealed interface Change {
      * Counters put on or removed from several objects or players by one instruction, at once (CR 608.2c, 122.6): one event made of
      * [parts]. The recorder keeps and logs the parts themselves; this whole is what their triggers are looked for in
      * ([Recorder.countersTogether]), so "one or more counters are put on one or more creatures" triggers once (CR 603.2c). cr 63: permanents phasing in
-     * together are one too (CR 502.1, [Recorder.atOnce]).
+     * together are one too (CR 502.1, [Recorder.atOnce]), and so are permanents becoming tapped or untapped together (CR 502.3, 508.1f, [Recorder.tapsTogether])
+     * and attachments moving together (CR 701.3a, [Recorder.attachedTogether]).
      */
     @Serializable @SerialName("simultaneous")
     data class Simultaneous(val parts: List<Change>) : Change {
@@ -296,6 +297,10 @@ sealed interface Change {
         val seen: List<SeenThen> = emptyList(),
     ) : Change {
         override fun inverse() = copy(before = after, after = before)
+        // cr 62
+        /** As attackers are declared: those declared, not the ones put onto the battlefield attacking before (CR 508.4). */
+        internal val declaredAttackers: List<arcanum.engine.state.Attacker>
+            get() = after?.attackers.orEmpty().filter { a -> before?.attackers.orEmpty().none { it.id == a.id } }
     }
 
     /** A card-defined ledger entry of [player] changes (D22: "a spell with that name resolved earlier this game"). */

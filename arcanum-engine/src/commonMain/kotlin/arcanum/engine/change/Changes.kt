@@ -297,6 +297,8 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         arcanum.engine.action.LibraryPlaces.follow(this, change)
         val deferred = together
         if (deferred != null && change is Change.Counters) deferred += change
+        else if (tapping != null && change is Change.Status && change.flag == arcanum.engine.state.StatusFlag.Tapped && Meaning.ManaAdded !in change.meanings) tapping!! += change
+        else if (attaching != null && change is Change.Attached) attaching!! += change
         else if (parts > 0 && change is Change.Status && change.flag == arcanum.engine.state.StatusFlag.PhasedOut && !change.after) phasingIn += change
         else if (change.isEvent) arcanum.engine.trigger.Triggers.detect(this, change, before, viewBefore)
         // CR 506.4: what an event takes out of combat leaves it at once (combat changes set combat as they mean it)
@@ -333,6 +335,48 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
             else -> arcanum.engine.trigger.Triggers.detect(this, Change.Simultaneous(kept), null)
         }
         together = mutableListOf()
+    }
+
+    // cr 62
+    /** What became tapped or untapped in the instruction being run, while [tapsTogether] runs it. */
+    private var tapping: MutableList<Change>? = null
+
+    /**
+     * Runs [block], whose permanents become tapped or untapped at the same time (the attackers, CR 508.1f; the untap step, CR 502.3; one instruction or cost):
+     * each is kept and logged one by one, but what triggers on them is looked for once, in the whole they make ([Change.Simultaneous], CR 603.2c). Nested calls
+     * join the outer one. A permanent tapped for mana isn't one of them: what triggers on that is found at once (CR 605.4a). A block that stops for a decision
+     * finds nothing: it is run again once answered (D29).
+     */
+    fun <T> tapsTogether(block: () -> T): T {
+        if (tapping != null) return block()
+        val parts = mutableListOf<Change>()
+        tapping = parts
+        val made = try { block() } finally { tapping = null }
+        // only the parts still made (a rollback inside the block took the others back)
+        val kept = parts.filter { p -> changes.any { it === p } }
+        if (kept.isNotEmpty()) arcanum.engine.trigger.Triggers.detect(this, kept.singleOrNull() ?: Change.Simultaneous(kept), null)
+        return made
+    }
+
+    // cr 64
+    /** What became attached or unattached in the instruction being run, while [attachedTogether] runs it. */
+    private var attaching: MutableList<Change>? = null
+
+    /**
+     * Runs [block], one instruction that attaches or unattaches several objects at the same time (CR 701.3a): each is kept and logged one by one, but what
+     * triggers on them is looked for once, in the whole they make ([Change.Simultaneous], CR 603.2c): "becomes attached" on the board after all of them,
+     * "becomes unattached" on the one before any (CR 603.10c).
+     */
+    fun attachedTogether(block: () -> Unit) {
+        if (attaching != null) return block()
+        val before = state.deepCopy()
+        val viewBefore = state.viewCache?.view
+        val parts = mutableListOf<Change>()
+        attaching = parts
+        try { atOnce(block) } finally { attaching = null }
+        if (parts.isEmpty()) return
+        val whole = parts.singleOrNull() ?: Change.Simultaneous(parts)
+        arcanum.engine.trigger.Triggers.detect(this, whole, before.takeIf { arcanum.engine.trigger.Triggers.looksBack(whole) }, viewBefore)
     }
 
     // cr 45
@@ -373,6 +417,11 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     fun rollback(size: Int) {
         while (changes.size > size) changes.removeAt(changes.lastIndex).let { takenBack?.add(it); state.revert(it) }
     }
+
+    // jou fixes 3
+    /** Set where a payment's mana abilities have resolved and what else it takes is chosen next (CR 601.2g, h): the changes made up to here stay while that is asked
+     * ([arcanum.engine.casting.AfterMana.keep]), so the objects to choose from are in the game. */
+    var keepUpTo: Int? = null
 
     /** When set, what [rollback] takes back is kept here too ([arcanum.engine.action.LibraryPlaces.readByOpenStep]). */
     var takenBack: MutableList<Change>? = null

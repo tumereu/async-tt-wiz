@@ -150,18 +150,21 @@ internal class Retargeting(
     }
 
     /** mh2: "reselect the targets at random" (CR 115.7d): the host picks each, a die with a side for each legal target; with too few of those an illegal
-     * one stays. */
+     * one stays. jou fixes, CR 601.2c: a side only for those that go with the ones picked before and leave the later ones a legal choice, if any do. */
     fun atRandom(chooser: PlayerId, asking: ObjectId): Chosen {
         var now = current
         for (of in targeted) for (places in parts(of)) {
             val legal = legal(of, places, now)
             // cr 45, CR 115.7f: one that stays keeps its place, and with it its share of a divided amount
             val stay = places.filter { current.targets.getValue(of.key)[it] !in legal }.takeLast((places.size - legal.size).coerceAtLeast(0))
-            val options = legal.toList().toMutableList()
-            val picked = List(places.size - stay.size) {
-                options.removeAt((act.random(chooser, asking, RandomKind.Die(options.size, 1)) as Answer.DieRolls).results.single() - 1)
+            val moving = places - stay.toSet()
+            val picked = mutableListOf<TargetRef>()
+            repeat(moving.size) {
+                val fitting = leadingOn(of, moving, legal, now, picked = picked, together = true) - picked.toSet()
+                val options = fitting.ifEmpty { legal - picked.toSet() }.keys.toList()
+                picked += options[(act.random(chooser, asking, RandomKind.Die(options.size, 1)) as Answer.DieRolls).results.single() - 1]
             }
-            now = now.with(of.key, places - stay.toSet(), picked)
+            now = now.with(of.key, moving, picked.map { it to legal[it] })
         }
         return now
     }
@@ -229,12 +232,14 @@ internal class Retargeting(
     /**
      * Those of [options] for the [places] of [of] after which the targets chosen later can still make a legal set (CR 115.7d, e, 707.10c), as when a spell is cast
      * ([arcanum.engine.action.LaterTargets]): each of them staying, unless it [mustChange], or becoming another. Only where a later one is about these or must differ from them; a
-     * search too long to finish takes an option as good (the final set is checked, [refused]).
+     * search too long to finish takes an option as good (the final set is checked, [refused]). [picked]: those picked for some of the places already;
+     * [together]: also where only the limits of [of] on its own targets decide ("two target creatures controlled by the same player").
      */
-    private fun leadingOn(of: SlotOf, places: List<Int>, options: Map<TargetRef, PlayerId?>, now: Chosen, mustChange: Boolean = false): Map<TargetRef, PlayerId?> {
+    private fun leadingOn(of: SlotOf, places: List<Int>, options: Map<TargetRef, PlayerId?>, now: Chosen, mustChange: Boolean = false,
+                          picked: List<TargetRef> = emptyList(), together: Boolean = false): Map<TargetRef, PlayerId?> {
         val later = targeted.drop(targeted.indexOfFirst { it.key == of.key } + 1)
-        if (later.none { Targets.readsTargetsOf(it, of) }) return options
-        val turns = (parts(of).dropWhile { it != places }.drop(1).map { of to it }) + later.flatMap { slot -> parts(slot).map { slot to it } }
+        if (later.none { Targets.readsTargetsOf(it, of) } && !(together && Targeting.limitsEachOther(of.slot))) return options
+        val turns = (parts(of).dropWhile { part -> part.none { it in places } }.drop(1).map { of to it }) + later.flatMap { slot -> parts(slot).map { slot to it } }
         var budget = SEARCH
         fun groups(all: List<TargetRef>, size: Int, from: Int = 0): Sequence<List<TargetRef>> = sequence {
             if (size == 0) yield(emptyList()) else for (i in from..all.size - size) for (rest in groups(all, size - 1, i + 1)) yield(listOf(all[i]) + rest)
@@ -247,8 +252,8 @@ internal class Retargeting(
             val others = legal(slot, its, chosen).filterKeys { it !in refs || !mustChange && its.size > 1 }
             return groups(others.keys.toList(), its.size).any { group -> completes(at + 1, chosen.with(slot.key, its, group.map { it to others[it] })) }
         }
-        return options.filterKeys { ref -> groups(options.keys.filter { it != ref }, places.size - 1).any { more ->
-            completes(0, now.with(of.key, places, (listOf(ref) + more).map { it to options[it] })) } }
+        return options.filterKeys { ref -> ref !in picked && groups(options.keys.filter { it != ref && it !in picked }, places.size - 1 - picked.size).any { more ->
+            completes(0, now.with(of.key, places, (picked + ref + more).map { it to options[it] })) } }
     }
 
     private fun possible(of: SlotOf, places: List<Int>, options: Map<TargetRef, PlayerId?>, now: Chosen): Boolean =

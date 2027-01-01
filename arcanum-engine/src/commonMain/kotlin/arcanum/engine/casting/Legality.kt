@@ -22,6 +22,7 @@ import arcanum.engine.state.castOrNone
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TurnCount
+import arcanum.engine.view.keywordOf
 import arcanum.engine.view.AbilityInstance
 import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.AppliedMechanic
@@ -447,8 +448,34 @@ internal object Legality {
         val (board, spell) = asFace() ?: (snap to card)
         val flash = board.view[spell]?.characteristics?.hasKeyword(Keyword.Flash) == true || ownConditionalFlash(board, player, spell)
         // cr 47: its own "as though it had flash if …" is judged for the caster on that spell ([ownAsThoughFlash])
-        return instantSpeed(board, player, spell, types, flash, alternative, someX = choosesX) || spell != card && cardAsThoughFlash(snap, card)
+        return instantSpeed(board, player, spell, types, flash, alternative, someX = choosesX) ||
+            spell != card && (cardAsThoughFlash(snap, card) || beginsWithOwnFlash(snap, player, card) { board to spell })
     }
+
+    // cr 62
+    /** CR 601.3d: whether [player] may begin to cast [card] as though it had flash by the own words of the [spell] it is cast as, whatever is announced for it: "has
+     * flash" or "you may cast this spell as though it had flash" under a condition met now, on [snap], with the card still where it is ("if you have seven or
+     * more cards in hand"). Such a cast goes on when the condition stops being met (CR 601.6a). A condition on X is judged as proposed ([flashLostAsProposed]). */
+    private fun beginsWithOwnFlash(snap: Snapshot, player: PlayerId, card: ObjectId, spell: () -> Pair<Snapshot, ObjectId>): Boolean {
+        if (snap.state.obj(card)?.definition?.faces.orEmpty().none { f -> f.abilities.any(::givesFlash) }) return false
+        val (board, id) = spell()
+        val eval = snap.evaluator(player, self = card)
+        return board.view[id]?.characteristics?.abilities.orEmpty().any { inst ->
+            val static = inst.ability as? Ability.Static ?: return@any false
+            static.affects == arcanum.api.Affected.Objects(arcanum.api.Objects.Self) &&
+                static.mechanics.any { m -> m == Mechanic.InstantSpeed || m is Mechanic.GainAbilities && Keyword.Flash in m.abilities } &&
+                static.condition?.let { !readsX(it) && eval.holds(it) } ?: true
+        }
+    }
+
+    private fun readsX(condition: arcanum.api.Condition): Boolean =
+        Costs.readsX(FORMAT.encodeToString(arcanum.api.Condition.serializer(), condition))
+
+    private val FORMAT = kotlinx.serialization.json.Json
+
+    /** [Announced.Spell.cardAsThoughFlash][arcanum.engine.decision.Announced.Spell.cardAsThoughFlash] of [card] as [way] begins its cast. */
+    fun begunAsThoughFlash(snap: Snapshot, player: PlayerId, card: ObjectId, way: arcanum.engine.input.CastWay, face: Int, faceDown: Boolean): Boolean =
+        cardAsThoughFlash(snap, card) || !faceDown && beginsWithOwnFlash(snap, player, card) { (if (way.fused) null else asFace(snap, player, card, face)) ?: (snap to card) }
 
     private fun grantsFlash(m: Mechanic): Boolean = m is Mechanic.GainAbilities && Keyword.Flash in m.abilities
 
@@ -555,7 +582,7 @@ internal object Legality {
         snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
 
     /** Whether the spell [plan] proposes was begun with an effect that lets it be cast as though it had flash whatever is announced for it: the
-     * permission it is cast with, or one about the card itself. */
+     * permission it is cast with, or one about the card itself; cr 62: or its own words, their condition met then (CR 601.6a). */
     private fun begunAsThoughFlash(plan: Plan): Boolean =
         plan.permission?.first?.asThoughFlash == true || (plan.c.what as? arcanum.engine.decision.Announced.Spell)?.cardAsThoughFlash == true
 
@@ -635,8 +662,8 @@ internal object Legality {
             val keywordOk = filter.keyword?.let { kind ->
                 // CR 702.143a: foretelling is the rules' special action of the foretell keyword, not its expansion
                 if (arcanum.engine.foretell.Foretell.isForetell(instance.origin)) return@let kind == Keyword.Foretell.Kind
-                val root = (instance.origin as? arcanum.engine.view.AbilityOrigin.Expansion)?.let { instance.origin.root } ?: return@any false
-                snap.view[source]?.characteristics?.abilities.orEmpty().any { it.origin == root && (it.ability as? arcanum.api.Keyword)?.kind == kind }
+                // cr 71: one had through "has all activated abilities of" too
+                snap.view.keywordOf(snap.state, instance.origin, snap.view[source]?.characteristics?.abilities.orEmpty())?.kind == kind
             } ?: true
             val sourceOk = filter.source?.let { snap.evaluator(applied.controller, self = applied.source, holder = player).matches(it, source) } ?: true
             keywordOk && sourceOk
@@ -974,7 +1001,7 @@ internal object Legality {
         }
         when (ability.rules.timing) {
             Timing.Sorcery -> if (!sorceryTiming(snap, player) && !activatesAtInstantSpeed(snap, player, source, instance)) return "only as a sorcery (CR 602.5d)"
-            Timing.AsThisCard -> if (cantCast(snap, player, source, CastWay()) != null) return "only when this card could be cast"
+            Timing.AsThisCard -> if (!couldBeginToCast(snap, player, source)) return "only when this card could be cast"
             Timing.Any, Timing.Instant -> Unit
         }
         return usedUp(snap, source, instance)
@@ -1116,13 +1143,24 @@ internal object Legality {
         snap.view[source]?.mechanics.orEmpty().any { (it.mechanic as? arcanum.api.Mechanic.AsThoughNotActivated)?.label == label }
     } ?: false
 
+    // cr 69
+    /** CR 702.62a, c: whether [player] could begin to cast [card] by putting it onto the Stack from where it is, whatever it would then cost: in some way, as any of its faces (an
+     * instant Adventure of a creature card, CR 716.3a, the other half of a split card), both halves fused, face down or for another alternative cost. */
+    private fun couldBeginToCast(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean {
+        if (cantCast(snap, player, card, CastWay()) == null) return true
+        val o = snap.state.obj(card) ?: return false
+        return castableFaces(o).any { face -> (listOf(null) + alternativeCosts(snap, card, player, face = face).map { it.first.origin }).any { alternative ->
+            cantCast(snap, player, card, CastWay(face, alternative)) == null } } ||
+            fusable(o) && cantCast(snap, player, card, CastWay(0, fused = true)) == null
+    }
+
     private fun cantTakeSpecialAction(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance, action: Ability.SpecialAction): String? {
         if (snap.state.obj(source) == null) return "no such object"
         if (!hasPriority(snap, player)) return "$player doesn't have priority"
         notTheirs(snap, player, source, instance)?.let { return it }
         when (action.timing) {
             Timing.Sorcery -> if (!sorceryTiming(snap, player)) return "only as a sorcery"
-            Timing.AsThisCard -> if (cantCast(snap, player, source, CastWay()) != null) return "only when this card could be cast"
+            Timing.AsThisCard -> if (!couldBeginToCast(snap, player, source)) return "only when this card could be cast"
             else -> Unit
         }
         usedUp(snap, source, instance)?.let { return it }

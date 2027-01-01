@@ -74,6 +74,9 @@ data class GameState internal constructor(
     val turn: TurnState get() = _turn
     val priority: PriorityState get() = _priority
     val combat: CombatState? get() = _combat
+    // cr 62
+    /** Whether attackers were declared this combat (CR 508.1), none perhaps: [combat] may exist before that ([CombatState.undeclared]). */
+    val attackersDeclared: Boolean get() = _combat?.undeclared == false
     /** The states of the game the engine codes by hand ([GameStatus]: day and night), in key order. */
     val statuses: List<GameStatus> get() = _statuses
     /** Tagged events (D33): every applied event change with its turn number. Questions about "this turn" and "last
@@ -251,9 +254,16 @@ data class GameState internal constructor(
 
     /** The oldest turn whose logged events the rules may still ask about (D33): last turn and the latest turn each player still in
      * the game began ("during their last turn", "since your last turn", CR 800.4i: with 3+ players it can be older than last
-     * turn); every turn while a player hasn't had one yet. With two players it is always last turn. */
+     * turn); every turn while a player hasn't had one yet. m13 sweep: for the active player, every turn after the one they had before this one
+     * ("since your last turn" in their upkeep), of which extra turns can make more than the others' latest turns reach back to (CR 500.7). With
+     * two players taking turns in order it is always last turn. */
     val logNeededFrom: Int
-        get() = players.filter { !it.lost }.minOfOrNull { turn.turnStarted[it.id] ?: 0 }?.coerceAtMost(turn.number - 1) ?: (turn.number - 1)
+        get() {
+            val playing = players.filter { !it.lost }
+            val latest = playing.minOfOrNull { turn.turnStarted[it.id] ?: 0 } ?: (turn.number - 1)
+            val sinceActivePlayers = if (playing.any { it.id == turn.active }) (turn.previousTurnStarted[turn.active] ?: 0) + 1 else turn.number - 1
+            return minOf(latest, sinceActivePlayers, turn.number - 1)
+        }
 
     /** Drops logged events older than [logNeededFrom] and returns them: housekeeping for hosts, not a change (D33).
      * Undo still reaches the turns dropped ([revert]), but "this turn" questions there see none of their events: a host

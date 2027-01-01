@@ -1,0 +1,1 @@
+2: Rules fix: a player asked to assist with a spell can only choose an amount they can pay, and if they leave the game the caster is asked to pay the whole cost.

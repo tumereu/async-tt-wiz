@@ -1,0 +1,1 @@
+3: Rules fix: crewing a Vehicle isn't paid for with creatures whose power dropped too low while you were paying mana.

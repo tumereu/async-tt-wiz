@@ -259,9 +259,9 @@ internal object Effects {
                 // controller chooses, all chosen before any moves
                 val hosts = recipients(scope, effect.to)
                 Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf)
-                    .mapNotNull { id -> hostOf(scope, id, hosts)?.let { id to it } }.forEach { (id, host) -> Actions.attach(act, id, host) }
+                    .mapNotNull { id -> hostOf(scope, id, hosts)?.let { id to it } }.let { moving -> Actions.attachTogether(act, moving) }
             }
-            is Effect.Unattach -> onBattlefield(scope, effect.objects).forEach { Actions.attach(act, it, null) }
+            is Effect.Unattach -> Actions.attachTogether(act, onBattlefield(scope, effect.objects).map { it to null })
             // CR 701.28: only a transforming double-faced permanent transforms; it gets a new timestamp (CR 613.7g). What
             // represents it decides, not its copiable values (CR 712.7): a double-faced token does, a copy on a one-faced card doesn't
             is Effect.Transform -> {
@@ -654,12 +654,13 @@ internal object Effects {
             )))
             is Effect.RevealUntil -> revealUntil(scope, effect)
             // CR 702.55a, b: the card is exiled haunting the creature (its memory under the keyword's id)
-            is Effect.Haunt -> scope.objects(effect.card).firstOrNull { act.state.obj(it)?.zone == Zone.Graveyard }?.let { card ->
+            // cr 69, CR 731.3c, 713.8c: every card a merged or melded permanent became, each haunting it
+            is Effect.Haunt -> scope.objects(effect.card).filter { act.state.obj(it)?.zone == Zone.Graveyard }.takeIf { it.isNotEmpty() }?.let { cards ->
                 val creature = scope.objects(effect.creature).firstOrNull()
-                val exiled = Actions.move(act, scope.cause, listOf(PlannedMove(card, Zone.Exile, meanings = listOf(Meaning.Exiled))))[card]
-                    ?.takeIf { act.state.obj(it)?.zone == Zone.Exile }
-                if (exiled != null && creature != null)
-                    act.record(Change.Memory(exiled, arcanum.api.Keyword.Haunt.id, null, arcanum.engine.state.NamedValue.Objects(listOf(creature))))
+                val moved = Actions.move(act, scope.cause, cards.map { PlannedMove(it, Zone.Exile, meanings = listOf(Meaning.Exiled)) })
+                cards.mapNotNull { moved[it] }.filter { act.state.obj(it)?.zone == Zone.Exile }.forEach { exiled ->
+                    if (creature != null) act.record(Change.Memory(exiled, arcanum.api.Keyword.Haunt.id, null, arcanum.engine.state.NamedValue.Objects(listOf(creature))))
+                }
             }
             // CR 702.95a, c: soulbond's pairing
             is Effect.Pair -> scope.affected(effect.objects).firstOrNull()?.let { first ->
@@ -1102,7 +1103,8 @@ internal object Effects {
         val attachTo = hosts.firstOrNull()
         val counters = dest.counters.map { it.kind to e.value(it.amount) }
         // CR 508.4: "attacking" chosen by each creature's controller as it enters (asked per creature, in the moves below)
-        val attacking = dest.attacking?.takeIf { it != arcanum.api.AttackTarget.Chosen }?.let { attackTarget(scope, it) }
+        val asksEach = dest.attacking == arcanum.api.AttackTarget.Chosen || dest.attacking is arcanum.api.AttackTarget.PlayerOrTheirPlaneswalker
+        val attacking = dest.attacking?.takeIf { !asksEach }?.let { attackTarget(scope, it) }
         val blocking = dest.blocking?.let { e.objects(it).firstOrNull() }
         var ordered = ids
         // cr 04, CR 713.8a, 731.3a: the cards of a merged or melded permanent, which its owner arranges with the others ([arrangeMerged])
@@ -1157,8 +1159,9 @@ internal object Effects {
             // ecl: "under their owners' control": each card under its own owner's (CR 110.2)
             val mover = if (dest.zone != Zone.Battlefield) null else (dest.controller as? arcanum.api.Players.OwnerOf)
                 ?.takeIf { id in e.objects(it.objects) }?.let { act.state.obj(id)?.owner } ?: controller
-            val attacks = if (dest.attacking == arcanum.api.AttackTarget.Chosen && dest.zone == Zone.Battlefield && act.state.combat != null)
-                chosenAttackTarget(act, mover ?: controller, scope.self) else attacking
+            // cr 71: so for "that player or a planeswalker they control" (CR 702.116a)
+            val attacks = dest.attacking?.takeIf { asksEach && dest.zone == Zone.Battlefield && arcanum.engine.combat.Combat.toEnter(act.state) != null }
+                ?.let { attackTarget(scope, it, mover ?: controller) } ?: attacking
             PlannedMove(
                 id, dest.zone, deep[id] ?: position, mover,
                 tapped = dest.tapped, faceDown = dest.faceDown, counters = counters, meanings = meaningsOf(from, dest.zone),
@@ -1282,8 +1285,10 @@ internal object Effects {
     internal const val UNTIL_RETURNED = "\$until-returned"
 
     /** CR 508.4: [player] chooses what a creature they control put onto the battlefield attacking attacks: a defending player, a
-     * planeswalker a defending player controls or a battle one protects (asked only when there is more than one, any number of players). */
+     * planeswalker a defending player controls or a battle one protects (asked only when there is more than one, any number of players). cr 62: null for any
+     * player but the attacking player, whose creature is never attacking (CR 506.3b). */
     internal fun chosenAttackTarget(act: arcanum.engine.action.Act, player: PlayerId, source: ObjectId?): TargetRef? {
+        if (player != act.state.turn.active || arcanum.engine.combat.Combat.toEnter(act.state) == null) return null
         val options = arcanum.engine.combat.CombatRules.attackTargets(arcanum.engine.casting.Snapshot(act.state), player)
         return act.chooseOne(player, source, ATTACKING_SLOT, options)
     }
@@ -1302,18 +1307,16 @@ internal object Effects {
         is arcanum.api.AttackTarget.These -> recipients(scope, target.recipients).firstOrNull()
         // bro sweep: myriad, "attacking that player or a planeswalker they control": its controller chooses among those it could attack
         // (CR 702.116a, 508.4; neither left, CR 508.4a: not attacking)
-        is arcanum.api.AttackTarget.PlayerOrTheirPlaneswalker -> {
-            val act = scope.act
-            val players = scope.players(target.players).toSet()
-            val options = arcanum.engine.combat.CombatRules.attackTargets(arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() }), attacker)
-                .filter { ref -> when (ref) {
-                    is TargetRef.Player -> ref.id in players
-                    is TargetRef.Object -> act.controllerOf(ref.id) in players &&
-                        act.view()[ref.id]?.characteristics?.isType(CardType.Planeswalker) == true
-                } }
-            act.chooseOne(attacker, scope.self, ATTACKING_SLOT, options)
-        }
+        is arcanum.api.AttackTarget.PlayerOrTheirPlaneswalker -> playerOrPlaneswalker(scope.act, attacker, scope.self, scope.players(target.players).toSet())
     }
+
+    /** What a creature [attacker] controls attacks among [players] and the planeswalkers they control. */
+    private fun playerOrPlaneswalker(act: arcanum.engine.action.Act, attacker: PlayerId, source: ObjectId?, players: Set<PlayerId>): TargetRef? =
+        act.chooseOne(attacker, source, ATTACKING_SLOT, arcanum.engine.combat.CombatRules.attackTargets(arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() }), attacker)
+            .filter { ref -> when (ref) {
+                is TargetRef.Player -> ref.id in players
+                is TargetRef.Object -> act.controllerOf(ref.id) in players && act.view()[ref.id]?.characteristics?.isType(CardType.Planeswalker) == true
+            } })
 
     /** What a move means by where it goes (D33). */
     fun meaningsOf(from: Zone, to: Zone): List<Meaning> = buildList {
@@ -1648,7 +1651,7 @@ internal object Effects {
         // CR 608.2b, 609.3: a copy of an object that's undefined (an illegal target, nothing exiled) with no last known information: no token
         // cr 63, CR 607.3: of each of them, when "the exiled card" is several cards
         val copied = (effect.token as? arcanum.api.TokenSpec.CopyOf)?.let { e.objects(it.objects).distinct() }.orEmpty()
-        val each = (if (copied.size > 1) copied.mapNotNull { Actions.copyValues(act, e, it, (effect.token as arcanum.api.TokenSpec.CopyOf).except) }
+        val each = (if (copied.size > 1) copied.mapNotNull { Actions.copyValues(act, e, it, effect.token as arcanum.api.TokenSpec.CopyOf) }
             else listOfNotNull(Actions.tokenValues(act, e, effect.token)))
         val count = e.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
         val hosts = effect.attachedTo?.let { recipients(scope, it) }.orEmpty().distinct()
@@ -1667,8 +1670,13 @@ internal object Effects {
         // CR 508.4: with "attacking" alone each token's controller chooses what it attacks, as it is created
         val chosen = effect.attacking == arcanum.api.AttackTarget.Chosen
         val players = scope.players(effect.controller)
-        val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, players.firstOrNull() ?: scope.actor) }
-        val attacks: ((PlayerId) -> TargetRef?)? = if (chosen) { p -> chosenAttackTarget(act, p, scope.self) } else attacking?.let { to -> { _ -> to } }
+        // cr 71, CR 702.116a: so with "that player or a planeswalker they control", that player being known now
+        val whose = (effect.attacking as? arcanum.api.AttackTarget.PlayerOrTheirPlaneswalker)?.let { scope.players(it.players).toSet() }
+        val attacks: ((PlayerId) -> TargetRef?)? = when {
+            chosen -> { p -> chosenAttackTarget(act, p, scope.self) }
+            whose != null -> { p -> playerOrPlaneswalker(act, p, scope.self, whose) }
+            else -> effect.attacking?.let { attackTarget(scope, it, players.firstOrNull() ?: scope.actor) }?.let { to -> { _ -> to } }
+        }
         val blocking = effect.blocking?.let { e.objects(it).firstOrNull() } // bng chunk 05a, CR 509.4
         val requests = players.flatMap { p -> made.map { values -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters, marks = effect.marks, attacking = attacks, attachAmong = hosts,
             blocking = blocking) } }
@@ -1893,12 +1901,21 @@ internal object Effects {
         val act = scope.act
         val view = act.view()
         val countered = ids.distinct().filter { it in act.state.stackItems && !view.cantBeCountered(it) }
-        countered.forEach { id ->
-            val index = act.state.stack.indexOf(id).takeIf { act.state.obj(id) == null }
-            act.record(Change.StackItemRemoved(act.state.stackItems.getValue(id), index, listOf(Meaning.Countered)))
+        // cr 64, CR 608.2e, f: with the others countered in the same step of a "together" loop
+        scope.batch?.let { batch ->
+            if (countered.isNotEmpty()) batch += Batched(scope, countered.filter { act.state.obj(it) != null }.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Countered)) },
+                null, countered = countered)
+            return
         }
+        takeOffStack(act, countered)
         val cards = countered.filter { act.state.obj(it) != null }
         if (cards.isNotEmpty()) Actions.moveTo(act, scope.cause, cards, Zone.Graveyard, listOf(Meaning.Countered))
+    }
+
+    /** The [countered] spells and abilities leave the Stack, before the spells' cards are put into graveyards. */
+    fun takeOffStack(act: arcanum.engine.action.Act, countered: List<ObjectId>) = countered.filter { it in act.state.stackItems }.forEach { id ->
+        val index = act.state.stack.indexOf(id).takeIf { act.state.obj(id) == null }
+        act.record(Change.StackItemRemoved(act.state.stackItems.getValue(id), index, listOf(Meaning.Countered)))
     }
 
     private fun createEmblem(scope: Scope, player: PlayerId, abilities: List<arcanum.api.Ability>) {
@@ -2075,7 +2092,11 @@ internal object Effects {
         // fin: CR 400.7j: a target the effect moved to a public zone ("return target card to the battlefield. It gains haste") is found
         // as the new object
         val lockedObjects = (locked ?: if (layered && affects is Affected.Objects) e.objects(affects.objects).map { id ->
-            if (affects.objects is Objects.Target) arcanum.engine.query.Lki.newObject(act.state, id) ?: id else id
+            // cr 71, CR 109.2, 400.7: a target permanent an earlier instruction put anywhere else is "that land" no more: nothing happens to the card it is
+            // (awaken, CR 702.113a); what is about that card names it as the card moved
+            if (affects.objects is Objects.Target) arcanum.engine.query.Lki.newObject(act.state, id)?.takeIf { now ->
+                act.state.obj(now)?.zone == Zone.Battlefield || arcanum.engine.query.Lki.move(act.state, id)?.before?.zone != Zone.Battlefield } ?: id
+            else id
         } else null)?.let { followingSpells(act.state, it) }
             // reaudit cr 17, CR 702.26e: nor is a phased-out permanent, unless the effect is about it being phased out
             ?.filter { act.state.obj(it)?.phasedOut != true || Mechanic.CantPhaseIn in fixed }
@@ -2882,7 +2903,7 @@ internal object Effects {
             }
             is KeywordAction.Regenerate -> regenerate(scope, onBattlefield(scope, action.objects))
             // CR 701.3d: it stops being attached
-            is KeywordAction.Unattach -> onBattlefield(scope, action.objects).forEach { Actions.attach(act, it, null) }
+            is KeywordAction.Unattach -> Actions.attachTogether(act, onBattlefield(scope, action.objects).map { it to null })
             // CR 701.43: it won't untap during its controller's next untap step
             is KeywordAction.Exert -> onBattlefield(scope, action.objects).forEach { id ->
                 val controller = act.controllerOf(id) ?: return@forEach

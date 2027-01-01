@@ -174,7 +174,12 @@ internal object Mana {
         // ogw fix 12
         /** Life each part of the cost pays after the mana abilities have run (damage from a mana ability comes first, CR 601.2g, 601.2h), in the order they are paid. */
         val life: List<LifeAmount> = emptyList(),
+        // cr 69
+        /** Objects the rest of the cost puts into the payer's graveyard: exiled from there they pay for delve, whatever they were tapped for before (CR 601.2h, 702.66a). */
+        val delved: Set<ObjectId> = emptySet(),
     ) {
+        /** Whether the objects of [use] can pay so although they have been tapped: ones in [delved]. */
+        fun delves(use: ManaUse.Special): Boolean = use.way == ManaPaymentWay.ExileFromGraveyard && delved.containsAll(use.objects)
         /** All of [life] with the life there is now. */
         val paidLife: Int get() = life.sumOf { it.now }
         /** The part of [life] that is as much whatever life there is. */
@@ -1072,7 +1077,7 @@ internal object Mana {
     }
 
     /** The zones a cost part's choice of objects chooses from. */
-    private fun choiceZones(part: CostPart): List<Zone> = when (part) {
+    internal fun choiceZones(part: CostPart): List<Zone> = when (part) {
         is CostPart.Exile -> listOf(part.from) + part.alsoFrom
         is CostPart.PutOnBottomOfLibrary -> listOf(part.from)
         is CostPart.PutIntoGraveyard -> listOf(part.from)
@@ -1121,6 +1126,64 @@ internal object Mana {
             }
         }
         return zones
+    }
+
+    // jou fixes 3
+    /** What paying mana may bring where before the rest of a cost is paid (CR 601.2g, h): [objects] by the zone they may come into, and zones where what comes can't be told
+     * ([open]: a card drawn or milled). [by]: whose abilities or tapping do it, those of [again] more than once or in ways not all listed. */
+    class Brought(val objects: Map<Zone, Set<ObjectId>>, val open: Set<Zone>, val by: Set<ObjectId>, private val again: Set<ObjectId>) {
+        fun unsure(use: ManaUse.Ability): Boolean = use.source in again
+        companion object { val NOTHING = Brought(emptyMap(), emptySet(), emptySet(), emptySet()) }
+    }
+
+    /** What [player] may bring into zones by paying mana with their mana abilities (when [canSpendMana]) and in [ways]: what the costs of those abilities move there (CR 701.21a, 701.9a), what
+     * they and the mana abilities that trigger on them draw or mill; anything, for an effect not known here. */
+    fun brought(snap: Snapshot, player: PlayerId, ways: List<ManaPaymentWay>, canSpendMana: Boolean): Brought {
+        val objects = mutableMapOf<Zone, MutableSet<ObjectId>>()
+        val open = mutableSetOf<Zone>()
+        val by = mutableSetOf<ObjectId>()
+        val again = mutableSetOf<ObjectId>()
+        if (ManaPaymentWay.ExileFromGraveyard in ways) objects.getOrPut(Zone.Exile) { mutableSetOf() } += snap.state.player(player).graveyard
+        fun effects(source: ObjectId, steps: List<Step>) = steps.forEach { step ->
+            if (step is Step.Choose || step is Step.BindValue) return@forEach
+            val zones = when ((step as? Step.Do)?.effect) {
+                is Effect.AddMana, is Effect.DealDamage, is Effect.LoseLife, is Effect.GainLife, is Effect.PutCounters -> return@forEach
+                is Effect.Draw -> listOf(Zone.Hand)
+                is Effect.Mill -> listOf(Zone.Graveyard)
+                else -> ALL_ZONES
+            }
+            open += zones
+            by += source
+        }
+        if (canSpendMana) {
+            val triggers = manaTriggers(snap, player)
+            sources(snap, player, Reserved.NONE).distinctBy { it.id to it.origin }.forEach { s ->
+                fun cost(part: CostPart) {
+                    val zone = when (part) {
+                        is CostPart.Sacrifice, is CostPart.Discard, is CostPart.PutIntoGraveyard -> Zone.Graveyard
+                        is CostPart.ReturnToHand -> Zone.Hand
+                        is CostPart.Exile -> Zone.Exile
+                        is CostPart.PutOnBottomOfLibrary -> Zone.Library
+                        is CostPart.Mill -> { open += Zone.Graveyard; by += s.id; return }
+                        is CostPart.OneOf -> return part.options.forEach { o -> o.parts.forEach(::cost) }
+                        is CostPart.Action -> return arcanum.engine.casting.Costs.asCostPart(part).let { if (it is CostPart.Action) { open += ALL_ZONES; by += s.id } else cost(it) }
+                        else -> return
+                    }
+                    val eval = snap.evaluator(player, self = s.id, names = arcanum.engine.query.GrantedMemory.names(snap.state, s.id, s.origin))
+                    val moved = (if (arcanum.engine.casting.Costs.objectsOf(part) == CostObjects.Self) listOf(s.id)
+                        else { again += s.id; arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval)?.options ?: s.leaves.toList() })
+                        // a token is no card and stays in no other zone (CR 111.1, 704.5d)
+                        .filter { snap.state.obj(it)?.isToken == false }
+                    if (moved.isEmpty()) return
+                    objects.getOrPut(zone) { mutableSetOf() } += moved
+                    by += s.id
+                }
+                s.ability.cost.parts.forEach(::cost)
+                effects(s.id, s.ability.instructions.steps)
+                if (s.ability.cost.parts.any { it == CostPart.TapSelf }) triggers.filter { it.of(s.id) }.forEach { effects(s.id, it.ability.instructions.steps) }
+            }
+        }
+        return Brought(objects, open, by, again)
     }
 
     /** "Whenever you tap a land for mana, add …" (CR 605.1b) as [player] would get it: what taps it, what it adds, and all that its [ability] does, whose controller is [controller]. */
@@ -1245,7 +1308,7 @@ internal object Mana {
     fun orderOf(snap: Snapshot, player: PlayerId, uses: List<ManaUse.Ability>, funds: List<Int>, goal: Goal, begun: arcanum.api.AbilityLabel? = null): Order? {
         val game = PlayedMana(snap, player, PlayedMana.Steps(), uses.map { it.source }.toSet(), funds, begun) { board, own, spending -> ownWays(board, own, spending, player, goal.spending, emptyList()) }
         fun pays(board: PlayedMana.Board, alive: Boolean): Boolean {
-            val others = goal.others.filter { p -> (p.use as? ManaUse.Special)?.let { game.kept(board, it.objects.toSet(), untapped = true) } != false }
+            val others = goal.others.filter { p -> (p.use as? ManaUse.Special)?.let { game.kept(board, it.objects.toSet(), untapped = it.way != ManaPaymentWay.ExileFromGraveyard) } != false }
             val pool = board.snap.state.player(player).manaPool
             val mana = board.funds.filter { goal.spending.takes(pool[it]) }.map { goal.spending.payer(pool[it], ManaUse.Pool(it)) }
             return assign(goal.needs, mana + others) != null && LifeTotals(board.snap, player).let { it.pays(it.now, listOf(LifeAmount.of(goal.symbolLife)) + goal.life, alive) }
@@ -1571,7 +1634,7 @@ internal object Mana {
 
     /** Payers for the other ways the spell may pay ([ManaPaymentWay], CR 702.51, 702.66, 702.126); [ManaPaymentWay.Waterbend] is listed
      * once for each generic mana of the waterbend cost (tla, CR 701.67b), and [suggest] uses at most that many of its payers. */
-    fun specialPayers(snap: Snapshot, player: PlayerId, ways: List<ManaPaymentWay>, exclude: Set<ObjectId> = emptySet()): List<Payer> =
+    fun specialPayers(snap: Snapshot, player: PlayerId, ways: List<ManaPaymentWay>, exclude: Set<ObjectId> = emptySet(), reserved: Reserved = Reserved.NONE): List<Payer> =
         ways.distinct().flatMap { way ->
             when (way) {
                 // tla: CR 701.67a: an untapped artifact or creature for one generic mana
@@ -1591,7 +1654,8 @@ internal object Mana {
                 ManaPaymentWay.TapArtifacts -> untapped(snap, player, CardType.Artifact).filter { it !in exclude }.map { id ->
                     Payer(emptySet(), snow = false, use = ManaUse.Special(way, listOf(id)))
                 }
-                ManaPaymentWay.ExileFromGraveyard -> snap.state.cardsIn(Zone.Graveyard, player).filter { it !in exclude }.map { id ->
+                // cr 69: not a card the rest of the cost takes from there, but one it puts there
+                ManaPaymentWay.ExileFromGraveyard -> (snap.state.cardsIn(Zone.Graveyard, player).filter { it !in exclude && !reserved.keeps(it) } + reserved.delved).distinct().map { id ->
                     Payer(emptySet(), snow = false, use = ManaUse.Special(way, listOf(id)))
                 }
             }
@@ -1600,8 +1664,9 @@ internal object Mana {
     /** aer chunk 04: each object in one way only: tapped once, an artifact creature pays for one mana though it could both convoke and improvise
      * (CR 601.2h, 702.51a, 702.126a). The way kept is the player's own pick ([pinned]), else the one that pays the most kinds of mana, so
      * nothing payable is lost. */
-    private fun oncePerObject(payers: List<Payer>, pinned: List<ManaUse>): List<Payer> {
-        val kept = payers.groupBy { (it.use as ManaUse.Special).objects }.values.map { same ->
+    private fun oncePerObject(payers: List<Payer>, pinned: List<ManaUse>, reserved: Reserved): List<Payer> {
+        // cr 69: a creature sacrificed for the cost may be tapped for convoke first and be delved after
+        val kept = payers.groupBy { (it.use as ManaUse.Special).let { use -> use.objects to reserved.delves(use) } }.values.map { same ->
             same.firstOrNull { it.use in pinned } ?: same.minBy { reach((it.use as ManaUse.Special).way) }
         }.toSet()
         return payers.filter { it in kept }
@@ -1649,7 +1714,7 @@ internal object Mana {
                 } else offered(s).forEach { add(use(it)) }
             }
             lifeSymbols(snap, player, cost, lifeBarred).forEach { add(ManaUse.Life(it)) }
-            specialPayers(snap, player, ways, reserved.tapped).forEach { add(it.use) }
+            specialPayers(snap, player, ways, reserved.tapped, reserved).forEach { add(it.use) }
         }
 
     /**
@@ -1918,7 +1983,7 @@ internal object Mana {
         private val mustLife = pinned.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
         private val noLife = removed.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
         /** Every other way it may be paid, each object in one way ([oncePerObject]); how many of the waterbend ones a payment takes is counted once those used for mana are left out ([Search]). */
-        private val specials: List<Payer> = oncePerObject(specialPayers(snap, player, ways, reserved.tapped + setOfNotNull(spared)).filter { p -> removed.none { it == p.use } }, pinned)
+        private val specials: List<Payer> = oncePerObject(specialPayers(snap, player, ways, reserved.tapped + setOfNotNull(spared), reserved).filter { p -> removed.none { it == p.use } }, pinned, reserved)
         // ogw fix 10
         val totals by lazy { LifeTotals(snap, player) }
         /** All the life a payment could take. */
@@ -1959,7 +2024,7 @@ internal object Mana {
                 if (pinnedSources.any { p -> board.path.none { uses(p, it.use) } }) return null
                 val pool = board.snap.state.player(player).manaPool
                 val there = board.funds.zip(board.from).filter { (i, _) -> spending.takes(pool[i]) }.map { (i, was) -> spending.payer(pool[i], ManaUse.Pool(was ?: -1)) }
-                val others = if (!withWays) emptyList() else capped(specials.filter { game.kept(board, (it.use as ManaUse.Special).objects.toSet(), untapped = true) }, ways)
+                val others = if (!withWays) emptyList() else capped(specials.filter { (it.use as ManaUse.Special).let { use -> game.kept(board, use.objects.toSet(), untapped = !reserved.delves(use)) } }, ways)
                 val life by lazy { LifeTotals(board.snap, player) }
                 for (lifeFor in lifeWays) {
                     val used = assign(needs(cost, lifeFor), there + others) { unsure = true } ?: continue
@@ -2147,7 +2212,7 @@ internal object Mana {
         /** What is left to pay with after [uses] (activations [picks]), and the objects no longer there to tap. */
         private fun left(uses: List<ManaUse>, picks: List<Source>): Pair<List<Payer>, Set<ObjectId>> {
             val (left, used) = KeepOpen.leftover(all.filter { it.sureLife <= 0 || it.sureLife <= life }, pool, uses, picks)
-            return left to used + uses.filterIsInstance<ManaUse.Special>().flatMap { it.objects } + reserved.tapped
+            return left to used + uses.filterIsInstance<ManaUse.Special>().filter { !reserved.delves(it) }.flatMap { it.objects } + reserved.tapped
         }
 
         /** How many of [wants] the sources left after [uses] (activations [picks]) still pay. */
@@ -2426,7 +2491,7 @@ internal object Mana {
             val from = if (base.none { it.use is ManaUse.Special }) base else {
                 val used = chosen.flatMap { c -> c.source.taps + c.source.leaves + listOfNotNull(c.source.id.takeIf { c.source.exclusive }) }.toSet()
                 // CR 701.67b: and of what is left as many as the waterbend cost has generic mana
-                capped(base.filter { b -> (b.use as? ManaUse.Special)?.objects?.none { it in used } != false }, p.ways)
+                capped(base.filter { b -> (b.use as? ManaUse.Special)?.let { use -> p.reserved.delves(use) || use.objects.none { it in used } } != false }, p.ways)
             }
             val strained = strained(chosen)
             if (strained && !lifeSuffices(chosen)) return null

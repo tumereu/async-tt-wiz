@@ -40,6 +40,7 @@ import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.Functioning
 import arcanum.engine.view.View
 import arcanum.engine.view.isInstantOrSorcery
+import arcanum.engine.view.keywordOf
 
 /**
  * Triggered abilities (CR 603): which abilities the recorded events trigger (looking back in time for leaves-the-
@@ -61,6 +62,8 @@ internal object Triggers {
         is Change.Status -> change.flag == StatusFlag.PhasedOut && change.after
         // aer chunk 02: a spell being countered (CR 603.10e): judged while it was still on the Stack
         is Change.StackItemRemoved -> Meaning.Countered in change.meanings
+        // cr 64: attachments moving together (counters, taps and phasing in at once don't look back)
+        is Change.Simultaneous -> change.parts.any { it is Change.Attached && looksBack(it) }
         else -> false
     }
 
@@ -138,7 +141,10 @@ internal object Triggers {
                 if (!dt.repeats) delayedFired += dt
             }
         }
-        if (found.isNotEmpty()) addWaiting(recorder, if (permanentEntered(state, now, change)) found.map { it.copy(enteringCaused = true) } else found)
+        if (found.isNotEmpty()) {
+            val entering = permanentsEntered(state, now, change)
+            addWaiting(recorder, if (entering.isEmpty()) found else found.map { if (causedByAny(it, entering)) it.copy(enteringCaused = true) else it })
+        }
         delayedFired.forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.Triggered))) }
         stateTriggers(recorder, now, sourcesNow)
     }
@@ -219,13 +225,22 @@ internal object Triggers {
     /** A triggered mana ability the engine resolves at once (CR 605.1b, 605.4a). */
     fun isManaTrigger(ability: Ability.Triggered): Boolean = ability.instructions.modes == null && ability.isManaAbility()
 
-    /** Puts [triggers] among those waiting to go on the Stack (CR 603.2, 603.3). */
-    /** stx chunk 08: [change] is a permanent entering the battlefield, so the abilities it triggers were caused by a permanent entering
+    /** stx chunk 08: the permanents entering the battlefield in [change], as the abilities that trigger on them ([causedByAny]) were caused by a permanent entering
      * (CR 603.2, as "triggers an additional time" judges it, CR 603.2d). */
     private val PERMANENT_ENTERS = arcanum.api.EventPattern.ZoneChange(arcanum.api.ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), to = arcanum.api.Zone.Battlefield)
-    private fun permanentEntered(state: GameState, view: View, change: Change): Boolean =
-        EventMatcher.instances(Evaluator(ViewBoard(state, view), Context(state.turn.active)), PERMANENT_ENTERS, change).isNotEmpty()
+    private fun permanentsEntered(state: GameState, view: View, change: Change): List<TriggerEvent> =
+        EventMatcher.instances(Evaluator(ViewBoard(state, view), Context(state.turn.active)), PERMANENT_ENTERS, change)
 
+    // cr 62
+    /** CR 603.2d: whether [t] triggered on one of [occurrences] of the same event: what it triggered on is about the same objects, or names none. A permanent leaving
+     * with a creature that dies isn't that creature dying. */
+    private fun causedByAny(t: WaitingTrigger, occurrences: List<TriggerEvent>): Boolean {
+        fun about(e: TriggerEvent) = e.objects.filter { it.role == EventRole.Object || it.role == EventRole.Before || it.role == EventRole.After }.flatMap { it.ids }
+        val on = about(t.event).toSet()
+        return on.isEmpty() || occurrences.any { o -> about(o).let { ids -> ids.isEmpty() || ids.any { it in on } } }
+    }
+
+    /** Puts [triggers] among those waiting to go on the Stack (CR 603.2, 603.3). */
     fun addWaiting(recorder: Recorder, triggers: List<WaitingTrigger>) {
         if (triggers.isEmpty()) return
         val before = recorder.state.triggered.toList()
@@ -281,7 +296,7 @@ internal object Triggers {
                 if (ability == null || zones == null || Zone.Hand !in zones || m.to in zones ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
                 // the event names the card as it was in the hand
-                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin, keywordOf(c.abilities, inst.origin)))
+                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin, now.keywordOf(state, inst.origin, c.abilities)))
             }
         }
 
@@ -300,7 +315,7 @@ internal object Triggers {
                 }
                 if (ability == null || !fromStack || Functioning.zones(ability, c.isInstantOrSorcery()) != setOf(Zone.Stack) ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
-                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, m.before.controller ?: o.owner, ability, inst.origin, keywordOf(c.abilities, inst.origin)))
+                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, m.before.controller ?: o.owner, ability, inst.origin, now.keywordOf(state, inst.origin, c.abilities)))
             }
         }
 
@@ -308,10 +323,6 @@ internal object Triggers {
     private data class Source(
         val id: ObjectId, val controller: PlayerId, val ability: Ability.Triggered, val origin: AbilityOrigin, val keyword: arcanum.api.Keyword?,
     )
-
-    /** dtk fixes: the keyword among [abilities] that the ability from [origin] is the expansion of; null for an ability of its own. */
-    private fun keywordOf(abilities: List<arcanum.engine.view.AbilityInstance>, origin: AbilityOrigin): arcanum.api.Keyword? =
-        (origin as? AbilityOrigin.Expansion)?.let { x -> abilities.firstOrNull { it.origin == x.keyword }?.ability as? arcanum.api.Keyword }
 
     private fun sources(state: GameState, view: View): List<Source> = view.objects.values.flatMap { o ->
         val c = o.characteristics ?: return@flatMap emptyList()
@@ -325,7 +336,7 @@ internal object Triggers {
             val expansion = instance.origin as? AbilityOrigin.Expansion
             if (expansion != null && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger } &&
                 c.abilities.any { it.origin == expansion.keyword && it.ability is arcanum.api.Keyword.Ward }) return@mapNotNull null
-            Source(o.id, o.controller ?: o.owner, ability, instance.origin, keywordOf(c.abilities, instance.origin))
+            Source(o.id, o.controller ?: o.owner, ability, instance.origin, view.keywordOf(state, instance.origin, c.abilities))
         }
     }
 
@@ -374,6 +385,7 @@ internal object Triggers {
     private fun looksBackFor(pattern: arcanum.api.EventPattern, change: Change): Boolean = when (change) {
         is Change.Happened -> (pattern as? arcanum.api.EventPattern.ControlChange)?.from != null
         is Change.Attached -> pattern !is arcanum.api.EventPattern.Attach
+        is Change.Simultaneous -> change.parts.first() !is Change.Attached || looksBackFor(pattern, change.parts.first())
         else -> true
     }
 
@@ -437,7 +449,7 @@ internal object Triggers {
             // Conditions are checked right after the event (CR 603.4); the source may have left (last known information)
             val check = Evaluator(nowBoard, Context(s.controller, s.id, names, event = instance, origin = s.origin))
             (s.ability.triggersOnlyIf?.let { check.holds(it) } ?: true) && (s.ability.interveningIf?.let { check.holds(it) } ?: true)
-        }.let { limited(state, s, it) }.map { instance ->
+        }.let { limited(state, board.state, s, it) }.map { instance ->
             WaitingTrigger(s.controller, s.ability, s.origin, s.id, sourceSeen ?: snapshot(nowBoard, s.id), instance, names = names, keyword = s.keyword)
         }
     }
@@ -480,32 +492,37 @@ internal object Triggers {
     }
 
     /** "Triggers only once each turn" (CR 603.2): counted on the source object per turn number (D41) once put on the
-     * Stack, and the instances that triggered and still wait to be put there. */
-    private fun limited(state: GameState, s: Source, instances: List<TriggerEvent>): List<TriggerEvent> {
+     * Stack, and the instances that triggered and still wait to be put there. cr 62: a source that left in the event is counted as it last was on [seen], the
+     * game its ability is judged in (CR 603.10a). */
+    private fun limited(state: GameState, seen: GameState, s: Source, instances: List<TriggerEvent>): List<TriggerEvent> {
         // dsk gaps: "Do this only once each turn" (CR 603.2h): only if its controller hasn't taken that action this turn
         if (s.ability.actionOncePerTurn && actionTaken(state, s.id, s.origin, s.controller)) return emptyList()
         // "This ability triggers only once": for as long as the object exists
         if (s.ability.once) {
             val waiting = state.triggered.count { it.source == s.id && it.origin?.key == s.origin.key }
-            val placed = state.obj(s.id)?.uses?.triggers?.filter { it.key == s.origin.key }?.sumOf { it.count } ?: 0
+            val placed = (state.obj(s.id) ?: seen.obj(s.id))?.uses?.triggers?.filter { it.key == s.origin.key }?.sumOf { it.count } ?: 0
             return instances.take((1 - placed - waiting).coerceAtLeast(0))
         }
         val limit = s.ability.perTurn ?: return instances
         val waiting = state.triggered.count { it.source == s.id && it.origin?.key == s.origin.key }
-        val placed = state.obj(s.id)?.uses?.triggers?.firstOrNull { it.key == s.origin.key && it.turn == state.turn.number }?.count ?: 0
+        val placed = (state.obj(s.id) ?: seen.obj(s.id))?.uses?.triggers?.firstOrNull { it.key == s.origin.key && it.turn == state.turn.number }?.count ?: 0
         return instances.take((limit - placed - waiting).coerceAtLeast(0))
     }
 
     // dsk gaps
     /** Whether [player] has taken the action of [source]'s "Do this only once each turn" ability [origin] this turn
-     * (CR 603.2h): counted on the source object per turn number (D41). */
-    fun actionTaken(state: GameState, source: ObjectId?, origin: AbilityOrigin?, player: PlayerId): Boolean {
-        val key = actionKey(origin ?: return false, player)
-        return state.obj(source ?: return false)?.uses?.activations.orEmpty().any { it.key == key && it.turn == state.turn.number }
+     * (CR 603.2h): kept with the player ([takeAction]), so also once the source has left (CR 113.7a). */
+    fun actionTaken(state: GameState, source: ObjectId?, origin: AbilityOrigin?, player: PlayerId): Boolean =
+        state.ledgers[player]?.get(actionKey(source ?: return false, origin ?: return false)) == state.turn.number
+
+    /** Counts the action of [source]'s "Do this only once each turn" ability [origin] as taken this turn by [player]. */
+    fun takeAction(recorder: Recorder, source: ObjectId, origin: AbilityOrigin, player: PlayerId) {
+        val key = actionKey(source, origin)
+        recorder.record(Change.Ledger(player, key, recorder.state.ledgers[player]?.get(key) ?: 0, recorder.state.turn.number))
     }
 
-    /** The key under which a taken "Do this only once each turn" action is counted. */
-    fun actionKey(origin: AbilityOrigin, player: PlayerId): String = "\$action:${origin.key}@$player"
+    /** The key under which the turn an action of "Do this only once each turn" was last taken in is kept. */
+    private fun actionKey(source: ObjectId, origin: AbilityOrigin): String = "\$action:$source:${origin.key}"
 
     /** The object a damage event of [trigger] was dealt to, when it was dealt to an object rather than a player. */
     private fun damagedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
@@ -555,9 +572,9 @@ internal object Triggers {
             fun units(c: Change, sight: Sight? = null, past: Boolean = false): List<TriggerEvent> =
                 // snc: counters put at once on several objects or players (one event, CR 122.6) are one batch only for a trigger on
                 // "one or more" of them ([Trigger.On.acrossHolders]); "one or more counters are put on a creature" triggers once for
-                // each creature they are put on (CR 603.2c)
+                // each creature they are put on (CR 603.2c); cr 62: permanents tapped, untapped, phasing in or attached at once are one batch
                 if (c is Change.Simultaneous && trigger.oneOrMore && !trigger.acrossHolders)
-                    c.parts.groupBy { (it as? Change.Counters)?.holder ?: it }.values.flatMap { unitsOf(Change.Simultaneous(it), sight, past) }
+                    c.parts.groupBy { (it as? Change.Counters)?.holder }.values.flatMap { unitsOf(Change.Simultaneous(it), sight, past) }
                 else unitsOf(c, sight, past)
             // "during each of your draw steps" ([Trigger.On.during]): only events in that step of the controller's own turn count, and only
             // there it triggers (snc: an opponent's draw step is not one of yours)
@@ -704,9 +721,10 @@ internal object Triggers {
         fun applying(board: ViewBoard): List<Pair<Any, List<WaitingTrigger>>> = board.view.game.rules.mapNotNull { applied ->
             val m = applied.mechanic as? Mechanic.TriggersAdditionalTime ?: return@mapNotNull null
             val e = Evaluator(board, Context(applied.controller, applied.source, applied.names))
-            if (m.event != null && EventMatcher.instances(e, m.event!!, change).isEmpty()) return@mapNotNull null
+            val causes = m.event?.let { event -> EventMatcher.instances(e, event, change).ifEmpty { return@mapNotNull null } }
             listOf(applied.source, applied.origin, applied.effect, m) to
-                found.filter { t -> t.delayedTrigger == null && t.source != null && e.matches(m.sources, t.source!!) }
+                // cr 62: and only those that event caused, not what else happened with it
+                found.filter { t -> t.delayedTrigger == null && t.source != null && e.matches(m.sources, t.source!!) && (causes == null || causedByAny(t, causes)) }
         }
         val now = applying(ViewBoard(state, view))
         if (then == null) return now.flatMap { it.second }

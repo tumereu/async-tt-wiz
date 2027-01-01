@@ -18,6 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.lang.reflect.Proxy
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -142,13 +143,7 @@ class DraftGalleryScreenshotTest {
     // DRF-341, DRF-076 (owner, 2026-12-04): Pod info, the first row of a started pod's ⋮ menu: read-only, the creator, members and
     // what the pod drafts, each pack's set in pack order, then the setup form, nothing in it changeable, and one Close button
     @Test @Config(qualifiers = "w412dp-h1300dp-port-xhdpi") fun podInfo() {
-        val source = PodSource(kind = PodSourceKind.SET, setCode = "BLB", setName = "Bloomburrow", packSets = listOf("BLB", "DSK", "BLB"),
-            packSetNames = listOf("Bloomburrow", "Duskmourn: House of Horror", "Bloomburrow"),
-            label = "Bloomburrow, Duskmourn: House of Horror")
-        val members = listOf(PodMember(alice, packsWaiting = 1, picking = true), PodMember(bob), PodMember(carol))
-        val detail = detail(PodPhase.DRAFTING, DraftSettings.booster().copy(sideboardLimit = 5), members, name = "Friday mix",
-            source = source).copy(draft = DraftPrivateView("alice", DraftPrivatePack("pack-a", 1, (0..13).map { copy(it) }, 1, null), 0,
-            emptyList(), round = 1, rounds = 3))
+        val detail = podInfoDetail()
         show(opened(detail))
         compose.onNodeWithContentDescription("Pod actions").performClick()
         compose.waitForIdle()
@@ -170,6 +165,33 @@ class DraftGalleryScreenshotTest {
         compose.onNodeWithTag("pod-info-close").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("pod-info-dialog").assertDoesNotExist()
+    }
+
+    // DRF-341 (owner, 2027-01-01): on a phone too narrow for three full-size tiles in the dialog, Pod info's setting tiles are drawn
+    // smaller and stay three per row, as in the setup form
+    @Test @Config(qualifiers = "w360dp-h1300dp-port-xhdpi") fun podInfoKeepsThreeTilesPerRow() {
+        show(opened(podInfoDetail()))
+        compose.onNodeWithContentDescription("Pod actions").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pod-info").performClick()
+        compose.waitForIdle()
+        shot("pod-info-narrow", "Pod info of the same Booster pod on a narrow phone (360dp wide): the setting tiles three per row as in " +
+            "the setup form, drawn a little smaller to fit the dialog.")
+        val tiles = listOf("packs", "keep", "burn", "discard", "open_packs", "librarians", "sideboard")
+            .map { compose.onNodeWithTag("pod-setting-$it", useUnmergedTree = true).getUnclippedBoundsInRoot() }
+        val rows = tiles.groupBy { ((it.top + it.bottom) / 2).value.roundToInt() }.toSortedMap().values.map { it.size }
+        assertEquals(listOf(3, 3, 1), rows)
+    }
+
+    /** A started Booster pod of several sets, its first pack waiting for Alice. */
+    private fun podInfoDetail(): PodDetail {
+        val source = PodSource(kind = PodSourceKind.SET, setCode = "BLB", setName = "Bloomburrow", packSets = listOf("BLB", "DSK", "BLB"),
+            packSetNames = listOf("Bloomburrow", "Duskmourn: House of Horror", "Bloomburrow"),
+            label = "Bloomburrow, Duskmourn: House of Horror")
+        val members = listOf(PodMember(alice, packsWaiting = 1, picking = true), PodMember(bob), PodMember(carol))
+        return detail(PodPhase.DRAFTING, DraftSettings.booster().copy(sideboardLimit = 5), members, name = "Friday mix",
+            source = source).copy(draft = DraftPrivateView("alice", DraftPrivatePack("pack-a", 1, (0..13).map { copy(it) }, 1, null), 0,
+            emptyList(), round = 1, rounds = 3))
     }
 
     // DRF-281, DRF-282, DRF-283, DRF-284, DRF-285, DRF-287 (a tall screen shows the whole form; Initial rares, owner 2026-11-21)

@@ -1,0 +1,1 @@
+2: Rules fix: an artifact you sacrifice for mana can now be exiled from your graveyard to pay for the same spell. When a mana source could add to what a cost can take, you choose after paying the mana.

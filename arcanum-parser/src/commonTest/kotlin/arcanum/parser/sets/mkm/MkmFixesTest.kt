@@ -11,6 +11,7 @@ class MkmFixesTest {
     // CR 607.2d: the type chosen by the enters trigger is the source's card memory, read by its other ability (as it last existed after
     // the sacrifice, CR 608.2h); the choice is secret until the cost reveals it (CR 118.3: no choice kept, the cost can't be paid);
     // CR 506.4: an attacking creature token
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun lineupOfSuspects() = card(
         name = "Lineup of Suspects",
@@ -22,9 +23,10 @@ class MkmFixesTest {
         """,
     ) parsesTo abilities(
         triggered(entersSelf,
-            create(creatureToken("Human", listOf(Color.White), 1, 1)),
-            create(creatureToken("Merfolk", listOf(Color.Blue), 1, 1)),
-            create(creatureToken("Goblin", listOf(Color.Red), 1, 1)),
+            Step.Simultaneously(listOf(
+                create(creatureToken("Human", listOf(Color.White), 1, 1)),
+                create(creatureToken("Merfolk", listOf(Color.Blue), 1, 1)),
+                create(creatureToken("Goblin", listOf(Color.Red), 1, 1)))),
             Step.Choose(Choice.CreatureTypeAmong(listOf(Subtype("Human"), Subtype("Merfolk"), Subtype("Goblin"))), bind = "type", chooser = Players.You,
                 remember = true, secret = true)),
         activated(cost(sacrificeSelf, CostPart.RevealChoice("type")),

@@ -1,0 +1,1 @@
+3: Rules fix: when you get more than one myriad token for an opponent, you choose for each whether it attacks that player or their planeswalker.

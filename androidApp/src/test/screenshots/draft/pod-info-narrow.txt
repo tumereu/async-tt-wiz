@@ -1,0 +1,1 @@
+Pod info of the same Booster pod on a narrow phone (360dp wide): the setting tiles three per row as in the setup form, drawn a little smaller to fit the dialog.

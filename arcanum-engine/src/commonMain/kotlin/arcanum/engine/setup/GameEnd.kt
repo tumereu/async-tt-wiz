@@ -102,6 +102,20 @@ internal object GameEnd {
                 keep = null
             }
         }
+        // jou fixes 3: what an open flow has done already and redoes with its answers is taken back first: it is redone without the player who leaves
+        val undone = keep?.continuation?.let { c -> when (c) {
+            is Continuation.Announcing -> c.made.takeLast(c.choices.paying?.kept ?: 0)
+            is Continuation.Resolving -> c.kept
+            else -> emptyList()
+        } }.orEmpty()
+        if (undone.isNotEmpty()) {
+            undone.asReversed().forEach { recorder.record(Change.Reverted(it)) }
+            keep = keep!!.copy(continuation = when (val c = keep.continuation) {
+                is Continuation.Announcing -> c.copy(made = c.made.dropLast(undone.size))
+                is Continuation.Resolving -> c.copy(kept = emptyList(), keptFrom = 0)
+                else -> c
+            })
+        }
         recorder.record(Change.Happened(GameEvent.Conceded(player)))
         recorder.record(Change.Lost(player, null, LossReason.Conceded))
         if (over(s)) {
@@ -113,9 +127,11 @@ internal object GameEnd {
         val skip = (keep?.continuation as? Continuation.TurnBased)?.action as? arcanum.engine.decision.TurnAction.Skip
         val progress: Progress = when {
             setup != null -> Setup.run(recorder, setup.stage, setup.options, emptyList())
+            undone.isNotEmpty() && keep?.continuation is Continuation.Announcing -> Casting.payAgain(recorder, keep.continuation as Continuation.Announcing)
             // CR 800.4f: another player's cast asked them to pay part of it (assist): their part isn't paid; the cast goes on with
             // its next question (the caster paying the rest), asked anew, so a payment is never handed to another player
-            keep != null && keep.continuation is Continuation.Announcing && keep.decision.player == player ->
+            // cr 71: also when the caster is paying the rest already: they are to pay their part now too
+            keep != null && (keep.continuation as? Continuation.Announcing)?.let { c -> keep.decision.player == player || c.choices.assist?.player == player } == true ->
                 Casting.advance(recorder, keep.continuation as Continuation.Announcing, recorder.changes.size)
             // ktk fixes: which effect skips a turn or step: the player who left takes none, and their effects are gone (CR 800.4a), so asked anew
             skip != null -> arcanum.engine.turn.Steps.resumeSkip(recorder, skip, null)
@@ -123,7 +139,7 @@ internal object GameEnd {
             // still to be decided, by whom and among what there is now; what others answered stands
             keep != null && stillOpen(s, keep.continuation) && redone(keep.continuation) -> {
                 untilReturns(recorder)
-                val c = answered(keep.continuation, given(state, keep.continuation, prefs))
+                val c = answered(keep.continuation, given(state, open!!.continuation, prefs))
                 val redone = Perform.resume(recorder, c, null)
                 // The same question is the same decision
                 val asks = (redone as? Progress.Waiting)?.pending

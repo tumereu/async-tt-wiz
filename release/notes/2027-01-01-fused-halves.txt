@@ -1,0 +1,1 @@
+3: Rules fix: when a split card is cast with fuse, both halves do everything they say, also choosing modes, and "if you don't" in one half no longer looks at what the other half did.

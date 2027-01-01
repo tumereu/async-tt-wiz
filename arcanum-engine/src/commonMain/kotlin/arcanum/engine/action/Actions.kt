@@ -2299,7 +2299,7 @@ internal object Actions {
         val blocking: ObjectId? = null,
     )
 
-    /** The tokens of one [TokenRequest] as they will be created, replacements applied. */
+    /** The tokens of one player's [TokenRequest]s as they will be created, replacements applied. */
     private class PreparedTokens(
         val tokens: List<GameObject>, val entersAs: Map<ObjectId, List<Mechanic>>, val forms: Map<ObjectId, List<CopyException>>, val linked: List<WaitingTrigger>,
         /** trk: tokens a replacement has enter attacking (CR 508.4). */
@@ -2308,40 +2308,52 @@ internal object Actions {
         val countersBy: Map<ObjectId, List<arcanum.engine.change.CountersPutBy>> = emptyMap(),
         /** cr 46: the copy effects they enter with that last only for a while. */
         val copying: Map<ObjectId, List<LastingCopy>> = emptyMap(),
+        /** cr 64: which of the event's requests each is of. */
+        val requestOf: Map<ObjectId, Int> = emptyMap(),
     )
+
+    // cr 64
+    /** [count] tokens with [values] that would be created, as part of the event's request number [request]. */
+    private data class TokenSpecs(val values: arcanum.engine.state.CopiableValues, val count: Int, val request: Int)
 
     /** cr 46: a token entering as a copy of [of] with [except], for [duration] only ("become a copy … until end of turn", CR 707.5, 614.12). */
     private class LastingCopy(val of: ObjectId, val except: List<CopyException>, val duration: Duration)
 
     /**
      * Creates the tokens of every one of [requests] as one event (CR 608.2f: "for each of them, create a token", "each player
-     * creates …" are processed simultaneously; CR 111.2), each request's replacements applied as in [createTokens]. Returns
-     * the new ids per request, in order.
+     * creates …" are processed simultaneously; CR 111.2). cr 64: what replaces creating tokens applies once to all those one player would create (CR 614.5,
+     * 701.7a: "those tokens plus an additional Food token" adds one Food), and the players make their choices about theirs in APNAP order (CR 616.1, 101.4).
+     * Returns the new ids per request, in order, a token added by a replacement with the first request it was added to.
      */
     fun createTokensTogether(
         act: Act, cause: Cause, requests: List<TokenRequest>, fromSpellCopy: arcanum.engine.state.CastFacts? = null,
     ): List<List<ObjectId>> {
         var skip = 0
-        val prepared = requests.map { r ->
-            // reaudit cr 16, CR 800.4b, d: no token is created under the control of a player who has left the game
-            if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip,
-                owner = r.defaultController ?: r.controller, marks = r.marks, memory = r.memory, attachAmong = r.attachAmong)
-                ?.also { p -> skip = (p.tokens.maxOf { it.timestamp } - act.state.nextTimestamp() + 1).toInt() }
-        }
-        val all = stampedInTurnOrder(act, prepared.flatMap { it?.tokens.orEmpty() })
+        val order = act.state.apnap()
+        val eventUses = mutableSetOf<arcanum.engine.state.EffectId>()
+        val added = mutableSetOf<String>()
+        // reaudit cr 16, CR 800.4b, d: no token is created under the control of a player who has left the game
+        val prepared = requests.withIndex().filter { (_, r) -> r.count > 0 && !act.state.hasLeft(r.controller) }
+            .groupBy { (_, r) -> r.controller to (r.defaultController ?: r.controller) }.entries
+            .sortedBy { (of, _) -> order.indexOf(of.first).let { if (it < 0) order.size else it } }
+            .mapNotNull { (_, theirs) -> prepareTokens(act, cause, theirs, fromSpellCopy, skip, eventUses, added)
+                ?.also { p -> skip = (p.tokens.maxOf { it.timestamp } - act.state.nextTimestamp() + 1).toInt() } }
+        Replacements.endEvent(act, eventUses)
+        val made = prepared.flatMap { p -> p.tokens.map { p.requestOf.getValue(it.id) to it } }.groupBy({ it.first }, { it.second })
+        val all = stampedInTurnOrder(act, requests.indices.flatMap { made[it].orEmpty() })
         if (all.isEmpty()) return requests.map { emptyList() }
         val start = act.state.battlefield.size
         // reaudit cr 10, CR 613.2a: what an "as ~ enters" ability made one is there as it enters, as for a card
         var stamp = all.maxOf { it.timestamp }
         // cr 46: so is what it is a copy of for a while
-        prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.copying[t.id].orEmpty().forEach { copy -> stamp += 1
+        prepared.forEach { p -> p.tokens.forEach { t -> p.copying[t.id].orEmpty().forEach { copy -> stamp += 1
             act.record(Change.EffectAdded(lockedEffect("E$stamp", listOf(Mechanic.CopyOf(Objects.Bound(COPIED), copy.except)), t.id, t.controller ?: t.owner, stamp, act,
                 Bindings.EMPTY.with(COPIED, NamedValue.Objects(listOf(copy.of))), copied = arcanum.engine.view.Copiable(act.state).forCopyEffect(copy.of), duration = copy.duration))) } } }
-        prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.forms[t.id]?.let { form -> stamp += 1
+        prepared.forEach { p -> p.tokens.forEach { t -> p.forms[t.id]?.let { form -> stamp += 1
             act.record(Change.EffectAdded(formEffect("E$stamp", form, t.id, t.controller ?: t.owner, stamp, act))) } } }
         // cr 46, cr 47, CR 603.6a, 603.6b, 614.12: and what a replacement effect has it enter as (riot's haste, "enters as a Mutant in addition to its
         // other types"): what triggers on its entering sees it
-        prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.entersAs[t.id]?.let { mechanics -> stamp += 1
+        prepared.forEach { p -> p.tokens.forEach { t -> p.entersAs[t.id]?.let { mechanics -> stamp += 1
             act.record(Change.EffectAdded(lockedEffect("E$stamp", mechanics, t.id, t.controller ?: t.owner, stamp, act))) } } }
         // reaudit cr 13, CR 111.13, 400.7a, 110.2b: a copy of a permanent spell becoming a token: what effects of resolved spells and abilities
         // changed of the copy, or the control they gave of it, goes on applying to the token, as it enters
@@ -2358,21 +2370,19 @@ internal object Actions {
         // under who put it on the Stack; cr 48, CR 608.3a: who never controlled the token (its controlSince stays the other player's)
         val byDefault = requests.singleOrNull()?.let { r -> r.defaultController?.let { p -> all.map { t ->
             if (t.controller == r.controller) t.copy(controller = p) else t } } } ?: all
-        val countersBy = prepared.flatMap { it?.countersBy.orEmpty().entries }.associate { it.key to it.value }
+        val countersBy = prepared.flatMap { it.countersBy.entries }.associate { it.key to it.value }
         // cr 62, CR 506.3a, b, f: the tokens as they will exist, each a creature of the attacking player's or not
         val there by lazy { act.state.deepCopy().also { it.apply(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i) })) } }
-        requests.forEachIndexed { i, r -> prepared[i]?.let { p -> tokensAttack(act, cause, p, r.attacking) { arcanum.engine.combat.Combat.canBeAttacker(there, it) } } }
+        val entersAttacking = prepared.flatMapTo(HashSet()) { it.entersAttacking }
+        requests.forEachIndexed { i, r -> made[i]?.let { tokens -> tokensAttack(act, cause, tokens, entersAttacking, r.attacking) { arcanum.engine.combat.Combat.canBeAttacker(there, it) } } }
         act.record(Change.Created(byDefault.mapIndexed { i, o -> Placed(o, start + i, countersBy[o.id].orEmpty()) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
         // bng chunk 05a: recorded once they are on the battlefield, so "becomes blocked by a creature" sees them (CR 509.3d)
-        requests.forEachIndexed { i, r -> r.blocking?.let { attacker -> prepared[i]?.tokens.orEmpty().forEach { entersBlocking(act, it.id, attacker, it.controller ?: it.owner) } } }
-        prepared.forEach { p ->
-            p ?: return@forEach
-            Replacements.addLinked(act, p.linked)
-        }
+        requests.forEachIndexed { i, r -> r.blocking?.let { attacker -> made[i].orEmpty().forEach { entersBlocking(act, it.id, attacker, it.controller ?: it.owner) } } }
+        prepared.forEach { p -> Replacements.addLinked(act, p.linked) }
         // CR 715.3a, b, 111.6: a Saga token enters with its lore counters, as a Saga card does
         sagasEnter(act, cause, all.map { it.id })
-        return prepared.map { p -> p?.tokens.orEmpty().map { it.id } }
+        return requests.indices.map { i -> made[i].orEmpty().map { it.id } }
     }
 
     /** [id], just put onto the battlefield under [controller]'s control, is blocking [attacking] (CR 509.4, 509.1h), when it can be (CR 509.4a). */
@@ -2389,19 +2399,19 @@ internal object Actions {
 
     // cr 55
     /**
-     * The tokens of [prepared] that enter attacking (CR 508.4): those a replacement has do so ("instead it enters tapped and attacking"; trk), each
+     * Those of [tokens], created together, that enter attacking (CR 508.4): those a replacement has do so ([entering]: "instead it enters tapped and attacking"; trk), each
      * attacking what its controller chooses, and with [attacking] every other one what that says, where one still can
      * ([arcanum.engine.combat.Combat.canEnterAttacking]); not declared as attackers. Recorded just before the tokens are created, as for a card
      * ([commitMoves]), so each is attacking as it enters ("if it's attacking", CR 603.4, 702.190b).
      */
-    private fun tokensAttack(act: Act, cause: Cause, prepared: PreparedTokens, attacking: ((PlayerId) -> TargetRef?)?, canBeAttacker: (ObjectId) -> Boolean) {
+    private fun tokensAttack(act: Act, cause: Cause, tokens: List<GameObject>, entering: Set<ObjectId>, attacking: ((PlayerId) -> TargetRef?)?, canBeAttacker: (ObjectId) -> Boolean) {
         val combat = arcanum.engine.combat.Combat.toEnter(act.state) ?: return
         fun attack(token: GameObject, target: (PlayerId) -> TargetRef?): arcanum.engine.state.Attacker? =
             if (!canBeAttacker(token.id)) null else target(token.controller ?: token.owner)?.takeIf { arcanum.engine.combat.Combat.canEnterAttacking(act, it) }
                 ?.let { arcanum.engine.combat.Combat.attacker(act.state, act.board(), token.id, it) }
-        val attackers = prepared.tokens.filter { it.id in prepared.entersAttacking }
+        val attackers = tokens.filter { it.id in entering }
             .mapNotNull { t -> attack(t) { arcanum.engine.resolution.Effects.chosenAttackTarget(act, it, cause.source) } } +
-            (if (attacking == null) emptyList() else prepared.tokens.filter { it.id !in prepared.entersAttacking }.mapNotNull { attack(it, attacking) })
+            (if (attacking == null) emptyList() else tokens.filter { it.id !in entering }.mapNotNull { attack(it, attacking) })
         if (attackers.isNotEmpty()) act.record(Change.Combat(act.state.combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
     }
 
@@ -2492,13 +2502,18 @@ internal object Actions {
         return now
     }
 
-    /** [createTokens] up to recording the event; [skip] timestamps are left for tokens prepared before these in the same event. */
+    /**
+     * [createTokensTogether] up to recording the event, for [requests], those of it under one player's control, with their places among all of them; [skip]
+     * timestamps are left for tokens prepared before these in the same event. [eventUses]: the per-event shields the whole event uses. cr 64: [added]: the
+     * replacements that added a fixed number of tokens to the event, which another player's tokens don't make add them again (CR 614.5).
+     */
     private fun prepareTokens(
-        act: Act, cause: Cause, values: arcanum.engine.state.CopiableValues, count: Int, controller: PlayerId, tapped: Boolean,
-        attachTo: TargetRef?, withCounters: List<Pair<CounterKind, Int>>, fromSpellCopy: arcanum.engine.state.CastFacts?, skip: Int, owner: PlayerId,
-        marks: List<arcanum.api.ObjectMark> = emptyList(), memory: Bindings = Bindings.EMPTY, attachAmong: List<TargetRef> = emptyList(),
+        act: Act, cause: Cause, requests: List<IndexedValue<TokenRequest>>, fromSpellCopy: arcanum.engine.state.CastFacts?, skip: Int,
+        eventUses: MutableSet<arcanum.engine.state.EffectId>, added: MutableSet<String>,
     ): PreparedTokens? {
-        if (count <= 0) return null
+        val controller = requests.first().value.controller
+        val owner = requests.first().value.let { it.defaultController ?: it.controller }
+        val requested = requests.associate { (i, r) -> i to r }
         act.actionsBegun++
         val linked = mutableListOf<WaitingTrigger>()
         // D35: from the timestamp, not the cause's key
@@ -2508,53 +2523,61 @@ internal object Actions {
         // "tokens created under your control" doubler); who creates them still owns them (CR 111.2)
         var under = controller
         val controlApplied = mutableSetOf<String>()
-        fun made(f: arcanum.engine.state.CopiableValues, id: ObjectId.Card, timestamp: Long) = GameObject(
+        fun made(f: arcanum.engine.state.CopiableValues, id: ObjectId.Card, timestamp: Long, r: TokenRequest) = GameObject(
             id = id, owner = owner, controller = under,
-            zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = tapped,
-            timestamp = timestamp, controlSince = act.state.turn.controlStarts(under), attachedTo = attachTo,
-            cast = arcanum.engine.state.castFacts(fromSpellCopy), linked = memory,
+            zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = r.tapped,
+            timestamp = timestamp, controlSince = act.state.turn.controlStarts(under), attachedTo = r.attachTo,
+            cast = arcanum.engine.state.castFacts(fromSpellCopy), linked = r.memory,
             // akh chunk 04: embalmed as it is created (CR 702.128b), so its own replacements of its entering see it (CR 614.12)
-            marks = marks.filter { Zone.Battlefield in arcanum.api.MarkRules.of(it).zones }.distinct(),
+            marks = r.marks.filter { Zone.Battlefield in arcanum.api.MarkRules.of(it).zones }.distinct(),
             statuses = listOfNotNull(arcanum.engine.state.ObjectStatus.GainedInCopying(f.gained).takeIf { f.gained.isNotEmpty() },
                 // isd: what its abilities' "Gutter Grime" means: the object that created it, or the original's creator for a copy (CR 201.5a)
                 (f.createdBy ?: cause.source)?.let { arcanum.engine.state.ObjectStatus.CreatedBy(it) },
                 // CR 707.8a, 712.6: a double-faced copy whose faces are multi-part holds each face's layout and parts
                 arcanum.engine.state.ObjectStatus.FaceParts(f.faceParts).takeIf { f.faceParts.isNotEmpty() }).sortedBy { it.key },
         )
-        fun planned(specs: List<Pair<arcanum.engine.state.CopiableValues, Int>>): List<GameObject> {
+        fun planned(specs: List<TokenSpecs>): List<GameObject> {
             var n = 0
             val first = act.state.nextTimestamp() + skip
-            return specs.flatMap { (f, k) -> List(k) { f } }.map { f ->
+            return specs.flatMap { spec -> List(spec.count) { spec } }.map { spec ->
                 val i = n++
-                made(f, ObjectId.Card(TokenIds.token(creator, i), 0), first + i)
+                made(spec.values, ObjectId.Card(TokenIds.token(creator, i), 0), first + i, requested.getValue(spec.request))
             }
         }
-        val specs = if (fromSpellCopy != null) listOf(values to count) else Replacements.apply(act, cause, listOf(values to count), controller, null,
+        val initially = requests.map { (i, r) -> TokenSpecs(r.values, r.count, i) }
+        // cr 64, CR 614.5, 701.7a: one event for all of them, which each replacement applies to once
+        val specs = if (fromSpellCopy != null) initially else Replacements.apply(act, cause, initially, controller, null,
             proposed = { s -> Change.Created(planned(s).mapIndexed { i, o -> Placed(o, act.state.battlefield.size + i) }) },
             modify = { s, r, _ ->
-                var result: List<Pair<arcanum.engine.state.CopiableValues, Int>>? = s
+                var result: List<TokenSpecs>? = s
                 // Whether tokens of these values match the replacement's event ("creature tokens")
-                fun matches(f: arcanum.engine.state.CopiableValues): Boolean {
+                fun matches(spec: TokenSpecs): Boolean {
                     val pattern = r.mechanic.event as? arcanum.api.EventPattern.CreateToken ?: return true
-                    val probe = planned(listOf(f to 1)).single()
+                    val probe = planned(listOf(spec.copy(count = 1))).single()
                     return Evaluator(ProposedBoard(act.board(), mapOf(probe.id to probe)),
                         Context(you = r.controller, self = r.source, names = r.names)).matches(pattern.tokens, probe.id)
                 }
                 // "That many" (CR 614.1a): the tokens this event would create so far; cr 63: of those the replacement is about
                 val e = Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names,
-                    event = arcanum.engine.state.TriggerEvent(amount = s.sumSaturated { (f, k) -> if (matches(f)) k else 0 })))
+                    event = arcanum.engine.state.TriggerEvent(amount = s.sumSaturated { if (matches(it)) it.count else 0 })))
                 var declined = false
                 r.mechanic.modify.forEach { mod ->
                     result = when (mod) {
                         Modification.Skip -> null
                         // lci: "three times that many of those tokens" multiplies only the tokens the event names ("creature tokens",
                         // CR 614.1a)
-                        is Modification.MultiplyAmount -> result?.map { (f, k) -> if (matches(f)) f to k.timesSaturated(mod.factor) else f to k }
-                        is Modification.AddAmount -> result?.map { (f, k) -> if (matches(f)) f to k + e.modifier(mod.amount) else f to k }
+                        is Modification.MultiplyAmount -> result?.map { if (matches(it)) it.copy(count = it.count.timesSaturated(mod.factor)) else it }
+                        is Modification.AddAmount -> result?.map { if (matches(it)) it.copy(count = it.count + e.modifier(mod.amount)) else it }
                         // a copy of nothing adds no token (CR 609.3)
-                        is Modification.AlsoCreate -> tokenValues(act, e, mod.token)?.let { v -> result?.plus(v to e.value(mod.count)) } ?: result
+                        is Modification.AlsoCreate -> tokenValues(act, e, mod.token)?.let { v -> result?.let { all ->
+                            // they come with the first ones it is about, after them
+                            val of = (all.firstOrNull(::matches) ?: all.firstOrNull())?.request ?: requests.first().index
+                            if (mod.count is arcanum.api.Value.Fixed) added += r.key
+                            val at = all.indexOfLast { it.request == of } + 1
+                            all.take(at) + TokenSpecs(v, e.value(mod.count), of) + all.drop(at)
+                        } } ?: result
                         // fra: the matching tokens are created as another token instead, as many (CR 614.1a); as a copy of nothing, none (CR 609.3)
-                        is Modification.CreateInstead -> result?.mapNotNull { (f, k) -> if (matches(f)) tokenValues(act, e, mod.token)?.let { it to k } else f to k }
+                        is Modification.CreateInstead -> result?.mapNotNull { if (matches(it)) tokenValues(act, e, mod.token)?.let { v -> it.copy(values = v) } else it }
                         // snc: the replacement's controller chooses which token, once for the event (CR 614.1a); an optional one ("you may
                         // instead") offers keeping the event's own tokens in the same question (CR 614.5: declined, it isn't applied, Replacements.apply)
                         is Modification.CreateInsteadChosen -> {
@@ -2565,7 +2588,7 @@ internal object Actions {
                             if (answer == Replacements.KEEP_ORIGINAL_TOKENS) { declined = true; result }
                             else {
                                 val chosen = answer?.let { options[labels.indexOf(it)] }
-                                result?.mapNotNull { (f, k) -> if (matches(f)) chosen?.let { it to k } else f to k }
+                                result?.mapNotNull { if (matches(it)) chosen?.let { v -> it.copy(values = v) } else it }
                             }
                         }
                         is Modification.EntersTapped -> result
@@ -2586,8 +2609,10 @@ internal object Actions {
             // neo fixes: an "enters with/tapped" replacement is applied by the entering pass below, as the tokens will exist (CR 614.12);
             // applied here too it changed nothing and used up a "next time" shield before it could add its counters
             skip = { r, _ -> r.mechanic.event is arcanum.api.EventPattern.ZoneChange && r.mechanic.instead == null },
+            used = added.toMutableSet(),
         ) ?: return null
         var tokens = planned(specs)
+        val requestOf: Map<ObjectId, Int> = tokens.map { it.id }.zip(specs.flatMap { spec -> List(spec.count) { spec.request } }).toMap()
         // Replacements on entering (CR 614.12): "enters tapped", "with counters", tested on the tokens as they would be
         val proposedBoard = { ProposedBoard(act.board(), tokens.associateBy { it.id }) }
         // gtc: "enters … as a Mutant in addition to its other types" (CR 614.1c): an effect from as it enters
@@ -2618,8 +2643,8 @@ internal object Actions {
         val underneath = HashMap<ObjectId, GameObject>()
         val lasting = HashMap<ObjectId, List<LastingCopy>>()
         val prohibitions = enteringProhibitions(act)
-        val eventUses = mutableSetOf<arcanum.engine.state.EffectId>()
         tokens = tokens.mapNotNull { unshaped ->
+            val request = requested.getValue(requestOf.getValue(unshaped.id))
             // reaudit cr 07, CR 616.1b, c, 614.1c, 614.12: first under whose control it enters and what it enters as a copy of ("Creatures you
             // control enter as a copy of this creature"); the rest then apply to the token as these make it (CR 616.1f)
             val early = mutableSetOf<String>()
@@ -2689,14 +2714,15 @@ internal object Actions {
                 // exceptions for a mark it has as it enters (an embalmed token, CR 702.128b, 707.9b) only then
                 val except = arcanum.engine.view.Copiable.ownPowerToughness(arcanum.engine.view.Copiable.forMarks(mod.except, shaped.marks),
                     e.characteristics(shaped.id))
-                val copied = of?.let { copiedForToken(act, it) }?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
+                // cr 71, CR 707.8a: with a set of its own it enters as a copy, as a card does: of a double-faced permanent only the face that is up, and it can't transform
+                val copied = of?.let { arcanum.engine.view.Copiable(act.state).forCopyEffect(it) }?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
                 if (copied != null) {
                     val duration = mod.duration
                     if (duration == null) { afterwards = null; forNow = emptyList() }
                     else { afterwards = afterwards ?: shaped; forNow = forNow + LastingCopy(of, except, duration) }
                     // cr 50, CR 607.2i, 607.5: what was paid as the spell was cast was for the abilities it had, not for those the token copies
                     val cast = shaped.cast?.let { c -> c.copy(paid = emptyList(), alternative = c.alternative?.takeIf { it.instance == null }) }
-                    shaped = made(copied, shaped.id, shaped.timestamp).copy(cast = arcanum.engine.state.castFacts(cast),
+                    shaped = made(copied, shaped.id, shaped.timestamp, request).copy(cast = arcanum.engine.state.castFacts(cast),
                         controller = shaped.controller, controlSince = shaped.controlSince, tapped = shaped.tapped || mod.tapped)
                     copying = of
                     val asCopy = Evaluator(boardWith(shaped), Context(you = r.controller, self = r.source ?: shaped.id, names = r.names))
@@ -2720,7 +2746,7 @@ internal object Actions {
                     printedNumber(f.loyalty, t.castOrNone.x ?: 0).takeIf { CardType.Planeswalker in f.types && it > 0 }?.let { CounterKind.Loyalty to it },
                     printedNumber(f.defense, t.castOrNone.x ?: 0).takeIf { CardType.Battle in f.types && it > 0 }?.let { CounterKind.Defense to it })
             }.orEmpty()
-            val initial = t.copy(counters = (printed + withCounters + copyCounters).filter { it.second > 0 }.groupBy({ it.first }, { it.second })
+            val initial = t.copy(counters = (printed + request.withCounters + copyCounters).filter { it.second > 0 }.groupBy({ it.first }, { it.second })
                 .map { (kind, ns) -> CounterEntry(kind, ns.sum(), t.timestamp) })
             // mh3 sweep: and the token's own "enters with" replacements, as it will exist (a copy of a creature with "This creature enters with
             // two +1/+1 counters on it", CR 614.12, 111.10)
@@ -2766,7 +2792,6 @@ internal object Actions {
                 o.copy(counters = put.all.map { (kind, n) -> CounterEntry(kind, n, o.timestamp) }, marks = (o.marks + put.marks(entering.marksIfPut, o.controller ?: o.owner)).distinct())
             }
         }
-        Replacements.endEvent(act, eventUses)
         // CR 303.4f–i, 303.4h, 301.5e: what each token is attached to as it is created; an Aura with nothing to enchant isn't created
         tokens = tokens.mapNotNull { t ->
             val printed = t.definition.faces.getOrNull(t.face) ?: return@mapNotNull t
@@ -2774,7 +2799,7 @@ internal object Actions {
             val face = if (t.bestowed) arcanum.engine.view.Copiable.bestowed(printed) else printed
             // cr 48, CR 608.3f: a copy of an Aura spell becomes attached to what it was just found to target legally, as the spell itself does ([auraEntering])
             if (copy != null && t.attachedTo != null && face.subtypes.any { it.name == "Aura" }) return@mapNotNull t
-            val r = enteringOneOf(attachAmong, t.attachedTo, act, t.controller ?: t.owner, t.id) { named -> entering(act, t.id, t.controller ?: t.owner, face, named, proposedBoard()) { host ->
+            val r = enteringOneOf(requested.getValue(requestOf.getValue(t.id)).attachAmong, t.attachedTo, act, t.controller ?: t.owner, t.id) { named -> entering(act, t.id, t.controller ?: t.owner, face, named, proposedBoard()) { host ->
                 existing(TokenEntering(t.copy(attachedTo = host), entersAs = entersAs[t.id].orEmpty(), form = forms[t.id].orEmpty())).let { (view, id) -> view[id]?.characteristics } } }
             if (!r.enters) null else if (r.host == t.attachedTo) t else t.copy(attachedTo = r.host)
         }
@@ -2787,7 +2812,7 @@ internal object Actions {
         if (tokens.isEmpty()) return null
         // cr 46: a token that is a copy only for a while has its own copiable values under that effect (CR 613.2a, 707.2)
         tokens = tokens.map { t -> underneath[t.id]?.let { was -> withValuesOf(t, was) } ?: t }
-        return PreparedTokens(tokens, entersAs, forms, linked, entersAttacking.filter { id -> tokens.any { it.id == id } }, putByOthers, lasting)
+        return PreparedTokens(tokens, entersAs, forms, linked, entersAttacking.filter { id -> tokens.any { it.id == id } }, putByOthers, lasting, requestOf)
     }
 
     /** cr 46: [t] with the copiable values [was] was created with. */
@@ -3020,6 +3045,14 @@ internal object Actions {
         act.record(Change.Attached(id, o.attachedTo, to, o.timestamp, if (to == null) o.timestamp else act.state.nextTimestamp()))
         // cr 03, CR 702.103f: a bestowed Aura that becomes unattached ceases to be bestowed at once
         if (to == null && o.bestowed) arcanum.engine.sba.StateBasedActions.Bestow.cease(act, id)
+    }
+
+    // cr 64
+    /** Each of [moving] becomes attached to its host, or unattached (null), at the same time (CR 701.3a, 608.2f): what triggers on that is looked for once,
+     * with all of them where they are by then ([Recorder.attachedTogether]). */
+    fun attachTogether(act: Act, moving: List<Pair<ObjectId, TargetRef?>>) {
+        if (moving.size < 2) return moving.forEach { (id, host) -> attach(act, id, host) }
+        act.recorder.attachedTogether { moving.forEach { (id, host) -> attach(act, id, host) } }
     }
 
     /** [given]: costs of the mark's keyword the effect gives as the mark is gained (CR 702.143d), kept with the others it has. */

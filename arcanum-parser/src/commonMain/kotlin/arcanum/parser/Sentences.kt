@@ -14677,6 +14677,11 @@ internal class Sentences(
                 val count = Numbers.count(t.groupValues[1])?.let { Value.Fixed(it) }
                     ?: Value.Announced(name = "X").takeIf { t.groupValues[1] == "X" } ?: return null
                 listOf(Step.Do(create.copy(count = count)))
+            } ?: m.groupValues[2].takeIf { Dka.THAT_PLAYER_MILLS_TWICE_THAT_MANY.matches(it) }?.let {
+                // dka chunk 01: "that player mills twice that many cards instead": the same player, twice the number of the instruction it
+                // replaces (CR 608.2c, 701.17a)
+                val mill = (effect as? Effect.Mill)?.takeIf { it.players is Players.Target } ?: return null
+                listOf(Step.Do(mill.copy(count = Value.Times(mill.count, 2))))
             }
             // rna chunk 04: Incubation Druid: "If this creature has a +1/+1 counter on it, add three mana of that type instead.": the same mana,
             // another amount, read as the mana ability resolves (one instruction, so its type is still chosen as it's activated; CR 605.3b, 106.7)
@@ -17092,7 +17097,11 @@ internal class Sentences(
         }
         RETURN_TARGET_TO_HAND.matchEntire(sentence)?.let { m ->
             val noun = m.groupValues[1]
-            return listOf(Step.Do(Effect.Move(context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null), Destination(Zone.Hand))))
+            // dka chunk 01: "Return target creature you own to your hand." (its owner's hand, here yours, CR 400.3; "your hand" only of an object
+            // you own: a card in your graveyard is read below)
+            if (m.groupValues[2] == "your hand" && !noun.endsWith(" you own")) return@let
+            val filter = Filters.noun(noun) ?: return null
+            return listOf(Step.Do(Effect.Move(context.target(Filters.slotName(noun.removeSuffix(" you own")), filter), Destination(Zone.Hand))))
         }
         // rvr chunk 05: "... its toughness" (Condemn)
         ITS_CONTROLLER_GAINS_LIFE_EQUAL_TO_POWER.matchEntire(sentence)?.let { m ->
@@ -23920,6 +23929,7 @@ internal class Sentences(
             val plain = m.groupValues[3].isNotEmpty()
             val filter = if (plain) ObjectFilter.Any else Filters.noun(m.groupValues[2]) ?: return null
             val n = Numbers.count(if (plain) m.groupValues[3] else m.groupValues[1])?.takeIf { !plain || it >= 2 } ?: return null
+            context.them = Objects.Bound("found") // dka chunk 01: "… for two cards and put those cards into your hand"
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(n), reveal = !plain,
                 zones = listOf(Zone.Library), bind = "found", searcher = Players.You, min = if (plain) null else upToMin(filter))))
         }
@@ -24647,7 +24657,8 @@ internal class Sentences(
             val targets = context.targets.size
             // "that creature": the target the step before acted on
             val target = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
-            Fra.PUT_COUNTERS_ON_IT.matchEntire(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".")?.takeIf { target != null }?.let { c ->
+            // dka chunk 01: any number of them ("put ten +1/+1 counters on that creature instead")
+            PUT_COUNTERS.matchEntire(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".")?.takeIf { target != null }?.let { c ->
                 val kind = Counters.kind(c.groupValues[2]) ?: return null
                 val count = Value.Fixed(Numbers.count(c.groupValues[1]) ?: return null)
                 return steps.dropLast(1) + Step.If(condition, then = listOf(Step.Do(Effect.PutCounters(target!!, kind, count))), otherwise = listOf(last))
@@ -26185,7 +26196,7 @@ internal class Sentences(
         // one sweep: after creating tokens (CR 603.7)
         val SACRIFICE_OR_EXILE_TOKENS_AT_NEXT_END_STEP = Regex("""(Sacrifice|Exile) (them|it|that token) at the beginning of the next end step\.""")
         val EXILE_TARGET = Regex("""Exile target (.+?)( if its mana value is less than or equal to the number of colors of mana spent to cast this spell)?\.""")
-        val RETURN_TARGET_TO_HAND = Regex("""Return target (.+) to its owner's hand\.""")
+        val RETURN_TARGET_TO_HAND = Regex("""Return target (.+) to (its owner's hand|your hand)\.""") // dka chunk 01: your hand
         val ITS_CONTROLLER_GAINS_LIFE_EQUAL_TO_POWER = Regex("""(?:[Ii]ts|That creature's) controller gains life equal to its (power|toughness|mana value)\.?""") // mh3 chunk 08: mana value
         val UNTAP_UP_TO = Regex("""Untap up to (\w+) (.+)\.""")
         val RETURN_TO_HAND_COST = Regex("""Return (.+) to (?:its|their) owners?'s? hands?""")

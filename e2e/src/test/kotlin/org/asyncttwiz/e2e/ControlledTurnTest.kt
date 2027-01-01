@@ -1,6 +1,8 @@
 package org.asyncttwiz.e2e
 
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.performClick
 import arcanum.api.TurnStep
 import org.asyncttwiz.protocol.game.GameDevice
@@ -36,6 +38,8 @@ class ControlledTurnTest : E2e() {
         bothOpen()
         bothKeep(bobAway = false)
         alice.playFromHand("Ember Sway", this)
+        waitUntil("the Sway's target bar: ${alice.screen()}") { alice.shows(hasText("Choose target opponent") and isHeading()) }
+        alice.node(hasContentDescription("${bob.name}, life 20", substring = true)).performClick()
         waitUntil("the Sway resolved: ${alice.screen()}", along = listOf(bob)) {
             goOn(bob); goOn(alice)
             alice.state.turn.controlNext.isNotEmpty() && alice.inOwnMain()

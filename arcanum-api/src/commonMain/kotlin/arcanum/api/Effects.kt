@@ -336,6 +336,10 @@ sealed interface Effect {
          * happens it triggers only if this holds, and does nothing as it resolves unless it still does (CR 603.4); either way that
          * event was its next one (CR 603.7b). */
         val interveningIf: Condition? = null,
+        // ths fixes 2
+        /** What the delayed trigger says, where no printed words do: a keyword's or keyword action's (CR 603.7a, "Sacrifice this creature at end of
+         * combat."). Null: the sentence of the creating ability's printed text that says it. */
+        val text: String? = null,
     ) : Effect
     /** Unattach [objects] from what they are attached to (CR 701.3d). */
     @Serializable @SerialName("unattach") data class Unattach(val objects: Objects) : Effect

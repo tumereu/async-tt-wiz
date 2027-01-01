@@ -133,9 +133,10 @@ class ThsChunk06cExtraTurnsAndCombatTest {
             untapIt(target("creatures")),
             Step.Bind(target("creatures"), "creatures"),
             atThisTurnsNextEndOfCombat(
-                tapIt(blockedBy("creatures")),
-                doing(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(blockedBy("creatures")),
-                    Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(blockedBy("creatures")))))),
+                Step.Bind(blockedBy("creatures"), "those"), // named once, never a rule about whatever fits the words later (CR 611.2c)
+                tapIt(Objects.Bound("those")),
+                doing(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(Objects.Bound("those")),
+                    Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(Objects.Bound("those")))))),
             targets = listOf(slot("creatures", creature, min = 0, max = 2))),
     )
 

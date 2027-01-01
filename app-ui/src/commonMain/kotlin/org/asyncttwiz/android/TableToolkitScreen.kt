@@ -141,7 +141,7 @@ fun libraryTopRows(toolkit: TableToolkitController, play: TableBoard, libraryId:
     enabled: Boolean): List<EngineRow> {
     val top = play.board.containers.singleOrNull { it.id == libraryId && it.zone == PlayZone.LIBRARY }?.cards?.firstOrNull()
         ?: return emptyList()
-    val offered = toolkit.cardPlays(play)?.of(top)?.filter { it.legal }.orEmpty()
+    val offered = toolkit.cardPlays(play)?.of(top)?.filter { it.legal || it.refusal == org.asyncttwiz.automatum.CardPlay.Refusal.CantEnter }.orEmpty()
     if (offered.isEmpty()) return emptyList()
     val name = CastController.cardName(play, top)
     return engineRows(toolkit, play, top, offered, names, enabled).map { it.copy(control = it.control.copy(name = "${it.control.name} · $name")) }
@@ -211,6 +211,8 @@ private fun refusalWords(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kin
     is org.asyncttwiz.automatum.CardPlay.Refusal.NotHere -> refusal.zone?.let { "It doesn't work from $it." } ?: "It doesn't work from where $name is."
     org.asyncttwiz.automatum.CardPlay.Refusal.NotTheirs -> "You can't activate it."
     org.asyncttwiz.automatum.CardPlay.Refusal.Stopped -> "An effect stops it now."
+    // TBL-252 (owner, 2026-12-31): the engine's words for a land that can't be played for that (CR 116.2a)
+    org.asyncttwiz.automatum.CardPlay.Refusal.CantEnter -> "It can't enter the battlefield."
     org.asyncttwiz.automatum.CardPlay.Refusal.OffBattlefield -> "$name isn't on the battlefield."
     org.asyncttwiz.automatum.CardPlay.Refusal.CantSacrifice -> "$name can't be sacrificed."
     org.asyncttwiz.automatum.CardPlay.Refusal.Life -> "You can't pay that life."

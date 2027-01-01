@@ -97,7 +97,19 @@ class SpecialActionTextTest {
         assertEquals("You revealed Ember Stowaway as your companion", EngineEventText.of(revealed, outside, "alice", names, Departed.NONE))
         assertEquals("Alice revealed Ember Stowaway as their companion", EngineEventText.of(revealed, outside, "bob", names, Departed.NONE))
         assertEquals("You chose no companion", EngineEventText.of(answer(emptyList()), outside, "alice", names, Departed.NONE))
-        assertEquals("Alice chose", EngineEventText.of(answer(emptyList()), outside, "bob", names, Departed.NONE))
+        // Owner, 2026-12-31: the other player reads nothing of it, nowhere
+        assertEquals("", EngineEventText.of(answer(emptyList()), outside, "bob", names, Departed.NONE))
+        assertEquals(listOf(false, true), listOf("alice", "bob").map { EngineEventText.hidden(answer(emptyList()), it) })
+        assertEquals(listOf(true, false), listOf("alice", "bob").map { EngineEventText.onTimeline(answer(emptyList()), it) })
+        assertEquals(listOf(false, false), listOf("alice", "bob").map { EngineEventText.hidden(revealed, it) })
+        // The same made as the open decision's answer
+        val open = arcanum.engine.Pending(arcanum.engine.decision.Decision.ChooseObjects(arcanum.engine.decision.DecisionId("c"), alice, null, listOf(card), 0, 1,
+            arcanum.engine.decision.Decision.ChooseObjects.revealCompanion(listOf("Ember Stowaway"))), arcanum.engine.decision.Continuation.StateBased())
+        val none = GameEvent("e2", "p", "alice", EnginePart(0, listOf(EngineStep(Input.Answer(open.decision.id, arcanum.engine.decision.Answer.Objects(emptyList())),
+            listOf(Change.PendingSet(open, null))))))
+        assertEquals("You chose no companion", EngineEventText.of(none, outside, "alice", names, Departed.NONE))
+        assertEquals("", EngineEventText.of(none, outside, "bob", names, Departed.NONE))
+        assertEquals(listOf(false, true), listOf("alice", "bob").map { EngineEventText.hidden(none, it) })
         assertEquals("You chose", EngineEventText.of(answer(listOf(card)), outside, "alice", names, Departed.NONE))
     }
 

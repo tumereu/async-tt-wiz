@@ -19,7 +19,7 @@ import org.asyncttwiz.protocol.game.TableState
  * A game's deal as the server starts it (EngineGames.start, EngineDecks.seats): players seated by account id, each
  * library in deck order (Side and Maybe outside the game), the game's random [secret] shuffling them and drawing the opening hands, worked out here with
  * the same engine and protocol code. [hand] and [library] (top first) by card name; [mulliganHand] the hand a player
- * draws after their mulligans (HIS-042, HIS-192: from their own random stream, whatever the other player does meanwhile).
+ * draws after their mulligans, [mulliganLibrary] their library then (HIS-042, HIS-192: from their own random stream, whatever the other player does meanwhile).
  */
 class Deal private constructor(private val hands: Map<String, List<String>>, private val libraries: Map<String, List<String>>,
     private val started: GameModel, private val starter: PlayerId) {
@@ -27,7 +27,7 @@ class Deal private constructor(private val hands: Map<String, List<String>>, pri
     fun library(account: TestAccount): List<String> = libraries.getValue(account.id)
     override fun toString() = "hands $hands"
 
-    private val mulligans = HashMap<Pair<String, Int>, List<String>>()
+    private val mulligans = HashMap<Pair<String, Int>, Pair<List<String>, List<String>>>()
 
     /**
      * How [account]'s next [count] coin flips on the game's first line come out (won: true), from the deal on (HIS-192: from
@@ -47,7 +47,12 @@ class Deal private constructor(private val hands: Map<String, List<String>>, pri
      * Worked out with the starting player keeping first (the other player's then), a bottom owed put back as the last
      * cards of the hand (it changes nothing the next mulligan draws: the hand goes back and is shuffled in).
      */
-    fun mulliganHand(account: TestAccount, times: Int): List<String> = mulligans.getOrPut(account.id to times) {
+    fun mulliganHand(account: TestAccount, times: Int): List<String> = mulliganed(account, times).first
+
+    /** [account]'s library (top first) with that hand, by card name. */
+    fun mulliganLibrary(account: TestAccount, times: Int): List<String> = mulliganed(account, times).second
+
+    private fun mulliganed(account: TestAccount, times: Int): Pair<List<String>, List<String>> = mulligans.getOrPut(account.id to times) {
         val model = started.copy()
         val me = PlayerId(account.id)
         var n = 0
@@ -62,7 +67,8 @@ class Deal private constructor(private val hands: Map<String, List<String>>, pri
             } else make(me, Input.Answer(d.id, Answer.Option("Mulligan")))
         }
         val s = model.engine
-        s.player(me).hand.map { s.obj(it)?.definition?.faces?.first()?.name ?: "?" }
+        fun names(ids: List<arcanum.engine.state.ObjectId>) = ids.map { s.obj(it)?.definition?.faces?.first()?.name ?: "?" }
+        names(s.player(me).hand.toList()) to names(s.player(me).library.toList())
     }
 
     companion object {

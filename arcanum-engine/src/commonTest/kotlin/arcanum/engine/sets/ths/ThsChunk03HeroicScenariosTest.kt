@@ -8,6 +8,7 @@ import arcanum.api.Zone
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.ltr.hits
 import arcanum.engine.sets.ltr.playOut
@@ -337,5 +338,63 @@ class ThsChunk03HeroicScenariosTest {
             shaper hasKeyword Keyword.Flying
             shaper.power shouldBe 5
         }
+    }
+
+    private val twin = heroic("Shaper of Echoes", "{2}{U}", "Creature — Human Wizard", "1/3",
+        "you may have this creature become a copy of target creature, except it has this ability.")
+    private val mimic = Cards.invent("Mask of the Chorus", "{2}{U}", "Creature — Shapeshifter", "You may have this creature enter as a copy of any creature on the battlefield.", "0/0")
+
+    /** Alice casts a pump from her hand that targets [creature]; every ability it triggers targets [copied] and resolves. How many there were. */
+    private fun Scenario.heroicTriggers(creature: String, copied: String, may: Boolean = true): Int {
+        alice.castsWithoutCosts(Plain.pump, target = creature)
+        while (true) when (val d = pending) {
+            is Decision.OrderTriggers -> answer(Answer.Order(d.triggers.map { it.index }))
+            is Decision.Targets -> answer(Answer.Targets(listOf(target(copied))))
+            else -> break
+        }
+        val triggers = state.stack.size - 1
+        playOut(may = may)
+        return triggers
+    }
+
+    // CR 707.9a: the ability it gives itself is there along with the copied creature's own such ability, so a copy of another creature that has it
+    // has it twice, and both trigger; as a copy of a creature without it, it has it once again
+    @Test
+    fun aCopyOfACreatureWithTheSameAbilityHasItTwice() = scenario {
+        alice.battlefield(shaper)
+        alice.hand(Plain.pump, Plain.pump, Plain.pump)
+        bob.battlefield(twin, ogre)
+        assertEquals(1, heroicTriggers(shaper, twin))
+        expect { shaper.toughness shouldBe 4 }
+        assertEquals(2, heroicTriggers(shaper, ogre))
+        expect { shaper.power shouldBe 6 }
+        assertEquals(1, heroicTriggers(shaper, ogre))
+    }
+
+    // CR 707.2, 707.9a: it may copy itself: its copiable values then are its own with one more such ability, one more for each that resolves
+    @Test
+    fun aCopyOfItselfHasTheAbilityOnceMore() = scenario {
+        alice.battlefield(shaper)
+        alice.hand(Plain.pump, Plain.pump, Plain.pump, Plain.pump)
+        assertEquals(1, heroicTriggers(shaper, shaper))
+        assertEquals(2, heroicTriggers(shaper, shaper, may = false))
+        assertEquals(2, heroicTriggers(shaper, shaper))
+        assertEquals(4, heroicTriggers(shaper, shaper, may = false))
+    }
+
+    // CR 707.2, 707.9a: the ability a copy gave itself is part of its copiable values: another such creature that copies the copy has it twice, and
+    // so has a creature that enters as a copy of that one
+    @Test
+    fun aCopyOfTheCopyHasEveryAbilityItHas() = scenario(players = 3) {
+        alice.battlefield(shaper, twin)
+        alice.hand(mimic, Plain.pump, Plain.pump, Plain.pump, Plain.pump)
+        bob.battlefield(ogre)
+        assertEquals(1, heroicTriggers(shaper, ogre))
+        assertEquals(1, heroicTriggers(twin, shaper))
+        assertEquals(2, heroicTriggers(twin, ogre, may = false))
+        alice.castsWithoutCosts(mimic)
+        playOut(twin)
+        expect { mimic.power shouldBe 4 }
+        assertEquals(2, heroicTriggers(mimic, ogre, may = false))
     }
 }

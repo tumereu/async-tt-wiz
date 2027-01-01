@@ -1,0 +1,1 @@
+3: Where a card lets you pay {0} to equip or cycle, paying {0} and paying the usual cost are two separate actions on the card, each showing its cost.

@@ -52,6 +52,8 @@ import org.asyncttwiz.protocol.ResultSuggestion as AtwSuggestion
  *   in timestamp order.
  * - The combat lanes show the engine's combat (a pair per attacker), or the shared attack and block staging before they are
  *   declared ([EngineDrafts], I-D54 §8); a token is drawn with its best matching picture ([TokenArt], SYS-072).
+ * - Cards outside the game (Side and Maybe, LOB-141) are cards of the board in no zone's list too, covered for who may not see them: a choice
+ *   that offers them shows them (STK-297), and a spell cast from there is the card its Stack entry points at (STK-296).
  * - Dungeon cards (CR 309), outside the game or in the command zone, are cards of the board in no zone's list (like an ability's
  *   card on the Stack), with the card data the player brought ([dungeon] finds the one in a player's command zone): the choice
  *   that brings one in shows them, a room ability on the Stack points at its dungeon, and the table draws it (TRN-069).
@@ -130,12 +132,20 @@ object EngineProjection {
             cards += PlayCard(id = obj.card.value, definition = digest, owner = obj.owner.value, containerId = stackContainer.id,
                 faceId = faceIdOf(obj, digest), covered = obj.id !in visible, timestamp = obj.timestamp)
         }
-        // A revealed companion (CR 702.139a), outside the game: a card of the board in no zone's list, as a dungeon is, for its player's hand
-        // row and the other player's list of cards they may use from outside their hand
-        for (obj in state.objects.values) if (OffZoneCards.companion(obj)) {
-            val digest = digestOf(obj)
+        // STK-296, STK-297: cards outside the game (Side, Maybe, a companion: CR 400.11, 702.139a) are cards of the board in no zone's list, as
+        // dungeons are, covered for who may not see them: the choice that offers them draws them, a revealed companion shows in its player's hand
+        // row, and a spell cast from there (its card stays where it was cast from, STK-001) is what its Stack entry points at
+        for (obj in state.objects.values) {
+            val cast = obj.zone == Zone.Stack && castFrom[obj.id] == Zone.Outside
+            if (obj.zone != Zone.Outside && !cast || isDungeon(obj)) continue
+            val digest = (if (OffZoneCards.companion(obj)) null else shownObjects.cardData(obj.definition)?.digest) ?: digestOf(obj)
+            val covered = obj.id !in visible || obj.faceDown
             cards += PlayCard(id = obj.card.value, definition = digest, owner = obj.owner.value, containerId = stackContainer.id,
-                faceId = faceIdOf(obj, digest), covered = obj.id !in visible, zoneChanges = obj.id.zoneChanges, timestamp = obj.timestamp)
+                faceId = faceIdOf(obj, digest), covered = covered, explicitlyCovered = obj.faceDown, zoneChanges = obj.id.zoneChanges, timestamp = obj.timestamp)
+            if (cast) noteOnce("${base.gameId}/outside/$viewer/${obj.id}") {
+                AutomatumLog.flow(base.gameId, "outside the game", "cast", "Spell ${obj.id} cast from outside the game by ${obj.controller?.value}: on $viewer's Stack as " +
+                    "${definitions[digest]?.definition?.name} (card data ${digest.take(12)}${if (covered) ", covered" else ""}), turn ${state.turn.number} ${state.turn.step}")
+            }
         }
         for (obj in state.objects.values) {
             val zone = if (obj.zone == Zone.Stack) castFrom[obj.id] ?: Zone.Hand else obj.zone
@@ -145,7 +155,7 @@ object EngineProjection {
                 Zone.Graveyard -> PlayZone.GRAVEYARD
                 Zone.Battlefield -> PlayZone.BATTLEFIELD
                 Zone.Exile -> PlayZone.EXILE
-                // Outside the game and the command zone (emblems: their records) aren't on the table
+                // Outside the game (above) and the command zone (emblems: their records) are in no zone's list
                 else -> continue
             }
             val holder = if (playZone == PlayZone.BATTLEFIELD) controllerOf(obj).value else obj.owner.value

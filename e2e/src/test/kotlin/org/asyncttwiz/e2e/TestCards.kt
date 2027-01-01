@@ -481,6 +481,11 @@ object TestCards {
     /** A free wish (LOB-141): its caster may put a card they own from outside the game (their Side and Maybe) into their hand. */
     val wish = card("Ember Wish", "Instant", "{0}", "You may put a card you own from outside the game into your hand.")
 
+    /** A free sorcery letting its caster play one card from outside the game this turn (CR 400.11a, STK-296). */
+    val rift = card("Ember Rift", "Sorcery", "{0}", "You may play a card you own from outside the game this turn.")
+    /** A free spell with a picture of its own (an invented art id), for outside the game. */
+    val comet = card("Ember Comet", "Sorcery", "{0}", "Draw a card.", scryfallId = UUID.nameUUIDFromBytes("e2e/art/Ember Comet".encodeToByteArray()).toString())
+
     /** Learn (CR 701.48a, LOB-141), for free. */
     val learner = card("Ember Study", "Sorcery", "{0}", LEARN)
     /** Lessons, what learn takes from outside the game. */

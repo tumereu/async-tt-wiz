@@ -65,6 +65,11 @@ internal class ShownObjects(
         shown.also { definitions[it.digest] = it }.digest
     }
 
+    /** The game's card data that the card [definition] was parsed from, by its identity: what a card
+     * outside the game (LOB-141), which isn't among the play's prepared cards, is drawn with. */
+    fun cardData(definition: arcanum.api.CardDefinition): SubmittedDefinition? =
+        definition.faces.firstNotNullOfOrNull { GameCards.of(it.identity) }?.first?.let { byDigest[it] }
+
     /** Card data made from engine [definition] (a copy's values), drawn with the pictures of the faces its identities name. */
     private fun made(definition: arcanum.api.CardDefinition, token: Boolean, gained: List<arcanum.api.Ability>, what: String): SubmittedDefinition {
         val made = AtwTokens.submitted(definition, token = token, gained = gained)

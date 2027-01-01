@@ -756,3 +756,7 @@ number	item	screenshot	catalog	decisions	sequence
 1169	Dividing damage that may be dealt as though the attacker weren't blocked: only a part of it past the blockers, refused with the reason	combat-division/as-though-unblocked.png	CMB-109 CMB-033	Divide
 1170	An equip that may be paid with {0}: a chip for each cost, the one she can't pay greyed	chips/equip-free-cost.png	TBL-257 TBL-124
 1171	A land that can't enter the battlefield: its greyed Play tapped, saying why	chips/land-cant-enter.png	TBL-252 ZON-112 TBL-212
+1176	Cards from outside the game offered by a wish, drawn as cards	outside-cards/wish.png	STK-297	ChooseObjects	Cards from outside the game
+1177	One of them held: its large card	outside-cards/wish-inspect.png	STK-297 TBL-104	ChooseObjects	Cards from outside the game
+1178	Cards you may play from outside the game at the end of your hand row, one raised	outside-cards/hand-row.png	ZON-149 ZON-107		Cards from outside the game
+1179	That card cast: on the Stack	outside-cards/stack.png	STK-296		Cards from outside the game

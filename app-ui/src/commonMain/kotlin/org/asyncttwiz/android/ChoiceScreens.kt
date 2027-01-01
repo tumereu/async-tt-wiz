@@ -391,6 +391,7 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
     val inspector = remember(decision.id) { ChoiceInspector() }
     // STK-224: a choice from among cards revealed, looked at or exiled shows the group's cards it can't choose beside it
     val among = remember(decision.id) { amongOthers(flow, decision) }
+    LaunchedEffect(decision.id) { noteOffered(flow, decision, cards) }
     Section(shape.title, shape.instruction) {
         when (shape.shape) {
             ObjectsShape.Shape.Places, ObjectsShape.Shape.Order -> {
@@ -482,6 +483,18 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
         }
     }
     ChoiceInspection(inspector, play, viewer)
+}
+
+/** STK-297: logs the cards [decision] offers from outside the game, and reports any card it offers that the table has no card for, which would
+ * show by its name only, without art or a hold's Inspect. */
+private fun noteOffered(flow: FlowQuestions, decision: Decision.ChooseObjects, cards: Map<String, ChoiceCardData>) {
+    val offered = decision.options.filterIsInstance<ObjectId.Card>().mapNotNull { id -> flow.engine?.obj(id)?.let { it to (cards[id.toString()] ?: return@mapNotNull null) } }
+    val outside = offered.filter { (obj) -> obj.zone == arcanum.api.Zone.Outside }
+    if (outside.isNotEmpty()) AppLog.info("decision", "Choice ${decision.id.value} offers from outside the game: " +
+        outside.joinToString { (obj, card) -> "${card.name} ${obj.id} (${if (card.art == null) "no picture" else "picture"}${if (card.cardId == null) ", no card on the table" else ""})" })
+    val nameless = offered.filter { (_, card) -> card.cardId == null }
+    if (nameless.isNotEmpty()) Faults.report("ChoiceScreens", "choice card not on the table", mapOf("decision" to decision.id.value,
+        "cards" to nameless.joinToString { (obj, card) -> "${card.name} ${obj.id} in ${obj.zone}" }))
 }
 
 /** STK-229: a pile choice's two areas: its answer ("first", "second"), its label, its cards and whether they lie face down. */

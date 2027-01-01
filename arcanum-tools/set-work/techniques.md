@@ -337,6 +337,13 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   never `HasKeyword(keyword.kind)` alone. "Protection from each color" is one ability per color (CR 702.16h), so losing one leaves the rest.
 - X in any trigger on casting, entering or cycling this object is the spell's own X (`CastX(Self)`, `Sentences.readsTheSpellsX`), not an
   announced one. "The rest" is what the earlier sentences saw less what they picked: a rule that finds or reveals sets `context.seen` and `picked`.
+- "The exiled card(s)"/"cards exiled with this" stays a bare `Objects.Remembered("exiled")`: the engine reads only those still
+  in exile (CR 607.2a, 400.7), so a rule wraps nothing in `InZone(Exile)` except "same name as" (`Sentences.sameNameAsStillExiled`).
+- "Lose K and can't have or gain K" = `Mechanic.CantHaveAbility`; an effect that would add K then is without it for good (CR 113.11).
+- "Starting with you, each player [makes several choices]" = `Step.ForEach` of players with `startingWith`, not `together`,
+  holding only `Choose` steps (`DefinitionChecks` allows just that); a name bound in it then holds every player's objects.
+- "If a source/creature would deal damage ..., prevent that damage and [effect]": `Prevention.perSource` (once for each source);
+  "If damage would be dealt ..." stays once per event. A shield's "If damage is prevented this way": `PreventDamage.additional`.
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -553,6 +560,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Test what a lent keyword does (attack with haste, be blocked with flying), not only `hasKeyword`. Cards a cost exiled are kept as
   they were (`CastFacts.paidWithThen`), so `Objects.PaidWith` can be asked turns later.
 - `advanceTo` fails on an open decision: a question asked while combat damage is dealt needs a loop that passes on by hand.
+- What was chosen before costs are paid is judged again after: an attacker or blocker that left to pay never attacked or blocked
+  (CR 508.1k, 509.1g), while a target sacrificed to pay did become the target (CR 601.2c). Probe costs that take the chosen object.
+- What a permanent enters as (attacking, blocking, prepared, tribute paid) is part of entering: its own enters "if" must see it.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

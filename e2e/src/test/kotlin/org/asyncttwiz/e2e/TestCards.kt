@@ -866,7 +866,7 @@ data class TestDeck(val name: String, val entries: List<Pair<TestCard, Int>>,
     companion object {
         /** 40 cards, a third each of Mountains, [creature]s and Storm Sparks (as the interim fixture's decks). */
         fun thirds(creature: TestCard = TestCards.cub) =
-            TestDeck("Thirds", listOf(rift, comet, TestCards.mountain to 14, creature to 13, TestCards.spark to 13))
+            TestDeck("Thirds", listOf(TestCards.mountain to 14, creature to 13, TestCards.spark to 13))
 
         /** 40 cards, Mountains and Ember Wishes, with a Cinder Hound in Side and an Ember Herald in Maybe (LOB-141). */
         fun wishes() = TestDeck("Wishes", listOf(TestCards.mountain to 20, TestCards.wish to 20),

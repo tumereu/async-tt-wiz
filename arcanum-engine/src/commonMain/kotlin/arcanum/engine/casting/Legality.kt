@@ -918,7 +918,7 @@ internal object Legality {
         // printed face's
         val abilities = if (o.faceDown && o.zone != Zone.Stack && o.zone != Zone.Battlefield) (face ?: 0).let { up ->
                 arcanum.engine.view.Copiable.expand(o.definition.faces.getOrNull(up)?.abilities.orEmpty().mapIndexed { i, a -> AbilityInstance(a, AbilityOrigin.Printed(up, i)) }) }
-            else snap.view[card]?.characteristics?.abilities.orEmpty()
+            else snap.view[card]?.characteristics?.abilities.orEmpty().let { if (o.zone == Zone.Stack || player == o.owner) it else asCastBy(snap, card, player, face ?: 0, it) }
         val own = abilities.flatMap { inst ->
             val static = inst.ability as? Ability.Static ?: return@flatMap emptyList()
             if (static.condition != null && !snap.evaluator(you, self = card).holds(static.condition!!)) return@flatMap emptyList()
@@ -927,6 +927,21 @@ internal object Legality {
         return own + spellAlternatives(if (prototyped) asCast(snap.state, player, card, 0, faceDown = false, Keyword.Prototype.Kind)
             ?.let { (state, spell) -> Snapshot(state) to spell } ?: return own
             else face?.takeIf { judgedAsFace(snap.state.objOrThrow(card), it) && snap.givesAlternativeCosts }?.let { asFace(snap, player, card, it) } ?: (snap to card), player)
+    }
+
+    // cr 73
+    /** CR 601.2a, 702.188a: the [abilities] of [card], another player's, as [player] casts it as its [face]: a keyword with an alternative cost that a permanent gives "spells you cast"
+     * is on it only for that permanent's controller, whoever owns the card (the view, which knows no caster, has it on that player's own cards). */
+    private fun asCastBy(snap: Snapshot, card: ObjectId, player: PlayerId, face: Int, abilities: List<AbilityInstance>): List<AbilityInstance> {
+        fun aboutSpellsYouCast(static: Ability.Static): Boolean = static.mechanics.any { it is Mechanic.GainAbilities } && "ControlledBy(" in static.affects.toString()
+        fun given(inst: AbilityInstance): Boolean = (inst.origin.root as? AbilityOrigin.FromAbility)?.let { from ->
+            (snap.view[from.source]?.characteristics?.abilities.orEmpty().firstOrNull { it.origin == from.by }?.ability as? Ability.Static)?.let(::aboutSpellsYouCast) } == true
+        val rest = abilities.filterNot(::given)
+        // Whether anything of [player]'s gives one: only then is the spell worked out
+        if (snap.view.objects.none { (id, v) -> v.controller == player && snap.state.obj(id)?.zone == Zone.Battlefield &&
+                v.characteristics?.abilities.orEmpty().any { (it.ability as? Ability.Static)?.let(::aboutSpellsYouCast) == true } }) return rest
+        val (state, spell) = asCast(snap.state, player, card, face, faceDown = false, alternative = null) ?: return rest
+        return rest + Snapshot(state).view[spell]?.characteristics?.abilities.orEmpty().filter(::given)
     }
 
     /** The alternative costs other objects and effects give the spell [cast] on its board ([alternativeCosts]). */

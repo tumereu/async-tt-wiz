@@ -303,6 +303,9 @@ internal object Effects {
                 }
                 // CR 702.37f, 702.168e: the X of the cost it was turned up for, read by its turned-face-up abilities
                 val x = effect.x?.let { Meaning.CostX(scope.value(it)) }
+                // cr 73: and, for as long as it is this object, by its other abilities ("As this creature is turned face up, …" too)
+                arcanum.engine.change.Changes.status(act.state, id, arcanum.engine.state.ObjectStatus.TurnedUpX.KEY, x?.let { arcanum.engine.state.ObjectStatus.TurnedUpX(it.x) })
+                    ?.let(act::record)
                 act.record(Change.Status(id, StatusFlag.FaceDown, true, false, listOfNotNull(Meaning.TurnedFaceUp, x)))
                 componentsTurned(act, id)
                 // CR 708.2a: face down again later, by an effect that lists no characteristics, it is a plain 2/2 (no disguise's ward)
@@ -2162,17 +2165,22 @@ internal object Effects {
     /** eld chunk 04b: each [Value.AsResolved] in [mechanic] fixed now (CR 608.2h, 611.2c), the rest of the mechanic read as the game goes on. */
     private fun fixAsResolved(e: Evaluator, mechanic: Mechanic): Mechanic = fixAsResolved(e, mechanic, Mechanic.serializer())
 
-    /** Each [Value.AsResolved] in [item] fixed now (CR 608.2h, 611.2c); rna chunk 06a: a mechanic's or the affected objects' filter's. */
+    /** Each [Value.AsResolved] in [item] fixed now (CR 608.2h, 611.2c); rna chunk 06a: a mechanic's or the affected objects' filter's. cr 73, CR 702.165a: not one
+     * of an effect in an ability it gives: that number is found as that ability resolves, each time. */
     private fun <T> fixAsResolved(e: Evaluator, item: T, serializer: kotlinx.serialization.KSerializer<T>): T {
         if (!item.toString().contains("AsResolved(")) return item
         val json = kotlinx.serialization.json.Json.encodeToJsonElement(serializer, item)
         fun walk(el: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (el) {
             is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(el.map(::walk))
-            is kotlinx.serialization.json.JsonObject ->
-                if ((el["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "value-as-resolved") {
+            is kotlinx.serialization.json.JsonObject -> when ((el["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content) {
+                "value-as-resolved" -> {
                     val v = kotlinx.serialization.json.Json.decodeFromJsonElement(Value.serializer(), el)
                     kotlinx.serialization.json.Json.encodeToJsonElement(Value.serializer(), Value.Fixed(e.value(v)))
-                } else kotlinx.serialization.json.JsonObject(el.mapValues { walk(it.value) })
+                }
+                // an effect of its own ([Effect.ApplyMechanics], [Effect.SpellGets]), made later
+                "apply", "spell-gets" -> el
+                else -> kotlinx.serialization.json.JsonObject(el.mapValues { walk(it.value) })
+            }
             else -> el
         }
         return kotlinx.serialization.json.Json.decodeFromJsonElement(serializer, walk(json))

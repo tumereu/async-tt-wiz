@@ -140,6 +140,13 @@ sealed interface ObjectStatus {
      * it is a plain 2/2, not what the way it was cast face down gave it (a disguise's ward, CR 708.2a). */
     @Serializable @SerialName("turned-face-up") data object TurnedFaceUp : ObjectStatus { override val key: String get() = "turned-face-up" }
 
+    // cr 73
+    /** The X chosen for the morph or disguise cost it was last turned face up for, which its abilities may refer to (CR 702.37f, 702.168e). */
+    @Serializable @SerialName("turned-up-x") data class TurnedUpX(val x: Int) : ObjectStatus {
+        override val key: String get() = KEY
+        companion object { const val KEY = "turned-up-x" }
+    }
+
     /** emn: when it last transformed since it became this object: its own ability put on the Stack, or its delayed trigger created, before
      * then doesn't transform it again (CR 701.27g). */
     @Serializable @SerialName("last-transformed") data class LastTransformed(val timestamp: Long) : ObjectStatus {

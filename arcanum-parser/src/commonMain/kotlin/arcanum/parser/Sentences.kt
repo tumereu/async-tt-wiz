@@ -44376,12 +44376,13 @@ internal class Sentences(
                     Instructions(steps = listOf(Step.Do(Effect.Sacrifice(tokens, by = Players.You)))))))
         }
         // "Target creature you control gets +3/+2 until end of turn. If that creature was cast for its warp cost, it also gains trample and haste
-        // until end of turn." (CR 702.185a: its warp cost was paid for the spell it was)
+        // until end of turn." (CR 702.185a: its warp cost was paid for the spell it was; cr 73, CR 707.10: which was cast, not a copy of one that was)
         Eoe.GETS_IF_WARPED_ALSO_GAINS.matchEntire(sentence)?.let { m ->
             val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             val keywords = m.groupValues[4].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.trim()) ?: return null }
             return listOf(eoeUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt()))),
-                Step.If(arcanum.api.Condition.Paid(arcanum.api.Keyword.Warp.Kind, times = 1, of = target), then = listOf(
+                Step.If(arcanum.api.Condition.And(listOf(arcanum.api.Condition.Paid(arcanum.api.Keyword.Warp.Kind, times = 1, of = target),
+                    arcanum.api.Condition.CastFrom(zone = null, of = target))), then = listOf(
                     eoeUntilEndOfTurn(target, Mechanic.GainAbilities(keywords)))))
         }
         // "Invasive Maneuvers deals 3 damage to target creature. It deals 5 damage instead if you control a Spacecraft."
@@ -48666,6 +48667,19 @@ internal fun renameTargetSlot(step: Step, from: String, to: String): Step {
  * DefinitionChecks does, to reach every nested value. */
 private fun Instructions.withX(x: Value): Instructions {
     val json = kotlinx.serialization.json.Json
+    return json.decodeFromJsonElement(Instructions.serializer(), withX(json.encodeToJsonElement(Instructions.serializer(), this), x))
+}
+
+/** cr 73, CR 702.37f, 702.168e: this ability of a permanent whose morph or disguise cost has an X, with any X it doesn't say itself the one chosen for that cost
+ * (the engine keeps it on the permanent, [Value.CastX]). An ability with an X of its own (one activated for {X}) keeps that. */
+internal fun Ability.withXOfTurningUp(): Ability {
+    if (this is arcanum.api.Keyword || this is Ability.Unparsed || this is Ability.Activated && "X" in instructions.announced) return this
+    val json = kotlinx.serialization.json.Json
+    return json.decodeFromJsonElement(Ability.serializer(), withX(json.encodeToJsonElement(Ability.serializer(), this), Value.CastX(of = Objects.Self)))
+}
+
+private fun withX(element: kotlinx.serialization.json.JsonElement, x: Value): kotlinx.serialization.json.JsonElement {
+    val json = kotlinx.serialization.json.Json
     val announced = json.encodeToJsonElement(Value.serializer(), Value.Announced(name = "X"))
     val replacement = json.encodeToJsonElement(Value.serializer(), x)
     fun replace(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
@@ -48678,7 +48692,7 @@ private fun Instructions.withX(x: Value): Instructions {
         e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replace(it) })
         else -> e
     }
-    return json.decodeFromJsonElement(Instructions.serializer(), replace(json.encodeToJsonElement(Instructions.serializer(), this)))
+    return replace(element)
 }
 
 /**

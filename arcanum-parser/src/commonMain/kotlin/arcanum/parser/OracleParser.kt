@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 421
+    const val VERSION: Int = 422
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
      * offers when a player chooses a subtype from no given list (CR 205.3m: "choose a creature type" may name any creature
@@ -548,6 +548,8 @@ object OracleParser {
                 // rix sweep: the reference may be on the other face (CR 607.1b)
                 (linkedElsewhere || abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH,") }))
                 abilities.map(::rememberLinkedExiles) else abilities }
+            // cr 73, CR 702.37f, 702.168e: X in any other ability of a permanent turned face up for a cost with X is that X
+            .let { abilities -> if (sentences.turnedUpWithX) abilities.map { it.withXOfTurningUp() } else abilities }
         return dftCostTargetYouControl(dftSacrificedCost(finCostTargets(linked))).mapIndexed { index, ability -> stillA(otherThanTheSubject(ability.withText(raws[index])), raws[index]) }
     }
 

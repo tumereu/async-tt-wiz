@@ -774,12 +774,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     val controller = controllerOf(id) ?: ownerOf(id) ?: ctx.you
                     c.abilities.any { KeywordQualities.isOf(board, state, id, controller, it, filter.keyword, quality) }
                 }
-            is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) && filter.except?.let { e -> it.ability.isKind(e) } != true }
+            is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) && filter.except?.let { e -> it.ability.isKind(e) } != true && hasNow(id, it.ability) }
             // otj: a spell ability with modes (CR 700.2)
             // cr 54: a spell with a modal text spliced onto it too (CR 702.47c)
             ObjectFilter.Modal -> c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Ability.Spell)?.instructions?.modes != null } ||
                 (state.stackItems[id]?.ability as? arcanum.api.Ability.Spell)?.instructions?.spliced.orEmpty().any { it.modes != null }
-            ObjectFilter.HasTapAbility -> c?.abilities.orEmpty().any { a -> (a.ability as? Ability.Activated)?.cost?.parts?.any { it == CostPart.TapSelf } == true } // rvr
+            ObjectFilter.HasTapAbility -> c?.abilities.orEmpty().any { a -> (a.ability as? Ability.Activated)?.cost?.parts?.any { it == CostPart.TapSelf } == true && hasNow(id, a.ability) } // rvr
             is ObjectFilter.HasMechanic -> board.mechanicsOf(id).any { it == filter.mechanic } // trk
             is ObjectFilter.AttachableBy -> objects(filter.attachment).any { attachable(it, id) } // rvr
             is ObjectFilter.AttachableTo -> objects(filter.hosts).any { attachable(id, it) } // m14 fixes
@@ -1037,6 +1037,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** What happened to [id] as an object: a card's facts, a copy of a spell's own (CR 707.10), or as it last existed. */
     private fun facts(id: ObjectId) = state.obj(id)?.cast ?: board.castFacts(id) ?: copyFacts(id) ?: lki(id)?.cast
 
+    private fun turnedUpX(id: ObjectId): Int? =
+        (state.obj(id)?.statuses ?: lki(id)?.statuses).orEmpty().firstNotNullOfOrNull { (it as? arcanum.engine.state.ObjectStatus.TurnedUpX)?.x }
+
     /** cr 18: whether [paid] counts for the ability being read: a keyword's own ability counts only the payments made for that instance of the
      * keyword (CR 702.56b, 702.157b); any other ability ("if its offspring cost was paid") counts all of them. cr 50, CR 607.2i, 607.5, 702.33e: one that
      * [id], its own object, has as a copy counts no additional cost and no instance's payment: they were made for the abilities the object was cast with. */
@@ -1200,6 +1203,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is CardTypeRef.Remembered -> listOfNotNull((selfMemory(ref.key) as? NamedValue.CardTypeValue)?.cardType)
     }
 
+    // cr 73
+    /** CR 702.178a, 702.186b: whether [id] has [ability], one of its characteristics', now: what "max speed" or ∞ gives it, it has only while its controller's speed is 4 or it is
+     * harnessed (kept there with that as a condition, [arcanum.api.KeywordExpansions.labelGrant]). One it can't activate now for another reason it has. */
+    fun hasNow(id: ObjectId, ability: arcanum.api.Ability): Boolean = arcanum.api.KeywordExpansions.labelGrant(ability)
+        ?.let { with(ctx.copy(self = id, you = controllerOf(id) ?: ownerOf(id) ?: ctx.you)).holds(it) } ?: true
+
     // ogw sweep
     /** Whether [id], on the battlefield, could produce [mana], one symbol: what its mana abilities would make now, replaced as it would be (CR 106.7); null where that can't be worked
      * out: elsewhere, or while the game's view is being made. */
@@ -1216,13 +1225,13 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** mh2: whether one of [c]'s mana abilities (those its basic land types give included, CR 305.6) adds mana of [mana]'s kind, one symbol:
      * a colour or colourless (CR 106.7). [id]: the object [c] is, so that "any type that a land you control could produce" can read its
-     * controller's lands ([couldProduceThrough]); null for an object that reading asks about, whose own such abilities it follows itself. */
-    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost, id: ObjectId? = null): Boolean {
+     * controller's lands ([couldProduceThrough]); not [through] them for an object that reading asks about, whose own such abilities it follows itself. */
+    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost, id: ObjectId, through: Boolean = true): Boolean {
         val symbol = mana.symbols.singleOrNull() ?: return false
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
         val colorless = symbol is arcanum.api.ManaSymbol.Colorless
-        val its = if (id == null) this else with(Context(you = controllerOf(id) ?: ctx.you, self = id))
-        return c.abilities.any { inst ->
+        val its = if (!through) this else with(Context(you = controllerOf(id) ?: ctx.you, self = id))
+        return c.abilities.filter { hasNow(id, it.ability) }.any { inst ->
             its.addedBy(inst.ability).any { made ->
                 when (val kind = made.kind) {
                     is arcanum.api.ManaKind.Fixed -> kind.mana.symbols.any { s ->
@@ -1233,7 +1242,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     is arcanum.api.ManaKind.EachColorAmong -> color != null
                     // rna chunk 04: "any type that a land you control could produce" (a Reflecting Pool): what those other lands could produce
                     // (CR 106.7)
-                    is arcanum.api.ManaKind.AsCouldProduce -> id != null && couldProduceThrough(id, kind.filter, mana)
+                    is arcanum.api.ManaKind.AsCouldProduce -> through && couldProduceThrough(id, kind.filter, mana)
                     is arcanum.api.ManaKind.SameAsProduced -> false
                 }
             }
@@ -1255,7 +1264,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val id = queue.removeAt(0)
             if (!read.add(id)) continue
             val c = characteristics(id) ?: continue
-            if (couldProduceNow(id, mana) ?: couldProduce(c, mana)) return true
+            if (couldProduceNow(id, mana) ?: couldProduce(c, mana, id, through = false)) return true
             c.abilities.forEach { inst ->
                 readAs(id).addedBy(inst.ability).mapNotNull { it.kind as? arcanum.api.ManaKind.AsCouldProduce }.forEach { queue += readAs(id).each(it.filter) }
             }
@@ -1282,7 +1291,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.AsResolved -> value(value.value)
         // While it is being cast, the spell's X is the one announced so far (CR 601.2b, 601.2f)
         is Value.CastX -> objects(value.of).firstNotNullOfOrNull { id ->
-            ctx.prospectiveX?.takeIf { id == ctx.tested } ?: facts(id)?.x ?: ctx.stackItem?.takeIf { it.id == id }?.announced?.get("X")
+            // cr 73, CR 702.37f, 702.168e: once turned face up for a morph or disguise cost with X, the X of that cost
+            ctx.prospectiveX?.takeIf { id == ctx.tested } ?: turnedUpX(id) ?: facts(id)?.x ?: ctx.stackItem?.takeIf { it.id == id }?.announced?.get("X")
         } ?: 0
         is Value.SpellsCastBefore -> History.spellsCastBefore(this, objects(value.of), value.spells, value.caster)
         Value.ModesChosen -> ctx.stackItem?.let(::modesChosen) ?: 0

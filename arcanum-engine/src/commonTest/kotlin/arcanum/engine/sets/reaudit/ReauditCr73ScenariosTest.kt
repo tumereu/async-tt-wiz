@@ -1,10 +1,15 @@
 package arcanum.engine.sets.reaudit
 
+import arcanum.api.Ability
 import arcanum.api.Color
 import arcanum.api.CounterKind
+import arcanum.api.Effect
 import arcanum.api.Keyword
 import arcanum.api.ObjectMark
+import arcanum.api.Players
+import arcanum.api.Step
 import arcanum.api.TurnStep
+import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
@@ -80,6 +85,21 @@ class ReauditCr73ScenariosTest {
         assertEquals(1, alice.counters(CounterKind.Energy))
     }
 
+    private val citadel = Cards.invent("Hungering Spire C73", "{3}{B}{B}{B}", "Legendary Artifact", """
+        You may look at the top card of your library any time.
+        You may play lands and cast spells from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.
+    """)
+
+    @Test
+    fun aPrototypedSpellCostsItsOwnManaValueInLife() = scenario {
+        alice.battlefield(citadel)
+        alice.library(hulk, "Island")
+        perform(Engine.options(state, alice.id).filterIsInstance<Input.Cast>().single { it.card == card(hulk) && it.way.alternative != null })
+        playOut()
+        assertEquals(3 to 3, pt(hulk))
+        assertEquals(17, life(alice))
+    }
+
     @Test
     fun anAdventureCostsItsOwnManaValueInEnergy() = scenario {
         alice.library("Island", sage, "Forest", "Island")
@@ -152,8 +172,15 @@ class ReauditCr73ScenariosTest {
         The top card of your library has plot. The plot cost is equal to its mana cost.
         You may plot nonland cards from the top of your library.
     """, "1/1")
-    private val bauble = Cards.invent("Prism Bauble C73", "{1}", "Artifact", "{1}, {T}, Sacrifice this artifact: Add one mana of any color. Draw a card.")
-    private val quarry = Cards.invent("Sifting Quarry C73", null, "Land", "{T}, Mill a card: Add {C}.")
+    /** "Whenever you tap a Mountain for mana, add an additional {R} and [does]": made from the wording that gains 1 life; a mana ability whatever it does (CR 605.1b). */
+    private fun rite(name: String, does: Effect): String {
+        val read = Cards.definition(Cards.invent("$name Pattern", "{2}", "Enchantment", "Whenever you tap a Mountain for mana, add an additional {R} and you gain 1 life."))
+        return Cards.define(name, read.copy(faces = read.faces.map { f -> f.copy(name = name, abilities = f.abilities.map { a ->
+            (a as Ability.Triggered).copy(text = null, instructions = a.instructions.copy(steps = a.instructions.steps.map { if ((it as? Step.Do)?.effect is Effect.GainLife) Step.Do(does) else it }
+                .also { check(Step.Do(does) in it) { "No life gained by $a" } })) }) }))
+    }
+    private val drawing = rite("Dune Reading Rite C73", Effect.Draw(Players.You, Value.Fixed(1)))
+    private val milling = rite("Dune Sifting Rite C73", Effect.Mill(Players.You, Value.Fixed(1)))
     private val raid = Cards.invent("Dust Raid C73", "{1}{R}", "Sorcery", "Dust Raid C73 deals 2 damage to any target.")
     private val ambusher = Cards.invent("Gulch Ambusher C73", "{2}{R}", "Creature — Human Rogue", "Plot {1}{R}", "3/2")
     private val pit = Cards.invent("Bartering Pit C73", null, "Land", "{T}, Discard a card: Add {C}{C}.")
@@ -161,47 +188,38 @@ class ReauditCr73ScenariosTest {
     private fun Scenario.plot(name: String) =
         perform(Engine.options(state, alice.id).filterIsInstance<Input.Activate>().single { it.source == card(name) })
 
-    /** Pays the open cost with an ability of each of [sources], the first with a [color] where one is named. */
-    private fun Scenario.payWith(vararg sources: Pair<String, Color?>) {
-        val d = decision<Decision.ManaPayment>()
-        answer(Answer.ManaPayment(sources.map { (name, color) ->
-            d.options.filterIsInstance<ManaUse.Ability>().first { it.source == card(name) && (color == null || it.color == color) } }))
-    }
-
     private fun Scenario.plotted(name: String) = state.objOrThrow(card(name)).let { it.zone == Zone.Exile && ObjectMark.Plotted in it.marks }
 
     @Test
     fun aManaAbilityThatDrawsTakesTheCardUnderThePlottedOne() = scenario {
-        alice.battlefield(oracle, "Mountain", "Forest", bauble)
+        alice.battlefield(oracle, "Mountain", drawing)
         alice.library(raid, "Swamp", "Island")
         plot(raid)
-        payWith("Mountain" to null, "Forest" to null, bauble to Color.Red)
+        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
         assertTrue(plotted(raid))
-        expect {
-            alice.hand has "Swamp"
-            alice.graveyard has bauble
-        }
+        expect { alice.hand has "Swamp" }
     }
 
     @Test
     fun aManaAbilityThatMillsTakesTheCardUnderThePlottedOne() = scenario {
-        alice.battlefield(oracle, "Mountain", quarry)
+        alice.battlefield(oracle, "Mountain", milling)
         alice.library(raid, "Swamp", "Island")
         plot(raid)
-        payWith("Mountain" to null, quarry to null)
+        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
         assertTrue(plotted(raid))
         expect { alice.graveyard has "Swamp" }
     }
 
+    // CR 734.1: the card discarded to pay for its own plotting can't be plotted any more
     @Test
     fun aCardDiscardedForManaIsNotPlotted() = scenario {
-        alice.battlefield("Mountain", pit)
+        alice.battlefield("Mountain", "Mountain", pit)
         alice.hand(ambusher)
         plot(ambusher)
-        assertFailsWith<IllegalArgumentException> {
-            payWith("Mountain" to null, pit to null)
-            while (pending is Decision.ChooseObjects) alice.chooses(ambusher)
-        }
+        val mountain = decision<Decision.ManaPayment>().options.filterIsInstance<ManaUse.Ability>().first { it.source == card("Mountain") }
+        val origin = view()[card(pit)]!!.characteristics!!.abilities.first { it.ability is Ability.Activated }.origin
+        val discarding = ManaUse.Ability(card(pit), origin, answers = listOf(Answer.Objects(listOf(card(ambusher)))))
+        assertTrue("taken away by the mana abilities" in assertFailsWith<IllegalArgumentException> { answer(Answer.ManaPayment(listOf(mountain, discarding))) }.message!!)
         assertEquals(Zone.Hand, state.objOrThrow(card(ambusher)).zone)
     }
 
@@ -344,6 +362,20 @@ class ReauditCr73ScenariosTest {
         assertFailsWith<IllegalArgumentException> { perform(Input.Cast(bob.id, card(tyrant), permission.copy(alternative = given))) }
     }
 
+    @Test
+    fun aPlayersOwnSpellDoesNotGetAnothers() = scenario(players = 3) {
+        alice.library("Island")
+        bob.library("Island")
+        carol.library("Island")
+        turn(active = bob)
+        alice.battlefield(patron)
+        bob.battlefield("Forest", "Plains", "Island", "Swamp", "Mountain")
+        bob.battlefield(bear, tapped = true)
+        bob.hand(tyrant)
+        assertEquals(emptyList(), webSlung(bob))
+        assertTrue(Engine.options(state, bob.id).filterIsInstance<Input.Cast>().any { it.card == card(tyrant) })
+    }
+
     // ---- 9. A creature tapped for teamwork, then returned for beam me up (CR 601.2h, 702.194a, 702.196a)
 
     private val quinn = Cards.invent("Quinn, Relay Chief C73", "{1}{U}{U}", "Legendary Creature — Human Artificer", """
@@ -360,8 +392,9 @@ class ReauditCr73ScenariosTest {
         alice.battlefield(quinn, brute)
         alice.graveyard(volley)
         bob.battlefield(colossus)
-        alice.casts(volley, target = colossus, kicked = 1, choosing = listOf(brute, brute))
-        playOut()
+        alice.casts(volley, target = colossus, kicked = 1)
+        // tapped for teamwork and returned for beam me up
+        playOut(brute)
         expect {
             alice.hand has brute
             alice.exile has volley

@@ -595,7 +595,8 @@ internal object Payment {
     /** What the costs of [plan] read [snap] with. */
     private fun costEvaluator(snap: Snapshot, plan: Plan): arcanum.engine.query.Evaluator =
         // hob: a permission's cost reads the spell as the affected object, as the plan does
-        snap.evaluator(plan.player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
+        // cr 73, CR 601.2f, 719.3b: and as what it is cast as, a prototyped one with its own mana value
+        plan.asItIsCast(snap).evaluator(plan.player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
             if (plan.isSpell) e.with(e.ctx.copy(affected = plan.itemId)) else e
         }
 

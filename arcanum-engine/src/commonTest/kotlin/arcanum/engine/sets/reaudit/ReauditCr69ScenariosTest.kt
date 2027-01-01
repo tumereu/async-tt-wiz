@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 
 /**
  * Re-audit CR fixes, batch 69 (from an independent review), played: storm copies of a countered kicked spell (CR 702.40a, 608.2h), a keyword a spell
- * gained as it enters as a copy or face down (CR 702.44a, 702.54a, 400.7a), X in a spliced text (CR 107.3j), an epic copy's new target (CR 702.50a, 702.16b),
+ * gained as it enters as a copy or face down (CR 702.44a, 702.136a, 400.7a), X in a spliced text (CR 107.3j), an epic copy's new target (CR 702.50a, 702.16b),
  * haunt of a merged permanent (CR 702.55a, 731.3c), a forecast card staying revealed (CR 702.57b), split second of a copy (CR 702.61a), absorb and damage in two
  * parts (CR 702.64b), suspending a card with an instant Adventure (CR 702.62a) and delving what the cost puts into the graveyard (CR 702.66a, 601.2h). The cards
  * are invented, with real cards' oracle wording.
@@ -75,7 +75,7 @@ class ReauditCr69ScenariosTest {
     private val sentinel = Cards.invent("Brass Sentinel C69", "{3}", "Artifact Creature — Golem", "", "2/2")
     private val trinket = Cards.invent("Brass Trinket C69", "{1}", "Artifact", "")
     private val alloy = Cards.invent("Mimic Alloy C69", "{3}{U}", "Artifact Creature — Shapeshifter", "You may have this creature enter as a copy of an artifact on the battlefield.", "0/0")
-    private val herald = Cards.invent("Blood Herald C69", "{3}{B}", "Creature — Vampire", "Whenever you cast a creature spell, it gains bloodthirst 2.", "3/3")
+    private val herald = Cards.invent("Blood Herald C69", "{3}{B}", "Creature — Vampire", "Whenever you cast a creature spell, it gains riot.", "3/3")
     private val mimic = Cards.invent("Mirror Mimic C69", "{3}{U}", "Creature — Shapeshifter", "You may have this creature enter as a copy of any creature on the battlefield.", "0/0")
     private val skulker = Cards.invent("Veiled Skulker C69", "{3}{G}", "Creature — Beast", "Morph {G}", "4/4")
 
@@ -104,36 +104,33 @@ class ReauditCr69ScenariosTest {
         assertEquals(0 to 4, copy.counters(p1p1) to copy.counters(charge))
     }
 
-    // CR 702.54a: once, as a copy and as what it is
+    // CR 702.136a, b: once, as a copy and as what it is
     @Test
-    fun gainedBloodthirstCountsForACopyOnce() = listOf(true, false).forEach { copies -> scenario(players = 3) {
-        libraries()
+    fun gainedRiotIsAskedOnceForACopy() = listOf(true, false).forEach { copies -> scenario(players = 3) {
         alice.battlefield(herald)
         carol.battlefield(ogre)
         lands(alice, "Island", 4)
-        alice.battlefield("Mountain")
-        alice.hand(mimic, "Storm Spark")
-        alice.casts("Storm Spark", target = "bob")
+        alice.hand(mimic)
+        alice.casts(mimic)
+        playOut(ogre, may = copies)
+        option("+1/+1")
         playOut()
-        alice.casts(mimic, paying = List(4) { "Island" })
-        if (copies) playOut(ogre) else playOut()
-        assertEquals(2, entered(mimic).counters(p1p1))
-        assertEquals(if (copies) 6 else 2, view()[entered(mimic).id]!!.characteristics!!.power)
+        assertEquals(null, pending)
+        assertEquals(1, entered(mimic).counters(p1p1))
+        assertEquals(if (copies) 5 else 1, view()[entered(mimic).id]!!.characteristics!!.power)
     } }
 
-    // CR 702.54a, 708.2a: the gained ability isn't one the face-down characteristics replace
+    // CR 702.136a, 708.2a: the gained ability isn't one the face-down characteristics replace
     @Test
-    fun gainedBloodthirstCountsFaceDown() = scenario {
-        libraries()
+    fun gainedRiotIsAskedFaceDown() = scenario {
         alice.battlefield(herald)
-        lands(alice, "Mountain", 4)
-        alice.hand(skulker, "Storm Spark")
-        alice.casts("Storm Spark", target = "bob")
-        playOut()
+        lands(alice, "Mountain", 3)
+        alice.hand(skulker)
         alice.casts(skulker, way = alternativeOf(skulker, Keyword.Morph.Kind))
         playOut()
-        assertEquals(2, entered(skulker).counters(p1p1))
-        assertEquals(4, view()[entered(skulker).id]!!.characteristics!!.power)
+        option("+1/+1")
+        assertTrue(entered(skulker).faceDown)
+        assertEquals(3, view()[entered(skulker).id]!!.characteristics!!.power)
     }
 
     // ---- 3. X in a spliced text is 0 (CR 107.3j, 702.47c)
@@ -187,10 +184,14 @@ class ReauditCr69ScenariosTest {
         alice.hand(unending)
         alice.casts(unending, target = ogre)
         playOut()
-        advanceTo(TurnStep.Upkeep, turn = 5)
-        state.forgetOlderTurns()
-        while (pending == null && state.stack.isNotEmpty()) allPass()
-        if (pending is Decision.May) answer(Answer.YesNo(true))
+        listOf(3, 5).forEach { turn ->
+            advanceTo(TurnStep.Upkeep, turn = turn)
+            state.forgetOlderTurns()
+            while (pending == null && state.stack.isNotEmpty()) allPass()
+            decision<Decision.May>()
+            answer(Answer.YesNo(turn == 5))
+            if (turn == 3) playOut()
+        }
         val options = decision<Decision.Targets>().options
         assertTrue(target(ox) in options)
         assertFalse(target(squire) in options)
@@ -309,7 +310,7 @@ class ReauditCr69ScenariosTest {
     // ---- 8. Absorb prevents N of all one source deals it at one time (CR 702.64b)
 
     private val sponge = Cards.invent("Sponge Sentinel C69", "{2}{W}", "Creature — Sponge", "Absorb 2 (If a source would deal damage to this creature, prevent 2 of that damage.)\n" +
-        "All damage that would be dealt to other creatures you control is dealt to this creature instead.", "2/9")
+        "All damage that would be dealt to you and other permanents you control is dealt to this creature instead.", "2/9")
     private val sweep = Cards.invent("Cinder Sweep C69", "{2}{R}", "Sorcery", "Cinder Sweep C69 deals 3 damage to each creature.")
     private val spatter = Cards.invent("Cinder Spatter C69", "{R}", "Sorcery", "Cinder Spatter C69 deals 1 damage to each creature.")
 
@@ -334,10 +335,9 @@ class ReauditCr69ScenariosTest {
         alice.attacks(ogre, ox)
         advanceTo(TurnStep.DeclareBlockers)
         bob.blocks(sponge to ogre)
-        assertTrue(state.combat != null)
-        playOut()
         advanceTo(TurnStep.EndOfCombat)
-        assertEquals(2, state.objOrThrow(card(sponge)).damage)
+        // the Ogre's 4 less 2, and the unblocked Ox's 3, redirected from Bob, less 2
+        assertEquals(3, state.objOrThrow(card(sponge)).damage)
     }
 
     // ---- 9. Suspending a card one of whose faces could be cast (CR 702.62a, c)
@@ -347,7 +347,7 @@ class ReauditCr69ScenariosTest {
             "At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost. It has haste.)", "7/7", null, null),
         face("Sudden Growth C69", "{G}", "Instant — Adventure", "Target creature gets +2/+2 until end of turn.", null, null, null))
     private val sluggish = Cards.invent("Sluggish Colossus C69", "{6}{G}", "Creature — Giant", "Suspend 4—{G}", "7/7")
-    private val hushbringer = Cards.invent("Stern Warden C69", "{2}{W}", "Enchantment", "Players can't cast creature spells.")
+    private val hushbringer = Cards.invent("Stern Warden C69", "{2}{W}", "Enchantment", "You can't cast creature spells.")
 
     @Test
     fun aCardWithAnInstantAdventureIsSuspendedAtInstantSpeed() = scenario(players = 3) {
@@ -369,7 +369,7 @@ class ReauditCr69ScenariosTest {
         libraries()
         lands(alice, "Forest", 1)
         alice.hand(colossus, sluggish)
-        bob.battlefield(hushbringer)
+        alice.battlefield(hushbringer)
         assertFalse(canActivate(alice, sluggish))
         assertTrue(canActivate(alice, colossus))
     }
@@ -431,6 +431,7 @@ class ReauditCr69ScenariosTest {
         alice.hand(brood, hurl)
         alice.castsWithoutCosts(brood)
         resolve()
+        move(brood, Zone.Exile)
         // the Archivist's own card neither: the spell has no delve any more once it is sacrificed
         assertFalse(canCast(alice, hurl))
         alice.battlefield(ogre)

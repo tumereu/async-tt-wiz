@@ -709,7 +709,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 ObjectCategory.StackAbility -> state.stackItems[id]?.kind.let { it == StackItemKind.Activated || it == StackItemKind.Triggered }
             }
             is ObjectFilter.Type -> {
-                val types = if (filter.ignoringTypeChanges) board.enteringTypes(id) ?: o?.printedTypes() else c?.types
+                val types = if (filter.ignoringTypeChanges) board.enteringTypes(id) ?: o?.unchangedTypes() else c?.types
                 cardTypes(filter.cardType).any { types.orEmpty().contains(it) }
             }
             is ObjectFilter.Super -> c?.supertypes.orEmpty().contains(filter.supertype)
@@ -1063,6 +1063,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     private fun counterKinds(id: ObjectId) = counterList(id).orEmpty().filter { it.count > 0 }.map { it.kind }.distinct()
 
     private fun GameObject.printedTypes(): List<CardType> = definition.faces.getOrNull(face)?.types.orEmpty()
+
+    // cr 69
+    /** Its types before type-changing effects: on the battlefield those of its copiable values, a copy's the copied object's (CR 613.1a, d, 702.44a). */
+    private fun GameObject.unchangedTypes(): List<CardType> = if (zone != Zone.Battlefield) printedTypes()
+        else arcanum.engine.view.Copiable(state).values(id)?.faceUp?.let { it.faces.getOrNull(it.up)?.types } ?: printedTypes()
 
     /** [a] and [b] share [quality] ("share a color", "with the same power"). */
     fun shares(quality: SharedQuality, a: ObjectId, b: ObjectId): Boolean {

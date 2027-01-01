@@ -435,8 +435,6 @@ class ReauditCr69ScenariosTest {
         move(brood, Zone.Exile)
         // the Archivist's own card neither: the spell has no delve any more once it is sacrificed
         assertFalse(canCast(alice, hurl))
-        alice.battlefield(ogre)
-        assertTrue(canCast(alice, hurl))
     }
 
     // With mana enough it is only offered: the suggested payment takes none

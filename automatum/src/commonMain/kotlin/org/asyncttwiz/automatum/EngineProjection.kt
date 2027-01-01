@@ -77,6 +77,8 @@ object EngineProjection {
         val me = PlayerId(viewer)
         // The model's view and visible set (worked out once per state)
         val visible = sight?.visible ?: seen ?: model.visible(me)
+        // CMB-108, TRN-172: drawn from [viewer]'s side for another player
+        val guest = seen != null
         val view = runCatching { model.view() }.getOrNull()
         val board0 = base.board
         val definitions = base.definitions.associateBy { it.digest }.toMutableMap()
@@ -161,7 +163,7 @@ object EngineProjection {
                 token = obj.token || obj.isCopyOfCard,
                 explicitlyCovered = obj.faceDown,
                 // A replay shows what anyone saw face up from either seat (its sight: HIS-263)
-                knownToAll = seen && hiddenZone && (sight != null || !(playZone == PlayZone.HAND && obj.owner == me)),
+                knownToAll = seen && hiddenZone && (sight != null || guest || !(playZone == PlayZone.HAND && obj.owner == me)),
                 damage = obj.damage.takeIf { it > 0 }?.toString().orEmpty(),
                 enteredTurn = obj.controlSince?.turn?.toString().orEmpty(),
                 zoneChanges = obj.id.zoneChanges, timestamp = obj.timestamp,
@@ -251,7 +253,8 @@ object EngineProjection {
             }
             // ZON-143 (problem report 22C24A, CR 401.5): the library's top card the viewer may look at now ([LibraryTopSight])
             val seenTop = if (c.zone == PlayZone.LIBRARY) LibraryTopSight.top(state, visible, c.accountId)?.let(byObject::get) else null
-            c.copy(cards = ids, layers = emptyList(), seenTop = seenTop)
+            val unseen = guest && c.zone == PlayZone.HAND && c.accountId == viewer && members[c.id].orEmpty().any { it.first.id !in visible }
+            c.copy(cards = ids, layers = emptyList(), seenTop = seenTop, unseen = unseen)
         }
 
         val players = board0.players.map { p ->

@@ -1386,7 +1386,8 @@ object TablePresentation {
     fun inspection(play: TableBoard, viewer: String, cardId: String): CardDefinition? {
         val card = play.board.cards.firstOrNull { it.id == cardId } ?: return null
         val region = play.board.containers.firstOrNull { it.id == card.containerId }?.accountId
-        if (region != viewer && !CardVisibility.isVisibleFaceUp(play.board, card, viewer))
+        val unseen = play.board.containers.any { it.id == card.containerId && it.unseen }
+        if ((region != viewer || unseen) && !CardVisibility.isVisibleFaceUp(play.board, card, viewer))
             return CardDefinition("Covered card", listOf(DefinitionFace("covered", "Covered card")))
         val definition = play.definitions.firstOrNull { it.digest == card.definition }?.definition
             ?: return CardDefinition("Card unavailable", listOf(DefinitionFace("unavailable", "Downloaded definition unavailable")))

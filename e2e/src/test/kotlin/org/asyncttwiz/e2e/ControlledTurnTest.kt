@@ -1,12 +1,10 @@
 package org.asyncttwiz.e2e
 
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
 import arcanum.api.TurnStep
 import org.asyncttwiz.protocol.game.GameDevice
 import org.junit.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -58,8 +56,7 @@ class ControlledTurnTest : E2e() {
             if (bob.showsWatch()) bob.tapToWatch()
             bob.field("Ash Pup").isNotEmpty() && bob.state.turn.number == 3
         }
-        assertEquals(emptyList(), bob.nodes(hasContentDescription("controls your turn", substring = true)).fetchSemanticsNodes()
-            .mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription) })
+        assertFalse(bob.showsText("${alice.name} controls your turn"), "his wait is over")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 }

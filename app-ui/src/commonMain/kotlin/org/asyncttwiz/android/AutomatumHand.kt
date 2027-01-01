@@ -303,6 +303,8 @@ object HandRow {
      * [viewer].
      */
     fun cards(play: TableBoard, viewer: String): List<HandRowCard> {
+        // CMB-108: nor anything while another player only chooses [viewer]'s blocks from their side
+        if (play.board.containers.any { it.zone == PlayZone.HAND && it.accountId == viewer && it.unseen }) return emptyList()
         val computed = AutomatumBoards.cached(play, viewer) ?: return emptyList()
         val plays = AutomatumBoards.cachedHandPlays(play, viewer)?.offZone.orEmpty()
         val ids = if (plays.all { it in computed.handRow }) computed.handRow else (computed.handRow + plays).distinct()

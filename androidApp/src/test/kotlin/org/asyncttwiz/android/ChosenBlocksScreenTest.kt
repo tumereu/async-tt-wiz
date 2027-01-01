@@ -119,6 +119,11 @@ class ChosenBlocksScreenTest {
         assertEquals(k.f.b, k.routes.seat, "her table is drawn from Bob's side")
         assertEquals("You choose Bob's blocks", k.routes.controlLine(emptyMap()))
         assertTrue(k.hand(goat, k.other).none { k.alice.play().engine!!.visible(it) }, "his hand stays hidden from her")
+        val his = k.scene().items.filter { it.zone == org.asyncttwiz.protocol.PlayZone.HAND && it.kind == TableItemKind.CARD && it.owner == k.f.b }
+        assertTrue(his.isNotEmpty() && his.all { it.covered && it.value.isEmpty() && "Goat" !in it.label }, "and is drawn face down: $his")
+        val held = k.atw(k.hand(goat, k.other).first())
+        assertEquals("Covered card", TablePresentation.inspection(k.alice.play(), k.f.b, held)?.name, "nor does holding a card show it")
+        assertFalse(CastController.ownHand(k.alice.play(), held, k.f.b))
         assertEquals(CombatDeclaring.Blockers, k.drawn.declaring(k.alice.play()))
         assertNull(k.bobToolkit.declaring(k.bob.play()), "Bob declares nothing")
         assertEquals(goats.toSet(), k.drawn.combat.blockable(k.alice.play(), k.f.b, false))

@@ -1142,10 +1142,10 @@ class CastController(
 
         fun land(play: TableBoard, cardId: String): Boolean = CastSessions.land(play, cardId)
 
-        /** Whether [cardId] is in [viewer]'s own hand. */
+        /** Whether [cardId] is in [viewer]'s own hand, which the player at the table sees (CMB-108: not while they only choose [viewer]'s blocks). */
         fun ownHand(play: TableBoard, cardId: String, viewer: String): Boolean {
             val card = play.board.cards.singleOrNull { it.id == cardId } ?: return false
-            return play.board.containers.any { it.id == card.containerId && it.zone == PlayZone.HAND && it.accountId == viewer }
+            return play.board.containers.any { it.id == card.containerId && it.zone == PlayZone.HAND && it.accountId == viewer && !it.unseen }
         }
 
         /** Whether [cardId] is in [viewer]'s hand row (ZON-079): their own hand, or a card from another zone the row shows

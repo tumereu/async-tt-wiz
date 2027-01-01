@@ -103,6 +103,9 @@ class ControlledTurnScreenTest {
         assertEquals(k.f.b, k.routes.seat)
         val view = assertNotNull(k.alice.play().engine)
         assertTrue((k.state().player(k.other).hand + k.state().player(k.me).hand).all(view::visible), "both hands face up")
+        val hands = k.scene().items.filter { it.zone == org.asyncttwiz.protocol.PlayZone.HAND && it.kind == TableItemKind.CARD }
+        assertEquals(setOf(k.f.a, k.f.b), hands.map { it.owner }.toSet())
+        assertTrue(hands.none { it.covered }, "and drawn so: $hands")
         show(k, k.f.a)
         says("You control Bob's turn")
         compose.onAllNodes(hasTestTag("wait-band"), useUnmergedTree = true).assertCountEquals(0)
@@ -139,6 +142,10 @@ class ControlledTurnScreenTest {
         captureShot("$SCREENSHOTS/controlled-turn/3-own-blocks-alice.png",
             "Alice's phone as the Elf attacks her: the blocks are her own, so the table has turned to her side, and the violet band still says that she controls Bob's turn.")
         assertTrue(k.toolkit.automatumStep(TableActionIntent.Next(k.scope)), "No blocks: ${k.toolkit.error}")
+        k.playOn("Bob's pause after the blocks, hers to pass") { k.state().priority.holder == k.other && k.alice.device.status == GameDevice.Status.YourMove }
+        assertEquals(k.f.b, k.routes.seat, "his side again")
+        workOut(k)
+        assertTrue(k.controlToolkit.automatumStep(TableActionIntent.Next(k.scope)), "on to damage: ${k.controlToolkit.error}")
         k.playOn("Bob's second main phase") { k.state().turn.step == TurnStep.PostcombatMain && k.alice.device.status == GameDevice.Status.YourMove }
         assertEquals(k.f.b, k.routes.seat, "and back to his")
         assertTrue(k.controlToolkit.automatumStep(TableActionIntent.End(k.scope)), "End turn")

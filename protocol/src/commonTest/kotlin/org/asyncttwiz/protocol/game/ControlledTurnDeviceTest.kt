@@ -30,6 +30,15 @@ class ControlledTurnDeviceTest {
         assertIs<GameDevice.Acted.Sent>(device(p).act(input), "$input at ${device(p).model.engine.turn}: ${device(p).status}")
         settle()
     }
+    /** Alice passes each priority that is hers to pass, Bob's too, until the game is at [step]. */
+    private fun DeviceSim.passesTo(step: TurnStep) {
+        repeat(10) {
+            val s = server.state().engine
+            if (s.turn.step == step) return
+            sends(alice, Input.PassPriority(assertNotNull(s.priority.holder, "nobody has priority: ${s.turn}")))
+        }
+        assertEquals(step, at().third)
+    }
     private fun DeviceSim.endsTurn(p: PlayerId) { device(p).endTurn(now); settle() }
 
     /** Alice, who plays first, has cast [spell] on Bob (with a Hound of her own when [blocker]) and ended her turn. */
@@ -72,7 +81,9 @@ class ControlledTurnDeviceTest {
         assertEquals(1, sim.creatures(sim.server.state(), sim.bob).size)
         assertTrue(bob.session.behind && sim.creatures(bob.model, sim.bob).isEmpty(), "his device shows nothing of it yet")
         assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Controlled(combat = false)), bob.status)
+        sim.passesTo(TurnStep.DeclareAttackers)
         sim.sends(sim.alice, Input.DeclareAttackers(sim.bob, listOf(Attack(sim.creatures(sim.server.state(), sim.bob).single(), TargetRef.Player(sim.alice)))))
+        sim.passesTo(TurnStep.PostcombatMain)
         assertEquals(18, sim.server.state().engine.player(sim.alice).life)
         sim.endsTurn(sim.alice)
         assertEquals(Triple(3, sim.alice, TurnStep.PrecombatMain), sim.at())
@@ -117,11 +128,15 @@ class ControlledTurnDeviceTest {
         val alice = sim.device(sim.alice)
         sim.sends(sim.alice, Input.Cast(sim.bob, sim.hand(sim.bob, hound)))
         assertEquals(sim.bob, alice.seat)
+        sim.passesTo(TurnStep.DeclareAttackers)
         sim.sends(sim.alice, Input.DeclareAttackers(sim.bob, listOf(Attack(sim.creatures(sim.server.state(), sim.bob).single(), TargetRef.Player(sim.alice)))))
         assertEquals(TurnStep.DeclareBlockers, sim.at().third)
         assertEquals(GameDevice.Status.YourMove, alice.status)
         assertEquals(sim.alice, alice.seat)
         sim.sends(sim.alice, Input.DeclareBlockers(sim.alice, emptyList()))
+        // After blocks Bob's pause comes, hers to pass, at his side; her own pass, nothing in hand to respond with, is automatic
+        assertEquals(sim.bob to sim.bob, sim.server.state().engine.priority.holder to alice.seat)
+        sim.sends(sim.alice, Input.PassPriority(sim.bob))
         assertEquals(Triple(2, sim.bob, TurnStep.PostcombatMain), sim.at())
         assertEquals(sim.bob, alice.seat)
     }
@@ -161,6 +176,7 @@ class ControlledTurnDeviceTest {
         assertEquals(GameDevice.Status.YourMove to sim.bob, alice.status to alice.seat)
         assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Controlled(combat = true)), bob.status)
         sim.sends(sim.alice, Input.DeclareAttackers(sim.bob, listOf(Attack(sim.creatures(sim.server.state(), sim.bob).single(), TargetRef.Player(sim.alice)))))
+        sim.passesTo(TurnStep.PostcombatMain)
         assertEquals(Triple(2, sim.bob, TurnStep.PostcombatMain), sim.at())
         assertNull(sim.server.state().engine.control)
         assertEquals(sim.alice, alice.seat)

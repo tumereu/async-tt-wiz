@@ -1,0 +1,1 @@
+3: Abilities that trigger or can be used only once each turn keep to it also when their creature has died.

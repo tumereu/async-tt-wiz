@@ -229,6 +229,21 @@ class EngineCombatTest {
         assertEquals(if (over) 19 else 17, run(damage).also { CombatFlow.divide(it, past) }.working.players.single { it.id.value == bob }.life)
     }
 
+    // CR 508.4: a creature put onto the battlefield attacking in the beginning of combat step attacks already; attackers are still declared, the lanes
+    // showing the attack staged meanwhile, and then all of them
+    @Test fun attackersAreDeclaredBesideOneThatAttacksAlready() {
+        val (bear, ogre) = table.put(alice, Zone.Battlefield, "Stout Bear", "Hill Ogre")
+        table.update(bear) { it.copy(tapped = true) }
+        val state = table.state()
+        state.setup.combat = arcanum.engine.state.CombatState(undeclared = true, hadAttackers = true,
+            attackers = listOf(arcanum.engine.state.Attacker(table.obj(bear), arcanum.engine.state.TargetRef.Player(PlayerId(bob)))))
+        assertEquals(alice, CombatFlow.choices(run(state)).declaring)
+        assertNull(table.board(state).combat)
+        val declared = declaredAttackers(listOf(LaneAttack(ogre)), state)
+        assertNull(CombatFlow.choices(run(declared)).declaring)
+        assertEquals(setOf(bear, ogre), CombatFlow.lanes(table.board(declared).combat).first.map { it.cardId }.toSet())
+    }
+
     // CMB-050, CMB-088, CMB-089 (owner playtest 2026-11-10; CR 510.2, 702.15b): the combat damage dealt stays readable until the combat ends:
     // the defending player's net total (life lost to it minus life gained at the same moment), what each attacker dealt to
     // its own target (not to its blockers), and the life each player gained with it

@@ -22,7 +22,8 @@ for a in "$@"; do
     esac
 done
 [ -n "$logs" ] || usage
-case $ref in release/*|origin/release/*) long=(-Parcanum.wasmLongGames=true) ;; esac
+hold=
+case $ref in release/*|origin/release/*) long=(-Parcanum.wasmLongGames=true); hold=1 ;; esac
 mkdir -p "$logs" && logs=$(cd "$logs" && pwd) || exit 2
 commit=$(git rev-parse -q --verify "$ref^{commit}") || { echo "full-verify: no commit '$ref'" >&2; exit 2; }
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
@@ -42,7 +43,13 @@ slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
 # running beside other builds, the gate's filled the build slice's memory cap, 2026-11-24).
 kotlin="-Pkotlin.daemon.jvmargs=-Xmx6g -Datw.kotlin.daemon=full-verify"
 stop_kotlin_daemon() { pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=full-verify .*KotlinCompileDaemon' | xargs -r kill; }
-trap stop_kotlin_daemon EXIT
+# A release branch's run holds every other build on the machine's slots for its length (gradle-slot.sh waits while
+# $holdfile names a live process): beside the lanes, their gates and other sessions, the 0.3.14 verify lost its build to
+# memory twice and took 6 hours (2026-12-31).
+holdfile=$HOME/projects/atw-cache/locks/release-hold
+[ -z "$hold" ] || { echo "$$ $commit" >"$holdfile"; echo "full-verify: holding other builds while this release run lasts ($holdfile)"; }
+finish() { stop_kotlin_daemon; [ -z "$hold" ] || { [ "$(cut -d' ' -f1 "$holdfile" 2>/dev/null)" = "$$" ] && rm -f "$holdfile"; }; }
+trap finish EXIT
 # run <log> <gradle arguments...>: one Gradle run (--continue: what passed is up to date, so a retry runs only the rest).
 # A failure that says nothing about the commit runs it once more, as the merge gate's stages do: a stale Kotlin
 # incremental cache in the kept worktree, or a build that ran out of memory or was killed (the machine busy with other

@@ -1,0 +1,1 @@
+2: "Triggers an additional time" repeats only the abilities the named event caused, not those of something else that happened at the same moment.

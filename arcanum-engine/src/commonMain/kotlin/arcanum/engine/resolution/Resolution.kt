@@ -231,15 +231,11 @@ internal object Resolution {
         if (at == actionStep(steps) && actionDone(steps[at], scope, changedSince(scope.act.recorder, mark))) actionTakenBy(scope.act, source, origin, controller)
     }
 
-    /** Counts the action of [item]'s ability as taken this turn by its controller, on its source (D41). */
+    /** Counts the action of [item]'s ability as taken this turn by its controller. */
     private fun actionTakenBy(act: Act, item: StackItem) = actionTakenBy(act, item.source, item.origin, item.controller)
 
     private fun actionTakenBy(act: Act, source: arcanum.engine.state.ObjectId?, origin: arcanum.engine.view.AbilityOrigin?, controller: arcanum.engine.state.PlayerId) {
-        if (origin == null) return
-        val o = source?.let { act.state.obj(it) } ?: return
-        val key = arcanum.engine.trigger.Triggers.actionKey(origin, controller)
-        act.record(arcanum.engine.change.Changes.uses(act.state, o.id, o.uses.copy(
-            activations = arcanum.engine.casting.Legality.counted(o.uses.activations, key, act.state.turn.number))))
+        if (origin != null && source != null) arcanum.engine.trigger.Triggers.takeAction(act.recorder, source, origin, controller)
     }
 
     /**

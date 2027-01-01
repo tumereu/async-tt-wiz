@@ -1,0 +1,1 @@
+3: Rules fix: a copy of a spell with split second now stops other spells and abilities, as the original does.

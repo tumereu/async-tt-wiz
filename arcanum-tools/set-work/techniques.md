@@ -343,6 +343,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   never `HasKeyword(keyword.kind)` alone. "Protection from each color" is one ability per color (CR 702.16h), so losing one leaves the rest.
 - X in any trigger on casting, entering or cycling this object is the spell's own X (`CastX(Self)`, `Sentences.readsTheSpellsX`), not an
   announced one. "The rest" is what the earlier sentences saw less what they picked: a rule that finds or reveals sets `context.seen` and `picked`.
+- In an Equipment's or Aura's ability, "it"/"its" after an instruction naming only the equipped or enchanted creature is that creature
+  (`Sentences.attachedNamed`, CR 608.2c); "[A], then [B] if C" asks C about B alone (`M13.THEN_ONE_IF`).
+- A widened rule may also get half a sentence from the "[A] and [B]." splitter: a clause read without a duration must be a
+  sentence of its own; a leading "Until ...," is put on every part (`lastingAsLongAsTheRest`, CR 611.2a).
+- "that player or that planeswalker's controller" is one `Players.Each(Or(Is(Target), Is(ControllerOf(Target))))`, also as a chooser.
 - "The exiled card(s)"/"cards exiled with this" stays a bare `Objects.Remembered("exiled")`: the engine reads only those still
   in exile (CR 607.2a, 400.7), so a rule wraps nothing in `InZone(Exile)` except "same name as" (`Sentences.sameNameAsStillExiled`).
 - "Lose K and can't have or gain K" = `Mechanic.CantHaveAbility`; an effect that would add K then is without it for good (CR 113.11).
@@ -566,6 +571,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Test what a lent keyword does (attack with haste, be blocked with flying), not only `hasKeyword`. Cards a cost exiled are kept as
   they were (`CastFacts.paidWithThen`), so `Objects.PaidWith` can be asked turns later.
 - `advanceTo` fails on an open decision: a question asked while combat damage is dealt needs a loop that passes on by hand.
+- Never derive whose or which turn it was from `turn.number`: extra and skipped turns and players who left break it; use
+  `TurnState.turnsBegunBy(player, seats)` and `previousTurnStarted` (CR 500.7).
+- Put everything on the board and in hands before the first cast or pass: later setup throws "Setup comes before the first move".
 - A delayed trigger's words on the Stack come from `Texts.delayedTrigger`; one a keyword's expansion makes has no sentence of its own:
   give it `Effect.CreateDelayedTrigger.text`. Play a described group with none, one and several members: "one" can take another path.
 - What was chosen before costs are paid is judged again after: an attacker or blocker that left to pay never attacked or blocked

@@ -112,11 +112,11 @@ class LogNeededFromTest {
         assertEquals(logBefore, Inspect.events(reverted.engine), "the log of before the extra turn began")
         assertTrue(reverted.sameAs(before))
 
-        // Bob's turn 5 drops turns 2 and 3; reverting its start puts them back
+        // Bob's turn 5 drops turn 2, his own last one ("since your last turn" is turns 3 and 4); reverting its start puts it back
         game.passTo(5)
         assertEquals(bob, game.model.engine.turn.active)
-        assertEquals(4, game.model.engine.logNeededFrom)
-        assertTrue(game.log().none { it.turn < 4 }, "turns before Alice's last one are dropped")
+        assertEquals(3, game.model.engine.logNeededFrom)
+        assertTrue(game.log().none { it.turn < 3 }, "the turns up to Bob's last one are dropped")
 
         // Every event back to the start: each state the one recorded forwards, its log the same
         val model = game.model
@@ -130,13 +130,15 @@ class LogNeededFromTest {
         }
     }
 
-    // CR 800.4i, CR 104.3a: with three players, Bob's last turn (2) is kept in Alice's turn 4; Bob conceding in it drops turn 2
+    // CR 800.4i, CR 104.3a: with three players, Bob's last turn (2) is kept in Alice's extra turn 5; Bob conceding in it drops turn 2
     // (Carol's last turn is 3). Reverting the concession can't give that log back: the model is stale, and the history takes
     // the state from a checkpoint, the same as the one recorded forwards
     @Test
     fun aPlayerLeavingMidTurnFallsBackToACheckpoint() {
         val game = Scripted(listOf(alice, bob, carol))
         game.passTo(4)
+        game.aliceTakesAnExtraTurn()
+        game.passTo(5)
         assertEquals(alice, game.model.engine.turn.active)
         // Alice's upkeep or later: the event that began the turn is behind
         game.pass()

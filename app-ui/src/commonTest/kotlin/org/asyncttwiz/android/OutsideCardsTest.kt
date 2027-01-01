@@ -19,8 +19,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Cards outside the game (LOB-141) on the table: one cast from there is drawn on the Stack as any other spell (STK-296), and a wish's
- * choice shows the cards it offers as cards, each with its card data (STK-297). Found by the ROE pre-plan, 2027-01-01.
+ * Cards outside the game (LOB-141) on the table: one cast from there is drawn on the Stack as any other spell (STK-298), and a wish's
+ * choice shows the cards it offers as cards, each with its card data (STK-299). Found by the ROE pre-plan, 2027-01-01.
  */
 class OutsideCardsTest {
     private val wish = Card("Ember Wish", type = "Instant", text = "You may put a card you own from outside the game into your hand.")
@@ -33,7 +33,7 @@ class OutsideCardsTest {
     @BeforeTest fun watchFaults() { sink = Faults.sink; Faults.sink = { faults += it } }
     @AfterTest fun stopWatching() { Faults.sink = sink }
 
-    // STK-296, STK-001, CR 601.2a: on both players' tables the spell's Stack entry has its card, face up with its own card data, and the card
+    // STK-298, STK-001, CR 601.2a: on both players' tables the spell's Stack entry has its card, face up with its own card data, and the card
     // lies in no pile while it is there
     @Test fun aSpellCastFromOutsideTheGameIsDrawnOnTheStack() {
         val scene = EngineScene(active = ALICE)
@@ -63,7 +63,7 @@ class OutsideCardsTest {
         assertEquals(listOf(dog.card.value), field.cards)
     }
 
-    // STK-297, STK-030: the cards a wish offers are the board's, so the panel draws them with their art and values and a hold inspects them
+    // STK-299, STK-030: the cards a wish offers are the board's, so the panel draws them with their art and values and a hold inspects them
     // ([ChoiceInspector] needs the card); the other player's table has them covered
     @Test fun aWishOffersCards() {
         val scene = EngineScene(active = ALICE)

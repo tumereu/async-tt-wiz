@@ -46,7 +46,7 @@ class OutsideTheGameWishTest : E2e() {
             alice.shows(hasContentDescription("Ember Herald") and inPanel)
         }
         assertTrue(alice.shows(hasContentDescription("Cinder Hound") and inPanel), "the Side's Hound offered too: ${alice.screen()}")
-        // STK-297 (ROE pre-plan, 2027-01-01: shown by name only): each is drawn as a card with its values, and a hold inspects it
+        // STK-299 (ROE pre-plan, 2027-01-01: shown by name only): each is drawn as a card with its values, and a hold inspects it
         val hound = alice.nodes(hasContentDescription("Cinder Hound") and inPanel)[0]
         assertEquals("Creature, 2/1", hound.fetchSemanticsNode().config.getOrNull(ChoiceCardValues))
         run(skip = java.time.Duration.ofMillis(500))
@@ -63,7 +63,7 @@ class OutsideTheGameWishTest : E2e() {
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 
-    // ZON-149, ZON-107 (owner, 2027-01-01), STK-296, STK-001 (ROE pre-plan, 2027-01-01: no card on the Stack and the fault "Stack entry without its
+    // ZON-149, ZON-107 (owner, 2027-01-01), STK-298, STK-001 (ROE pre-plan, 2027-01-01: no card on the Stack and the fault "Stack entry without its
     // card"): Alice's Rift lets her play a card from outside the game: her Side's Comet is in her hand row, not in Bob's view; two taps cast it, it is
     // drawn on the Stack on both phones with its own card data, and resolves
     @Test fun aCardIsPlayedFromOutsideTheGameFromTheHandRow() {

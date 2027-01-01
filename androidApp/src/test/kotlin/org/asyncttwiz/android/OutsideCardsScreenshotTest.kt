@@ -28,7 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Cards outside the game (LOB-141) as the table draws them: a wish's choice (STK-297) and a spell cast from there on the Stack (STK-296), from the hand row (ZON-149). */
+/** Cards outside the game (LOB-141) as the table draws them: a wish's choice (STK-299) and a spell cast from there on the Stack (STK-298), from the hand row (ZON-149). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-port-mdpi")
@@ -56,7 +56,7 @@ class OutsideCardsScreenshotTest {
         compose.waitForIdle()
     }
 
-    // STK-297: the three cards outside the game are small cards with their art, type icons and corner; holding one inspects it
+    // STK-299: the three cards outside the game are small cards with their art, type icons and corner; holding one inspects it
     @Test fun aWishShowsTheCardsOutsideTheGame() {
         val kit = kit(Choices.WISH)
         kit.opening()
@@ -77,7 +77,7 @@ class OutsideCardsScreenshotTest {
     }
 
     // ZON-149, ZON-107, TBL-117: an Ember Rift lets her play one card from outside the game: each is in her hand row with its badge, glowing, and a
-    // tap raises it with its chips; STK-296, STK-001: cast, it is its card on the Stack, and the others leave her hand row
+    // tap raises it with its chips; STK-298, STK-001: cast, it is its card on the Stack, and the others leave her hand row
     @Test fun aCardIsPlayedFromOutsideTheGame() {
         val kit = kit(Choices.RIFT)
         kit.opening()

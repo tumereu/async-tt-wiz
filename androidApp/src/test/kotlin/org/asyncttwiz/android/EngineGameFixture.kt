@@ -88,9 +88,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val SCATTER = "Ember Scatter"
         /** A fetch-style land: its ability searches its controller's library for a basic land card. */
         const val TRAIL = "Cinder Trail"
-        /** A wish: a card from outside the game into the hand (STK-297). */
+        /** A wish: a card from outside the game into the hand (STK-299). */
         const val WISH = "Ember Wish"
-        /** Lets its caster play a card from outside the game this turn (STK-296). */
+        /** Lets its caster play a card from outside the game this turn (STK-298). */
         const val RIFT = "Ember Rift"
         /** Offspring {R} and "When this creature enters, you may forage. If you do, put two +1/+1 counters on it." (owner
          * playtest 2026-11-06: worded as a real offspring-and-forage creature). */

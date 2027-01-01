@@ -53,7 +53,7 @@ import org.asyncttwiz.protocol.ResultSuggestion as AtwSuggestion
  * - The combat lanes show the engine's combat (a pair per attacker), or the shared attack and block staging before they are
  *   declared ([EngineDrafts], I-D54 §8); a token is drawn with its best matching picture ([TokenArt], SYS-072).
  * - Cards outside the game (Side and Maybe, LOB-141) are cards of the board in no zone's list too, covered for who may not see them: a choice
- *   that offers them shows them (STK-297), and a spell cast from there is the card its Stack entry points at (STK-296).
+ *   that offers them shows them (STK-299), and a spell cast from there is the card its Stack entry points at (STK-298).
  * - Dungeon cards (CR 309), outside the game or in the command zone, are cards of the board in no zone's list (like an ability's
  *   card on the Stack), with the card data the player brought ([dungeon] finds the one in a player's command zone): the choice
  *   that brings one in shows them, a room ability on the Stack points at its dungeon, and the table draws it (TRN-069).
@@ -132,7 +132,7 @@ object EngineProjection {
             cards += PlayCard(id = obj.card.value, definition = digest, owner = obj.owner.value, containerId = stackContainer.id,
                 faceId = faceIdOf(obj, digest), covered = obj.id !in visible, timestamp = obj.timestamp)
         }
-        // STK-296, STK-297: cards outside the game (Side, Maybe, a companion: CR 400.11, 702.139a) are cards of the board in no zone's list, as
+        // STK-298, STK-299: cards outside the game (Side, Maybe, a companion: CR 400.11, 702.139a) are cards of the board in no zone's list, as
         // dungeons are, covered for who may not see them: the choice that offers them draws them, a revealed companion shows in its player's hand
         // row, and a spell cast from there (its card stays where it was cast from, STK-001) is what its Stack entry points at
         for (obj in state.objects.values) {

@@ -485,7 +485,7 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
     ChoiceInspection(inspector, play, viewer)
 }
 
-/** STK-297: logs the cards [decision] offers from outside the game, and reports any card it offers that the table has no card for, which would
+/** STK-299: logs the cards [decision] offers from outside the game, and reports any card it offers that the table has no card for, which would
  * show by its name only, without art or a hold's Inspect. */
 private fun noteOffered(flow: FlowQuestions, decision: Decision.ChooseObjects, cards: Map<String, ChoiceCardData>) {
     val offered = decision.options.filterIsInstance<ObjectId.Card>().mapNotNull { id -> flow.engine?.obj(id)?.let { it to (cards[id.toString()] ?: return@mapNotNull null) } }

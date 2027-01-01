@@ -19,7 +19,7 @@ under their hand says in words what it does. Automatum resolves the Stack, and i
 
 - **STK-001** Every way of putting a card on the Stack (from battlefield, hand, graveyard, exile or library) adds a Stack entry pointing at the real card; the real card stays where it is. Several entries may come from the same card. (r17)
 - **STK-002** A hand card's entry is shown face up to both players while it is on the Stack. (r2)
-- **STK-296** A spell cast from outside the game (your deck's Side or Maybe, LOB-141) shows on the Stack as any other spell does, for both players, with its own card and art; its card lies in no pile. (fixed 2027-01-01)
+- **STK-298** A spell cast from outside the game (your deck's Side or Maybe, LOB-141) shows on the Stack as any other spell does, for both players, with its own card and art; its card lies in no pile. (fixed 2027-01-01)
 - **STK-045** A hand card whose spell is on the Stack isn't drawn in its hand, nor counted in it, while the spell is there: it shows only as its Stack entry, for both players (it stays in the hand underneath, STK-001, and shows again if the spell goes back to the hand). (r43)
 - **STK-003** Stack entries are always upright and can't be tapped. (r35)
 - **STK-006** Adding an entry shows a ghost card flying from the card to the Stack. As it leaves the Stack, a spell's card flies to where it really goes (the graveyard, exile, a hand, a library; a permanent spell to the battlefield). A hand card's spell (STK-045) flies from the hand to the Stack and then from its entry to its place, drawn once all the way. (r74)

@@ -51,7 +51,7 @@ class LearnFromOutsideTest : E2e() {
         alice.text(takeALesson).performClick()
         waitUntil("the Lessons in Alice's panel", along = listOf(bob)) { alice.shows(hasContentDescription("Ember Treatise") and inPanel) }
         assertTrue(alice.shows(hasContentDescription("Ember Primer") and inPanel), "the Side's Lesson offered too: ${alice.screen()}")
-        // STK-297: the Lessons are drawn as cards, a hold inspecting them
+        // STK-299: the Lessons are drawn as cards, a hold inspecting them
         val primer = alice.nodes(hasContentDescription("Ember Primer") and inPanel)[0]
         assertEquals("Sorcery", primer.fetchSemanticsNode().config.getOrNull(org.asyncttwiz.android.ChoiceCardValues))
         run(skip = java.time.Duration.ofMillis(500))

@@ -1,0 +1,1 @@
+3: Rules fix: absorb counts once for damage a source deals in two parts, haunt exiles every card of a mutated creature, and X in a spliced card is 0.

@@ -1,0 +1,1 @@
+3: Rules fix: a card with suspend can be suspended whenever any part of it could be cast, such as its instant Adventure.

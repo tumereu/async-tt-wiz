@@ -599,17 +599,21 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     }
 
     private fun staticEffects(board: WorkBoard, id: ObjectId, partial: Partial): List<ContinuousEffect> {
-        val o = state.obj(id) ?: return emptyList()
-        if (o.phasedOut) return emptyList()
-        val you = board.controller(id) ?: o.owner
+        val o = state.obj(id)
+        // cr 69, CR 707.10, 702.61a: a copy of a spell, no card but a spell on the Stack, has the abilities that function there too
+        val copy = if (o == null) state.stackItems[id]?.takeIf { it.kind is StackItemKind.SpellCopy } ?: return emptyList() else null
+        if (o?.phasedOut == true) return emptyList()
+        val zone = o?.zone ?: Zone.Stack
+        val stamp = o?.timestamp ?: copy!!.timestamp
+        val you = board.controller(id) ?: o?.owner ?: copy!!.controller
         return partial.chars.abilities.mapNotNull { instance ->
             val ability = instance.ability as? Ability.Static ?: return@mapNotNull null
             // blb gaps 2: emblems' abilities work in the command zone (CR 114.4), static ones too
-            if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, partial.chars.isInstantOrSorcery())) return@mapNotNull null
+            if (zone != Zone.Command && zone !in Functioning.zones(ability, partial.chars.isInstantOrSorcery())) return@mapNotNull null
             ContinuousEffect(
                 key = "s:$id:${instance.origin.key}",
                 // CR 613.7a: the object's timestamp, or the grant's if later
-                timestamp = maxOf(o.timestamp, instance.timestamp ?: 0),
+                timestamp = maxOf(stamp, instance.timestamp ?: 0),
                 // afr chunk 09: an ability another effect or object grants (or an object grants itself) defines nothing: it applies in its
                 // ordinary layer by timestamp (CR 604.3a(2), (4))
                 cda = ability.characteristicDefining && instance.origin !is AbilityOrigin.FromEffect && instance.origin !is AbilityOrigin.FromAbility,
@@ -687,9 +691,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         val partial = board.work[holder] ?: return false
         val instance = e.instance ?: return true
         if (partial.chars.abilities.none { it.origin == instance.origin && it.ability == instance.ability }) return false
-        val o = state.obj(holder) ?: return false
+        // cr 69: a copy of a spell on the Stack too
+        val zone = state.obj(holder)?.zone ?: Zone.Stack.takeIf { state.stackItems[holder]?.kind is StackItemKind.SpellCopy } ?: return false
         // blb gaps 2: emblems' abilities work in the command zone (CR 114.4)
-        if (o.zone != Zone.Command && o.zone !in Functioning.zones(instance.ability, partial.chars.isInstantOrSorcery())) return false
+        if (zone != Zone.Command && zone !in Functioning.zones(instance.ability, partial.chars.isInstantOrSorcery())) return false
         return conditionHolds(board, e)
     }
 

@@ -238,9 +238,14 @@ internal object Actions {
             }
             // rna chunk 02: and the replacements of its entering that other objects' static abilities would grant it there (CR 614.12), worked
             // out once for each way it may enter; cr 41: or the instruction ("It gains riot")
+            // cr 69, CR 400.7a, 613.1f, 614.12: entering as a copy, face down or back face up, its replacements in force now don't apply ([skip]): those an effect
+            // or another object gave it ("it gains sunburst") are offered as it will exist there too, where it still has them
+            val reshaped = { m: PlannedMove -> m.to == Zone.Battlefield && (m.faceDown || m.copyOf != null || backUp(o, m)) }
+            val gained by lazy { act.view()[pm.id]?.characteristics?.abilities.orEmpty().any { given(it.origin) && changesEntering(it.ability) } }
             val granted = { m: PlannedMove ->
-                if (m.to != Zone.Battlefield || !granting && !givenEntering(m.entersAs) && m.abilities.none(::changesEntering) && !grantsItself(act, m)) emptyList<Replacement>()
-                else existing(m)?.let { (view, id) -> grantedEntering(act, m, view, id) }.orEmpty()
+                if (m.to != Zone.Battlefield || !granting && !givenEntering(m.entersAs) && m.abilities.none(::changesEntering) && !grantsItself(act, m) &&
+                    !(reshaped(m) && gained)) emptyList<Replacement>()
+                else existing(m)?.let { (view, id) -> grantedEntering(act, m, view, id, hadToo = reshaped(m)) }.orEmpty()
             }
             // reaudit cr 10, CR 614.12: and those of its own abilities it won't have there ("Creatures lose all abilities", a nonbasic land that is a
             // Mountain, CR 305.7) don't apply
@@ -792,10 +797,10 @@ internal object Actions {
      * its own, each working separately, CR 702.136b). Its own ones are candidates already: they work wherever it is (CR 113.6h), and so
      * are those it has now from an effect or ability that also gives them to the permanent it becomes (a spell that gained riot, CR
      * 400.7d). Worked out on a copy of the game with it moved there under the player, face down, transformed or as the copy the move says
-     * by now.
+     * by now. [hadToo]: also those it has now, where they aren't candidates as they are.
      */
-    private fun grantedEntering(act: Act, m: PlannedMove, there: arcanum.engine.view.View, id: ObjectId): List<Replacement> {
-        val had = act.view().game.rules.filter { it.source == m.id }.mapNotNull { it.origin?.key }.toSet()
+    private fun grantedEntering(act: Act, m: PlannedMove, there: arcanum.engine.view.View, id: ObjectId, hadToo: Boolean): List<Replacement> {
+        val had = if (hadToo) emptySet() else act.view().game.rules.filter { it.source == m.id }.mapNotNull { it.origin?.key }.toSet()
         return grantedThere(there, id, m.id).filter { it.origin !in had }
     }
 
@@ -1546,6 +1551,8 @@ internal object Actions {
         // dsk gaps: prevention effects' additional effects, done immediately after the damage event (CR 615.5)
         val afterwards = mutableListOf<() -> Unit>()
         val prevented = mutableMapOf<String, Int>()
+        // cr 69, CR 702.64b: by effect, source and recipient, the damage a "prevent N of that damage" was applied to and how much of it that prevented
+        val eachPrevented = mutableMapOf<Triple<String, ObjectId, TargetRef>, Pair<Int, Int>>()
         // rvr fixes: damage a redirection shield moved to another recipient, its replacements applied in turn (CR 614.9, 616.1); reaudit cr 07,
         // CR 614.5: still part of the event, so with the replacements already applied to it, which don't apply again
         val redirected = mutableListOf<Pair<DamageDealt, Set<String>>>()
@@ -1567,7 +1574,7 @@ internal object Actions {
                 proposed = { d -> Change.Damage(listOf(d)) },
                 modify = { d, r, instance ->
                     if (r.prevention == null) modifyDamage(act, d, r)
-                    else prevent(act, d, r, r.prevention, cantBePrevented || unpreventable(act, d), instance, afterwards, prevented, redirected, part.used)
+                    else prevent(act, d, r, r.prevention, cantBePrevented || unpreventable(act, d), instance, afterwards, prevented, eachPrevented, redirected, part.used)
                 },
                 instead = { r, instance -> runInstead(act, r, instance) },
                 linked = linked,
@@ -1605,7 +1612,7 @@ internal object Actions {
             val shares = shieldShares(act, shield, going, waiting - going.toSet())
             going.forEachIndexed { i, part ->
                 part.used += shield.key
-                part.left = prevent(act, part.left!!, shield, shield.prevention!!, false, TriggerEvent(), afterwards, prevented, redirected, part.used, shares[i])
+                part.left = prevent(act, part.left!!, shield, shield.prevention!!, false, TriggerEvent(), afterwards, prevented, eachPrevented, redirected, part.used, shares[i])
             }
         }
         Replacements.endEvent(act, eventUses)
@@ -1919,9 +1926,19 @@ internal object Actions {
      * CR 615.13: a prevention effect is applied to one or more simultaneous damage events). */
     private fun prevent(
         act: Act, d: DamageDealt, r: Replacement, p: Prevention, cantBePrevented: Boolean, instance: TriggerEvent,
-        afterwards: MutableList<() -> Unit>, prevented: MutableMap<String, Int>, redirected: MutableList<Pair<DamageDealt, Set<String>>>,
-        used: Set<String>, share: Int? = null,
+        afterwards: MutableList<() -> Unit>, prevented: MutableMap<String, Int>, eachPrevented: MutableMap<Triple<String, ObjectId, TargetRef>, Pair<Int, Int>>,
+        redirected: MutableList<Pair<DamageDealt, Set<String>>>, used: Set<String>, share: Int? = null,
     ): DamageDealt? {
+        // cr 69, CR 702.64b, 615.13: what one source deals to one recipient at one time is one amount, also where part of it was redirected there: [each] is
+        // worked out for all of it so far, less what was already prevented of it
+        fun ofThis(each: arcanum.api.Value): Int {
+            val key = Triple(r.key, d.source, d.recipient)
+            val (before, already) = eachPrevented[key] ?: (0 to 0)
+            val whole = before.plusSaturated(d.amount)
+            val now = (minOf(whole, preventedOf(act, r, d.copy(amount = whole), instance, each)) - already).coerceIn(0, d.amount)
+            eachPrevented[key] = whole to already + now
+            return now
+        }
         // rvr fixes, CR 614.9: a redirection shield moves up to its amount left to its new recipient, even damage that can't be prevented;
         // it does nothing while either recipient can't be dealt damage that way
         if (p is Prevention.Shield && p.redirectTo != null) {
@@ -1943,7 +1960,7 @@ internal object Actions {
             prevented[r.key] = (prevented[r.key] ?: 0) + d.amount
             // iko chunk 04: the damage it actually prevents, none of damage that can't be prevented (CR 615.5, 615.12), named for "for each 1
             // damage prevented this way"
-            val actually = if (cantBePrevented) 0 else p.each?.let { minOf(d.amount, preventedOf(act, r, d, instance, it)) } ?: d.amount
+            val actually = if (cantBePrevented) 0 else p.each?.let(::ofThis) ?: d.amount
             val preventedKey = "${r.key}:prevented"
             prevented[preventedKey] = (prevented[preventedKey] ?: 0) + actually
             // reaudit cr 07, CR 615.13, 603.12: "When damage is prevented this way, …" triggers only when the effect prevented some damage, none
@@ -1971,7 +1988,7 @@ internal object Actions {
         val left = when (p) {
             is Prevention.Protection -> 0
             is Prevention.ShieldCounter -> 0
-            is Prevention.Amount -> p.each?.let { each -> d.amount - preventedOf(act, r, d, instance, each) } ?: 0
+            is Prevention.Amount -> p.each?.let { each -> d.amount - ofThis(each) } ?: 0
             is Prevention.Shield -> {
                 val shield = act.state.effects[p.effect] ?: return d
                 val has = shield.amountLeft ?: return d

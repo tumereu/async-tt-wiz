@@ -197,6 +197,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val BULWARK = "Ember Bulwark"
         /** A free sorcery: its caster chooses how the other player's creatures block this turn, each if able (CMB-108). */
         const val DRILL = "Ember Drill"
+        /** A free sorcery: its caster controls the other player's next turn (TRN-172). */
+        const val SWAY = "Ember Sway"
+        /** A free sorcery: its caster controls the other player's next combat, or their turn when its ten mana is paid (TRN-172, CR 724.2). */
+        const val REINS = "Ember Reins"
         /** A free enchantment whose trigger begins its controller's upkeep (another enchantment beside a Bulwark). */
         const val CHIME = "Ember Chime"
         /** CMB-037 (CR 508.1g, 701.43d): a free 3/3 with haste and "You may exert this creature as it attacks. When you do, it gets
@@ -462,6 +466,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("flare", Choices.FLARE, "Sorcery", "You gain 2 life.\nFlashback {R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"),
         free("ghoul", Choices.GHOUL, "Creature — Zombie", "Sacrifice this creature: You gain 1 life.\nUnearth {R}", "2", "2"),
         free("reprise", Choices.REPRISE, "Sorcery", "You gain 2 life.\nFlashback {R}{R}\n{R}: Return this card from your graveyard to your hand."),
+        free("sway", Choices.SWAY, "Sorcery", "You control target opponent during their next turn."),
+        free("reins", Choices.REINS, "Sorcery", "As an additional cost to cast this spell, you may waterbend {10}.\n" +
+            "You control target opponent during their next combat phase. If this spell's additional cost was paid, you control that player during their next turn instead."),
         free("drill", Choices.DRILL, "Sorcery", "Creatures your opponents control block this turn if able, and you choose how those creatures block."),
         free("bulwark", Choices.BULWARK, "Enchantment", "Creatures can't attack you unless their controller pays {X} for each creature they control that's attacking you, where X is the number of enchantments you control."),
         free("charger", Choices.CHARGER, "Creature — Elemental Warrior",

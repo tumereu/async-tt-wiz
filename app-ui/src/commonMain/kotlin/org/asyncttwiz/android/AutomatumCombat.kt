@@ -228,7 +228,7 @@ class CombatController(
      * something (staged ones too), once worked out; empty otherwise. */
     fun attackable(play: TableBoard, viewer: String): Set<String> {
         val choices = readyOrLast(play)?.choices ?: return emptySet()
-        if (choices.declaring != viewer || !choices.attackers) return emptySet()
+        if (!play.declares(choices, viewer) || !choices.attackers) return emptySet()
         return choices.attacks.filterValues { it.isNotEmpty() }.keys
     }
 
@@ -236,7 +236,7 @@ class CombatController(
      * (their own declaration, never blocks placed to assume); null otherwise. */
     fun declaring(play: TableBoard, viewer: String): CombatDeclaring? {
         val choices = readyOrLast(play)?.choices ?: return null
-        if (choices.declaring != viewer) return null
+        if (!play.declares(choices, viewer)) return null
         return if (choices.attackers) CombatDeclaring.Attackers else CombatDeclaring.Blockers
     }
 
@@ -244,7 +244,7 @@ class CombatController(
      * assume them ([assuming]), the creatures that may block something (placed ones too), once worked out; empty otherwise. */
     fun blockable(play: TableBoard, viewer: String, assuming: Boolean): Set<String> {
         val choices = readyOrLast(play)?.choices ?: return emptySet()
-        if (choices.declaring == null || choices.attackers || (choices.declaring != viewer && !assuming)) return emptySet()
+        if (choices.declaring == null || choices.attackers || (!play.declares(choices, viewer) && !assuming)) return emptySet()
         return choices.blocks.filterValues { it.isNotEmpty() }.keys
     }
 
@@ -488,7 +488,7 @@ fun automatumCombatQuickActions(play: TableBoard, context: QuickContext, scope: 
     return buildList {
         when {
             // CMB-028: the attacker's staging
-            choices.declaring != null && choices.attackers -> if (viewer == choices.declaring) {
+            choices.declaring != null && choices.attackers -> if (play.declares(choices, viewer)) {
                 val staged = pairs.flatMap { it.attackers }.map { it.sourceId }
                 val target = context.combatTarget
                 val name = context.combatTargetName.ifEmpty { "target" }
@@ -500,7 +500,7 @@ fun automatumCombatQuickActions(play: TableBoard, context: QuickContext, scope: 
                 add(greyed("Clear", CombatTool.AUTOMATUM_CLEAR, costs ?: if (staged.isEmpty()) "Nothing is staged." else null))
             }
             // CMB-034: the defender's blocks
-            choices.declaring != null -> if (viewer == choices.declaring) {
+            choices.declaring != null -> if (play.declares(choices, viewer)) {
                 val blocks = CombatStackRules.blocks(play.board.combat)
                 add(greyed("Clear", CombatTool.AUTOMATUM_CLEAR, CombatController.COSTS_OPEN.takeIf { context.costsOpen }
                     ?: if (blocks.isEmpty()) "Nothing blocks yet." else null))

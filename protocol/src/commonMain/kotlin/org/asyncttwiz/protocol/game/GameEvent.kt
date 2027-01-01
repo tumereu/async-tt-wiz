@@ -16,7 +16,8 @@ import kotlinx.serialization.Serializable
  * the device made by itself or the other player's device assumed, and on events made before presses were recorded).
  * [carriedFrom]: the event of a discarded line this one was made again from, the same inputs coming out the same on the
  * other player's new opening move ([Reapply], HIS-115); null on every other event. [macro]: the repeat of a macro this event is
- * part of (owner 2026-12-06, [MacroMark]); null on every other event.
+ * part of (owner 2026-12-06, [MacroMark]); null on every other event. [decidedFor]: the other player whose decision the author made
+ * with its first input (TRN-172, CR 724.5: they control them; CMB-108: they choose their blocks); null on every other event.
  */
 @Serializable
 data class GameEvent(
@@ -29,7 +30,11 @@ data class GameEvent(
     val press: MainPress? = null,
     val carriedFrom: String? = null,
     val macro: MacroMark? = null,
+    val decidedFor: PlayerId? = null,
 ) {
+    /** Whether [viewer] made the decisions of [player] in this event: their own, unless another player made them ([decidedFor]). */
+    fun decidedBy(viewer: PlayerId, player: PlayerId): Boolean = if (decidedFor == player) author == viewer.value else player == viewer
+
     /** The first step when it is an assumed input (I-D56 §13: an assumed input always begins its own event). */
     val assumed: EngineStep? get() = engine?.steps?.firstOrNull { it.input != null }?.takeIf { it.assumedBy != null }
 

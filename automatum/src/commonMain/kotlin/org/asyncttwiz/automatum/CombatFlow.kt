@@ -56,7 +56,7 @@ class CombatRefused(val reason: String) : IllegalArgumentException(reason)
  * What may be declared now (§3 I3, I-D28: with Automatum on only what the engine considers legal), in ATW's terms.
  *
  * - [declaring]: the player who declares now (the active player for attackers, the defending player for blockers, or who
- *   decides for them, [Host.decider]: CMB-108, another player choosing the blocks); null when no declaration is awaited.
+ *   decides for them, [Host.decider]: TRN-172, CMB-108, another player controlling their turn or choosing the blocks); null when no declaration is awaited.
  * - [attacks]: each creature that may attack, with the lanes it may attack (null: the defending player); [requiredAttacks]
  *   the least declaration that obeys "attacks each combat if able" (CR 508.1d), empty without such requirements.
  * - [blocks]: each creature that may block, with the attackers it may block (on its own; one with menace needs company,
@@ -88,8 +88,10 @@ data class CombatChoices(
      * "blocks each combat if able"), as far as they can without paying a cost. Where a restriction lets only some of them, all it could be. Not
      * creatures needed only beside another one or by a requirement on the player or an attacker ("must be blocked if able"). */
     val must: Set<String> = emptySet(),
-    /** CMB-108: whose creatures are declared when they aren't [declaring]'s own ("you choose how those creatures block"); else null. */
+    /** CMB-108, TRN-172: whose creatures are declared when they aren't [declaring]'s own ("you choose how those creatures block", a controlled turn); else null. */
     val creaturesOf: String? = null,
+    /** CMB-108: what declaring them costs is [creaturesOf]'s own to pay (CR 509.1d): only the choice of the blocks is [declaring]'s, not their decisions. */
+    val costsTheirs: Boolean = false,
 ) {
     /** Whose creatures are declared now. */
     val side: String? get() = creaturesOf ?: declaring
@@ -420,7 +422,8 @@ object CombatFlow {
             val must = if (least.isEmpty()) emptySet() else
                 listed.filter { it.blocks.size == least.size && CombatDeclarations.blockCosts(s, it.blocks, view).isEmpty() }.flatMap { it.blocks }
                     .map { it.blocker }.filter { b -> view[b]?.has { it is Mechanic.MustBlock } == true }.map(::card).toSet()
-            return CombatChoices(decider.value, attackers = false, creaturesOf = creaturesOf, blocks = blocks,
+            return CombatChoices(decider.value, attackers = false, creaturesOf = creaturesOf,
+                costsTheirs = creaturesOf != null && s.control?.player != p.id, blocks = blocks,
                 requiredBlocks = least.map { LaneBlock(card(it.blocker), card(it.attacker)) }, capacity = capacity, must = must)
         }
         return CombatChoices.NONE

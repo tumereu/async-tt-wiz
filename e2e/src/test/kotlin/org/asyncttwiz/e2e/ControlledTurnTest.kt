@@ -1,0 +1,65 @@
+package org.asyncttwiz.e2e
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performClick
+import arcanum.api.TurnStep
+import org.asyncttwiz.protocol.game.GameDevice
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** TRN-172 – TRN-176 (CR 724): a player controls the other player's next turn: the whole turn is played on their phone, from the other seat. */
+class ControlledTurnTest : E2e() {
+    private fun goOn(player: E2ePlayer) = player.once {
+        if (player.status == GameDevice.Status.YourMove || player.status is GameDevice.Status.Stopped)
+            player.stepArrow()?.takeIf { it in listOf("Pass", "Next", "Resolve") }?.let(player::tap)
+    }
+
+    /** Taps [owner]'s hand card [name] in the hand row at the bottom of [on]'s screen, twice: raised, then played. */
+    private fun playTheirs(on: E2ePlayer, owner: E2ePlayer, name: String) {
+        fun row() = on.nodes(hasContentDescription("$name, owner ${owner.name}, ", substring = true))
+        val bottom = { row().fetchSemanticsNodes().maxByOrNull { it.boundsInRoot.center.y }?.takeIf { it.boundsInRoot.center.y > on.battlefieldBounds(owner).bottom } }
+        repeat(2) {
+            waitUntil("$name of ${owner.name}'s in ${on.name}'s hand row: ${on.screen()}") { on.settled(this) && bottom() != null }
+            val id = requireNotNull(bottom()).id
+            on.node(androidx.compose.ui.test.SemanticsMatcher("node #$id") { it.id == id }).performClick()
+            run(skip = java.time.Duration.ofMillis(400))
+        }
+    }
+
+    // CR 724.1, 724.5: Alice casts Ember Sway and ends her turn: Bob's turn is hers to play. She plays his Ash Pup from his hand and ends the turn; he
+    // waits meanwhile, is then shown what she did, and has his own next turn
+    @Test fun theTurnIsPlayedByTheController() {
+        startGame(TestDeck("Sways", listOf(TestCards.mountain to 20, TestCards.sway to 20)),
+            TestDeck("Pups", listOf(TestCards.mountain to 20, TestCards.pup to 20)),
+            deal = { a, b -> "Ember Sway" in hand(a) && "Ash Pup" in hand(b) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Ember Sway", this)
+        waitUntil("the Sway resolved: ${alice.screen()}", along = listOf(bob)) {
+            goOn(bob); goOn(alice)
+            alice.state.turn.controlNext.isNotEmpty() && alice.inOwnMain()
+        }
+        alice.hold(requireNotNull(alice.stepArrow()))
+        waitUntil("Alice playing Bob's Main 1: ${alice.screen()} / ${bob.screen()}") {
+            alice.status == GameDevice.Status.YourMove && alice.state.turn.active == bob.me && alice.state.turn.step == TurnStep.PrecombatMain
+        }
+        waitUntil("the band: ${alice.screen()}") { alice.showsText("You control ${bob.name}'s turn") }
+        waitUntil("Bob waits: ${bob.screen()}") { bob.showsText("${alice.name} controls your turn") }
+        playTheirs(alice, bob, "Ash Pup")
+        waitUntil("Bob's Pup on his battlefield: ${alice.screen()}") { alice.field("Ash Pup", bob.me).isNotEmpty() && alice.status == GameDevice.Status.YourMove }
+        assertTrue(bob.field("Ash Pup").isEmpty(), "Bob sees the turn only once it is over")
+        alice.hold(requireNotNull(alice.stepArrow()))
+        waitUntil("Alice's own turn again: ${alice.screen()}", along = listOf(bob)) { alice.inOwnMain() && alice.state.turn.number == 3 }
+        assertFalse(alice.showsText("You control ${bob.name}'s turn"), "the control is over")
+        waitUntil("Bob was shown the turn: ${bob.screen()}") {
+            if (bob.showsWatch()) bob.tapToWatch()
+            bob.field("Ash Pup").isNotEmpty() && bob.state.turn.number == 3
+        }
+        assertEquals(emptyList(), bob.nodes(hasContentDescription("controls your turn", substring = true)).fetchSemanticsNodes()
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription) })
+        assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
+    }
+}

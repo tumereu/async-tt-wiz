@@ -358,7 +358,7 @@ fun RaisedCardChips(toolkit: TableToolkitController, play: TableBoard, scene: Ta
         flashing = false
     }
     val (shownCard, shownItem, shownOptions) = last[0] ?: return
-    val multiplier by rememberCardMovePreferences(toolkit.viewer).multiplierState()
+    val multiplier by rememberCardMovePreferences(toolkit.account).multiplierState()
     val millis = (HAND_REFLOW_DURATION_MILLIS / cardMoveMultiplier(multiplier)).toInt().coerceAtLeast(1)
     val rise = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.roundToPx() }
     val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(millis)

@@ -163,11 +163,13 @@ class SharedSessions(private val viewer: String, private val log: EngineLog = En
     private fun step(r: SharedRequest, op: SharedOp, flow: SharedFlow?, play: TableBoard?, stacks: () -> List<List<String>>?): SharedAnswer {
         val gameId = play?.gameId
         val name = op::class.simpleName
+        // TRN-172: the side the board is drawn from: the player whose decisions this one makes, else their own
+        val seat = play?.engine?.viewer?.value ?: viewer
         return try {
             val f = flow ?: throw Refused(TAKE_OVER)
             val call = when (op) {
                 is SharedOp.Pass -> {
-                    if (f.priority != op.player) throw Refused("${if (op.player == viewer) "You don't" else "They don't"} hold priority now.")
+                    if (f.priority != op.player) throw Refused("${if (op.player == seat) "You don't" else "They don't"} hold priority now.")
                     f.pass(op.player)
                 }
                 is SharedOp.Step -> pressed(f, op.autotap, op.mana, stacks)
@@ -184,7 +186,7 @@ class SharedSessions(private val viewer: String, private val log: EngineLog = En
             }
             // I-D56 step C: only the viewer's own inputs go out; their device folds what follows by itself (the other player's
             // points are assumed, automatic or waited for, never passed for them)
-            val own = call.inputs.takeWhile { it !is Input.MandatoryLoop && !(it is Input.PassPriority && it.player.value != viewer) }
+            val own = call.inputs.takeWhile { it !is Input.MandatoryLoop && !(it is Input.PassPriority && it.player.value != seat) }
             log.log(false, "Shared flow ${r.session}: $name on board ${r.board} (version ${r.version}): ${own.size} own inputs")
             if (own.isEmpty()) SharedAnswer.Empty else SharedAnswer.Send(own)
         } catch (refused: Refused) {

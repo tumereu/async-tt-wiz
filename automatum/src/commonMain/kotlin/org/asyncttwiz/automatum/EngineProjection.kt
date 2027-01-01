@@ -66,16 +66,17 @@ object EngineProjection {
      * for the viewer (TRN-058); [tokenArt] finds the engine's tokens' pictures (SYS-072), which the caller keeps in
      * [pictures] across boards, and what made each token in [makers] (the log forgets it after a turn; prod report of a Pest
      * token drawn without its picture). [sight]: a replay's (owner, 2026-11-29): what at least one player could see is shown, not
-     * what [viewer] could ([viewer] is then only whose seat is at the bottom). */
+     * what [viewer] could ([viewer] is then only whose seat is at the bottom). [seen]: what is shown face up when the board is drawn from
+     * the side of a player whose decisions another one makes ([org.asyncttwiz.protocol.game.GameDevice.seat]): what that other one may see. */
     fun project(base: PlayState, model: GameModel, viewer: String, nodeId: String, attention: String? = null,
         staging: Staging? = null, tokenArt: TokenArt = TokenArt.None, pictures: MutableMap<ObjectId, SubmittedDefinition> = HashMap(),
         move: String? = null, sight: ReplaySight? = null,
-        makers: MutableMap<ObjectId, arcanum.engine.change.CausedBy?> = HashMap()): Board {
+        makers: MutableMap<ObjectId, arcanum.engine.change.CausedBy?> = HashMap(), seen: Set<ObjectId>? = null): Board {
         val state = model.engine
         val table = model.table
         val me = PlayerId(viewer)
         // The model's view and visible set (worked out once per state)
-        val visible = sight?.visible ?: model.visible(me)
+        val visible = sight?.visible ?: seen ?: model.visible(me)
         val view = runCatching { model.view() }.getOrNull()
         val board0 = base.board
         val definitions = base.definitions.associateBy { it.digest }.toMutableMap()

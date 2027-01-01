@@ -259,9 +259,9 @@ internal object Effects {
                 // controller chooses, all chosen before any moves
                 val hosts = recipients(scope, effect.to)
                 Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf)
-                    .mapNotNull { id -> hostOf(scope, id, hosts)?.let { id to it } }.forEach { (id, host) -> Actions.attach(act, id, host) }
+                    .mapNotNull { id -> hostOf(scope, id, hosts)?.let { id to it } }.let { moving -> Actions.attachTogether(act, moving) }
             }
-            is Effect.Unattach -> onBattlefield(scope, effect.objects).forEach { Actions.attach(act, it, null) }
+            is Effect.Unattach -> Actions.attachTogether(act, onBattlefield(scope, effect.objects).map { it to null })
             // CR 701.28: only a transforming double-faced permanent transforms; it gets a new timestamp (CR 613.7g). What
             // represents it decides, not its copiable values (CR 712.7): a double-faced token does, a copy on a one-faced card doesn't
             is Effect.Transform -> {
@@ -1900,12 +1900,21 @@ internal object Effects {
         val act = scope.act
         val view = act.view()
         val countered = ids.distinct().filter { it in act.state.stackItems && !view.cantBeCountered(it) }
-        countered.forEach { id ->
-            val index = act.state.stack.indexOf(id).takeIf { act.state.obj(id) == null }
-            act.record(Change.StackItemRemoved(act.state.stackItems.getValue(id), index, listOf(Meaning.Countered)))
+        // cr 64, CR 608.2e, f: with the others countered in the same step of a "together" loop
+        scope.batch?.let { batch ->
+            if (countered.isNotEmpty()) batch += Batched(scope, countered.filter { act.state.obj(it) != null }.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Countered)) },
+                null, countered = countered)
+            return
         }
+        takeOffStack(act, countered)
         val cards = countered.filter { act.state.obj(it) != null }
         if (cards.isNotEmpty()) Actions.moveTo(act, scope.cause, cards, Zone.Graveyard, listOf(Meaning.Countered))
+    }
+
+    /** The [countered] spells and abilities leave the Stack, before the spells' cards are put into graveyards. */
+    fun takeOffStack(act: arcanum.engine.action.Act, countered: List<ObjectId>) = countered.filter { it in act.state.stackItems }.forEach { id ->
+        val index = act.state.stack.indexOf(id).takeIf { act.state.obj(id) == null }
+        act.record(Change.StackItemRemoved(act.state.stackItems.getValue(id), index, listOf(Meaning.Countered)))
     }
 
     private fun createEmblem(scope: Scope, player: PlayerId, abilities: List<arcanum.api.Ability>) {
@@ -2898,7 +2907,7 @@ internal object Effects {
             }
             is KeywordAction.Regenerate -> regenerate(scope, onBattlefield(scope, action.objects))
             // CR 701.3d: it stops being attached
-            is KeywordAction.Unattach -> onBattlefield(scope, action.objects).forEach { Actions.attach(act, it, null) }
+            is KeywordAction.Unattach -> Actions.attachTogether(act, onBattlefield(scope, action.objects).map { it to null })
             // CR 701.43: it won't untap during its controller's next untap step
             is KeywordAction.Exert -> onBattlefield(scope, action.objects).forEach { id ->
                 val controller = act.controllerOf(id) ?: return@forEach

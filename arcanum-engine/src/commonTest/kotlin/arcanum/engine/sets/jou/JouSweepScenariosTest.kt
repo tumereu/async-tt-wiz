@@ -31,6 +31,7 @@ import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.decision.RandomKind
 import arcanum.engine.input.Input
 import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.scenario
@@ -120,6 +121,12 @@ class JouSweepScenariosTest {
         abilities = f.abilities.map { a -> (a as Ability.Spell).copy(text = "Change the target or targets of target instant or sorcery spell.", instructions = a.instructions.copy(steps =
             a.instructions.steps.map { Step.Do(((it as Step.Do).effect as Effect.ChangeTargets).copy(optional = false)) })) }) })) }
 
+    /** "Reselect the targets at random for target instant or sorcery spell." */
+    private val scramble = Cards.definition(redirect).let { read -> Cards.define("Barter Scrambled", read.copy(faces = read.faces.map { f -> f.copy(name = "Barter Scrambled",
+        abilities = f.abilities.map { a -> (a as Ability.Spell).copy(text = "Reselect the targets at random for target instant or sorcery spell.", instructions = a.instructions.copy(steps =
+            a.instructions.steps.map { Step.Do(((it as Step.Do).effect as Effect.ChangeTargets).copy(optional = false, atRandom = true)) })) }) })) }
+    private val pair = Cards.invent("Paired Up For Loss", "{B}", "Sorcery", "Choose two target creatures controlled by the same player. That player sacrifices one of them of their choice.")
+
     // CR 115.7a, e: every target changed: the first only to one that leaves another for the second; with no such set none changes
     @Test
     fun changingEveryTargetFindsASetThatFits() {
@@ -140,6 +147,37 @@ class JouSweepScenariosTest {
                 urn.controller shouldBe if (partner) carol.id else alice.id
                 Plain.bear.controller shouldBe if (partner) alice.id else bob.id
             }
+        }
+    }
+
+    // jou fixes 3, CR 115.7, 601.2c: targets reselected at random are picked among those that go together: never a first one that leaves none for the second, and
+    // of a slot whose targets limit each other only such as fit the ones picked before
+    @Test
+    fun targetsReselectedAtRandomFitTogether() {
+        fun Scenario.scrambles(spell: String, rolls: List<Int>): List<Int> {
+            val sides = mutableListOf<Int>()
+            random(*rolls.map { roll -> { kind: RandomKind -> sides += (kind as RandomKind.Die).sides; Answer.DieRolls(listOf(roll)) as Answer } }.toTypedArray())
+            bob.castsWithoutCosts(scramble, target = spell)
+            resolveAll()
+            return sides
+        }
+        for (roll in 1..2) scenario {
+            alice.battlefield(Plain.bear, urn, bell)
+            bob.battlefield(Plain.ogre, orchard)
+            alice.hand(bargain)
+            bob.hand(scramble)
+            alice.castsWithoutCosts(bargain, targets = listOf(Plain.bear, Plain.ogre))
+            assertEquals(2, scrambles(bargain, listOf(roll, 1)).first(), "the enchantment has no partner")
+            expect { (if (roll == 1) Plain.ogre else orchard).controller shouldBe alice.id }
+        }
+        scenario {
+            alice.battlefield(Plain.bear, urn)
+            bob.battlefield(Plain.ogre, magpie, Plain.bear)
+            alice.hand(pair)
+            bob.hand(scramble)
+            alice.castsWithoutCosts(pair, targets = listOf(Plain.ogre, magpie))
+            // Alice's only creature has none to go with; after Bob's first there are two left
+            assertEquals(listOf(3, 2), scrambles(pair, listOf(1, 1)).take(2))
         }
     }
 

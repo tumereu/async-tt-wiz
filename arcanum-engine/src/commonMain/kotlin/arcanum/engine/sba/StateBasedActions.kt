@@ -251,7 +251,7 @@ internal object StateBasedActions {
             val n = act.state.objOrThrow(id).let { minOf(it.counters(plus), it.counters(minus)) }
             if (n > 0) listOf(plus, minus).forEach { act.record(Changes.counters(act.state, TargetRef.Object(id), it, -n, listOf(Meaning.StateBased))) }
         }
-        unattach.filter(::there).forEach { Actions.attach(act, it, null) }
+        Actions.attachTogether(act, unattach.filter(::there).map { it to null })
         unbestow.filter(::there).forEach { id ->
             if (act.state.objOrThrow(id).attachedTo != null) Actions.attach(act, id, null)
             Bestow.cease(act, id)

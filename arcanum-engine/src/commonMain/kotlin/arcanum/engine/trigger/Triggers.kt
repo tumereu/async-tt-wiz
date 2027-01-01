@@ -62,6 +62,8 @@ internal object Triggers {
         is Change.Status -> change.flag == StatusFlag.PhasedOut && change.after
         // aer chunk 02: a spell being countered (CR 603.10e): judged while it was still on the Stack
         is Change.StackItemRemoved -> Meaning.Countered in change.meanings
+        // cr 64: attachments moving together (counters, taps and phasing in at once don't look back)
+        is Change.Simultaneous -> change.parts.any { it is Change.Attached && looksBack(it) }
         else -> false
     }
 
@@ -383,6 +385,7 @@ internal object Triggers {
     private fun looksBackFor(pattern: arcanum.api.EventPattern, change: Change): Boolean = when (change) {
         is Change.Happened -> (pattern as? arcanum.api.EventPattern.ControlChange)?.from != null
         is Change.Attached -> pattern !is arcanum.api.EventPattern.Attach
+        is Change.Simultaneous -> change.parts.first() !is Change.Attached || looksBackFor(pattern, change.parts.first())
         else -> true
     }
 
@@ -569,7 +572,7 @@ internal object Triggers {
             fun units(c: Change, sight: Sight? = null, past: Boolean = false): List<TriggerEvent> =
                 // snc: counters put at once on several objects or players (one event, CR 122.6) are one batch only for a trigger on
                 // "one or more" of them ([Trigger.On.acrossHolders]); "one or more counters are put on a creature" triggers once for
-                // each creature they are put on (CR 603.2c); cr 62: permanents tapped, untapped or phasing in at once are one batch
+                // each creature they are put on (CR 603.2c); cr 62: permanents tapped, untapped, phasing in or attached at once are one batch
                 if (c is Change.Simultaneous && trigger.oneOrMore && !trigger.acrossHolders)
                     c.parts.groupBy { (it as? Change.Counters)?.holder }.values.flatMap { unitsOf(Change.Simultaneous(it), sight, past) }
                 else unitsOf(c, sight, past)

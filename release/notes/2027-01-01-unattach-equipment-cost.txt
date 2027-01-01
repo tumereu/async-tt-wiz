@@ -1,0 +1,1 @@
+3: Rules fix: an Equipment unattached as a cost comes off right away, and several Equipment attached at once all become attached at the same time.

@@ -1077,7 +1077,7 @@ internal object Mana {
     }
 
     /** The zones a cost part's choice of objects chooses from. */
-    private fun choiceZones(part: CostPart): List<Zone> = when (part) {
+    internal fun choiceZones(part: CostPart): List<Zone> = when (part) {
         is CostPart.Exile -> listOf(part.from) + part.alsoFrom
         is CostPart.PutOnBottomOfLibrary -> listOf(part.from)
         is CostPart.PutIntoGraveyard -> listOf(part.from)
@@ -1126,6 +1126,64 @@ internal object Mana {
             }
         }
         return zones
+    }
+
+    // jou fixes 3
+    /** What paying mana may bring where before the rest of a cost is paid (CR 601.2g, h): [objects] by the zone they may come into, and zones where what comes can't be told
+     * ([open]: a card drawn or milled). [by]: whose abilities or tapping do it, those of [again] more than once or in ways not all listed. */
+    class Brought(val objects: Map<Zone, Set<ObjectId>>, val open: Set<Zone>, val by: Set<ObjectId>, private val again: Set<ObjectId>) {
+        fun unsure(use: ManaUse.Ability): Boolean = use.source in again
+        companion object { val NOTHING = Brought(emptyMap(), emptySet(), emptySet(), emptySet()) }
+    }
+
+    /** What [player] may bring into zones by paying mana with their mana abilities (when [canSpendMana]) and in [ways]: what the costs of those abilities move there (CR 701.21a, 701.9a), what
+     * they and the mana abilities that trigger on them draw or mill; anything, for an effect not known here. */
+    fun brought(snap: Snapshot, player: PlayerId, ways: List<ManaPaymentWay>, canSpendMana: Boolean): Brought {
+        val objects = mutableMapOf<Zone, MutableSet<ObjectId>>()
+        val open = mutableSetOf<Zone>()
+        val by = mutableSetOf<ObjectId>()
+        val again = mutableSetOf<ObjectId>()
+        if (ManaPaymentWay.ExileFromGraveyard in ways) objects.getOrPut(Zone.Exile) { mutableSetOf() } += snap.state.player(player).graveyard
+        fun effects(source: ObjectId, steps: List<Step>) = steps.forEach { step ->
+            if (step is Step.Choose || step is Step.BindValue) return@forEach
+            val zones = when ((step as? Step.Do)?.effect) {
+                is Effect.AddMana, is Effect.DealDamage, is Effect.LoseLife, is Effect.GainLife, is Effect.PutCounters -> return@forEach
+                is Effect.Draw -> listOf(Zone.Hand)
+                is Effect.Mill -> listOf(Zone.Graveyard)
+                else -> ALL_ZONES
+            }
+            open += zones
+            by += source
+        }
+        if (canSpendMana) {
+            val triggers = manaTriggers(snap, player)
+            sources(snap, player, Reserved.NONE).distinctBy { it.id to it.origin }.forEach { s ->
+                fun cost(part: CostPart) {
+                    val zone = when (part) {
+                        is CostPart.Sacrifice, is CostPart.Discard, is CostPart.PutIntoGraveyard -> Zone.Graveyard
+                        is CostPart.ReturnToHand -> Zone.Hand
+                        is CostPart.Exile -> Zone.Exile
+                        is CostPart.PutOnBottomOfLibrary -> Zone.Library
+                        is CostPart.Mill -> { open += Zone.Graveyard; by += s.id; return }
+                        is CostPart.OneOf -> return part.options.forEach { o -> o.parts.forEach(::cost) }
+                        is CostPart.Action -> return arcanum.engine.casting.Costs.asCostPart(part).let { if (it is CostPart.Action) { open += ALL_ZONES; by += s.id } else cost(it) }
+                        else -> return
+                    }
+                    val eval = snap.evaluator(player, self = s.id, names = arcanum.engine.query.GrantedMemory.names(snap.state, s.id, s.origin))
+                    val moved = (if (arcanum.engine.casting.Costs.objectsOf(part) == CostObjects.Self) listOf(s.id)
+                        else { again += s.id; arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval)?.options ?: s.leaves.toList() })
+                        // a token is no card and stays in no other zone (CR 111.1, 704.5d)
+                        .filter { snap.state.obj(it)?.isToken == false }
+                    if (moved.isEmpty()) return
+                    objects.getOrPut(zone) { mutableSetOf() } += moved
+                    by += s.id
+                }
+                s.ability.cost.parts.forEach(::cost)
+                effects(s.id, s.ability.instructions.steps)
+                if (s.ability.cost.parts.any { it == CostPart.TapSelf }) triggers.filter { it.of(s.id) }.forEach { effects(s.id, it.ability.instructions.steps) }
+            }
+        }
+        return Brought(objects, open, by, again)
     }
 
     /** "Whenever you tap a land for mana, add …" (CR 605.1b) as [player] would get it: what taps it, what it adds, and all that its [ability] does, whose controller is [controller]. */

@@ -260,7 +260,9 @@ internal object Filters {
                 "card type" -> arcanum.api.SharedQuality.CardType
                 else -> arcanum.api.SharedQuality.CreatureType
             }
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Shares(quality, Objects.Self))
+            // dka chunk 02: "… that shares a creature type with enchanted creature" (the one this is attached to, or was as it last existed)
+            val with = if (m.groupValues[3].startsWith("this ")) Objects.Self else Objects.AttachedTo(Objects.Self)
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Shares(quality, with))
         }
         // mkm chunk 08: "creatures that don't have a name" (a face-down permanent has none, CR 708.2a)
         WITHOUT_A_NAME.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.HasName)) }
@@ -903,7 +905,7 @@ internal object Filters {
     // dsk chunk 01
     private val WITHOUT_A_NAME = Regex("""(.+) that (?:don't|doesn't) have a name""")
     // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker"
-    private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with this (?:creature|planeswalker|artifact|enchantment|permanent|land)""")
+    private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with (this (?:creature|planeswalker|artifact|enchantment|permanent|land)|enchanted creature|equipped creature)""")
     private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
     private val ATTACHED_TO_ENCHANTED_PLAYER = Regex("""(.+) attached to enchanted player""") // dka chunk 02

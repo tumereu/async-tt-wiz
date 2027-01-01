@@ -8,4 +8,6 @@ internal object Dka {
     val EACH_MAY_COPY_THAT_SPELL = Regex("""([Ee]ach .+?) may copy that spell and may choose new targets for the copy they control\.""")
     // dka chunk 02: "deals damage to that player equal to the number of Curses attached to them"
     val NUMBER_ATTACHED_TO_THEM = Regex("""the number of (\w+)s attached to them""")
+    // dka chunk 02: after "you may look at the top five cards of your library. If you do,"
+    val MAY_PUT_FROM_AMONG_REST_BOTTOM = Regex("""You may put an? ([^.,]+?) from among them onto the battlefield, then you put the rest of those cards on the bottom of your library in any order\.""")
 }

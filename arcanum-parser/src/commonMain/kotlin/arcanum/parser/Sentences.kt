@@ -6713,6 +6713,16 @@ internal class Sentences(
                     keptOnTop = revealed)),
                 Step.Do(Effect.Reorder(revealed, chooser = Players.You)).takeIf { most != 1 })
         }
+        // dka chunk 02: "You may put a creature card … from among them onto the battlefield, then you put the rest of those cards on the bottom of your
+        // library in any order.": after a look; the rest go there also when none is put (CR 608.2c, 401.4)
+        Dka.MAY_PUT_FROM_AMONG_REST_BOTTOM.matchEntire(sentence)?.let { m ->
+            val seen = Objects.Bound(context.seen ?: return null)
+            val chosen = Objects.Bound("chosen")
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.noun(m.groupValues[1]) ?: return null, Value.Fixed(0), Value.Fixed(1), from = seen),
+                    bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(chosen, Destination(Zone.Battlefield))),
+                Step.Do(Effect.Move(Objects.Except(seen, chosen), Destination(Zone.Library, libraryPosition = -1))))
+        }
         // chunk 06: Slab Hammer, "Whenever equipped creature attacks, … the creature gets +2/+2 until end of turn.": the trigger's creature (CR 608.2c)
         if (sentence.startsWith("The creature g") && context.that != null && context.targets.none { it.what is TargetKind.Objects })
             return effect("That" + sentence.removePrefix("The"), context)
@@ -44376,11 +44386,13 @@ internal class Sentences(
         }
         // eoe chunk 12: "it deals that much damage to each opponent." after "Whenever enchanted creature is dealt damage": the creature dealt
         // damage deals it (as it last existed if it died, CR 603.10a)
-        Eoe.IT_DEALS_THAT_MUCH_TO_EACH_OPPONENT.matchEntire(sentence)?.let {
+        // dka chunk 02: "… to its controller.": the damaged creature's (CR 608.2c), its last one if it died (CR 608.2h)
+        Eoe.IT_DEALS_THAT_MUCH.matchEntire(sentence)?.let { m ->
             val event = context.event as? EventPattern.Damage ?: return@let
             if (event.to.objects != ObjectFilter.Is(Objects.AttachedTo(Objects.Self))) return@let
-            return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.Each(PlayerFilter.Opponent)), Value.EventAmount,
-                Objects.EventObject(EventRole.Object))))
+            val damaged = Objects.EventObject(EventRole.Object)
+            val players = if (m.groupValues[1] == "each opponent") Players.Each(PlayerFilter.Opponent) else Players.ControllerOf(damaged)
+            return listOf(Step.Do(Effect.DealDamage(Recipients(players = players), Value.EventAmount, damaged)))
         }
         // "Target creature deals damage to itself equal to its power. If that creature has flying, it deals twice that much damage to itself
         // instead." (its power as the spell resolves, CR 608.2h)

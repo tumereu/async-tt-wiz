@@ -918,7 +918,9 @@ internal object Payment {
             // CR 701.43a, b: exerting the source (or what the cost names) is always possible on the battlefield; another keyword
             // action as a cost is done as the action, its source as "this"
             is CostPart.Action if part.action !is arcanum.api.KeywordAction.Behold -> {
-                val scope = arcanum.engine.resolution.Scope(act, cause, plan.names, null)
+                // cr 64, CR 701.3d, 601.2h: what an Equipment gave the ability for is that Equipment, which must still be there to be unattached
+                val scope = arcanum.engine.resolution.Scope(act, cause, plan.names, null, granter = eval.objects(arcanum.api.Objects.Granter).firstOrNull())
+                if (!Costs.canPerform(act.state, eval, part.action)) refuse("Can't ${Costs.describe(part).lowercase()} any more")
                 arcanum.engine.resolution.Effects.perform(scope, arcanum.api.Effect.Action(part.action, part.bind))
                 part.bind?.let { b -> scope.names[b]?.let { bound[b] = it } }
             }

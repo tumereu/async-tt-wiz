@@ -371,7 +371,7 @@ internal object Answers {
             // aer chunk 01: one that can be paid in several ways, when one of them can; a keyword action as the cost it stands for ("you may collect
             // evidence 6": not with less in the graveyard, CR 701.59b; foraging is either of two costs, CR 701.61a)
             is CostPart.OneOf -> part.options.any { payable(plan, it.parts) }
-            is CostPart.Action -> Costs.asCostPart(part).let { p -> if (p is CostPart.Action) choosable(plan, p) else payable(plan, listOf(p)) }
+            is CostPart.Action -> Costs.asCostPart(part).let { p -> if (p is CostPart.Action) Costs.canPerform(plan.snap.state, plan.eval, p.action) && choosable(plan, p) else payable(plan, listOf(p)) }
             else -> choosable(plan, part)
         }
     }

@@ -43,7 +43,7 @@
 # builds hold it until they end). Copies of this script from before the train only take the lock, and work alongside.
 # Environment: ATW_GATE_WORKTREE (default ~/projects/atw-wt/merge-gate-<repository folder>), ATW_GATE_LOGS (default
 # ~/projects/atw-cache/merge-gate; one folder per run), ATW_LOCKS (default ~/projects/atw-cache/locks), ATW_GRADLE_SLOT
-# (default arcanum-tools/set-work/bin/gradle-slot.sh: the machine-wide two heavy-build slots).
+# (default arcanum-tools/set-work/bin/gradle-slot.sh: the machine-wide build slots).
 # After moving master it pushes master to origin (never forced; a failed push is reported, master stays moved).
 # Exit 0 merged (or already in master); 2 usage or setup; 3 master or its checkout not ready; 4 conflict with master;
 # 5 a check failed. Its tests: scripts/merge-gate-test.sh.
@@ -414,6 +414,10 @@ run_slot() { # run_slot <gradle arguments...>: the stage's build, into $out, wit
     done
     wait "$pid"
 }
+lost() { # lost <log>: the build lost the Kotlin daemon, in its last run (gradle-slot.sh runs it once more by itself)
+    awk '/^gradle-slot: .*running once more/ {lost = 0} /Connection to the Kotlin daemon has been unexpectedly lost/ {lost = 1}
+        END {exit !lost}' "$1"
+}
 stage() { # stage <name> <gradle arguments...>: fails (after saying why) when the build fails
     local name=$1; shift
     n=$((n + 1))
@@ -428,14 +432,14 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
     # it, and that compile can succeed with no classes at all: the test task after it then runs no tests and the build
     # still passes (2026-12-24). So a run whose log says so runs once more, with the Kotlin caches and compiled classes
     # cleared (or the empty output counts as up to date); losing the daemon again fails the stage.
-    if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
+    if lost "$out"; then
         say "[$name] the Kotlin daemon was lost mid-compile after $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s (its fallback compile can leave no classes and run no tests): clearing build/kotlin and build/classes and running the stage once more"
         mv "$out" "$out.daemon-lost"
         stop_daemon # before its files are cleared
         find "$wt" \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
         run_slot "$@"
         rc=$?
-        if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
+        if lost "$out"; then
             say "[$name] the Kotlin daemon was lost mid-compile again: failing the stage, as its tests may not have run"
             [ $rc != 0 ] || rc=1
         fi

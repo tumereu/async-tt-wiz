@@ -757,3 +757,5 @@ number	item	screenshot	catalog	decisions	sequence
 1170	An equip that may be paid with {0}: a chip for each cost, the one she can't pay greyed	chips/equip-free-cost.png	TBL-257 TBL-124
 1171	A land that can't enter the battlefield: its greyed Play tapped, saying why	chips/land-cant-enter.png	TBL-252 ZON-112 TBL-212
 1175	Your companion's chip held: the card's companion line and why it can't be used now	companion/chip-held.png	ZON-147 ZON-111
+1180	Pod info on a narrow phone (360dp) before 2027-01-01 (recorded from master before the change): the setting tiles wrap two per row	draft/pod-info-narrow-before.png	DRF-341		Pod info on a narrow phone
+1181	Pod info on a narrow phone (360dp) after 2027-01-01: the tiles three per row as in the setup form, drawn a little smaller to fit (choice: smaller only where three full-size ones don't fit)	draft/pod-info-narrow.png	DRF-341		Pod info on a narrow phone

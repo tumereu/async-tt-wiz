@@ -1,0 +1,1 @@
+3: Rules fix: when damage goes to another player's creature instead, that creature's controller now chooses which effect prevents or changes it first.

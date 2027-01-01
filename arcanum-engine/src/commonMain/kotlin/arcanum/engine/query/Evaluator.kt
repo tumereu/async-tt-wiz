@@ -49,6 +49,7 @@ import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TriggerEvent
+import arcanum.engine.view.givenBy
 import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.Characteristics
 import arcanum.engine.view.Subtypes
@@ -914,9 +915,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 // cr 05: "targets only a single …" counts the different objects and players (CR 115.9c), "with a single target" each
                 // time one was chosen (CR 115.9a)
                 val targets = state.stackItems[id]?.targets?.values?.flatten().orEmpty().let { if (filter.distinct) it.distinct() else it }
-                targets.size == 1 && (filter.target.let { f -> f == null || (targets[0] as? TargetRef.Object)?.id?.let { matches(f, it) } == true } ||
+                // cr 60, CR 115.9b, c: a target that has left the zone it was in, or the game, is ignored: what it last was doesn't count
+                targets.size == 1 && (filter.target.let { f -> f == null || (targets[0] as? TargetRef.Object)?.id?.let { isStillThere(it) && matches(f, it) } == true } ||
                     // mh2: "a single permanent or player"
-                    filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
+                    filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { !state.player(it).lost && matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
             is ObjectFilter.CouldProduce -> c != null && (couldProduceNow(id, filter.mana) ?: couldProduce(c, filter.mana, id))
@@ -924,6 +926,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
     }
+
+    // cr 60
+    /** Whether [id], as it was when it became a target, is still where it was (CR 115.9b): an object that changed zones is a new one (CR 400.7). */
+    private fun isStillThere(id: ObjectId): Boolean = state.obj(id)?.let { !it.phasedOut } ?: (id in state.stackItems)
 
     private fun matchesAbility(filter: ObjectFilter.AbilityOf, id: ObjectId): Boolean = matchesAbility(filter, state.stackItems[id] ?: return false)
 
@@ -1057,6 +1063,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     private fun ofThisInstance(paid: arcanum.engine.state.PaidCost, id: ObjectId): Boolean {
         if (id == ctx.self && GrantedMemory.ofACopy(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
         val instance = paid.instance ?: return true
+        // cr 67, CR 607.2i, 701.59c: a cost another object's ability gave the spell is read only by an ability the same one gave it
+        if (paid.keyword == null) return (ctx.origin ?: ctx.stackItem?.origin)?.givenBy == instance
         val from = ((ctx.origin ?: ctx.stackItem?.origin) as? arcanum.engine.view.AbilityOrigin.Expansion)?.keyword?.key ?: return true
         return from == instance
     }

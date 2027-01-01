@@ -33418,22 +33418,23 @@ internal class Sentences(
     }
 
     /** dmr chunk 06: what "become [P]/[T] [Subtype …] creatures [with keywords]" makes them: creatures (their card types replaced unless "They're
-     * still lands." follows, CR 205.1a-b) of those subtypes, base power and toughness and keywords (layers 4, 7b, 6); null when a word isn't read. */
+     * still lands." follows, CR 205.1a-b) of those subtypes, cr 60: in place of the creature types they had (CR 205.1a), base power and toughness and
+     * keywords (layers 4, 7b, 6); null when a word isn't read. */
     private fun dmrBecomePtCreatures(power: String, toughness: String, subtypeWords: String, keywordWords: String): List<Mechanic>? {
         val subtypes = subtypeWords.split(' ').filter { it.isNotEmpty() }.map { if (it in RulesWords.subtypes) arcanum.api.SubtypeRef.Literal(Subtype(it)) else return null }
         val keywords = keywordWords.takeIf { it.isNotEmpty() }?.let { keywords(it) ?: return null }.orEmpty()
-        return listOf(Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = subtypes, replaceTypes = true),
+        return listOf(Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = subtypes, replaceTypes = true, replaceSubtypes = subtypes.isNotEmpty()),
             Mechanic.SetPowerToughness(Value.Fixed(power.toInt()), Value.Fixed(toughness.toInt()))) +
             listOfNotNull(Mechanic.GainAbilities(keywords).takeIf { keywords.isNotEmpty() })
     }
 
     /** dmr: sentences that change the step before them. */
     private fun dmrModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
-        // dmr chunk 06: "They're still lands." after they became creatures: they keep their other types (CR 205.1b)
+        // dmr chunk 06: "They're still lands." after they became creatures: they keep their other types and subtypes (CR 205.1b)
         if (Dmr.STILL_LANDS.matches(sentence)) {
             val apply = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
             val types = apply.mechanics.filterIsInstance<Mechanic.SetTypes>().singleOrNull()?.takeIf { CardType.Creature in it.add && it.replaceTypes } ?: return null
-            return steps.dropLast(1) + Step.Do(apply.copy(mechanics = apply.mechanics.map { if (it === types) types.copy(replaceTypes = false) else it }))
+            return steps.dropLast(1) + Step.Do(apply.copy(mechanics = apply.mechanics.map { if (it === types) types.copy(replaceTypes = false, replaceSubtypes = false) else it }))
         }
         // dmr chunk 06: "Creatures you control gain protection from the chosen color until end of turn." after "Choose a color." (the color
         // that choice named, not one remembered by the permanent, CR 702.16a); the creatures are fixed as it resolves (CR 611.2c)
@@ -35423,13 +35424,13 @@ internal class Sentences(
         // one chunk 06: Nahiri, "up to one target creature attacks a player each combat if able" until your next turn (a requirement; "a
         // player": attacking a planeswalker or battle doesn't obey it, CR 508.1d)
         // one chunk 09: Monument to Perfection, "This artifact becomes a 9/9 Phyrexian Construct artifact creature, loses all abilities, and gains
-        // indestructible and toxic 9." (no duration: for as long as it's on the battlefield, CR 611.2a; the types are added, CR 205.1b; the abilities
-        // it gains apply after those it loses, in the order written, layer 6, CR 613.1f)
+        // indestructible and toxic 9." (no duration: for as long as it's on the battlefield, CR 611.2a; the types are added, the creature types in place
+        // of those it had, CR 205.1b; the abilities it gains apply after those it loses, in the order written, layer 6, CR 613.1f)
         One.BECOMES_LOSES_ALL_GAINS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1].replaceFirstChar { c -> c.lowercase() }) }?.let { m ->
             val subtypes = m.groupValues[4].split(' ').map { s -> arcanum.api.SubtypeRef.Literal(Subtype(s.takeIf { it in RulesWords.subtypes } ?: return null)) }
             val keywords = m.groupValues[5].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return null }
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(
-                Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature), addSubtypes = subtypes),
+                Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature), addSubtypes = subtypes, replaceSubtypes = true),
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())),
                 Mechanic.LoseAbilities(),
                 Mechanic.GainAbilities(keywords)), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))

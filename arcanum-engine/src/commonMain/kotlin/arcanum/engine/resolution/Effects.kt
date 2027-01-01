@@ -338,11 +338,13 @@ internal object Effects {
                 val phased = all - indirect
                 // reaudit cr 01: each phases in during the untap step of the player who controls it now (CR 502.1, 702.26a)
                 val controllers = phased.associateWith { act.controllerOf(it) }
+                val seen = (phased + indirect).associateWith { act.snapshot(it) } // cr 67
                 act.recorder.atOnce { // cr 45, CR 603.8
-                    arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect)
+                    arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect, seen)
                     phased.forEach {
                         Actions.tapStatus(act, it, StatusFlag.PhasedOut, true, listOf(Meaning.PhasedOut))
                         controllers[it]?.let { p -> arcanum.engine.action.Phasing.phasedOutUnder(act.recorder, it, p) }
+                        arcanum.engine.action.Phasing.seenAs(act.recorder, it, seen[it])
                         if (until != null) arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, arcanum.engine.state.ObjectStatus.HeldPhasedOut)?.let(act::record)
                     }
                 }
@@ -370,6 +372,7 @@ internal object Effects {
                         arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
                         arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOutWhile.KEY, null)?.let(act::record)
                         arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(act::record)
+                        arcanum.engine.action.Phasing.seenAs(act.recorder, it, null)
                     }
                     // m21: what phased out with them phases in with them (CR 702.26g)
                     arcanum.engine.action.Phasing.phaseInAttached(act.recorder, phasing)
@@ -1626,7 +1629,8 @@ internal object Effects {
             val shares = (act.ask { id ->
                 arcanum.engine.decision.Decision.Divide(id, scope.you, scope.self, total, ids.map { TargetRef.Object(it) }, 1)
             } as Answer.Division).shares
-            val got = shares.filter { s -> Actions.putCounters(act, cause, s.target, effect.kind, s.amount) > 0 }
+            val put = Actions.putCountersTogether(act, shares.map { s -> Actions.CountersPut(cause, s.target, effect.kind, s.amount) }) // cr 67
+            val got = shares.filterIndexed { i, _ -> put[i] > 0 }
             scope.bind(effect.postBind, NamedValue.Objects(got.mapNotNull { (it.target as? TargetRef.Object)?.id }))
             return
         }
@@ -1634,10 +1638,12 @@ internal object Effects {
         // this creature's power", CR 608.2h), unless each object has its own divided share
         val once = if (divided.isEmpty()) scope.value(effect.amount) else null
         // reaudit2: the objects counters were actually put on ("If you put +1/+1 counters on five Dragons this way", CR 609.3, 603.12)
-        val got = ids.filter { id ->
+        // cr 67, CR 608.2f: on all of them at once: what they get isn't changed by what the others got
+        val put = Actions.putCountersTogether(act, ids.map { id ->
             val share = divided.firstOrNull { it.target == TargetRef.Object(id) }?.amount
-            Actions.putCounters(act, cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount)) > 0
-        }
+            Actions.CountersPut(cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount))
+        })
+        val got = ids.filterIndexed { i, _ -> put[i] > 0 }
         scope.bind(effect.postBind, NamedValue.Objects(got))
     }
 
@@ -2212,20 +2218,26 @@ internal object Effects {
             when {
                 a !is arcanum.api.Keyword.Protection -> listOf(a)
                 each != null -> e.colors(each).map { a.copy(from = ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(it))) }
-                else -> listOf(a.copy(from = fixColors(e, a.from)))
+                else -> listOf(a.copy(from = fixChosen(e, a.from)))
             }
         })
         else -> mechanic
     }
 
-    private fun fixColors(e: Evaluator, filter: ObjectFilter): ObjectFilter = when (filter) {
+    /** [filter] with the color, card type or subtype chosen as the effect began in place of the choice's name (CR 608.2h). */
+    private fun fixChosen(e: Evaluator, filter: ObjectFilter): ObjectFilter = when (filter) {
         is ObjectFilter.OfColor -> if (filter.color !is arcanum.api.ColorRef.Chosen) filter else {
             val colors = e.colors(filter.color).map { ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(it)) }
             colors.singleOrNull() ?: ObjectFilter.Or(colors)
         }
-        is ObjectFilter.And -> ObjectFilter.And(filter.all.map { fixColors(e, it) })
-        is ObjectFilter.Or -> ObjectFilter.Or(filter.any.map { fixColors(e, it) })
-        is ObjectFilter.Not -> ObjectFilter.Not(fixColors(e, filter.filter))
+        // cr 67: "protection from the card type of your choice" (CR 702.16a)
+        is ObjectFilter.Type -> if (filter.cardType !is arcanum.api.CardTypeRef.Chosen) filter
+            else e.cardTypes(filter.cardType).map { filter.copy(cardType = arcanum.api.CardTypeRef.Literal(it)) }.let { it.singleOrNull() ?: ObjectFilter.Or(it) }
+        is ObjectFilter.Sub -> if (filter.subtype !is arcanum.api.SubtypeRef.Chosen) filter
+            else e.subtypes(filter.subtype).map { ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(it)) }.let { it.singleOrNull() ?: ObjectFilter.Or(it) }
+        is ObjectFilter.And -> ObjectFilter.And(filter.all.map { fixChosen(e, it) })
+        is ObjectFilter.Or -> ObjectFilter.Or(filter.any.map { fixChosen(e, it) })
+        is ObjectFilter.Not -> ObjectFilter.Not(fixChosen(e, filter.filter))
         else -> filter
     }
 
@@ -2720,7 +2732,8 @@ internal object Effects {
         if (action is KeywordAction.Airbend) return airbend(scope, action, bind)
         // tla: CR 701.66a, b: the land, its counters and the delayed return; earthbending happens as that trigger is created
         if (action is KeywordAction.Earthbend) {
-            KeywordExpansions.expand(action)?.let { Steps.run(scope, it) }
+            // cr 67: the number is fixed as it starts, before the land is a creature too (CR 608.2h)
+            KeywordExpansions.expand(action.copy(amount = Value.Fixed(scope.value(action.amount))))?.let { Steps.run(scope, it) }
             val land = scope.objects(arcanum.api.Objects.Target(action.slot))
             scope.bind(bind, NamedValue.Objects(land))
             if (land.isNotEmpty()) act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Earthbend, scope.actor, land)))
@@ -2730,14 +2743,15 @@ internal object Effects {
         // mkm chunk 02, lci: what a keyword action is made of is done by the player doing it, its "you" (CR 701.16a: "Each player who controls
         // the most creatures investigates": each of them creates their own Clue, CR 111.2; "Then that player discovers X" discovers from that
         // player's library and that player casts the card, CR 701.57a)
-        KeywordExpansions.expand(action)?.let { made ->
+        val performed = if (scope.actor == scope.you) scope
+            else Scope(scope.act, scope.cause.copy(controller = scope.actor), scope.names, scope.event, scope.actor, scope.batch, scope.entering)
+        // cr 67, CR 701.71a, 608.2h: how much to empower Jace is one number, fixed as it starts: the token it creates doesn't count
+        KeywordExpansions.expand(if (action is KeywordAction.EmpowerJace) KeywordAction.EmpowerJace(Value.Fixed(performed.value(action.count))) else action)?.let { made ->
             // soi sweep: the bind of investigating names the Clue its expansion creates
             val steps = if (action !is KeywordAction.Investigate || bind == null) made
                 else made.map { st -> ((st as? Step.Do)?.effect as? Effect.CreateToken)?.let { Step.Do(it.copy(bind = bind)) } ?: st }
             if (scope.actor == scope.you && !(action is KeywordAction.Discover && bind != null)) return Steps.run(scope, steps)
             val discoverUpTo = (action as? KeywordAction.Discover)?.let { scope.value(it.count) }
-            val performed = if (scope.actor == scope.you) scope
-                else Scope(scope.act, scope.cause.copy(controller = scope.actor), scope.names, scope.event, scope.actor, scope.batch, scope.entering)
             Steps.run(performed, steps)
             scope.names = performed.names
             // lci: CR 701.57c: the bind names the discovered card, which the expansion found
@@ -2925,19 +2939,17 @@ internal object Effects {
             // (701.68c); cr 58: a player told to blight who controls none, or to blight 0, still has, with nothing put (701.68d)
             is KeywordAction.Blight -> {
                 val n = scope.value(action.count)
-                val blighted = scope.players(action.players).flatMap { p ->
+                // cr 67, CR 101.4, 608.2e: several players choose in turn order, then all the counters are put at once
+                val chosen = scope.players(action.players).map { p ->
                     // cr 25: told to blight, a player whose creatures all can't get the counters still does, with nothing put (CR 701.68d)
                     val options = blightable(scope, p, n).ifEmpty { creaturesOf(scope, p) }
-                    val chosen = if (n <= 0 || options.isEmpty()) null else act.chooseObjects(p, scope.self, options, 1, 1, "Blight $n").firstOrNull()
-                    if (chosen == null) {
-                        act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Blight, p, emptyList())))
-                        return@flatMap emptyList<ObjectId>()
-                    }
-                    // cr 25: the player who blights puts the counters ("if you would put", CR 701.68a), not the one whose ability says so
-                    Actions.putCounters(act, cause.copy(controller = p), TargetRef.Object(chosen), CounterKind.PowerToughness(-1, -1), n)
-                    act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Blight, p, listOf(chosen))))
-                    listOf(chosen)
+                    p to if (n <= 0 || options.isEmpty()) null else act.chooseObjects(p, scope.self, options, 1, 1, "Blight $n").firstOrNull()
                 }
+                // cr 25: the player who blights puts the counters ("if you would put", CR 701.68a), not the one whose ability says so
+                Actions.putCountersTogether(act, chosen.mapNotNull { (p, id) ->
+                    id?.let { Actions.CountersPut(cause.copy(controller = p), TargetRef.Object(it), CounterKind.PowerToughness(-1, -1), n) } })
+                chosen.forEach { (p, id) -> act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Blight, p, listOfNotNull(id)))) }
+                val blighted = chosen.mapNotNull { it.second }
                 scope.bind(bind, NamedValue.Objects(blighted))
             }
             // CR 701.54: the Ring tempts the player doing it

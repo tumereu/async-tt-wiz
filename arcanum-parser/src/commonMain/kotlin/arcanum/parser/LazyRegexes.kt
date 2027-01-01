@@ -15,6 +15,8 @@ internal object LazyRegexes {
     val AND_OR_LIST by lazy { Regex(""",? and |, |,? or """) }
     val COMMA_AND_WORDS by lazy { Regex(", and |, | and ") }
     val AND_BEFORE_ARTICLE by lazy { Regex(""",? and (?=an? )|, (?=an? )""") }
+    // cr 64
+    val CREATE_VERB by lazy { Regex("""\b[Cc]reates?\b""") }
     val OR_BEFORE_COST_VERB by lazy { Regex(""" or (?=(?:sacrifice|pay|discard|exile|tap) )""") }
     // snc chunk 07: also a list of three ("sacrifice a creature, discard a card, or pay 4 life")
     val OR_BEFORE_COST_VERB_LONG by lazy { Regex("""(?:,? or |, )(?=(?:sacrifice|pay|discard|exile|return|tap|reveal|choose) )""") }

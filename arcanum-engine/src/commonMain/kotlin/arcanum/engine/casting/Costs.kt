@@ -533,6 +533,19 @@ internal object Costs {
         return !mayBeNone(what.objects) && eval.objects(what.objects).isEmpty()
     }
 
+    // cr 64
+    /** What the keyword action [action], paid as a cost, needs where it is: the Equipment to unattach (CR 701.3d), the permanent to exert (CR 701.43c); null for another. */
+    fun actsOn(action: arcanum.api.KeywordAction): arcanum.api.Objects? = when (action) {
+        is arcanum.api.KeywordAction.Unattach -> action.objects
+        is arcanum.api.KeywordAction.Exert -> action.objects
+        else -> null
+    }
+
+    /** Whether [action] can be done to what it names ([actsOn]) as [state] is, so that it can be paid as a cost (CR 118.3): only an attached permanent can be unattached. */
+    fun canPerform(state: arcanum.engine.state.GameState, eval: Evaluator, action: arcanum.api.KeywordAction): Boolean = actsOn(action)?.let { objects ->
+        eval.objects(objects).any { id -> state.obj(id)?.let { o -> o.zone == Zone.Battlefield && !o.phasedOut && (action !is arcanum.api.KeywordAction.Unattach || o.attachedTo != null) } == true }
+    } ?: true
+
     /** The objects [part] is paid with; null for a part paid with none, and for a keyword action. */
     fun objectsOf(part: CostPart): CostObjects? = when (part) {
         CostPart.TapSelf, CostPart.UntapSelf -> CostObjects.Self
@@ -746,6 +759,9 @@ internal object Costs {
             is arcanum.api.KeywordAction.Blight -> "Blight (put -1/-1 counters on a creature you control)"
             // blb
             arcanum.api.KeywordAction.Forage -> "Forage"
+            // cr 64
+            is arcanum.api.KeywordAction.Unattach -> "Unattach"
+            is arcanum.api.KeywordAction.Exert -> "Exert"
             else -> "Do"
         }
         is CostPart.RemoveCounters -> "Remove counters from"

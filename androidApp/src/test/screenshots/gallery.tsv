@@ -598,8 +598,6 @@ number	item	screenshot	catalog	decisions	sequence
 989	Desktop draft hover: a plain card with neither reminders nor another face shows no quick look	desktop/draft-quick-look-none.png	WEB-117		Desktop draft hover
 990	Pod info: the first row of a started pod's ⋮ menu, a read-only dialog with the creator, members, each pack's set in pack order and the setup form (choice: the read-only form as members see it in setup; runs of one set joined, "Packs 2–3")	draft/pod-info.png	DRF-341 DRF-076		Pod info
 991	Pod info on the desktop layout, from the ⋮ at the end of the header's tabs, a cube pod	desktop/pod-info.png	DRF-341 WEB-062		Pod info
-1180	Pod info on a narrow phone (360dp) before 2027-01-01 (recorded from master before the change): the setting tiles wrap two per row	draft/pod-info-narrow-before.png	DRF-341		Pod info
-1181	Pod info on a narrow phone (360dp) after 2027-01-01: the tiles three per row as in the setup form, drawn a little smaller to fit (choice: smaller only where three full-size ones don't fit)	draft/pod-info-narrow.png	DRF-341		Pod info
 992	Mana costs at Title 1.5×, at 4× density: the symbols centred on the middle of the name's capitals (fixed 2026-12-04; 0.75× shows in 866 once the new defaults are in)	hand-faces/title-1.5.png	TBL-246		
 993	Main button during her own trigger shown: where her own passes land is a step press, already shown ("To combat")	engine/landing-step-press.png	TRN-119 TRN-163 TRN-165		landing
 994	Main button during her own trigger shown: where her own passes land is the other player's wait, its Assume already shown	engine/landing-assume.png	TRN-119 TRN-070		landing
@@ -758,3 +756,5 @@ number	item	screenshot	catalog	decisions	sequence
 1169	Dividing damage that may be dealt as though the attacker weren't blocked: only a part of it past the blockers, refused with the reason	combat-division/as-though-unblocked.png	CMB-109 CMB-033	Divide
 1170	An equip that may be paid with {0}: a chip for each cost, the one she can't pay greyed	chips/equip-free-cost.png	TBL-257 TBL-124
 1171	A land that can't enter the battlefield: its greyed Play tapped, saying why	chips/land-cant-enter.png	TBL-252 ZON-112 TBL-212
+1180	Pod info on a narrow phone (360dp) before 2027-01-01 (recorded from master before the change): the setting tiles wrap two per row	draft/pod-info-narrow-before.png	DRF-341		Pod info on a narrow phone
+1181	Pod info on a narrow phone (360dp) after 2027-01-01: the tiles three per row as in the setup form, drawn a little smaller to fit (choice: smaller only where three full-size ones don't fit)	draft/pod-info-narrow.png	DRF-341		Pod info on a narrow phone

@@ -231,7 +231,11 @@ fun podModeSettings(mode: DraftMode, current: DraftSettings) = DraftSettings.def
     .copy(gameSettings = current.gameSettings,
     sideboardLimit = current.sideboardLimit, freshBoosters = current.freshBoosters, bots = current.bots.coerceAtMost(mode.maxBots),
     librarians = if (mode.packPassing) current.librarians else 0,
-    librarianDefinition = if (mode.packPassing) current.librarianDefinition else null)
+    librarianDefinition = if (mode.packPassing) current.librarianDefinition else null).chaos(current.chaos, current.noRepeats)
+
+/** DRF-344: [this] with [chaos] where the mode can take it (one with a pack grid), and its No repeats as chosen. */
+fun DraftSettings.chaos(chaos: Boolean, noRepeats: Boolean): DraftSettings =
+    copy(chaos = chaos && PodPackGrid.rows(this) != null, noRepeats = noRepeats)
 
 /** The same complete form is used before and after creation. */
 @Composable
@@ -242,9 +246,12 @@ fun PodSettingsForm(name: String, settings: DraftSettings, source: PodSource?, m
     // The other settings follow as choices, not fields: the action key only closes the keyboard.
     OutlinedTextField(name, rename, Modifier.fillMaxWidth(), label = { Text("Pod name") }, singleLine = true,
         readOnly = !editable, keyboardOptions = imeOptions(ImeAction.Done), keyboardActions = hideKeyboardActions(), trailingIcon = reroll?.let { action -> { ScreenIconButton("Suggest another pod name", "shuffle", action) } })
-    val setGrid = grid?.takeIf { source?.kind == PodSourceKind.SET }
-    // DRF-177: a pack grid of several sets reads "Mixed sets", also while the form shows one set
-    val label = source?.let { if (it.kind == PodSourceKind.SET) (if (setGrid != null && PodPackGrid.mixed(setGrid.packs)) "Mixed sets" else null)
+    val setGrid = grid?.takeIf { source?.kind != PodSourceKind.CUBE }
+    val chaos = settings.chaos && setGrid != null
+    // DRF-177: a pack grid of several sets reads "Mixed sets", also while the form shows one set; DRF-198: with a pack still
+    // without a set there is no one set to show
+    val label = if (chaos) chaosLabel(setGrid.pool.size) else if (setGrid != null && "" in setGrid.packs) (if (setGrid.mixing) "Mixed sets" else "No source")
+        else source?.let { if (it.kind == PodSourceKind.SET) (if (setGrid != null && PodPackGrid.mixed(setGrid.packs)) "Mixed sets" else null)
         ?: it.setName ?: it.setCode.orEmpty() else it.cubeName }?.takeIf { it.isNotBlank() } ?: "No source"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         // DRF-018: the creator's source button opens the Source dialog
@@ -254,19 +261,39 @@ fun PodSettingsForm(name: String, settings: DraftSettings, source: PodSource?, m
         } else Text(label, Modifier.weight(1f))
         // DRF-161: the chosen cube's or set's Automatum support
         AutomatumSupportIcon(automatum, Modifier.testTag("automatum-support"))
-        if (editable) PodPackMixToggle(settings, source, setGrid)
+        if (editable) {
+            PodPackMixToggle(settings, source, setGrid)
+            PodChaosToggle(settings, source, setGrid)
+        }
     }
-    if (setGrid != null && setGrid.mixing) PodPackGridSection(settings, setGrid)
-    PodSettingsFields(settings, members, editable, source ?: PodSource(), change)}
+    if (chaos) PodChaosPool(setGrid) else if (setGrid != null && setGrid.mixing) PodPackGridSection(settings, setGrid)
+    PodSettingsFields(settings, members, editable, source ?: PodSource(), pool = setGrid?.pool?.size.takeIf { chaos }, change = change)
+}
+
+/** DRF-346: why No repeats can't be on: the pool has fewer sets than a player's packs (Grid: the pod's grids; Arena: a
+ * player's picks); null when it can. */
+fun podNoRepeatsBlocked(settings: DraftSettings, pool: Int): String? = if (ChaosPacks.canAvoidRepeats(settings, pool)) null else {
+    val packs = PodPackGrid.count(settings)
+    val (one, many) = when (settings.mode) { DraftMode.GRID -> "grid" to "grids"; DraftMode.ARENA -> "pick" to "picks"; else -> "pack" to "packs" }
+    "Repeats allowed: $packs ${if (packs == 1) one else many}${if (settings.mode == DraftMode.GRID) "" else " each"} but only $pool ${if (pool == 1) "set" else "sets"}"
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PodSettingsFields(settings: DraftSettings, members: Int, enabled: Boolean,
-    source: PodSource = PodSource(), change: ((DraftSettings) -> DraftSettings) -> Unit) {
+    source: PodSource = PodSource(), pool: Int? = null, change: ((DraftSettings) -> DraftSettings) -> Unit) {
     PodModeButton(settings.mode, enabled) { mode -> change { podModeSettings(mode, it) } }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         podSettingFields(settings, source).forEach { field -> key(field) { PodSettingTile(field, settings, enabled, change) } }
+        // DRF-346: a chaos pod's ([pool] its number of sets), greyed while the pool has too few sets for it
+        if (pool != null) key("noRepeats") {
+            val why = podNoRepeatsBlocked(settings, pool)
+            HoldTip(why ?: "No set comes twice among one player's packs") {
+                PodToggleTile("No repeats", settings.noRepeats && why == null, enabled && why == null, why == null, Modifier.testTag("no-repeats")) { value ->
+                    change { it.copy(noRepeats = value) } }
+            }
+        }
         if (settings.mode.packPassing && source.kind == PodSourceKind.CUBE) key("colorBalance") {
             PodToggleTile("Color balancing", settings.colorBalance, enabled) { value -> change { it.copy(colorBalance = value) } }
         }
@@ -464,8 +491,9 @@ private const val PodTileLabelSmallest = 8f
 
 /** On/off setting in the same square tile shape as the numeric settings; a tap toggles it. Greyed when not [applicable]. */
 @Composable
-private fun PodToggleTile(label: String, checked: Boolean, enabled: Boolean, applicable: Boolean = true, toggle: (Boolean) -> Unit) {
-    Surface(checked = checked, onCheckedChange = toggle, enabled = enabled, modifier = Modifier.size(96.dp),
+private fun PodToggleTile(label: String, checked: Boolean, enabled: Boolean, applicable: Boolean = true, modifier: Modifier = Modifier,
+    toggle: (Boolean) -> Unit) {
+    Surface(checked = checked, onCheckedChange = toggle, enabled = enabled, modifier = modifier.size(96.dp),
         shape = MaterialTheme.shapes.small, border = BorderStroke(1.dp, ScreenBorder),
         color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize().padding(6.dp).alpha(if (applicable) 1f else .38f)) {

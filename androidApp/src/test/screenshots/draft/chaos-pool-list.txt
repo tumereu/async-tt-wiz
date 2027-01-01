@@ -1,0 +1,1 @@
+New pod as a chaos draft: the source button opens the set list, where Return to Ravnica and Gatecrash were tapped and are tinted; Duskmourn, greyed, can't be chosen.

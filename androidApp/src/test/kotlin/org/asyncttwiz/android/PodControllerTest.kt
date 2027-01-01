@@ -720,6 +720,73 @@ class PodControllerTest {
         assertEquals(listOf("TST", "TST", "TWO"), f.controller.state.creating!!.packs)
     }
 
+    // DRF-198: New pod opens the pack grid before any set is chosen, its cells empty; the pod can be created once each has a set
+    @Test fun newPodMixesSetsBeforeOneIsChosen() = Fixture(PodPhase.SETUP).use { f ->
+        f.controller.newPod(); f.deliver()
+        f.controller.togglePackMixing()
+        assertTrue(f.controller.packMixing(f.controller.state.creating!!.formPacks))
+        assertEquals(listOf(""), f.controller.state.creating!!.formPacks)
+        f.controller.choosePacks(PodPackTarget.Row(1)); f.deliver(); f.controller.setPicker.choose("TWO"); f.deliver()
+        assertEquals(listOf("", "TWO", ""), f.controller.state.creating!!.packs)
+        assertNull(f.controller.state.creating!!.set)
+        f.controller.create(); f.deliver()
+        assertTrue(f.api.calls.none { it.first == "create" }, "not with an empty cell")
+        assertNull(f.controller.presets.formSummary?.takeIf { "TWO" in it }, "nor is half a grid a preset's source")
+        f.controller.choosePacks(PodPackTarget.Row(0)); f.deliver(); f.controller.setPicker.choose("TST"); f.deliver()
+        // Dropping the last, empty pack leaves a full grid (DRF-179)
+        f.controller.newSettings { it.copy(packsPerPlayer = 2) }
+        assertEquals(listOf("TST", "TWO"), f.controller.state.creating!!.packs)
+        f.controller.create(); f.deliver()
+        assertEquals(listOf("TST", "TWO"), (f.api.calls.single { it.first == "create" }.second as CreatePod).packSets)
+    }
+
+    // DRF-344, DRF-346: New pod's chaos pool is chosen in the set list, goes to the server with the settings, and a preset
+    // brings it back; a preset without a source keeps it
+    @Test fun newPodsChaosPoolIsCreatedAndKeptByPresets() = Fixture(PodPhase.SETUP).use { f ->
+        f.controller.newPod(); f.deliver()
+        f.controller.toggleChaos()
+        assertTrue(f.controller.state.creating!!.settings.chaos)
+        f.controller.chooseSet(); f.deliver()
+        assertEquals(emptySet(), f.controller.setPicker.state.pool, "the source button opens the pool's list")
+        f.controller.setPicker.toggleAll(); f.controller.setPicker.confirmPool(); f.deliver()
+        assertEquals(listOf("TST", "TWO"), f.controller.state.creating!!.packs)
+        f.controller.newSettings { it.copy(noRepeats = true, packsPerPlayer = 2) }
+        assertEquals(listOf("TST", "TWO"), f.controller.state.creating!!.packs, "the packs don't cut the pool")
+        f.controller.create(); f.deliver()
+        val created = f.api.calls.single { it.first == "create" }.second as CreatePod
+        assertEquals(listOf("TST", "TWO"), created.packSets)
+        assertTrue(created.settings!!.chaos && created.settings!!.noRepeats)
+        // The created pod's setup: saved as a preset
+        f.controller.presets.open(); f.deliver()
+        f.controller.presets.startSave(); f.controller.presets.submitName("Chaos night"); f.deliver()
+        val preset = f.api.presets.single { it.name == "Chaos night" }
+        assertEquals("Booster · Chaos · 2 sets · 2 packs", podPresetSummary(preset))
+        f.controller.presets.dismiss()
+        f.controller.newPod(); f.deliver()
+        f.controller.applyPreset(preset); f.deliver()
+        f.controller.state.creating!!.let { assertEquals(listOf("TST", "TWO"), it.packs); assertTrue(it.settings.chaos && it.settings.noRepeats) }
+        f.controller.applyPreset(PodPreset("g", "Glimpse", DraftSettings.glimpse(), updatedAt = "2026-11-14T00:00:00Z")); f.deliver()
+        f.controller.state.creating!!.let { assertEquals(listOf("TST", "TWO"), it.packs); assertTrue(it.settings.chaos); assertEquals(9, it.settings.packsPerPlayer) }
+        // Rotisserie takes one set
+        f.controller.newMode(DraftMode.ROTISSERIE)
+        f.controller.state.creating!!.let { assertFalse(it.settings.chaos); assertEquals(listOf("TST"), it.packs) }
+    }
+
+    // DRF-344: in setup, chaos starts from the pod's own sets, and switching it off fills every pack with the pool's first set
+    @Test fun setupTogglesChaosFromThePodsSetsAndBack() = Fixture(PodPhase.SETUP).use { f ->
+        f.api.saved = f.api.saved.copy(source = gridSource(listOf("TST", "TWO", "TST")))
+        f.open()
+        f.controller.toggleChaos()
+        assertEquals(listOf("TST", "TWO"), f.controller.state.detail!!.source.packSets, "predicted at once")
+        f.controller.flushSetup(); f.deliver()
+        (f.api.calls.single().second as UpdatePod).let { assertEquals(listOf("TST", "TWO"), it.packSets); assertTrue(it.settings!!.chaos) }
+        // Mix sets switches straight to the pack grid, one of the two on at a time
+        f.controller.togglePackMixing()
+        assertFalse(f.controller.state.detail!!.settings.chaos)
+        assertTrue(f.controller.packMixing(listOf("TST")))
+        assertEquals(listOf("TST"), f.controller.state.detail!!.source.packSets)
+    }
+
     @Test fun setupFieldTransformsMergeIntoLatestPendingSettingsAndSaveTogether() = Fixture(PodPhase.SETUP).use { f ->
         f.open()
         f.controller.editSettings { it.copy(packsPerPlayer = 4) }

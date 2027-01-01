@@ -53,6 +53,7 @@ fun podPresetSummary(preset: PodPreset): String {
     val source = when {
         preset.cubeMissing -> "Cube missing"
         cubeName != null -> cubeName
+        preset.settings.chaos && setCode != null -> chaosLabel(preset.packSets.size.coerceAtLeast(1))
         PodPackGrid.mixed(preset.packSets) -> podMixedSetsName(preset.packSets)
         setCode != null -> preset.setName ?: setCode
         else -> "No source"

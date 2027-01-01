@@ -147,6 +147,11 @@ class PodPresetHttpTest {
                 val plain = json.decodeFromString<PodPreset>(save(a, SavePodPreset("Plain RTR", DraftSettings.booster(),
                     setCode = "RTR", setName = "Return to Ravnica", packSets = listOf("RTR", "RTR", "RTR")), 201))
                 assertEquals(emptyList<String>(), plain.packSets)
+                // DRF-344: a chaos preset keeps its pool, each set once, however few packs there are
+                val chaos = json.decodeFromString<PodPreset>(save(a, SavePodPreset("Chaos RTR", DraftSettings(packsPerPlayer = 1, chaos = true, noRepeats = true),
+                    setCode = "RTR", setName = "Return to Ravnica", packSets = listOf("RTR", "GTC", "DGM")), 201))
+                assertEquals(listOf("RTR", "GTC", "DGM"), chaos.packSets)
+                assertTrue(chaos.settings.chaos && chaos.settings.noRepeats)
                 save(a, SavePodPreset("Grid without its set", DraftSettings(), packSets = listOf("RTR", "GTC")), 400)
                 save(a, SavePodPreset("Grid of another set", DraftSettings(), setCode = "RTR", setName = "Return to Ravnica",
                     packSets = listOf("GTC", "RTR")), 400)

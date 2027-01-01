@@ -32,6 +32,9 @@ class PodInfoTest {
             podInfoSource(detail(sets(listOf("BLB", "DSK"), listOf("Bloomburrow", "Duskmourn")))))
         assertEquals("Picks 1–2: Bloomburrow · Pick 3: Duskmourn", podInfoSource(detail(sets(listOf("BLB", "BLB", "DSK"),
             listOf("Bloomburrow", "Bloomburrow", "Duskmourn")), DraftSettings.arena().copy(packsPerPlayer = 3))))
+        // DRF-344: a chaos pod's pool, never which pack got which set
+        assertEquals("Chaos · 2 sets: Bloomburrow, Duskmourn", podInfoSource(detail(sets(listOf("BLB", "DSK"),
+            listOf("Bloomburrow", "Duskmourn")).copy(label = "Chaos · 2 sets"), DraftSettings(chaos = true))))
     }
 
     // DRF-341: the members, the bot seats after them

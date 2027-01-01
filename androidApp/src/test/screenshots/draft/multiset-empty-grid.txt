@@ -1,0 +1,1 @@
+New pod with no set chosen yet: tapping the Mix sets toggle opens the pack grid with every cell empty, a plus in each.

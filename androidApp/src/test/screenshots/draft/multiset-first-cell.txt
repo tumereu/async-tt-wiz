@@ -1,0 +1,1 @@
+Then tapping the first cell and choosing Gatecrash in the set list fills only that cell; the pod can't be created while the others are empty.

@@ -1658,6 +1658,84 @@ class PodHttpTest {
         assertTrue(cards[0].all { it in twl }); assertTrue(cards[1].all { it in tst })
     }
 
+    // DRF-344, DRF-345, DRF-346 (owner, 2027-01-01): a chaos pod keeps its pool, and the start gives each player's packs sets
+    // of their own from it; the pod never tells which pack got which set, and a new draft deals again
+    @Test fun `a chaos pod's packs come from sets dealt to each player at the start`() = fixture { f ->
+        val settings = DraftSettings(packsPerPlayer = 2, cardsPerPack = 4, chaos = true, noRepeats = true)
+        val created = json.decodeFromString<PodDetail>(f.send(f.a, "POST", "/v1/pods",
+            CreatePod(id(), "Chaos", settings = settings, packSets = listOf("TST", "TWL", "TST")), 201))
+        assertEquals(listOf("TST", "TWL"), created.source.packSets, "each set once")
+        assertEquals(listOf("Test Set", "Thornwall Crossing"), created.source.packSetNames)
+        assertEquals("Chaos · 2 sets", created.source.label)
+        assertTrue(created.settings.chaos && created.settings.noRepeats)
+        val pod = created.id
+        invite(f, pod, f.b)
+        assertEquals("Chaos · 2 sets", f.list(f.b).invitations.single().source)
+        f.send(f.b, "POST", "/v1/pods/$pod/accept", PodRequest(id()))
+        // More packs never touch the pool
+        f.configure(pod, settings.copy(packsPerPlayer = 3))
+        assertEquals(listOf("TST", "TWL"), f.get(f.a, pod).source.packSets)
+        f.configure(pod, settings)
+        val tst = setCards("TST"); val twl = setCards("TWL")
+        fun checkDraft() {
+            val state = storedDraft<DraftState>(f, pod)
+            val definitions = state.copies.associate { it.id to it.definition }
+            fun set(pack: DraftPack) = pack.cards.map(definitions::getValue).let { cards ->
+                if (cards.all { it in tst }) "TST" else { assertTrue(cards.all { it in twl }, "a pack of one set"); "TWL" } }
+            val sets = state.packs.groupBy { it.initialPlayer }.mapValues { (_, packs) -> packs.sortedBy { it.number }.map(::set) }
+            sets.values.forEach { assertEquals(setOf("TST", "TWL"), it.toSet(), "no repeats") }
+            assertNotEquals(sets.getValue(f.a.account.accountId).first(), sets.getValue(f.b.account.accountId).first(), "first packs differ")
+        }
+        val started = f.start(pod)
+        checkDraft()
+        assertEquals(created.source, started.source, "a started pod tells the pool only")
+        f.send(f.a, "POST", "/v1/pods/$pod/cancel", PodDraftRequest(id(), started.draftAttemptId!!))
+        f.start(pod)
+        checkDraft()
+    }
+
+    // DRF-344: switching chaos on and off in setup; a cube and Rotisserie are never chaos; the pool's sets must be draftable
+    @Test fun `chaos turns a pack grid into a pool and back and is for sets only`() = fixture { f ->
+        val settings = DraftSettings(packsPerPlayer = 3, cardsPerPack = 4)
+        val pod = json.decodeFromString<PodDetail>(f.send(f.a, "POST", "/v1/pods",
+            CreatePod(id(), "Chaos", settings = settings, packSets = listOf("TWL", "TST", "TWL")), 201)).id
+        f.configure(pod, settings.copy(chaos = true))
+        assertEquals(listOf("TWL", "TST"), f.get(f.a, pod).source.packSets)
+        for ((packs, status, code) in listOf(Triple(listOf("TST", "BAD"), 409, "automatum_unsupported"), Triple(listOf("TST", "NOPE"), 404, "set_not_found"),
+            Triple(emptyList(), 400, "invalid_source")))
+            assertEquals(code, json.decodeFromString<PodError>(f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), packSets = packs), status)).code)
+        assertEquals(listOf("TWL", "TST"), f.get(f.a, pod).source.packSets, "unchanged")
+        f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), settings = settings, packSets = listOf("TWL")))
+        f.get(f.a, pod).let { assertFalse(it.settings.chaos); assertEquals("Thornwall Crossing", it.source.label) }
+        // Back to chaos, then a mode of one set, then a cube
+        f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), settings = settings.copy(chaos = true), packSets = listOf("TST", "TWL")))
+        f.configure(pod, DraftSettings.rotisserie().copy(chaos = true))
+        f.get(f.a, pod).let { assertFalse(it.settings.chaos); assertEquals(listOf("TST"), it.source.packSets) }
+        f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), settings = settings.copy(chaos = true), packSets = listOf("TST", "TWL")))
+        f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), cubeId = f.cube.cube.id))
+        f.get(f.a, pod).let { assertFalse(it.settings.chaos); assertEquals(PodSourceKind.CUBE, it.source.kind) }
+    }
+
+    // DRF-345: every mode with a pack grid starts from a chaos pool: Sealed, Grid, Rochester, Winston, Winchester and Arena
+    @Test fun `every mode with a pack grid drafts from a chaos pool`() = fixture { f ->
+        val modes = listOf(DraftSettings.sealed().copy(packsPerPlayer = 2), DraftSettings.grid().copy(grids = 2), DraftSettings.rochester().copy(packsPerPlayer = 1),
+            DraftSettings.winston().copy(packsPerPlayer = 2), DraftSettings.winchester().copy(packsPerPlayer = 2), DraftSettings.arena().copy(packsPerPlayer = 2, cardsPerPack = 3),
+            DraftSettings.customBooster().copy(packsPerPlayer = 2))
+        for (settings in modes) {
+            val pod = json.decodeFromString<PodDetail>(f.send(f.a, "POST", "/v1/pods", CreatePod(id(), "Chaos ${settings.mode}", mode = settings.mode,
+                settings = settings.copy(chaos = true), packSets = listOf("TST", "TWL")), 201)).id
+            f.join(pod)
+            val started = f.start(pod)
+            assertTrue(started.phase != PodPhase.SETUP, "${settings.mode}")
+            if (settings.mode != DraftMode.SEALED) continue
+            // No repeats is off here, yet the two players' first boosters, and their second, never share a set
+            val state = storedDraft<LimitedDraftState>(f, pod)
+            val definitions = state.copies.associate { it.id to it.definition }
+            val tst = setCards("TST")
+            assertEquals(2 * 4, state.pools.values.sumOf { pool -> pool.count { definitions.getValue(it) in tst } }, "two Test Set boosters of four cards")
+        }
+    }
+
     // DRF-178, DRF-162: every set of the grid must be draftable; one that isn't, in any cell, refuses the whole grid
     @Test fun `a pack grid with an undraftable set in any cell is refused`() = fixture { f ->
         fun refused(packs: List<String>, status: Int, code: String) = assertEquals(code, json.decodeFromString<PodError>(

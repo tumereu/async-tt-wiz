@@ -25,7 +25,8 @@ import kotlinx.serialization.Serializable
     /** The source is a cube (Ignore rarity and Reuse cards apply, DRF-283, DRF-284), not sets. */
     val cube: Boolean,
     val cards: List<ArenaCard>,
-    /** A set source's set of each pick, by its pack grid (DRF-286); empty for a cube. */
+    /** A set source's set of each pick, by its pack grid (DRF-286), or a chaos draft's of each seat's pick, every seat's
+     * first pick before every second ([ChaosPacks.deal]); empty for a cube. */
     val pickSets: List<String> = emptyList(),
     /** A cube without Reuse cards: the cards each player has picked, never offered to that player again (DRF-284). */
     val picked: Map<String, List<String>> = emptyMap(),
@@ -33,7 +34,11 @@ import kotlinx.serialization.Serializable
     val drawn: Map<String, String> = emptyMap(),
     /** Every offer filled up from another rarity so far (DRF-285), for the server's log. */
     val fills: List<ArenaFill> = emptyList(),
-)
+) {
+    /** The set of pick index [index] of seat [seat] of [seats], null for a cube. */
+    fun pickSet(index: Int, seat: Int, seats: Int, picks: Int): String? =
+        pickSets.getOrNull(if (pickSets.size > picks) index * seats + seat else index)
+}
 
 /** The cards of each rarity an Arena source holds (DRF-285): a cube's copies, a set's cards (the fewest of the pod's sets). */
 @Serializable data class ArenaCounts(val common: Int = 0, val uncommon: Int = 0, val rare: Int = 0, val mythic: Int = 0) {
@@ -189,7 +194,7 @@ object ArenaEngine {
 
     /**
      * The draft's start: random seating and every player's first offer. [pickSets]: a set source's set of each pick
-     * ([PodPackGrid.packSets]), empty for a cube ([cube]).
+     * (or of each seat's pick, [ArenaState.pickSets]), empty for a cube ([cube]).
      */
     fun start(players: List<String>, cards: List<ArenaCard>, settings: DraftSettings, seed: String, cube: Boolean,
         pickSets: List<String> = emptyList()): DraftState {
@@ -197,7 +202,7 @@ object ArenaEngine {
         require(players.all { it.isNotBlank() } && players.distinct().size == players.size) { "Invalid members" }
         require(cards.isNotEmpty() && cards.all { it.printings.isNotEmpty() } && cards.map { it.id }.distinct().size == cards.size) { "Invalid cards" }
         require(!cube || cards.size >= needed(settings)) { "Insufficient cube supply" }
-        require(cube || pickSets.size == settings.packsPerPlayer) { "A set for every pick" }
+        require(cube || pickSets.size == settings.packsPerPlayer || pickSets.size == settings.packsPerPlayer * players.size) { "A set for every pick" }
         val words = RandomV1.Words(seed)
         val seating = players.sorted().toMutableList()
         for (i in seating.lastIndex downTo 1) {
@@ -267,7 +272,7 @@ object ArenaEngine {
         val arena = requireNotNull(state.arena) { "Not an Arena draft" }
         val words = words(arena.seed, player, index)
         val excluded = if (arena.cube && !settings.reuseCards) arena.picked[player].orEmpty().toSet() else emptySet()
-        val set = arena.pickSets.getOrNull(index)
+        val set = arena.pickSet(index, state.seating.indexOf(player), state.seating.size, settings.packsPerPlayer)
         val pool = arena.cards.filter { (set == null || it.set == set) && it.id !in excluded }
         val chosen = mutableListOf<ArenaCard>()
         val fills = mutableListOf<ArenaFill>()

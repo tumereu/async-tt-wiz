@@ -199,4 +199,44 @@ class MultisetDraftScreenshotTest {
         shot("multiset-preset", "In the setup of a Booster pod whose rounds are Return to Ravnica, Gatecrash and Dragon's Maze, tapping " +
             "Presets lists Alice's preset Original RTR block, saved with that pack grid and read as Booster · RTR, GTC, DGM · 3 packs.")
     }
+
+    private fun showNewPod(settings: DraftSettings) {
+        pods.setPicker.seed(PodSetPickerState(loaded = true, sets = sets))
+        pods.seed(PodState(loaded = true, tab = PodTab.DRAFT, creating = NewPodDraft(name = "Ravnica night", settings = settings)))
+        compose.setContent { ScreenTheme { NoRipples { Surface(Modifier.fillMaxSize(), color = ScreenBackground) {
+            PodsDestination(pods, alice.accountId, {}, null, {}, mainMenu = {})
+        } } } }
+        settle()
+    }
+
+    // DRF-198 (owner, 2027-01-01): New pod mixes sets before one is chosen: empty cells, each filled from the set list
+    @Test fun mixBeforeASetIsChosen() {
+        showNewPod(sixPacks)
+        compose.onNodeWithTag("mix-sets").performScrollTo().assertIsEnabled()
+        tap("mix-sets")
+        compose.onNodeWithTag("pack-grid").assertIsDisplayed()
+        shot("multiset-empty-grid", "New pod with no set chosen yet: tapping the Mix sets toggle opens the pack grid with every cell " +
+            "empty, a plus in each.")
+        tap("pack-cell-0")
+        choose("Gatecrash")
+        assertEquals(listOf("GTC", "", "", "", "", ""), PodPackGrid.cells(pods.state.creating!!.packs, sixPacks))
+        shot("multiset-first-cell", "Then tapping the first cell and choosing Gatecrash in the set list fills only that cell; the pod " +
+            "can't be created while the others are empty.")
+    }
+
+    // DRF-344 (owner, 2027-01-01): the pool's list shows a chosen set by its row's colour; All takes every set the search shows
+    @Test fun chaosPoolList() {
+        showNewPod(sixPacks.copy(chaos = true))
+        tap("pod-source")
+        choose("Return to Ravnica"); choose("Gatecrash")
+        assertEquals(setOf("RTR", "GTC"), pods.setPicker.state.pool)
+        compose.onNodeWithTag("set-RTR", useUnmergedTree = true).assertExists()
+        shot("chaos-pool-list", "New pod as a chaos draft: the source button opens the set list, where Return to Ravnica and Gatecrash " +
+            "were tapped and are tinted; Duskmourn, greyed, can't be chosen.")
+        compose.onNodeWithTag("pool-all").performClick(); settle()
+        assertEquals(sets.filter { it.automatum }.map { it.code }.toSet(), pods.setPicker.state.pool)
+        shot("chaos-pool-all", "Tapping All takes every set of the list into the pool, all tinted but the greyed Duskmourn.")
+        compose.onNodeWithTag("pool-done").performClick(); settle()
+        assertEquals(listOf("FDN", "BLB", "EMR", "DGM", "GTC", "RTR"), pods.state.creating!!.packs)
+    }
 }

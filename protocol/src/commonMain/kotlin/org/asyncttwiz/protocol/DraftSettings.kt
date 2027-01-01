@@ -87,6 +87,13 @@ data class DraftSettings(
      * them, and its lobby can still change them.
      */
     val gameSettings: AssumeReveals = AssumeReveals(),
+    /**
+     * Chaos draft (owner 2027-01-01): a set pod's sets are a pool, and when the draft starts the server gives every pack a
+     * set from it ([ChaosPacks]). Never for a cube or a mode without a pack grid ([PodPackGrid.rows]).
+     */
+    val chaos: Boolean = false,
+    /** Chaos: no set twice among one player's packs, while the pool has enough sets for it ([ChaosPacks.noRepeats]). */
+    val noRepeats: Boolean = false,
 ) {
     /** The draft's seats with [humans] members: they and the [bots]. */
     fun seats(humans: Int): Int = humans + bots

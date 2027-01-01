@@ -125,7 +125,8 @@ fun PodsDestination(controller: PodController, accountId: String, navigation: ((
     }
     if (controller.setPicker.state.open) {
         val target = controller.setPicker.state.target
-        if (target == null) PodSourcePickerDialog(controller, manageCubes)
+        if (controller.setPicker.state.pool != null) PodPoolDialog(controller)
+        else if (target == null) PodSourcePickerDialog(controller, manageCubes)
         else PodPackSetDialog(controller, target, state.creating?.settings ?: state.setup?.settings ?: state.detail?.settings ?: DraftSettings())
     }
     if (state.confirmation != null && state.detail != null) {
@@ -321,7 +322,7 @@ private fun podSourceSupport(controller: PodController, cubeId: String?, setCode
  * between one set and mixed packs when [editable]. */
 private fun podPackGridUi(controller: PodController, packs: List<String>, editable: Boolean): PodPackGridUi? =
     packs.takeIf { it.isNotEmpty() }?.let { PodPackGridUi(it, controller.setPicker.state::set, controller::choosePacks.takeIf { editable },
-        controller.packMixing(it), controller::togglePackMixing.takeIf { editable }) }
+        controller.packMixing(it), controller::togglePackMixing.takeIf { editable }, { controller.toggleChaos() }.takeIf { editable }) }
 
 @Composable
 private fun NewPodScreen(controller: PodController) {
@@ -333,8 +334,8 @@ private fun NewPodScreen(controller: PodController) {
             val source = state.sourcePreview ?: draft.set?.podSource() ?: state.cubes.find { it.id == draft.cubeId }?.let { PodSource(it.name, it.totalCopies) }
             val setCode = draft.set?.code.takeIf { draft.cubeId == null }
             LaunchedEffect(setCode) { if (setCode != null) controller.setPicker.loadSupport() }
-            val packs = if (setCode == null) emptyList() else draft.packs
-            val support = if (state.sourcePreview != null) null else podSourceSupport(controller, draft.cubeId, setCode, packs)
+            val packs = draft.formPacks
+            val support = if (state.sourcePreview != null) null else podSourceSupport(controller, draft.cubeId, setCode, draft.packs)
             PodSettingsForm(draft.name, draft.settings, source, 2, true, controller::newName, controller::chooseSet,
                 controller::newSettings, controller::reroll, automatum = support,
                 grid = podPackGridUi(controller, packs, state.sourcePreview == null))

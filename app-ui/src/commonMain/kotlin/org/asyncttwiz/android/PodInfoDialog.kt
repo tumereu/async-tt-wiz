@@ -17,13 +17,16 @@ import org.asyncttwiz.storage.DraftableSet
 /**
  * DRF-341 (owner, 2026-12-04): what a pod drafts, in words: the cube's name; one set's name; or, for packs of several sets
  * (DRF-177), each pack's set in pack order, a run of packs from one set together ("Pack 1: Bloomburrow · Packs 2–3: Duskmourn").
- * An Arena pod's packs are its picks ("Pick 1"), a Grid pod's its grids.
+ * An Arena pod's packs are its picks ("Pick 1"), a Grid pod's its grids. A chaos pod's pool (DRF-344): "Chaos · 2 sets:
+ * Bloomburrow, Duskmourn".
  */
 fun podInfoSource(detail: PodDetail): String {
     val source = detail.source
     if (source.kind != PodSourceKind.SET) return source.label.ifBlank { source.cubeName }
     val names = source.packSets.zip(source.packSetNames).toMap()
     fun name(code: String) = names[code] ?: code
+    // DRF-344: a chaos pod's pool; which pack got which set shows only as packs are opened
+    if (detail.settings.chaos) return "${source.label}: ${source.packSets.joinToString { name(it) }}"
     if (source.packSets.size <= 1 || !PodPackGrid.mixed(source.packSets) || PodPackGrid.rows(detail.settings) == null)
         return source.label.ifBlank { source.setName ?: source.setCode.orEmpty() }
     val cells = PodPackGrid.cells(source.packSets, detail.settings)

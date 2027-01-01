@@ -10,6 +10,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.asyncttwiz.protocol.*
 
@@ -65,6 +68,28 @@ fun PodPackSetDialog(controller: PodController, target: PodPackTarget, settings:
     }
 }
 
+/** DRF-344: the set list as the chaos pool: a tap takes a set in or out, a chosen one tinted; All takes every set the search
+ * shows in, or out again; Done keeps the pool, closing the list leaves it as it was. */
+@Composable
+fun PodPoolDialog(controller: PodController) {
+    val picker = controller.setPicker
+    val pool = picker.state.pool.orEmpty()
+    ScreenDialog(picker::dismiss, title = chaosLabel(pool.size), close = "Close sets", actions = {
+        ScreenOutlinedButton(picker::toggleAll, Modifier.testTag("pool-all"), enabled = picker.state.filtered.any { it.automatum },
+            colors = poolColors(picker.state.allChosen)) { ButtonLabel("pack-grid", "All") }
+        Spacer(Modifier.weight(1f))
+        DialogMainButton("Done", picker::confirmPool, Modifier.testTag("pool-done"), enabled = pool.isNotEmpty())
+    }) {
+        if (!cardRecordsReady()) CardRecordsPlaceholder(Modifier.fillMaxWidth().height(320.dp))
+        else PodSetPickerContent(picker.state, picker::query, picker::choose, picker::retry)
+    }
+}
+
+/** A set in the chaos pool (and All while every set shown is) is tinted, as the other chosen tiles are. */
+@Composable
+private fun poolColors(chosen: Boolean) = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface,
+    containerColor = if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+
 @Composable
 fun PodSetPickerContent(state: PodSetPickerState, query: (String) -> Unit, choose: (String) -> Unit,
     retry: () -> Unit) {
@@ -80,7 +105,9 @@ fun PodSetPickerContent(state: PodSetPickerState, query: (String) -> Unit, choos
             // Section 3.9: a set Automatum can't play every card of is greyed and can't be chosen; holding its warning
             // sign names those cards (DRF-161)
             Row(Modifier.fillMaxWidth().testTag("set-${set.code}"), verticalAlignment = Alignment.CenterVertically) {
-                ScreenOutlinedButton({ choose(set.code) }, Modifier.weight(1f), enabled = set.automatum) {
+                val chosen = state.pool?.let { set.code in it }
+                ScreenOutlinedButton({ choose(set.code) }, Modifier.weight(1f).then(if (chosen == null) Modifier
+                    else Modifier.semantics { selected = chosen }), enabled = set.automatum, colors = poolColors(chosen == true)) {
                     // DRF-176: the set's symbol, or its code when the font has none
                     SetSymbol(set.keyrune, set.code, Modifier.width(40.dp))
                     Spacer(Modifier.width(8.dp))

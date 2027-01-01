@@ -385,6 +385,7 @@ fun screenIcon(kind: String): ImageVector = when (kind) {
     "sync" -> Icons.Outlined.Sync
     "presets" -> Icons.Outlined.Bookmarks
     "pack-grid" -> Icons.Outlined.GridView
+    "chaos" -> Icons.Outlined.Casino
     "switch" -> Icons.Outlined.SwapHoriz
     "start" -> Icons.Outlined.PlayArrow
     "pass" -> Icons.AutoMirrored.Outlined.ArrowForward

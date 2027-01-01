@@ -65,12 +65,17 @@ data class PodSetPickerState(
     val loaded: Boolean = false, val busy: Boolean = false, val error: String? = null,
     /** The pack grid's packs the set is chosen for (DRF-178); null: the whole pod's source. */
     val target: PodPackTarget? = null,
+    /** DRF-344: the sets of the chaos pool being chosen, when the list chooses several; null: it chooses one. */
+    val pool: Set<String>? = null,
 ) {
     /** A set's Automatum support (DRF-161), null when the card records don't list it. */
     fun support(code: String?): CardListSupport? = sets.firstOrNull { it.code == code }?.support()
 
     /** Set [code] of the card records, if they list it. */
     fun set(code: String): DraftableSet? = sets.firstOrNull { it.code == code }
+
+    /** DRF-344: whether every set the search shows that can be drafted is in the pool: what All would take out of it. */
+    val allChosen: Boolean get() = filtered.filter { it.automatum }.let { shown -> shown.isNotEmpty() && shown.all { it.code in pool.orEmpty() } }
 
     val filtered get() = sets.filter { set ->
         set.releaseDate <= isoDateToday(AppClock.clock()) && query.trim().let { it.isEmpty() || set.name.contains(it, true) ||
@@ -84,7 +89,7 @@ data class PodSetPickerState(
  * chosen; a chosen set goes to the pod by its code ([selected], with the pack grid's packs it was chosen for, DRF-178).
  */
 class PodSetPickerController(private val repository: PodSetRepository?, private val worker: ExecutorService,
-    private val post: (() -> Unit) -> Unit, private val selected: (PodSetChoice, PodPackTarget?) -> Unit) {
+    private val post: (() -> Unit) -> Unit, private val pooled: (List<PodSetChoice>) -> Unit = {}, private val selected: (PodSetChoice, PodPackTarget?) -> Unit) {
     var state by mutableStateOf(PodSetPickerState())
         private set
     private var generation = 0L
@@ -93,10 +98,34 @@ class PodSetPickerController(private val repository: PodSetRepository?, private 
     fun open(target: PodPackTarget? = null) {
         if (state.open) return
         AppLog.info("sets", "Set list opened for ${target ?: "the source"}")
-        state = state.copy(open = true, query = "", error = null, target = target)
+        state = state.copy(open = true, query = "", error = null, target = target, pool = null)
         load()
     }
-    fun dismiss() { generation++; state = state.copy(open = false, busy = false, error = null, target = null) }
+    /** DRF-344: opens the list for the chaos pool, [chosen] its sets so far. */
+    fun openPool(chosen: List<String>) {
+        if (state.open) return
+        AppLog.info("sets", "Set list opened for the chaos pool: $chosen")
+        state = state.copy(open = true, query = "", error = null, target = null, pool = chosen.filter { it.isNotEmpty() }.toSet())
+        load()
+    }
+    /** DRF-344: takes set [code] into the pool or out of it. */
+    private fun togglePool(code: String, pool: Set<String>) { state = state.copy(pool = if (code in pool) pool - code else pool + code) }
+    /** DRF-344: All: every set the search shows into the pool, or out of it when they all are in it. */
+    fun toggleAll() {
+        val pool = state.pool ?: return
+        val shown = state.filtered.filter { it.automatum }.map { it.code }
+        AppLog.info("sets", "Chaos pool: all ${shown.size} sets shown ${if (state.allChosen) "out" else "in"} (search \"${state.query}\")")
+        state = state.copy(pool = if (state.allChosen) pool - shown.toSet() else pool + shown)
+    }
+    /** DRF-344: the chosen sets become the pool, in the list's order; nothing without one. */
+    fun confirmPool() {
+        val pool = state.pool ?: return
+        val chosen = state.copy(query = "").filtered.filter { it.automatum && it.code in pool }.map { PodSetChoice(it.code, it.name) }
+        if (chosen.isEmpty()) return
+        dismiss()
+        pooled(chosen)
+    }
+    fun dismiss() { generation++; state = state.copy(open = false, busy = false, error = null, target = null, pool = null) }
     fun clear() { dismiss(); state = PodSetPickerState() }
     fun query(value: String) { state = state.copy(query = value) }
     fun retry() { if (!state.busy) load() }
@@ -121,10 +150,12 @@ class PodSetPickerController(private val repository: PodSetRepository?, private 
         }
     }
 
-    /** Chooses set [code] when Automatum can play every card of it; an unsupported set can't be chosen (DRF-088). */
+    /** Chooses set [code] (the chaos pool: in or out, DRF-344) when Automatum can play every card of it; an unsupported set
+     * can't be chosen (DRF-088). */
     fun choose(code: String) {
         val set = state.sets.firstOrNull { it.code == code } ?: return
         if (!set.automatum) { AppLog.info("sets", "$code not chosen: Automatum can't play ${set.unsupported.size} of its cards"); return }
+        state.pool?.let { togglePool(code, it); return }
         val target = state.target
         AppLog.info("sets", "$code (${set.name}) chosen for ${target ?: "the source"}")
         dismiss()

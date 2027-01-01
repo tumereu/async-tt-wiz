@@ -193,7 +193,7 @@ object GridEngine {
      */
     fun freshBoosterCards(sources: SetPackSources, settings: DraftSettings, players: Int, seed: String): List<DraftCopy> {
         val perGrid = cardsPerGrid(settings, players)
-        val gridSets = PodPackGrid.packSets(sources.packs, settings, players)
+        val gridSets = sources.packSets(settings, players)
         val order = gridSets.distinct()
         val counts = order.map { code -> gridSets.count { it == code } }
         val generated = order.mapIndexed { index, code ->
@@ -233,7 +233,7 @@ object GridEngine {
      */
     fun setCards(sources: SetPackSources, settings: DraftSettings, players: Int, seed: String): List<DraftCopy> {
         val perGrid = cardsPerGrid(settings, players)
-        val gridSets = PodPackGrid.packSets(sources.packs, settings, players)
+        val gridSets = sources.packSets(settings, players)
         val order = gridSets.distinct()
         val streams = order.mapIndexed { index, code ->
             val set = sources.set(code)

@@ -29,13 +29,16 @@ fun podOwnDraftDone(detail: PodDetail): Boolean =
     detail.phase == PodPhase.DRAFTED || detail.phase == PodPhase.DRAFTING && detail.draftWait == null
 fun podDefaultTab(detail: PodDetail): PodTab = podDefaultTab(detail.phase, detail.submitted, podOwnDraftDone(detail))
 enum class PodConfirmation { DESTROY, LEAVE, CANCEL, SUBMIT, START }
-/** [packSets]: the pack grid read row by row (DRF-177), normalized; empty while every pack is [set]'s. */
+/** [packSets]: the pack grid read row by row (DRF-177) or the chaos pool (DRF-344), normalized; empty while every pack is
+ * [set]'s. A cell without a set yet is "" (DRF-198), and [set] is null while there is one. */
 data class NewPodDraft(val name: String, val cubeId: String? = null, val mode: DraftMode = DraftMode.BOOSTER,
     val set: PodSetChoice? = null, val settings: DraftSettings = DraftSettings(), val packSets: List<String> = emptyList(),
     /** DRF-342: the pod's match length, best of 3 unless chosen. */
     val bestOf: Int = BestOf.DEFAULT) {
     /** Each pack's set, the grid read row by row (normalized); empty without a set. */
     val packs: List<String> get() = packSets.ifEmpty { listOfNotNull(set?.code) }
+    /** [packs] as the form's pack grid or pool: without a set chosen yet, cells without one; empty for a cube. */
+    val formPacks: List<String> get() = if (cubeId != null) emptyList() else packs.ifEmpty { listOf("") }
 }
 /** [packSets]: a pack grid edited in setup (DRF-178), sent as it is; null while unchanged (or a whole [set] is chosen). */
 data class PodSetupEdit(val name: String, val settings: DraftSettings, val cubeId: String? = null, val revision: Long = 0,
@@ -163,7 +166,7 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
     /** Build undo for the open pod's current attempt; survives tab switches, not restarts. */
     private var buildHistory by mutableStateOf<PodBuildHistory?>(null)
     // DRF-169: a set goes to the pod by its code; the server builds its packs from its card catalog
-    val setPicker: PodSetPickerController = PodSetPickerController(setRepository, worker, post) { set, target ->
+    val setPicker: PodSetPickerController = PodSetPickerController(setRepository, worker, post, ::choosePool) { set, target ->
         // DRF-177: the form stays in the mode it shows (mixed packs or one set) when a set is chosen
         val mixing = formPacks()?.second?.let(::packMixing)
         state = state.copy(sourcePreview = null, sourceHint = null, packMixing = mixing ?: state.packMixing)
@@ -173,7 +176,7 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
     }
     /** The open form's settings and pack grid (DRF-177), read row by row and normalized; null when its source isn't a set. */
     private fun formPacks(): Pair<DraftSettings, List<String>>? {
-        state.creating?.let { draft -> return draft.packs.takeIf { it.isNotEmpty() }?.let { draft.settings to it } }
+        state.creating?.let { draft -> return draft.formPacks.takeIf { it.isNotEmpty() }?.let { draft.settings to it } }
         val detail = state.detail?.takeIf { it.phase == PodPhase.SETUP } ?: return null
         val edit = state.setup
         val settings = edit?.settings ?: detail.settings
@@ -196,19 +199,44 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         val (settings, packs) = formPacks() ?: return
         val next = target.apply(packs, settings, set.code)
         AppLog.info("pods", "Pack grid: ${target.label(settings)} -> ${set.code}: $packs -> $next")
-        state.creating?.let { draft ->
-            state = state.copy(creating = draft.copy(cubeId = null, set = PodSetChoice(next.first(), setName(next.first())),
-                packSets = next.takeIf { PodPackGrid.mixed(it) }.orEmpty()))
-            return
-        }
+        state.creating?.let { draft -> state = state.copy(creating = draft.withPacks(next)); return }
         editSetup(packSets = next)
+    }
+    /** New pod's form with its settings' pack grid or pool [packs]; a pod of sets only once every pack has one (DRF-198). */
+    private fun NewPodDraft.withPacks(packs: List<String>, settings: DraftSettings = this.settings): NewPodDraft {
+        val next = if (packs.isEmpty()) packs else PodPackGrid.normalize(packs, settings)
+        val first = next.firstOrNull()?.takeIf { "" !in next }
+        return copy(settings = settings, mode = settings.mode, cubeId = null, set = first?.let { PodSetChoice(it, setName(it)) },
+            packSets = next.takeIf { PodPackGrid.mixed(it) }.orEmpty())
+    }
+    /** DRF-344: switches the open form between chaos and one set for every pack: the pool starts with the sets the form
+     * has, and the pool's first set fills every pack again. */
+    fun toggleChaos(mixing: Boolean = false) {
+        val (settings, packs) = formPacks() ?: return
+        if (state.uncertain || PodPackGrid.rows(settings) == null) return
+        val next = settings.copy(chaos = !settings.chaos)
+        val sets = packs.filter { it.isNotEmpty() }.distinct().let { if (next.chaos) it else it.take(1) }
+        AppLog.info("pods", "Chaos ${if (next.chaos) "on" else "off"}: $packs -> $sets${if (mixing) ", mixed packs" else ""}")
+        state = state.copy(packMixing = mixing)
+        state.creating?.let { draft -> state = state.copy(creating = draft.withPacks(sets, next)); return }
+        editSetup(settings = next, packSets = sets)
+    }
+    /** DRF-344: the chaos pool chosen in the set list. */
+    private fun choosePool(sets: List<PodSetChoice>) {
+        val (settings, packs) = formPacks() ?: return
+        if (!settings.chaos || sets.isEmpty()) return
+        val pool = sets.map { it.code }
+        AppLog.info("pods", "Chaos pool: $packs -> $pool")
+        state.creating?.let { draft -> state = state.copy(creating = draft.withPacks(pool)); return }
+        editSetup(packSets = pool)
     }
     /** Whether the open form shows mixed packs (DRF-177): as toggled, else while its pack grid mixes sets. */
     fun packMixing(packs: List<String>): Boolean = state.packMixing ?: PodPackGrid.mixed(packs)
     /** DRF-177: switches the open form between one set for every pack and mixed packs (the pack grid). Only the form
-     * changes: the pod's packs stay as they are until a set is chosen. */
+     * changes: the pod's packs stay as they are until a set is chosen. In chaos it switches to mixed packs (DRF-344). */
     fun togglePackMixing() {
-        val packs = formPacks()?.second ?: return
+        val (settings, packs) = formPacks() ?: return
+        if (settings.chaos) { toggleChaos(mixing = true); return }
         val mixing = !packMixing(packs)
         AppLog.info("pods", "Pack grid: ${if (mixing) "mixed packs" else "one set"} (packs $packs)")
         state = state.copy(packMixing = mixing)
@@ -339,22 +367,27 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
     fun reroll() = newName(suggest())
     fun newCube(id: String) {
         setPicker.dismiss()
-        state = state.copy(sourcePreview = null, sourceHint = null, creating = state.creating?.copy(cubeId = id, set = null, packSets = emptyList()))
+        state = state.copy(sourcePreview = null, sourceHint = null, creating = state.creating?.let {
+            it.copy(cubeId = id, set = null, packSets = emptyList(), settings = it.settings.copy(chaos = false)) })
     }
+    /** The source button: the Source dialog, or in chaos the set list as the pool (DRF-344). */
     fun chooseSet() {
         if (state.creating != null || state.detail?.phase == PodPhase.SETUP) {
             state = state.copy(sourcePreview = null, sourceHint = null)
+            formPacks()?.let { (settings, packs) -> if (settings.chaos) { setPicker.openPool(packs); return } }
             loadCubes(); setPicker.open()
         }
     }
     /** The open form's preset contents: the New pod form, or the setup form of a pod still in setup. */
     private fun presetForm(): PodPresetForm? {
         fun cubeName(id: String?) = state.cubes.firstOrNull { it.id == id }?.name
-        // DRF-032, DRF-177: a set preset keeps the pack grid
+        // DRF-032, DRF-177: a set preset keeps the pack grid, or the chaos pool (DRF-344); one with a pack still without a
+        // set has no source to keep
         formPacks()?.let { (settings, packs) ->
+            if ("" in packs) return PodPresetForm(settings.copy(chaos = false))
             val first = packs.first()
             return PodPresetForm(settings, setCode = first, setName = setName(first),
-                sourceName = if (PodPackGrid.mixed(packs)) podMixedSetsName(packs) else setName(first),
+                sourceName = if (settings.chaos) chaosLabel(packs.size) else if (PodPackGrid.mixed(packs)) podMixedSetsName(packs) else setName(first),
                 packSets = packs.takeIf { PodPackGrid.mixed(it) }.orEmpty())
         }
         state.creating?.let { draft ->
@@ -373,17 +406,18 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
      * pod's Game settings stay as they are: a preset holds draft settings (DRF-032). */
     fun applyPreset(preset: PodPreset) {
         val current = state.creating?.settings ?: state.setup?.settings ?: state.detail?.settings
-        val settings = preset.settings.copy(gameSettings = current?.gameSettings ?: preset.settings.gameSettings)
+        // A preset saved without a source keeps the source already chosen, a chaos pool included.
+        val keep = preset.cubeId == null && preset.setCode == null
+        val settings = preset.settings.copy(gameSettings = current?.gameSettings ?: preset.settings.gameSettings).let {
+            if (keep) it.chaos(current?.chaos == true, current?.noRepeats == true) else it.chaos(it.chaos && preset.setCode != null, it.noRepeats) }
         val cube = preset.cubeId?.takeUnless { preset.cubeMissing }
         val draft = state.creating
         if (draft != null) {
             setPicker.dismiss()
-            // A preset saved without a source keeps the source already chosen.
-            val keep = preset.cubeId == null && preset.setCode == null
             state = state.copy(sourcePreview = null, sourceHint = null, error = null, notice = null,
-                creating = draft.copy(settings = settings, mode = settings.mode, cubeId = if (keep) draft.cubeId else cube,
-                    set = if (keep) draft.set else null, packSets = if (keep) draft.packSets.let {
-                        if (it.isEmpty()) it else PodPackGrid.normalize(it, settings) } else emptyList()))
+                creating = if (keep && draft.cubeId == null) draft.withPacks(draft.packs, settings)
+                    else draft.copy(settings = settings, mode = settings.mode, cubeId = if (keep) draft.cubeId else cube,
+                        set = null, packSets = emptyList()))
         } else {
             if (state.detail?.phase != PodPhase.SETUP || state.uncertain) return
             setPicker.dismiss()
@@ -413,9 +447,8 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
     fun newSettings(change: (DraftSettings) -> DraftSettings) {
         state.creating?.let { draft -> val settings = change(draft.settings)
             // DRF-179: the pack grid follows the settings
-            val packs = draft.packSets.takeIf { it.isNotEmpty() }?.let { PodPackGrid.normalize(it, settings) }
-            state = state.copy(creating = draft.copy(settings = settings, mode = settings.mode,
-                packSets = packs?.takeIf { PodPackGrid.mixed(it) }.orEmpty())) }
+            state = state.copy(creating = if (draft.cubeId != null) draft.copy(settings = settings, mode = settings.mode)
+                else draft.withPacks(draft.packs, settings)) }
     }
     fun chooseCube(id: String) {
         if (state.creating != null) newCube(id) else {
@@ -454,7 +487,8 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         val detail = state.detail?.takeIf { it.phase == PodPhase.SETUP } ?: return
         val base = accepted ?: detail
         val old = state.setup ?: PodSetupEdit(base.name, base.settings)
-        val nextSettings = settings ?: old.settings
+        // Chaos is for sets only (DRF-344)
+        val nextSettings = (settings ?: old.settings).let { if (cubeId != null) it.copy(chaos = false) else it }
         // A new source replaces an edited pack grid; new settings resize it (DRF-179)
         val packs = when {
             packSets != null -> packSets

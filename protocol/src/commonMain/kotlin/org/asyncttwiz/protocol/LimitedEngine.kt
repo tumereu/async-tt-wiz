@@ -231,7 +231,7 @@ object LimitedEngine {
         startFromSet(players, SetPackSources.of(set), settings, seed)
 
     /**
-     * Set boosters from the pack grid (DRF-177): each pack from its cell's set ([PodPackGrid.packSets]); Rotisserie
+     * Set boosters from the pack grid (DRF-177): each pack from its cell's set ([SetPackSources.packSets]); Rotisserie
      * opens boosters of the pod's one set.
      */
     fun startFromSet(players: List<String>, sources: SetPackSources, settings: DraftSettings, seed: String): LimitedDraftState {
@@ -239,8 +239,8 @@ object LimitedEngine {
         val random = Random(seed)
         // DRF-043: random, the bot seats spread between the people
         val seating = DraftSeating.seat(players, random::sample)
-        val set = sources.first
         val material = if (settings.mode == DraftMode.ROTISSERIE) {
+            val set = sources.first
             val needed = needed(settings, players.size)
             var count = 1
             var boosters = SetBoosters.generate(set, count, seed, settings.cardsPerPack)
@@ -251,7 +251,7 @@ object LimitedEngine {
                 boosters = SetBoosters.generate(set, count, seed, settings.cardsPerPack)
             }
             listOf(boosters.flatMap { it.cards })
-        } else SetBoosters.generate(sources, PodPackGrid.packSets(sources.packs, settings, players.size), seed, settings.cardsPerPack)
+        } else SetBoosters.generate(sources, sources.packSets(settings, players.size), seed, settings.cardsPerPack)
             .map { it.cards }
         return deal(seating, settings, material, random)
     }

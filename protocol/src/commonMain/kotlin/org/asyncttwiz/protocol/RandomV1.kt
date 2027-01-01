@@ -39,6 +39,7 @@ object RandomV1 {
             "hand-pick-v1" -> "async-tt-wiz/hand-pick/v1\u0000"
             "grid-booster-v1" -> "async-tt-wiz/grid-booster/v1\u0000"
             "set-grid-v1" -> "async-tt-wiz/set-grid/v1\u0000"
+            "chaos-v1" -> "async-tt-wiz/chaos/v1\u0000"
             else -> error("Unsupported random algorithm")
         }.encodeToByteArray()
         private var counter = 0uL

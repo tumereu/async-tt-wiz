@@ -1,0 +1,1 @@
+3: When making a pod you can mix sets right away, without choosing one set first.

@@ -159,8 +159,9 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
      * every set must be one [chooseSet] takes (DRF-162: draftable, every card supported), or the whole grid is refused.
      */
     private fun chooseSets(packSets: List<String>, settings: DraftSettings): ChosenSets {
-        if (!PodPackGrid.valid(packSets)) return ChosenSets(refusal = error(400, "invalid_source"))
+        if (!PodPackGrid.valid(packSets, settings.chaos)) return ChosenSets(refusal = error(400, "invalid_source"))
         val packs = PodPackGrid.normalize(packSets, settings)
+        if (settings.chaos) return choosePool(packs, settings)
         val chosen = packs.distinct().map { code ->
             chooseSet(code).also { set -> set.refusal?.let { log("pack grid $packs refused at set $code"); return ChosenSets(refusal = it) } }
         }
@@ -172,6 +173,43 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             chosen.flatMap { it.source!!.definitions }.distinctBy { it.digest }, json.encodeToString(combined))
     }
 
+    /** A chaos pod's pool (DRF-344): every set of it must be one [chooseSet] takes, by the catalog's marks alone; the sets'
+     * cards are read when the draft starts ([dealChaos]). */
+    private fun choosePool(pool: List<String>, settings: DraftSettings): ChosenSets {
+        val catalog = ServerCatalogs.current()
+        val sets = pool.map { code ->
+            val set = catalog?.draftSet(code)
+            if (catalog == null || set == null || !set.automatum) {
+                log("chaos pool of ${pool.size} sets refused at set $code: " + if (catalog == null) "no card catalog" else if (set == null)
+                    "not a draft set of catalog ${catalog.version.checksum}" else "Automatum can't play ${set.unsupported.size} cards its packs can hold")
+                return ChosenSets(refusal = if (set == null) error(404, "set_not_found") else error(409, "automatum_unsupported"))
+            }
+            set
+        }
+        log("chaos pool for ${settings.mode}: $pool, no repeats ${settings.noRepeats}")
+        return ChosenSets(SetPackSources(pool, emptyList(), sets.map { PodPoolSet(it.code, it.name, catalog!!.catalog.recipe[it.code]?.name) }),
+            support = sets.firstOrNull()?.let { json.encodeToString(catalog!!.support(it)) })
+    }
+
+    /**
+     * DRF-345, DRF-346: a chaos draft's packs for [players] seats: [pod]'s pool with the set of every pack drawn from [seed],
+     * and the cards of the sets drawn; refused when the catalog no longer has one of them to draft.
+     */
+    private fun dealChaos(pod: UUID?, pool: SetPackSources, settings: DraftSettings, players: Int, seed: String): ChosenSets {
+        val dealt = ChaosPacks.deal(pool.packs, settings, players, seed)
+        val chosen = dealt.distinct().map { code ->
+            chooseSet(code).also { set -> set.refusal?.let { log("pod $pod chaos start refused at set $code"); return ChosenSets(refusal = it) } }
+        }
+        log("pod $pod chaos: ${dealt.size} packs for $players seats from a pool of ${pool.packs.size} sets, no repeats " +
+            "${ChaosPacks.noRepeats(settings, pool.packs.size)} (chosen ${settings.noRepeats}): $dealt")
+        return ChosenSets(pool.copy(sets = chosen.map { it.source!!.snapshot }, dealt = dealt),
+            chosen.flatMap { it.source!!.definitions }.distinctBy { it.digest })
+    }
+
+    /** Chaos is a set pod's, in a mode with a pack grid: switched off for a cube and in Rotisserie (DRF-344). */
+    private fun chaosForSets(settings: DraftSettings, set: Boolean): DraftSettings =
+        if (settings.chaos && (!set || PodPackGrid.rows(settings) == null)) settings.copy(chaos = false) else settings
+
     /** [sources] resized to [settings] (DRF-179): the grid cut or carried on, sets no pack names any more dropped. */
     private fun resized(sources: SetPackSources, settings: DraftSettings): SetPackSources {
         val packs = PodPackGrid.normalize(sources.packs, settings)
@@ -179,9 +217,10 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
     }
 
     /** The pod's set source [sources] stored on [row], with its name and Automatum [support] (null: unchanged). A pod
-     * of one set is named by it; a mixed grid by its sets' names in the order its packs first name them. */
+     * of one set is named by it; a mixed grid by its sets' names in the order its packs first name them; a chaos pod by
+     * the size of its pool. */
     private fun storeSetSource(row: PodRecord, sources: SetPackSources, support: String?) {
-        row.sourceName = sources.packs.distinct().joinToString(", ") { sources.set(it).setName }
+        row.sourceName = setLabel(sources)
         row.sourceSnapshot = encodedSet(sources); row.sourceMaybe = null
         support?.let { row.automatumSupport = it }
     }
@@ -262,7 +301,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
                 snapshot(sql, owner, cube, catalog) ?: return@business error(404, "cube_not_found") }
             // I-D51/I-D52: a cube Automatum can't play fully (as the owner's device worked it out) can't start a pod.
             if (snapshot?.unsupported == true) return@business error(409, "automatum_unsupported")
-            val requested = input.settings ?: DraftSettings.defaults(input.mode)
+            val requested = chaosForSets(input.settings ?: DraftSettings.defaults(input.mode), input.cubeId == null)
             // DRF-162, DRF-177: every set of the pack grid comes from the card catalog, refused by its marks
             val sets = (input.packSets ?: input.setCode?.let(::listOf))?.let { packs ->
                 chooseSets(packs, requested).also { chosen -> chosen.refusal?.let { return@business it } } }
@@ -297,12 +336,16 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
                 val catalog = ServerCatalogs.current() ?: return@mutate error(503, "catalog_unavailable")
                 snapshot(sql, owner, cube, catalog) ?: return@mutate error(404, "cube_not_found") }
             if (snapshot?.unsupported == true) return@mutate error(409, "automatum_unsupported")
-            val next = input.settings ?: settings(row)
-            val sets = (input.packSets ?: input.setCode?.let(::listOf))?.let { packs ->
+            val before = settings(row)
+            val set = input.cubeId == null && (input.setCode != null || input.packSets != null || isSetSource(row))
+            val next = chaosForSets(input.settings ?: before, set)
+            // DRF-344: switching chaos on or off turns the pack grid into a pool, or back; the catalog gives the sets again
+            val switched = if (set && next.chaos != before.chaos) setSource(row)?.packs else null
+            val sets = (input.packSets ?: input.setCode?.let(::listOf) ?: switched)?.let { packs ->
                 chooseSets(packs, next).also { chosen -> chosen.refusal?.let { return@mutate it } } }
             input.name?.let { row.name = it }
-            input.settings?.let { requested ->
-                val settings = withLibrarian(requested) ?: return@mutate error(400, "librarian_definition_unavailable")
+            if (input.settings != null || next != before) {
+                val settings = withLibrarian(next) ?: return@mutate error(400, "librarian_definition_unavailable")
                 storeLibrarian(sql, settings)
                 row.settings = encoded(settings)
             }
@@ -311,7 +354,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
                 row.automatumSupport = it.support }
             sets?.let { storeDefinitions(sql, it.definitions); storeSetSource(row, it.sources!!, it.support) }
             // DRF-179: new settings resize the pod's pack grid
-            if (snapshot == null && sets == null && input.settings != null) setSource(row)?.let { current ->
+            if (snapshot == null && sets == null && input.settings != null && !next.chaos) setSource(row)?.let { current ->
                 val resized = resized(current, next)
                 if (resized != current) {
                     log("pod ${row.id} pack grid resized for ${next.mode}: ${current.packs} -> ${resized.packs}")
@@ -505,21 +548,25 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
         if (settings.librarians > 0 && settings.librarianDefinition == null) return error(400, "librarian_definition_unavailable")
         unsupported(row)?.let { return it }
         if (!supply(row, players.size).sufficient) return error(409, "insufficient_supply")
+        val seed = RandomV1.encodeSeed(ByteArray(32).also(random::nextBytes))
+        // DRF-345: a chaos pod's packs get their sets now, before anything is changed
+        val chaos = if (settings.chaos) setSource(row)?.let { pool -> dealChaos(row.id, pool, settings, players.size, seed) } else null
+        chaos?.refusal?.let { return it }
         row.autoStart = false; row.autoStartOffReason = null; row.autoStartOffAccount = null
         if (settings.bots > 0) log("pod ${row.id} starts ${settings.mode} with ${humans.size} members and ${settings.bots} bot seats")
-        val seed = RandomV1.encodeSeed(ByteArray(32).also(random::nextBytes))
         row.draftAttemptId = UUID.randomUUID()
         sql.update(INVITE).set(INVITE.STATE, "LAPSED").where(INVITE.POD_ID.eq(row.id)).and(INVITE.STATE.eq("PENDING")).execute()
         // DRF-239: a new attempt starts with no picks seen
         sql.update(MEMBER).set(MEMBER.BUILD, encoded(PodDeckRules.initialBuild(settings.sideboardLimit))).set(MEMBER.PICKS_SEEN, 0)
             .where(MEMBER.POD_ID.eq(row.id)).execute()
         // DRF-179: each pack from its cell's set (the stored grid is normalized; cells past its end take its last set)
-        val set = setSource(row)?.let { resized(it, settings) }
-        set?.let { log("pod ${row.id} starts ${settings.mode} for ${players.size} players from pack grid ${PodPackGrid.cells(it.packs, settings)}") }
+        val set = if (chaos != null) chaos.sources else setSource(row)?.let { resized(it, settings) }
+        if (chaos != null) { storeDefinitions(sql, chaos.definitions); row.sourceSnapshot = encodedSet(set!!.copy(sets = emptyList())) }
+        else set?.let { log("pod ${row.id} starts ${settings.mode} for ${players.size} players from pack grid ${PodPackGrid.cells(it.packs, settings)}") }
         if (settings.mode == DraftMode.ARENA) {
             val next = if (set == null) ArenaEngine.start(players, ArenaEngine.cubeCards(cube, cubeRarities(sql, cube)), settings, seed, cube = true)
                 else ArenaEngine.start(players, arenaSetCards(set), settings, seed, cube = false,
-                    pickSets = PodPackGrid.packSets(set.packs, settings, players.size))
+                    pickSets = set.packSets(settings, players.size))
             logArena(row, null, next, "start for ${players.size} players from ${if (set == null) "a cube of ${cube.sumOf { it.quantity }} copies" else
                 "sets ${set.packs}"}: ${next.arena?.cards?.size} cards, ${ArenaEngine.counts(next.arena?.cards.orEmpty())}")
             advance(sql, row, null, next)
@@ -542,7 +589,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
         } else {
             val digests = librarianDigests(sql, (cube.map { it.definition } + set?.sets.orEmpty().flatMap { it.cards }.map { it.definition }).toSet())
             val next = if (set == null) DraftEngine.start(players, cube.map { it.copy(librarian = it.definition in digests) }, settings, seed) else
-                DraftEngine.startWithPacks(players, SetBoosters.generate(set, PodPackGrid.packSets(set.packs, settings, players.size), seed,
+                DraftEngine.startWithPacks(players, SetBoosters.generate(set, set.packSets(settings, players.size), seed,
                     settings.cardsPerPack).map { pack -> pack.cards.map { it.copy(librarian = it.definition in digests) } }, settings, seed)
             seated(row, settings, next.seating)
             advance(sql, row, null, next)
@@ -1269,6 +1316,8 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
     /** DRF-285: the cards of each rarity an Arena pod's source holds, for its setup summary; null when not worked out. */
     private fun arenaCounts(sql: DSLContext, row: PodRecord): ArenaCounts? = runCatching {
         val set = setSource(row)
+        // A chaos pool's cards are read only once packs are dealt from it: nothing is worked out for its summary
+        if (set != null && set.pool.isNotEmpty()) return@runCatching null
         if (set == null) ArenaEngine.counts(ArenaEngine.cubeCards(source(row), cubeRarities(sql, source(row))))
         else ArenaEngine.counts(arenaSetCards(set))
     }.onFailure { log("pod ${row.id} Arena counts failed: $it") }.getOrNull()
@@ -1633,16 +1682,16 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
         val set = setSource(row)
         return if (set == null) PodSource(row.sourceName, cube.sumOf { it.quantity.toLong() },
             maybeCopies = maybe(row).sumOf { it.quantity.toLong() }, label = row.sourceName.orEmpty()) else
-            PodSource(kind = PodSourceKind.SET, setCode = set.first.setCode, setName = set.first.setName,
-                boosterKind = if (set.sets.any { it.recipe == null }) SetBoosterKind.APPROXIMATE else SetBoosterKind.RECIPE_BASED,
-                boosterName = set.first.recipe?.name, packSets = set.packs, botRatings = botRatings(set) != null,
-                label = setLabel(set), packSetNames = set.packs.map { set.set(it).setName })
+            PodSource(kind = PodSourceKind.SET, setCode = set.packs.first(), setName = set.name(set.packs.first()),
+                boosterKind = if (set.packs.any { set.recipe(it) == null }) SetBoosterKind.APPROXIMATE else SetBoosterKind.RECIPE_BASED,
+                boosterName = set.recipe(set.packs.first()), packSets = set.packs, botRatings = botRatings(set) != null,
+                label = setLabel(set), packSetNames = set.packs.map(set::name))
     }
 
     /** Owner, 2026-12-04: what [set] drafts in words: its sets' names, distinct, in pack order, joined with ", " (as
-     * [storeSetSource] names the pod's source, which pod invitations tell). */
-    private fun setLabel(set: SetPackSources) = set.packs.distinct().joinToString(", ") { set.set(it).setName }
-
+     * [storeSetSource] names the pod's source, which pod invitations tell); a chaos pod its pool's size (DRF-344). */
+    private fun setLabel(set: SetPackSources) = if (set.pool.isNotEmpty()) chaosLabel(set.pool.size)
+        else set.packs.distinct().joinToString(", ", transform = set::name)
 
     private fun detail(sql: DSLContext, row: PodRecord, owner: UUID, status: Int = 200,
         members: List<org.asyncttwiz.server.generated.tables.records.PodMemberRecord> = members(sql, row.id)): Result {

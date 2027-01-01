@@ -36,7 +36,10 @@ internal object Frf {
     val PREVENT_THEN_DEALS_THAT_MUCH =
         Regex("""(Prevent all [^.]+\.) (If damage is prevented this way, (?:(you may have) (.+?) deal|(.+?) deals) that much damage to (any target|target [^.]+)\.)""")
     // frf chunk 10h: Brutal Hordechief: "Creatures your opponents control block this turn if able, and you choose how those creatures block."
-    val CREATURES_BLOCK_THIS_TURN_IF_ABLE = Regex("""(Creatures .+?) block this turn if able(, and you choose how those creatures block)?\.""")
+    // m13 chunk 02a: Predatory Rampage: "Each creature your opponents control blocks this turn if able."
+    val CREATURES_BLOCK_THIS_TURN_IF_ABLE = Regex("""(Creatures .+?|[Ee]ach .+?) blocks? this turn if able(, and you choose how those creatures block)?\.""")
+    // m13 chunk 02a: Odric, Master Tactician: "you choose which creatures block this combat and how those creatures block."
+    val YOU_CHOOSE_WHICH_CREATURES_BLOCK = Regex("""[Yy]ou choose which creatures block this (combat|turn) and how those creatures block\.""")
 }
 
 internal object FrfPhrases {

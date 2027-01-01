@@ -100,6 +100,35 @@ class EngineCardPlaysTest {
         assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Ever), CardPlays.legacy("Can't activate that: only once", false))
     }
 
+    private val warden = Cards.invent("Plays Warden", "{2}{W}", "Creature — Dwarf",
+        "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.", "2/2")
+    private val blade = Cards.invent("Plays Sabre", "{2}", "Artifact — Equipment", "Equipped creature gets +1/+0.\nEquip {2}")
+    private val axe = Cards.invent("Plays Axe", "{2}", "Artifact — Equipment", "Equipped creature gets +2/+0.\nEquip—Discard a card.")
+
+    // TBL-257, TBL-124, TBL-123, CR 118.9b (owner, 2026-12-31): an equip that may be paid with {0} is two rows, its own cost first, each going out
+    // for its cost without a question; one that can't be paid is greyed with why; without such an effect it is one row
+    @Test fun aFreeCostIsARowOfItsOwn() {
+        val (sword) = table.put(alice, Zone.Battlefield, blade)
+        val (hook) = table.put(alice, Zone.Battlefield, axe)
+        assertEquals(listOf("Equip"), table.plays().of(sword).map { it.text })
+        table.put(alice, Zone.Battlefield, warden)
+        assertEquals(listOf(Triple("Equip {2}", false, CardPlay.Refusal.Mana), Triple("Equip {0}", true, null)),
+            table.plays().of(sword).map { Triple(it.text, it.legal, it.refusal) })
+        assertEquals(listOf("Equip—Discard" to CardPlay.Refusal.CostObjects("discard"), "Equip {0}" to null),
+            table.plays().of(hook).map { it.text to it.refusal })
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain")
+        val state = table.state()
+        val rows = table.plays(state).of(sword)
+        assertTrue(rows.all { it.legal }, "$rows")
+        for ((row, pays) in rows.zip(listOf(true, false))) {
+            val flow = start(state, assertNotNull(row.input))
+            val target = assertIs<Decision.Targets>(flow.pending, "${row.text}: no cost asked")
+            val aimed = flow.answer(Answer.Targets(listOf(target.options.first())))
+            assertEquals(pays, aimed.pending is Decision.ManaPayment, row.text)
+            if (!pays) assertEquals(1, aimed.state.stack.size, "on the Stack, nothing paid")
+        }
+    }
+
     // TBL-126 (CR 602.2): an ability with a cost to pay opens the cast panel's payment, and the activation goes out
     // with the suggested payment
     @Test fun activatingAsksThePayment() {

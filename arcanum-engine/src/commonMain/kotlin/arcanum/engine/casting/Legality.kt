@@ -16,6 +16,7 @@ import arcanum.api.isManaAbility
 import arcanum.engine.input.CastWay
 import arcanum.engine.input.Permission
 import arcanum.engine.mana.Mana
+import arcanum.engine.input.Input
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.castOrNone
 import arcanum.engine.state.ObjectId
@@ -964,17 +965,20 @@ internal object Legality {
 
     // ---- Activated abilities (CR 602, 606)
 
-    /** Why [player] can't activate [instance] of [source] now, or null (CR 602.2, 602.5, 605.3a, 606.3). */
-    fun cantActivate(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance): String? {
+    /** Why [player] can't activate [instance] of [source] now, or null (CR 602.2, 602.5, 605.3a, 606.3); [paying]: for that cost ([Input.Activate.paying]). */
+    fun cantActivate(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance, paying: arcanum.api.Cost? = null): String? {
         val ability = instance.ability
+        // CR 118.9: the effect that let it be paid has ended, or was for an earlier one
+        if (paying != null && Plan(snap.state, Casting.activating(snap.state, player, source, instance)).activationCosts().none { it.parts == paying.parts })
+            return "it can't be activated for that cost now (CR 118.9)"
         if (ability is Ability.SpecialAction) return cantTakeSpecialAction(snap, player, source, instance, ability)
         ability as? Ability.Activated ?: return "not an activated ability"
         if (!hasPriority(snap, player)) return "$player doesn't have priority"
         // Prod faults 2VLVQG, NNJWE3, S2AJML (2026-11-26): what stops it, not a list of what might
         // ogw fix 10, CR 601.2g, 602.2b, 119.4: where its cost asks mana, the mana abilities that pay it may make them gain the life it asks first
-        val mayGain = { if (Mana.activationMana(snap, player, source, instance, printedMana(ability.cost)) == null) snap.state.player(player).life else Mana.lifeReach(snap, player) }
-        if (!Mana.canActivate(snap, player, source, instance, life = mayGain) && !forAnotherCost(snap, player, source, instance))
-            return Mana.cantActivate(snap, player, source, instance) ?: "it can't be activated now (zone, cost, condition or who may activate)"
+        val mayGain = { if (Mana.activationMana(snap, player, source, instance, printedMana(paying ?: ability.cost)) == null) snap.state.player(player).life else Mana.lifeReach(snap, player) }
+        if (!Mana.canActivate(snap, player, source, instance, paying, life = mayGain) && (paying != null || !forAnotherCost(snap, player, source, instance)))
+            return Mana.cantActivate(snap, player, source, instance, paying) ?: "it can't be activated now (zone, cost, condition or who may activate)"
         val loyalty = ability.cost.parts.any { it is CostPart.Loyalty }
         // CR 606.3: loyalty abilities as a sorcery, once each turn per permanent
         // fra: "you may activate loyalty abilities of … any time you could cast an instant" (still once each turn)
@@ -1005,6 +1009,24 @@ internal object Legality {
     /** The mana [cost] asks as it is written, null when none. */
     private fun printedMana(cost: arcanum.api.Cost): arcanum.api.ManaCost? =
         cost.parts.filterIsInstance<CostPart.Mana>().flatMap { it.cost.symbols }.takeIf { it.isNotEmpty() }?.let { arcanum.api.ManaCost(it) }
+
+    /**
+     * [player]'s activations of [ability] of [source], legal now or not: one for each cost it may be paid with, its own first ([Input.Activate.paying]), where
+     * one that may be paid rather than its own is free ("You may pay {0} rather than pay the equip cost", CR 118.9b); else the one, which asks
+     * which cost is paid where there are several (CR 601.2b).
+     */
+    fun activations(snap: Snapshot, player: PlayerId, source: ObjectId, ability: AbilityOrigin): List<Input.Activate> {
+        val plain = Input.Activate(player, source, ability)
+        if (!hasRule(snap, player) { it is Mechanic.AbilityAlternativeCost && free(it.cost) }) return listOf(plain)
+        val instance = instance(snap, source, ability) ?: return listOf(plain)
+        val plan = Plan(snap.state, Casting.activating(snap.state, player, source, instance))
+        val costs = plan.activationCosts()
+        return if (costs.size < 2 || plan.alternativeCosts().none(::free)) listOf(plain) else costs.map { plain.copy(paying = it) }
+    }
+
+    /** Whether nothing is paid for [cost]: {0} (CR 118.5). */
+    private fun free(cost: arcanum.api.Cost): Boolean = cost.parts.all { part ->
+        part is CostPart.Mana && part.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } }
 
     /** cr 41, CR 118.9, 602.2b: whether [player] could activate [instance] of [source] for a cost they may pay rather than its own ([Mechanic.AbilityAlternativeCost]:
      * "You may pay {0} rather than pay the equip cost"), which is all that need be payable. */

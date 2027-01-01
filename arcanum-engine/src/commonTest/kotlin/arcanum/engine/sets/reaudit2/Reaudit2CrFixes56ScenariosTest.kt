@@ -157,6 +157,56 @@ class Reaudit2CrFixes56ScenariosTest {
         assertTrue(Engine.options(state, alice.id).none { it is Input.Activate && it.source == card(blade) }, "no mana left, and only the first equip may be free")
     }
 
+    /** Alice's activations of [name]'s first ability as [Engine.options] lists them now. */
+    private fun Scenario.payable(name: String) = Engine.options(state, alice.id).filterIsInstance<Input.Activate>().filter { it.source == card(name) }
+
+    /** Alice's activations of [name]'s only ability, each cost its own ([arcanum.engine.CastScreen.activations]). */
+    private fun Scenario.each(name: String): List<Input.Activate> {
+        val ability = view()[card(name)]!!.characteristics!!.abilities.single { it.ability is arcanum.api.Ability.Activated }
+        return arcanum.engine.CastScreen.activations(state, alice.id, card(name), ability.origin)
+    }
+
+    // CR 118.9b, 601.2b (owner, 2026-12-31): the free cost and the ability's own are two activations, each announced with its cost, so nothing is asked;
+    // the free one is the first equip's only, for its player alone
+    @Test
+    fun eachCostIsAnActivationOfItsOwn() = listOf(true, false).forEach { free ->
+        scenario(players = 3) {
+            alice.battlefield(warden, blade, bear, "Island", "Island")
+            val (own, zero) = payable(blade).also { assertEquals(2, it.size) }
+            assertEquals(each(blade), listOf(own, zero))
+            perform(if (free) zero else own)
+            answer(Answer.Targets(listOf(target(bear))))
+            if (!free) answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            assertNull(pending, "no cost asked")
+            playOut()
+            assertEquals(target(bear), state.objOrThrow(card(blade)).attachedTo)
+            expect { "Island".tapped shouldBe !free }
+            assertEquals(if (free) listOf(own.copy(paying = null)) else emptyList(), payable(blade), "the second equip has its own cost only")
+            assertFailsWith<IllegalArgumentException> { perform(zero) }
+        }
+    }
+
+    // CR 118.3, 118.9b: each only while its own cost can be paid; both are still named, so a host can grey the other
+    @Test
+    fun anActivationWhoseCostCantBePaidIsntListed() = listOf(axe, blade).forEach { equipment ->
+        scenario(players = 3) {
+            alice.battlefield(warden, equipment)
+            val (own, zero) = each(equipment)
+            assertEquals(listOf(zero), payable(equipment))
+            assertNull(arcanum.engine.CastScreen.refusal(state, zero))
+            assertTrue(arcanum.engine.CastScreen.refusal(state, own) != null || arcanum.engine.CastScreen.leftOut(state, own) != null, "$equipment: why not")
+        }
+    }
+
+    // CR 118.9: only where such an effect is its player's; no effect, or another player's, leaves the one activation, which names no cost
+    @Test
+    fun withoutAFreeCostThereIsOneActivation() = scenario(players = 3) {
+        alice.battlefield(blade, bear, "Island", "Island")
+        bob.battlefield(warden)
+        assertEquals(listOf<arcanum.api.Cost?>(null), payable(blade).map { it.paying })
+        assertEquals(each(blade), payable(blade))
+    }
+
     // ---- 4. New targets beside unchanged ones that are illegal by now
 
     private val summons = Cards.invent("Rival Summons C56", "{3}{R}", "Sorcery",

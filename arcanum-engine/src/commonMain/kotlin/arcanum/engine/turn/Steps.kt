@@ -471,6 +471,7 @@ internal object Steps {
             controlNext = waiting, controlled = taken.lastOrNull(), controlledBefore = taken.dropLast(1),
             orderFrom = if (extra != null) orderFrom else null,
             upkeeps = s.turn.upkeeps,
+            turnsBegun = s.turn.turnsBegunWith(next, number, s.players.map { it.id }),
         )
         // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order, or an extra turn of theirs)
         val passedOver = (leftExtra + if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()).distinct()

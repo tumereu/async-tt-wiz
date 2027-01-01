@@ -815,6 +815,39 @@ class HandWrittenEffectsTest {
         }
     }
 
+    // ths fixes 2, CR 611.2c: of one effect about each creature, the part that changes characteristics is about those there as it begins, the other a rule
+    // about whatever is a creature by then
+    @Test
+    fun theSetOfEachPartIsDeterminedOnItsOwn() = scenario {
+        /** "Until their controllers' next untap steps have ended, creatures have flying and don't untap." */
+        val creatures = Objects.Each(creature)
+        val card = spell("Test Hanging Frost", Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Flying)), Mechanic.DoesntUntap), Affected.Objects(creatures),
+            Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(creatures))).step())
+        val late = spell("Test Late Arrival", Effect.Move(Objects.Each(ObjectFilter.And(listOf(creature, ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+            arcanum.api.Destination(Zone.Battlefield, tapped = true)).step())
+        alice.hand(card, late, "Tinkered Mite")
+        listOf(alice, bob).forEach { it.library("Forest", "Forest", "Forest") }
+        bob.battlefield("Elvish Seer", tapped = true)
+        alice.castsWithoutCosts(card)
+        resolve()
+        alice.castsWithoutCosts(late)
+        resolve()
+        expect {
+            "Elvish Seer" hasKeyword arcanum.api.Keyword.Flying
+            "Tinkered Mite" lacksKeyword arcanum.api.Keyword.Flying
+            "Tinkered Mite".tapped shouldBe true
+        }
+        advanceTo(TurnStep.PrecombatMain, turn = 2)
+        expect {
+            "Elvish Seer".tapped shouldBe true
+            "Elvish Seer" lacksKeyword arcanum.api.Keyword.Flying
+        }
+        advanceTo(TurnStep.PrecombatMain, turn = 3)
+        expect { "Tinkered Mite".tapped shouldBe true }
+        advanceTo(TurnStep.PrecombatMain, turn = 5)
+        expect { "Tinkered Mite".tapped shouldBe false }
+    }
+
     // CR 603.7: a delayed trigger triggers at the next end step
     @Test
     fun delayedTriggerAtTheNextEndStep() = scenario {

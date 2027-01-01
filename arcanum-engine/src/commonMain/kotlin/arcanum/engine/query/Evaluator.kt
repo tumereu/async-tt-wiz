@@ -1262,11 +1262,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     fun value(value: Value): Int = when (value) {
         is Value.Fixed -> value.value
-        // spm: the turns that player has had this game, this one included: worked out from the number of the latest turn they began,
-        // players taking turns in order from turn 1 (extra turns aren't counted apart)
-        is Value.TurnsTaken -> players(value.players).firstOrNull()?.let { p ->
-            ((state.turn.turnStarted[p] ?: 0) + state.players.size - 1) / state.players.size
-        } ?: 0
+        // spm: the turns that player has had this game, this one included; m13 chunk 07: those they actually began (CR 500.7, 500.11)
+        is Value.TurnsTaken -> players(value.players).firstOrNull()?.let { state.turn.turnsBegunBy(it, state.players.size) } ?: 0
         // trk: counted in each player's ledger as a cast finishes (casting.Payment)
         is Value.SpellsCastThisGame -> players(value.players).sumOf { spellsCast(state.ledgers[it].orEmpty(), value.named) }
         // iko: the player's ledger counts the cards of each name they cycled (CR 702.29c)

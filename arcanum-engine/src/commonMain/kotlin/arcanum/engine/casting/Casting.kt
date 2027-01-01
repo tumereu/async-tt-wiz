@@ -50,7 +50,7 @@ internal object Casting {
         is Input.Cast -> Legality.cantCast(snap, input.player, input.card, input.way)?.let { "Can't cast that: $it" }
         is Input.Activate -> when (val instance = Legality.instance(snap, input.source, input.ability)) {
             null -> "${input.source} has no ability ${input.ability.key}"
-            else -> Legality.cantActivate(snap, input.player, input.source, instance)?.let { "Can't activate that: $it" }
+            else -> Legality.cantActivate(snap, input.player, input.source, instance, input.paying)?.let { "Can't activate that: $it" }
         }
         else -> null
     }
@@ -195,7 +195,11 @@ internal object Casting {
         val snap = recorder.snapshot()
         refusal(snap, input)?.let { throw IllegalArgumentException(it) }
         val instance = checkNotNull(Legality.instance(snap, input.source, input.ability))
-        return advance(recorder, activating(recorder.state, input.player, input.source, instance), from)
+        val begun = activating(recorder.state, input.player, input.source, instance)
+        // CR 601.2b, 118.9b: the cost announced with it
+        val said = input.paying?.let { cost -> Plan(recorder.state, begun).activationCosts().indexOfFirst { it.parts == cost.parts } }
+        return advance(recorder, if (said == null) begun else begun.copy(choices = begun.choices.copy(
+            names = begun.choices.names.with(Plan.ALTERNATIVE_CHOSEN, NamedValue.Number(said)))), from)
     }
 
     /** [player]'s activation of [instance] of [source], nothing chosen for it yet. CR 602.2a: the ability is created on the Stack (its item is added

@@ -69,7 +69,7 @@ class PassesAndUndoTest : E2e() {
             val line = game.shown!!.line
             val passes = line.filter(EngineEventText::pass)
             assertTrue(passes.size >= 4, "${player.name}: a line full of passes: ${passes.size}")
-            assertTrue(passes.any(EngineEventText::hidden), "${player.name}: a pass that led to nothing shows nowhere")
+            assertTrue(passes.any { EngineEventText.hidden(it, player.id) }, "${player.name}: a pass that led to nothing shows nowhere")
             val timeline = game.timeline.events(game, names)
             assertTrue(timeline.none { "passed" in it.description || "assumed" in it.description && "pass" in it.description },
                 "${player.name}: ${timeline.map { it.description }}")
@@ -81,7 +81,7 @@ class PassesAndUndoTest : E2e() {
                 "${player.name}: no step-only pass on the timeline: ${timeline.map { it.description }}")
             assertTrue(timeline.none { it.description.startsWith("Turn ") } && timeline.any { it.separator != null },
                 "${player.name}: turn and step changes show only as separators: ${timeline.map { it.separator?.label to it.description }}")
-            for (e in passes.filterNot(EngineEventText::hidden)) {
+            for (e in passes.filterNot { EngineEventText.hidden(it, player.id) }) {
                 val text = game.timeline.text(game, e, names)
                 assertTrue(text.isNotBlank() && "passed" !in text && "assumed" !in text, text)
             }
@@ -89,7 +89,7 @@ class PassesAndUndoTest : E2e() {
         // HIS-075: the chip Bob's playback showed each time: never a pass line
         assertTrue(chips.isNotEmpty())
         val bobGame = bob.game!!
-        for (t in chips) t.forward.lastOrNull { !EngineEventText.hidden(it) }?.let { told ->
+        for (t in chips) t.forward.lastOrNull { !EngineEventText.hidden(it, bob.id) }?.let { told ->
             assertFalse("passed" in bobGame.timeline.text(bobGame, told, names), bobGame.timeline.text(bobGame, told, names))
         }
 

@@ -381,16 +381,18 @@ internal object Resolution {
      * permanent has entered. cr 28, CR 608.3f, 707.10: for a copy of a spell too, whose token isn't its next object, so that is named to them. */
     private fun delayedAsEnters(act: Act, item: StackItem): List<(Long, ObjectId) -> Change> {
         val wanted = act.view()[item.id]?.characteristics?.abilities.orEmpty().flatMap { inst ->
-            (inst.ability as? Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.DelayedTriggerAsEnters>().map { inst.origin to it } }
+            (inst.ability as? Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.DelayedTriggerAsEnters>().map { Triple(inst.origin, inst.ability, it) } }
         if (wanted.isEmpty()) return emptyList()
         val controller = controllerOf(act, item)
         val snapshot = act.snapshot(item.id)
         // cr 49, CR 702.152b: the condition of a keyword's own ability (its cost was paid) is about that instance of the keyword
-        return wanted.filter { (origin, m) -> m.condition?.let { act.evaluator(Context(controller, item.id, origin = origin)).holds(it) } ?: true }.map { (_, m) -> { ts: Long, entered: ObjectId ->
+        return wanted.filter { (origin, _, m) -> m.condition?.let { act.evaluator(Context(controller, item.id, origin = origin)).holds(it) } ?: true }.map { (_, ability, m) -> { ts: Long, entered: ObjectId ->
             Change.DelayedTriggerAdded(arcanum.engine.state.DelayedTrigger(
                 id = arcanum.engine.state.EffectId("D$ts"), trigger = m.trigger, instructions = m.instructions, source = item.id,
                 controller = controller, timestamp = ts, createdTurn = act.state.turn.number, snapshots = listOfNotNull(snapshot),
-                names = if (item.kind is StackItemKind.SpellCopy) Bindings.EMPTY.with(arcanum.engine.query.Evaluator.SELF_AFTER, NamedValue.Objects(listOf(entered))) else Bindings.EMPTY))
+                names = if (item.kind is StackItemKind.SpellCopy) Bindings.EMPTY.with(arcanum.engine.query.Evaluator.SELF_AFTER, NamedValue.Objects(listOf(entered))) else Bindings.EMPTY,
+                // ths fixes 2, CR 603.7a
+                text = m.text ?: arcanum.engine.decision.Texts.delayedTrigger(ability, m.trigger)))
         } }
     }
 

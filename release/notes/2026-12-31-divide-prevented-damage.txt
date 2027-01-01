@@ -1,0 +1,1 @@
+3: The panel where you divide what a prevention shield prevents among several sources is titled by what you divide: "Divide 4 prevented damage".

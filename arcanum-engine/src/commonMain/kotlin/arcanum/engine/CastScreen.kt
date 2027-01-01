@@ -74,6 +74,35 @@ object CastScreen {
     fun refusal(state: GameState, input: Input, view: View? = null): String? = Perform.refusal(state, input, view)
 
     /**
+     * [player]'s activations of [ability] of [source] (special actions included) as [Engine.options] lists them, whether or not they may be begun now: one for
+     * each cost where a free one may be paid rather than its own (CR 118.9b, [Input.Activate.paying]), its own first; else the one. A host shows each
+     * as an action of its own, greyed with [leftOut]'s reason while it can't be done.
+     */
+    fun activations(state: GameState, player: arcanum.engine.state.PlayerId, source: arcanum.engine.state.ObjectId,
+        ability: arcanum.engine.view.AbilityOrigin, view: View? = null): List<Input.Activate> =
+        arcanum.engine.casting.Legality.activations(Options.snapshot(state, view), player, source, ability)
+
+    /**
+     * Which of [payment]'s costs, its own or one that may be paid instead ([arcanum.engine.decision.Decision.ManaPayment.orCosts]), [answer] paid while something
+     * resolved, [changes] being what it did: the first that all of the mana it spent pays, as the engine takes them (CR 601.2b, 118.13a). For a host's
+     * history; the payment's own cost when that mana pays none as it is (mana spent as though it were of another colour).
+     */
+    fun paidCost(payment: arcanum.engine.decision.Decision.ManaPayment, answer: arcanum.engine.decision.Answer.ManaPayment,
+        changes: List<arcanum.engine.change.Change>): arcanum.api.ManaCost {
+        if (payment.orCosts.isEmpty()) return payment.cost
+        // CR 605.3a: what its mana abilities' own costs spent was spent before the cost was paid
+        val spent = changes.filterIsInstance<arcanum.engine.change.Change.ManaPool>()
+            .lastOrNull { it.player == payment.player && arcanum.engine.change.Meaning.ManaSpent in it.meanings }
+            ?.let { paid -> paid.after.toMutableList().let { left -> paid.before.filterNot(left::remove) } }.orEmpty()
+        val payers = spent.mapIndexed { i, unit -> arcanum.engine.mana.Mana.Payer(setOf(unit.color), unit.snow, arcanum.engine.decision.ManaUse.Pool(i), unit) }
+        return (listOf(payment.cost) + payment.orCosts).firstOrNull { way ->
+            val uses = arcanum.engine.casting.Costs.movedLife(answer.uses, payment.cost, way) ?: return@firstOrNull false
+            val life = uses.filterIsInstance<arcanum.engine.decision.ManaUse.Life>().map { it.symbol }.toSet()
+            arcanum.engine.mana.Mana.assign(arcanum.engine.mana.Mana.needs(way, life), payers)?.size == payers.size
+        } ?: payment.cost
+    }
+
+    /**
      * For a host's log when [refusal] says a player "can't cast it": each rule that prohibits [input]'s player casting its card now
      * (CR 101.2), as "<source name> (<source id>)[, effect <id> <duration>], controlled by <player>: can't cast <the spells it names>", the card
      * tested as the spell it would be cast from where it is (CR 601.2a, 601.3). Empty for any other input and when none does.

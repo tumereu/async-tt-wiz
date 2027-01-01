@@ -57,6 +57,32 @@ class HandRefusalTest {
         assertEquals("You've already played a land this turn.", said(scene, second))
     }
 
+    // TBL-252, TBL-128, TBL-212, CR 116.2a (owner, 2026-12-31): a land in her graveyard she may play, with nothing else to do, that can't enter
+    @Test fun aLandThatCantEnterSaysSo() {
+        val scene = EngineScene()
+        val (buried) = scene.put(ALICE, Zone.Graveyard, EngineScene.LAND)
+        scene.put(ALICE, Zone.Battlefield, DIGGER)
+        scene.put(BOB, Zone.Battlefield, TURNKEY)
+        assertEquals(emptyList(), reported { assertEquals("It can't enter the battlefield.", said(scene, buried)) })
+    }
+
+    // ZON-129, TBL-252, CR 116.2a (owner, 2026-12-31): the Library menu's row for the top card, a land that can't enter: its Play greyed, with the reason;
+    // without such an effect it can be played
+    @Test fun aTopLandThatCantEnterIsGreyedInTheLibraryMenu() {
+        for (caged in listOf(false, true)) {
+            val scene = EngineScene()
+            val (top) = scene.put(ALICE, Zone.Library, GROVE)
+            scene.put(ALICE, Zone.Battlefield, SEER)
+            if (caged) scene.put(BOB, Zone.Battlefield, CAGE)
+            val play = scene.board(ALICE)
+            val toolkit = toolkit { play }
+            AutomatumBoards.cardPlays(play, ALICE)
+            val library = play.board.containers.single { it.zone == org.asyncttwiz.protocol.PlayZone.LIBRARY && top.card.value in it.cards }.id
+            val row = libraryTopRows(toolkit, play, library, EngineScene.NAMES, enabled = true).single().control
+            assertEquals(Triple("Play · Ash Grove", !caged, "It can't enter the battlefield.".takeIf { caged }), Triple(row.name, row.enabled, row.refused))
+        }
+    }
+
     // TBL-212, CR 117.1a: an instant while Bob holds priority in his turn
     @Test fun aCardWhileTheOtherPlayerHoldsPrioritySaysSo() {
         val scene = EngineScene(active = BOB)
@@ -116,6 +142,12 @@ class HandRefusalTest {
         val JOLT = EngineScene.Card("Ember Jolt", "{0}", "Instant", "Destroy target creature.")
         val DUO = EngineScene.Card("Ember Duo", "{0}", "Sorcery", "Destroy target creature and target artifact.")
         val RELIC = EngineScene.Card("Ember Relic", "{2}", "Artifact", "")
+        val GROVE = EngineScene.Card("Ash Grove", null, "Land Creature — Forest Dryad", "", "1", "1")
+        val SEER = EngineScene.Card("Ember Seer", "{2}", "Enchantment",
+            "You may look at the top card of your library any time.\nYou may play lands from the top of your library.")
+        val CAGE = EngineScene.Card("Ember Cage", "{1}", "Artifact", "Creature cards in graveyards and libraries can't enter the battlefield.")
+        val DIGGER = EngineScene.Card("Ember Digger", "{2}", "Enchantment", "You may play lands from your graveyard.")
+        val TURNKEY = EngineScene.Card("Ember Turnkey", "{2}", "Artifact", "Permanent cards in graveyards can't enter the battlefield.")
         val FLATS = EngineScene.Card("Ash Flats", null, "Land", "{T}: Add {R}.\nCycling {2}")
     }
 }

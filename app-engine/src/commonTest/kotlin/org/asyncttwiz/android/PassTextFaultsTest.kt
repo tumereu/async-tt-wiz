@@ -37,7 +37,7 @@ class PassTextFaultsTest {
     @Test fun aPassToANewTurnIsShownWithoutAStandInReported() {
         val newTurn = pass(bob, Change.Step(TurnState(3, bob, TurnStep.Cleanup), TurnState(4, alice, TurnStep.Untap)))
         val faults = reported {
-            assertFalse(EngineEventText.hidden(newTurn))
+            assertFalse(EngineEventText.hidden(newTurn, "alice"))
             assertEquals("Turn 4 → you", EngineEventText.of(newTurn, null, "alice", names, Departed.NONE))
             assertEquals("Turn 4 → Alice", EngineEventText.of(newTurn, null, "bob", names, Departed.NONE))
         }
@@ -48,8 +48,8 @@ class PassTextFaultsTest {
     @Test fun aPassThatLedNowhereIsHidden() {
         val newStep = pass(alice, Change.Step(TurnState(4, alice, TurnStep.Upkeep), TurnState(4, alice, TurnStep.Draw)))
         val faults = reported {
-            assertFalse(EngineEventText.hidden(newStep))
-            assertTrue(EngineEventText.hidden(pass(alice)))
+            assertFalse(EngineEventText.hidden(newStep, "alice"))
+            assertTrue(EngineEventText.hidden(pass(alice), "alice"))
         }
         assertEquals(emptyList(), faults)
     }

@@ -98,7 +98,9 @@ class AutoplayFlowTest : E2e() {
         assertEquals(null, panelSeen, "no panel of hers opened in her catch-up")
         // YHQ8WZ, live: Bob casts again with Alice at the table; his phone gives her yes, her table plays it without her panel
         bobCastsAPup(aliceAlong = true)
-        waitUntil("Alice's table at her third life gained", along = listOf(bob)) {
+        // Bob only presses Resolve, never plays along: that would end his turn when Alice's table came late
+        waitUntil("Alice's table at her third life gained") {
+            if (bob.stepArrow() == "Resolve") bob.once { bob.tap("Resolve") }
             alice.state.player(alice.me).life == 23 && alice.game?.shown?.behind == false && bob.inOwnMain() && bob.state.stack.isEmpty()
         }
         assertFalse(stopped, "no playback stop at the answer given for her, live")
@@ -144,7 +146,8 @@ class AutoplayFlowTest : E2e() {
         waitUntil("her order remembered and Bob's phone told") {
             alice.remembered().singleOrNull() is Remembered.Order && bob.engine { device.opponentAutoplay.remembered.size } == 1
         }
-        waitUntil("all of Alice's on the server, her table caught up", along = listOf(bob)) {
+        // Bob never plays along while her table comes late: it would end his turn, and his next Pup couldn't be cast (merge gate, 2027-01-01)
+        waitUntil("all of Alice's on the server, her table caught up") {
             alice.engine { device.session.pending.isEmpty() } && alice.game?.shown?.behind == false && life() == 21
         }
         // Her table's toolkit, as her table composes (what the panel, the hand's dimming and the main button's OK go by)
@@ -166,7 +169,7 @@ class AutoplayFlowTest : E2e() {
         }
         // Live: Alice at the table
         bobCastsAPup(aliceAlong = true)
-        waitUntil("Alice's table caught up", along = listOf(bob)) { life() == 22 && alice.game?.shown?.behind == false }
+        waitUntil("Alice's table caught up") { life() == 22 && alice.game?.shown?.behind == false }
         assertEquals(null, panelSeen, "no order panel of hers opened live")
         // Her catch-up on her return
         away(alice, bob)

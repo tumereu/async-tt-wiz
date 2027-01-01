@@ -1,0 +1,1 @@
+3: In a Random game, choosing no companion isn't shown to the other player.

@@ -10,4 +10,6 @@ internal object Dka {
     val NUMBER_ATTACHED_TO_THEM = Regex("""the number of (\w+)s attached to them""")
     // dka chunk 02: after "you may look at the top five cards of your library. If you do,"
     val MAY_PUT_FROM_AMONG_REST_BOTTOM = Regex("""You may put an? ([^.,]+?) from among them onto the battlefield, then you put the rest of those cards on the bottom of your library in any order\.""")
+    // dka chunk 03: after "you may destroy target artifact": "If that artifact is put into a graveyard this way, this creature deals 3 damage to ..."
+    val IF_THAT_IS_PUT_INTO_GRAVEYARD_THIS_WAY = Regex("""If that (\w+) is put into a graveyard this way, (.+)""")
 }

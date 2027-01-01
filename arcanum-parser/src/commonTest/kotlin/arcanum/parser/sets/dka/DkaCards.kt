@@ -22,6 +22,7 @@ import arcanum.api.Instructions
 import arcanum.api.Keyword
 import arcanum.api.KeywordAction
 import arcanum.api.ManaCost
+import arcanum.api.Measure
 import arcanum.api.Mechanic
 import arcanum.api.Mode
 import arcanum.api.Modes
@@ -241,3 +242,16 @@ val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
 fun equip(cost: String): Keyword = Keyword.Equip(manaCost(cost))
 /** The creature this Equipment is attached to ("equipped creature", CR 301.5a). */
 val equipped: Objects = Objects.AttachedTo(Objects.Self)
+
+// ---- Werewolves (CR 603.4, 701.27)
+
+val eachUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.Any)
+/** "At the beginning of each upkeep, if no spells were cast last turn, transform this creature." (by any player) */
+val werewolfFront: Ability = triggered(eachUpkeep, transformSelf, interveningIf = Condition.Not(Condition.HappenedLastTurn(
+    EventPattern.Cast(ObjectFilter.Any, PlayerFilter.Any), atLeast = 1, measure = Measure.Events)))
+/** "At the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature." (one player cast them all) */
+val werewolfBack: Ability = triggered(eachUpkeep, transformSelf, interveningIf = Condition.PlayerExists(PlayerFilter.Where(Condition.HappenedLastTurn(
+    EventPattern.Cast(ObjectFilter.Any, PlayerFilter.Is(Players.Tested)), atLeast = 2, measure = Measure.Events)), atLeast = 1))
+/** "Whenever this creature transforms into [name]" (CR 701.27f) */
+fun transformsInto(name: String): EventPattern = EventPattern.Transform(and(ObjectFilter.Is(Objects.Self), ObjectFilter.Named(name)))
+val wolf: TokenSpec = creatureToken("Wolf", listOf(Color.Green), 2, 2)

@@ -14331,6 +14331,21 @@ internal class Sentences(
             return steps.dropLast(1) + Step.Do(destroy.copy(postBind = "destroyed")) + Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound("destroyed"), filter),
                 then = listOf(Step.Do(Effect.Move(Objects.Bound("destroyed"), Destination(Zone.Battlefield, controller = Players.You), postBind = "returned"))))
         }
+        // dka chunk 03: "If that artifact is put into a graveyard this way, this creature deals 3 damage to that artifact's controller." after "(you may)
+        // destroy target artifact": what the destroyed permanent became, a token too, if that is in a graveyard (CR 400.7j, 111.7); nothing when the
+        // destruction was declined or didn't happen (CR 702.12b), or an effect sent it elsewhere (CR 614.6)
+        Dka.IF_THAT_IS_PUT_INTO_GRAVEYARD_THIS_WAY.matchEntire(sentence)?.let { m ->
+            val may = steps.lastOrNull() as? Step.May
+            val last = if (may != null) may.steps.singleOrNull() else steps.lastOrNull()
+            val destroy = ((last as? Step.Do)?.effect as? Effect.Destroy)?.takeIf { it.postBind == null } ?: return@let
+            // "that artifact": the one target the destruction names
+            val slot = (destroy.objects as? Objects.Target)?.slot?.takeIf { it.substringAfterLast(' ') == m.groupValues[1] } ?: return@let
+            if (context.targets.none { it.name == slot && it.max == Value.Fixed(1) }) return@let
+            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return@let
+            val destroyed = Step.Do(destroy.copy(postBind = "destroyed"))
+            return steps.dropLast(1) + (may?.copy(steps = listOf(destroyed)) ?: destroyed) +
+                Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound("destroyed"), ObjectFilter.InZone(Zone.Graveyard)), then = then)
+        }
         // dsk chunk 10: "Sacrifice it at the beginning of your next end step." (a delayed trigger, CR 603.7) inside that "if"
         if (sentence == "Sacrifice it at the beginning of your next end step.") {
             val iff = (steps.lastOrNull() as? Step.If)?.takeIf { s -> ((s.then.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.postBind == "returned" } ?: return null

@@ -123,7 +123,7 @@ case_stopped() { # stopping gradle-slot.sh stops its build and frees the slot
     build a $small; until_true 'started a'
     pkill -TERM -P "$(jobs -p | head -1)" # the script, in the background shell that runs it
     wait
-    check "the build is gone and the slot free" 'flock -n "$c/locks/heavy-1.lock" true && [ -z "$(ls "$c/locks/queue")" ]'
+    check "the build is gone and the slot free" 'flock -n "$c/locks/heavy-1.lock" true && [ -z "$(ls "$c/locks/queue")$(ls "$c/locks" | grep -e need -e gradle-out)" ]'
 }
 case_old() { # tickets and slots of copies of the script from before: their tickets aren't waited for, a slot held empty counts nothing
     : >"$c/locks/queue/1-$$"

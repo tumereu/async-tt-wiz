@@ -47,6 +47,7 @@ for a in "$@"; do
   esac
 done
 ((filtered)) && suite=0
+case " $* " in *" help "|*" checkFeatureCatalog ") [[ " $* " == *" :"* ]] || need=3 ;; esac # these compile nothing
 ((filtered)) || case " $* " in *:arcanum-parser:jvmTest*|*:arcanum-engine:jvmTest*) need=12 heap=7g ;; esac
 ((need <= total)) || need=$total
 
@@ -75,10 +76,11 @@ held() {
 order=; [[ $PWD == */merge-gate-* ]] && order=0
 ticket=$Q/$order$(date +%s%N)-$$
 echo "$need" >"$ticket"
-slot= build=
+slot= build= out=
 finish() {
   rm -f "$ticket"
   [ -z "$build" ] || kill "$build" 2>/dev/null # stopped itself (Ctrl-C, TaskStop): the build doesn't go on without it
+  [ -z "$out" ] || rm -f "$out" "$out.hung" "$out.pipe"
   [ -z "$slot" ] || rm -f "$L/heavy-$slot.need"
 }
 trap finish EXIT
@@ -218,5 +220,4 @@ if broken; then
 fi
 # shellcheck disable=SC2046
 stop $(kotlin_daemon "$slot")
-rm -f "$out" "$out.hung" "$out.pipe"
 exit "$rc"

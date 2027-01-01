@@ -1,0 +1,1 @@
+3: Rules fix: a creature that has turned into something else, such as a Treasure, is no longer dealt damage, so nobody gains life from it.

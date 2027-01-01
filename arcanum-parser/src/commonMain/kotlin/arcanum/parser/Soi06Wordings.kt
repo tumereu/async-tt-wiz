@@ -22,7 +22,7 @@ internal object Soi06 {
     const val THAT_CREATURE_WOULD_DIE_EXILE = "If that creature would die this turn, exile it instead."
     // Corrupted Grafstone: "Choose a color of a card in your graveyard. Add one mana of that color."; Meteor Crater: "… of a permanent you control. …"
     val CHOOSE_A_COLOR_OF = Regex("""Choose a color of an? (.+)\.""")
-    val ADD_MANA_OF_THAT_COLOR = Regex("""Add (\w+) mana of that color\.""")
+    val ADD_MANA_OF_THAT_COLOR = Regex("""Add (\w+) mana of that color(?: for each (.+))?\.""") // bng chunk 05b: for each
     // Harness the Storm: "target card with the same name as that spell"
     val WITH_SAME_NAME_AS_THAT = Regex("""(.+?) with the same name as (that (?:card|spell|creature|permanent))""")
 

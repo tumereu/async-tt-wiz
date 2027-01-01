@@ -203,19 +203,21 @@ internal object Replacements {
         hold: (Pair<Replacement, TriggerEvent>, List<Pair<Replacement, TriggerEvent>>) -> Boolean = { _, _ -> false },
         // cr 41: the token the event is about, which doesn't exist yet: questions have what creates it ([about]) in its place
         token: ObjectId? = null,
+        // cr 60, CR 616.1f: who chooses for the event as modified so far, when that isn't [affected] throughout (damage dealt to something else instead)
+        affectedNow: (T) -> PlayerId = { affected },
         // emn, CR 603.11: whether the event as it ends up is what a replacement applied to it made it (null: it doesn't happen): "when this card is
         // exiled this way" doesn't trigger when a later replacement put the card elsewhere
         stands: (Replacement, T?) -> Boolean = { _, _ -> true },
     ): T? {
         val made = mutableListOf<Pair<Replacement, WaitingTrigger>>()
-        val result = applyEach(act, cause, initial, affected, about, proposed, modify, instead, made, board, skip, extra, more, eventUses, adjust, used, keep, hold, token)
+        val result = applyEach(act, cause, initial, affectedNow, about, proposed, modify, instead, made, board, skip, extra, more, eventUses, adjust, used, keep, hold, token)
         linked += made.filter { (r, _) -> stands(r, result) }.map { it.second }
         return result
     }
 
     /** [apply]'s replacements one after another; [made]: the linked triggers of those applied. */
     private fun <T> applyEach(
-        act: Act, cause: Cause?, initial: T, affected: PlayerId, about: ObjectId?, proposed: (T) -> Change?, modify: (T, Replacement, TriggerEvent) -> T?,
+        act: Act, cause: Cause?, initial: T, affected: (T) -> PlayerId, about: ObjectId?, proposed: (T) -> Change?, modify: (T, Replacement, TriggerEvent) -> T?,
         instead: (Replacement, TriggerEvent) -> Unit, made: MutableList<Pair<Replacement, WaitingTrigger>>, board: (T) -> Board, skip: (Replacement, T) -> Boolean,
         extra: List<Replacement>, more: (T) -> List<Replacement>, eventUses: MutableSet<arcanum.engine.state.EffectId>?, adjust: (Replacement, T) -> Replacement,
         used: MutableSet<String>, keep: (Replacement, T) -> Boolean, hold: (Pair<Replacement, TriggerEvent>, List<Pair<Replacement, TriggerEvent>>) -> Boolean,
@@ -234,7 +236,7 @@ internal object Replacements {
                 matches(act, r, change, board(current)).firstOrNull()?.let { r to it }
             }
             if (matching.isEmpty()) return current
-            val picked = pick(act, matching, affected, about, token)
+            val picked = pick(act, matching, affected(current), about, token)
             if (hold(picked, matching)) return current
             val (r, instance) = picked
             used += r.key
@@ -284,7 +286,7 @@ internal object Replacements {
             val e = Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names))
             // mkm: "skip that draw instead" applies with no card to draw too (CR 614.11)
             r.key !in act.replacing && (r.mechanic.instead != null || arcanum.api.Modification.Skip in r.mechanic.modify) &&
-                (pattern.exceptFirstIn?.let { step -> !arcanum.engine.trigger.EventMatcher.firstDrawIn(act.state, step, player) } ?: true) &&
+                (pattern.exceptFirstIn?.let { step -> !arcanum.engine.trigger.EventMatcher.firstDrawIn(act.state, step, player, card = null) } ?: true) &&
                 e.matches(pattern.players, player) &&
                 // reaudit cr 07, CR 614.11, 614.1a: only a replacement of this draw: one of draws a cycling ability causes doesn't replace the draw
                 // step's, and one whose condition doesn't hold doesn't apply

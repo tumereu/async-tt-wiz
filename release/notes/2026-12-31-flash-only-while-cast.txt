@@ -1,0 +1,1 @@
+3: Rules fix: a spell that has flash only under a condition now counts as a spell with flash while you cast it.

@@ -96,6 +96,7 @@ internal object Restrictions {
         is Mechanic.CanBeBlockedOnlyBy -> "Can be blocked only by ${creatures(mechanic.blockers)}"
         is Mechanic.CantBeBlockedBy -> "Can't be blocked by ${creatures(mechanic.blockers)}"
         is Mechanic.MinimumBlockers -> "Can't be blocked except by ${mechanic.count} or more creatures"
+        Mechanic.BlockedOnlyByAllCreatures -> "Can't be blocked unless all creatures defending player controls block it"
         is Mechanic.MaximumBlockers -> "Can't be blocked by more than ${mechanic.count} ${if (mechanic.count == 1) "creature" else "creatures"}"
         is Mechanic.CanBlockOnly -> "Can block only ${creatures(mechanic.attackers)}"
         Mechanic.CantBeAttacked -> "Can't be attacked"

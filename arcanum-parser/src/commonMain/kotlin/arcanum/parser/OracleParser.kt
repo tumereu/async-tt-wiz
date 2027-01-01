@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 414
+    const val VERSION: Int = 417
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
      * offers when a player chooses a subtype from no given list (CR 205.3m: "choose a creature type" may name any creature
@@ -1245,7 +1245,7 @@ object OracleParser {
     // mh3 chunk 11: "protection from spells and from permanents that were cast this turn": one ability of either quality
     // khm chunk 10: also "protection from God creatures" (a creature type and a card type, CR 702.16a)
     // vcube chunk 05: Emrakul, "protection from spells that are one or more colors" (only spells, not permanents, CR 702.16a)
-    private val PROTECTION = Regex("""[Pp]rotection from ([A-Za-z]+(?: and from [a-z ]+)?|(?:non-)?[A-Z][a-z]+ [a-z]+|the chosen color|each color|each mana value other than the chosen number|each mana value of the chosen quality|[a-z]+ that are one or more colors)""") // thb chunk 07b, iko chunk 06a, vcube chunk 05
+    private val PROTECTION = Regex("""[Pp]rotection from ([A-Za-z]+(?: and from [a-z ]+)?|(?:non-)?[A-Z][a-z]+ [a-z]+|the chosen color|each color|each mana value other than the chosen number|each mana value of the chosen quality|[a-z]+ that are one or more colors|[a-z]+ (?:your opponents control|you control))""") // bng chunk 05a, thb chunk 07b, iko chunk 06a, vcube chunk 05
     private val PROTECTION_LIST_ITEM = Regex("""(?:and )?from ([A-Za-z]+)""")
     // chunk 55
     private val LEVEL_PT = Regex("""(\d+)/(\d+)""")

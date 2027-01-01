@@ -33,14 +33,23 @@ import arcanum.engine.state.TriggerEvent
  */
 internal object EventMatcher {
     // dgm
-    /** Whether a draw of [player] now would be the first they draw in their own [step] ("except the first one they draw
-     * in each of their draw steps", CR 504.1): no draw of theirs since the step began. */
-    fun firstDrawIn(state: arcanum.engine.state.GameState, step: arcanum.api.TurnStep, player: PlayerId): Boolean {
+    /**
+     * Whether the draw of [card] is the first [player] draws in their own [step] ("except the first one they draw in each of their draw steps",
+     * CR 504.1): no other draw of theirs since the step began. A trigger looks at a draw already among the step's events, a replacement at one
+     * still to come (CR 603.2, 614.6), so [card], the card drawn as it was in the library, tells which draw is meant; null: no card is there to draw.
+     */
+    fun firstDrawIn(state: arcanum.engine.state.GameState, step: arcanum.api.TurnStep, player: PlayerId, card: ObjectId?): Boolean {
         if (state.turn.step != step || state.turn.active != player) return false
-        val events = state.eventsOf(state.turn.number)
-        val began = events.indexOfLast { it is Change.Step && it.after.step == step && it.before.step != step }
-        return events.drop(began + 1).none { c -> c is Change.ZoneChange && c.moves.any { Meaning.Drew in it.meanings && it.before.owner == player } }
+        val drawn = sinceBegan(state.eventsOf(state.turn.number), step).filterIsInstance<Change.ZoneChange>().flatMap { it.moves }
+            .filter { Meaning.Drew in it.meanings && it.before.owner == player }
+        val at = drawn.indexOfLast { it.before.id == card }
+        return if (at >= 0) at == 0 else drawn.isEmpty()
     }
+
+    /** The [events] since [step] last began; all of them when it began before them. A step can follow another of its kind (an additional draw
+     * step after the draw step, CR 500.8), so its beginning is what says it, not the step before being another. */
+    fun sinceBegan(events: List<Change>, step: arcanum.api.TurnStep): List<Change> =
+        events.drop(events.indexOfLast { it is Change.Step && Meaning.StepBegan in it.meanings && it.after.step == step } + 1)
 
     /** [filter] with "spell" read as true: for a cast whose spell is no longer on the Stack (CR 601.2a). */
     private fun castAsSpell(filter: ObjectFilter): ObjectFilter = when (filter) {
@@ -205,7 +214,7 @@ internal object EventMatcher {
         is EventPattern.LifeTotalReduced -> (change as? Change.Life)?.takeIf { it.after < it.before && it.after <= pattern.toAtMost }
             ?.let { life(e, it, pattern.players, Meaning.LifeLost) }.orEmpty()
         is EventPattern.Draw -> moves(change).filter { Meaning.Drew in it.meanings && e.matches(pattern.players, it.before.owner) &&
-                (pattern.exceptFirstIn?.let { step -> !firstDrawIn(e.board.state, step, it.before.owner) } ?: true) }
+                (pattern.exceptFirstIn?.let { step -> !firstDrawIn(e.board.state, step, it.before.owner, it.before.id) } ?: true) }
             // iko: only a draw that spell or ability caused (CR 614.1a), which is the event's source
             .filter { causedBy(e, change, pattern.causedBy) }
             .map { m -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(m.after.id))) +

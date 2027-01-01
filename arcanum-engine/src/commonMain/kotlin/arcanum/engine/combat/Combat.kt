@@ -177,17 +177,18 @@ internal object Combat {
      * game, which [record] changes). Each one's power as it became attacking, effects on attacking creatures included, is then
      * recorded ([arcanum.engine.change.GameEvent.AttackedWithPower]). */
     fun becomeAttacking(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
-        // CR 508.1k: they become attacking creatures
+        // CR 508.1k: they become attacking creatures: each one the active player still controls, not one that left to pay a cost to attack (CR 508.1j)
         val board = Snapshot(state).board
-        record(Change.Combat(null, CombatState(attackers = attacks.map { a -> attacker(state, board, a.attacker, a.target, a.band) },
+        val still = attacks.filter { onBattlefield(state, it.attacker) && board.controller(it.attacker) == state.turn.active }
+        record(Change.Combat(null, CombatState(attackers = still.map { a -> attacker(state, board, a.attacker, a.target, a.band) },
             hadAttackers = attacks.isNotEmpty()), listOf(Meaning.AttackersDeclared)))
         // afr pack tactics ("if you attacked with creatures with total power 6 or greater this combat") reads their power as
         // declared: from the view of the game now, the one the attack triggers were just detected in (no extra layer run)
         val view = Snapshot(state).view
-        attacks.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0, seen(view, it.attacker)))) }
+        still.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0, seen(view, it.attacker)))) }
         // CR 702.154a, c: "When you do" (the linked trigger, 607.2h) sees each creature an attacker enlisted
         // cr 28, CR 702.154d: each for one of the attacker's enlist abilities, which are all alike
-        attacks.filter { it.enlisted.isNotEmpty() }.forEach { a ->
+        still.filter { it.enlisted.isNotEmpty() }.forEach { a ->
             val instances = view[a.attacker]?.characteristics?.abilities.orEmpty().filter { it.ability == arcanum.api.Keyword.Enlist }.map { it.origin.key }
             a.enlisted.forEachIndexed { i, id -> record(Change.Happened(arcanum.engine.change.GameEvent.Enlisted(a.attacker, id, instances.getOrNull(i).orEmpty()))) }
         }

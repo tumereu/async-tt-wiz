@@ -177,6 +177,23 @@ class AnswerTextTest {
         assertEquals("You chose Goblin (secret)", one(secret, Answer.SubtypeChoice(Subtype("Goblin")), "bob", secret = true))
     }
 
+    // HIS-288, CR 601.2b, 118.13a (owner, 2026-12-31): where several costs would do, the line names the one the mana paid; the mana an ability of the payment
+    // took for its own cost doesn't count
+    @Test fun aPaymentNamesTheCostItPaid() {
+        fun cost(text: String) = arcanum.api.ManaCost.parse(text)!!
+        fun mana(vararg colors: Color?) = colors.map { arcanum.engine.state.ManaUnit(it) }
+        fun paid(vararg took: List<arcanum.engine.state.ManaUnit>, viewer: String = "alice", or: String? = "{U}"): String {
+            val payment = Decision.ManaPayment(DecisionId("d"), bob, wave, cost("{W/B}"), emptyList(), emptyList(), orCosts = listOfNotNull(or?.let(::cost)))
+            val spent = took.map { Change.ManaPool(bob, it + mana(Color.Red), mana(Color.Red), listOf(Meaning.ManaSpent)) }
+            return read(event("bob", Answer.ManaPayment(emptyList()), Pending(payment, Continuation.StateBased()), null, *spent.toTypedArray()), viewer)
+        }
+        assertEquals("Bob paid {U}", paid(mana(Color.Blue)))
+        assertEquals("You paid {U}", paid(mana(Color.Blue), viewer = "bob"))
+        assertEquals("Bob paid {W/B}", paid(mana(Color.Black)))
+        assertEquals("Bob paid {U}", paid(mana(Color.White), mana(Color.Blue)))
+        assertEquals("Bob paid {W/B}", paid(mana(Color.White), or = null))
+    }
+
     // HIS-288, HIS-244, CR 613.1b (push review 2026-12-24): a chosen creature that changed hands reads by who controlled it at the answer
     @Test fun aChosenCreatureIsItsControllersAtTheAnswer() {
         val choice = Pending(Decision.ChooseObjects(DecisionId("d"), bob, wave, listOf(cub), 1, 1, "Choose a creature"), Continuation.StateBased())

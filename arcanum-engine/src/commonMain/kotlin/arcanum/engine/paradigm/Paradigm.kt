@@ -50,7 +50,9 @@ internal object Paradigm {
                     Step.Do(Effect.CopyCard(Objects.Bound(SPELL), owner = Players.You, bind = "copy")),
                     Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("copy"), PlayKind.Cast, withoutPaying = true, caster = Players.You))), player = Players.You))),
                     repeats = true, source = item.id, controller = player, timestamp = ts, createdTurn = act.state.turn.number,
-                    names = Bindings.EMPTY.with(SPELL, NamedValue.Spell(frozen)), snapshots = listOf(seen))
+                    names = Bindings.EMPTY.with(SPELL, NamedValue.Spell(frozen)), snapshots = listOf(seen),
+                    text = "At the beginning of each of your precombat main phases for the rest of the game, create a copy of this spell in exile. You may cast the copy without " +
+                        "paying its mana cost.")
             })) }
         }
         return true

@@ -111,7 +111,8 @@ internal object Tdm {
     val DESTROY_ALL_DRAW_FOR_EACH = Regex("""Destroy (?:all|each) (.+?)\. (?:Draw a card|Add \{([WUBRG])\} or \{([WUBRG])\}) for each permanent destroyed this way\.""")
     // tdm chunk 09: "it deals 3 damage to each creature and each planeswalker"
     // khm chunk 07: also "each non-Giant creature and each planeswalker"
-    val DEALS_DAMAGE_TO_EACH_AND_EACH = Regex("""(.+?) deals (X|\d+) damage to each ((?:non-?)?[\w-]+(?: \w+)?) and each (\w+)\.""")
+    // m13 chunk 02b: Magmaquake: also "each creature without flying and each planeswalker"
+    val DEALS_DAMAGE_TO_EACH_AND_EACH = Regex("""(.+?) deals (X|\d+) damage to each ((?:non-?)?[\w-]+(?: \w+)?(?: with(?:out)? \w+)?) and each (\w+)\.""")
     // tdm chunk 09: "Double the power and toughness of target creature you control until end of turn. Then it fights up to one target creature an
     // opponent controls."
     val DOUBLE_PT_THEN_FIGHTS = Regex("""Double the power and toughness of target (.+?) until end of turn\. Then it fights up to one target (.+)\.""")

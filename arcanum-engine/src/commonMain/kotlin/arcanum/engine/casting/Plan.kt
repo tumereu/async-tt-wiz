@@ -712,12 +712,21 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      */
     private fun activationCost(own: Cost): Costs.Contribution {
         val printed = Costs.Contribution("base", own, printed = Costs.Printed(null))
-        // The same cost from two effects, or the ability's own one, is one way
-        val others = alternativeCosts().map { keywordCostReplaced(own, it) }.distinct().filter { it != own }
+        val others = otherCosts(own)
         if (others.isEmpty()) return printed
-        val chosen = (choices.names["$ONE_OF$ALTERNATIVE.0.0"] as? NamedValue.Number)?.value
+        val chosen = (choices.names[ALTERNATIVE_CHOSEN] as? NamedValue.Number)?.value
             ?: return Costs.Contribution(ALTERNATIVE, Cost(listOf(CostPart.OneOf(listOf(own) + others))))
         return others.getOrNull(chosen - 1)?.let { Costs.Contribution("base", it) } ?: printed
+    }
+
+    /** The costs that may be paid rather than this activation's [own]: the same one from two effects, or the ability's own (however it is written), is one way. */
+    private fun otherCosts(own: Cost): List<Cost> =
+        alternativeCosts().map { keywordCostReplaced(own, it) }.distinctBy { it.parts }.filter { it.parts != own.parts }
+
+    /** Every cost this activation (or special action) may be paid with, its own first ([activationCost]); empty for anything else. */
+    internal fun activationCosts(): List<Cost> {
+        val own = when (val a = ability) { is Ability.Activated -> a.cost; is Ability.SpecialAction -> a.cost; else -> return emptyList() }
+        return listOf(own) + otherCosts(own)
     }
 
     /** hob: the alternative activation costs the player has for this ability ([Mechanic.AbilityAlternativeCost]), each within its
@@ -1840,6 +1849,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         const val ONE_OF = "\$oneof:"
         /** aer chunk 01: the key of the part offering an ability's own cost and its alternative costs ([activationCost]). */
         const val ALTERNATIVE = "alternative"
+        /** The key under which the place of the chosen one of [activationCosts] is kept. */
+        const val ALTERNATIVE_CHOSEN = "$ONE_OF$ALTERNATIVE.0.0"
         /** blb: the player chosen for a [CostPart.ChoosePlayer] cost, by its key. */
         const val PLAYER = "\$player:"
         const val OBJECTS = "\$objects:"

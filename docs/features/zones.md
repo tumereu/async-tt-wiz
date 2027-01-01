@@ -41,7 +41,7 @@ also lets you look through your deck as you play it, which changes nothing in th
 ## Library menu
 
 - **ZON-078** Tapping a library opens its menu; double-tapping one does nothing (nothing is drawn by hand, SYS-069). (r45)
-- **ZON-129** The Library menu shows what Automatum offers for the library's top card (playing or casting it from the top, as a card that lets you play lands from the top of your library allows), one row each with the card's name ("Play · Forest", "Cast · Storm Spark"), used as in a card menu (TBL-126). (r45)
+- **ZON-129** The Library menu shows what Automatum offers for the library's top card (playing or casting it from the top, as a card that lets you play lands from the top of your library allows), one row each with the card's name ("Play · Forest", "Cast · Storm Spark"), used as in a card menu (TBL-126); a land there that an effect keeps from entering the battlefield has its "Play" greyed (TBL-252). (r45, owner 2026-12-31)
 - **ZON-130** Your own Library's menu also always has the View deck cell (ZON-093), the other player's never. When Automatum offers nothing for the other player's Library, tapping it opens no menu and it shakes (TBL-118). (r45)
 
 ## View deck

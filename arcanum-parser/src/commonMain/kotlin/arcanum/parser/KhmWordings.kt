@@ -8,7 +8,7 @@ internal object Khm {
     // khm chunk 11: Koll: "it was enchanted or equipped" (a dies trigger's object as it last existed)
     val IT_WAS_ATTACHED = Regex("""it was (enchanted or equipped|equipped or enchanted|enchanted|equipped)""")
     // khm chunk 11: Icebreaker Kraken: "artifacts and creatures target opponent controls don't untap during that player's next untap step."
-    val THEY_CONTROL_DONT_UNTAP_DURING_THAT_PLAYERS_NEXT = Regex("""(.+?) target (opponent|player) controls don't untap during that player's next untap step\.""")
+    val THEY_CONTROL_DONT_UNTAP_DURING_THAT_PLAYERS_NEXT = Regex("""(.+?) target (opponent|player) controls don't untap during (?:that player's|their) next untap step\.""")
     // khm chunk 11: Surtland Flinger: "If the sacrificed creature was a Giant, this creature deals twice that much damage instead."
     val IF_SACRIFICED_WAS_DEALS_TWICE_INSTEAD = Regex("""If the sacrificed (?:creature|permanent) was (.+?), (.+?) deals twice that much damage instead\.""")
     // khm chunk 11: Replicating Ring: 'create eight colorless snow artifact tokens named Replicated Ring with "{T}: Add one mana of any color."'
@@ -119,7 +119,7 @@ internal object Khm {
     // khm chunk 08: The World Tree: "As long as you control six or more lands, lands you control have "{T}: Add one mana of any color."" (CR 611.3a)
     val AS_LONG_AS_LANDS_HAVE_QUOTED = Regex("""As long as (.+?), (lands you control) have "(.+)"""")
     // khm chunk 09: Koma: "Its activated abilities can't be activated this turn." (the object named before; mana abilities too, CR 602.5, 611.2a)
-    val ITS_ACTIVATED_ABILITIES_CANT_BE_ACTIVATED = Regex("""(?:Its|Their) activated abilities can't be activated (this turn|until your next turn)\.""")
+    val ITS_ACTIVATED_ABILITIES_CANT_BE_ACTIVATED = Regex("""(?:Its|Their) activated abilities can't be activated(?: (this turn|until your next turn))?\.""") // m13 chunk 03a: also for good, as a whole sentence
     // khm chunk 09: Open the Omenpaths: "Add two mana of any one color and two mana of any other color." (CR 105.1, 106.1)
     val ADD_MANA_ONE_COLOR_AND_ANOTHER = Regex("""Add (\w+) mana of any one color and (\w+) mana of any other color\.(?: Spend this mana only to (.+)\.)?""")
     // khm chunk 09: Skemfar Shadowsage, Basalt Ravager: "the greatest number of creatures you control that have a creature type in common" (CR 205.3m)

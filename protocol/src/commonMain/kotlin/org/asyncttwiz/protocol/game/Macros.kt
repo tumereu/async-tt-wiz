@@ -923,6 +923,8 @@ object Macros {
         recorded is Input.Activate && option is Input.Activate -> {
             val words = did.firstOrNull()
             when {
+                // CR 118.9b: for the same cost, where a free one may be paid too
+                !sameCost(recorded, option, model) -> null
                 words != null && abilityWords(model, option.source, option.ability) != words -> null
                 option.ability == recorded.ability -> 0
                 words != null || place(option.ability) == place(recorded.ability) -> 1
@@ -946,6 +948,14 @@ object Macros {
             }
         }
         else -> null
+    }
+
+    /** Whether [option] on [model] pays the cost [recorded] did: the one it named ([Input.Activate.paying]), or its ability's own. */
+    private fun sameCost(recorded: Input.Activate, option: Input.Activate, model: GameModel): Boolean {
+        if (recorded.paying == null && option.paying == null) return true
+        val ability = model.view()[option.source]?.characteristics?.abilities.orEmpty().firstOrNull { it.origin == option.ability }?.ability
+        val own = ((ability as? arcanum.api.Ability.Activated)?.cost ?: (ability as? arcanum.api.Ability.SpecialAction)?.cost)?.parts
+        return (recorded.paying?.parts ?: own) == (option.paying?.parts ?: own)
     }
 
     /** The player [me]'s options on [model] that do what [recorded] did, as the game lists them, with how near each comes ([nearness]). */

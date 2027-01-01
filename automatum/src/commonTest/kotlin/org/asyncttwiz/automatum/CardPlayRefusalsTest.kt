@@ -201,6 +201,8 @@ class CardPlayRefusalsTest {
         assertEquals(CardPlay.Refusal.LandPlayed, play("no land plays left this turn (CR 305.2)"))
         // CR 101.2
         assertEquals(CardPlay.Refusal.Stopped, play("an effect says this player can't play that land (CR 101.2)"))
+        // CR 116.2a (owner, 2026-12-31)
+        assertEquals(CardPlay.Refusal.CantEnter, play("an effect says that land can't enter the battlefield (CR 101.2, 116.2a)"))
         assertEquals(CardPlay.Refusal.Stopped, cast("alice can't cast it"))
         assertEquals(CardPlay.Refusal.Stopped, cast("alice can't cast it face down"))
         // CR 601.2g, 601.2h
@@ -242,6 +244,18 @@ class CardPlayRefusalsTest {
     private val tally = Cards.invent("Plays Tally", "{1}{G}{W}{U}", "Enchantment", "You may look at the top card of your library any time.\n" +
         "You may cast spells from the top of your library by removing a counter from a creature you control in addition to paying their other costs.")
     private val scout = Cards.invent("Plays Scout", "{G}", "Enchantment", "You may play lands from the top of your library.")
+
+    // TBL-252, TBL-128, CR 116.2a (owner, 2026-12-31): a land an effect keeps from entering is listed greyed, saying that, whatever else might stop it
+    // later; another land plays
+    @Test fun aLandThatCantEnterSaysSo() {
+        table.put(alice, Zone.Battlefield, archivist)
+        table.put(table.bob, Zone.Battlefield, Cards.invent("Plays Turnkey", "{2}", "Artifact Creature — Golem",
+            "Permanent cards in graveyards can't enter the battlefield.", "2/1"))
+        val (buried) = table.put(alice, Zone.Graveyard, "Forest")
+        val (held) = table.put(alice, Zone.Hand, "Forest")
+        assertEquals(listOf(CardPlay(CardPlay.Kind.Play, "Play", null, CardPlay.Refusal.CantEnter)), table.plays().of(buried))
+        assertEquals(true, table.plays().of(held).single().legal)
+    }
 
     /** What [card], in Alice's [zone] with [permission] on her battlefield, lists on Bob's turn (nothing is offered). */
     private fun listed(permission: String, zone: Zone, card: String): List<CardPlay> {

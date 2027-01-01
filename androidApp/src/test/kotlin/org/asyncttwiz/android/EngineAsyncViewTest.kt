@@ -72,9 +72,9 @@ class EngineAsyncViewTest {
         val (alice, _) = aliceAndBob()
         val head = alice.device.session.tip
         val lineStart = org.asyncttwiz.protocol.game.EventBuilder(alice.device.model.copy(), "line1", head, f.a).also { it.startLine(1) }.build()
-        assertTrue(EngineEventText.hidden(lineStart))
+        assertTrue(EngineEventText.hidden(lineStart, f.a))
         // (§29.2: of the other events only passes that led to nothing are hidden)
-        assertTrue(alice.device.session.pending.none { EngineEventText.hidden(it) && !EngineEventText.pass(it) })
+        assertTrue(alice.device.session.pending.none { EngineEventText.hidden(it, f.a) && !EngineEventText.pass(it) })
     }
 
     // HIS-104 (§27, §29.3): playback lets passes that changed nothing visible go by at once (under Full control they keep

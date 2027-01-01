@@ -182,7 +182,8 @@ object HandCasts {
         val ways = plays.mapIndexed { i, input ->
             val probe = if (i == way) current else probe { start(input, emptyList(), null) }
             val plain = if (i == way && chosen.any { it > 0 }) probe { start(input, emptyList(), null) } else probe
-            CastWayChip(input, wayName(cardDefinition, input), shownCost(plain.cost, plain.more) ?: printed[i].takeIf { !plain.affordable }, wayText(cardDefinition, input),
+            CastWayChip(input, wayName(cardDefinition, input), shownCost(plain.cost, plain.more) ?: printed[i].takeIf { !plain.affordable || free(input) },
+                wayText(cardDefinition, input, ownCost(source, input)),
                 probe.affordable || (i == way && chosen.none { it > 0 } && input in offered))
         }
         val extraChips = extras.mapIndexed { i, (instance, mechanic) ->
@@ -240,12 +241,12 @@ object HandCasts {
         val combos = extras.map { list -> combinations(list.size) }
         val count = combos.sumOf { it.size }
         // A way the engine won't begin now shows its printed cost (no payment says it); a free one none
-        val costs = plays.indices.map { i -> plain[i].cost ?: printed[i].takeIf { !plain[i].affordable } }
+        val costs = plays.indices.map { i -> plain[i].cost ?: printed[i].takeIf { !plain[i].affordable || free(plays[i]) } }
         // TBL-212 (review 2026-12-24; owner, 2026-12-24): a greyed way says the engine's own reason, as the card menu does
         val state by lazy { source.run { error("No randomness while asking why a way can't be done") }.working }
         val view by lazy { Engine.view(state) }
         fun refused(input: Input, refusal: CardPlay.Refusal) =
-            CardPlay(menuKind(cardDefinition, input), wayText(cardDefinition, input) ?: wayName(cardDefinition, input), null, refusal)
+            CardPlay(menuKind(cardDefinition, input), wayText(cardDefinition, input, ownCost(source, input)) ?: wayName(cardDefinition, input), null, refusal)
         // The card's own reason, once nothing of it can be done: what its casts have in common, a land's play its own
         fun cardRefused(): CardPlay {
             val casts = plays.filterIsInstance<Input.Cast>()
@@ -262,7 +263,7 @@ object HandCasts {
                 val probe = if (times.none { it > 0 }) plain[i] else probe { start(plays[i], times) }
                 val on = extras[i].filterIndexed { e, _ -> times[e] > 0 }
                 val name = chipName(wayName(cardDefinition, plays[i]), on.map { it.second })
-                val texts = listOfNotNull(wayText(cardDefinition, plays[i])) + on.mapNotNull { (instance, _) ->
+                val texts = listOfNotNull(wayText(cardDefinition, plays[i], ownCost(source, plays[i]))) + on.mapNotNull { (instance, _) ->
                     val text = extraText(cardDefinition, instance)
                     begun[i]?.let { granted(it, instance, text) } ?: text
                 }
@@ -400,12 +401,39 @@ object HandCasts {
             listOfNotNull(FORETELL.takeIf { abilities.any { it.ability is arcanum.api.Keyword.Foretell } }) +
             abilities.filter { it.ability is Ability.Activated &&
                 arcanum.api.Zone.Hand in arcanum.engine.view.Functioning.zones(it.ability, instantOrSorcery) }.map { it.origin }
-        val activations = actions.distinct().map { Input.Activate(player, card, it) }
+        val activations = actions.distinct().flatMap { CastScreen.activations(state, player, card, it, Engine.view(state)) }
         // A land: its play (the engine's, or greyed when it can't be played now), then the rest
         if (offered.any { it is Input.PlayLand } || arcanum.api.CardType.Land in front?.types.orEmpty())
-            return offered.ifEmpty { listOf(Input.PlayLand(player, card)) } + activations.filter { it !in offered }
+            return costsInOrder(offered.ifEmpty { listOf(Input.PlayLand(player, card)) } + activations.filter { it !in offered }, activations)
         val all = castWays(Engine.view(state), player, card, definition)
-        return all + offered.filter { it !in all } + activations.filter { it !in offered }
+        return costsInOrder(all + offered.filter { it !in all } + listOfNotNull(state.obj(card)?.let { barredLand(state, Engine.view(state), player, it) }) +
+            activations.filter { it !in offered }, activations)
+    }
+
+    /** [ways] with those of one ability for its several costs ([Input.Activate.paying]) together, in [activations]' order (its own cost first), whichever can
+     * be done now: a chip keeps its place as the other becomes payable. */
+    private fun costsInOrder(ways: List<Input>, activations: List<Input.Activate>): List<Input> {
+        val done = mutableSetOf<arcanum.engine.view.AbilityOrigin>()
+        return ways.flatMap { way ->
+            if (way !is Input.Activate || way.paying == null) listOf(way)
+            else if (!done.add(way.ability)) emptyList()
+            else activations.filter { it.ability == way.ability }
+        }
+    }
+
+    /**
+     * TBL-252 (owner, 2026-12-31): the play of [o], a card in [player]'s hand or one they may play from where it is, as its face that is a land, where an
+     * effect keeps that land from entering the battlefield (CR 116.2a); null where nothing does.
+     */
+    internal fun barredLand(state: arcanum.engine.state.GameState, view: arcanum.engine.view.View, player: arcanum.engine.state.PlayerId,
+        o: arcanum.engine.state.GameObject): Input.PlayLand? {
+        if (o.zone == arcanum.api.Zone.Battlefield || o.zone == arcanum.api.Zone.Stack) return null
+        val face = landFace(o.definition) ?: return null
+        val mine = o.zone == arcanum.api.Zone.Hand && o.owner == player
+        if (!mine && view[o.id]?.statuses.orEmpty().filterIsInstance<ObjectStatus.Playable>().flatMap { it.by }
+                .none { it.player == player && it.how != null && it.how != arcanum.api.PlayKind.Cast }) return null
+        val play = Input.PlayLand(player, o.id, face)
+        return play.takeIf { CastScreen.refusal(state, it, view)?.contains(CardPlays.CANT_ENTER) == true }
     }
 
     /** The ways to cast [card], a card with [definition] in [player]'s hand, whether or not it can be cast that way now ([ways]): each face that
@@ -451,8 +479,9 @@ object HandCasts {
         }
         val casts = (own + offered.filter { it !is Input.Activate && it !in own })
             .ifEmpty { if (by.how != null) listOf(Input.Cast(player, card, plainWay(o.definition, shown.characteristics?.abilities.orEmpty()))) else emptyList() }
-        val activations = by.abilities.map { Input.Activate(player, card, it) }
-        return casts + activations + offered.filterIsInstance<Input.Activate>().filter { it !in activations }
+        val activations = by.abilities.flatMap { CastScreen.activations(state, player, card, it, Engine.view(state)) }
+        val barred = barredLand(state, Engine.view(state), player, o).takeIf { casts.none { it is Input.PlayLand } }
+        return casts + listOfNotNull(barred) + activations + offered.filterIsInstance<Input.Activate>().filter { it !in activations }
     }
 
     /** The face a card of [definition] is played as a land with: its front, or a modal double-faced card's other face (CR 712.9); null when it
@@ -518,15 +547,16 @@ object HandCasts {
                     else if (permitted != null) manaOf(permitted)
                     else o?.definition?.faces?.getOrNull(input.way.face)?.manaCost?.toString()?.ifEmpty { null }
                 }
-                is Input.Activate -> if (input.ability == FORETELL) "{2}" else Engine.view(state)[input.source]?.characteristics?.abilities.orEmpty()
+                is Input.Activate -> input.paying.let { paying -> if (paying != null) manaOf(paying) else if (input.ability == FORETELL) "{2}" else Engine.view(state)[input.source]?.characteristics?.abilities.orEmpty()
                     .firstOrNull { it.origin == input.ability }?.let { (it.ability as? Ability.SpecialAction)?.cost ?: (it.ability as? Ability.Activated)?.cost }
-                    ?.let(::manaOf)
+                    ?.let(::manaOf) }
                 else -> null
             }
         }
     }
 
-    private fun manaOf(cost: arcanum.api.Cost): String? = cost.parts.filterIsInstance<CostPart.Mana>().joinToString("") { it.cost.toString() }.ifEmpty { null }
+    /** The mana of [cost] as printed ("{0}" too), or null when it has none. */
+    internal fun manaOf(cost: arcanum.api.Cost): String? = cost.parts.filterIsInstance<CostPart.Mana>().joinToString("") { it.cost.toString() }.ifEmpty { null }
 
     /** What a way is in the card menu ([CardPlay.kind]). */
     private fun menuKind(definition: CardDefinition?, input: Input): CardPlay.Kind = when (input) {
@@ -536,12 +566,24 @@ object HandCasts {
     }
 
     /** The printed text of a way, for its chip's details: its alternative cost's or special action's; null for a face. */
-    private fun wayText(definition: CardDefinition?, input: Input): String? = when (input) {
+    private fun wayText(definition: CardDefinition?, input: Input, own: arcanum.api.Cost?): String? = when (input) {
         is Input.Cast -> input.way.alternative?.let { CastFlow.abilityText(definition, it) }
         // TBL-115: a special action as an ability reads ("{1}{R}: Plot", "{2}: Foretell")
-        is Input.Activate -> CastFlow.specialActionText(definition, input.ability) ?: CastFlow.abilityText(definition, input.ability)
+        is Input.Activate -> (CastFlow.specialActionText(definition, input.ability) ?: CastFlow.abilityText(definition, input.ability))
+            ?.let { CastFlow.payingText(it, own, input.paying) }
         else -> null
     }
+
+    /** The own cost of the ability [input] activates where it says which it is paid with ([Input.Activate.paying]); null otherwise. */
+    private fun ownCost(source: CastFlow.Source, input: Input): arcanum.api.Cost? {
+        if (input !is Input.Activate || input.paying == null) return null
+        val state = source.run { error("No randomness while naming ways") }.working
+        val ability = Engine.view(state)[input.source]?.characteristics?.abilities.orEmpty().firstOrNull { it.origin == input.ability }?.ability
+        return (ability as? Ability.Activated)?.cost ?: (ability as? Ability.SpecialAction)?.cost
+    }
+
+    /** ZON-108 (owner, 2026-12-31): whether [input] activates an ability for {0}: its chip says "{0}". */
+    private fun free(input: Input): Boolean = (input as? Input.Activate)?.paying?.let { manaOf(it) } == "{0}"
 
     /**
      * STK-023 (owner playtest 2026-11-05 evening): the most the announcement open in [flow] ([Decision.Announce], an X)
@@ -693,6 +735,8 @@ object HandCasts {
         is Input.Activate -> if (input.ability == FORETELL) "Foretell"
             else if (CastFlow.companionAction(definition, input.ability)) CastFlow.PUT_INTO_HAND
             else CastFlow.abilityText(definition, input.ability)?.let { text ->
+                // ZON-108 (owner, 2026-12-31): beside its {0}, a cost without mana by its words ("Cycling—Pay 2 life"): the chip's cost says none
+                if (input.paying?.let { manaOf(it) == null } == true) CastFlow.payingText(text, input.paying, input.paying).substringBefore('(').trim().trimEnd('.') else
                 if (':' in text.substringBefore('(') && '—' !in text.substringBefore(':')) "Activate" else withoutSymbols(text).ifBlank { null }
             } ?: "Activate"
         else -> "Cast"

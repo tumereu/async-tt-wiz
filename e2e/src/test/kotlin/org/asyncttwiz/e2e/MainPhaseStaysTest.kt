@@ -50,6 +50,9 @@ class MainPhaseStaysTest : E2e() {
         // phone sends them one right after the other, so what follows his spell waits on her way until she has answered
         // (watching her line for the spell alone, a few milliseconds there, missed it: three full runs, 2026-11-11/12)
         alice.connection.holdRevisionsAfter { it.engineEvent != null }
+        // The Mountain's revision once more, as after a list read ahead of the table: her phone ignores it, and it isn't his
+        // spell (full verify 2027-01-01: taken for it, his spell was held and never reached her)
+        alice.connection.resendNewest()
         bob.playFromHand("Ember Herald", this)
         waitUntil("his spell at the head of Alice's line") { alice.engine { device.session.headModel().engine.stack.isNotEmpty() } }
         alice.link.holdIncoming()

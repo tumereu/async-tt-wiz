@@ -227,7 +227,7 @@ internal object Mana {
      * condition, an effect that stops it, or the first part of its cost that can't be paid ("it's tapped (CR 107.5)", "summoning
      * sickness (CR 302.6)"); null when it says yes. Worked out apart from [canActivate], which the mana search asks often.
      */
-    fun cantActivate(snap: Snapshot, player: PlayerId, id: ObjectId, instance: AbilityInstance): String? {
+    fun cantActivate(snap: Snapshot, player: PlayerId, id: ObjectId, instance: AbilityInstance, instead: arcanum.api.Cost? = null): String? {
         val ability = instance.ability as? Ability.Activated ?: return "not an activated ability"
         val o = snap.state.obj(id) ?: return "no such object"
         val ov = snap.view[id] ?: return "no such object"
@@ -246,7 +246,7 @@ internal object Mana {
                 val m = applied.mechanic as? Mechanic.CantActivate ?: return@any false
                 abilityMatches(snap.evaluator(applied.controller, self = applied.source, names = applied.names), m.abilities, ability, id)
             }) return "an effect says $player can't activate it (CR 602.5)"
-        for (part in ability.cost.parts) {
+        for (part in (instead ?: ability.cost).parts) {
             if (costPartPossible(snap, player, id, part)) continue
             return when (part) {
                 CostPart.TapSelf, CostPart.UntapSelf -> when {

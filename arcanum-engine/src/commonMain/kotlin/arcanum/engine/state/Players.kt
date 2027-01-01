@@ -146,7 +146,25 @@ data class TurnState(
     /** How many upkeep steps of each player have begun this game, one under way included ("since the beginning of your last upkeep",
      * CR 702.30a: turn numbers don't tell, as upkeep steps are skipped and added). */
     val upkeeps: Map<PlayerId, Int> = emptyMap(),
+    // m13 chunk 07
+    /** How many turns each player has begun this game, kept from the first turn that didn't come in the regular order (an extra or skipped
+     * turn, CR 500.7, 500.11; a player who left, CR 800.4). Empty until then, as the numbers of the turns tell: read it with [turnsBegunBy]. */
+    val turnsBegun: Map<PlayerId, Int> = emptyMap(),
 ) {
+    // m13 chunk 07
+    /** How many turns [player] has begun this game, one under way included; [seats]: how many players the game began with. */
+    fun turnsBegunBy(player: PlayerId, seats: Int): Int = turnsBegun[player] ?: regularTurns(turnStarted[player] ?: 0, seats)
+
+    /** [turnsBegun] once [next] begins turn [number]; [seats]: the players the game began with. */
+    internal fun turnsBegunWith(next: PlayerId, number: Int, seats: List<PlayerId>): Map<PlayerId, Int> {
+        val begun = turnsBegunBy(next, seats.size) + 1
+        return if (turnsBegun.isEmpty() && begun == regularTurns(number, seats.size)) emptyMap()
+            else seats.associateWith { turnsBegunBy(it, seats.size) } + (next to begun)
+    }
+
+    /** How many turns the player who began turn [number] has had when [seats] players have taken every turn in order from turn 1. */
+    private fun regularTurns(number: Int, seats: Int): Int = (number + seats - 1) / seats
+
     /** Control of an object by [player] beginning now. */
     internal fun controlStarts(player: PlayerId) = ControlSince(player, number, upkeeps[player] ?: 0)
 

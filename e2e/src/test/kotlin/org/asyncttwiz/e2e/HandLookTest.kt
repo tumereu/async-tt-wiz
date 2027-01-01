@@ -23,7 +23,8 @@ class HandLookTest : E2e() {
         alice.playFromHand("Ember Glance", this)
         waitUntil("Alice's target bar") { alice.shows(hasText("Choose target player") and isHeading()) }
         alice.node(hasContentDescription("${bob.name}, life 20", substring = true)).performClick()
-        waitUntil("the look's panel on both tables", along = listOf(bob)) {
+        // Bob doesn't play along: that would press his panel's OK before both are looked at (his phone passes by itself)
+        waitUntil("the look's panel on both tables") {
             alice.showsText("You look at ${bob.name}'s hand") && bob.showsText("${alice.name} looks at your hand")
         }
         val look = assertNotNull(alice.shown.reveal, "Alice's panel is the look")

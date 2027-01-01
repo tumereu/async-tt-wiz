@@ -1,0 +1,1 @@
+3: Abilities that keywords such as decayed, dash, unearth and rebound leave for later now say on the Stack what they will do.

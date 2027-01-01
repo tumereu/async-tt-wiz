@@ -190,7 +190,7 @@ internal object WoePhrases {
     }
 
     // woe chunk 07: "you own a card in exile that has an Adventure" (CR 716.2a; cards in exile are owned, CR 108.3)
-    private val LIFE_TOTAL_OR_LESS = Regex("""your life total is (\d+) or less""")
+    private val LIFE_TOTAL_OR_LESS = Regex("""your life total is (?:(\d+) or less|less than (\d+))""") // m13 chunk 03b: less than
     private val A_NOUN_IS_ATTACKING = Regex("""an? ([A-Z]\w+|creature) is attacking""")
     private val YOU_OWN_IN_EXILE = Regex("""(you own|an opponent owns) an? (\w+) in exile(?: (that .+))?""")
 
@@ -217,9 +217,11 @@ internal object WoePhrases {
             val now = m.groupValues[1].replace(Regex("""^you controlled """), "you control ")
             return arcanum.api.Condition.AsCast(Conditions.condition(now, self) ?: return null)
         }
-        // woe chunk 08: "your life total is 5 or less"
+        // woe chunk 08: "your life total is 5 or less"; m13 chunk 03b: Elderscale Wurm, "your life total is less than 7"
         LIFE_TOTAL_OR_LESS.matchEntire(text)?.let { m ->
-            return arcanum.api.Condition.Compare(arcanum.api.Value.LifeOf(arcanum.api.Players.You), arcanum.api.Comparison.AtMost, arcanum.api.Value.Fixed(m.groupValues[1].toInt()))
+            val (orLess, lessThan) = m.destructured
+            return arcanum.api.Condition.Compare(arcanum.api.Value.LifeOf(arcanum.api.Players.You),
+                if (orLess.isNotEmpty()) arcanum.api.Comparison.AtMost else arcanum.api.Comparison.Less, arcanum.api.Value.Fixed(orLess.ifEmpty { lessThan }.toInt()))
         }
         // woe chunk 08: "a Rat is attacking" (any player's attacking Rat, CR 506.4)
         A_NOUN_IS_ATTACKING.matchEntire(text)?.let { m ->

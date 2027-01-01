@@ -1,0 +1,1 @@
+Pod info of the same Booster pod on a narrow phone (360dp wide) before 2027-01-01, recorded from master before the change: the setting tiles wrap two per row.

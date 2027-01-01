@@ -13,12 +13,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -233,12 +235,12 @@ fun podModeSettings(mode: DraftMode, current: DraftSettings) = DraftSettings.def
     librarians = if (mode.packPassing) current.librarians else 0,
     librarianDefinition = if (mode.packPassing) current.librarianDefinition else null)
 
-/** The same complete form is used before and after creation. */
+/** The same complete form is used before and after creation. [threePerRow] as in [PodSettingsFields]. */
 @Composable
 fun PodSettingsForm(name: String, settings: DraftSettings, source: PodSource?, members: Int,
     editable: Boolean, rename: (String) -> Unit, chooseSource: () -> Unit,
     change: ((DraftSettings) -> DraftSettings) -> Unit, reroll: (() -> Unit)? = null, automatum: CardListSupport? = null,
-    grid: PodPackGridUi? = null) {
+    grid: PodPackGridUi? = null, threePerRow: Boolean = false) {
     // The other settings follow as choices, not fields: the action key only closes the keyboard.
     OutlinedTextField(name, rename, Modifier.fillMaxWidth(), label = { Text("Pod name") }, singleLine = true,
         readOnly = !editable, keyboardOptions = imeOptions(ImeAction.Done), keyboardActions = hideKeyboardActions(), trailingIcon = reroll?.let { action -> { ScreenIconButton("Suggest another pod name", "shuffle", action) } })
@@ -257,37 +259,26 @@ fun PodSettingsForm(name: String, settings: DraftSettings, source: PodSource?, m
         if (editable) PodPackMixToggle(settings, source, setGrid)
     }
     if (setGrid != null && setGrid.mixing) PodPackGridSection(settings, setGrid)
-    PodSettingsFields(settings, members, editable, source ?: PodSource(), change)}
+    PodSettingsFields(settings, members, editable, source ?: PodSource(), threePerRow, change)
+}
 
-@OptIn(ExperimentalLayoutApi::class)
+/** The side of a setting tile. */
+private val PodTileSize = 96.dp
+
+/** DRF-341: a tile's side where three must fit in a row [width] wide, [gap] apart: [full], or smaller just enough to fit. In
+ * pixels, so no rounding pushes the third to the next row. */
+fun podTileSide(width: Int, gap: Int, full: Int): Int = minOf(full, (width - 2 * gap) / 3)
+
+/** The mode and its setting tiles; with [threePerRow] the tiles shrink where three full-size ones don't fit side by side (Pod
+ * info's dialog, DRF-341). */
 @Composable
 fun PodSettingsFields(settings: DraftSettings, members: Int, enabled: Boolean,
-    source: PodSource = PodSource(), change: ((DraftSettings) -> DraftSettings) -> Unit) {
+    source: PodSource = PodSource(), threePerRow: Boolean = false, change: ((DraftSettings) -> DraftSettings) -> Unit) {
     PodModeButton(settings.mode, enabled) { mode -> change { podModeSettings(mode, it) } }
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        podSettingFields(settings, source).forEach { field -> key(field) { PodSettingTile(field, settings, enabled, change) } }
-        if (settings.mode.packPassing && source.kind == PodSourceKind.CUBE) key("colorBalance") {
-            PodToggleTile("Color balancing", settings.colorBalance, enabled) { value -> change { it.copy(colorBalance = value) } }
-        }
-        // DRF-283, DRF-284: Arena's cube options, greyed for sets
-        if (settings.mode == DraftMode.ARENA) {
-            val cube = source.kind == PodSourceKind.CUBE
-            key("ignoreRarity") {
-                PodToggleTile("Ignore rarity", settings.ignoreRarity, enabled && cube, cube) { value -> change { it.copy(ignoreRarity = value) } }
-            }
-            key("reuseCards") {
-                PodToggleTile("Reuse cards", settings.reuseCards, enabled && cube, cube) { value -> change { it.copy(reuseCards = value) } }
-            }
-        }
-        // Always shown, greyed out unless the pod drafts grids from a set.
-        key("freshBoosters") {
-            val applicable = settings.mode == DraftMode.GRID && source.kind == PodSourceKind.SET
-            PodToggleTile("Fresh boosters", settings.freshBoosters, enabled && applicable, applicable) { value ->
-                change { it.copy(freshBoosters = value) }
-            }
-        }
-    }
+    if (threePerRow) BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tile = with(LocalDensity.current) { podTileSide(constraints.maxWidth, 8.dp.roundToPx(), PodTileSize.roundToPx()).toDp() }
+        PodSettingTiles(settings, enabled, source, tile, change)
+    } else PodSettingTiles(settings, enabled, source, PodTileSize, change)
     if (settings.mode == DraftMode.GRID) Row(verticalAlignment = Alignment.CenterVertically) {
         // DRF-028: two players only, bot seats included
         Checkbox(settings.twoPicks, { value -> change { it.copy(twoPicks = value) } }, enabled = enabled && settings.seats(members) <= 2)
@@ -296,6 +287,37 @@ fun PodSettingsFields(settings: DraftSettings, members: Int, enabled: Boolean,
     // DRF-287: Arena's summary, members' too
     if (settings.mode == DraftMode.ARENA) PodArenaSummary(settings, source)
     if (settings.mode == DraftMode.CUSTOM_BOOSTER) PodPassesSection(settings.passes, enabled, change)
+}
+
+/** The setting tiles of the mode, [tile] wide and high. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PodSettingTiles(settings: DraftSettings, enabled: Boolean, source: PodSource, tile: Dp,
+    change: ((DraftSettings) -> DraftSettings) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        podSettingFields(settings, source).forEach { field -> key(field) { PodSettingTile(field, settings, enabled, tile, change) } }
+        if (settings.mode.packPassing && source.kind == PodSourceKind.CUBE) key("colorBalance") {
+            PodToggleTile("Color balancing", tile, settings.colorBalance, enabled) { value -> change { it.copy(colorBalance = value) } }
+        }
+        // DRF-283, DRF-284: Arena's cube options, greyed for sets
+        if (settings.mode == DraftMode.ARENA) {
+            val cube = source.kind == PodSourceKind.CUBE
+            key("ignoreRarity") {
+                PodToggleTile("Ignore rarity", tile, settings.ignoreRarity, enabled && cube, cube) { value -> change { it.copy(ignoreRarity = value) } }
+            }
+            key("reuseCards") {
+                PodToggleTile("Reuse cards", tile, settings.reuseCards, enabled && cube, cube) { value -> change { it.copy(reuseCards = value) } }
+            }
+        }
+        // Always shown, greyed out unless the pod drafts grids from a set.
+        key("freshBoosters") {
+            val applicable = settings.mode == DraftMode.GRID && source.kind == PodSourceKind.SET
+            PodToggleTile("Fresh boosters", tile, settings.freshBoosters, enabled && applicable, applicable) { value ->
+                change { it.copy(freshBoosters = value) }
+            }
+        }
+    }
 }
 
 /** A pass in words: "Pick 2 · Burn 1", or "Pick 1" without burns (DRF-263, DRF-264). */
@@ -464,8 +486,8 @@ private const val PodTileLabelSmallest = 8f
 
 /** On/off setting in the same square tile shape as the numeric settings; a tap toggles it. Greyed when not [applicable]. */
 @Composable
-private fun PodToggleTile(label: String, checked: Boolean, enabled: Boolean, applicable: Boolean = true, toggle: (Boolean) -> Unit) {
-    Surface(checked = checked, onCheckedChange = toggle, enabled = enabled, modifier = Modifier.size(96.dp),
+private fun PodToggleTile(label: String, tile: Dp, checked: Boolean, enabled: Boolean, applicable: Boolean = true, toggle: (Boolean) -> Unit) {
+    Surface(checked = checked, onCheckedChange = toggle, enabled = enabled, modifier = Modifier.size(tile),
         shape = MaterialTheme.shapes.small, border = BorderStroke(1.dp, ScreenBorder),
         color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize().padding(6.dp).alpha(if (applicable) 1f else .38f)) {
@@ -476,10 +498,10 @@ private fun PodToggleTile(label: String, checked: Boolean, enabled: Boolean, app
 }
 
 @Composable
-private fun PodSettingTile(field: PodSetting, settings: DraftSettings, enabled: Boolean,
+private fun PodSettingTile(field: PodSetting, settings: DraftSettings, enabled: Boolean, tile: Dp,
     change: ((DraftSettings) -> DraftSettings) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Surface(onClick = { open = true }, enabled = enabled, modifier = Modifier.size(96.dp),
+    Surface(onClick = { open = true }, enabled = enabled, modifier = Modifier.size(tile),
         shape = MaterialTheme.shapes.small, border = BorderStroke(1.dp, ScreenBorder)) {
         Box(Modifier.fillMaxSize().padding(6.dp)) {
             PodTileLabel(field.label, Modifier.align(Alignment.TopCenter))

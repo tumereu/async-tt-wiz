@@ -54,7 +54,8 @@ class AssumeNoManaTest : E2e() {
     // in her next turn he has an untapped Mountain: her Spark waits for him with "Assume resolves"
     @Test fun aSpellIsAssumedAtOnceOnlyWhileTheyHaveNoMana() {
         startGame(TestDeck.sparks(), TestDeck.sparks(), aliceSettings = PlaySettings().assuming(AssumeResolves.WhenNoMana),
-            deal = { a, b -> "Mountain" in hand(a) && hand(a).count { it == "Storm Spark" } >= 2 && "Mountain" in hand(b) })
+            // Bob holds a Spark to respond with once he has the mana: without one his Quick passes by itself and her phone never waits
+            deal = { a, b -> "Mountain" in hand(a) && hand(a).count { it == "Storm Spark" } >= 2 && "Mountain" in hand(b) && "Storm Spark" in hand(b) })
         bothOpen()
         bothKeep(bobAway = false)
         assertEquals(AssumeResolves.WhenNoMana, alice.shown.settings.assume)

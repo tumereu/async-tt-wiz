@@ -977,7 +977,7 @@ class GameDevice(
      * was open. */
     fun dismissReveal(event: String? = null, index: Int = 0): Boolean {
         syncReveals()
-        val ids = listOfNotNull(event, event?.let(::adoptedAs))
+        val ids = listOfNotNull(event, event?.let(::adoptedAs), event?.let(::madeAgainAs))
         val at = if (event == null) 0.takeIf { revealsOpen.isNotEmpty() }
             else revealsOpen.indexOfFirst { it.event in ids && it.index == index }.takeIf { it >= 0 }
         if (at == null) {
@@ -1085,6 +1085,33 @@ class GameDevice(
     private val revealsSeen = HashSet<String>()
     /** HIS-297: the events taken back while a panel of theirs was open: it opens again if their line stands again ([standAgain]). */
     private val revealsCut = LinkedHashSet<String>()
+    /** HIS-154, HIS-193: what was still open of an event this player had seen when the line was made again with it ([keepSeen]), by
+     * the event made from it: its [panels] by their place in the event, and how many of its [holds] (plays shown, combat holds). */
+    private class StillOpen(val panels: Set<Int>, val holds: Int)
+    private val stillOpen = HashMap<String, StillOpen>()
+    /** The events of this player's line made again ([keepSeen]), by the old event, to the one made from it. */
+    private val madeAgain = HashMap<String, String>()
+
+    /** The event now on the line that was made again from [id] (from one made from it, after several), or null. */
+    private fun madeAgainAs(id: String): String? = generateSequence(madeAgain[id]) { madeAgain[it] }.lastOrNull()
+
+    /**
+     * HIS-154, HIS-193: this player's line was made again ([events], each from its [GameEvent.carriedFrom]): what stands wasn't
+     * taken back, so what they closed of it stays closed and only what was still open opens, on the events made again; the
+     * other events' panels (their companion, say) open as ever.
+     */
+    private fun keepSeen(events: List<GameEvent>) {
+        for (e in events) {
+            val old = e.carriedFrom ?: continue
+            madeAgain[old] = e.id
+            if (old !in revealsSeen) continue
+            val open = StillOpen(revealsOpen.filter { it.event == old }.mapTo(HashSet()) { it.index }, showsOpen.count { it.event == old })
+            stillOpen[e.id] = open
+            if (open.panels.isNotEmpty() || open.holds > 0)
+                remember("made again ${old.take(8)}→${e.id.take(8)}: still open of it panels ${open.panels.map { it + 1 }}, holds ${open.holds}")
+        }
+    }
+
     /** The tip [syncReveals] last looked at: the shown line is the same while the tip is (each event names its parent). */
     private var revealsTip: String? = null
     /** The panels ([Reveal.key]) of other players' repeats the player closed: shown again after they went back inside the repeat
@@ -1148,7 +1175,12 @@ class GameDevice(
             // HIS-110, HIS-233 (problem report E9UCDK): each panel of the event has its own place in it, so one OK closes one
             var opened = 0
             // Macros (owner 2026-12-23): a panel closed before the view went back inside a repeat doesn't open a second time
-            fun openPanel(r: Reveal) { r.copy(index = opened++).let { if (it.key !in revealsAgain) revealsOpen += it } }
+            // HIS-154: nor one closed on the event this one was made again from ([keepSeen])
+            val kept = stillOpen.remove(e.id)
+            fun openPanel(r: Reveal) { r.copy(index = opened++).let {
+                if (kept != null && it.index !in kept.panels) remember("panel $opened of ${e.id.take(8)} stays closed: the player closed it before the line was made again")
+                else if (it.key !in revealsAgain) revealsOpen += it
+            } }
             val hands = { id: ObjectId -> model.engine.objects[id]?.takeIf { it.zone == arcanum.api.Zone.Hand }?.owner }
             val looks = cardLooks(line, e)
             val plain = revealsIn(e, { id -> stackItemOf(id, e, line) }, hands, { looks[it].orEmpty() })
@@ -1235,7 +1267,8 @@ class GameDevice(
                 remember("piles panel open (panel $opened of the event) by ${picks.item}: ${picks.said}")
             }
             // Macros: this player's own repeat holds no view of theirs; the other player's shows its plays as in normal play
-            if (showPlays && (e.macro == null || e.author != me.value)) momentsIn(e, me).let { moments ->
+            if (showPlays && (e.macro == null || e.author != me.value)) momentsIn(e, me).let { all ->
+                val moments = if (kept == null) all else all.takeLast(kept.holds)
                 if (moments.isNotEmpty()) {
                     showsOpen += moments
                     remember("view holds open in ${e.id.take(8)}: ${moments.map { m -> when (m) {
@@ -4033,12 +4066,15 @@ class GameDevice(
         val pending = session.pending.filter { it.id in made && it.author == me.value && it.assumed == null }
         val madeOn = pending.firstOrNull()?.let { p -> session.pending.firstOrNull()?.let { session.stateAt(p.parentId) } }
         val before = where()
+        // What this player has open and closed of the old line, before it goes (HIS-154)
+        syncReveals()
         val r = session.reapplied(parent, events)
         if (r == null) { needsReload = true; remember("reload at re-apply by ${by.value.take(8)} on $parent: ${followed()}"); return true }
         val again = events.filter { it.carriedFrom != null || it.assumed != null }
         remember("re-apply by ${by.value.take(8)}: ${first?.let { "${it.id.take(8)} (${it.engine?.steps?.firstNotNullOfOrNull { s -> s.input }})" } ?: "their rewind"} on " +
             "${parent.take(8)}, ${again.size} made again (${again.joinToString { "${it.carriedFrom?.take(8) ?: "-"}→${it.id.take(8)}" }}), " +
             "was $before, now ${where()}, head carried ${r.carried}, taken back ${r.takenBack.map { it.id.take(8) }}, own pending dropped ${r.dropped.size}")
+        keepSeen(events)
         // What the old events were for this device, the new ones are
         for (e in events) {
             val old = e.carriedFrom ?: continue

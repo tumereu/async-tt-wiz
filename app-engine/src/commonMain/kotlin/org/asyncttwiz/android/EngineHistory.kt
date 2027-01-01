@@ -182,12 +182,12 @@ object EngineEventText {
                     " (chosen by ${who(PlayerId(event.author)).let { if (it == "You") "you" else it }})" else ""
                 if (input.blocks.isEmpty()) "${who(input.player)}: no blocks$assumed$by" else "${who(input.player)} blocked with ${input.blocks.size}$assumed$by"
             }
-            is Input.SetupAnswer -> when (input.answer) {
+            is Input.SetupAnswer -> if (noCompanionOfAnother(event, viewer)) "" else when (input.answer) {
                 Answer.Option("Keep") -> "${who(input.player)} kept$assumed"
                 Answer.Option("Mulligan") -> "${who(input.player)} took a mulligan"
                 else -> companionAhead(input, step, who(input.player)) { name(it, state, viewer, sight) } ?: "${who(input.player)} chose"
             }
-            is Input.Answer -> when (input.answer) {
+            is Input.Answer -> if (noCompanionOfAnother(event, viewer)) "" else when (input.answer) {
                 Answer.Option("Keep") -> "${actor()} kept$assumed"
                 else -> answerText(event, input, step, state, viewer, names, departed, sight,
                     answerer(step, input)?.let { who(PlayerId(it)) } ?: actor(), assumed).text
@@ -307,7 +307,7 @@ object EngineEventText {
                 // STK-182: a way to pay a cost by what its payer does: "Bob chose to sacrifice a creature"
                 ?: wayWords(a.chosen, who == "You")?.let { "$who chose to $it$secretly$assumed" }
                 ?: "$who chose ${chosenWords(decision, a, ::objects, ::player)}$secretly$assumed"
-            is Answer.ManaPayment -> "$who paid ${(decision as? Decision.ManaPayment)?.let(org.asyncttwiz.automatum.ManaWays::costText) ?: "mana"}$assumed"
+            is Answer.ManaPayment -> "$who paid ${(decision as? Decision.ManaPayment)?.let { arcanum.engine.CastScreen.paidCost(it, a, step.changes) } ?: "mana"}$assumed"
             is Answer.Targets -> if (a.chosen.isEmpty()) "$who chose no targets$assumed"
                 else "$who targeted ${listed(a.chosen.map { t -> target(t, state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text })}$assumed"
             is Answer.Keep -> "$who kept ${obj(a.kept).text}$assumed"
@@ -822,8 +822,8 @@ object EngineEventText {
 
     /** Shown nowhere (the strip, the timeline, the event chip): HIS-086: a rewind's line start that older games stored as
      * an event of its own (an undo only pops events; the new line starts with the next event); §29.2: a pass that led to
-     * no resolution, step or turn (passes are implied). */
-    fun hidden(event: GameEvent): Boolean = (event.engine?.steps.orEmpty().none { it.input != null } &&
+     * no resolution, step or turn (passes are implied); LOB-297 (owner, 2026-12-31): another player's choice of no companion. */
+    fun hidden(event: GameEvent, viewer: String): Boolean = noCompanionOfAnother(event, viewer) || (event.engine?.steps.orEmpty().none { it.input != null } &&
         event.table.isNotEmpty() && event.table.all { it is GameTableChange.LineMoved }) ||
         (pass(event) && !passLeads(event))
 
@@ -852,7 +852,7 @@ object EngineEventText {
      */
     fun onTimeline(event: GameEvent, viewer: String, entries: Map<String, EntryStep> = emptyMap()): Boolean =
         if (pass(event)) ownPress(event, viewer) != null || event.id in entries || event.engine?.changes.orEmpty().any { it is Change.StackItemRemoved }
-        else !hidden(event)
+        else !hidden(event, viewer)
 
     /** HIS-119, HIS-273: whether [event] has words of the viewer's own on the timeline: their main button press
      * ([ownPress]), or their pass that took them into a step where their turn-based action followed ([entries]). */
@@ -1261,12 +1261,28 @@ object EngineEventText {
         return companionWords(who, chosen.map { name(it) ?: "a card" })
     }
 
-    /** LOB-297: a companion chosen on the table: "You revealed Ember Stowaway as your companion"; none: said to its player only, as the other player
-     * isn't told that there was one to reveal. */
+    /**
+     * LOB-297 (owner, 2026-12-31): whether [event] is another player than [viewer] choosing no companion on the table (a stand-in answer assumed for them
+     * too): shown to [viewer] nowhere, as they aren't told that there was one to reveal.
+     */
+    fun noCompanionOfAnother(event: GameEvent, viewer: String): Boolean {
+        val step = event.engine?.steps?.firstOrNull { it.input != null } ?: return false
+        return when (val input = step.input) {
+            // Cards put on the bottom ahead of the open decision are never none ([companionAhead])
+            is Input.SetupAnswer -> input.player.value != viewer && (input.answer as? Answer.Objects)?.chosen?.isEmpty() == true
+            is Input.Answer -> (input.answer as? Answer.Objects)?.chosen?.isEmpty() == true && step.changes.any { c ->
+                val asked = (c as? Change.PendingSet)?.before?.decision
+                asked is Decision.ChooseObjects && asked.id == input.decision && asked.revealsCompanion && asked.player.value != viewer
+            }
+            else -> false
+        }
+    }
+
+    /** LOB-297: a companion chosen on the table: "You revealed Ember Stowaway as your companion"; none: read by its player only
+     * ([noCompanionOfAnother]). */
     private fun companionWords(who: String, revealed: List<String>): String = when {
         revealed.isNotEmpty() -> "$who revealed ${revealed.joinToString()} as ${if (who == "You") "your" else "their"} companion"
-        who == "You" -> "You chose no companion"
-        else -> "$who chose"
+        else -> "$who chose no companion"
     }
 
     /** Whose colour an event shows in (HIS-005): an assumed input is the other player's (I-D56 §14); the server's own

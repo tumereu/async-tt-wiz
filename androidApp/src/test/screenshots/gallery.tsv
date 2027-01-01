@@ -754,7 +754,9 @@ number	item	screenshot	catalog	decisions	sequence
 1167	Both of the other player's creatures placed on one attacker	chosen-blocks/2-placed-alice.png	CMB-108 CMB-031		Chosen blocks
 1168	The blocks being chosen, as the waiting player sees them	chosen-blocks/2-placed-bob.png	CMB-108 CMB-043		Chosen blocks
 1169	Dividing damage that may be dealt as though the attacker weren't blocked: only a part of it past the blockers, refused with the reason	combat-division/as-though-unblocked.png	CMB-109 CMB-033	Divide
-1170	Separating permanents into three piles: the first player's screen	three-piles/first-player.png	STK-296	ChooseObjects	Three piles
-1171	Waiting for the other player's piles: the piles so far	three-piles/waiting.png	STK-296		Three piles
-1172	The second player's three piles, with the first player's in view	three-piles/second-player.png	STK-296	ChooseObjects	Three piles
-1173	Every player's three piles and the ones picked at random	three-piles/result.png	STK-297		Three piles
+1170	An equip that may be paid with {0}: a chip for each cost, the one she can't pay greyed	chips/equip-free-cost.png	TBL-257 TBL-124
+1171	A land that can't enter the battlefield: its greyed Play tapped, saying why	chips/land-cant-enter.png	TBL-252 ZON-112 TBL-212
+1172	Separating permanents into three piles: the first player's screen	three-piles/first-player.png	STK-296	ChooseObjects	Three piles
+1173	Waiting for the other player's piles: the piles so far	three-piles/waiting.png	STK-296		Three piles
+1174	The second player's three piles, with the first player's in view	three-piles/second-player.png	STK-296	ChooseObjects	Three piles
+1175	Every player's three piles and the ones picked at random	three-piles/result.png	STK-297		Three piles

@@ -832,6 +832,20 @@ object TestCards {
         "Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into " +
             "your hand from outside the game for {3} as a sorcery.)\nHaste", "3", "2")
 
+    /** TBL-257, ZON-108 (CR 118.9b): a free creature that lets its player pay {0} for the first equip each turn, a free Equipment with "Equip {2}", and a
+     * free enchantment that lets its player cycle for {0}. */
+    val forgehand = card("Ember Forgehand", "Creature — Elemental Artificer", "{0}",
+        "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.", "2", "2")
+    val sabre = card("Ember Sabre", "Artifact — Equipment", "{0}", "Equipped creature gets +1/+0.\nEquip {2}")
+    val vantage = card("Ember Vantage", "Enchantment", "{0}", "You may pay {0} rather than pay cycling costs.")
+
+    /** TBL-252 (CR 116.2a): a free creature that lets its player play lands from their graveyard, one that keeps those cards from entering, and a land that
+     * sacrifices itself and has a use in the graveyard. */
+    val digger = card("Ash Digger", "Creature — Badger", "{0}", "You may play lands from your graveyard.", "2", "3")
+    val turnkey = card("Ash Turnkey", "Artifact Creature — Golem", "{0}", "Permanent cards in graveyards can't enter the battlefield.", "2", "1")
+    val sunkenPass = card("Sunken Pass", "Land",
+        rulesText = "{T}: Add {R}.\nSacrifice this land: You gain 1 life.\nExile this card from your graveyard: You gain 1 life.")
+
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }
             .onEach { it.isAccessible = true }.map { it.get(this) as TestCard }.sortedBy { it.name }

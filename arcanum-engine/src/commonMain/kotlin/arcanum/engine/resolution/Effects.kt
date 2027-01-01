@@ -404,7 +404,7 @@ internal object Effects {
             }
             is Effect.CreateDelayedTrigger -> createDelayed(scope, effect.trigger, effect.instructions, effect.duration, effect.repeats, laterTurn = effect.laterTurn,
                 inTurn = effect.inTurn?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return },
-                inPhase = effect.inPhase?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return }, interveningIf = effect.interveningIf)
+                inPhase = effect.inPhase?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return }, interveningIf = effect.interveningIf, text = effect.text)
             is Effect.RollDie -> {
                 val player = scope.players(effect.players).firstOrNull() ?: scope.actor
                 // afr: "instead roll that many dice plus one and ignore the lowest roll", once for each such replacement (CR 614.1a, 706.6)
@@ -2015,14 +2015,28 @@ internal object Effects {
         // controller's next untap step, so a group with several controllers gets one effect per object (CR 611.2, 502.3)
         val perController = ((duration as? Duration.ThroughNextStep)?.whose as? arcanum.api.Players.ControllerOf)?.objects
         if (perController != null && locked == null && affects is Affected.Objects && affects.objects == perController) {
+            // ths fixes 2: "Creatures don't untap during their controllers' next untap steps": a rule about whatever is a creature that player controls in
+            // each player's next untap step, permanents that arrive later too (CR 611.2c, 502.3). What changes characteristics or control in the same effect
+            // is about the objects there now. A group the text fixes ("tap all creatures. Those creatures …") is named before ([Objects.Bound])
+            val (changes, rules) = mechanics.partition { it.layer != null }
+            if (perController is Objects.Each && rules.isNotEmpty()) {
+                val whose = arcanum.api.Players.Bound(EACH_PLAYER)
+                val theirs = Objects.Each(ObjectFilter.And(listOf(perController.filter, ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.Is(whose)))))
+                act.state.players.filter { !it.lost }.forEach { p ->
+                    applyMechanics(scope, rules, Affected.Objects(theirs), Duration.ThroughNextStep(duration.step, whose),
+                        uses, amountLeft = amountLeft, extra = extra + (EACH_PLAYER to NamedValue.Players(listOf(p.id))), perEvent = perEvent)
+                }
+                if (changes.isNotEmpty()) applyMechanics(scope, changes, affects, duration, uses, amountLeft = amountLeft, extra = extra, perEvent = perEvent)
+                return
+            }
             val ids = e.objects(perController)
-            // ths chunk 06c: a group described by what it is or did ("each creature that was blocked by one of those creatures this turn") is found now,
-            // one creature or none too: later in the turn or in the next one other creatures may fit the description (CR 608.2c, 608.2h)
-            if (ids.size > 1 || perController is Objects.Each) {
+            // ths sweep: one object or none too for what this object is attached to ("tap enchanted creature. It doesn't untap ..."), which it may leave or move from before then
+            if (ids.size > 1 || perController is Objects.Each || perController is Objects.AttachedTo) {
                 val one = Objects.Bound(EACH_OBJECT)
                 ids.forEach { id ->
+                    // ths fixes 2: what changes characteristics is locked to that object (CR 611.2c); its name is known to the effect only
                     applyMechanics(scope, mechanics, Affected.Objects(one), Duration.ThroughNextStep(duration.step, arcanum.api.Players.ControllerOf(one)),
-                        uses, amountLeft = amountLeft, extra = extra + (EACH_OBJECT to NamedValue.Objects(listOf(id))), perEvent = perEvent)
+                        uses, locked = listOf(id).takeIf { mechanics.any { it.layer != null } }, amountLeft = amountLeft, extra = extra + (EACH_OBJECT to NamedValue.Objects(listOf(id))), perEvent = perEvent)
                 }
                 return
             }
@@ -2116,6 +2130,7 @@ internal object Effects {
     const val PLAYED_FROM_ELSEWHERE = "\$played-from-elsewhere"
     private const val LOCKED = "\$affected"
     private const val EACH_OBJECT = "\$each-object"
+    private const val EACH_PLAYER = "\$each-player"
     private const val COPY_OF = "\$copy-of"
     private const val NEW_CONTROLLER = "\$new-controller"
     /** znr: the name of an additional combat phase an "only X can attack during that combat phase" restriction lasts for. */
@@ -2321,7 +2336,7 @@ internal object Effects {
     private fun createDelayed(
         scope: Scope, trigger: Trigger, instructions: Instructions, duration: Duration?, repeats: Boolean,
         extra: Map<String, NamedValue> = emptyMap(), oneShot: Boolean = false, laterTurn: Boolean = false, inTurn: String? = null,
-        inPhase: String? = null, interveningIf: arcanum.api.Condition? = null,
+        inPhase: String? = null, interveningIf: arcanum.api.Condition? = null, text: String? = null,
     ) {
         val act = scope.act
         val names = extra.entries.fold(scope.names) { n, (k, v) -> n.with(k, v) }
@@ -2344,7 +2359,7 @@ internal object Effects {
             // a log the host may have trimmed; its source too (CR 603.7d: a spell leaves the Stack right after creating it)
             snapshots = (refs + listOfNotNull(source)).distinct().mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
             oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn, inPhase = inPhase, interveningIf = interveningIf,
-            text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.words, trigger),
+            text = text ?: arcanum.engine.decision.Texts.delayedTrigger(scope.cause.words, trigger, scope.cause.item?.modes.orEmpty()),
         )))
     }
 

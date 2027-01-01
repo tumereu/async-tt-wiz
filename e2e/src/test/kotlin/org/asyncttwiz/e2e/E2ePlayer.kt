@@ -559,8 +559,16 @@ internal class HeadFirstConnection(private val real: org.asyncttwiz.android.Game
     private var holdAfter: ((org.asyncttwiz.protocol.GameRevision) -> Boolean)? = null
     private var listener: org.asyncttwiz.android.GameConnection.Listener? = null
 
+    /** The newest revision handed on ([org.asyncttwiz.protocol.GameWire.ordinal]). */
+    private var newest = -1L
+    private var newestWithEvent: org.asyncttwiz.protocol.GameRevision? = null
+
+    /** The newest revision with an event comes once more, as the server sends it again when the app asks for what it lacks. */
+    fun resendNewest() = handOn(checkNotNull(newestWithEvent) { "no revision with an event yet" }, listener!!)
+
     /** The first revision from now that [first] matches is handed on; the revisions after it wait here until
-     * [releaseRevisions]. */
+     * [releaseRevisions]. Only a revision newer than those handed on before counts: the server sends some again when the app
+     * asks for them (a list read ahead of the table), and one of those held what the test waited for (full verify 2027-01-01). */
     @Synchronized fun holdRevisionsAfter(first: (org.asyncttwiz.protocol.GameRevision) -> Boolean) { holdAfter = first }
 
     private var afterHeld = false
@@ -570,7 +578,7 @@ internal class HeadFirstConnection(private val real: org.asyncttwiz.android.Game
         holdAfter = null
         if (!afterHeld) return
         afterHeld = false; holding = false
-        held.forEach { listener?.message(it) }
+        held.forEach { newer(it); listener?.message(it) }
         held.clear()
     }
 
@@ -580,20 +588,31 @@ internal class HeadFirstConnection(private val real: org.asyncttwiz.android.Game
             override fun opened() = listener.opened()
             override fun disconnected(unauthorized: Boolean) = listener.disconnected(unauthorized)
             override fun disconnected(unauthorized: Boolean, cause: String) = listener.disconnected(unauthorized, cause)
-            override fun message(message: org.asyncttwiz.protocol.GameServerMessage) = synchronized(this@HeadFirstConnection) {
-                if (holding && message is org.asyncttwiz.protocol.GameRevision) { held += message; return@synchronized }
-                if (holding && holdHeads && message is org.asyncttwiz.protocol.GameHead && !releasing()) { headsHeld++; return@synchronized }
-                listener.message(message)
-                if (message is org.asyncttwiz.protocol.GameRevision && holdAfter?.invoke(message) == true) {
-                    holdAfter = null; holding = true; afterHeld = true
-                }
-                if (holding && !afterHeld && message is org.asyncttwiz.protocol.GameHead && (message.engine != null || anyHead) && releasing()) {
-                    holding = false
-                    holdHeads = false
-                    held.forEach(listener::message)
-                    held.clear()
-                    overtaken = true
-                }
-            }
+            override fun message(message: org.asyncttwiz.protocol.GameServerMessage) = handOn(message, listener)
         })
+
+    @Synchronized private fun handOn(message: org.asyncttwiz.protocol.GameServerMessage, listener: org.asyncttwiz.android.GameConnection.Listener) {
+        if (holding && message is org.asyncttwiz.protocol.GameRevision) { held += message; return }
+        if (holding && holdHeads && message is org.asyncttwiz.protocol.GameHead && !releasing()) { headsHeld++; return }
+        listener.message(message)
+        if (message is org.asyncttwiz.protocol.GameRevision && newer(message) && holdAfter?.invoke(message) == true) {
+            holdAfter = null; holding = true; afterHeld = true
+        }
+        if (holding && !afterHeld && message is org.asyncttwiz.protocol.GameHead && (message.engine != null || anyHead) && releasing()) {
+            holding = false
+            holdHeads = false
+            held.forEach { newer(it); listener.message(it) }
+            held.clear()
+            overtaken = true
+        }
+    }
+
+    /** Whether [revision], handed on now, is newer than every one before it (not one sent again). */
+    private fun newer(revision: org.asyncttwiz.protocol.GameRevision): Boolean {
+        val at = org.asyncttwiz.protocol.GameWire.ordinal(revision.resultRevision)
+        if (at <= newest) return false
+        newest = at
+        if (revision.engineEvent != null) newestWithEvent = revision
+        return true
+    }
 }

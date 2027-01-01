@@ -248,7 +248,8 @@ fun choiceWhat(decision: Decision): String = when (decision) {
     is Decision.ChooseCardName -> "Name a card"
     is Decision.ChooseNumber -> "Choose a number"
     is Decision.ChoosePlayer -> "Choose a player"
-    is Decision.Divide -> "Divide ${decision.amount}"
+    // STK-295 (owner, 2026-12-31): what a prevention shield prevents, the only division with a question of its own (CR 615.7)
+    is Decision.Divide -> "Divide ${decision.amount}" + if (decision.prompt != null) " prevented damage" else ""
     is Decision.OrderTriggers -> "Order triggers"
     is Decision.ChooseReplacement -> "Which applies first"
     is Decision.LegendRule -> "Legend rule"

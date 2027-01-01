@@ -52,7 +52,9 @@ internal object Epic {
         act.record(Change.DelayedTriggerAdded(act.state.nextTimestamp().let { ts ->
             DelayedTrigger(EffectId("D$ts"), Trigger.On(EventPattern.StepBegins(TurnStep.Upkeep, PlayerFilter.You)),
                 Instructions(steps = listOf(Step.Do(copy))), repeats = true, source = item.id, controller = player, timestamp = ts,
-                createdTurn = act.state.turn.number, names = Bindings.EMPTY.with(SPELL, NamedValue.Spell(frozen)))
+                createdTurn = act.state.turn.number, names = Bindings.EMPTY.with(SPELL, NamedValue.Spell(frozen)),
+                text = "At the beginning of each of your upkeeps for the rest of the game, copy this spell except for its epic ability. If the spell has any targets, you may choose " +
+                    "new targets for the copy.")
         }))
     }
 }

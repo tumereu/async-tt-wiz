@@ -1118,7 +1118,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             }
             EngineMotion.trim(boards.asReversed(), before, after, null)
         }.onFailure { AppLog.info("engine", "No undo motion: ${it.message}") }.getOrDefault(emptyList())
-        val first = undone.firstOrNull { !EngineEventText.hidden(it) || EngineEventText.pass(it) }
+        val first = undone.firstOrNull { !EngineEventText.hidden(it, me) || EngineEventText.pass(it) }
         // HIS-042 (owner 2026-11-19, playtest N4): whose library cards the events taken back touched; a free undo's note says
         // the libraries were reshuffled
         val libraries = if (r.branch) emptySet() else reshuffledBy(undone)

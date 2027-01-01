@@ -291,6 +291,21 @@ class ReauditCr45ScenariosTest {
         assertTrue(mountain.isEmpty() || runCatching { answer(Answer.ManaPayment(mountain.take(1))) }.isFailure, "a Mountain pays none of ${d.cost}, ${d.orCosts}")
     }
 
+    // CR 601.2b, 107.4f, 118.13a: which of the costs a payment paid, by its mana and the symbols life paid
+    @Test
+    fun aPaymentSaysWhichCostItPaid() {
+        fun cost(text: String) = arcanum.api.ManaCost.parse(text)!!
+        fun mana(vararg colors: arcanum.api.Color) = colors.map { arcanum.engine.state.ManaUnit(it) }
+        fun paid(own: String, or: List<String>, spent: List<arcanum.engine.state.ManaUnit>, life: List<Int> = emptyList()) = arcanum.engine.CastScreen.paidCost(
+            Decision.ManaPayment(arcanum.engine.decision.DecisionId("p"), arcanum.engine.state.PlayerId("a"), null, cost(own), emptyList(), emptyList(), orCosts = or.map(::cost)),
+            Answer.ManaPayment(life.map { arcanum.engine.decision.ManaUse.Life(it) }),
+            listOf(arcanum.engine.change.Change.ManaPool(arcanum.engine.state.PlayerId("a"), spent, emptyList(), listOf(arcanum.engine.change.Meaning.ManaSpent)))).toString()
+        assertEquals("{U}", paid("{W/B}", listOf("{U}"), mana(arcanum.api.Color.Blue)))
+        assertEquals("{W/B}", paid("{W/B}", listOf("{U}"), mana(arcanum.api.Color.Black)))
+        assertEquals("{2}", paid("{U}", listOf("{2}"), mana(arcanum.api.Color.Blue, arcanum.api.Color.Red)), "all of the mana")
+        assertEquals("{G/P}", paid("{U}{G/P}", listOf("{G/P}"), emptyList(), life = listOf(1)), "2 life, no mana")
+    }
+
     // ---- Changing targets
 
     private val gift = Cards.invent("Cruel Gift C45", "{1}{B}", "Instant",

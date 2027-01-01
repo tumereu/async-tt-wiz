@@ -333,9 +333,10 @@ sealed interface Mechanic {
      * 603.7a), controlled by the spell's controller: it exists apart from the permanent, so it still triggers if the permanent loses
      * its abilities. In it, [Objects.Self] is the spell and [Objects.SelfAfter] the permanent it becomes (CR 400.7). (Dash, blitz, warp; "If
      * you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning
-     * of the next cleanup step.") */
+     * of the next cleanup step.") [text]: what the delayed trigger says, where it is a keyword's; null: its sentence of the static ability's
+     * printed text. */
     @Serializable @SerialName("delayed-trigger-as-enters") data class DelayedTriggerAsEnters(
-        val trigger: Trigger, val instructions: Instructions, val condition: Condition? = null,
+        val trigger: Trigger, val instructions: Instructions, val condition: Condition? = null, val text: String? = null,
     ) : Mechanic
     /** The affected players may cast spells matching [spells] as though they had flash, from wherever they could cast
      * them (Aluren-style); a permission of players, not of objects. */

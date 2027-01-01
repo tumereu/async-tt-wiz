@@ -1,0 +1,1 @@
+3: Where one of several costs could be paid, such as {W/B} or {U}, the history says which was paid: "You paid {U}".

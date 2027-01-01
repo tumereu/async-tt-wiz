@@ -60,7 +60,7 @@ internal object KeywordExpansionsMore {
             listOf(
                 alternative(Keyword.Dash.Kind, keyword.cost),
                 Ability.Static(listOf(Mechanic.GainAbilities(listOf(Keyword.Haste))), condition = paid, affects = self),
-                delayedAsEnters(steps(Effect.Move(Objects.SelfAfter, Destination(Zone.Hand))), paid))
+                delayedAsEnters(steps(Effect.Move(Objects.SelfAfter, Destination(Zone.Hand))), paid, "Return this permanent to its owner's hand at the beginning of the next end step."))
         }
         // CR 702.152a: "You may cast this card by paying [cost] rather than its mana cost," "If this spell's blitz cost was paid, sacrifice
         // the permanent this spell becomes at the beginning of the next end step," and "As long as this permanent's blitz cost was paid, it
@@ -73,7 +73,7 @@ internal object KeywordExpansionsMore {
                     Ability.Triggered(diesSelf, steps(Effect.Draw(Players.You, Value.Fixed(1))))))), condition = paid, affects = self),
                 // dmr sweep: a delayed trigger the spell's static ability creates as the permanent enters (CR 608.3g), its caster sacrificing
                 // the permanent if they still control it (CR 701.21a)
-                delayedAsEnters(steps(Effect.Sacrifice(Objects.SelfAfter, by = Players.You)), paid))
+                delayedAsEnters(steps(Effect.Sacrifice(Objects.SelfAfter, by = Players.You)), paid, "Sacrifice this permanent at the beginning of the next end step."))
         }
         // CR 702.30a: "At the beginning of your upkeep, if this permanent came under your control since the beginning of your last
         // upkeep, sacrifice it unless you pay [cost]."
@@ -112,13 +112,15 @@ internal object KeywordExpansionsMore {
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustAttack(Recipients(players = Players.Bound("encore-opponent")))),
                     Affected.Objects(Objects.Bound("encore")), Duration.EndOfTurn)))),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(Keyword.Haste))), Affected.Objects(Objects.Bound("encore")), Duration.Indefinitely)),
-            Step.Do(Effect.CreateDelayedTrigger(nextEndStep, steps(Effect.Sacrifice(Objects.Bound("encore"), by = Players.You)))))))
+            Step.Do(Effect.CreateDelayedTrigger(nextEndStep, steps(Effect.Sacrifice(Objects.Bound("encore"), by = Players.You)),
+                text = "Sacrifice those tokens at the beginning of the next end step.")))))
         // CR 702.181a: "Whenever this creature attacks, create N 1/1 red Warrior creature tokens. Those tokens enter tapped and attacking.
         // Sacrifice them at the beginning of the next end step."
         is Keyword.Mobilize -> listOf(Ability.Triggered(attacks, Instructions(steps = listOf(
             Step.Do(Effect.CreateToken(TokenSpec.Defined(WARRIOR), count = Value.Fixed(keyword.amount), controller = Players.You, tapped = true,
                 attacking = AttackTarget.Chosen, bind = "mobilized")),
-            Step.Do(Effect.CreateDelayedTrigger(nextEndStep, steps(Effect.Sacrifice(Objects.Bound("mobilized"), by = Players.You))))))))
+            Step.Do(Effect.CreateDelayedTrigger(nextEndStep, steps(Effect.Sacrifice(Objects.Bound("mobilized"), by = Players.You)),
+                text = "Sacrifice those tokens at the beginning of the next end step."))))))
         // CR 702.116a: "Whenever this creature attacks, for each opponent other than defending player, you may create a token that's a
         // copy of this creature that's tapped and attacking that player or a planeswalker they control. If one or more tokens are created
         // this way, exile the tokens at end of combat." (attacking that player or a planeswalker they control, as its controller chooses)
@@ -128,7 +130,8 @@ internal object KeywordExpansionsMore {
                 Step.May(listOf(Step.Do(Effect.CreateToken(TokenSpec.CopyOf(Objects.Self), count = Value.Fixed(1), controller = Players.You, tapped = true,
                     attacking = AttackTarget.PlayerOrTheirPlaneswalker(Players.Bound("myriad-opponent")), bind = "myriad"))), player = Players.You))),
             Step.If(Condition.NonEmpty("myriad"), listOf(Step.Do(Effect.CreateDelayedTrigger(
-                Trigger.On(EventPattern.StepBegins(TurnStep.EndOfCombat, PlayerFilter.Any)), steps(Effect.Move(Objects.Bound("myriad"), Destination(Zone.Exile)))))))))))
+                Trigger.On(EventPattern.StepBegins(TurnStep.EndOfCombat, PlayerFilter.Any)), steps(Effect.Move(Objects.Bound("myriad"), Destination(Zone.Exile))),
+                text = "Exile the tokens at end of combat."))))))))
         // CR 702.121a: "Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked with a creature
         // this combat." (declared as attackers attacking that player, CR 508.6, 508.4)
         Keyword.Melee -> {
@@ -424,9 +427,10 @@ internal object KeywordExpansionsMore {
     private const val CRAFTED = "crafted"
 
     /** "If this spell's … cost was paid, … at the beginning of the next end step": a static ability of the spell creating a delayed
-     * triggered ability as the permanent it becomes enters (CR 608.3g, 603.7a), [Objects.SelfAfter] in [instructions] being that permanent. */
-    private fun delayedAsEnters(instructions: Instructions, condition: Condition) = Ability.Static(listOf(Mechanic.DelayedTriggerAsEnters(
-        nextEndStep, instructions, condition)), affects = self)
+     * triggered ability as the permanent it becomes enters (CR 608.3g, 603.7a), [Objects.SelfAfter] in [instructions] being that permanent;
+     * [text]: what it says. */
+    private fun delayedAsEnters(instructions: Instructions, condition: Condition, text: String) = Ability.Static(listOf(Mechanic.DelayedTriggerAsEnters(
+        nextEndStep, instructions, condition, text)), affects = self)
 
     private fun paid(keyword: KeywordKind) = Condition.Paid(keyword, times = 1, of = Objects.Self)
     private fun steps(vararg effects: Effect) = Instructions(steps = effects.map { Step.Do(it) })

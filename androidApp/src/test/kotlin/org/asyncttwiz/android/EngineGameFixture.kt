@@ -145,6 +145,14 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val PUP = "Ash Pup"
         /** Free Equipment whose equip cost sacrifices a creature (STK-047, STK-142: which pick is which, the target or the sacrifice). */
         const val HAUBERK = "Ember Hauberk"
+        /** TBL-257 (CR 118.9b): a free creature that lets its player pay {0} for the first equip each turn, and a free Equipment with "Equip {2}". */
+        const val FORGEHAND = "Ember Forgehand"
+        const val SABRE = "Ember Sabre"
+        /** TBL-252 (CR 116.2a): a free creature that lets its player play lands from their graveyard, one that keeps those cards from entering, and a land
+         * that sacrifices itself and has a use in the graveyard. */
+        const val DIGGER = "Ash Digger"
+        const val TURNKEY = "Ash Turnkey"
+        const val PASS = "Sunken Pass"
         // Castability's screens (castability spec §6)
         const val REBUKE = "Ember Rebuke"
         const val DROWSY = "Drowsy Pup"
@@ -347,6 +355,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     private val SENTRY_TEXT = "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\n" +
         "When this creature enters, you may forage. If you do, put two +1/+1 counters on it. (To forage, exile three cards from your graveyard or sacrifice a Food.)"
     private val REWIND_TEXT = "Convoke\nReturn target nonland permanent with mana value X to its owner's hand."
+    private val PASS_TEXT = "{T}: Add {R}.\nSacrifice this land: You gain 1 life.\nExile this card from your graveyard: You gain 1 life."
     private val TRAIL_TEXT = "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield, then shuffle."
     private fun free(id: String, name: String, typeLine: String, text: String, power: String = "", toughness: String = "", loyalty: String = "") =
         Invented(DefinitionFace(id, name, typeLine = typeLine, manaCost = "{0}", rulesText = text, power = power, toughness = toughness, loyalty = loyalty),
@@ -408,6 +417,12 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("foundry", Choices.FOUNDRY, "Artifact",
             "{0}: Create a 1/1 colorless Thopter artifact creature token with flying.\nSacrifice a creature: You gain 1 life."),
         free("pup", Choices.PUP, "Creature — Elemental Dog", "", "1", "1"),
+        free("forgehand", Choices.FORGEHAND, "Creature — Elemental Artificer",
+            "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.", "2", "2"),
+        free("sabre", Choices.SABRE, "Artifact — Equipment", "Equipped creature gets +1/+0.\nEquip {2}"),
+        free("digger", Choices.DIGGER, "Creature — Badger", "You may play lands from your graveyard.", "2", "3"),
+        free("turnkey", Choices.TURNKEY, "Artifact Creature — Golem", "Permanent cards in graveyards can't enter the battlefield.", "2", "1"),
+        Invented(DefinitionFace("pass", Choices.PASS, typeLine = "Land", rulesText = PASS_TEXT), OracleCard(Choices.PASS, null, "Land", PASS_TEXT)),
         free("hauberk", Choices.HAUBERK, "Artifact — Equipment", "Equipped creature gets +4/+2.\nEquip—Sacrifice a creature."),
         Invented(DefinitionFace("rebuke", Choices.REBUKE, typeLine = "Sorcery", manaCost = "{3}{R}", rulesText = REBUKE_TEXT),
             OracleCard(Choices.REBUKE, "{3}{R}", "Sorcery", REBUKE_TEXT)),

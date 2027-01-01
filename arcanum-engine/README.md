@@ -311,6 +311,9 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
   too weak to crew it) is taken without asking, but for one that removes a loyalty counter (`casting/Answers.askedAnyway`): the player is asked
   with every way as an option, `Decision.ChooseOption.unpayable` naming those that can't be paid now, which are refused. A host may answer it
   itself for a player who doesn't want to be asked, and an activation is cancelled rather than answered to pay nothing.
+- **An activation cost that may be free** ("You may pay {0} rather than pay the equip cost", CR 118.9b): `Engine.options` lists an `Input.Activate` for each cost,
+  `paying` naming it, so nothing is asked; `CastScreen.activations` lists them all, payable or not, for a host to grey one. An `Activate` that names
+  no cost asks which one is paid, as other alternative activation costs do.
 - **A card by name:** "create a copy of the card with the chosen name" asks the host for that card
   (`Decision.NamedCard`, answered `Answer.NamedCard(definition)`, like a random result): the engine has no cards of its own.
 - Foretelling (CR 702.143) is a special action the rules give a card in a hand (`AbilityOrigin.Rule("foretell")`), taken

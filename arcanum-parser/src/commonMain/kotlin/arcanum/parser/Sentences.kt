@@ -40521,7 +40521,9 @@ internal class Sentences(
         // bro chunk 04: "a creature enters from your graveyard" (any object of that kind)
         ENTERS_FROM_A.matchEntire(text)?.let { m ->
             val zone = when (m.groupValues[3]) { "graveyard" -> Zone.Graveyard; "exile" -> Zone.Exile; else -> return null }
-            val subject = if (isSelf(m.groupValues[1])) ObjectFilter.Is(Objects.Self) else Filters.noun(m.groupValues[1].removeArticle()) ?: return@let
+            // dka chunk 04: "this creature or another creature enters from your graveyard"
+            val subject = if (isSelf(m.groupValues[1])) ObjectFilter.Is(Objects.Self)
+                else ltrSelfOrAnother(m.groupValues[1]) ?: Filters.noun(m.groupValues[1].removeArticle()) ?: return@let
             // bro chunk 02: "enters from your graveyard": it was in its owner's graveyard (CR 108.3, 404.1)
             val what = if (m.groupValues[2] == "your") ObjectFilter.And(listOf(subject, ObjectFilter.OwnedBy(PlayerFilter.You))) else subject
             return arcanum.api.Trigger.On(EventPattern.ZoneChange(what, from = zone, to = Zone.Battlefield)) to null

@@ -9,12 +9,14 @@ import arcanum.api.Condition
 import arcanum.api.CounterKind
 import arcanum.api.Duration
 import arcanum.api.Effect
+import arcanum.api.EventRole
 import arcanum.api.Keyword
 import arcanum.api.KeywordAction
 import arcanum.api.Mechanic
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
+import arcanum.api.Players
 import arcanum.api.Step
 import arcanum.api.Subtype
 import arcanum.api.Zone
@@ -63,6 +65,44 @@ class M13SweepTest {
         activated(manaCost("{1}"), counters(equipped), gains(equipped, Keyword.Trample)),
         activated(manaCost("{1}"), pump(equipped, 1, 1), gains(equipped, Keyword.Trample)),
     )
+
+    // CR 608.2c, 118.12: what was done to the equipped creature names it for the "If you do" that follows, and for the trigger of a "When you do" (CR 603.12)
+    @Test
+    fun afterIfYouDoItIsTheEquippedCreature() = equipment("Tithewind Harness", """At the beginning of combat on your turn, you may put a +1/+1 counter on equipped creature. If you do, it gains haste until end of turn.
+        |At the beginning of combat on your turn, you may pay {2}. If you do, put a +1/+1 counter on equipped creature and it gains haste until end of turn.
+        |At the beginning of combat on your turn, put a +1/+1 counter on equipped creature. When you do, it gains haste until end of turn.""".trimMargin()) parsesTo abilities(
+        triggered(beginningOfCombatOnYourTurn, Step.Pay(steps = listOf(counters(equipped)), bind = "paid", payer = Players.You), ifThen(Condition.Did("paid"), gains(equipped, Keyword.Haste))),
+        triggered(beginningOfCombatOnYourTurn, Step.Pay(manaCost("{2}"), bind = "paid", payer = Players.You),
+            ifThen(Condition.Did("paid"), counters(equipped), gains(equipped, Keyword.Haste))),
+        triggered(beginningOfCombatOnYourTurn, Step.Do(Effect.PutCounters(equipped, p1p1, n(1), postBind = "done this way")),
+            ifThen(Condition.NonEmpty("done this way"), reflexive(gains(equipped, Keyword.Haste)))),
+    )
+
+    // CR 608.2c: in a trigger about another object too, the creature named last, not the one that died
+    @Test
+    fun itAfterTheEquippedCreatureIsNotTheTriggersObject() = equipment("Gravewake Harness", """Whenever another creature you control dies, put a +1/+1 counter on equipped creature. It gains trample until end of turn.
+        |Whenever another creature you control dies, you may put a +1/+1 counter on equipped creature. If you do, it gains trample until end of turn.
+        |Whenever another creature you control dies, put a +1/+1 counter on equipped creature, then it gains trample until end of turn.
+        |Whenever a creature dies, put a +1/+1 counter on equipped creature. If equipped creature is a Goblin, put two +1/+1 counters on it instead.""".trimMargin()) parsesTo abilities(
+        triggered(dies(and(another, creature, you)), counters(equipped), gains(equipped, Keyword.Trample)),
+        triggered(dies(and(another, creature, you)), Step.Pay(steps = listOf(counters(equipped)), bind = "paid", payer = Players.You),
+            ifThen(Condition.Did("paid"), gains(equipped, Keyword.Trample))),
+        triggered(dies(and(another, creature, you)), counters(equipped), gains(equipped, Keyword.Trample)),
+        triggered(dies(creature), ifThen(Condition.ObjectMatches(equipped, sub("Goblin")), counters(equipped, 2), otherwise = listOf(counters(equipped)))),
+    )
+
+    // CR 608.2c, 603.10a: "it" stays the trigger's object where the sentence before names that one or nothing else, and where "it was" asks what it had been
+    @Test
+    fun itStaysTheTriggersObjectWhereThatIsNamed() {
+        val entered = Objects.EventObject(EventRole.After)
+        equipment("Kinsworn Harness", """Whenever another creature you control enters, tap equipped creature and untap that creature. It gains haste until end of turn.
+            |Whenever another creature you control enters, you gain 1 life. It gains haste until end of turn.
+            |Whenever another creature you control dies, put a +1/+1 counter on equipped creature. If it was a Goblin, draw a card.""".trimMargin()) parsesTo abilities(
+            triggered(enters(and(another, creature, you)), tapIt(equipped), untapIt(entered), gains(entered, Keyword.Haste)),
+            triggered(enters(and(another, creature, you)), gainLife(1), gains(entered, Keyword.Haste)),
+            triggered(dies(and(another, creature, you)), counters(equipped), ifThen(Condition.ObjectMatches(Objects.EventObject(EventRole.Before), sub("Goblin")), draw(1))),
+        )
+    }
 
     // CR 608.2c, 608.2h: X is the creature's number; an Equipment has no power or toughness
     @Test

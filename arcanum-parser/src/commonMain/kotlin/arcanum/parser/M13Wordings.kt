@@ -30,4 +30,10 @@ internal object M13 {
 
     // m13 sweep: "[A], then [B] if [condition]."
     val THEN_ONE_IF = Regex("""((?:(?! if )[^"])+?), then ([^",]+ if (?!able\b|possible\b)[^",]+\.)""")
+
+    // m13 fixes: what, beside "it", names the object a trigger is about: "its", "that creature" (not "that many", "that player")
+    val NAMES_TRIGGER_OBJECT = Regex("""\b(?:[Ii]ts\b|[Tt]hat (?!(?:many|much|player|opponent)\b))""")
+    // m13 fixes: "If it was a Goblin, …" asks about an object as it was, the one a trigger saw
+    val ASKS_WHAT_IT_WAS = Regex("""\b[Ii]t (?:was|wasn't|had|didn't)\b""")
+    val QUOTED = Regex(""""[^"]*"""")
 }

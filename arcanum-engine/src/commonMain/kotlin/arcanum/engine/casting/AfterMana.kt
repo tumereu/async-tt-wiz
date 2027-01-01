@@ -32,7 +32,8 @@ internal object AfterMana {
         coming.forEach { (zone, ids) -> then.apply(Changes.move(then, ids.filter { then.obj(it) != null && then.obj(it)?.zone != zone }.ifEmpty { return@forEach }, zone)) }
         val snap = Snapshot(then)
         val eval = snap.evaluator(plan.player, self = plan.sourceId, names = plan.names, stackItem = plan.item)
-        return Costs.objectChoice(snap, plan.player, if (plan.isSpell) plan.itemId else null, part, eval, plan.tappedByCost)?.options.orEmpty().any { it !in choice.options }
+        return (Costs.randomDiscard(snap, plan.player, setOf(plan.itemId, plan.sourceId), part, eval)
+            ?: Costs.objectChoice(snap, plan.player, if (plan.isSpell) plan.itemId else null, part, eval, plan.tappedByCost))?.options.orEmpty().any { it !in choice.options }
     }
 
     /** Whether the total mana cost is worked out from what is chosen for [part] (emerge, CR 601.2b, f): it is then chosen before the mana. */
@@ -44,23 +45,23 @@ internal object AfterMana {
 
     private val BINDS = Regex("\"(?:preBind|postBind|bind|remember)\":\"([^\"]+)\"")
 
-    /** A payment found for the mana of a plan with something [Plan.waiting]: [uses], null when there is none; [certain]: every payment that could do was tried. */
+    /** A payment found for the mana of a plan that [Plan.needsMana]: [uses], null when there is none; [certain]: every payment that could do was tried. */
     class Found(val uses: List<ManaUse>?, val certain: Boolean = true)
 
     /** Whether the mana can be paid so that what is chosen after it can be; true when that is not known (deny only with proof). */
-    fun payable(plan: Plan): Boolean = plan.waiting.isEmpty() || plan.manaToPay.symbols.isEmpty() || payment(plan).let { it.uses != null || !it.certain }
+    fun payable(plan: Plan): Boolean = !plan.needsMana || plan.manaToPay.symbols.isEmpty() || payment(plan).let { it.uses != null || !it.certain }
 
     /** A payment of [plan]'s mana after which its costs can take what they ask, with the player's own [pinned] picks and none of [removed]: the one Autotap suggests anyway when that
-     * does, else one that leaves alone what is there to take, or uses what brings more. */
-    fun payment(plan: Plan, pinned: List<ManaUse> = emptyList(), removed: List<ManaUse> = emptyList(), exact: List<ManaUse> = emptyList()): Found {
+     * does, else one that leaves alone what is there to take, or uses what brings more. [waiting]: the parts of the cost that wait for it. */
+    fun payment(plan: Plan, pinned: List<ManaUse> = emptyList(), removed: List<ManaUse> = emptyList(), exact: List<ManaUse> = emptyList(), waiting: List<KeyedPart> = plan.waiting): Found {
         var left = TRIES
         val plain = plan.reserved
         fun attempt(pins: List<ManaUse>, reserved: Mana.Reserved): List<ManaUse>? {
             left--
-            return plan.suggestion(reserved, pinned + pins, removed, exact).uses.takeIf { it.isNotEmpty() && works(plan, it) }
+            return plan.suggestion(reserved, pinned + pins, removed, exact).uses.takeIf { it.isNotEmpty() && works(plan, it, waiting) }
         }
         attempt(emptyList(), plain)?.let { return Found(it) }
-        val choices = plan.waiting.mapNotNull { kp -> plan.choiceOf(kp) }
+        val choices = waiting.mapNotNull { kp -> plan.choiceOf(kp) }
         val there = choices.flatMap { it.options }.toSet()
         val kept = plain.copy(leaving = plain.leaving + there, needed = plain.needed + there)
         if (there.isNotEmpty()) attempt(emptyList(), kept)?.let { return Found(it) }
@@ -81,9 +82,9 @@ internal object AfterMana {
     }
 
     /** Whether, with the mana paid with [uses], the parts of the cost that wait for it can take what they ask, tried on a copy of the game. */
-    private fun works(plan: Plan, uses: List<ManaUse>): Boolean = try {
+    private fun works(plan: Plan, uses: List<ManaUse>, waiting: List<KeyedPart>): Boolean = try {
         val then = Payment.manaPaid(plan, uses)
-        then == null || Plan(then, plan.c, paid = true).let { after -> plan.waiting.all { after.lacks(it) == null } && after.distinctObjectsSuffice() }
+        then == null || Plan(then, plan.c, paid = true).let { after -> waiting.all { after.lacks(it) == null } && after.distinctObjectsSuffice() }
     } catch (_: IllegalArgumentException) {
         false
     }

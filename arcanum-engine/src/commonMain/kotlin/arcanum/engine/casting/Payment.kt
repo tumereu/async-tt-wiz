@@ -163,8 +163,12 @@ internal object Payment {
         Costs.events(total.parts.sortedBy { kp -> when {
             kp.part is CostPart.RevealChoice -> 0
             tapsFirst && (kp.part == CostPart.TapSelf || kp.part is CostPart.TapObjects) -> 1
+            // cr 62, CR 601.2h: what is random or puts library cards into a public zone comes after all the others
+            Costs.paidLast(kp.part) -> 3
             else -> 2
         } }) { it.part }.forEach { payParts(act, paying, it, bound, snapshots) }
+        // as the mana was paid: what was chosen after it can't be among them
+        paidWith = delveRest(act, plan, paidWith)
         // tla: paying a waterbend cost is waterbending, however it was paid (CR 701.67c)
         if (total.waterbends) recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Waterbend, plan.player)))
         // blb: each forage paid (its parts' keys carry it, Costs.total) is a forage (CR 701.61a)
@@ -188,6 +192,8 @@ internal object Payment {
      * Refused when there are too few: that payment then doesn't pay the cost. */
     private fun chooseAfterMana(act: Act, c: Continuation.Announcing, waiting: List<KeyedPart>): Continuation.Announcing {
         var chosen = c
+        // Nor are there enough for all of them together, or for a card discarded at random besides (CR 601.2h): no answer would do then
+        if (!Plan(act.recorder.state, c, paid = true).distinctObjectsSuffice()) refuse("No object can pay two parts of the cost (CR 601.2h)")
         waiting.forEach { kp ->
             while (true) {
                 val plan = Plan(act.recorder.state, chosen, paid = true)
@@ -248,6 +254,17 @@ internal object Payment {
         }) ?: (ways.first() to uses)
     }
 
+    // cr 69
+    /** CR 601.2h, 702.66a: exiles the cards delved that the rest of the cost has now put into the graveyard ([Plan.delved]); [paidWith] with each as the card it was there. */
+    private fun delveRest(act: Act, plan: Plan, paidWith: Map<ManaPaymentWay, List<ObjectId>>): Map<ManaPaymentWay, List<ObjectId>> {
+        val cards = paidWith[ManaPaymentWay.ExileFromGraveyard].orEmpty()
+        val later = cards.filter { it in plan.delved }.ifEmpty { return paidWith }.associateWith { id ->
+            arcanum.engine.query.Lki.newObject(act.state, id)?.takeIf { act.state.obj(it)?.zone == Zone.Graveyard } ?: refuse("$id isn't in the graveyard to be exiled for delve")
+        }
+        Actions.move(act, costCause(plan), later.values.map { PlannedMove(it, Zone.Exile) })
+        return paidWith + (ManaPaymentWay.ExileFromGraveyard to cards.map { later[it] ?: it })
+    }
+
     private fun payMana(act: Act, plan: Plan, cost: ManaCost, uses: List<ManaUse>): Pair<List<ManaUnit>, Map<ManaPaymentWay, List<ObjectId>>> {
         val recorder = act.recorder
         val player = plan.player
@@ -264,7 +281,7 @@ internal object Payment {
         val funds = recorder.ownAction { activateAll(act, player, uses, chosenPool, begun = (plan.ability as? Ability.Activated)?.label) {
             val board = Plan(recorder.state, plan.c).snap
             Mana.Goal(board, Mana.needs(cost, lifeFor), plan.spendingAt(board),
-                others = Mana.specialPayers(board, player, plan.manaWays).filter { a -> (a.use as ManaUse.Special).let { one -> specials.any { it.way == one.way && it.objects.containsAll(one.objects) } } },
+                others = Mana.specialPayers(board, player, plan.manaWays, reserved = plan.reserved).filter { a -> (a.use as ManaUse.Special).let { one -> specials.any { it.way == one.way && it.objects.containsAll(one.objects) } } },
                 symbolLife = 2 * lifeFor.size, life = Plan(recorder.state, plan.c).reserved.life)
         } }
         val poolNow = recorder.state.player(player).manaPool
@@ -272,9 +289,10 @@ internal object Payment {
         if (specials.filter { it.way == ManaPaymentWay.Waterbend }.sumOf { it.objects.size } > plan.total.waterbend)
             refuse("Tapping pays only the generic mana of the waterbend cost")
         // reaudit7 cr 23, CR 702.51a, 702.126a, 702.66a: each permanent tapped or card exiled pays for one mana; an already tapped one can't be tapped (701.26a)
-        specials.flatMap { it.objects }.let { ids -> if (ids.toSet().size < ids.size) refuse("One object can't pay for two mana") }
+        // cr 69: but one tapped and then sacrificed for the cost can be exiled from the graveyard too
+        specials.partition { plan.reserved.delves(it) }.toList().forEach { uses -> uses.flatMap { it.objects }.let { ids -> if (ids.toSet().size < ids.size) refuse("One object can't pay for two mana") } }
         val board = Plan(recorder.state, plan.c).snap
-        val allowedSpecials = Mana.specialPayers(board, player, plan.manaWays)
+        val allowedSpecials = Mana.specialPayers(board, player, plan.manaWays, reserved = plan.reserved)
         val specialPayers = specials.flatMap { use ->
             use.objects.map { id ->
                 allowedSpecials.firstOrNull { (it.use as ManaUse.Special).way == use.way && (it.use as ManaUse.Special).objects == listOf(id) }
@@ -306,9 +324,10 @@ internal object Payment {
             when (way) {
                 // CR 702.51a, 702.126a: tap them
                 ManaPaymentWay.TapCreatures, ManaPaymentWay.TapArtifacts, ManaPaymentWay.TapCreaturesForAnyMana, ManaPaymentWay.Waterbend ->
-                    ids.forEach { recorder.record(Changes.tap(recorder.state, it)) }
+                    recorder.tapsTogether { ids.forEach { recorder.record(Changes.tap(recorder.state, it)) } }
                 // CR 702.66a: exile them from the graveyard
-                ManaPaymentWay.ExileFromGraveyard -> Actions.move(act, costCause(plan), ids.map { PlannedMove(it, Zone.Exile) })
+                // cr 69, CR 601.2h: those the rest of the cost puts there, once it is paid ([delveRest])
+                ManaPaymentWay.ExileFromGraveyard -> ids.filter { it !in plan.delved }.takeIf { it.isNotEmpty() }?.let { there -> Actions.move(act, costCause(plan), there.map { PlannedMove(it, Zone.Exile) }) }
             }
         }
         return spent to byWay
@@ -681,14 +700,14 @@ internal object Payment {
                     listOfNotNull(plan.keyword()?.takeIf { it is Keyword.Crew || it is Keyword.Saddle }?.let { Meaning.PaidFor(it.kind, source = plan.sourceId) }) +
                     // tmt: tapped for a Vehicle's crew ability: they crewed it (CR 702.122b)
                     listOfNotNull(Meaning.Crewed(plan.sourceId).takeIf { plan.keyword() is Keyword.Crew })
-                ids.forEach { if (recorder.state.obj(it)?.tapped != false) refuse("$it is tapped"); recorder.record(Changes.tap(recorder.state, it, meanings = paidFor)) }
+                recorder.tapsTogether { ids.forEach { if (recorder.state.obj(it)?.tapped != false) refuse("$it is tapped"); recorder.record(Changes.tap(recorder.state, it, meanings = paidFor)) } }
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
             }
             // snc: "Untap two tapped creatures you control"
             is CostPart.UntapObjects -> {
                 val ids = objects(part.what)
                 check(ids, Zone.Battlefield)
-                ids.forEach { if (recorder.state.obj(it)?.tapped != true) refuse("$it isn't tapped"); payUntap(act, it) }
+                recorder.tapsTogether { ids.forEach { if (recorder.state.obj(it)?.tapped != true) refuse("$it isn't tapped"); payUntap(act, it) } }
             }
             is CostPart.Sacrifice -> {
                 val moving = parts.map { p -> (p.part as CostPart.Sacrifice).let { Moving(objects(it.what, p), it.preBind, it.postBind) } }
@@ -773,6 +792,10 @@ internal object Payment {
                 recorder.record(Change.Happened(GameEvent.Revealed(player, ids)))
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
                 keepRevealed(bound, ids)
+                // cr 69, CR 702.57b: a forecast card for longer than that
+                if ((plan.ability as? Ability.Activated)?.label == arcanum.api.AbilityLabel.Forecast) ids.filter { recorder.state.obj(it)?.zone == Zone.Hand }.forEach { id ->
+                    arcanum.engine.state.ObjectStatus.ForecastRevealed.let { arcanum.engine.change.Changes.status(recorder.state, id, it.key, it) }?.let(recorder::record)
+                }
             }
             is CostPart.PayLife -> {
                 // CR 119.4: a player can pay life only up to their life total

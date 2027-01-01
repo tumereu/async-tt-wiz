@@ -26,7 +26,9 @@ class CopyNewTargetsTest : E2e() {
     /** Alice has [shards] Ember Shards out and an Ember Jab and an Ember Tonic in her graveyard, an Ember Finale in hand; [gambler]: and her Ember Gambler
      * out, whose next flip is won. */
     private fun finaleReady(gambler: Boolean, shards: Int = 2) {
-        startGame(deck, TestDeck.glimmers(), deal = { a, _ ->
+        // Bob holds a free Glimmer: he could respond, so Alice's copy stays on the Stack until he passes. With seven Mountains his Quick passes by
+        // itself (HIS-176) and the copy resolves at once, never seen waiting there (full run, 2026-12-31)
+        startGame(deck, TestDeck.glimmers(), deal = { a, b -> "Idle Glimmer" in hand(b) &&
             hand(a).count { it == "Ember Shard" } >= shards && "Ember Sifter" in hand(a) && "Ember Finale" in hand(a) &&
                 (!gambler || "Ember Gambler" in hand(a) && coinFlips(a, 1).single()) && library(a).take(2).toSet() == setOf("Ember Jab", "Ember Tonic")
         })

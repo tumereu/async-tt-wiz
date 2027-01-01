@@ -336,6 +336,10 @@ sealed interface Effect {
          * happens it triggers only if this holds, and does nothing as it resolves unless it still does (CR 603.4); either way that
          * event was its next one (CR 603.7b). */
         val interveningIf: Condition? = null,
+        // ths fixes 2
+        /** What the delayed trigger says, where no printed words do: a keyword's or keyword action's (CR 603.7a, "Sacrifice this creature at end of
+         * combat."). Null: the sentence of the creating ability's printed text that says it. */
+        val text: String? = null,
     ) : Effect
     /** Unattach [objects] from what they are attached to (CR 701.3d). */
     @Serializable @SerialName("unattach") data class Unattach(val objects: Objects) : Effect
@@ -677,8 +681,10 @@ sealed interface TokenSpec {
     ) : TokenSpec
     /** A predefined token (CR 111.10) by name; [PredefinedTokens] holds the definitions it knows. */
     @Serializable @SerialName("predefined") data class Predefined(val name: String) : TokenSpec
-    /** A token that's a copy of [objects] (CR 707), with the exceptions [except] (CR 707.9b). */
-    @Serializable @SerialName("copy") data class CopyOf(val objects: Objects, val except: List<CopyException> = emptyList()) : TokenSpec
+    /** A token that's a copy of [objects] (CR 707), with the exceptions [except] (CR 707.9b). An object the same instructions moved from the battlefield is
+     * copied as it last existed there ("a copy of that creature", CR 608.2h), but with [asCard] ("Exile target land. Create a token that's a copy of that
+     * card.") as the card it became: a double-faced card in exile has only its front face's characteristics (CR 712.8a). */
+    @Serializable @SerialName("copy") data class CopyOf(val objects: Objects, val except: List<CopyException> = emptyList(), val asCard: Boolean = false) : TokenSpec
 }
 
 /** What something put onto the battlefield attacking attacks (CR 508.4). */

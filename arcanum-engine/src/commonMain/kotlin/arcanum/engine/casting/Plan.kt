@@ -45,6 +45,11 @@ import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.givenBy
 import arcanum.engine.view.AppliedMechanic
 import arcanum.engine.view.Layers
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** What a cast or activation asks next (CR 601.2b–h), in rules order. */
 internal sealed interface Question {
@@ -136,9 +141,18 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /** The parts of the total cost whose objects are chosen after the mana is paid (CR 601.2g before 601.2h): those of which the payment may bring more. All others are chosen before. */
     val waiting: List<KeyedPart> by lazy {
-        if (paid || within || !paysMana) emptyList()
-        else total.parts.filter { kp -> choices.names[OBJECTS + kp.key] == null && choiceOf(kp)?.let { mayGrow(kp.part, it) } == true }
+        if (paid || within || !paysMana) return@lazy emptyList()
+        val may = total.parts.filter { kp -> choices.names[OBJECTS + kp.key] == null && choiceOf(kp)?.let { mayGrow(kp.part, it) } == true }
+        // What the cost puts into the graveyard can be delved only when it is chosen before the mana ([delved], CR 702.66a): so it is where the mana isn't there without it
+        val first = if (ManaPaymentWay.ExileFromGraveyard !in manaWays) emptyList() else may.filter { toGraveyard(it.part) && lacks(it) == null }
+        if (first.isEmpty() || AfterMana.payment(this, waiting = may).uses != null) may else may - first
     }
+
+    /** Whether not every payment of the mana will do: it must leave, or bring, what the rest of the cost takes after it: [waiting], or cards to discard at random that aren't there yet. */
+    val needsMana: Boolean by lazy { waiting.isNotEmpty() || total.parts.any(::randomMayGrow) && !sufficeFor(total.parts) }
+
+    /** Whether more cards may be there to discard at random for [kp] by the time the mana is paid. */
+    private fun randomMayGrow(kp: KeyedPart): Boolean = randomDiscard(kp)?.let { mayGrow(kp.part, it) } == true
 
     /** What the part [kp] of the cost may take now, or null when it chooses no objects. */
     fun choiceOf(kp: KeyedPart): Costs.ObjectChoice? =
@@ -271,7 +285,44 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 else -> if (Costs.objectsOf(part) == arcanum.api.CostObjects.Self) needed += sourceId else needed += chosen
             }
         }
-        return Mana.Reserved(tapped, leaving, needed, life)
+        return Mana.Reserved(tapped, leaving, needed, life, delved)
+    }
+
+    // cr 69
+    /** CR 601.2h, 702.66a: the cards the rest of the cost puts into [player]'s graveyard, by what is chosen for it: with the total cost paid in any order, a creature sacrificed or a card
+     * discarded for it can then be exiled for delve. Not a token, another player's card or one that would go elsewhere instead (CR 614.6). */
+    val delved: Set<ObjectId> by lazy {
+        if (arcanum.api.ManaPaymentWay.ExileFromGraveyard !in manaWays) return@lazy emptySet()
+        total.parts.filter { toGraveyard(it.part) }.flatMap { (choices.names[OBJECTS + it.key] as? NamedValue.Objects)?.ids.orEmpty() }.distinct().filter { id ->
+            val o = snap.state.obj(id)
+            o != null && !o.isToken && o.owner == player && reachesGraveyard(id)
+        }.toSet()
+    }
+
+    private fun toGraveyard(part: CostPart): Boolean = part is CostPart.Sacrifice || part is CostPart.Discard && !part.random || part is CostPart.PutIntoGraveyard
+
+    private fun delve(ability: Ability): Boolean = (ability as? Ability.Static)?.mechanics.orEmpty().any { it is Mechanic.PayManaBy && it.way == ManaPaymentWay.ExileFromGraveyard }
+
+    /** Whether it has delve whatever leaves the battlefield, not from a permanent there ("Spells you cast have delve."). */
+    private val delvesOnItsOwn: Boolean by lazy { !isSpell || snap0Abilities().any { delve(it.ability) && it.origin.root !is AbilityOrigin.FromAbility } || grantedByNextSpells().any(::delve) }
+
+    /** Whether [id], put into a graveyard for the cost, gets there and the spell still has delve then: tried alone on a copy of the game; true where a replacement asks something first. */
+    private fun reachesGraveyard(id: ObjectId): Boolean {
+        val act = arcanum.engine.action.Act(arcanum.engine.change.Recorder(snap.state.deepCopy(), snap.view, snap.prefs), arcanum.engine.action.Asker.NONE)
+        val meaning = if (snap.state.obj(id)?.zone == Zone.Hand) arcanum.engine.change.Meaning.Discarded else arcanum.engine.change.Meaning.Sacrificed
+        return try {
+            arcanum.engine.action.Actions.move(act, arcanum.engine.action.Cause(player, itemId, key = "delve"), listOf(arcanum.engine.action.PlannedMove(id, Zone.Graveyard, meanings = listOf(meaning))))[id]
+                ?.let { act.state.obj(it)?.zone == Zone.Graveyard } == true && (delvesOnItsOwn || act.view()[itemId]?.characteristics?.abilities.orEmpty().any { delve(it.ability) })
+        } catch (_: arcanum.engine.action.NeedDecision) {
+            true
+        }
+    }
+
+    /** The most cards that what is still to be chosen may put into [player]'s graveyard to delve ([delved]); an upper bound. */
+    val mayDelve: Int by lazy {
+        if (arcanum.api.ManaPaymentWay.ExileFromGraveyard !in manaWays) return@lazy 0
+        val open = total.parts.any { toGraveyard(it.part) && choices.names[OBJECTS + it.key] == null } || undecidedCosts().any { cost -> cost.parts.any(::toGraveyard) }
+        if (!open) 0 else (snap.state.battlefield + snap.state.player(player).hand).count { id -> id != itemId && snap.state.obj(id)?.let { !it.isToken && it.owner == player } == true }
     }
 
     /** Owner, 2026-12-27: the permanent Autotap uses last for this cost ([Mana.suggest]): the source of an ability that makes it a creature ("{2}: This land
@@ -319,11 +370,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (!e.matches(m.onto, itemId)) return@mapNotNull null
             val own = c.abilities.mapNotNull { (it.ability as? Ability.Spell)?.instructions }
             if (own.isEmpty()) return@mapNotNull null
+            // cr 69: an X of its mana cost only, not of an additional cost its text asks
+            val xOfItsManaCost = c.manaCost?.symbols.orEmpty().any { it is ManaSymbol.Variable } && c.abilities.none { a ->
+                (a.ability as? Ability.Static)?.mechanics.orEmpty().any { m -> m is Mechanic.AdditionalCost && Costs.includesX(m.cost) } }
             // (cr 58: also where only a "When you do" trigger or a mode of it targets)
             val text = if (!overloaded) own
                 else c.abilities.firstNotNullOfOrNull { (it.ability as? Keyword.Splice)?.overloaded }?.let { listOf(it) } ?: own.takeIf { it.none(::hasTargets) }
                 ?: return@mapNotNull null
-            val whole = inOrder(text)
+            val whole = inOrder(if (xOfItsManaCost) text.map(::withoutX) else text)
             // cr 54: of its modes, those chosen (CR 700.2c, d)
             val chosen = splicedModes(id).mapNotNull { whole.modes?.options?.getOrNull(it) }
             val added = whole.copy(modes = whole.modes?.copy(options = chosen),
@@ -332,6 +386,33 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             Spliceable(id, c.name ?: "", m, added, whole.modes,
                 other = c.abilities.filter { it.origin is AbilityOrigin.Printed && it.ability !is Ability.Spell }.map { it.ability })
         }
+    }
+
+    // cr 69
+    /** [text], spliced onto a spell from a card with {X} in its mana cost, with 0 for that X: the spell gains the text but not the mana cost, so nothing defines X in it
+     * (CR 107.3j, 702.47c), whatever X the spell has of its own. An activated ability in it with an X of its own keeps that (CR 107.3k). */
+    private fun withoutX(text: Instructions): Instructions {
+        val json = kotlinx.serialization.json.Json
+        val x = json.encodeToJsonElement(Value.serializer(), Value.Announced("X"))
+        val castX = json.encodeToJsonElement(Value.serializer(), Value.CastX(arcanum.api.Objects.Self))
+        val zero = json.encodeToJsonElement(Value.serializer(), Value.Fixed(0))
+        fun announcesX(e: JsonElement?): Boolean =
+            (((e as? JsonObject)?.get("announced")) as? JsonArray)?.any { it == JsonPrimitive("X") } == true
+        fun walk(e: JsonElement): JsonElement = when (e) {
+            x, castX -> zero
+            is JsonArray -> JsonArray(e.map(::walk))
+            is JsonObject -> {
+                val type = (e["type"] as? JsonPrimitive)?.content
+                val cost = (e["cost"] as? JsonPrimitive)?.content
+                if (type == "activated" && announcesX(e["instructions"])) e
+                else JsonObject(e.mapValues { (key, value) ->
+                    if (key == "announced" && value is JsonArray) JsonArray(value.filter { it != JsonPrimitive("X") })
+                    else walk(value)
+                } + if (type == "mana" && cost != null && "{X}" in cost && (e["x"] ?: JsonNull) == JsonNull) mapOf("x" to zero) else emptyMap())
+            }
+            else -> e
+        }
+        return json.decodeFromJsonElement(Instructions.serializer(), walk(json.encodeToJsonElement(Instructions.serializer(), text)))
     }
 
     // cr 58
@@ -699,12 +780,21 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      */
     private fun activationCost(own: Cost): Costs.Contribution {
         val printed = Costs.Contribution("base", own, printed = Costs.Printed(null))
-        // The same cost from two effects, or the ability's own one, is one way
-        val others = alternativeCosts().map { keywordCostReplaced(own, it) }.distinct().filter { it != own }
+        val others = otherCosts(own)
         if (others.isEmpty()) return printed
-        val chosen = (choices.names["$ONE_OF$ALTERNATIVE.0.0"] as? NamedValue.Number)?.value
+        val chosen = (choices.names[ALTERNATIVE_CHOSEN] as? NamedValue.Number)?.value
             ?: return Costs.Contribution(ALTERNATIVE, Cost(listOf(CostPart.OneOf(listOf(own) + others))))
         return others.getOrNull(chosen - 1)?.let { Costs.Contribution("base", it) } ?: printed
+    }
+
+    /** The costs that may be paid rather than this activation's [own]: the same one from two effects, or the ability's own (however it is written), is one way. */
+    private fun otherCosts(own: Cost): List<Cost> =
+        alternativeCosts().map { keywordCostReplaced(own, it) }.distinctBy { it.parts }.filter { it.parts != own.parts }
+
+    /** Every cost this activation (or special action) may be paid with, its own first ([activationCost]); empty for anything else. */
+    internal fun activationCosts(): List<Cost> {
+        val own = when (val a = ability) { is Ability.Activated -> a.cost; is Ability.SpecialAction -> a.cost; else -> return emptyList() }
+        return listOf(own) + otherCosts(own)
     }
 
     /** hob: the alternative activation costs the player has for this ability ([Mechanic.AbilityAlternativeCost]), each within its
@@ -808,7 +898,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      * targets or what its costs use: "costs {2} less if it targets a tapped creature", emerge, harmonize), any other object has a
      * reduction, whether it applies yet or not (its amount may read the target: "Equip abilities that target this creature cost
      * {2} less", "costs {1} less for each target"), or another player may still assist (CR 702.132a); or mana may then be spent on it that can't be yet
-     * ([manaMayOpen]). Which choice does it is for the caller to try.
+     * ([manaMayOpen]), or what is chosen for the cost may then be delved ([mayDelve]). Which choice does it is for the caller to try.
      */
     val manaMayCome: Boolean get() {
         if (!payableWithGaps) return false
@@ -818,7 +908,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /** Whether the mana may be there with more chosen though it isn't now, so with a bigger X where it isn't with a smaller one: it may cost less ([anyReduction]), or more mana may be spent on it
      * ([manaMayOpen]; CR 106.6, 202.3e, 601.2f). */
-    val payableWithGaps: Boolean get() = anyReduction || manaMayOpen
+    val payableWithGaps: Boolean get() = anyReduction || manaMayOpen || mayDelve > 0
 
     /** Whether what may be chosen for this depends on a value it announces ("target permanent with mana value X", "Sacrifice a creature with mana value X"), or whether it can be cast at all: with one
      * value there may be nothing to choose, or a rule against it, where there isn't with another (CR 202.3e, 601.2b, c, e, h). */
@@ -1463,13 +1553,19 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return if (used.isEmpty()) choice else choice.copy(options = choice.options.filter { it !in used })
     }
 
+    // cr 62
+    /** The cards a cost discarding at random picks among (CR 701.9b), those the other parts don't take, as they are paid before it (CR 601.2h); null for any other part. */
+    private fun randomDiscard(kp: KeyedPart): Costs.ObjectChoice? = Costs.randomDiscard(snap, player, setOf(itemId, sourceId), kp.part, eval)
+
     /** CR 601.2h: whether the parts still to choose objects for can each have their least number of different objects
-     * ([Costs.eachHasItsOwn], within each [Costs.usesOf]). */
-    fun distinctObjectsSuffice(): Boolean {
-        val open = total.parts.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null && kp !in waiting }
+     * ([Costs.eachHasItsOwn], within each [Costs.usesOf]), but for those the mana may bring objects for. */
+    fun distinctObjectsSuffice(): Boolean = sufficeFor(total.parts.filter { it !in waiting && !randomMayGrow(it) })
+
+    private fun sufficeFor(some: List<KeyedPart>): Boolean {
+        val open = some.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
         return open.groupBy { Costs.usesOf(it.part) }.values.all { parts ->
-            parts.size < 2 || Costs.eachHasItsOwn(parts.flatMap { kp ->
-                val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
+            parts.size < 2 && parts.none { (it.part as? CostPart.Discard)?.random == true } || Costs.eachHasItsOwn(parts.flatMap { kp ->
+                val choice = randomDiscard(kp) ?: Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
                     ?: return@flatMap emptyList()
                 List(choice.min) { choice.options }
             })
@@ -1782,7 +1878,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         } else Mana.options(snap, player, q.cost, itemId, manaWays, manaAsAnyColor, reserved, xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom).let { options ->
             val suggested = suggested { cost, _ -> Mana.suggestion(snap, player, cost, itemId, manaWays, anyColor = manaAsAnyColor, reserved = reserved, pinned = owedTaps().orEmpty(), xCost = total.hasX, lifeBarred = lifeBarred, manaFrom = manaFrom, last = payLast) }
             // jou fixes 3: one after which the rest of the cost can be paid
-            val uses = if (waiting.isEmpty()) suggested.uses else AfterMana.payment(this).uses ?: suggested.uses
+            val uses = if (!needsMana) suggested.uses else AfterMana.payment(this).uses ?: suggested.uses
             Decision.ManaPayment(id, player, sourceId, q.cost, options, uses,
                 costChoices = Mana.costChoices(snap, player, options), keptOpen = suggested.keptOpen, orCosts = waysToPay.drop(1))
         }
@@ -1824,6 +1920,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         const val ONE_OF = "\$oneof:"
         /** aer chunk 01: the key of the part offering an ability's own cost and its alternative costs ([activationCost]). */
         const val ALTERNATIVE = "alternative"
+        /** The key under which the place of the chosen one of [activationCosts] is kept. */
+        const val ALTERNATIVE_CHOSEN = "$ONE_OF$ALTERNATIVE.0.0"
         /** blb: the player chosen for a [CostPart.ChoosePlayer] cost, by its key. */
         const val PLAYER = "\$player:"
         const val OBJECTS = "\$objects:"

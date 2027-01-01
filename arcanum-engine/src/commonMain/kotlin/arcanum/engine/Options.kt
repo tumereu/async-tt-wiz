@@ -206,8 +206,10 @@ internal object Options {
     /** Whether it pays with the cost fallen as far as it can ([Plan.mostFall]) and all the mana that may come to be spent on it ([Plan.mayOpen], CR 106.6). */
     private fun paysAtBest(plan: Plan): Boolean {
         val opens = plan.manaMayOpen
-        if (!opens && !plan.anyReduction) return false
-        val most = if (plan.anyReduction) plan.mostFall ?: return true else ManaCost(emptyList())
+        if (!opens && !plan.anyReduction && plan.mayDelve == 0) return false
+        val fall = if (plan.anyReduction) plan.mostFall ?: return true else ManaCost(emptyList())
+        // cr 69, CR 702.66a: each card still to be sacrificed or discarded may pay for one generic mana
+        val most = if (plan.mayDelve == 0) fall else ManaCost(fall.symbols + arcanum.api.ManaSymbol.Generic(plan.mayDelve))
         // cr 45, CR 601.2b, 601.2f: however its hybrid symbols are announced
         return plan.waysToPay.flatMap { arcanum.engine.casting.Costs.readings(it, listOf(most to 0)) }.distinct()
             .any { cost -> if (opens) mayPay(plan, cost, plan::mayOpen) else mayPay(plan, cost) }
@@ -409,7 +411,7 @@ internal object Options {
         // cr 37: what the cost needs tapped by the payment (CR 601.2g, h) stays in it
         val owed = plan.owedTaps(picked = pinned + exact, removed = removed).orEmpty()
         // jou fixes 3: and what is chosen for the cost after the mana is there by then; where nothing does it, the picks are filled as ever, and refused with the reason
-        if (plan.waiting.isNotEmpty()) arcanum.engine.casting.AfterMana.payment(plan, pinned + owed, removed, exact).uses?.let { return it }
+        if (plan.needsMana) arcanum.engine.casting.AfterMana.payment(plan, pinned + owed, removed, exact).uses?.let { return it }
         return plan.suggested(pinned + owed, removed, exact) { cost, (pins, without, asGiven) ->
             Mana.suggestion(plan.snap, d.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, pins, without, asGiven,
                 xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless, last = plan.payLast)
@@ -605,7 +607,7 @@ internal object Options {
     private fun declarations(snap: Snapshot, player: PlayerId): List<Input> {
         val s = snap.state
         return when {
-            s.combat == null -> {
+            !s.attackersDeclared -> {
                 if (player != s.turn.active) return emptyList()
                 val targets = CombatRules.attackTargets(snap, player)
                 // CR 508.1d: from the least that obeys the requirements (none without any), one more attacker, another
@@ -804,8 +806,8 @@ internal object Options {
         // Outside the game: the revealed companion's special action (CR 702.139a)
         return Legality.abilitySources(snap.state, player).asSequence().flatMap { id ->
             Legality.activatable(snap, id)
-                .filter { Legality.cantActivate(snap, player, id, it) == null }
-                .map { Input.Activate(player, id, it.origin) }
+                .flatMap { instance -> Legality.activations(snap, player, id, instance.origin)
+                    .filter { Legality.cantActivate(snap, player, id, instance, it.paying) == null } }
         }
     }
 }

@@ -408,7 +408,7 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
         if (gone.isNotEmpty()) {
             dismissedReveals.removeAll(gone)
             revealsSentAgain.removeAll(gone.toSet())
-            AppLog.info("game", "Reveals dismissed here forgotten, taken back ($where): $gone")
+            AppLog.info("game", "Reveals dismissed here forgotten, off the shown line: taken back, or made again under a new id ($where): $gone")
         }
         val held = shown.reveal ?: return
         if (held.key !in dismissedReveals || !revealsSentAgain.add(held.key)) return

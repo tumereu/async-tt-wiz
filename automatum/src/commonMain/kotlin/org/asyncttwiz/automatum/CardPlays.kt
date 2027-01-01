@@ -100,6 +100,8 @@ data class CardPlay(
         @Serializable @SerialName("who") data object NotTheirs : Refusal
         /** An effect says it (or what the player activates) can't be activated (CR 602.5). */
         @Serializable @SerialName("stopped") data object Stopped : Refusal
+        /** A land an effect keeps from entering the battlefield, so it can't be played (CR 101.2, 116.2a). */
+        @Serializable @SerialName("cant-enter") data object CantEnter : Refusal
         /** A {T} or {Q} cost of a card that isn't on the battlefield. */
         @Serializable @SerialName("off-battlefield") data object OffBattlefield : Refusal
         /** Its cost sacrifices it and it can't be sacrificed (CR 701.21). */
@@ -205,6 +207,10 @@ class CardPlays private constructor(
                             castRefusal(state, view, me, id, HandCasts.ownPermissions(view, me, o), leftOut, plain = cast)))
                     }
                 }
+                // TBL-252 (owner, 2026-12-31): a face played as a land that can't enter the battlefield, beside what else the card may do
+                if (byCard[ids.atw(id.card)].orEmpty().none { it.kind == CardPlay.Kind.Play }) HandCasts.barredLand(state, view, me, o)?.let { play ->
+                    add(id, CardPlay(CardPlay.Kind.Play, HandCasts.wayName(o.definition, play), null, refusal(state, view, play)))
+                }
                 val instantOrSorcery = CardType.Instant in characteristics.types || CardType.Sorcery in characteristics.types
                 val listed = mutableSetOf<AbilityOrigin>()
                 for (instance in characteristics.abilities) {
@@ -212,13 +218,18 @@ class CardPlays private constructor(
                     if (ability !is Ability.Activated && ability !is Ability.SpecialAction) continue
                     if (o.zone !in Functioning.zones(ability, instantOrSorcery)) continue
                     listed += instance.origin
-                    val legal = activations.firstOrNull { it.source == id && it.ability == instance.origin }
-                    val refusal = when {
-                        legal != null -> null
-                        !mine -> CardPlay.Refusal.NotYours
-                        else -> Input.Activate(me, id, instance.origin).let { refusal(state, view, it, ability, leftOut[it]) }
+                    val text = text(o.definition, instance, characteristics.name.orEmpty(), ids.atw(id.card))
+                    val own = (ability as? Ability.Activated)?.cost ?: (ability as? Ability.SpecialAction)?.cost
+                    // TBL-257 (owner, 2026-12-31): one row for each cost it may be paid with where one is free, never asked
+                    for (way in if (mine) CastScreen.activations(state, me, id, instance.origin, view) else listOf(Input.Activate(me, id, instance.origin))) {
+                        val legal = activations.firstOrNull { it == way }
+                        val refusal = when {
+                            legal != null -> null
+                            !mine -> CardPlay.Refusal.NotYours
+                            else -> refusal(state, view, way, ability, leftOut[way])
+                        }
+                        add(id, CardPlay(kind(ability), CastFlow.payingText(text, own, way.paying), legal, refusal))
                     }
-                    add(id, CardPlay(kind(ability), text(o.definition, instance, characteristics.name.orEmpty(), ids.atw(id.card)), legal, refusal))
                 }
                 // Special actions the characteristics don't show (a face-down card's way to turn face up, a door)
                 for (input in activations) if (input.source == id && input.ability !in listed) {
@@ -313,7 +324,7 @@ class CardPlays private constructor(
         /** CMB-047 (owner, 2026-12-01): the declaration under way while nobody holds priority (CR 508.1, 509.1), or null. */
         private fun declaring(state: GameState): CardPlay.Declaring? = when {
             state.priority.holder != null -> null
-            state.turn.step == arcanum.api.TurnStep.DeclareAttackers && state.combat == null -> CardPlay.Declaring.Attackers
+            state.turn.step == arcanum.api.TurnStep.DeclareAttackers && !state.attackersDeclared -> CardPlay.Declaring.Attackers
             state.turn.step == arcanum.api.TurnStep.DeclareBlockers && state.combat?.let { !it.blocksDecided && it.attackers.isNotEmpty() } == true ->
                 CardPlay.Declaring.Blockers
             else -> null
@@ -385,6 +396,8 @@ class CardPlays private constructor(
             message.startsWith("Not enough legal targets") && message.endsWith(CastScreen.NOTHING_TO_TARGET) -> CardPlay.Refusal.NoTarget
             // "Cast this spell only …" (CR 601.3e)
             "its casting condition isn't met" in message -> CardPlay.Refusal.Condition
+            // CR 101.2, 116.2a (owner, 2026-12-31): the land itself, not its player, is what the effect stops
+            CANT_ENTER in message -> CardPlay.Refusal.CantEnter
             // CR 101.2: a rule or effect says this player can't cast it, or can't play that land
             message.endsWith("can't cast it") || message.endsWith("can't cast it face down") || "an effect says" in message -> CardPlay.Refusal.Stopped
             else -> cost(message) ?: CardPlay.Refusal.Other(message.take(300))
@@ -435,6 +448,9 @@ class CardPlays private constructor(
             "an unpayable cost" in message -> CardPlay.Refusal.Cost
             else -> cost(message) ?: legacy(message, loyalty)
         }
+
+        /** What the engine's refusal of a land play says of a land an effect keeps from entering (CR 116.2a). */
+        internal const val CANT_ENTER = "can't enter the battlefield"
 
         /** A zone as the engine names it ("Graveyard") in words ("the graveyard"); null for one it doesn't name. */
         private fun zoneWords(zone: String): String? = when (zone) {

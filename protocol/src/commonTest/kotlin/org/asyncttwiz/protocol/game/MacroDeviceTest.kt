@@ -3,6 +3,7 @@ package org.asyncttwiz.protocol.game
 import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.Engine
+import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.Share
@@ -28,6 +29,33 @@ import org.asyncttwiz.protocol.GameAction
  * stops before that round.
  */
 internal class MacroDeviceTest : MacroTable() {
+    // TBL-257, CR 118.9b (owner, 2026-12-31): an equip recorded for the cost it was paid with is repeated for that cost: its own {2} again once the free one
+    // is used up this turn, and the free one never for mana instead
+    @Test
+    fun anActivationIsRepeatedForTheCostItWasPaidWith() {
+        for (free in listOf(false, true)) {
+            val forgehand = Cards.invent("Opal Forgehand", "{0}", "Creature — Dwarf",
+                "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.", "2/2")
+            val sabre = Cards.invent("Opal Sabre", "{0}", "Artifact — Equipment", "Equipped creature gets +1/+0.\nEquip {2}")
+            val cards = listOf(forgehand, sabre) + List(4) { well }
+            val sim = game(cards + List(8) { pup }, cards)
+            for (name in cards) cast(sim, name)
+            val alices = sim.device(sim.alice)
+            fun tapped() = sim.server.state().let { m -> m.engine.battlefield.count { Macros.nameOf(m, it) == well && m.engine.obj(it)!!.tapped } }
+            assertTrue(alices.macro(MacroCommand.Record))
+            val source = onField(alices.model, sabre)
+            val ways = Engine.options(alices.model.engine, sim.alice).filterIsInstance<Input.Activate>().filter { it.source == source }
+            assertEquals(2, ways.size, "each cost an action of its own")
+            assertIs<GameDevice.Acted.Sent>(alices.act(ways[if (free) 1 else 0], follow = answers(sim, forgehand)))
+            sim.settle(); resolve(sim)
+            assertTrue(alices.macro(MacroCommand.StopRecording), "${alices.recentRecord(6)}")
+            assertEquals(if (free) 0 else 2, tapped())
+            alices.macro(MacroCommand.Repeat(1))
+            sim.settle(); resolve(sim)
+            assertEquals(if (free) 0 else 4, tapped(), "free: $free, ${ended(sim)} ${refused(sim)} ${alices.recentRecord(6)}")
+        }
+    }
+
     // STK-246, STK-247, STK-249, STK-266, CR 733.2a, CR 400.7 (owner, 2026-12-23): the recorded round's steps; a card with no other copy to choose
     // beside it is "Exactly this one" with no question (the Revenant's card followed through its persist return), the payment
     // "Anything that fits"

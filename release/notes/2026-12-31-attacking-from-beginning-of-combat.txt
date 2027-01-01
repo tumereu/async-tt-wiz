@@ -1,0 +1,1 @@
+3: A creature put onto the battlefield attacking in the beginning of combat step now attacks, and one put there by a player who isn't attacking no longer brings on blocks and combat damage.

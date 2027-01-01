@@ -167,11 +167,12 @@ class CombatDivisionPanelTest {
         fun oneLess(row: Int) { compose.onAllNodesWithContentDescription("One less")[row].performClick(); compose.waitForIdle() }
         oneLess(1)
         compose.onNodeWithText("Either all of the damage goes past the blockers or none of it.").assertExists()
-        compose.onNodeWithContentDescription("Tramples 1 to Bob").assertExists()
+        compose.onNodeWithContentDescription("Past the blockers 1 to Bob").assertExists()
         captureShot("$SCREENSHOTS/combat-division/as-though-unblocked.png",
             "Alice's 4-power attacker may deal its damage as though it weren't blocked: after she took 1 back from the second of Bob's blockers, only that 1 goes past them to Bob, and the hint in red says either all of the damage goes past the blockers or none of it.")
         oneLess(0); oneLess(1); oneLess(1)
         assertEquals(null, draft.refusal)
-        compose.onNodeWithContentDescription("Tramples 4 to Bob").assertExists()
+        compose.onNodeWithContentDescription("Past the blockers 4 to Bob").assertExists()
+        compose.onNodeWithText("Tramples").assertDoesNotExist()
     }
 }

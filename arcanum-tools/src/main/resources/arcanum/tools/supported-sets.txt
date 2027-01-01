@@ -34,6 +34,7 @@ KLD Kaladesh
 KTK Khans of Tarkir
 LCI The Lost Caverns of Ixalan
 LTR The Lord of the Rings: Tales of Middle-earth
+M13 Magic 2013
 M14 Magic 2014
 M15 Magic 2015
 M19 Core Set 2019
@@ -63,6 +64,7 @@ SPM Marvel's Spider-Man
 STX Strixhaven: School of Mages
 TDM Tarkir: Dragonstorm
 THB Theros Beyond Death
+THS Theros
 TLA Avatar: The Last Airbender
 TMT Teenage Mutant Ninja Turtles
 TRK Star Trek

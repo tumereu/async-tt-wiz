@@ -30,6 +30,8 @@ class ReapplyTest {
         "Ember Echo deals damage to target player equal to the number of cards in that player's hand.")
     private val augury = Cards.invent("Ember Augury", "{0}", "Sorcery", "Target player reveals the top two cards of their library.")
 
+    private val insight = Cards.invent("Ember Insight", "{0}", "Sorcery", "Reveal the top card of your library and put that card into your hand.")
+
     private val stowaway = Cards.invent("Ember Stowaway", "{2}{R}", "Creature — Elemental Rogue",
         "Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into " +
             "your hand from outside the game for {3} as a sorcery.)", "3/2")
@@ -192,6 +194,59 @@ class ReapplyTest {
         val stopped = assertNotNull(r.reapply.stoppedAt)
         assertTrue(stopped.engine!!.steps.first().input is Input.Cast, "taken back from the cast: ${r.reapply.why}")
         assertTrue(server.state().engine.battlefield.any { server.state().engine.obj(it)?.owner == server.alice }, "the land stands")
+    }
+
+    // HIS-116, HIS-193 (e2e, full verify 2027-01-01): Bob's mulligan leaves the same two cards on top of his library (one in 780 of a 40-card
+    // deck; here his library is one card, the same in one of eight): the reveal shows her the same cards, so the whole turn stands
+    @Test
+    fun aRevealThatShowsTheSameCardsStands() {
+        fun top(s: AsyncServer) = s.state().engine.let { e -> e.player(s.bob).library.take(2).map { (it as ObjectId.Card).card }.toSet() }
+        fun played(seed: Long) = game(List(20) { "Mountain" } + List(20) { augury }, List(8) { "Island" }, seed).also { s ->
+            s.keepAndPlay()
+            s.casts(augury)
+        }
+        val seed = (1L..250L).first { seed -> played(seed).let { s -> top(s).let { before -> s.bob(::mulligan); top(s) == before } } }
+        val r = assertIs<Acceptance.Reapplied>(played(seed).bob(::mulligan))
+        assertNull(r.reapply.stoppedAt, "stands: ${r.reapply.why}")
+    }
+
+    // HIS-154, HIS-110, HIS-193: Alice casts two Ember Insights (her own top card revealed), closes the first's panel and leaves the
+    // second's open. Bob's mulligan and his bottom choice make her turn again and it stands: the closed panel stays closed, the open one stays
+    // open, once; its OK closes it, also one tapped before the line was made again, and no later move of his opens either
+    @Test
+    fun aRevealClosedBeforeTheLineIsMadeAgainStaysClosed() {
+        val sim = DeviceSim(EngineGames(7, List(40) { insight } to List(40) { "Island" }))
+        val (a, b) = sim.aliceOnAssumedKeep()
+        fun casts() {
+            assertIs<GameDevice.Acted.Sent>(a.act(Input.Cast(sim.alice, hand(a.model, sim.alice, insight)), follow = sim.server.flow(sim.alice)))
+            sim.settle(only = listOf(sim.alice))
+        }
+        // His mulligan, then a bottom choice other than the stand-in
+        fun bobsNextMove() {
+            b.playToStop()
+            val d = b.model.engine.pending!!.decision
+            val answer = if (d is Decision.ChooseObjects) Answer.Objects(b.model.engine.player(sim.bob).hand.take(d.min)) else Answer.Option("Mulligan")
+            val acted = b.act(Input.Answer(d.id, answer))
+            assertTrue(acted is GameDevice.Acted.Sent, "$answer to $d: $acted")
+            sim.flush(sim.bob)
+            sim.deliver(sim.alice); sim.deliver(sim.bob)
+        }
+        casts()
+        val first = assertNotNull(a.reveal, "her own reveal")
+        assertTrue(a.dismissReveal(first.event, first.index))
+        casts()
+        val second = a.openReveals.single()
+        bobsNextMove()
+        assertEquals(1, sim.reapplies)
+        val open = a.openReveals.single()
+        assertEquals(second.cards, open.cards, "the one still open, once")
+        assertTrue(a.session.events.any { it.id == open.event && it.carriedFrom == second.event }, "on the event made again")
+        assertTrue(a.dismissReveal(second.event, second.index), "her OK on the panel as it was before")
+        assertTrue(a.openReveals.isEmpty())
+        bobsNextMove()
+        assertEquals(2, sim.reapplies)
+        assertEquals(emptyList(), a.openReveals, "nothing opens again")
+        assertTrue(a.notes().none { it is GameDevice.Note.Branched })
     }
 
     // LOB-297, TRN-027, CR 103.2b: Bob still chooses his companion while Alice keeps, assumes his opening (no companion, then his keep) and casts an

@@ -16,6 +16,7 @@ import arcanum.api.isManaAbility
 import arcanum.engine.input.CastWay
 import arcanum.engine.input.Permission
 import arcanum.engine.mana.Mana
+import arcanum.engine.input.Input
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.castOrNone
 import arcanum.engine.state.ObjectId
@@ -446,8 +447,34 @@ internal object Legality {
         val (board, spell) = asFace() ?: (snap to card)
         val flash = board.view[spell]?.characteristics?.hasKeyword(Keyword.Flash) == true || ownConditionalFlash(board, player, spell)
         // cr 47: its own "as though it had flash if …" is judged for the caster on that spell ([ownAsThoughFlash])
-        return instantSpeed(board, player, spell, types, flash, alternative, someX = choosesX) || spell != card && cardAsThoughFlash(snap, card)
+        return instantSpeed(board, player, spell, types, flash, alternative, someX = choosesX) ||
+            spell != card && (cardAsThoughFlash(snap, card) || beginsWithOwnFlash(snap, player, card) { board to spell })
     }
+
+    // cr 62
+    /** CR 601.3d: whether [player] may begin to cast [card] as though it had flash by the own words of the [spell] it is cast as, whatever is announced for it: "has
+     * flash" or "you may cast this spell as though it had flash" under a condition met now, on [snap], with the card still where it is ("if you have seven or
+     * more cards in hand"). Such a cast goes on when the condition stops being met (CR 601.6a). A condition on X is judged as proposed ([flashLostAsProposed]). */
+    private fun beginsWithOwnFlash(snap: Snapshot, player: PlayerId, card: ObjectId, spell: () -> Pair<Snapshot, ObjectId>): Boolean {
+        if (snap.state.obj(card)?.definition?.faces.orEmpty().none { f -> f.abilities.any(::givesFlash) }) return false
+        val (board, id) = spell()
+        val eval = snap.evaluator(player, self = card)
+        return board.view[id]?.characteristics?.abilities.orEmpty().any { inst ->
+            val static = inst.ability as? Ability.Static ?: return@any false
+            static.affects == arcanum.api.Affected.Objects(arcanum.api.Objects.Self) &&
+                static.mechanics.any { m -> m == Mechanic.InstantSpeed || m is Mechanic.GainAbilities && Keyword.Flash in m.abilities } &&
+                static.condition?.let { !readsX(it) && eval.holds(it) } ?: true
+        }
+    }
+
+    private fun readsX(condition: arcanum.api.Condition): Boolean =
+        Costs.readsX(FORMAT.encodeToString(arcanum.api.Condition.serializer(), condition))
+
+    private val FORMAT = kotlinx.serialization.json.Json
+
+    /** [Announced.Spell.cardAsThoughFlash][arcanum.engine.decision.Announced.Spell.cardAsThoughFlash] of [card] as [way] begins its cast. */
+    fun begunAsThoughFlash(snap: Snapshot, player: PlayerId, card: ObjectId, way: arcanum.engine.input.CastWay, face: Int, faceDown: Boolean): Boolean =
+        cardAsThoughFlash(snap, card) || !faceDown && beginsWithOwnFlash(snap, player, card) { (if (way.fused) null else asFace(snap, player, card, face)) ?: (snap to card) }
 
     private fun grantsFlash(m: Mechanic): Boolean = m is Mechanic.GainAbilities && Keyword.Flash in m.abilities
 
@@ -554,7 +581,7 @@ internal object Legality {
         snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
 
     /** Whether the spell [plan] proposes was begun with an effect that lets it be cast as though it had flash whatever is announced for it: the
-     * permission it is cast with, or one about the card itself. */
+     * permission it is cast with, or one about the card itself; cr 62: or its own words, their condition met then (CR 601.6a). */
     private fun begunAsThoughFlash(plan: Plan): Boolean =
         plan.permission?.first?.asThoughFlash == true || (plan.c.what as? arcanum.engine.decision.Announced.Spell)?.cardAsThoughFlash == true
 
@@ -938,17 +965,20 @@ internal object Legality {
 
     // ---- Activated abilities (CR 602, 606)
 
-    /** Why [player] can't activate [instance] of [source] now, or null (CR 602.2, 602.5, 605.3a, 606.3). */
-    fun cantActivate(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance): String? {
+    /** Why [player] can't activate [instance] of [source] now, or null (CR 602.2, 602.5, 605.3a, 606.3); [paying]: for that cost ([Input.Activate.paying]). */
+    fun cantActivate(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance, paying: arcanum.api.Cost? = null): String? {
         val ability = instance.ability
+        // CR 118.9: the effect that let it be paid has ended, or was for an earlier one
+        if (paying != null && Plan(snap.state, Casting.activating(snap.state, player, source, instance)).activationCosts().none { it.parts == paying.parts })
+            return "it can't be activated for that cost now (CR 118.9)"
         if (ability is Ability.SpecialAction) return cantTakeSpecialAction(snap, player, source, instance, ability)
         ability as? Ability.Activated ?: return "not an activated ability"
         if (!hasPriority(snap, player)) return "$player doesn't have priority"
         // Prod faults 2VLVQG, NNJWE3, S2AJML (2026-11-26): what stops it, not a list of what might
         // ogw fix 10, CR 601.2g, 602.2b, 119.4: where its cost asks mana, the mana abilities that pay it may make them gain the life it asks first
-        val mayGain = { if (Mana.activationMana(snap, player, source, instance, printedMana(ability.cost)) == null) snap.state.player(player).life else Mana.lifeReach(snap, player) }
-        if (!Mana.canActivate(snap, player, source, instance, life = mayGain) && !forAnotherCost(snap, player, source, instance))
-            return Mana.cantActivate(snap, player, source, instance) ?: "it can't be activated now (zone, cost, condition or who may activate)"
+        val mayGain = { if (Mana.activationMana(snap, player, source, instance, printedMana(paying ?: ability.cost)) == null) snap.state.player(player).life else Mana.lifeReach(snap, player) }
+        if (!Mana.canActivate(snap, player, source, instance, paying, life = mayGain) && (paying != null || !forAnotherCost(snap, player, source, instance)))
+            return Mana.cantActivate(snap, player, source, instance, paying) ?: "it can't be activated now (zone, cost, condition or who may activate)"
         val loyalty = ability.cost.parts.any { it is CostPart.Loyalty }
         // CR 606.3: loyalty abilities as a sorcery, once each turn per permanent
         // fra: "you may activate loyalty abilities of … any time you could cast an instant" (still once each turn)
@@ -970,7 +1000,7 @@ internal object Legality {
         }
         when (ability.rules.timing) {
             Timing.Sorcery -> if (!sorceryTiming(snap, player) && !activatesAtInstantSpeed(snap, player, source, instance)) return "only as a sorcery (CR 602.5d)"
-            Timing.AsThisCard -> if (cantCast(snap, player, source, CastWay()) != null) return "only when this card could be cast"
+            Timing.AsThisCard -> if (!couldBeginToCast(snap, player, source)) return "only when this card could be cast"
             Timing.Any, Timing.Instant -> Unit
         }
         return usedUp(snap, source, instance)
@@ -979,6 +1009,24 @@ internal object Legality {
     /** The mana [cost] asks as it is written, null when none. */
     private fun printedMana(cost: arcanum.api.Cost): arcanum.api.ManaCost? =
         cost.parts.filterIsInstance<CostPart.Mana>().flatMap { it.cost.symbols }.takeIf { it.isNotEmpty() }?.let { arcanum.api.ManaCost(it) }
+
+    /**
+     * [player]'s activations of [ability] of [source], legal now or not: one for each cost it may be paid with, its own first ([Input.Activate.paying]), where
+     * one that may be paid rather than its own is free ("You may pay {0} rather than pay the equip cost", CR 118.9b); else the one, which asks
+     * which cost is paid where there are several (CR 601.2b).
+     */
+    fun activations(snap: Snapshot, player: PlayerId, source: ObjectId, ability: AbilityOrigin): List<Input.Activate> {
+        val plain = Input.Activate(player, source, ability)
+        if (!hasRule(snap, player) { it is Mechanic.AbilityAlternativeCost && free(it.cost) }) return listOf(plain)
+        val instance = instance(snap, source, ability) ?: return listOf(plain)
+        val plan = Plan(snap.state, Casting.activating(snap.state, player, source, instance))
+        val costs = plan.activationCosts()
+        return if (costs.size < 2 || plan.alternativeCosts().none(::free)) listOf(plain) else costs.map { plain.copy(paying = it) }
+    }
+
+    /** Whether nothing is paid for [cost]: {0} (CR 118.5). */
+    private fun free(cost: arcanum.api.Cost): Boolean = cost.parts.all { part ->
+        part is CostPart.Mana && part.cost.symbols.all { it is arcanum.api.ManaSymbol.Generic && it.amount == 0 } }
 
     /** cr 41, CR 118.9, 602.2b: whether [player] could activate [instance] of [source] for a cost they may pay rather than its own ([Mechanic.AbilityAlternativeCost]:
      * "You may pay {0} rather than pay the equip cost"), which is all that need be payable. */
@@ -1094,13 +1142,24 @@ internal object Legality {
         snap.view[source]?.mechanics.orEmpty().any { (it.mechanic as? arcanum.api.Mechanic.AsThoughNotActivated)?.label == label }
     } ?: false
 
+    // cr 69
+    /** CR 702.62a, c: whether [player] could begin to cast [card] by putting it onto the Stack from where it is, whatever it would then cost: in some way, as any of its faces (an
+     * instant Adventure of a creature card, CR 716.3a, the other half of a split card), both halves fused, face down or for another alternative cost. */
+    private fun couldBeginToCast(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean {
+        if (cantCast(snap, player, card, CastWay()) == null) return true
+        val o = snap.state.obj(card) ?: return false
+        return castableFaces(o).any { face -> (listOf(null) + alternativeCosts(snap, card, player, face = face).map { it.first.origin }).any { alternative ->
+            cantCast(snap, player, card, CastWay(face, alternative)) == null } } ||
+            fusable(o) && cantCast(snap, player, card, CastWay(0, fused = true)) == null
+    }
+
     private fun cantTakeSpecialAction(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance, action: Ability.SpecialAction): String? {
         if (snap.state.obj(source) == null) return "no such object"
         if (!hasPriority(snap, player)) return "$player doesn't have priority"
         notTheirs(snap, player, source, instance)?.let { return it }
         when (action.timing) {
             Timing.Sorcery -> if (!sorceryTiming(snap, player)) return "only as a sorcery"
-            Timing.AsThisCard -> if (cantCast(snap, player, source, CastWay()) != null) return "only when this card could be cast"
+            Timing.AsThisCard -> if (!couldBeginToCast(snap, player, source)) return "only when this card could be cast"
             else -> Unit
         }
         usedUp(snap, source, instance)?.let { return it }

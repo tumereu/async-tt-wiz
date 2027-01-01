@@ -357,8 +357,8 @@ internal object GameEnd {
         }
         Combat.defenderLeft(recorder)
         // CR 800.4j: an active player who left declares no attackers
-        if (s.turn.active == player && s.turn.step == TurnStep.DeclareAttackers && s.combat == null) {
-            recorder.record(Change.Combat(null, CombatState(), listOf(Meaning.AttackersDeclared)))
+        if (s.turn.active == player && s.turn.step == TurnStep.DeclareAttackers && !s.attackersDeclared) {
+            recorder.record(Change.Combat(s.combat, s.combat?.copy(undeclared = false) ?: CombatState(), listOf(Meaning.AttackersDeclared)))
         }
     }
 

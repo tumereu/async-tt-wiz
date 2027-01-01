@@ -406,11 +406,33 @@ class FirstTurnDuringMulligansTest : E2e() {
         assertNothingLeaked()
     }
 
+    // HIS-154, HIS-110, HIS-193: Alice casts Ember Insight (her own top card revealed) and closes its panel with OK. Bob mulligans: her
+    // turn is made again and stands, and the panel doesn't open again
+    @Test fun aRevealSheClosedStaysClosedWhenHerTurnStands() {
+        aliceAssumesBobsKeep(TestDeck("Insights", listOf(TestCards.mountain to 20, TestCards.insight to 20))) { a, _ -> "Ember Insight" in hand(a) }
+        val cards = alice.state.player(alice.me).hand.size
+        alice.playFromHand("Ember Insight", this)
+        waitUntil("the reveal's OK") { alice.showsRevealOk() }
+        alice.revealOk()
+        waitUntil("the panel closed, all of Alice's on the server") {
+            !alice.showsRevealOk() && alice.inOwnMain() && alice.engine { device.session.pending.isEmpty() && device.openReveals.isEmpty() }
+        }
+        bobOpens()
+        bob.tap("Mulligan")
+        waitUntil("her turn made again on her phone") { madeAgain() }
+        waitUntil("her table on it") { alice.shown.line.any { it.carriedFrom != null } && alice.inOwnMain() }
+        run(skip = java.time.Duration.ofSeconds(2))
+        assertTrue(!alice.showsRevealOk() && alice.engine { device.openReveals.isEmpty() }, "the panel stays closed: ${alice.screen()}")
+        assertEquals(cards, alice.state.player(alice.me).hand.size, "the revealed card still in her hand")
+        assertNothingLeaked()
+    }
+
     // HIS-115, HIS-194, HIS-116, HIS-097, HIS-117: Alice plays a Mountain, then Ember Augury at Bob (she sees his top two cards). Bob
-    // mulligans: her table goes back only to the Augury (with no note, HIS-185), the Mountain stays, the Augury is back in her hand; Bob never sees it
+    // mulligans: her table goes back only to the Augury (with no note, HIS-185), the Mountain stays, the Augury is back in her hand; Bob never sees it.
+    // His mulligan puts other cards on top: with the same two there again, her Augury would rightly stand (HIS-116; full verify 2027-01-01)
     @Test fun aRevealThatComesOutDifferentlyIsTakenBack() {
-        aliceAssumesBobsKeep(TestDeck("Auguries", listOf(TestCards.mountain to 20, TestCards.augury to 20))) { a, _ ->
-            "Mountain" in hand(a) && "Ember Augury" in hand(a) }
+        aliceAssumesBobsKeep(TestDeck("Auguries", listOf(TestCards.mountain to 20, TestCards.augury to 20))) { a, b ->
+            "Mountain" in hand(a) && "Ember Augury" in hand(a) && library(b).take(2).sorted() != mulliganLibrary(b, 1).take(2).sorted() }
         alice.playFromHand("Mountain", this)
         waitUntil("the Mountain on the battlefield") { alice.field("Mountain").isNotEmpty() && alice.inOwnMain() }
         val auguries = alice.hand("Ember Augury").size

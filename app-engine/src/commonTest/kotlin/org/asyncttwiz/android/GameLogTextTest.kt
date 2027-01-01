@@ -69,7 +69,7 @@ class GameLogTextTest {
     // HIS-298 (owner, 2026-12-25): the admin's rewind says where the game went back to, the same to both players and with nobody's name; its reason isn't shown
     @Test fun theAdminsRewindSaysWhereTo() {
         fun text(turn: Int, step: TurnStep, viewer: String) = event(org.asyncttwiz.protocol.game.TableChange.AdminRewind.AUTHOR, turn, step).let { e ->
-            assertEquals(false, EngineEventText.hidden(e))
+            assertEquals(false, EngineEventText.hidden(e, viewer))
             val text = EngineEventText.of(e, state, viewer, names, Departed.NONE)
             assertEquals(listOf(text to null), EngineEventText.pieces(text, EngineEventText.marks(e, state, viewer, names, Departed.NONE)))
             text

@@ -146,7 +146,25 @@ data class TurnState(
     /** How many upkeep steps of each player have begun this game, one under way included ("since the beginning of your last upkeep",
      * CR 702.30a: turn numbers don't tell, as upkeep steps are skipped and added). */
     val upkeeps: Map<PlayerId, Int> = emptyMap(),
+    // m13 chunk 07
+    /** How many turns each player has begun this game, kept from the first turn that didn't come in the regular order (an extra or skipped
+     * turn, CR 500.7, 500.11; a player who left, CR 800.4). Empty until then, as the numbers of the turns tell: read it with [turnsBegunBy]. */
+    val turnsBegun: Map<PlayerId, Int> = emptyMap(),
 ) {
+    // m13 chunk 07
+    /** How many turns [player] has begun this game, one under way included; [seats]: how many players the game began with. */
+    fun turnsBegunBy(player: PlayerId, seats: Int): Int = turnsBegun[player] ?: regularTurns(turnStarted[player] ?: 0, seats)
+
+    /** [turnsBegun] once [next] begins turn [number]; [seats]: the players the game began with. */
+    internal fun turnsBegunWith(next: PlayerId, number: Int, seats: List<PlayerId>): Map<PlayerId, Int> {
+        val begun = turnsBegunBy(next, seats.size) + 1
+        return if (turnsBegun.isEmpty() && begun == regularTurns(number, seats.size)) emptyMap()
+            else seats.associateWith { turnsBegunBy(it, seats.size) } + (next to begun)
+    }
+
+    /** How many turns the player who began turn [number] has had when [seats] players have taken every turn in order from turn 1. */
+    private fun regularTurns(number: Int, seats: Int): Int = (number + seats - 1) / seats
+
     /** Control of an object by [player] beginning now. */
     internal fun controlStarts(player: PlayerId) = ControlSince(player, number, upkeeps[player] ?: 0)
 
@@ -185,7 +203,7 @@ data class PlayerControl(val player: PlayerId, val controller: PlayerId, val com
 data class PriorityState(val holder: PlayerId?, val passes: Int = 0)
 
 /** The current combat (CR 506): attacking creatures and what they attack, blockers and what they block. It exists from
- * the declaration of attackers (CR 508.1) to the end of combat (CR 511.3). */
+ * the declaration of attackers (CR 508.1), or a creature put onto the battlefield attacking before it (CR 508.4), to the end of combat (CR 511.3). */
 @Serializable
 data class CombatState(
     val attackers: List<Attacker> = emptyList(),
@@ -208,6 +226,9 @@ data class CombatState(
     /** Creatures whose controller declined to pay their cost to block when another player chose that they block
      * ([arcanum.api.Mechanic.YouChooseTheirBlocks], CR 509.1c, d): they can't be chosen again in this combat. */
     val blockCostsDeclined: List<ObjectId> = emptyList(),
+    // cr 62
+    /** Attackers are yet to be declared: the [attackers] so far were put onto the battlefield attacking in the beginning of combat step (CR 506.1, 508.4). */
+    val undeclared: Boolean = false,
 ) {
     /** [id] is a blocking creature (CR 509.1g), also once each creature it blocked has left combat. */
     internal fun isBlocking(id: ObjectId): Boolean = blockers.any { it.id == id }

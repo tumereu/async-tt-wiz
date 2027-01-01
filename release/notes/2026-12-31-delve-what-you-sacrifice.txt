@@ -1,0 +1,1 @@
+3: Rules fix: a creature you sacrifice or a card you discard to cast a spell can now be exiled to pay for that spell's delve.

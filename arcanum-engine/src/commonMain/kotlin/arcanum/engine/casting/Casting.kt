@@ -50,7 +50,7 @@ internal object Casting {
         is Input.Cast -> Legality.cantCast(snap, input.player, input.card, input.way)?.let { "Can't cast that: $it" }
         is Input.Activate -> when (val instance = Legality.instance(snap, input.source, input.ability)) {
             null -> "${input.source} has no ability ${input.ability.key}"
-            else -> Legality.cantActivate(snap, input.player, input.source, instance)?.let { "Can't activate that: $it" }
+            else -> Legality.cantActivate(snap, input.player, input.source, instance, input.paying)?.let { "Can't activate that: $it" }
         }
         else -> null
     }
@@ -157,14 +157,16 @@ internal object Casting {
         val way = input.way.copy(permission = permitted?.first)
         val alternative = Legality.alternative(snap, input.card, way, input.player)
         val faceDown = alternative?.second?.faceDown == true
-        val start = from
-        // CR 601.2a: the card moves to the Stack and becomes the topmost object there
-        recorder.record(Changes.move(recorder.state, listOf(input.card), Zone.Stack, controller = input.player, faceDown = faceDown))
-        val onStack = (input.card as ObjectId.Card).next()
         // CR 702.146a, 712.8a: a double-faced card cast transformed (disturb) is its back face on the Stack and enters that way
         val castTransformed = (permitted?.second?.mechanic as? arcanum.api.Mechanic.MayPlay)?.transformed == true &&
             o.definition.layout == arcanum.api.Layout.Transform && o.definition.faces.size > 1
         val face = if (castTransformed) 1 else way.face
+        // cr 62, CR 601.3d: judged before the card is on the Stack, which may end the condition ("if you have seven or more cards in hand")
+        val asThoughFlash = Legality.begunAsThoughFlash(snap, input.player, input.card, way, face, faceDown)
+        val start = from
+        // CR 601.2a: the card moves to the Stack and becomes the topmost object there
+        recorder.record(Changes.move(recorder.state, listOf(input.card), Zone.Stack, controller = input.player, faceDown = faceDown))
+        val onStack = (input.card as ObjectId.Card).next()
         if (face != recorder.state.objOrThrow(onStack).face) recorder.record(Change.Face(onStack, recorder.state.objOrThrow(onStack).face, face))
         // dsk gaps: from here on it is a spell being cast from where it was (CR 601.2a), so "a spell you cast from exile"
         // is known as its costs are determined (CR 601.2b, f)
@@ -184,7 +186,7 @@ internal object Casting {
             alternativeAsCast = alternative?.second,
             permissionKeyword = (permitted?.first?.ability as? arcanum.engine.view.AbilityOrigin.Expansion)?.root?.let { root ->
                 (snap.view[input.card]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.ability as? arcanum.api.Keyword)?.kind },
-            cardAsThoughFlash = Legality.cardAsThoughFlash(snap, input.card)), AnnounceStage.Modes,
+            cardAsThoughFlash = asThoughFlash), AnnounceStage.Modes,
             Choices(names = names, modes = if (way.fused) listOf(0, 1) else emptyList(), from = o.zone))
         return advance(recorder, c, start)
     }
@@ -193,7 +195,11 @@ internal object Casting {
         val snap = recorder.snapshot()
         refusal(snap, input)?.let { throw IllegalArgumentException(it) }
         val instance = checkNotNull(Legality.instance(snap, input.source, input.ability))
-        return advance(recorder, activating(recorder.state, input.player, input.source, instance), from)
+        val begun = activating(recorder.state, input.player, input.source, instance)
+        // CR 601.2b, 118.9b: the cost announced with it
+        val said = input.paying?.let { cost -> Plan(recorder.state, begun).activationCosts().indexOfFirst { it.parts == cost.parts } }
+        return advance(recorder, if (said == null) begun else begun.copy(choices = begun.choices.copy(
+            names = begun.choices.names.with(Plan.ALTERNATIVE_CHOSEN, NamedValue.Number(said)))), from)
     }
 
     /** [player]'s activation of [instance] of [source], nothing chosen for it yet. CR 602.2a: the ability is created on the Stack (its item is added

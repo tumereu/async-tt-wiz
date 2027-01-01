@@ -246,7 +246,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Die rolls: a results table ("N—M | ...") after "roll a dN" is read by `Sentences.dieResults` into the rolling ability,
   each row `If(Compare(Bound("roll"), ...))`; "You may roll again." wraps roll and table in `Step.RepeatWhile` (CR 706.3c).
 - "Those creatures don't untap during their controllers' next untap steps" of a group: `ThroughNextStep(ControllerOf(group))`;
-  the engine splits it into one effect per object, each ending at its own controller's step (CR 611.2, 502.3).
+  the engine splits it into one effect per object, each ending at its own controller's step (CR 611.2, 502.3). A group the text
+  fixes is named first (`Step.Bind`, then `Bound`); `Objects.Each` there is a rule about whatever fits then, later arrivals too (CR 611.2c).
 - "Choose one. If this spell was kicked, choose any number instead." = modes with `maxIfCount` + `upToMaxIf`; "Choose one
   that hasn't been chosen this turn" = `Modes.onlyUnchosenThisTurn`. "You may draw. If you do, discard" = `Step.Pay(steps,
   payer)` with no cost. "the first time each turn" = `Trigger.On(..., nthThisTurn = 1)`.
@@ -334,11 +335,21 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Before adding or widening a rule on "that creature", "it" or "attach this ...", grep the older rules that read the same words
   and run their test classes: the new rule can take over another set's sentence and point at the trigger's object. "That
   creature" is the one an earlier step put there or manifested (`Sentences.putThere`), else the target, else the event's (CR 608.2c).
-- A sentence after a delayed trigger ("When you do, ...", "That creature gains ...") belongs inside that trigger (CR 603.7a, 603.12).
+- A sentence after a delayed trigger ("When you do, ...", "That creature gains ...") belongs inside that trigger (CR 603.7a, 603.12);
+  one that names a target of its own belongs to the spell (`Sentences.delayedAndAfter`).
+- "For each X, <something about it>" ("its controller", "that creature", "it") is done once per object, by its last controller when it
+  is gone (`Sentences.eachOnItsOwn`), never shortened to "count times": that is right only when the words don't speak of the object.
+- A rule widened for one sentence also reads it inside "for each", "if" and "when": the full run only lists newly read held-out cards,
+  so read those models each time; no test guards them.
 - A keyword's quality (one landwalk, one protection, hexproof from one thing) is part of the filter: `Filters.hasKeyword(keyword)`,
   never `HasKeyword(keyword.kind)` alone. "Protection from each color" is one ability per color (CR 702.16h), so losing one leaves the rest.
 - X in any trigger on casting, entering or cycling this object is the spell's own X (`CastX(Self)`, `Sentences.readsTheSpellsX`), not an
   announced one. "The rest" is what the earlier sentences saw less what they picked: a rule that finds or reveals sets `context.seen` and `picked`.
+- In an Equipment's or Aura's ability, "it"/"its" after an instruction naming only the equipped or enchanted creature is that creature
+  (`Sentences.attachedNamed`, CR 608.2c); "[A], then [B] if C" asks C about B alone (`M13.THEN_ONE_IF`).
+- A widened rule may also get half a sentence from the "[A] and [B]." splitter: a clause read without a duration must be a
+  sentence of its own; a leading "Until ...," is put on every part (`lastingAsLongAsTheRest`, CR 611.2a).
+- "that player or that planeswalker's controller" is one `Players.Each(Or(Is(Target), Is(ControllerOf(Target))))`, also as a chooser.
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -560,6 +571,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Test what a lent keyword does (attack with haste, be blocked with flying), not only `hasKeyword`. Cards a cost exiled are kept as
   they were (`CastFacts.paidWithThen`), so `Objects.PaidWith` can be asked turns later.
 - `advanceTo` fails on an open decision: a question asked while combat damage is dealt needs a loop that passes on by hand.
+- Never derive whose or which turn it was from `turn.number`: extra and skipped turns and players who left break it; use
+  `TurnState.turnsBegunBy(player, seats)` and `previousTurnStarted` (CR 500.7).
+- Put everything on the board and in hands before the first cast or pass: later setup throws "Setup comes before the first move".
+- A delayed trigger's words on the Stack come from `Texts.delayedTrigger`; one a keyword's expansion makes has no sentence of its own:
+  give it `Effect.CreateDelayedTrigger.text`. Play a described group with none, one and several members: "one" can take another path.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

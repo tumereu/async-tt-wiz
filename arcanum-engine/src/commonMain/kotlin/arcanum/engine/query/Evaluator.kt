@@ -709,7 +709,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 ObjectCategory.StackAbility -> state.stackItems[id]?.kind.let { it == StackItemKind.Activated || it == StackItemKind.Triggered }
             }
             is ObjectFilter.Type -> {
-                val types = if (filter.ignoringTypeChanges) board.enteringTypes(id) ?: o?.printedTypes() else c?.types
+                val types = if (filter.ignoringTypeChanges) board.enteringTypes(id) ?: o?.unchangedTypes() else c?.types
                 cardTypes(filter.cardType).any { types.orEmpty().contains(it) }
             }
             is ObjectFilter.Super -> c?.supertypes.orEmpty().contains(filter.supertype)
@@ -1064,6 +1064,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     private fun GameObject.printedTypes(): List<CardType> = definition.faces.getOrNull(face)?.types.orEmpty()
 
+    // cr 69
+    /** Its types before type-changing effects: on the battlefield those of its copiable values, a copy's the copied object's (CR 613.1a, d, 702.44a). */
+    private fun GameObject.unchangedTypes(): List<CardType> = if (zone != Zone.Battlefield) printedTypes()
+        else arcanum.engine.view.Copiable(state).values(id)?.faceUp?.let { it.faces.getOrNull(it.up)?.types } ?: printedTypes()
+
     /** [a] and [b] share [quality] ("share a color", "with the same power"). */
     fun shares(quality: SharedQuality, a: ObjectId, b: ObjectId): Boolean {
         val ca = characteristics(a) ?: return false
@@ -1262,11 +1267,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     fun value(value: Value): Int = when (value) {
         is Value.Fixed -> value.value
-        // spm: the turns that player has had this game, this one included: worked out from the number of the latest turn they began,
-        // players taking turns in order from turn 1 (extra turns aren't counted apart)
-        is Value.TurnsTaken -> players(value.players).firstOrNull()?.let { p ->
-            ((state.turn.turnStarted[p] ?: 0) + state.players.size - 1) / state.players.size
-        } ?: 0
+        // spm: the turns that player has had this game, this one included; m13 chunk 07: those they actually began (CR 500.7, 500.11)
+        is Value.TurnsTaken -> players(value.players).firstOrNull()?.let { state.turn.turnsBegunBy(it, state.players.size) } ?: 0
         // trk: counted in each player's ledger as a cast finishes (casting.Payment)
         is Value.SpellsCastThisGame -> players(value.players).sumOf { spellsCast(state.ledgers[it].orEmpty(), value.named) }
         // iko: the player's ledger counts the cards of each name they cycled (CR 702.29c)
@@ -1465,26 +1467,26 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** The attackers declared this combat (CR 508.1), as they were declared: also those that have left combat since, not creatures put onto the
      * battlefield attacking (CR 508.4). None before the declaration and outside combat. */
     private fun declaredAttackers(): List<arcanum.engine.state.Attacker> {
-        if (state.combat == null || state.turn.step == arcanum.api.TurnStep.BeginningOfCombat) return emptyList()
+        if (!state.attackersDeclared) return emptyList()
         board.readingLog()
         val declared = state.eventsOf(state.turn.number).lastOrNull { c ->
             c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings
         } as? arcanum.engine.change.Change.Combat
-        return declared?.after?.attackers.orEmpty()
+        return declared?.declaredAttackers.orEmpty()
     }
 
     /** afr pack tactics: the total power of the attackers declared this combat, each as it became attacking (CR 508.1k); 0 before
      * attackers are declared. Right after the declaration, while its attack triggers are detected (CR 603.4) and before their
      * powers are recorded ([arcanum.engine.change.GameEvent.AttackedWithPower]), they are the declared attackers' powers now. */
     private fun declaredAttackersPower(): Int {
-        if (state.combat == null || state.turn.step == arcanum.api.TurnStep.BeginningOfCombat) return 0
+        if (!state.attackersDeclared) return 0
         board.readingLog()
         val events = state.eventsOf(state.turn.number)
         val at = events.indexOfLast { c -> c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings }
         if (at < 0) return 0
         val recorded = events.subList(at + 1, events.size)
             .mapNotNull { ((it as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.AttackedWithPower) }
-        val declared = (events[at] as arcanum.engine.change.Change.Combat).after?.attackers.orEmpty()
+        val declared = (events[at] as arcanum.engine.change.Change.Combat).declaredAttackers
         if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumSaturated { board.characteristics(it.id)?.power ?: 0 } }
         return recorded.sumSaturated { it.power }
     }

@@ -30,6 +30,11 @@ internal object TargetSpans {
         else -> ability
     }
 
+    /** ths sweep: [ability], printed as [words] at [offset] of a line of several abilities ("Reveal the first card you draw on each of your turns. Whenever you
+     * reveal a land card this way, …"), with its slots' spans in that line, which is its text. */
+    fun placedAt(ability: Ability.Triggered, words: String, offset: Int): Ability.Triggered = ability.copy(instructions = ability.instructions.copy(
+        targets = slots(words, ability.instructions).map { slot -> slot.copy(span = slot.span?.let { TextSpan(it.start + offset, it.end + offset) }) }))
+
     /** [instructions] with spans: its own slots in [text] without its modes' lines, each mode's slots in its own text. */
     fun place(text: String, instructions: Instructions): Instructions {
         val modes = instructions.modes?.let { m ->
@@ -83,8 +88,9 @@ internal object TargetSpans {
         val spans = paired(slots, text, phrases, instructions)
             // ths chunk 06a: the sentences after a delayed trigger's may be the spell's own: "Choose target creature an opponent controls. When that
             // creature dies this turn, you gain 3 life. Target creature you control fights that creature."
-            ?: phrases(text, afterTrigger = true).takeIf { it.size > phrases.size }?.let { paired(slots, text, it, instructions) }
-            ?: slots.map { slot -> slot.span?.takeIf { it in phrases } }
+            ?: phrases(text, afterTrigger = true).takeIf { it != phrases }?.let { paired(slots, text, it, instructions) }
+            // ths sweep: one of several triggers of a line has its place already ([placedAt])
+            ?: phrases(text, everywhere = true).let { all -> slots.map { slot -> slot.span?.takeIf { it in all } } }
         return slots.zip(spans).map { (slot, span) -> slot.copy(span = span) }
     }
 
@@ -146,16 +152,16 @@ internal object TargetSpans {
     /** The target phrases of [text], in order: each "target"/"targets" naming targets, with its count words in front and
      * the rest of its noun phrase after it. Text in quotation marks (another ability's) is left out, and so is a reflexive
      * trigger's sentence and what follows it ("When you do, …", "When a creature card is exiled this way, …", CR 603.12):
-     * its targets are its own, chosen when it triggers. With [afterTrigger], only a delayed trigger's own sentence ("When that creature dies
-     * this turn, …") is left out, not what follows it. */
-    fun phrases(text: String, afterTrigger: Boolean = false): List<TextSpan> {
+     * its targets are its own, chosen when it triggers. With [afterTrigger], only the own sentences of delayed triggers ("When that creature dies
+     * this turn, …", "Whenever you cast a spell this turn, …") are left out, not what follows them; [everywhere]: nothing after a trigger is left out. */
+    fun phrases(text: String, afterTrigger: Boolean = false, everywhere: Boolean = false): List<TextSpan> {
         val found = mutableListOf<TextSpan>()
-        val delayed = if (afterTrigger) DELAYED_THIS_TURN.find(text)?.range else null
-        val reflexive = REFLEXIVE.findAll(text).map { it.range.first }.firstOrNull { it != delayed?.first } ?: text.length
+        val delayed = if (afterTrigger) DELAYED_THIS_TURN.findAll(text).map { it.range }.toList() else emptyList()
+        val reflexive = if (everywhere) text.length else REFLEXIVE.findAll(text).map { it.range.first }.firstOrNull { at -> delayed.none { it.first == at } } ?: text.length
         for (m in TARGET_WORD.findAll(text)) {
             val at = m.range.first
             if (at >= reflexive) break
-            if (delayed != null && at in delayed) continue
+            if (delayed.any { at in it }) continue
             if (quoted(text, at)) continue
             val before = text.substring(0, at)
             val count = COUNT.find(before)
@@ -228,8 +234,8 @@ internal object TargetSpans {
     private val COUNT_WORDS = Regex("^(up to (?:$NUMBER)|one, two, or three|one or two|one or more|any number of|$NUMBER) ")
     /** A reflexive trigger's sentence inside the text (CR 603.12): "When"/"Whenever" beginning a later sentence. */
     private val REFLEXIVE = Regex("(?<=[.!]\\s|\\n)(?:When|Whenever)\\b")
-    /** The sentence of a delayed trigger for the turn on an object named before it (CR 603.7b, c). */
-    private val DELAYED_THIS_TURN = Regex("(?<=[.!]\\s|\\n)When (?:that \\w+|it) [^.,]+ this turn, [^.]*\\.")
+    /** The sentence of a delayed trigger for the turn (CR 603.7b, c). */
+    private val DELAYED_THIS_TURN = Regex("(?:^|(?<=[.!]\\s|\\n))When(?:ever)? [^.,]+ this turn, [^.]*\\.")
     /** What begins another target phrase after "or" ("and/or up to one target sorcery card"). */
     private val NEXT_TARGET = Regex("^ (?:(?:up to (?:$NUMBER)|any number of|$NUMBER) (?:other )?|any (?:other )?|another )?targets?\\b",
         RegexOption.IGNORE_CASE)

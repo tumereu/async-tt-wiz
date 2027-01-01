@@ -1,0 +1,1 @@
+3: A blocker sacrificed to pay for its own block no longer blocks.

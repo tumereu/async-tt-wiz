@@ -378,6 +378,22 @@ class CastFlow private constructor(
         internal fun prototypeText(definition: CardDefinition?): String? =
             definition?.faces?.firstOrNull()?.abilities?.firstOrNull { it is arcanum.api.Keyword.Prototype }?.let(::text)
 
+        /**
+         * TBL-257, ZON-108 (owner, 2026-12-31): the printed [text] of an ability activated for the cost [paying] rather than [own], its own
+         * (CR 118.9b): its words without that cost, then the one paid: "Equip {0}" for "Equip {2}" or "Equip—Discard a card."; for its own cost [text] as it
+         * is, a keyword's that doesn't say it with it: "Cycling {1}", "Cycling—Pay 2 life".
+         */
+        fun payingText(text: String, own: arcanum.api.Cost?, paying: arcanum.api.Cost?): String {
+            if (paying == null) return text
+            // "{2}: Foretell", an ability without a keyword's words: its whole cost before what it does
+            val plain = text.substringBefore(" (").trim()
+            if (paying.parts == own?.parts && ('{' in plain || '—' in plain || ": " in plain)) return text
+            if (": " in plain) return "${AbilityText.cost(paying)}: ${plain.substringAfter(": ")}"
+            // CR 702.29a: discarding the card itself goes without saying
+            val said = arcanum.api.Cost(paying.parts.filterNot { it is arcanum.api.CostPart.Discard && it.what == arcanum.api.CostObjects.Self })
+            return HandCasts.withoutSymbols(plain) + (HandCasts.manaOf(said)?.let { " $it" } ?: AbilityText.cost(said).ifEmpty { null }?.let { "—$it" }.orEmpty())
+        }
+
         /** The printed text (or keyword) of the ability at [origin] of [definition]. */
         fun abilityText(definition: CardDefinition?, origin: AbilityOrigin): String? = when (origin) {
             is AbilityOrigin.Printed -> definition?.faces?.getOrNull(origin.face)?.abilities?.getOrNull(origin.index)?.let(::text)

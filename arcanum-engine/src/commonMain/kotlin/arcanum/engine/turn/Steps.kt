@@ -399,6 +399,7 @@ internal object Steps {
         val (forCombat, waiting) = s.turn.controlNext.partition { combatBegins && it.combatOnly && it.player == s.turn.active }
         val turn = if (forCombat.isEmpty()) s.turn else s.turn.withControls(s.turn.controls + forCombat).copy(controlNext = waiting)
         recorder.record(Changes.step(s, turn.begun(step), listOf(Meaning.StepBegan)))
+        arcanum.engine.action.Knowledge.endForecast(recorder, step)
         // CR 500.4: effects that last until this step end as it begins
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == step && untilStepMatches(recorder.state, d, you) }
     }
@@ -471,6 +472,7 @@ internal object Steps {
             controlNext = waiting, controlled = taken.lastOrNull(), controlledBefore = taken.dropLast(1),
             orderFrom = if (extra != null) orderFrom else null,
             upkeeps = s.turn.upkeeps,
+            turnsBegun = s.turn.turnsBegunWith(next, number, s.players.map { it.id }),
         )
         // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order, or an extra turn of theirs)
         val passedOver = (leftExtra + if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()).distinct()
@@ -504,6 +506,7 @@ internal object Steps {
             arcanum.engine.sba.ControlChanges.notice(recorder)
             recorder.record(Changes.step(recorder.state, recorder.state.turn.begun(first), listOf(Meaning.StepBegan)))
         }
+        arcanum.engine.action.Knowledge.endForecast(recorder, first)
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == first && untilStepMatches(recorder.state, d, you) }
         return passed
     }
@@ -668,7 +671,8 @@ internal object Steps {
         } catch (n: arcanum.engine.action.NeedDecision) {
             return waiting(n)
         }
-        allowed.forEach { id ->
+        // cr 62, CR 502.3, 603.2c: they untap simultaneously, as one event
+        recorder.countersTogether { recorder.tapsTogether { allowed.forEach { id ->
             val o = recorder.state.obj(id) ?: return@forEach
             // ltr chunk 03: "remove a +1/+1 counter from it instead. If you do, untap it." (CR 614.1a; without one it stays tapped);
             // reaudit cr 01: only "during your untap step"; cr 47: "untap it" is replaced in turn by the next such effect (CR 616.1f)
@@ -682,7 +686,7 @@ internal object Steps {
             } else {
                 recorder.record(Changes.tap(recorder.state, id, tapped = false))
             }
-        }
+        } } }
         return Progress.Done
     }
 

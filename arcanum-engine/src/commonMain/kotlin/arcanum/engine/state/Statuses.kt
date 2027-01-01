@@ -91,6 +91,11 @@ sealed interface ObjectStatus {
         companion object { const val KEY = "looked-at-by" }
     }
 
+    // cr 69
+    /** In a hand, a forecast ability of it was activated: its owner plays with it revealed until it leaves the hand or a step or phase that isn't an upkeep step
+     * begins (CR 702.57b). */
+    @Serializable @SerialName("forecast-revealed") data object ForecastRevealed : ObjectStatus { override val key: String get() = "forecast-revealed" }
+
     /** It has dealt combat damage since it became this object ("as long as they haven't dealt combat damage yet"). */
     @Serializable @SerialName("dealt-combat-damage") data object DealtCombatDamage : ObjectStatus { override val key: String get() = "dealt-combat-damage" }
 

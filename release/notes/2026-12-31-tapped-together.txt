@@ -1,0 +1,1 @@
+2: "Whenever one or more creatures you control become tapped" triggers once for a whole attack, and "Whenever you untap one or more permanents" once for the whole untap step, no longer once for each of them.

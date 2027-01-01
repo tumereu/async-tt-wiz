@@ -95,6 +95,8 @@ class RefusalWordsTest {
             assertEquals("Storm Spark can't be cast now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Other("no way")))
             val land = org.asyncttwiz.automatum.CardPlay.Kind.Play
             assertEquals("You've already played a land this turn.", said(org.asyncttwiz.automatum.CardPlay.Refusal.LandPlayed, land))
+            // CR 116.2a (owner, 2026-12-31): the land is what the effect stops
+            assertEquals("It can't enter the battlefield.", said(org.asyncttwiz.automatum.CardPlay.Refusal.CantEnter, land))
             assertEquals("Storm Spark can't be played now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Other("no way"), land))
         })
     }

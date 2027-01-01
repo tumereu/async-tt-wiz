@@ -31,6 +31,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * Re-audit CR fixes, batch 47 (from an independent review of the week's fixes), played: a copy of a spell chosen as a source of damage (CR 609.7a), two
@@ -549,4 +550,24 @@ class ReauditCr47ScenariosTest {
                 if (paid) assertTrue(state.battlefield.map { state.objOrThrow(it) }.filter { nameOf(it) in lands }.all { it.tapped })
             }
         }
+
+    // CR 118.12, 118.13a (owner, 2026-12-31): which of the costs was paid, as a host's history says it: {2/W}{2/U} less {2} is {2/U}, or {W} with the {2} taken off the other
+    @Test
+    fun theCostPaidOnResolutionIsTold() = listOf("Plains" to "{W}", "Island" to "{2/U}").forEach { (land, cost) ->
+        scenario {
+            alice.battlefield(land)
+            alice.hand(blink, sentinel)
+            alice.castsWithoutCosts(blink)
+            while (pending !is Decision.ManaPayment) when (val d = pending) {
+                null -> allPass()
+                is Decision.May -> answer(Answer.YesNo(true))
+                is Decision.ChooseObjects -> answer(Answer.Objects(d.options.take(1)))
+                else -> fail("$d")
+            }
+            val payment = decision<Decision.ManaPayment>()
+            assertEquals(1, payment.orCosts.size, "$payment")
+            val paid = Answer.ManaPayment(payment.suggestion)
+            assertEquals(cost, arcanum.engine.CastScreen.paidCost(payment, paid, answer(paid).changes).toString(), land)
+        }
+    }
 }

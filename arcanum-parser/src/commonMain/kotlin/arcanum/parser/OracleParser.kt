@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 417
+    const val VERSION: Int = 421
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
      * offers when a player chooses a subtype from no given list (CR 205.3m: "choose a creature type" may name any creature
@@ -251,6 +251,8 @@ object OracleParser {
         sentences.finChosenCreatureLinked = text.contains("When the chosen creature leaves the battlefield")
         // dom chunk 05: "As this creature enters, choose another creature you control." with "The chosen creature …" in another ability (CR 607.2d)
         sentences.domChosenObject = Dom.AS_ENTERS_CHOOSE_OBJECT.containsMatchIn(text)
+        // m13 chunk 02b: "As this creature enters, choose a player." with "the chosen player" in another ability (CR 607.2d)
+        sentences.m13ChosenPlayer = M13.AS_ENTERS_CHOOSE_PLAYER.containsMatchIn(text)
         // mh3 chunk 08: "kicked with its {1}{U} kicker" names one of the costs of "Kicker {G} and/or {1}{U}" (CR 702.33f)
         sentences.hasKicker = Emn.KICKER_LINE.containsMatchIn(text)
         sentences.kickerCosts = text.lines().firstNotNullOfOrNull { KICKER_AND_OR.matchEntire(it.trim()) }?.let { listOf(it.groupValues[1], it.groupValues[2]) }.orEmpty()

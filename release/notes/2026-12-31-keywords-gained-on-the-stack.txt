@@ -1,0 +1,1 @@
+3: Rules fix: a creature spell that gained a keyword such as sunburst or riot now uses it also when it enters as a copy or face down.

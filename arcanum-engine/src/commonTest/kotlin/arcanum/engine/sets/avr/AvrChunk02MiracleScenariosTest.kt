@@ -1,16 +1,26 @@
 package arcanum.engine.sets.avr
 
+import arcanum.api.Ability
+import arcanum.api.CardDefinition
 import arcanum.api.CardType
 import arcanum.api.CounterKind
 import arcanum.api.Destination
 import arcanum.api.Duration
+import arcanum.api.Effect
 import arcanum.api.EventPattern
+import arcanum.api.FaceDefinition
+import arcanum.api.Instructions
 import arcanum.api.Keyword
+import arcanum.api.Layout
+import arcanum.api.ManaCost
 import arcanum.api.Mechanic
 import arcanum.api.Modification
 import arcanum.api.ObjectFilter
+import arcanum.api.Objects
 import arcanum.api.Players
+import arcanum.api.Step
 import arcanum.api.TurnStep
+import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.engine.Host
 import arcanum.engine.cards.Cards
@@ -50,6 +60,11 @@ class AvrChunk02MiracleScenariosTest {
     private val scatter = Cards.invent("Scattered Hymnals", "{B}", "Instant", "Each player discards their hand.")
     private val leveling = Cards.invent("Parish Leveling", "{W}", "Sorcery", "Destroy all creatures.")
     private val updraft = Cards.invent("Parish Updraft", "{U}", "Sorcery", "Put all creatures on top of their owners' libraries.")
+
+    /** "Put all creatures into their owners' libraries just beneath the top X cards of those libraries." */
+    private val sinking = Cards.define("Parish Sinking", CardDefinition(Layout.Normal, listOf(FaceDefinition("Parish Sinking", ManaCost.parse("{X}{U}"),
+        types = listOf(CardType.Sorcery), abilities = listOf(Ability.Spell(Instructions(steps = listOf(Step.Do(Effect.Move(
+            Objects.Each(ObjectFilter.Type(CardType.Creature)), Destination(Zone.Library, beneathTop = Value.Announced("X"))))))))))))
 
     private val hunt = Cards.invent("Hunt Without End", "{4}{G}{G}", "Sorcery", """
         Until end of turn, target creature gets +6/+6 and gains trample, and all creatures able to block it this turn do so.
@@ -135,6 +150,24 @@ class AvrChunk02MiracleScenariosTest {
                 carol.library.names shouldBe with()
                 tokens("Human Token").size shouldBe 0
             }
+        }
+    }
+
+    // CR 401.7, 111.7: nor among those put beneath the top cards of a library, whose places the tokens don't shift
+    @Test
+    fun tokensAreNotArrangedDeepInALibrary() {
+        for ((x, expected) in listOf(1 to listOf("Plains", hound, ox, "Island"), 5 to listOf("Plains", "Island", hound, ox))) scenario {
+            alice.battlefield(ox, hound)
+            alice.library("Plains", "Island")
+            alice.hand(muster, sinking)
+            alice.castsWithoutCosts(muster)
+            playOut()
+            alice.castsWithoutCosts(sinking, x = x)
+            while (pending == null && state.stack.isNotEmpty()) allPass()
+            assertEquals(setOf(card(ox), card(hound)), decision<Decision.ChooseObjects>().options.toSet())
+            alice.chooses(hound, ox)
+            assertNull(pending)
+            expect { alice.library.names shouldBe expected; tokens("Human Token").size shouldBe 0 }
         }
     }
 

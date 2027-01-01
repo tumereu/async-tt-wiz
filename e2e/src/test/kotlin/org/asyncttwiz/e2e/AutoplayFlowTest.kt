@@ -98,7 +98,9 @@ class AutoplayFlowTest : E2e() {
         assertEquals(null, panelSeen, "no panel of hers opened in her catch-up")
         // YHQ8WZ, live: Bob casts again with Alice at the table; his phone gives her yes, her table plays it without her panel
         bobCastsAPup(aliceAlong = true)
-        waitUntil("Alice's table at her third life gained", along = listOf(bob)) {
+        // Bob only presses Resolve, never plays along: that would end his turn when Alice's table came late
+        waitUntil("Alice's table at her third life gained") {
+            if (bob.stepArrow() == "Resolve") bob.once { bob.tap("Resolve") }
             alice.state.player(alice.me).life == 23 && alice.game?.shown?.behind == false && bob.inOwnMain() && bob.state.stack.isEmpty()
         }
         assertFalse(stopped, "no playback stop at the answer given for her, live")

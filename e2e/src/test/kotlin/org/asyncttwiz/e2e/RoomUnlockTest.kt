@@ -78,8 +78,9 @@ class RoomUnlockTest : E2e() {
         val flights = java.util.concurrent.CopyOnWriteArrayList<Triple<GameDevice.PlayShow, TableBounds?, TableScene>>()
         val flashes = java.util.concurrent.CopyOnWriteArrayList<List<TableChange>>()
         try {
-            startGame(TestDeck("Rooms", listOf(TestCards.mountain to 20, TestCards.foyer to 20)), TestDeck.glimmers(), deal = { a, _ ->
-                hand(a).any { it.startsWith("Ember Foyer") } && "Mountain" in hand(a)
+            // Bob holds a free Glimmer: he could respond, so the unlock's trigger stays on his Stack to be looked at (his Quick passes by itself without)
+            startGame(TestDeck("Rooms", listOf(TestCards.mountain to 20, TestCards.foyer to 20)), TestDeck.glimmers(), deal = { a, b ->
+                hand(a).any { it.startsWith("Ember Foyer") } && "Mountain" in hand(a) && "Idle Glimmer" in hand(b)
             })
             // Plays shown on Bob's table, at the longest time (3 s), so the unlock can be looked at while it shows
             org.asyncttwiz.android.HistoryPlaybackPreferences(org.asyncttwiz.appui.AppPlatform.current, bob.id).showPlaysMillis =

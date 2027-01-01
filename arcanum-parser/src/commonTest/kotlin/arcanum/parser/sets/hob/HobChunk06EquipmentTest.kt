@@ -179,7 +179,7 @@ class HobChunk06EquipmentTest {
     )
 
     /** "When one or more Equipment become attached to that creature this way": a reflexive trigger when at least one of the targets
-     * is attached to it (CR 603.12); the creature deals the damage (CR 120.1). */
+     * became attached to it (CR 603.12, 701.3b: not one attached to it already); the creature deals the damage (CR 120.1). */
     // CR 603.12
     @Test
     fun tharnHillKing() = card(
@@ -194,8 +194,8 @@ class HobChunk06EquipmentTest {
     ) parsesTo abilities(
         Keyword.Trample,
         triggered(entersSelf,
-            Step.Do(Effect.Attach(target("Equipment"), toObjects(target("creature")))),
-            Step.If(Condition.Exists(and(ObjectFilter.Is(target("Equipment")), ObjectFilter.Attached(to = target("creature"))), atLeast = 1), then = listOf(
+            Step.Pay(steps = listOf(Step.Do(Effect.Attach(target("Equipment"), toObjects(target("creature"))))), payer = Players.You, mandatory = true, bind = "attached"),
+            Step.If(Condition.Did("attached"), then = listOf(
                 Step.Do(Effect.ReflexiveTrigger(Instructions(targets = listOf(slot("other creature", creature, min = 0)),
                     steps = listOf(damage(power(target("creature")), toObjects(target("other creature")), source = target("creature")))))))),
             targets = listOf(slot("Equipment", and(equipment, you), min = 0, max = null), slot("creature", creatureYouControl))),

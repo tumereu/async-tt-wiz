@@ -261,6 +261,16 @@ sealed interface AbilityOrigin {
         }
 }
 
+// cr 71
+/** The keyword an ability from [origin], of an object with [abilities], is the expansion of (crew, outlast), null for an ability of its own. One had through "has all
+ * activated abilities of" another object is that object's keyword's (CR 113.7a, 702.107a), which is read as the card exiled to pay for it if that left. */
+internal fun View.keywordOf(state: arcanum.engine.state.GameState, origin: AbilityOrigin?, abilities: List<AbilityInstance>): arcanum.api.Keyword? = when (origin) {
+    is AbilityOrigin.Expansion -> abilities.firstOrNull { it.origin == origin.keyword }?.ability as? arcanum.api.Keyword
+    is AbilityOrigin.Borrowed -> keywordOf(state, origin.origin,
+        (this[origin.from]?.characteristics ?: arcanum.engine.query.Lki.paidCard(state, origin.from)?.characteristics)?.abilities.orEmpty())
+    else -> null
+}
+
 // cr 67
 /** What gave the ability of this origin to the object that has it, another object's ability or an effect, the same for every ability it gives; null for an
  * ability of the object's own text. */

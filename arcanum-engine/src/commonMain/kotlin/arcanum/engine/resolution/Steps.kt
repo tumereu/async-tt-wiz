@@ -34,6 +34,9 @@ internal class Batched(
     val then: ((arcanum.engine.action.Moved) -> Unit)? = null,
     /** cr 32: a destruction's name for the permanents destroyed "this way", as they were: only those that moved (CR 608.2c, 702.12b). */
     val destroyed: String? = null,
+    // cr 64
+    /** The spells and abilities countered (CR 701.6a): they leave the Stack at once, [moves] then putting the spells' cards into graveyards. */
+    val countered: List<ObjectId> = emptyList(),
 ) {
     // cr 58
     /** Whose investigation makes these tokens and how many times that player investigated before in the same batch: each time is an event of its own,
@@ -60,6 +63,9 @@ internal class Scope(
     // cr 33
     /** The board with [entering] as it will exist on the battlefield (CR 614.12), which its "as enters" steps read; null: as it is now. */
     val seen: ((PlannedMove) -> arcanum.engine.query.Board)? = null,
+    // cr 64
+    /** What [arcanum.api.Objects.Granter] means while a cost is paid, which has no Stack item in [cause]: the object whose effect gave the ability (CR 701.3d). */
+    val granter: ObjectId? = null,
 ) {
     /** emn fixes: the controller of the spell or ability causing a sacrifice or discard now, for "spells and abilities your opponents control can't cause you to
      * sacrifice permanents (discard cards)" ([arcanum.engine.action.Actions.cantBeSacrificed], [arcanum.engine.action.Actions.cantBeMadeToDiscard]). The costs
@@ -76,7 +82,7 @@ internal class Scope(
 
     fun eval(dividedShare: Int? = null): Evaluator = Evaluator(entering?.let { m -> seen?.invoke(m) } ?: act.board(), Context(
         you = cause.controller, self = entering?.id ?: cause.source, names = names, event = event, stackItem = cause.item,
-        dividedShare = dividedShare,
+        dividedShare = dividedShare, granter = granter,
     ))
 
     /** The objects [o] means now; "[n] of them at random" is a random pick the host answers (CR 701.20c, D25). */
@@ -348,6 +354,7 @@ internal object Steps {
         }
         val moving = batch.filter { it.tokens.isEmpty() }
         if (moving.isEmpty()) return
+        Effects.takeOffStack(act, moving.flatMap { it.countered })
         val moved = Actions.move(act, cause, moving.flatMap { it.moves }, noRegeneration = moving.any { it.noRegeneration })
         moving.forEach { b ->
             b.destroyed?.let { name -> b.scope.bind(name, NamedValue.Objects(b.moves.map { it.id }.filter { it in moved })) }
@@ -452,6 +459,7 @@ internal object Steps {
     private fun createsToken(step: Step): Boolean = when (step) {
         is Step.Do -> step.effect is arcanum.api.Effect.CreateToken
         is Step.May -> step.steps.isNotEmpty() && step.steps.all(::createsToken)
+        is Step.Simultaneously -> step.steps.isNotEmpty() && step.steps.all(::createsToken) // cr 64
         else -> false
     }
 
@@ -797,7 +805,7 @@ internal object Steps {
                 // empty library or replaced too (CR 121.3, 118.11, 118.12); grn fixes: so is damage the player had the source deal, prevented
                 // or replaced too ("Target opponent may have this deal 4 damage to them. If they don't, …", CR 118.12, 615.1)
                 if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.actionsBegun > begun ||
-                    scope.batch.orEmpty().drop(waiting).any { it.moves.isNotEmpty() || it.tokens.isNotEmpty() }) PayOutcome.Paid
+                    scope.batch.orEmpty().drop(waiting).any { it.moves.isNotEmpty() || it.tokens.isNotEmpty() || it.countered.isNotEmpty() }) PayOutcome.Paid
                 else PayOutcome.CouldNotPay
             }
         }

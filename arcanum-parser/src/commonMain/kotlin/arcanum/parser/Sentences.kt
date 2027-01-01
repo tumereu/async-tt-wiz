@@ -16150,6 +16150,18 @@ internal class Sentences(
         // after the instructions before it (CR 608.2c)
         M13.THEN_ONE_IF.matchEntire(sentence)?.let { m -> attempt(context) { thenEffect(m, context) }?.let { return it } }
         return sentenceEffect(sentence, context)?.let { steps -> leadingDuration(sentence)?.let { lastingAsLongAsTheRest(steps, it) } ?: steps }
+            ?.let { createdTogether(sentence, it) }
+    }
+
+    // cr 64
+    /** One instruction to create tokens of several kinds ("create a 2/2 white Knight creature token with vigilance and a Food token") creates them all at once
+     * (CR 701.7a): [steps] of [sentence] with the creations that follow each other as one event. Two instructions ("…, then create …") stay two. */
+    private fun createdTogether(sentence: String, steps: List<Step>): List<Step> {
+        fun creates(step: Step) = (step as? Step.Do)?.effect is Effect.CreateToken
+        val from = steps.zipWithNext().indexOfFirst { (a, b) -> creates(a) && creates(b) }
+        if (from < 0 || LazyRegexes.CREATE_VERB.findAll(LazyRegexes.QUOTED.replace(sentence, "")).count() != 1) return steps
+        val tokens = steps.drop(from).takeWhile(::creates)
+        return steps.take(from) + Step.Simultaneously(tokens) + steps.drop(from + tokens.size)
     }
 
     /** m13 sweep: the duration a sentence begins with ("Until end of turn, ..."), which holds for everything it says (CR 611.2a). */
@@ -27982,9 +27994,10 @@ internal class Sentences(
             val victim = Filters.noun(m.groupValues[2]) ?: return null
             val reflexive = Instructions(targets = listOf(hobSlot("other creature", victim, min = 0)), steps = listOf(Step.Do(Effect.DealDamage(
                 arcanum.api.Recipients(objects = Objects.Target("other creature")), Value.Of(arcanum.api.NumericProperty.Power, creature, arcanum.api.Combine.Single), creature))))
-            return listOf(Step.Do(Effect.Attach(Objects.Target("Equipment"), arcanum.api.Recipients(objects = creature))),
-                Step.If(arcanum.api.Condition.Exists(Filters.all(ObjectFilter.Is(Objects.Target("Equipment")), ObjectFilter.Attached(to = creature)), atLeast = 1),
-                    then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))
+            // cr 64, CR 701.3b, 603.12: only when one became attached to it, not for those that were already or couldn't be
+            return listOf(Step.Pay(steps = listOf(Step.Do(Effect.Attach(Objects.Target("Equipment"), arcanum.api.Recipients(objects = creature)))),
+                    payer = Players.You, mandatory = true, bind = "attached"),
+                Step.If(arcanum.api.Condition.Did("attached"), then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))
         }
         // hob chunk 06: "When this Equipment enters, attach it to target Dwarf you control." (CR 701.3)
         // emn chunk 10: "Whenever an Equipment you control enters, you may attach it to target creature you control.": "it" is the Equipment that

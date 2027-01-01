@@ -109,7 +109,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - An exile cost's `remember` key is a bound name of its ability: "cards exiled with this" after "Exile this and N other X"
   is `Bound("exiled")`. "The next time one or more X enter this turn, each enters with ..." is a shield used once per
   event, every object of the move included (`Effect.ApplyMechanics.perEvent`, CR 616.1).
-- "costs {1} less for each target" counts `Value.TargetsOf(Objects.Tested)`; a number fixed as the spell's casting
+- A spell's own cost per target (strive) counts `Value.TargetsOf(Objects.Self)`, never a slot by a guessed name: a wrong
+  name counts 0 and nothing is charged. "costs {1} less for each target" counts `Value.TargetsOf(Objects.Tested)` ("for each
+  <types> it targets" counts objects, each once, and needs a bound in `Plan`); a number fixed as the spell's casting
   finishes is `Value.AsCast(value)` (CR 601.2i). A modal triggered ability in parser tests is `Ability.Triggered(trigger,
   Instructions(modes = ...))`, not the `triggered()` helper.
 - An Aura's "when enchanted creature dies" trigger: "this card" is `Objects.SelfAfter` (the Aura in the graveyard is a new
@@ -509,6 +511,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   another player's Island.
 - Reveal as drawn (miracle, "reveal the first card you draw") = `Mechanic.RevealFirstDraw` + a linked `Reveal(thisWay =
   true)` trigger (CR 607.2h): `Actions.draw` asks `ChooseObjects` of the card still in the library (`chooses(name)`).
+  Mandatory or on your own turns only: its two flags. A card drawn while a spell is cast or an ability activated stays face
+  down until then (CR 121.8, `Act.underway`): whatever pays costs in an `Act` of its own passes `underway` on.
+- Targets that depend on each other (a later slot's filter names an earlier slot's target) are offered only where they fit
+  together, for spells, abilities, modes and new targets (`action/LaterTargets.kt`); no card needs code of its own.
+- What a cost takes is asked after the payment's mana abilities only when one may bring more of it (`casting/AfterMana.kt`).
 
 - Effects that change how a dying object triggers (one that stops it, one that makes it trigger an additional time) are
   judged with the board just before the deaths as well (CR 603.10a): a doubler dying in the same wrath still doubles.

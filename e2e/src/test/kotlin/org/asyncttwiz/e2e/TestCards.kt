@@ -246,6 +246,9 @@ object TestCards {
     val brood = card("Ember Brood", "Creature — Elemental", "{0}", "Offspring {2}", "1", "1")
     /** A free mana rock: identical ones lie in one stack (TBL-053). */
     val shard = card("Ember Shard", "Artifact", "{0}", "{T}: Add {R}.")
+    /** An artifact sacrificed for its mana, and a spell whose cost exiles a card from the graveyard, that artifact too (CR 601.2g, 601.2h). */
+    val pearl = card("Ember Pearl", "Artifact", "{0}", "{T}, Sacrifice this artifact: Add {R}.")
+    val graveToll = card("Ember Grave Toll", "Sorcery", "{R}", "As an additional cost to cast this spell, exile a card from your graveyard.\nYou gain 3 life.")
     /** STK-228: a land whose mana carries a restriction (CR 106.6), and a creature spell it may pay for. */
     val gildleaf = card("Gildleaf Grove", "Land", rulesText = "{T}: Add {G}. Spend this mana only to cast creature spells.")
     val hedgeCub = card("Hedge Cub", "Creature — Bear", "{1}", "", "1", "1")

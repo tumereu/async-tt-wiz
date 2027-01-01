@@ -111,32 +111,64 @@ internal object Resolution {
                 val legal = Evaluator.TARGETS_LEGAL_PREFIX
                 if (names[legal + of.key] == null && now[legal + of.slot.name] == null) now
                 else now.with(legal + of.slot.name, names[legal + of.key] ?: NamedValue.Number(1)) } }
+        val asBegun = item.names.values.keys + item.announced.keys + slots.map { it.key }
         var start = instructions.stepsBeforeModes.size
         item.modes.forEachIndexed { position, index ->
             val steps = instructions.modes?.options?.getOrNull(index)?.instructions?.steps ?: return names
             if (step == start && steps.isNotEmpty()) {
+                val begun = if (item.modes.size < 2) names else modeBegins(names, asBegun)
                 // The spell's own targets of a name the mode uses too are kept for the steps after the modes
                 val kept = instructions.targets.filter { OWN_TARGETS + it.name !in names.values }
-                    .fold(names) { n, own -> names[own.name]?.let { n.with(OWN_TARGETS + own.name, it) } ?: n }
+                    .fold(begun) { n, own -> names[own.name]?.let { n.with(OWN_TARGETS + own.name, it) } ?: n }
                 return bound(kept, position)
             }
             start += steps.size
         }
         if (step == start && instructions.steps.isNotEmpty())
-            return instructions.targets.fold(names) { n, own -> names[OWN_TARGETS + own.name]?.let { n.with(own.name, it) } ?: n }
+            return instructions.targets.fold(modesDone(names)) { n, own -> names[OWN_TARGETS + own.name]?.let { n.with(own.name, it) } ?: n }
         start += instructions.steps.size
         arcanum.engine.casting.Targets.splicedSteps(instructions).forEach { section ->
             if (step == start) {
-                val asBegun = item.names.values.keys + item.announced.keys + slots.map { it.key }
                 val from = if (!section.begins) names
-                    else item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") })) { n, (k, v) -> n.with(k, v) }
+                    else item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") && !aboutModes(it) })) { n, (k, v) -> n.with(k, v) }
+                // cr 71: its modes don't read what another of them named either
+                val isMode = section.part.position != section.part.text
+                val begun = when {
+                    !isMode -> modesDone(from)
+                    instructions.spliced.any { it.modes?.options.orEmpty().size > 1 } -> modeBegins(from, asBegun)
+                    else -> from
+                }
                 // cr 54: a mode of the text reads the text's own targets besides its own
-                return bound(bound(from, section.part.text), section.part.position.takeIf { it != section.part.text })
+                return bound(bound(begun, section.part.text), section.part.position.takeIf { isMode })
             }
             start += section.steps.size
         }
         return names
     }
+
+    // cr 71
+    /** [names] as another of several modes begins: what an earlier one named ("if you don't", "the sacrificed creature") isn't this one's (CR 608.2c, 700.2d), so it is
+     * put by for the steps after the modes ([modesDone]); what was named before the modes stays as it was then. [asBegun]: the names the item resolves with. */
+    private fun modeBegins(names: Bindings, asBegun: Set<String>): Bindings {
+        val own = names.values.filterKeys { it !in asBegun && !it.startsWith("$") }
+        if (names[MODES_BEGUN] == null) return own.entries.fold(names.with(MODES_BEGUN, NamedValue.Number(1))) { n, (k, v) -> n.with(BEFORE_MODES + k, v) }
+        val made = own.filter { (k, v) -> names[BEFORE_MODES + k] != v }
+        val before = names.values.filterKeys { it.startsWith(BEFORE_MODES) }.mapKeys { it.key.removePrefix(BEFORE_MODES) }
+        return Bindings(names.values - made.keys + before + made.mapKeys { MADE_BY_MODE + it.key })
+    }
+
+    /** [names] as the steps after the modes begin: with what any of the modes named, the last one's where several use a name. */
+    private fun modesDone(names: Bindings): Bindings = names.values.entries.fold(names) { n, (key, value) ->
+        val name = key.takeIf { it.startsWith(MADE_BY_MODE) }?.removePrefix(MADE_BY_MODE) ?: return@fold n
+        if (names[name] == null || names[name] == names[BEFORE_MODES + name]) n.with(name, value) else n
+    }
+
+    private fun aboutModes(name: String): Boolean = name == MODES_BEGUN || name.startsWith(BEFORE_MODES) || name.startsWith(MADE_BY_MODE)
+
+    /** In the names of a resolving modal spell or ability: that its modes have begun, and under these and a name what it was before them and what a mode made it. */
+    private const val MODES_BEGUN = "\$modes-begun"
+    private const val BEFORE_MODES = "\$before-modes:"
+    private const val MADE_BY_MODE = "\$made-by-mode:"
 
     /** Under this and a slot's name, in the names of a resolving modal spell: its own targets of that slot ([partNames]). */
     private const val OWN_TARGETS = "\$own-targets:"
@@ -165,42 +197,53 @@ internal object Resolution {
         while (true) {
             val item = c.left ?: recorder.state.stackItems[c.item] ?: return Progress.Done
             val steps = stepsOf(item)
-            val mark = recorder.changes.size
-            val act = Act(recorder, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item; it.searches = c.searches }
+            // jou fixes 3: a step that has done something already as it asked ([Continuation.Resolving.kept]) is redone on the game as it was, and only what is new passed on
+            val done = c.kept
+            val on = if (done.isEmpty()) recorder else Recorder(arcanum.engine.casting.AfterMana.before(recorder.state, done, c.keptFrom), prefs = recorder.prefs).also { it.asked = recorder.asked }
+            c = c.copy(kept = emptyList(), keptFrom = 0)
+            fun passOn() { if (on !== recorder) arcanum.engine.casting.AfterMana.passOn(recorder, done, on) }
+            val mark = on.changes.size
+            val counter = on.state.timestampCounter
+            val act = Act(on, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item; it.searches = c.searches }
             try {
                 // dsk gaps: "Do this only once each turn" (CR 603.2h): once its action was taken this turn, it does nothing
                 val once = (item.ability as? Ability.Triggered)?.takeIf { it.actionOncePerTurn } != null
-                if (once && c.step == 0 && arcanum.engine.trigger.Triggers.actionTaken(recorder.state, item.source, item.origin, item.controller)) {
+                if (once && c.step == 0 && arcanum.engine.trigger.Triggers.actionTaken(on.state, item.source, item.origin, item.controller)) {
+                    passOn()
                     c = c.copy(step = steps.size)
                     continue
                 }
                 // cr 49, CR 610.3: an "until" return a player leaving the game caused that asked something as it entered ([GameEnd.concede]): before the
                 // step goes on; its answers are its own
-                if (recorder.state.triggered.any { it.oneShot }) {
+                if (on.state.triggered.any { it.oneShot }) {
                     arcanum.engine.trigger.Triggers.runOneShots(act)
+                    passOn()
                     c = c.copy(answers = c.answers.filterIsInstance<Answer.Given>())
                     continue
                 }
                 if (c.step < steps.size) {
                     val scope = Scope(act, causeOf(act, partOf(item, c.step)), partNames(item, c.step, c.names), item.event)
                     Steps.run(scope, steps[c.step])
-                    if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(recorder, mark))) {
+                    if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(on, mark))) {
                         actionTakenBy(act, item)
                     }
                     // CR 701.20a, 701.20e: what the step showed a player stays shown to them for the steps left
-                    c = c.copy(shown = arcanum.engine.action.Knowledge.shownSoFar(recorder, mark, c.shown))
+                    c = c.copy(shown = arcanum.engine.action.Knowledge.shownSoFar(on, mark, c.shown))
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
-                    val left = c.left ?: item.takeIf { it.id !in recorder.state.stackItems }
+                    val left = c.left ?: item.takeIf { it.id !in on.state.stackItems }
                     c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left, searches = act.searches)
+                    passOn()
                 } else {
                     if (c.left == null) finish(act, item, fizzled = false)
+                    passOn()
                     return Progress.Done
                 }
             } catch (n: NeedDecision) {
                 // CR 701.20a: what the step revealed before it stopped stays revealed while the decision waits
-                val reveals = arcanum.engine.action.Knowledge.revealsSince(recorder, mark)
-                recorder.rollback(mark)
-                return Progress.Waiting(Pending(n.decision, c, reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting, act.separating))
+                val reveals = arcanum.engine.action.Knowledge.revealsSince(on, mark)
+                val kept = arcanum.engine.casting.AfterMana.keep(on, mark)
+                passOn()
+                return Progress.Waiting(Pending(n.decision, c.copy(kept = kept, keptFrom = if (kept.isEmpty()) 0 else counter), reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting, act.separating))
             }
         }
     }

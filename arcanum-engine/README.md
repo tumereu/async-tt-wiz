@@ -415,6 +415,11 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   instruction of a cost sacrifices or exiles together is one event, CR 608.2f) go through
   the event pipeline, so replacements apply (unearth, madness, counter replacements), and a
   replacement decision while paying waits (`Choices.paying`, D29);
+  objects a cost takes that a mana ability of the same payment may bring first (an artifact sacrificed for mana, then exiled from the graveyard; a card
+  drawn, then discarded) are chosen after the mana (601.2g before 601.2h, `casting/AfterMana.kt`): what the mana abilities did stays done while that is
+  asked (`Paying.kept`, `Continuation.Resolving.kept` for a spell cast within a resolution), and the answer redoes the payment on the game as it was
+  before and passes on only what is new; whether a payment leaves enough is found by trying payments, so a spell with too few objects before the mana
+  is castable when one brings the rest, and Autotap suggests such a one;
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather
   than pay"), bestow (an Aura spell and permanent while bestowed, a creature once it stops being, CR 702.103b, e, f),
   splice (CR 702.47: cards in hand offered as the spell is cast, by an effect or overloaded too, their text followed after its own as parts

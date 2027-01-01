@@ -53,7 +53,8 @@ fun podInfoMembers(detail: PodDetail): String =
 /**
  * DRF-341 (owner, 2026-12-04): Pod info, from the started pod's ⋮ menu (DRF-076): read-only, the pod's creator, members and
  * what it drafts ([podInfoSource]), then the setup form (DRF-018 to DRF-030) as its members saw it before the start, nothing
- * in it changeable, so every setting shows in the setup's own words; one Close button. [set] names a pack grid's sets.
+ * in it changeable, so every setting shows in the setup's own words, its tiles three per row as in
+ * the setup on a phone, smaller where the dialog is narrow (owner, 2027-01-01); one Close button. [set] names a pack grid's sets.
  */
 @Composable
 fun PodInfoDialog(detail: PodDetail, set: (String) -> DraftableSet?, dismiss: () -> Unit) {
@@ -72,6 +73,6 @@ fun PodInfoDialog(detail: PodDetail, set: (String) -> DraftableSet?, dismiss: ()
         val grid = detail.source.packSets.takeIf { detail.source.kind == PodSourceKind.SET && it.isNotEmpty() }
             ?.let { PodPackGridUi(it, set, choose = null) }
         PodSettingsForm(detail.name, detail.settings, detail.source, detail.members.count { !it.bot }, editable = false, rename = {},
-            chooseSource = {}, change = {}, grid = grid)
+            chooseSource = {}, change = {}, grid = grid, threePerRow = true)
     }
 }

@@ -175,13 +175,14 @@ class StxChunk09CreateTokenTest {
     )
 
     // CR 111.2, 701.7: three different tokens at once
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun mascotExhibition() = card(
         name = "Mascot Showcase",
         cost = "{7}",
         type = "Sorcery — Lesson",
         text = "Create a 2/1 white and black Inkling creature token with flying, a 3/2 red and white Spirit creature token, and a 4/4 blue and red Elemental creature token.",
-    ) parsesTo abilities(spell(create(inkling), create(spirit), create(elemental)))
+    ) parsesTo abilities(spell(Step.Simultaneously(listOf(create(inkling), create(spirit), create(elemental)))))
 
     @Test
     fun pestSummoning() = card(

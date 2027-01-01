@@ -173,6 +173,7 @@ class Mh2Chunk04BlueTest {
     )
 
     // CR 707.2: a token that's a copy of another token
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun sampleHoarder() = card(
         name = "Sample Hoarder",
@@ -184,7 +185,7 @@ class Mh2Chunk04BlueTest {
         """,
         pt = "2/1",
     ) parsesTo abilities(
-        triggered(entersSelf, create(squirrel), create(crab)),
+        triggered(entersSelf, Step.Simultaneously(listOf(create(squirrel), create(crab)))),
         triggered(diesSelf, create(TokenSpec.CopyOf(target("token"))), targets = listOf(slot("token", and(token, you)))),
     )
 

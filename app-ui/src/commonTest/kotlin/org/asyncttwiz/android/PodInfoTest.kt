@@ -37,6 +37,14 @@ class PodInfoTest {
             listOf("Bloomburrow", "Duskmourn")).copy(label = "Chaos · 2 sets"), DraftSettings(chaos = true))))
     }
 
+    // DRF-341 (owner, 2027-01-01): three setting tiles fit in a row at any dialog width, full size where they can be
+    @Test fun podInfoTilesFitThreePerRow() {
+        assertEquals(192, podTileSide(width = 696, gap = 16, full = 192))
+        assertEquals(192, podTileSide(width = 608, gap = 16, full = 192))
+        assertEquals(186, podTileSide(width = 592, gap = 16, full = 192))
+        for (width in 400..607) assertEquals(true, 3 * podTileSide(width, 16, 192) + 2 * 16 <= width, "width $width")
+    }
+
     // DRF-341: the members, the bot seats after them
     @Test fun podInfoListsTheMembersAndBots() {
         assertEquals("Alice, Bob", podInfoMembers(detail(PodSource("Cube", 1))))

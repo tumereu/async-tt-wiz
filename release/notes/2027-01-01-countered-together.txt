@@ -1,0 +1,1 @@
+3: Rules fix: when one spell counters several spells unless their players pay, those not paid for are countered at the same time.

@@ -84,12 +84,13 @@ class IkoChunk11CostsTokensDamageDestroyTest {
     )
 
     // CR 111.2 (create tokens), 111.4 (two tokens with different characteristics)
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun matedPair() = card(
         name = "Mated Pair", cost = "{1}{R}", type = "Sorcery",
         text = "Create a 1/1 red Dinosaur creature token with haste and a 1/1 white Human Soldier creature token.",
     ) parsesTo abilities(
-        spell(create(creatureToken("Dinosaur", listOf(Color.Red), 1, 1, listOf(Keyword.Haste))), create(humanSoldier)),
+        spell(Step.Simultaneously(listOf(create(creatureToken("Dinosaur", listOf(Color.Red), 1, 1, listOf(Keyword.Haste))), create(humanSoldier)))),
     )
 
     // CR 700.4 (dies), 111.2

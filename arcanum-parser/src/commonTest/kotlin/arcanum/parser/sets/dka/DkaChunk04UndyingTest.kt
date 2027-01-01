@@ -44,7 +44,7 @@ class DkaChunk04UndyingTest {
         )
     }
 
-    // CR 614.1c, 603.6a
+    // CR 614.1d, 603.6a
     @Test
     fun heraldOfTheStitcher() = card(
         name = "Herald of the Stitcher",

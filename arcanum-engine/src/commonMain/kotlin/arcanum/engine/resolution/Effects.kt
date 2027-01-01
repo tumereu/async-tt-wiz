@@ -116,11 +116,12 @@ internal object Effects {
                     // CR 122.1c: shield counters replace the destruction as the batch moves (Actions.move)
                     val ok = ids.filter { id -> view[id]?.has { it == Mechanic.Indestructible } != true }
                     batch += Batched(scope, ok.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Destroyed)) }, effect.postBind, effect.noRegeneration,
-                        destroyed = effect.preBind)
+                        then = { moved -> destroyedIntoGraveyard(scope, effect, moved) }, destroyed = effect.preBind)
                 } else {
                     val moved = Actions.destroy(act, cause, ids, effect.noRegeneration)
                     scope.bind(effect.preBind, NamedValue.Objects(moved.keys.toList()))
                     scope.bind(effect.postBind, NamedValue.Objects(moved.values.toList()))
+                    destroyedIntoGraveyard(scope, effect, moved)
                 }
             }
             is Effect.Sacrifice -> {
@@ -1195,6 +1196,16 @@ internal object Effects {
         if (!effect.arrivedOnly) return
         scope.bind(effect.preBind, before)
         scope.bind(effect.postBind, moved.named(there.keys.toList()).copy(ids = there.values.flatten()))
+    }
+
+    /** dka: [Effect.Destroy.arrivedOnly]: of the permanents [effect] destroyed ([moved]: old id to new), its names keep only those put into a graveyard
+     * (CR 608.2c, 614.6), a token too, which is there until state-based actions are checked (CR 111.7). */
+    private fun destroyedIntoGraveyard(scope: Scope, effect: Effect.Destroy, moved: Map<ObjectId, ObjectId>) {
+        if (!effect.arrivedOnly) return
+        val ids = (scope.names[effect.preBind ?: effect.postBind ?: return] as? NamedValue.Objects)?.ids.orEmpty()
+        val there = moved.filter { (before, after) -> (before in ids || after in ids) && scope.act.state.obj(after)?.zone == Zone.Graveyard }
+        scope.bind(effect.preBind, NamedValue.Objects(there.keys.toList()))
+        scope.bind(effect.postBind, NamedValue.Objects(there.values.toList()))
     }
 
     /** hou fixes, CR 400.7j: a card among [ids] that a replacement effect sent to another public zone than [effect] moves it to is found there by the rest

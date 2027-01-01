@@ -234,7 +234,7 @@ class DkaChunk04UndyingScenariosTest {
 
     // ---- Undying with the rest of the card
 
-    // CR 614.1c, 603.6a: returned, it enters tapped again and its trigger asks for an opponent again
+    // CR 614.1d, 603.6a: returned, it enters tapped again and its trigger asks for an opponent again
     @Test
     fun theHeraldReturnsTapped() = scenario(players = 3) {
         alice.battlefield(herald)

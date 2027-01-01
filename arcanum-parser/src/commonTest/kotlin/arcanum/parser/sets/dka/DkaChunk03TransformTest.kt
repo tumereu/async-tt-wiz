@@ -38,8 +38,8 @@ class DkaChunk03TransformTest {
     private val front = "At the beginning of each upkeep, if no spells were cast last turn, transform this creature."
     private val back = "At the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature."
 
-    /** "If that artifact is put into a graveyard this way, this creature deals 3 damage to that artifact's controller." (CR 400.7j, 608.2h) */
-    private val damageIfInGraveyard = ifThen(Condition.ObjectMatches(Objects.Bound("destroyed"), inZone(Zone.Graveyard)),
+    /** "If that artifact is put into a graveyard this way, this creature deals 3 damage to that artifact's controller." (a token too, CR 111.7, 608.2h) */
+    private val damageIfInGraveyard = ifThen(Condition.Compare(Value.Count(Objects.Bound("destroyed")), Comparison.AtLeast, n(1)),
         damage(3, Recipients(players = Players.ControllerOf(target("artifact")))))
 
     // CR 701.27f; CR 603.5: the destruction is chosen on resolution; CR 614.6: only an artifact that reached a graveyard counts
@@ -66,7 +66,7 @@ class DkaChunk03TransformTest {
             """,
         ) to abilities(
             triggered(on(transformsInto("Runaway Render")),
-                Step.May(listOf(doing(Effect.Destroy(target("artifact"), postBind = "destroyed"))), player = Players.You),
+                Step.May(listOf(doing(Effect.Destroy(target("artifact"), preBind = "destroyed", arrivedOnly = true))), player = Players.You),
                 damageIfInGraveyard,
                 targets = listOf(slot("artifact", artifact))),
             werewolfBack,
@@ -81,7 +81,7 @@ class DkaChunk03TransformTest {
         type = "Sorcery",
         text = "Destroy target artifact. If that artifact is put into a graveyard this way, Forgefire Rebuke deals 3 damage to that artifact's controller.",
     ) parsesTo abilities(
-        spell(doing(Effect.Destroy(target("artifact"), postBind = "destroyed")), damageIfInGraveyard, targets = listOf(slot("artifact", artifact))),
+        spell(doing(Effect.Destroy(target("artifact"), preBind = "destroyed", arrivedOnly = true)), damageIfInGraveyard, targets = listOf(slot("artifact", artifact))),
     )
 
     // CR 103.4: the starting life total; checked after the life is gained (CR 608.2c)

@@ -740,7 +740,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 withAll = e.self.takeIf { mechanic.add && (e.affects as? Affected.Objects)?.objects == arcanum.api.EveryObject.objects })
             is Mechanic.GainAbilities -> Op.Gain(Copiable.expand(mechanic.abilities.mapIndexed { i, ability ->
                 AbilityInstance(ability, grantOrigin(e, index, i), e.timestamp)
-            }))
+            }).withoutNotGained(e, id))
             is Mechanic.GainAbilitiesOf -> Op.Gain(ev.objects(mechanic.objects).flatMap { from ->
                 // frf chunk 02: a card exiled to pay for the spell this was, as it last existed (CR 607.2q)
                 (board.work[from]?.chars ?: arcanum.engine.query.Lki.paidCard(state, from)?.characteristics)?.abilities.orEmpty()
@@ -759,7 +759,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                     // lci: "You may activate each of those abilities only once each turn" (CR 602.5b)
                     .map { AbilityInstance(limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn), AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
                 // frf chunk 02: a keyword gained this way does all it means, as one of GainAbilities (haste attacks at once, CR 702.10b; flying evades, 702.9b)
-            }.let { if (mechanic.onlyKeywords == null) it else Copiable.expand(it) })
+            }.let { if (mechanic.onlyKeywords == null) it else Copiable.expand(it) }.withoutNotGained(e, id))
             is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana, mechanic.quality?.let { arcanum.engine.query.KeywordQualities.read(ev, it) })
             is Mechanic.CantHaveAbility -> Op.CantHave(mechanic.keyword)
             is Mechanic.SetPowerToughness -> Op.SetPT(mechanic.power?.let { ev.value(it) }, mechanic.toughness?.let { ev.value(it) })
@@ -989,7 +989,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 characteristics = board.work[o.id]?.chars?.let { withAdditionalCosts(it, objectMechanics[o.id]) }, mechanics = objectMechanics[o.id].orEmpty(),
                 summoningSick = evaluator.summoningSick(o, controller), obj = o, base = initial[o.id], copiable = copiable.values(o.id),
                 basePower = board.basePowers[o.id], statuses = viewStatuses(o, board.work[o.id]?.chars, evaluator), links = links[o.id].orEmpty(),
-                coloredWithAll = board.work[o.id]?.coloredWithAll,
+                coloredWithAll = board.work[o.id]?.coloredWithAll, cantHave = board.work[o.id]?.cantHave.orEmpty(),
             )
         }
         state.stackItems.values.filter { it.kind is StackItemKind.SpellCopy }.forEach { item ->
@@ -1117,6 +1117,11 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         is AbilityOrigin.Printed, is AbilityOrigin.LandType, is AbilityOrigin.Spliced -> true
         else -> false
     }
+
+    // bng sweep
+    /** Without those [id] couldn't have as the effect [e], of a resolved spell or ability, began (CR 113.11). */
+    private fun List<AbilityInstance>.withoutNotGained(e: ContinuousEffect, id: ObjectId): List<AbilityInstance> =
+        e.effect?.let { state.effects[it] }?.notGained.orEmpty().filter { it.id == id }.flatMap { it.keywords }.fold(this) { given, kind -> given.without(kind) }
 
     /** Without keyword [kind] and the abilities of its expansion. */
     private fun List<AbilityInstance>.without(kind: KeywordKind): List<AbilityInstance> = withoutThose { (it.ability as? Keyword)?.kind == kind }

@@ -177,11 +177,13 @@ internal object Combat {
      * game, which [record] changes). Each one's power as it became attacking, effects on attacking creatures included, is then
      * recorded ([arcanum.engine.change.GameEvent.AttackedWithPower]). */
     fun becomeAttacking(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
-        // CR 508.1k: they become attacking creatures: each one the active player still controls, not one that left to pay a cost to attack (CR 508.1j)
-        val board = Snapshot(state).board
-        val still = attacks.filter { onBattlefield(state, it.attacker) && board.controller(it.attacker) == state.turn.active }
+        // CR 508.1k: they become attacking creatures: each one the active player still controls, not one that left to pay a cost to attack (CR 508.1j),
+        // nor one that stopped being a creature as it was paid (CR 506.3)
+        val chosen = Snapshot(state)
+        val board = chosen.board
+        val still = attacks.filter { belongsInCombat(chosen, it.attacker, state.turn.active) }
         record(Change.Combat(null, CombatState(attackers = still.map { a -> attacker(state, board, a.attacker, a.target, a.band) },
-            hadAttackers = attacks.isNotEmpty()), listOf(Meaning.AttackersDeclared)))
+            hadAttackers = still.isNotEmpty()), listOf(Meaning.AttackersDeclared)))
         // afr pack tactics ("if you attacked with creatures with total power 6 or greater this combat") reads their power as
         // declared: from the view of the game now, the one the attack triggers were just detected in (no extra layer run)
         val view = Snapshot(state).view
@@ -211,13 +213,19 @@ internal object Combat {
 
     fun beginDeclareBlockers(recorder: Recorder) = withoutIdle(recorder.state, recorder::record)
 
-    /** Defending players who can't block anything declare no blockers (P5). */
     private fun withoutIdle(state: GameState, record: (Change) -> Unit) {
         val combat = state.combat ?: return
-        val snap = Snapshot(state)
-        val idle = pendingDefenders(snap).filterNot { CombatRules.anyBlocker(snap, it) }
-        val after = decided(snap, combat.copy(blockersDeclaredBy = combat.blockersDeclaredBy + idle))
+        val after = idleDeclared(Snapshot(state), combat)
         if (after != combat) record(Change.Combat(combat, after, listOf(Meaning.BlockersDeclared)))
+    }
+
+    /** [combat], with the defending players whose turn to declare it is now and who can't block anything having declared no blockers (P5), then [decided]. Only
+     * up to the first who can block: the costs that player pays may change what a later one can block with (CR 802.4, 509.1f), so a later one is looked
+     * at once it is their turn. */
+    private fun idleDeclared(snap: Snapshot, combat: CombatState): CombatState {
+        if (combat.blocksDecided) return combat
+        val idle = CombatRules.defendingPlayers(snap).filter { it !in combat.blockersDeclaredBy }.takeWhile { !CombatRules.anyBlocker(snap, it) }
+        return decided(snap, combat.copy(blockersDeclaredBy = combat.blockersDeclaredBy + idle))
     }
 
     /** CR 509.1c, d (frf chunk 10h): the controller of [creature], which another player chose to block with, doesn't pay its cost to block: the declaration
@@ -247,16 +255,22 @@ internal object Combat {
         return Progress.Done
     }
 
-    /** CR 509.1g–h: [blocks] become blocking creatures for [player]; [record] makes the change. */
+    /** CR 509.1g–h: [blocks] become blocking creatures for [player], once the costs are paid; [record] makes the change. A chosen creature [player]
+     * no longer controls (it left to pay a cost to block, CR 509.1f) or that is no creature any more never does, so it isn't declared as a blocker:
+     * nothing triggers on it, and an attacker only it was chosen for becomes unblocked. The restrictions were checked before the costs (CR 509.1b, c)
+     * and aren't again. */
     fun block(state: GameState, record: (Change) -> Unit, player: PlayerId, blocks: List<arcanum.engine.input.Block>) {
         val snap = Snapshot(state)
         val combat = state.combat!!
         // CR 702.22h: blocking a member of a band blocks the whole band
-        val blockers = blocks.groupBy { it.blocker }.map { (b, bs) -> Banding.blocks(combat, Blocker(b, bs.map { it.attacker }, player)) }
+        // CR 509.1g: each blocks the attacking creatures chosen for it, not one removed from combat as the costs were paid (CR 506.4)
+        val attacking = combat.attackers.map { it.id }.toSet()
+        val blockers = blocks.groupBy { it.blocker }.filterKeys { belongsInCombat(snap, it, player) }
+            .map { (b, bs) -> Banding.blocks(combat, Blocker(b, bs.map { it.attacker }.filter { it in attacking }, player)) }
         // CR 509.1g: they become blocking creatures; CR 509.1h: with the last declaration, attackers become blocked or
         // unblocked in the same event, so triggers on it see the final state (CR 509.3c, 509.3g)
         val blocked = blockers.flatMap { it.attackers }.toSet()
-        record(Change.Combat(combat, decided(snap, combat.copy(
+        record(Change.Combat(combat, idleDeclared(snap, combat.copy(
             attackers = combat.attackers.map { if (it.id in blocked) it.copy(blockersDeclared = true) else it }, blockers = combat.blockers + blockers,
             blockersDeclaredBy = combat.blockersDeclaredBy + player)), listOf(Meaning.BlockersDeclared),
             seen = (blockers.map { it.id } + blocked).mapNotNull { seen(snap.view, it) }))
@@ -267,11 +281,12 @@ internal object Combat {
         view[id]?.let { arcanum.engine.change.SeenThen(id, it.controller, it.characteristics) }
 
     /** reaudit cr 16, CR 800.4a, 509.1h: a player left the game during the declare blockers step: when the other defending players have all
-     * declared blockers, their declarations stand and the attackers become blocked or unblocked now. */
+     * declared blockers, their declarations stand and the attackers become blocked or unblocked now; those next to declare who can't block
+     * anything declare no blockers. */
     fun defenderLeft(recorder: Recorder) {
         val combat = recorder.state.combat ?: return
         if (recorder.state.turn.step != TurnStep.DeclareBlockers) return
-        val after = decided(Snapshot(recorder.state), combat)
+        val after = idleDeclared(Snapshot(recorder.state), combat)
         if (after != combat) recorder.record(Change.Combat(combat, after, listOf(Meaning.BlockersDeclared)))
     }
 
@@ -297,12 +312,6 @@ internal object Combat {
         val combat = s.combat ?: return
         if (combat.attackers.isEmpty() && combat.blockers.isEmpty()) return
         val snap = Snapshot(s)
-        fun stays(id: ObjectId, controller: PlayerId?): Boolean {
-            if (!onBattlefield(s, id)) return false
-            val c = snap.view[id]?.characteristics ?: return false
-            if (!c.isType(CardType.Creature) || c.isType(CardType.Battle)) return false
-            return controller == null || snap.board.controller(id) == controller
-        }
         // CR 506.4, 506.4c: a planeswalker or battle being attacked that leaves the battlefield or stops being one is
         // removed from combat; its attackers go on attacking nothing. reaudit cr 01: so is one whose controller or protector changes
         // cr 61, CR 506.4, 506.4e: so is one attacked as a battle that is now only a planeswalker, or the other way round; one that was both stays as what it still
@@ -326,14 +335,23 @@ internal object Combat {
             // CR 310.9d: a planeswalker that has become a battle too is defended by its protector
             return a.copy(atPlaneswalker = walker, atBattle = battle, defender = if (battle && !a.atBattle) defender ?: a.defender else a.defender)
         }
-        val attackers = combat.attackers.filter { stays(it.id, s.turn.active) }
+        val attackers = combat.attackers.filter { belongsInCombat(snap, it.id, s.turn.active) }
             .map { a -> if (a.targetRemoved) a else attacking(a) ?: a.copy(targetRemoved = true) }
         val gone = combat.attackers.map { it.id }.toSet() - attackers.map { it.id }.toSet()
-        val blockers = combat.blockers.filter { stays(it.id, it.player) }
+        val blockers = combat.blockers.filter { belongsInCombat(snap, it.id, it.player) }
             .map { b -> if (b.attackers.any { it in gone }) b.copy(attackers = b.attackers.filter { it !in gone }) else b }
         if (gone.isEmpty() && blockers == combat.blockers && attackers == combat.attackers) return
         val removed = gone.isNotEmpty() || blockers != combat.blockers || attackers.map { it.targetRemoved } != combat.attackers.map { it.targetRemoved }
         recorder.record(Change.Combat(combat, combat.copy(attackers = attackers, blockers = blockers), listOfNotNull(Meaning.RemovedFromCombat.takeIf { removed })))
+    }
+
+    /** CR 506.3, 506.4, 508.1k, 509.1g: whether [id] can be an attacking or blocking creature of [controller] (null: of anyone): on the battlefield, a
+     * creature, no battle, and theirs. */
+    fun belongsInCombat(snap: Snapshot, id: ObjectId, controller: PlayerId?): Boolean {
+        if (!onBattlefield(snap.state, id)) return false
+        val c = snap.view[id]?.characteristics ?: return false
+        if (!c.isType(CardType.Creature) || c.isType(CardType.Battle)) return false
+        return controller == null || snap.board.controller(id) == controller
     }
 
     // ---- Combat damage (CR 510)

@@ -268,8 +268,9 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     }
 
     /** [justBefore]: the game just before a change that looks back (CR 603.10) and is noticed only after it took effect
-     * ([arcanum.engine.sba.ControlChanges]). */
-    fun record(made: Change, justBefore: GameState? = null) {
+     * ([arcanum.engine.sba.ControlChanges]). [targeting]: of a spell cast or an ability activated, the game as its targets were chosen, before its
+     * costs were paid: what triggers on them becoming its targets triggered then (CR 601.2c, 602.2b). */
+    fun record(made: Change, justBefore: GameState? = null, targeting: arcanum.engine.casting.Snapshot? = null) {
         val applied = (by?.let { made.causedBy(it) } ?: made).let { c ->
             // the holder's controller then (CR 608.2h), for "a counter was removed from a permanent you controlled this turn"
             val counters = c as? Change.Counters
@@ -298,11 +299,30 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         val deferred = together
         if (deferred != null && change is Change.Counters) deferred += change
         else if (parts > 0 && change is Change.Status && change.flag == arcanum.engine.state.StatusFlag.PhasedOut && !change.after) phasingIn += change
-        else if (change.isEvent) arcanum.engine.trigger.Triggers.detect(this, change, before, viewBefore)
+        else if (change.isEvent) entering?.add(Undetected(change, before, viewBefore)) ?: arcanum.engine.trigger.Triggers.detect(this, change, before, viewBefore, targeting)
         // CR 506.4: what an event takes out of combat leaves it at once (combat changes set combat as they mean it)
         if (change.isEvent && change !is Change.Combat) arcanum.engine.combat.Combat.removeWhatLeft(this)
         // CR 702.95e: and what ends a soulbond pair unpairs it at once
         if (change.isEvent) arcanum.engine.soulbond.Soulbond.unpairWhatEnded(this)
+    }
+
+    // bng sweep
+    /** An event whose triggers are still to be looked for, with the game just before it when it looks back. */
+    private class Undetected(val change: Change, val before: GameState?, val viewBefore: arcanum.engine.view.View?)
+
+    /** The events [entersWith] has made so far. */
+    private var entering: MutableList<Undetected>? = null
+
+    /** Runs [block]: permanents enter the battlefield and are made what they enter as, recorded after it (blocking, CR 509.4; prepared, CR 723.3a). It is all
+     * one event, so what triggers on any part of it is looked for once it is all done, part by part: an ability that triggers on the entering finds the
+     * permanents that way ("if it's blocking", CR 603.4, 603.6a). A block that stops for a decision finds nothing: it is run again once answered (D29). */
+    fun <T> entersWith(block: () -> T): T {
+        if (entering != null) return block()
+        val events = mutableListOf<Undetected>().also { entering = it }
+        val made = try { block() } finally { entering = null }
+        // only those still made (a rollback inside the block took the others back)
+        events.filter { e -> changes.any { it === e.change } }.forEach { arcanum.engine.trigger.Triggers.detect(this, it.change, it.before, it.viewBefore) }
+        return made
     }
 
     /** The counter changes of the instruction being run, while [countersTogether] runs it. */

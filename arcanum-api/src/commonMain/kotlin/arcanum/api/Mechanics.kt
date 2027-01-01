@@ -875,6 +875,11 @@ sealed interface Mechanic {
         /** Names the damage this effect actually prevented for [additional] ("put a +1/+1 counter on this creature for each 1 damage prevented
          * this way", read with [Value.Bound]): none of damage that can't be prevented, whose additional effect still happens (CR 615.5, 615.12). */
         val bind: String? = null,
+        // bng sweep
+        /** "If a source (a creature) would deal damage to you, prevent that damage and …": [additional] is done for the damage of each source to each
+         * recipient, also of several that deal it at once (CR 615.10, 510.2). False: once for all the damage dealt at once ("If damage would be dealt
+         * to you, …"). */
+        val perSource: Boolean = false,
     ) : Mechanic {
         override val stacking: Stacking get() = Stacking.Independent
     }

@@ -2183,7 +2183,7 @@ internal class Sentences(
         // many cards.": a prevention effect with an additional effect (CR 615.5; dsk gaps: not a replacement)
         if (line == "If a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards.") {
             return Ability.Static(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.ControlledBy(PlayerFilter.You), RecipientFilter(players = PlayerFilter.Opponent)),
-                additional = Instructions(steps = listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Opponent), Value.EventAmount)))))), affects = Affected.Objects(Objects.Self))
+                additional = Instructions(steps = listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Opponent), Value.EventAmount)))), perSource = true)), affects = Affected.Objects(Objects.Self))
         }
         // dsk chunk 08: "If this card is in your opening hand, you may begin the game with it on the battlefield." (CR 103.6a)
         if (line == "If this card is in your opening hand, you may begin the game with it on the battlefield.")
@@ -33775,7 +33775,9 @@ internal class Sentences(
             val hasKind = m.groupValues[5].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) }
             if (m.groupValues[5].isNotEmpty() && hasKind == null) return@let
             val has = hasKind?.let { arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(it, atLeast = 1)) }
-            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest), bind = forEachPrevented?.let { preventedBind })),
+            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest), bind = forEachPrevented?.let { preventedBind },
+                // bng sweep, CR 615.10: "a source (creature) would deal damage": each one's damage is an event of its own, also at once with others'
+                perSource = m.groupValues[2].isNotEmpty())),
                 condition = has, affects = Affected.Objects(Objects.Self))
         }
         // isd chunk 06: "Creatures you control enter as a copy of this creature." (a replacement on how they enter, CR 614.1c, 707.9; not optional)

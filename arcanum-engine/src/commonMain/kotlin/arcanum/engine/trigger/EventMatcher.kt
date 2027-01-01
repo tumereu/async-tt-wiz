@@ -740,6 +740,9 @@ internal object EventMatcher {
         return c.after?.blockers.orEmpty().filter { it.id !in before && e.matches(pattern.blocker, it.id) }.flatMap { b ->
             val attackers = b.attackers.filter { e.matches(pattern.attacker, it) }
             when {
+                // CR 509.3a: "whenever ~ blocks" also when what it was chosen to block left combat as the costs to block were paid (CR 509.1f, g)
+                b.attackers.isEmpty() && !pattern.perAttacker && pattern.attacker == ObjectFilter.Any ->
+                    listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(b.id)))))
                 attackers.isEmpty() -> emptyList()
                 pattern.perAttacker -> attackers.map { a ->
                     TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(b.id)), RoleObjects(EventRole.OtherCombatant, listOf(a))))

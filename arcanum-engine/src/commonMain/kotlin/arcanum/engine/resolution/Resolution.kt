@@ -111,32 +111,64 @@ internal object Resolution {
                 val legal = Evaluator.TARGETS_LEGAL_PREFIX
                 if (names[legal + of.key] == null && now[legal + of.slot.name] == null) now
                 else now.with(legal + of.slot.name, names[legal + of.key] ?: NamedValue.Number(1)) } }
+        val asBegun = item.names.values.keys + item.announced.keys + slots.map { it.key }
         var start = instructions.stepsBeforeModes.size
         item.modes.forEachIndexed { position, index ->
             val steps = instructions.modes?.options?.getOrNull(index)?.instructions?.steps ?: return names
             if (step == start && steps.isNotEmpty()) {
+                val begun = if (item.modes.size < 2) names else modeBegins(names, asBegun)
                 // The spell's own targets of a name the mode uses too are kept for the steps after the modes
                 val kept = instructions.targets.filter { OWN_TARGETS + it.name !in names.values }
-                    .fold(names) { n, own -> names[own.name]?.let { n.with(OWN_TARGETS + own.name, it) } ?: n }
+                    .fold(begun) { n, own -> names[own.name]?.let { n.with(OWN_TARGETS + own.name, it) } ?: n }
                 return bound(kept, position)
             }
             start += steps.size
         }
         if (step == start && instructions.steps.isNotEmpty())
-            return instructions.targets.fold(names) { n, own -> names[OWN_TARGETS + own.name]?.let { n.with(own.name, it) } ?: n }
+            return instructions.targets.fold(modesDone(names)) { n, own -> names[OWN_TARGETS + own.name]?.let { n.with(own.name, it) } ?: n }
         start += instructions.steps.size
         arcanum.engine.casting.Targets.splicedSteps(instructions).forEach { section ->
             if (step == start) {
-                val asBegun = item.names.values.keys + item.announced.keys + slots.map { it.key }
                 val from = if (!section.begins) names
-                    else item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") })) { n, (k, v) -> n.with(k, v) }
+                    else item.names.values.entries.fold(Bindings(names.values.filterKeys { it in asBegun || it.startsWith("$") && !aboutModes(it) })) { n, (k, v) -> n.with(k, v) }
+                // cr 71: its modes don't read what another of them named either
+                val isMode = section.part.position != section.part.text
+                val begun = when {
+                    !isMode -> modesDone(from)
+                    instructions.spliced.any { it.modes?.options.orEmpty().size > 1 } -> modeBegins(from, asBegun)
+                    else -> from
+                }
                 // cr 54: a mode of the text reads the text's own targets besides its own
-                return bound(bound(from, section.part.text), section.part.position.takeIf { it != section.part.text })
+                return bound(bound(begun, section.part.text), section.part.position.takeIf { isMode })
             }
             start += section.steps.size
         }
         return names
     }
+
+    // cr 71
+    /** [names] as another of several modes begins: what an earlier one named ("if you don't", "the sacrificed creature") isn't this one's (CR 608.2c, 700.2d), so it is
+     * put by for the steps after the modes ([modesDone]); what was named before the modes stays as it was then. [asBegun]: the names the item resolves with. */
+    private fun modeBegins(names: Bindings, asBegun: Set<String>): Bindings {
+        val own = names.values.filterKeys { it !in asBegun && !it.startsWith("$") }
+        if (names[MODES_BEGUN] == null) return own.entries.fold(names.with(MODES_BEGUN, NamedValue.Number(1))) { n, (k, v) -> n.with(BEFORE_MODES + k, v) }
+        val made = own.filter { (k, v) -> names[BEFORE_MODES + k] != v }
+        val before = names.values.filterKeys { it.startsWith(BEFORE_MODES) }.mapKeys { it.key.removePrefix(BEFORE_MODES) }
+        return Bindings(names.values - made.keys + before + made.mapKeys { MADE_BY_MODE + it.key })
+    }
+
+    /** [names] as the steps after the modes begin: with what any of the modes named, the last one's where several use a name. */
+    private fun modesDone(names: Bindings): Bindings = names.values.entries.fold(names) { n, (key, value) ->
+        val name = key.takeIf { it.startsWith(MADE_BY_MODE) }?.removePrefix(MADE_BY_MODE) ?: return@fold n
+        if (names[name] == null || names[name] == names[BEFORE_MODES + name]) n.with(name, value) else n
+    }
+
+    private fun aboutModes(name: String): Boolean = name == MODES_BEGUN || name.startsWith(BEFORE_MODES) || name.startsWith(MADE_BY_MODE)
+
+    /** In the names of a resolving modal spell or ability: that its modes have begun, and under these and a name what it was before them and what a mode made it. */
+    private const val MODES_BEGUN = "\$modes-begun"
+    private const val BEFORE_MODES = "\$before-modes:"
+    private const val MADE_BY_MODE = "\$made-by-mode:"
 
     /** Under this and a slot's name, in the names of a resolving modal spell: its own targets of that slot ([partNames]). */
     private const val OWN_TARGETS = "\$own-targets:"

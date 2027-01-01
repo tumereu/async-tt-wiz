@@ -22,6 +22,7 @@ import arcanum.engine.state.castOrNone
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TurnCount
+import arcanum.engine.view.keywordOf
 import arcanum.engine.view.AbilityInstance
 import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.AppliedMechanic
@@ -661,8 +662,8 @@ internal object Legality {
             val keywordOk = filter.keyword?.let { kind ->
                 // CR 702.143a: foretelling is the rules' special action of the foretell keyword, not its expansion
                 if (arcanum.engine.foretell.Foretell.isForetell(instance.origin)) return@let kind == Keyword.Foretell.Kind
-                val root = (instance.origin as? arcanum.engine.view.AbilityOrigin.Expansion)?.let { instance.origin.root } ?: return@any false
-                snap.view[source]?.characteristics?.abilities.orEmpty().any { it.origin == root && (it.ability as? arcanum.api.Keyword)?.kind == kind }
+                // cr 71: one had through "has all activated abilities of" too
+                snap.view.keywordOf(snap.state, instance.origin, snap.view[source]?.characteristics?.abilities.orEmpty())?.kind == kind
             } ?: true
             val sourceOk = filter.source?.let { snap.evaluator(applied.controller, self = applied.source, holder = player).matches(it, source) } ?: true
             keywordOk && sourceOk

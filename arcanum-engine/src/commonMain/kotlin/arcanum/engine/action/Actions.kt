@@ -2689,7 +2689,8 @@ internal object Actions {
                 // exceptions for a mark it has as it enters (an embalmed token, CR 702.128b, 707.9b) only then
                 val except = arcanum.engine.view.Copiable.ownPowerToughness(arcanum.engine.view.Copiable.forMarks(mod.except, shaped.marks),
                     e.characteristics(shaped.id))
-                val copied = of?.let { copiedForToken(act, it) }?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
+                // cr 71, CR 707.8a: with a set of its own it enters as a copy, as a card does: of a double-faced permanent only the face that is up, and it can't transform
+                val copied = of?.let { arcanum.engine.view.Copiable(act.state).forCopyEffect(it) }?.let { arcanum.engine.view.Copiable.exceptions(it, except) }
                 if (copied != null) {
                     val duration = mod.duration
                     if (duration == null) { afterwards = null; forNow = emptyList() }

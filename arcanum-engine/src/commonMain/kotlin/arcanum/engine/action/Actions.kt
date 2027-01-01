@@ -1908,10 +1908,10 @@ internal object Actions {
         return protection + effects + shields
     }
 
-    /** How much of [d] a "prevent [each] of that damage" effect prevents, none if [each] comes out below zero; rix chunk 03: [each] may read
+    /** How much of [damage] a "prevent [each] of that damage" effect prevents, none if [each] comes out below zero; rix chunk 03: [each] may read
      * the damage's own amount ("prevent all but 1 of that damage", Value.EventAmount, CR 615.1a). */
-    private fun preventedOf(act: Act, r: Replacement, d: DamageDealt, instance: TriggerEvent, each: arcanum.api.Value): Int =
-        maxOf(0, Evaluator(act.board(), Context(r.controller, r.source, r.names, event = instance.copy(amount = d.amount))).value(each))
+    fun preventedOf(act: Act, r: Replacement, damage: Int, instance: TriggerEvent, each: arcanum.api.Value): Int =
+        maxOf(0, Evaluator(act.board(), Context(r.controller, r.source, r.names, event = instance.copy(amount = damage))).value(each))
 
     /** Applies prevention effect [r] to [d] (CR 615): what is left of the damage, or null when none is. Damage that
      * [cantBePrevented] is left as it is (CR 615.12). An additional effect is queued in [afterwards] (CR 615.5): once for all the
@@ -1944,7 +1944,7 @@ internal object Actions {
             prevented[r.key] = (prevented[r.key] ?: 0) + d.amount
             // iko chunk 04: the damage it actually prevents, none of damage that can't be prevented (CR 615.5, 615.12), named for "for each 1
             // damage prevented this way"
-            val actually = if (cantBePrevented) 0 else p.each?.let { minOf(d.amount, preventedOf(act, r, d, instance, it)) } ?: d.amount
+            val actually = if (cantBePrevented) 0 else p.each?.let { minOf(d.amount, preventedOf(act, r, d.amount, instance, it)) } ?: d.amount
             val preventedKey = "${r.key}:prevented"
             prevented[preventedKey] = (prevented[preventedKey] ?: 0) + actually
             // reaudit cr 07, CR 615.13, 603.12: "When damage is prevented this way, …" triggers only when the effect prevented some damage, none
@@ -1972,7 +1972,7 @@ internal object Actions {
         val left = when (p) {
             is Prevention.Protection -> 0
             is Prevention.ShieldCounter -> 0
-            is Prevention.Amount -> p.each?.let { each -> d.amount - preventedOf(act, r, d, instance, each) } ?: 0
+            is Prevention.Amount -> p.each?.let { each -> d.amount - preventedOf(act, r, d.amount, instance, each) } ?: 0
             is Prevention.Shield -> {
                 val shield = act.state.effects[p.effect] ?: return d
                 val has = shield.amountLeft ?: return d

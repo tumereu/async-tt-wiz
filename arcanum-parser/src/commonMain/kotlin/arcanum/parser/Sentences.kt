@@ -8460,6 +8460,7 @@ internal class Sentences(
         // kld chunk 03: Spark of Creativity, "If you don't, you may play that card until end of turn." after "You may have … deal damage …"; Rashmi,
         // "If you don't cast it, put it into your hand." after "You may cast it …": the other branch of that optional action (CR 608.2c)
         Kld.IF_YOU_DONT.matchEntire(sentence)?.let { m ->
+            notCastIfItWas(steps, m, context)?.let { return it }
             val pay = steps.lastOrNull() as? Step.Pay ?: return null
             val bind = pay.bind ?: return null
             if (pay.cost != null || pay.payer != Players.You) return null
@@ -8479,6 +8480,21 @@ internal class Sentences(
             return steps + Step.Do(Effect.Move(Objects.Except(seen, chosen), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))
         }
         return null
+    }
+
+    /** Whether "it" is this permanent: also as the one that entered, in a trigger on it entering. */
+    private fun itIsThisPermanent(context: Context): Boolean = context.it == Objects.Self || context.it == Objects.EventObject(EventRole.After) &&
+        (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self)
+
+    /** avr chunk 03: Descendants' Path, "If it's a …, you may cast it …. If you don't cast it, [effect]": [effect] is done when it isn't such a card,
+     * when you choose not to cast it and when you can't (CR 608.2c). */
+    private fun notCastIfItWas(steps: List<Step>, m: MatchResult, context: Context): List<Step>? {
+        if (m.groupValues[1] != "cast") return null
+        val iff = (steps.lastOrNull() as? Step.If)?.takeIf { it.otherwise.isEmpty() } ?: return null
+        val may = (iff.then.singleOrNull() as? Step.May)?.takeIf { it.player == Players.You && (it.steps.singleOrNull() as? Step.Do)?.effect is Effect.Cast } ?: return null
+        val otherwise = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return null
+        return steps.dropLast(1) + iff.copy(then = listOf(Step.Pay(steps = may.steps, payer = may.player, bind = "cast"),
+            Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("cast")), then = otherwise)), otherwise = otherwise)
     }
 
     /** emn: single-sentence effects; regexes in [Emn]. */
@@ -12701,6 +12717,14 @@ internal class Sentences(
             val each = if (m.groupValues[4].isEmpty()) n else Value.Difference(Value.EventAmount, n)
             return Ability.Static(listOf(Mechanic.Prevention(EventPattern.Damage(source, recipient, combat = true.takeIf { m.groupValues[2].isNotEmpty() }),
                 each = each)), affects = Affected.Objects(Objects.Self))
+        }
+        // avr chunk 03: Gisela: "prevent half that damage, rounded up": half of each such damage event, as it is when this applies (CR 615.1a, 615.10,
+        // 107.1a)
+        Khm.SOURCE_WOULD_DEAL_DAMAGE_PREVENT_HALF.matchEntire(line)?.let { m ->
+            val source = preventedDamageSource(m.groupValues[1].removeArticle()) ?: return@let
+            val recipient = preventedDamageRecipient(m.groupValues[3]) ?: return@let
+            return Ability.Static(listOf(Mechanic.Prevention(EventPattern.Damage(source, recipient, combat = true.takeIf { m.groupValues[2].isNotEmpty() }),
+                each = Value.Half(Value.EventAmount, roundUp = m.groupValues[4] == "up"))), affects = Affected.Objects(Objects.Self))
         }
         // khm chunk 08: The World Tree: a quoted ability lands you control have while a condition holds (CR 611.3a, 613.1f)
         Khm.AS_LONG_AS_LANDS_HAVE_QUOTED.matchEntire(line)?.let { m ->
@@ -17796,8 +17820,7 @@ internal class Sentences(
         OPPONENT_GAINS_CONTROL.matchEntire(sentence)?.let { m ->
             val what = if (isSelf(m.groupValues[1])) Objects.Self
                 // ths chunk 06b: "When this creature enters, an opponent gains control of it.": "it" is this permanent
-                else if (m.groupValues[1] == "it" && (context.it == Objects.Self || context.it == Objects.EventObject(EventRole.After) &&
-                    (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self))) Objects.Self
+                else if (m.groupValues[1] == "it" && itIsThisPermanent(context)) Objects.Self
                 else if (m.groupValues[1] == "that permanent" || m.groupValues[1] == "it") context.it as? Objects.Target ?: return@let else return@let
             return listOf(
                 Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),
@@ -41805,6 +41828,15 @@ internal class Sentences(
             val target = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[2]) ?: return null)
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(target)), Affected.Objects(Objects.Each(each)), arcanum.api.Duration.Indefinitely)))
         }
+        // avr chunk 03: "If it's paired with a creature, that creature also gets +2/+2 until end of turn." after "Target creature gets …": "it" is the
+        // target, "that creature" the one it is paired with as this resolves, not a target (CR 702.95b, 608.2h, 115.10a)
+        Avr.IF_PAIRED_THAT_CREATURE_GETS.matchEntire(sentence)?.let { m ->
+            val target = context.targets.singleOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
+            val power = ptChange(m.groupValues[1]) ?: return null
+            val toughness = ptChange(m.groupValues[2]) ?: return null
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(target, ObjectFilter.Paired), then = listOf(Step.Do(Effect.ApplyMechanics(
+                listOf(Mechanic.ModifyPowerToughness(power, toughness)), Affected.Objects(Objects.PairedWith(target)), arcanum.api.Duration.EndOfTurn)))))
+        }
         // avr chunk 01: "each other nontoken creature you control becomes a copy of that creature." (the objects as it resolves, for good, CR 611.2a,
         // 611.2c, 707.2)
         Avr.EACH_BECOMES_COPY_OF_THAT.matchEntire(sentence)?.let { m ->
@@ -43467,6 +43499,12 @@ internal class Sentences(
                 Objects.Target(Filters.slotName(noun))
             }
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(opponent)), Affected.Objects(permanent), arcanum.api.Duration.Indefinitely)))
+        }
+        // avr chunk 03: "When this creature enters from a graveyard, target opponent gains control of it.": this permanent, for good (layer 2,
+        // CR 613.1b, 611.2a); what "it" is otherwise is left to other rules
+        Avr.OPPONENT_GAINS_CONTROL_OF_IT.matchEntire(sentence)?.takeIf { m -> isSelf(m.groupValues[1]) || m.groupValues[1] == "it" && itIsThisPermanent(context) }?.let {
+            val opponent = playersIn("target opponent", context) ?: return null
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(opponent)), Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
         }
         // fin-late-effect-end
         return null

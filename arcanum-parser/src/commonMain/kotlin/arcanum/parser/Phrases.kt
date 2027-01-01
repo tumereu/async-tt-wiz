@@ -239,13 +239,15 @@ internal object Filters {
         // vow chunk 09: "basic land card that doesn't share a land type with a land you control" (with none of them, CR 205.3i)
         // afr chunk 12: "creature spell that doesn't share a creature type with a creature you control or a creature card in your graveyard"
         // (CR 205.3d)
-        NOT_SHARING_LAND_TYPE.matchEntire(phrase)?.let { m ->
-            val quality = if (m.groupValues[2] == "land") arcanum.api.SharedQuality.LandType else arcanum.api.SharedQuality.CreatureType
+        // avr chunk 03: "creature card that shares a creature type with a creature you control" (with any of them, CR 205.3m)
+        SHARING_A_TYPE.matchEntire(phrase)?.let { m ->
+            val quality = if (m.groupValues[3] == "land") arcanum.api.SharedQuality.LandType else arcanum.api.SharedQuality.CreatureType
             // "a creature you control or a creature card in your graveyard": two nouns, each with its own zone
-            val alternatives = m.groupValues[3].split(Regex(""" or (?=an? )""")).map { noun(it.removeArticle()) }
+            val alternatives = m.groupValues[4].split(Regex(""" or (?=an? )""")).map { noun(it.removeArticle()) }
             val with = if (alternatives.size > 1 && alternatives.all { it != null }) ObjectFilter.Or(alternatives.filterNotNull())
-                else noun(m.groupValues[3].removeArticle()) ?: return null
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.Shares(quality, Objects.Each(with))))
+                else noun(m.groupValues[4].removeArticle()) ?: return null
+            val shares = ObjectFilter.Shares(quality, Objects.Each(with))
+            return all(noun(m.groupValues[1]) ?: return null, if (m.groupValues[2] == "shares") shares else ObjectFilter.Not(shares))
         }
         // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker" (its colors as the ability resolves, or as it last
         // existed, CR 105.4, 608.2h)
@@ -899,7 +901,7 @@ internal object Filters {
     private val WITHOUT_A_NAME = Regex("""(.+) that (?:don't|doesn't) have a name""")
     // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker"
     private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with this (?:creature|planeswalker|artifact|enchantment|permanent|land)""")
-    private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
+    private val SHARING_A_TYPE = Regex("""(.+) that (doesn't share|shares) a (land|creature) type with (an? .+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
     private val NOT_SAME_NAME_AS = Regex("""(.+) (that doesn't have the same name as|with a different name than each) (.+)""")
     // (also "Kithkin or Soldier spells you cast": "you cast" belongs to every alternative, CR 601.2f)
@@ -2238,6 +2240,10 @@ internal object Conditions {
         // mh3 chunk 08: "it escaped", "Phlage escaped": cast with its escape cost (CR 702.138c)
         ESCAPED.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
             return Condition.Paid(arcanum.api.Keyword.Escape.Kind, times = 1, of = Objects.Self)
+        }
+        // avr chunk 03: "unless it's paired with a creature with soulbond" (about this permanent; what the other one has now, CR 702.95b)
+        Avr.PAIRED_WITH_SOULBOND.matchEntire(text)?.let { m ->
+            return Condition.ObjectMatches(Objects.PairedWith(Objects.Self), Filters.noun(m.groupValues[1]) ?: return null)
         }
         // chunk 32: "it's attacking" (about this permanent)
         // bng chunk 05a: "unless it's attacking or blocking"

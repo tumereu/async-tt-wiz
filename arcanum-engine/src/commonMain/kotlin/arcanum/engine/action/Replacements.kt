@@ -334,10 +334,39 @@ internal object Replacements {
             val kept = preventions.filterNot { usedUp(act, it.first) }
             val all = kept.firstOrNull { it.first.prevention!!.all } ?: preventions.singleOrNull()?.takeIf { it.first.prevention!!.all }
             if (all != null && matching.all { (r, _) -> r.prevention != null || onlyAmount(r) }) return all
-            if (preventions.size == matching.size) kept.firstOrNull()?.let { return it }
+            // avr chunk 03: of those that prevent part of the damage, which applies first matters when what one prevents depends on the amount
+            // ("prevent half that damage" and "prevent 1 of that damage": 7 damage is 2 or 3)
+            if (preventions.size == matching.size) {
+                if (kept.isNotEmpty()) return if (sameInAnyOrder(act, kept)) kept.first() else choose(act, kept, affected, about, token)
+            } else if (sameInAnyOrder(act, matching)) return matching.first()
         }
         return choose(act, matching, affected, about, token)
     }
+
+    /** avr chunk 03, CR 616.1e: whether the damage left is the same in whatever order [matching] apply to this damage event, each of them only
+     * preventing some of it or changing its amount. False when one may do more, is used up by applying or has a condition of its own. */
+    private fun sameInAnyOrder(act: Act, matching: List<Pair<Replacement, TriggerEvent>>): Boolean {
+        fun fixed(r: Replacement) = (r.prevention as? Prevention.Amount)?.each is arcanum.api.Value.Fixed
+        if (matching.size < 2 || matching.all { (r, _) -> fixed(r) }) return true
+        if (matching.size > MOST_ORDERED || matching.any { (r, _) -> usedUp(act, r) || if (r.prevention != null) (r.prevention as? Prevention.Amount)?.each == null
+            else !onlyAmount(r) || r.mechanic.condition != null }) return false
+        // what may be left once the effects of each subset have applied; none left ends it (CR 120.8)
+        val left = List(1 shl matching.size) { mutableSetOf<Int>() }
+        left[0] += matching.first().second.amount ?: return false
+        for (applied in left.indices) for (amount in left[applied]) {
+            if (amount <= 0) left.last() += 0
+            else matching.forEachIndexed { i, (r, instance) ->
+                if (applied and (1 shl i) != 0) return@forEachIndexed
+                val each = (r.prevention as? Prevention.Amount)?.each
+                left[applied or (1 shl i)] += if (each != null) maxOf(0, amount - Actions.preventedOf(act, r, amount, instance, each))
+                    else Actions.modifyAmount(act, amount, r)?.takeIf { it > 0 } ?: return false
+            }
+        }
+        return left.last().size == 1
+    }
+
+    /** More effects than this on one damage event aren't tried in every order ([sameInAnyOrder]): the player is asked. */
+    private const val MOST_ORDERED = 8
 
     /** frf sweep, CR 616.1e, 702.34a: "exile this card instead of putting it anywhere else any time it would leave the stack" (flashback, jump-start,
      * harmonize, aftermath), when all the others only have the spell go to its owner's hand or to exile too: it is exiled in any order, so none is

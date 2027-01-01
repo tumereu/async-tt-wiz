@@ -11,4 +11,10 @@ internal object Avr {
     val UNTIL_EOT_AND_ALL_ABLE_TO_BLOCK_IT = Regex("""Until end of turn, (target .+?), and (all creatures able to block it this turn do so\.)""")
     // chunk 02: Terminus
     val PUT_ALL_INTO_LIBRARIES = Regex("""Put all (.+?) on (top|the bottom) of their owners' libraries\.""")
+    // chunk 03: Treacherous Pit-Dweller
+    val OPPONENT_GAINS_CONTROL_OF_IT = Regex("""Target opponent gains control of (.+)\.""")
+    // chunk 03: Joint Assault
+    val IF_PAIRED_THAT_CREATURE_GETS = Regex("""If it's paired with a creature, that creature (?:also )?gets ([+-]\d+)/([+-]\d+) until end of turn\.""")
+    // chunk 03: Flowering Lumberknot
+    val PAIRED_WITH_SOULBOND = Regex("""it's paired with an? (.+ with soulbond)""")
 }

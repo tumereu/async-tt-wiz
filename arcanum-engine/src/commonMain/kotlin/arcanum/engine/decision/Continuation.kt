@@ -64,6 +64,12 @@ sealed interface Continuation {
         // reaudit7 cr 23
         /** The library searches of the steps so far that go on, those libraries not shuffled since (CR 701.23h). */
         val searches: List<LibrarySearch> = emptyList(),
+        // jou fixes 3
+        /** What the step has done already that stays done while it asks: the mana abilities of a spell cast within it have resolved, and what else its cost takes is asked
+         * (CR 601.2g, h, 608.2g). Redone with the rest. */
+        val kept: List<Change> = emptyList(),
+        /** The game's timestamp counter before [kept] ([Paying.keptFrom]). */
+        val keptFrom: Long = 0,
     ) : Continuation
 
     /** Triggered abilities waiting to be put on the Stack (CR 603.3), next time a player would get priority; asks for
@@ -209,7 +215,13 @@ data class Assisting(val player: PlayerId?, val amount: Int? = null, val uses: L
 /** A payment being redone with its [uses] and the [answers] to the decisions it asked so far (D29). jou fixes: [seen]: before it asked, it took a card
  * from a library to where a player sees it, or revealed one, or something was decided at random, so it can't be taken back any more (CR 734.1). */
 @Serializable
-data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList(), val seen: Boolean = false)
+data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList(), val seen: Boolean = false,
+    // jou fixes 3
+    /** How many of the last changes [Continuation.Announcing.made] lists are the payment's own: its mana abilities have resolved, and what else the cost takes is asked
+     * with their results in the game (CR 601.2g, h). */
+    val kept: Int = 0,
+    /** The game's timestamp counter before those ([arcanum.engine.state.GameState.timestampCounter]), so that redone they are the same changes. */
+    val keptFrom: Long = 0)
 
 /** A triggered ability that triggered and waits to be put on the Stack (CR 603.3), with its controller (CR 109.4b),
  * a copy of the ability (D23), its source's last known information and the event it triggered on; a delayed trigger's

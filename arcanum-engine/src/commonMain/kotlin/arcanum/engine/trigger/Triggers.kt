@@ -40,6 +40,7 @@ import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.Functioning
 import arcanum.engine.view.View
 import arcanum.engine.view.isInstantOrSorcery
+import arcanum.engine.view.keywordOf
 
 /**
  * Triggered abilities (CR 603): which abilities the recorded events trigger (looking back in time for leaves-the-
@@ -293,7 +294,7 @@ internal object Triggers {
                 if (ability == null || zones == null || Zone.Hand !in zones || m.to in zones ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
                 // the event names the card as it was in the hand
-                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin, keywordOf(c.abilities, inst.origin)))
+                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin, now.keywordOf(state, inst.origin, c.abilities)))
             }
         }
 
@@ -312,7 +313,7 @@ internal object Triggers {
                 }
                 if (ability == null || !fromStack || Functioning.zones(ability, c.isInstantOrSorcery()) != setOf(Zone.Stack) ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
-                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, m.before.controller ?: o.owner, ability, inst.origin, keywordOf(c.abilities, inst.origin)))
+                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, m.before.controller ?: o.owner, ability, inst.origin, now.keywordOf(state, inst.origin, c.abilities)))
             }
         }
 
@@ -320,10 +321,6 @@ internal object Triggers {
     private data class Source(
         val id: ObjectId, val controller: PlayerId, val ability: Ability.Triggered, val origin: AbilityOrigin, val keyword: arcanum.api.Keyword?,
     )
-
-    /** dtk fixes: the keyword among [abilities] that the ability from [origin] is the expansion of; null for an ability of its own. */
-    private fun keywordOf(abilities: List<arcanum.engine.view.AbilityInstance>, origin: AbilityOrigin): arcanum.api.Keyword? =
-        (origin as? AbilityOrigin.Expansion)?.let { x -> abilities.firstOrNull { it.origin == x.keyword }?.ability as? arcanum.api.Keyword }
 
     private fun sources(state: GameState, view: View): List<Source> = view.objects.values.flatMap { o ->
         val c = o.characteristics ?: return@flatMap emptyList()
@@ -337,7 +334,7 @@ internal object Triggers {
             val expansion = instance.origin as? AbilityOrigin.Expansion
             if (expansion != null && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger } &&
                 c.abilities.any { it.origin == expansion.keyword && it.ability is arcanum.api.Keyword.Ward }) return@mapNotNull null
-            Source(o.id, o.controller ?: o.owner, ability, instance.origin, keywordOf(c.abilities, instance.origin))
+            Source(o.id, o.controller ?: o.owner, ability, instance.origin, view.keywordOf(state, instance.origin, c.abilities))
         }
     }
 

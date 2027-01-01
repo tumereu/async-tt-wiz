@@ -78,19 +78,26 @@ internal object Payment {
 
     private fun refuse(why: String): Nothing = throw IllegalArgumentException(why)
 
-    fun finish(recorder: Recorder, c: Continuation.Announcing, uses: List<ManaUse>, from: Int, answers: List<Answer> = emptyList()): Progress {
-        val mark = recorder.changes.size
-        val act = Act(recorder, Asker(answers, askerPrefix(recorder.state, "pay")))
+    /** [keptBefore]: jou fixes 3: what the payment has done already as it asked after its mana abilities ([Paying.kept]): redone from its start on the game as it was then,
+     * and only what is new passed on. */
+    fun finish(recorder: Recorder, c: Continuation.Announcing, uses: List<ManaUse>, from: Int, answers: List<Answer> = emptyList(), keptBefore: Int = 0, keptFrom: Long = 0): Progress {
+        val done = c.made.takeLast(keptBefore)
+        val on = if (done.isEmpty()) recorder else Recorder(AfterMana.before(recorder.state, done, keptFrom), prefs = recorder.prefs)
+        val mark = on.changes.size
+        val counter = on.state.timestampCounter
+        val act = Act(on, Asker(answers, askerPrefix(on.state, "pay")))
         val progress = try {
             pay(act, c, uses)
         } catch (n: NeedDecision) {
-            val seen = arcanum.engine.action.Knowledge.libraryCardsSeen(recorder, mark) || act.randomSeen
-            recorder.rollback(mark)
-            return Progress.Waiting(Pending(n.decision, c.copy(choices = c.choices.copy(paying = Paying(uses, answers, seen)),
-                made = c.made + recorder.madeSince(from))))
+            val seen = arcanum.engine.action.Knowledge.libraryCardsSeen(on, mark) || act.randomSeen
+            val kept = AfterMana.keep(on, mark)
+            if (on !== recorder) AfterMana.passOn(recorder, done, on)
+            return Progress.Waiting(Pending(n.decision, c.copy(choices = c.choices.copy(paying = Paying(uses, answers, seen, kept.size, if (kept.isEmpty()) 0 else counter)),
+                made = if (on === recorder) c.made + recorder.madeSince(from) else c.made.dropLast(done.size) + kept)))
         }
         // jou fixes, CR 121.8: the spell is cast or the ability activated: that stays done while a player is asked whether to reveal what they drew
         val drawn = Actions.turnUpDrawn(act)
+        if (on !== recorder) AfterMana.passOn(recorder, done, on)
         return if (drawn.none { it.first }) progress else arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.RevealDrawn(drawn, c.player), c.then)
     }
 
@@ -99,6 +106,8 @@ internal object Payment {
     fun finishWithin(act: Act, c: Continuation.Announcing, uses: List<ManaUse>) {
         val paying = Act(act.recorder, act.asker).also { it.underway = act.underway }
         pay(paying, c, uses)
+        // The spell is cast: what the step asks after it is asked with the whole of it to be redone, as ever
+        act.recorder.keepUpTo = null
         // jou fixes, CR 121.8
         if (act.underway > 0) act.drawnFaceDown += paying.drawnFaceDown else Actions.revealDrawn(act, Actions.turnUpDrawn(paying), committed = false)
     }
@@ -120,6 +129,9 @@ internal object Payment {
         // jou fixes, CR 121.8: a special action is neither
         if (!plan.isSpecialAction) act.underway++
         val total = plan.total
+        // jou fixes 3, CR 601.2g, h: chosen once the mana abilities have resolved
+        val waiting = if (nested) emptyList() else plan.waiting
+        val before = if (waiting.isEmpty()) null else recorder.state.deepCopy()
         val bound = mutableMapOf<String, NamedValue>()
         val snapshots = mutableListOf<ObjectSnapshot>()
         var spent: List<ManaUnit> = emptyList()
@@ -137,7 +149,15 @@ internal object Payment {
             val paid = payMana(act, plan, cost, with)
             spent = paid.first
             paidWith = paid.second
+            stillChosen(act, plan)
         } else if (uses.isNotEmpty()) refuse("Nothing to pay with mana")
+        val chosen = if (waiting.isEmpty()) c else {
+            recorder.keepUpTo = recorder.changes.size
+            chooseAfterMana(act, c, waiting)
+        }
+        val paying = if (waiting.isEmpty()) plan else Plan(recorder.state, chosen, paid = true)
+        // The cost is as it was locked in (CR 601.2f), whatever the mana abilities changed
+        val finishing = if (waiting.isEmpty()) plan else Plan(before!!, chosen)
         // mkm fix: a secret choice is revealed first, while its source is still there to keep it (costs are paid in any order, CR 601.2h)
         // cr 55, CR 601.2h: what another part taps before a part that takes a tapped permanent
         val tapsFirst = total.parts.any { Costs.takesTapped(it.part) }
@@ -147,7 +167,8 @@ internal object Payment {
             // cr 62, CR 601.2h: what is random or puts library cards into a public zone comes after all the others
             Costs.paidLast(kp.part) -> 3
             else -> 2
-        } }) { it.part }.forEach { payParts(act, plan, it, bound, snapshots) }
+        } }) { it.part }.forEach { payParts(act, paying, it, bound, snapshots) }
+        // as the mana was paid: what was chosen after it can't be among them
         paidWith = delveRest(act, plan, paidWith)
         // tla: paying a waterbend cost is waterbending, however it was paid (CR 701.67c)
         if (total.waterbends) recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Waterbend, plan.player)))
@@ -159,11 +180,42 @@ internal object Payment {
         total.parts.mapNotNull { it.doneAs }.forEach { recorder.record(Change.Happened(GameEvent.KeywordActionDone(it, plan.player))) }
         val names = Bindings(bound)
         return when {
-            plan.isManaAbility -> finishManaAbility(act.also(::activatedNow), plan, names, nested, triggered, order)
-            plan.isSpecialAction -> finishSpecialAction(act, plan, names)
+            plan.isManaAbility -> finishManaAbility(act.also(::activatedNow), finishing, names, nested, triggered, order)
+            plan.isSpecialAction -> finishSpecialAction(act, finishing, names)
             // what they drew is turned up by the caller, once this is done
-            plan.isSpell -> finishSpell(recorder, plan, names, snapshots, spent, paidWith, assisted).also { act.underway-- }
-            else -> finishAbility(recorder, plan, names, snapshots, spent).also { act.underway-- }
+            plan.isSpell -> finishSpell(recorder, finishing, names, snapshots, spent, paidWith, assisted).also { act.underway-- }
+            else -> finishAbility(recorder, finishing, names, snapshots, spent).also { act.underway-- }
+        }
+    }
+
+    // jou fixes 3
+    /** [c] with the objects chosen that the parts [waiting] of its cost take, among those there are once the payment's mana abilities have resolved (CR 601.2g, h), asked by [act].
+     * Refused when there are too few: that payment then doesn't pay the cost. */
+    private fun chooseAfterMana(act: Act, c: Continuation.Announcing, waiting: List<KeyedPart>): Continuation.Announcing {
+        var chosen = c
+        // Nor are there enough for all of them together, or for a card discarded at random besides (CR 601.2h): no answer would do then
+        if (!Plan(act.recorder.state, c, paid = true).distinctObjectsSuffice()) refuse("No object can pay two parts of the cost (CR 601.2h)")
+        waiting.forEach { kp ->
+            while (true) {
+                val plan = Plan(act.recorder.state, chosen, paid = true)
+                plan.lacks(kp)?.let { refuse(it) }
+                val q = plan.objectsQuestion(kp) ?: break
+                val answer = Answers.automatic(plan, q, act.recorder.prefs)?.takeIf { !Answers.askedAnyway(plan, q) } ?: act.ask { plan.decision(q, it) }
+                chosen = chosen.copy(choices = Answers.apply(plan, q, answer))
+            }
+        }
+        return chosen
+    }
+
+    /** The game once the mana of [plan] is paid with [uses], nothing else of its cost, tried on a copy; null when paying asks something first. Refused when they don't pay it. */
+    fun manaPaid(plan: Plan, uses: List<ManaUse>): arcanum.engine.state.GameState? {
+        val tried = Recorder(plan.start.deepCopy()).also { it.trial = true }
+        return try {
+            val (cost, with) = wayPaid(tried.state, plan, uses)
+            payMana(Act(tried, Asker.NONE).also { it.underway = 1 }, plan, cost, with)
+            tried.state
+        } catch (_: NeedDecision) {
+            null
         }
     }
 
@@ -585,6 +637,32 @@ internal object Payment {
     private class Moving(val ids: List<ObjectId>, val preBind: String?, val postBind: String?)
 
     /** Pays [parts], which are one event ([Costs.events]): one part, or several sacrifices or exiles one instruction names together. */
+    /** What the costs of [plan] read [snap] with. */
+    private fun costEvaluator(snap: Snapshot, plan: Plan): arcanum.engine.query.Evaluator =
+        // hob: a permission's cost reads the spell as the affected object, as the plan does
+        snap.evaluator(plan.player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
+            if (plan.isSpell) e.with(e.ctx.copy(affected = plan.itemId)) else e
+        }
+
+    // cr 71
+    /** CR 601.2g, 601.2h, 118.3: the mana abilities of a payment come before the rest of the cost, which is paid as the game is then: refuses it when what was
+     * chosen for a part doesn't fit it any more (a crew's total power, a creature to sacrifice that is none now). What has gone is refused as its part is paid. */
+    private fun stillChosen(act: Act, plan: Plan) {
+        val parts = plan.total.parts.mapNotNull { kp -> (Costs.objectsOf(kp.part) as? CostObjects.Choose)?.takeIf { !Costs.takesTapped(kp.part) }?.let { kp to it } }.ifEmpty { return }
+        val eval by lazy { costEvaluator(act.recorder.snapshot(), plan) }
+        parts.forEach { (kp, choose) ->
+            val ids = (plan.choices.names[Plan.OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty().ifEmpty { return@forEach }
+            if (ids.any { act.recorder.state.obj(it) == null }) return@forEach
+            ids.firstOrNull { !eval.matches(choose.filter, it) }?.let { refuse("$it can't pay that cost any more") }
+            choose.total?.let { total ->
+                val sum = ids.sumOf { eval.property(total.property, it) }
+                val least = eval.value(total.atLeast)
+                if (sum < least || total.exactly && sum != least)
+                    refuse("Their total ${arcanum.engine.decision.Texts.property(total.property)} must be ${if (total.exactly) "exactly" else "at least"} $least")
+            }
+        }
+    }
+
     private fun payParts(act: Act, plan: Plan, parts: List<KeyedPart>, bound: MutableMap<String, NamedValue>, snapshots: MutableList<ObjectSnapshot>) {
         val kp = parts.first()
         val recorder = act.recorder
@@ -592,10 +670,7 @@ internal object Payment {
         val player = plan.player
         val s = recorder.state
         val snap = recorder.snapshot()
-        // hob: a permission's cost reads the spell as the affected object, as the plan does
-        val eval = snap.evaluator(player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
-            if (plan.isSpell) e.with(e.ctx.copy(affected = plan.itemId)) else e
-        }
+        val eval = costEvaluator(snap, plan)
         fun objects(what: CostObjects, of: KeyedPart = kp): List<ObjectId> = when (what) {
             CostObjects.Self -> listOf(plan.sourceId)
             // aer sweep: CR 118.3, 400.7

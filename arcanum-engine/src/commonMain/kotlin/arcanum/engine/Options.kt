@@ -190,7 +190,8 @@ internal object Options {
 
     /** Whether a payment may exist for the mana the plan's caster pays as it stands ([Mana.verdict]; what an assisting player pays
      * is theirs, CR 702.132a), with its other ways to pay too (convoke, delve, CR 702.51, 702.66). */
-    private fun manaFound(plan: Plan): Boolean = !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() || plan.owedTaps() != null && plan.waysToPay.any { mayPay(plan, it) }
+    private fun manaFound(plan: Plan): Boolean = !plan.total.hasMana || plan.manaToPay.symbols.isEmpty() || plan.owedTaps() != null && plan.waysToPay.any { mayPay(plan, it) } &&
+        arcanum.engine.casting.AfterMana.payable(plan)
 
     private fun mayPay(plan: Plan, cost: ManaCost, opens: (ManaUnit) -> Boolean = { false }): Boolean = Mana.mayPay(plan.snap, plan.player, cost, plan.itemId, plan.manaWays,
         !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless, opens = opens)
@@ -409,6 +410,8 @@ internal object Options {
         val plan = Plan(state, c)
         // cr 37: what the cost needs tapped by the payment (CR 601.2g, h) stays in it
         val owed = plan.owedTaps(picked = pinned + exact, removed = removed).orEmpty()
+        // jou fixes 3: and what is chosen for the cost after the mana is there by then; where nothing does it, the picks are filled as ever, and refused with the reason
+        if (plan.needsMana) arcanum.engine.casting.AfterMana.payment(plan, pinned + owed, removed, exact).uses?.let { return it }
         return plan.suggested(pinned + owed, removed, exact) { cost, (pins, without, asGiven) ->
             Mana.suggestion(plan.snap, d.player, cost, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, pins, without, asGiven,
                 xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom, colorlessCost = plan.total.hasColorless, last = plan.payLast)

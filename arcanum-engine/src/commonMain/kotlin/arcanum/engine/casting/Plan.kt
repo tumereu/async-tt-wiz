@@ -271,7 +271,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         if (isSpecialAction) needed += sourceId
         val life = mutableListOf<arcanum.engine.mana.LifeAmount>()
         total.parts.forEach { kp ->
-            val chosen = (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty()
+            // cr 64: and the object whose effect gave the ability ("Sacrifice [this Equipment]")
+            val chosen = (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty() +
+                ((Costs.objectsOf(kp.part) as? arcanum.api.CostObjects.These)?.objects?.takeIf { it == arcanum.api.Objects.Granter }?.let(eval::objects).orEmpty())
             when (val part = kp.part) {
                 CostPart.TapSelf -> tapped += sourceId
                 is CostPart.TapObjects -> tapped += chosen
@@ -283,6 +285,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                 is CostPart.Discard -> if (part.what == arcanum.api.CostObjects.Self) leaving += sourceId else leaving += chosen
                 is CostPart.PayLife -> life += arcanum.engine.mana.LifeAmount.of(snap.state, player, eval, part.amount)
                 is CostPart.Loyalty -> needed += sourceId
+                // cr 64: the Equipment to unattach, the permanent to exert
+                is CostPart.Action -> needed += chosen + Costs.actsOn(part.action)?.let(eval::objects).orEmpty()
                 else -> if (Costs.objectsOf(part) == arcanum.api.CostObjects.Self) needed += sourceId else needed += chosen
             }
         }

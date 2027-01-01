@@ -21,6 +21,7 @@ class WoeChunk03FoodTest {
         listOf(Step.Pay(cost(cost), payer = Players.You, bind = "paid"), Step.If(Condition.Did("paid"), then = then.toList()))
 
     // CR 118.12: "If you don't" after an optional sacrifice; CR 716 (Adventure)
+    // cr 64, CR 701.7a: one instruction creates them at the same time
     @Test
     fun ravenousCandymaw() = cardFaces(Layout.Adventure,
         card(name = "Ravenous Candymaw", cost = "{2}{B}{B}", type = "Creature — Horror", pt = "6/6", text = """
@@ -35,7 +36,7 @@ class WoeChunk03FoodTest {
         ),
         card(name = "Set the Table", cost = "{1}{W}", type = "Instant — Adventure",
             text = "Create a 1/1 white Human creature token and a Food token. (Then exile this card. You may cast the creature later from exile.)",
-        ) to abilities(spell(create(human), createFood)),
+        ) to abilities(spell(Step.Simultaneously(listOf(create(human), createFood)))),
     )
 
     // CR 107.3a ("where X is"), CR 119.3 (life gained this turn); CR 115.4 (up to one target)

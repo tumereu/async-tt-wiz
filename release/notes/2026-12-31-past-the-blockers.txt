@@ -1,0 +1,1 @@
+3: Dividing damage for a creature that deals it as though it weren't blocked says "Past the blockers" instead of "Tramples".

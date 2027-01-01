@@ -1418,13 +1418,22 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         return if (used.isEmpty()) choice else choice.copy(options = choice.options.filter { it !in used })
     }
 
+    // cr 62
+    /** The cards a cost discarding at random picks among (CR 701.9b), those the other parts don't take, as they are paid before it (CR 601.2h); null for any other part. */
+    private fun randomDiscard(kp: KeyedPart): Costs.ObjectChoice? {
+        val part = (kp.part as? CostPart.Discard)?.takeIf { it.random } ?: return null
+        val choose = part.what as? arcanum.api.CostObjects.Choose ?: return null
+        val among = snap.state.cardsIn(Zone.Hand, player).filter { it != itemId && it != sourceId && eval.matches(choose.filter, it) }
+        return Costs.ObjectChoice(among, choose.count?.let { eval.value(it) } ?: 0, null, Costs.describe(part), null)
+    }
+
     /** CR 601.2h: whether the parts still to choose objects for can each have their least number of different objects
      * ([Costs.eachHasItsOwn], within each [Costs.usesOf]). */
     private fun distinctObjectsSuffice(): Boolean {
         val open = total.parts.filter { kp -> Costs.usesOf(kp.part) != null && choices.names[OBJECTS + kp.key] == null }
         return open.groupBy { Costs.usesOf(it.part) }.values.all { parts ->
-            parts.size < 2 || Costs.eachHasItsOwn(parts.flatMap { kp ->
-                val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
+            parts.size < 2 && parts.none { (it.part as? CostPart.Discard)?.random == true } || Costs.eachHasItsOwn(parts.flatMap { kp ->
+                val choice = randomDiscard(kp) ?: Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, orTappedPaying(kp.part, it)) }
                     ?: return@flatMap emptyList()
                 List(choice.min) { choice.options }
             })

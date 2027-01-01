@@ -144,6 +144,8 @@ internal object Payment {
         Costs.events(total.parts.sortedBy { kp -> when {
             kp.part is CostPart.RevealChoice -> 0
             tapsFirst && (kp.part == CostPart.TapSelf || kp.part is CostPart.TapObjects) -> 1
+            // cr 62, CR 601.2h: what is random or puts library cards into a public zone comes after all the others
+            Costs.paidLast(kp.part) -> 3
             else -> 2
         } }) { it.part }.forEach { payParts(act, plan, it, bound, snapshots) }
         // tla: paying a waterbend cost is waterbending, however it was paid (CR 701.67c)
@@ -258,7 +260,7 @@ internal object Payment {
             when (way) {
                 // CR 702.51a, 702.126a: tap them
                 ManaPaymentWay.TapCreatures, ManaPaymentWay.TapArtifacts, ManaPaymentWay.TapCreaturesForAnyMana, ManaPaymentWay.Waterbend ->
-                    ids.forEach { recorder.record(Changes.tap(recorder.state, it)) }
+                    recorder.tapsTogether { ids.forEach { recorder.record(Changes.tap(recorder.state, it)) } }
                 // CR 702.66a: exile them from the graveyard
                 ManaPaymentWay.ExileFromGraveyard -> Actions.move(act, costCause(plan), ids.map { PlannedMove(it, Zone.Exile) })
             }
@@ -633,14 +635,14 @@ internal object Payment {
                     listOfNotNull(plan.keyword()?.takeIf { it is Keyword.Crew || it is Keyword.Saddle }?.let { Meaning.PaidFor(it.kind, source = plan.sourceId) }) +
                     // tmt: tapped for a Vehicle's crew ability: they crewed it (CR 702.122b)
                     listOfNotNull(Meaning.Crewed(plan.sourceId).takeIf { plan.keyword() is Keyword.Crew })
-                ids.forEach { if (recorder.state.obj(it)?.tapped != false) refuse("$it is tapped"); recorder.record(Changes.tap(recorder.state, it, meanings = paidFor)) }
+                recorder.tapsTogether { ids.forEach { if (recorder.state.obj(it)?.tapped != false) refuse("$it is tapped"); recorder.record(Changes.tap(recorder.state, it, meanings = paidFor)) } }
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
             }
             // snc: "Untap two tapped creatures you control"
             is CostPart.UntapObjects -> {
                 val ids = objects(part.what)
                 check(ids, Zone.Battlefield)
-                ids.forEach { if (recorder.state.obj(it)?.tapped != true) refuse("$it isn't tapped"); payUntap(act, it) }
+                recorder.tapsTogether { ids.forEach { if (recorder.state.obj(it)?.tapped != true) refuse("$it isn't tapped"); payUntap(act, it) } }
             }
             is CostPart.Sacrifice -> {
                 val moving = parts.map { p -> (p.part as CostPart.Sacrifice).let { Moving(objects(it.what, p), it.preBind, it.postBind) } }

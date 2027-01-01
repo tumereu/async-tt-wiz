@@ -1153,7 +1153,7 @@ internal object Effects {
             // ecl: "under their owners' control": each card under its own owner's (CR 110.2)
             val mover = if (dest.zone != Zone.Battlefield) null else (dest.controller as? arcanum.api.Players.OwnerOf)
                 ?.takeIf { id in e.objects(it.objects) }?.let { act.state.obj(id)?.owner } ?: controller
-            val attacks = if (dest.attacking == arcanum.api.AttackTarget.Chosen && dest.zone == Zone.Battlefield && act.state.combat != null)
+            val attacks = if (dest.attacking == arcanum.api.AttackTarget.Chosen && dest.zone == Zone.Battlefield && arcanum.engine.combat.Combat.toEnter(act.state) != null)
                 chosenAttackTarget(act, mover ?: controller, scope.self) else attacking
             PlannedMove(
                 id, dest.zone, deep[id] ?: position, mover,
@@ -1278,8 +1278,10 @@ internal object Effects {
     internal const val UNTIL_RETURNED = "\$until-returned"
 
     /** CR 508.4: [player] chooses what a creature they control put onto the battlefield attacking attacks: a defending player, a
-     * planeswalker a defending player controls or a battle one protects (asked only when there is more than one, any number of players). */
+     * planeswalker a defending player controls or a battle one protects (asked only when there is more than one, any number of players). cr 62: null for any
+     * player but the attacking player, whose creature is never attacking (CR 506.3b). */
     internal fun chosenAttackTarget(act: arcanum.engine.action.Act, player: PlayerId, source: ObjectId?): TargetRef? {
+        if (player != act.state.turn.active || arcanum.engine.combat.Combat.toEnter(act.state) == null) return null
         val options = arcanum.engine.combat.CombatRules.attackTargets(arcanum.engine.casting.Snapshot(act.state), player)
         return act.chooseOne(player, source, ATTACKING_SLOT, options)
     }
@@ -1644,7 +1646,7 @@ internal object Effects {
         // CR 608.2b, 609.3: a copy of an object that's undefined (an illegal target, nothing exiled) with no last known information: no token
         // cr 63, CR 607.3: of each of them, when "the exiled card" is several cards
         val copied = (effect.token as? arcanum.api.TokenSpec.CopyOf)?.let { e.objects(it.objects).distinct() }.orEmpty()
-        val each = (if (copied.size > 1) copied.mapNotNull { Actions.copyValues(act, e, it, (effect.token as arcanum.api.TokenSpec.CopyOf).except) }
+        val each = (if (copied.size > 1) copied.mapNotNull { Actions.copyValues(act, e, it, effect.token as arcanum.api.TokenSpec.CopyOf) }
             else listOfNotNull(Actions.tokenValues(act, e, effect.token)))
         val count = e.value(effect.count).coerceAtLeast(0) // cr 30, CR 107.1b
         val hosts = effect.attachedTo?.let { recipients(scope, it) }.orEmpty().distinct()

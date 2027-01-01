@@ -62,7 +62,7 @@ object StepFlow {
 
     /** Attackers or blockers are awaited (CR 508.1, 509.1): nobody has priority until they are declared. */
     private fun awaitsDeclaration(s: arcanum.engine.state.GameState): Boolean = s.priority.holder == null && when (s.turn.step) {
-        arcanum.api.TurnStep.DeclareAttackers -> s.combat == null
+        arcanum.api.TurnStep.DeclareAttackers -> !s.attackersDeclared
         arcanum.api.TurnStep.DeclareBlockers -> s.combat?.let { !it.blocksDecided && it.attackers.isNotEmpty() } == true
         else -> false
     }

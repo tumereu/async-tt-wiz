@@ -703,12 +703,11 @@ internal object EventMatcher {
         // cr 52, CR 508.6, 608.2i: an attack earlier in the turn is one of what attacked as it was declared, its controller the attacking player
         val e = if (!history || timeless(pattern.attacker) && timeless(pattern.others)) now else then(now, declaredThen(now, c))
         val before = c.before?.attackers.orEmpty().map { it.id }.toSet()
-        val all = c.after?.attackers.orEmpty()
-        val declared = all.filter { it.id !in before }
+        val declared = c.after?.attackers.orEmpty().filter { it.id !in before }
         // CR 506.5: "attacks alone": the only creature declared as an attacker; reaudit cr 01: CR 506.6: "attacks a player alone": no other
         // creature is declared attacking that player, whatever else attacks
         val aPlayerAlone = pattern.alone && pattern.target?.let { it.players != null && it.objects == null } == true
-        if (pattern.alone && !aPlayerAlone && all.size != 1) return emptyList()
+        if (pattern.alone && !aPlayerAlone && declared.size != 1) return emptyList()
         fun alone(a: arcanum.engine.state.Attacker) = !aPlayerAlone || (a.target is TargetRef.Player && declared.none { it.id != a.id && it.target == a.target })
         // gtc chunk 01: battalion, "this creature and at least two other creatures attack": declared together (CR 508.1a)
         if (declared.size < 1 + pattern.withOthers) return emptyList()

@@ -154,7 +154,8 @@ sealed interface Announced {
         @Serializable(with = arcanum.api.KeywordKindSerializer::class) val permissionKeyword: arcanum.api.KeywordKind? = null,
         // cr 44
         /** An effect let its player cast the card itself as though it had flash ("you may cast them as though they had flash", CR 601.3b): whatever
-         * spell is made of it, bestowed or prototyped too, though the spell is another object than the card the effect names. */
+         * spell is made of it, bestowed or prototyped too, though the spell is another object than the card the effect names. cr 62: or the card's own words did,
+         * their condition met as the cast began: it goes on when that condition stops being met (CR 601.3d, 601.6a). */
         val cardAsThoughFlash: Boolean = false,
     ) : Announced
     /** Ability [origin] of [source] (CR 602.2a), with a copy of the [ability] (D23). */

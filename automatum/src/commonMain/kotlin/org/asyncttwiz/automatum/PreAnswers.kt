@@ -176,7 +176,7 @@ object PreAnswers {
                         !(early.firstStrike && step == TurnStep.CombatDamage && !combat.firstStrikeStep)
                 }
                 // CMB-036: while the attackers it is for can still be declared
-                is PreAnswer.AttackChoices -> state.combat == null && state.turn.step == TurnStep.DeclareAttackers &&
+                is PreAnswer.AttackChoices -> !state.attackersDeclared && state.turn.step == TurnStep.DeclareAttackers &&
                     (early.turn == null || early.turn == state.turn.number)
                 null -> false
             }

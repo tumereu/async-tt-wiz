@@ -157,14 +157,16 @@ internal object Casting {
         val way = input.way.copy(permission = permitted?.first)
         val alternative = Legality.alternative(snap, input.card, way, input.player)
         val faceDown = alternative?.second?.faceDown == true
-        val start = from
-        // CR 601.2a: the card moves to the Stack and becomes the topmost object there
-        recorder.record(Changes.move(recorder.state, listOf(input.card), Zone.Stack, controller = input.player, faceDown = faceDown))
-        val onStack = (input.card as ObjectId.Card).next()
         // CR 702.146a, 712.8a: a double-faced card cast transformed (disturb) is its back face on the Stack and enters that way
         val castTransformed = (permitted?.second?.mechanic as? arcanum.api.Mechanic.MayPlay)?.transformed == true &&
             o.definition.layout == arcanum.api.Layout.Transform && o.definition.faces.size > 1
         val face = if (castTransformed) 1 else way.face
+        // cr 62, CR 601.3d: judged before the card is on the Stack, which may end the condition ("if you have seven or more cards in hand")
+        val asThoughFlash = Legality.begunAsThoughFlash(snap, input.player, input.card, way, face, faceDown)
+        val start = from
+        // CR 601.2a: the card moves to the Stack and becomes the topmost object there
+        recorder.record(Changes.move(recorder.state, listOf(input.card), Zone.Stack, controller = input.player, faceDown = faceDown))
+        val onStack = (input.card as ObjectId.Card).next()
         if (face != recorder.state.objOrThrow(onStack).face) recorder.record(Change.Face(onStack, recorder.state.objOrThrow(onStack).face, face))
         // dsk gaps: from here on it is a spell being cast from where it was (CR 601.2a), so "a spell you cast from exile"
         // is known as its costs are determined (CR 601.2b, f)
@@ -184,7 +186,7 @@ internal object Casting {
             alternativeAsCast = alternative?.second,
             permissionKeyword = (permitted?.first?.ability as? arcanum.engine.view.AbilityOrigin.Expansion)?.root?.let { root ->
                 (snap.view[input.card]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.ability as? arcanum.api.Keyword)?.kind },
-            cardAsThoughFlash = Legality.cardAsThoughFlash(snap, input.card)), AnnounceStage.Modes,
+            cardAsThoughFlash = asThoughFlash), AnnounceStage.Modes,
             Choices(names = names, modes = if (way.fused) listOf(0, 1) else emptyList(), from = o.zone))
         return advance(recorder, c, start)
     }

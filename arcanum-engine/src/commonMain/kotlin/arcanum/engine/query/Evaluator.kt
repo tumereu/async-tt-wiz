@@ -1462,26 +1462,26 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** The attackers declared this combat (CR 508.1), as they were declared: also those that have left combat since, not creatures put onto the
      * battlefield attacking (CR 508.4). None before the declaration and outside combat. */
     private fun declaredAttackers(): List<arcanum.engine.state.Attacker> {
-        if (state.combat == null || state.turn.step == arcanum.api.TurnStep.BeginningOfCombat) return emptyList()
+        if (!state.attackersDeclared) return emptyList()
         board.readingLog()
         val declared = state.eventsOf(state.turn.number).lastOrNull { c ->
             c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings
         } as? arcanum.engine.change.Change.Combat
-        return declared?.after?.attackers.orEmpty()
+        return declared?.declaredAttackers.orEmpty()
     }
 
     /** afr pack tactics: the total power of the attackers declared this combat, each as it became attacking (CR 508.1k); 0 before
      * attackers are declared. Right after the declaration, while its attack triggers are detected (CR 603.4) and before their
      * powers are recorded ([arcanum.engine.change.GameEvent.AttackedWithPower]), they are the declared attackers' powers now. */
     private fun declaredAttackersPower(): Int {
-        if (state.combat == null || state.turn.step == arcanum.api.TurnStep.BeginningOfCombat) return 0
+        if (!state.attackersDeclared) return 0
         board.readingLog()
         val events = state.eventsOf(state.turn.number)
         val at = events.indexOfLast { c -> c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings }
         if (at < 0) return 0
         val recorded = events.subList(at + 1, events.size)
             .mapNotNull { ((it as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.AttackedWithPower) }
-        val declared = (events[at] as arcanum.engine.change.Change.Combat).after?.attackers.orEmpty()
+        val declared = (events[at] as arcanum.engine.change.Change.Combat).declaredAttackers
         if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumSaturated { board.characteristics(it.id)?.power ?: 0 } }
         return recorded.sumSaturated { it.power }
     }

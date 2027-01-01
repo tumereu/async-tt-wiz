@@ -1497,6 +1497,9 @@ internal object Events {
             return EventPattern.Sacrifice(if (kind == null) yours else Filters.all(kind, yours))
         }
         if (text == "an opponent gains life") return EventPattern.GainLife(PlayerFilter.Opponent)
+        // dka chunk 05: a player losing for any reason (CR 104.3)
+        if (text == "a player loses the game") return EventPattern.LoseGame(PlayerFilter.Any)
+        if (text == "an opponent loses the game") return EventPattern.LoseGame(PlayerFilter.Opponent)
         // blb chunk 01
         if (text == "you gain life") return EventPattern.GainLife(PlayerFilter.You)
         // blb chunk 05: "this Class becomes level 2" (CR 717.2a)

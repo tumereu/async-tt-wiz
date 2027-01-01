@@ -14994,6 +14994,8 @@ internal class Sentences(
         var player: Players? = null
         var revealed: Objects? = null
         val chosen = mutableListOf<String>()
+        /** dka chunk 05: how many cards the one choice bound last in [chosen] is of ("You choose two cards from it"). */
+        var chosenTogether: Int = 1
         var cardName: String? = null
 
         /** "target opponent" */
@@ -16529,12 +16531,15 @@ internal class Sentences(
                 bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")))
         }
-        // "You choose a nonland card from it[ with mana value 3 or less]." (someone else chooses: Choose + Discard(objects))
+        // "You choose a nonland card from it[ with mana value 3 or less]." (someone else chooses: Choose + Discard(objects)); dka chunk 05: "two cards"
+        // (one choice of both, as many as there are, CR 609.3)
         YOU_CHOOSE_FROM_IT.matchEntire(sentence)?.let { m ->
             val from = context.revealed ?: return null
-            val filter = Filters.noun(m.groupValues[1].removeArticle() + m.groupValues[2]) ?: return null
+            val filter = Filters.noun(m.groupValues[2] + m.groupValues[3]) ?: return null
+            val count = Numbers.count(m.groupValues[1]) ?: return null
             if ("chosen" !in context.chosen) context.chosen += "chosen"
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1), from = from), bind = "chosen", chooser = Players.You))
+            context.chosenTogether = count
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(count), Value.Fixed(count), from = from), bind = "chosen", chooser = Players.You))
         }
         // vow chunk 01: "…, then draws a card." (the same player)
         if (sentence == "That player discards that card." || sentence == "That player discards that card, then draws a card.") {
@@ -26601,7 +26606,7 @@ internal class Sentences(
         val TARGET_REVEALS_HAND = Regex("""Target (player|opponent) reveals their hand( and discards all cards with that name| and discards all (.+?) cards)?\.""")
         val YOU_CHOOSE_FROM_IT_AND_GRAVEYARD = Regex("""You choose (an? .+?) from it, then choose (an? .+?) from their graveyard\.""")
         val YOU_CHOOSE_FROM_GRAVEYARD_OR_HAND = Regex("""You choose (an? .+?) from that player's graveyard or hand and exile it\.""")
-        val YOU_CHOOSE_FROM_IT = Regex("""(?:You c|C)hoose (an? .+?) from it( with .+)?\.""")
+        val YOU_CHOOSE_FROM_IT = Regex("""(?:You c|C)hoose (an?|two|three) (.+?) from it( with .+)?\.""")
         val TARGET_LOSES_YOU_GAIN = Regex("""Target (player|opponent) loses (\d+) life and you gain (\d+) life\.""")
         val PUT_INTO_LIBRARY_FROM_TOP = Regex("""Put target (.+) into its owner's library (second|third|fourth) from the top\.""")
         val FROM_TOP = mapOf("second" to 1, "third" to 2, "fourth" to 3)
@@ -26672,7 +26677,7 @@ internal class Sentences(
         val EXILE_TARGET_UNTIL_LEAVES = Regex("""[Ee]xile (target|each|that) (.+) until (.+) leaves the battlefield\.""")
         val EXILE_TARGET_FROM_A_GRAVEYARD = Regex("""Exile (target|each) (.+) from (a|your) graveyard\.""")
         val YOU_MAY_PUT_FROM_HAND = Regex("""([Yy]ou|Target opponent|Target player|That player) may put an? (.+?) from (?:your|their) hand onto the battlefield( blocking that creature)?\.""") // mh3 chunk 01: another player
-        val PUT_COUNTERS = Regex("""Put (a|an|one|two|three|four|five|six|seven|eight|nine|ten) (first strike|double strike|\S+) counters? on (.+)\.""")
+        val PUT_COUNTERS = Regex("""Put (${Numbers.WORD_PATTERN}) (first strike|double strike|\S+) counters? on (.+)\.""")
         val WHEN_EXILED_THIS_WAY = Regex("""When an? (.+) is exiled this way, (.+)""")
         // afr chunk 11: also "Put target creature card with mana value X exiled with this creature into its owner's graveyard."
         val PUT_EXILED_WITH_INTO_GRAVEYARD = Regex("""Put (an?|target) (.+?) exiled with (.+) into its owner's graveyard\.""")
@@ -36530,9 +36535,11 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(first, Value.Fixed(1), Value.Fixed(1), from = from), bind = "chosen", chooser = Players.You),
                 Step.Choose(arcanum.api.Choice.Objects(second, Value.Fixed(1), Value.Fixed(1), from = from), bind = "chosenSecond", chooser = Players.You))
         }
-        // inr chunk 04: "That player discards those cards." (the cards chosen just before)
+        // inr chunk 04: "That player discards those cards." (the cards chosen just before: two choices of one card each, or dka chunk 05 one choice of several)
         if (sentence == "That player discards those cards.") {
             val player = context.player ?: return null
+            if (context.chosenTogether > 1) return listOf(Step.Do(Effect.Discard(player, objects = Objects.Bound(context.chosen.lastOrNull() ?: return null),
+                count = Value.Fixed(context.chosenTogether), filter = ObjectFilter.Any)))
             val cards = context.chosen.takeLast(2).takeIf { it.size == 2 }?.map { Objects.Bound(it) } ?: return null
             return listOf(Step.Do(Effect.Discard(player, objects = Objects.Union(cards), count = Value.Fixed(2), filter = ObjectFilter.Any)))
         }
@@ -37810,6 +37817,11 @@ internal class Sentences(
         }
         // neo chunk 06: "unattach it" (an Equipment or Aura it names becomes unattached, CR 701.3d)
         if (sentence == "Unattach it.") return listOf(Step.Do(Effect.Unattach(context.it ?: return null)))
+        // dka chunk 05: "unattach [this Equipment], then transform it": "it" is now this Equipment, not the creature the trigger is about (CR 608.2c)
+        if (sentence.startsWith("Unattach ") && isSelf(sentence.removePrefix("Unattach ").removeSuffix("."))) {
+            context.it = Objects.Self
+            return listOf(Step.Do(Effect.Unattach(Objects.Self)))
+        }
         // neo chunk 07: "Equipped creature gets +X/+0 until end of turn, where X is the number of times this ability has resolved this turn." (the
         // creature it's attached to as the ability resolves, X fixed then, CR 608.2h, 611.2c)
         Neo.ATTACHED_GETS_UNTIL_EOT.matchEntire(sentence)?.let { m ->

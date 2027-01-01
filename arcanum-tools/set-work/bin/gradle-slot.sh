@@ -1,68 +1,64 @@
 #!/usr/bin/env bash
-# Runs ./scripts/gradle.sh "$@" once one of the machine-wide heavy-job slots is free, so parallel workers don't run more
-# Gradle builds at once than the machine's memory takes. Slots: $ARCANUM_GRADLE_SLOTS (default 2), shared by every
-# checkout on this machine through lock files in ~/projects/atw-cache/locks. Waits up to 3 hours.
-# A whole :androidApp:testDebugUnitTest (no --tests) also holds the android-suite lock: two of them at once outgrow the
-# build cgroup's memory, and the reclaim stalls Robolectric's main thread into AppNotIdle failures. It is taken only once a
-# slot is free, and the slot given back while another suite runs: a suite waiting in the slot queue with the lock held
-# kept the merge gate's suite waiting an hour (2026-12-23).
-# Waiters take turns: each writes a ticket in $L/queue, and only the oldest few (one per slot) may try the slots, so a
-# build can't lose every 20-second race for hours while newer ones win (a set lane waited 3 hours and timed out,
-# 2026-12-23).
+# Runs ./scripts/gradle.sh "$@" once the machine has room for one more Gradle build, so parallel workers don't run more at
+# once than its memory takes. Shared by every checkout on this machine through $ATW_LOCKS (default
+# ~/projects/atw-cache/locks). Waits up to 3 hours.
+# Room is counted in memory, not in a number of builds: a build asks for $need GB (see below), and starts when what the
+# running ones asked for (or what the build cgroup really uses, if more) plus its own fits $L/build-memory-gb (default 24,
+# the cgroup's cap), in one of 4 slots ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
+# Waiters take turns by their tickets in $L/queue, oldest first; the merge gate (one at a time, under the merge lock) is
+# always first. Every caller gets the same limits: when each brought its own (ARCANUM_GRADLE_SLOTS, now ignored), a
+# waiter that could only try taken slots held up everyone behind it for hours with other slots free (2027-01-01).
+# A whole :androidApp:testDebugUnitTest (no --tests) also holds the android-suite lock: two of them at once stalled
+# Robolectric's main thread into AppNotIdle failures. While another one runs, a waiting one lets the others pass.
+# Each slot has a Gradle and a Kotlin daemon of its own. Kotlin reuses any running daemon with enough heap, whatever the
+# JVM arguments name it, unless its run files are in another folder: lanes compiled in the merge gate's daemon, filled
+# its heap, and lost their builds each time the gate stopped it (a third of all reruns, 2027-01-01). A build starts with a
+# fresh Kotlin daemon, stopped after it; idle slots' Gradle daemons are stopped when another build starts.
+# A build whose output stands still for 30 minutes with no test or tool process running is stopped as hung (one held a
+# slot for 4 hours, 2027-01-01).
 # A release's full verify holds every other build while it runs (see held below).
-# Run from the repository (or worktree) root.
+# Run from the repository (or worktree) root. Its tests: scripts/gradle-slot-test.sh.
 #   gradle-slot.sh <gradle tasks and options>
 set -u
 if [ ! -x ./scripts/gradle.sh ] || [ ! -f ./settings.gradle.kts ]; then
   echo "gradle-slot.sh: run it from the repository root (no ./scripts/gradle.sh in $PWD)" >&2
   exit 2
 fi
-slots=${ARCANUM_GRADLE_SLOTS:-2}
-[[ $slots =~ ^[1-9][0-9]*$ ]] || { echo "gradle-slot.sh: ARCANUM_GRADLE_SLOTS must be a positive number, not '$slots'" >&2; exit 2; }
-L=$HOME/projects/atw-cache/locks
-mkdir -p "$L"
-begin=$SECONDS; end=$((SECONDS + 10800))
-suite=0; filtered=0; heldtold=0
-for a in "$@"; do
-  [[ $a == :androidApp:testDebugUnitTest || $a == androidApp:testDebugUnitTest ]] && suite=1
-  [[ $a == --tests || $a == --tests=* ]] && filtered=1
-done
-((suite && !filtered)) && exec 8>"$L/android-suite.lock"
-told=0
-# The shared Kotlin daemon (5 GB heap) outgrew its heap after hours of three set lanes' builds and failed compiles with
-# "GC overhead limit exceeded" (2026-12-16). Before a build, a bloated one (resident past 6 GB) is restarted, but only when
-# no other Gradle build outside the merge gate (which compiles with a daemon of its own) is running and could be using it.
-restart_bloated_kotlin_daemon() {
-  local p d kb
-  for p in $(pgrep -f -- 'gradle-wrapper\.jar'); do
-    d=$(readlink "/proc/$p/cwd" 2>/dev/null) || continue
-    [[ $d == */merge-gate-* ]] || return 0
-  done
-  for p in $(pgrep -f -- '^[^ ]*/java .*KotlinCompileDaemon'); do
-    ps -o args= -p "$p" 2>/dev/null | grep -q -- '-Datw.kotlin.daemon=merge-gate' && continue
-    kb=$(ps -o rss= -p "$p" 2>/dev/null) && [ "${kb:-0}" -gt 6291456 ] || continue
-    echo "gradle-slot: restarting the shared Kotlin daemon (pid $p, $((kb / 1048576)) GB resident, past its heap)" >&2
-    echo "$(date -Is) restarted the shared Kotlin daemon (pid $p, ${kb} kB): $PWD" >>"$L/slot-wait.log"
-    kill "$p"
-  done
-}
+L=${ATW_LOCKS:-$HOME/projects/atw-cache/locks}
 Q=$L/queue
 mkdir -p "$Q"
-ticket=$Q/$(date +%s%N)-$$
-: >"$ticket"
-trap 'rm -f "$ticket"' EXIT
-# 0 when this ticket is among the oldest $slots live ones; tickets of processes that have gone are cleared. The merge
-# gate (one at a time, under the merge lock) doesn't queue: it may have a slot of its own (ATW_GRADLE_SLOT).
-my_turn() {
-  [[ $PWD == */merge-gate-* ]] && return 0
-  local t pid ahead=0
-  for t in "$Q"/*; do
-    [ "$t" = "$ticket" ] && break
-    pid=${t##*-}
-    if kill -0 "$pid" 2>/dev/null; then ((ahead++)); else rm -f "$t"; fi
-  done
-  ((ahead < slots))
+slots=4
+total=$(cat "$L/build-memory-gb" 2>/dev/null); [[ $total =~ ^[1-9][0-9]*$ ]] || total=24
+poll=${ATW_SLOT_POLL:-5} stall=${ATW_BUILD_STALL:-1800}
+begin=$SECONDS; end=$((SECONDS + 10800))
+
+# What the build asks for, in GB, and its Kotlin daemon's heap. Large: whole suites, and anything that compiles the app,
+# the server or Wasm. Small: the Arcanum and shared modules' compiles, tools and chosen test classes.
+need=8 heap=5g suite=0 filtered=0 option=
+for a in "$@"; do
+  if [ "$option" = --tests ]; then option=$a; continue; fi
+  option=$a
+  case $a in
+    --tests|--tests=*) filtered=1 ;;
+    :androidApp:testDebugUnitTest|androidApp:testDebugUnitTest) suite=1 need=12 heap=7g ;;
+    -*) ;;
+    *[wW]asm*|*parseParity|*webApp:*|*e2e:*|*androidApp:*|*app-ui:*|*app-engine:*|*server:*|*client-storage:*) need=12 heap=7g ;;
+    test|jvmTest|check|build|assemble*) need=12 heap=7g ;;
+  esac
+done
+((filtered)) && suite=0
+((filtered)) || case " $* " in *:arcanum-parser:jvmTest*|*:arcanum-engine:jvmTest*) need=12 heap=7g ;; esac
+((need <= total)) || need=$total
+
+daemons() { pgrep -f -- "^[^ ]*/java .*$L/kotlin-$1( |\$)"; } # daemons <slot>: its Gradle and Kotlin daemons
+kotlin_daemon() { pgrep -f -- "^[^ ]*/java .*KotlinCompileDaemon.*$L/kotlin-$1( |\$)"; }
+stop() { # stop <pids...>: waits until they're gone
+  local i
+  [ $# -gt 0 ] && kill "$@" 2>/dev/null || return 0
+  for ((i = 0; i < 20; i++)); do kill -0 "$@" 2>/dev/null || return 0; sleep 0.5; done
+  kill -9 "$@" 2>/dev/null
 }
+
 # While a release's full verify runs (scripts/full-verify.sh on release/<version>), every other build waits for it,
 # merge gates too: it names itself in $L/release-hold. That wait doesn't count toward the 3 hours.
 held() {
@@ -73,50 +69,154 @@ held() {
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then return 0; fi
   rm -f "$L/release-hold"; return 1
 }
+
+# The ticket says what its build needs, or "pass" while it can't start whatever room there is, so the others go by. An
+# empty one is from a copy of this script from before 2027-01-02: those look only at the locks.
+order=; [[ $PWD == */merge-gate-* ]] && order=0
+ticket=$Q/$order$(date +%s%N)-$$
+echo "$need" >"$ticket"
+slot= build=
+finish() {
+  rm -f "$ticket"
+  [ -z "$build" ] || kill "$build" 2>/dev/null # stopped itself (Ctrl-C, TaskStop): the build doesn't go on without it
+  [ -z "$slot" ] || rm -f "$L/heavy-$slot.need"
+}
+trap finish EXIT
+trap 'exit 143' TERM INT HUP
+my_turn() { # no older ticket waits for room; tickets of processes that have gone are cleared
+  local t state
+  for t in "$Q"/*; do
+    [ "$t" = "$ticket" ] && return 0
+    kill -0 "${t##*-}" 2>/dev/null || { rm -f "$t"; continue; }
+    state=$(cat "$t" 2>/dev/null)
+    [ -z "$state" ] || [ "$state" = pass ] || return 1
+  done
+}
+# Takes a slot (fd 9, its lock) if there is room. Only one waiter looks at a time (fd 5).
+admit() {
+  local n asked pid used=0 running=0 real free=()
+  for ((n = 1; n <= slots; n++)); do
+    if flock -n "$L/heavy-$n.lock" true; then free+=("$n"); continue; fi
+    asked= pid=
+    read -r asked pid 2>/dev/null <"$L/heavy-$n.need"
+    # held by an older copy of this script, which doesn't say
+    { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; } || asked=10
+    used=$((used + asked))
+    ((asked == 0)) || running=$((running + 1)) # 0: a slot held to keep it empty
+  done
+  ((${#free[@]})) || return 1
+  # Nobody builds in the other free slots: their idle Gradle daemons only hold memory.
+  # shellcheck disable=SC2046 # pids, one word each
+  for n in "${free[@]:1}"; do stop $(daemons "$n"); done
+  if ((running)); then
+    real=$(awk '$1 == "anon" {print int($2 / 2^30)}' "${ATW_BUILD_CGROUP:-/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/atw.slice/atw-build.slice}/memory.stat" 2>/dev/null)
+    ((${real:-0} > used)) && used=$real
+    # shellcheck disable=SC2046
+    ((used + need <= total)) || { stop $(daemons "${free[0]}"); return 1; }
+  fi
+  ((suite)) && { flock -n 8 || return 1; }
+  exec 9>"$L/heavy-${free[0]}.lock"
+  flock -n 9 || { ((suite)) && flock -u 8; return 1; }
+  slot=${free[0]}
+  echo "$need $$" >"$L/heavy-$slot.need"
+  rm -f "$ticket"
+}
+((suite)) && exec 8>"$L/android-suite.lock"
+exec 5>"$L/admit.lock"
+told=
+tell() { [ "$told" = "$1" ] || echo "gradle-slot: waiting $1" >&2; told=$1; }
 while :; do
   if held; then
-    ((heldtold)) || echo "gradle-slot: waiting for the release's full verify to finish ($L/release-hold)" >&2
-    heldtold=1; end=$((SECONDS + 10800)); sleep 20; continue
+    tell "for the release's full verify to finish ($L/release-hold)"
+    end=$((SECONDS + 10800)); sleep "$poll"; continue
   fi
-  my_turn || { ((SECONDS > end)) && { echo "No Gradle slot free for 3 hours" >&2; exit 75; }; sleep 20; continue; }
-  for ((n = 1; n <= slots; n++)); do
-    exec 9>"$L/heavy-$n.lock"
-    if flock -n 9; then
-      if ((suite && !filtered)) && ! flock -n 8; then
-        flock -u 9
-        ((told)) || echo "gradle-slot: waiting for another whole androidApp suite to finish" >&2
-        told=1; break
-      fi
-      # waits over a minute go to slot-wait.log, so a coordinator can tell whether more slots or fewer workers would help
-      ((SECONDS - begin > 60)) && echo "$(date -Is) waited $((SECONDS - begin))s for slot $n of $slots: $PWD" >>"$L/slot-wait.log"
-      ((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
-      rm -f "$ticket"
-      restart_bloated_kotlin_daemon
-      # Stale Kotlin incremental caches ("Incremental compilation failed") say nothing about the change: the caches are
-      # cleared and the build runs once more in the same slot, as the merge gate does (workers lost hours to it, 2026-12-24).
-      out=$(mktemp "$L/gradle-out.XXXXXX")
-      ./scripts/gradle.sh "$@" 2>&1 | tee "$out"; rc=${PIPESTATUS[0]}
-      # A Kotlin daemon killed mid-compile makes the plugin compile without it, which can succeed with no classes, so the
-      # tests after it run none and the build passes (2026-12-24): once more with the caches and classes cleared, and
-      # losing the daemon again fails the build.
-      if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
-        echo "gradle-slot: the Kotlin daemon was lost mid-compile (its fallback compile can leave no classes and run no tests): clearing build/kotlin and build/classes and running once more" >&2
-        find . \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
-        ./scripts/gradle.sh "$@" 2>&1 | tee "$out"; rc=${PIPESTATUS[0]}
-        if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
-          echo "gradle-slot: the Kotlin daemon was lost mid-compile again: failing, as the tests may not have run" >&2
-          [ "$rc" != 0 ] || rc=1
-        fi
-      fi
-      if [ "$rc" != 0 ] && grep -q 'Incremental compilation failed' "$out"; then
-        echo "gradle-slot: stale Kotlin build cache: clearing build/kotlin and running once more" >&2
-        find . -path '*/build/kotlin' -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
-        ./scripts/gradle.sh "$@"; rc=$?
-      fi
-      rm -f "$out"
-      flock -u 9; ((suite && !filtered)) && flock -u 8; exit $rc
+  if ((suite)) && ! { flock -n 8 && flock -u 8; }; then
+    tell "for another whole androidApp suite to finish"
+    echo pass >"$ticket"
+  else
+    [ "$(cat "$ticket")" = "$need" ] || echo "$need" >"$ticket"
+    if my_turn && flock -w 30 5; then
+      admit; rc=$?
+      flock -u 5
+      [ $rc = 0 ] && break
     fi
-  done
-  ((SECONDS > end)) && { echo "No Gradle slot (or android-suite lock) free for 3 hours" >&2; exit 75; }
-  sleep 20
+  fi
+  ((SECONDS > end)) && { echo "No room for a Gradle build (or android-suite lock not free) for 3 hours" >&2; exit 75; }
+  sleep "$poll"
 done
+exec 5>&-
+# waits over a minute go to slot-wait.log, so a coordinator can tell whether more memory or fewer workers would help
+((SECONDS - begin > 60)) && echo "$(date -Is) waited $((SECONDS - begin))s for slot $slot ($need GB): $PWD" >>"$L/slot-wait.log"
+((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
+
+mkdir -p "$L/kotlin-$slot"
+# The run files' folder is a JVM argument of the Gradle daemon, not a -D of the build: Kotlin reads it once per daemon.
+# No fallback: without its daemon Kotlin compiled inside Gradle's smaller heap, which ran out after minutes or hours, or
+# "passed" with no classes and so no tests (2026-12-24); now the build fails at once and runs again below.
+set -- "-Dorg.gradle.jvmargs=$(sed -n 's/^org\.gradle\.jvmargs=//p' gradle.properties) -Dkotlin.daemon.custom.run.files.path.for.tests=$L/kotlin-$slot" \
+  "-Pkotlin.daemon.jvmargs=-Xmx$heap" -Pkotlin.daemon.useFallbackStrategy=false "$@"
+
+working() { # a test JVM, or a tool the build started, is running: silence is no hang
+  local g c
+  for g in $(daemons "$slot"); do
+    for c in $(pgrep -P "$g"); do
+      ps -o args= -p "$c" | grep -qvE 'KotlinCompileDaemon|Gradle Worker Daemon|aapt2' && return 0
+    done
+  done
+  return 1
+}
+watch_output() { # stops the build when it hangs
+  while sleep $((stall > 120 ? 60 : 1)); do
+    (($(date +%s) - $(stat -c %Y "$out") < stall)) && continue
+    working && continue
+    : >"$out.hung"
+    # shellcheck disable=SC2046
+    stop $(daemons "$slot") "$build"
+    return
+  done
+}
+out=$(mktemp "$L/gradle-out.XXXXXX")
+run() { # one Gradle run, its output also in $out; sets rc
+  local watcher copy
+  # shellcheck disable=SC2046
+  stop $(kotlin_daemon "$slot")
+  rm -f "$out.hung" "$out.pipe"; mkfifo "$out.pipe"
+  tee "$out" <"$out.pipe" & copy=$!
+  ./scripts/gradle.sh "$@" >"$out.pipe" 2>&1 & build=$!
+  watch_output >/dev/null 2>&1 5>&- 6>&- 7>&- 8>&- 9>&- & watcher=$!
+  wait "$build"; rc=$?
+  build=
+  pkill -P "$watcher" 2>/dev/null; kill "$watcher" 2>/dev/null
+  wait "$copy"
+  [ ! -e "$out.hung" ] || [ "$rc" != 0 ] || rc=1
+}
+broken() { # the run was stopped as hung, or lost a daemon; says so
+  if [ -e "$out.hung" ]; then
+    echo "$(date -Is) stopped a hung build, no output for $((stall / 60)) minutes (slot $slot): $PWD" >>"$L/slot-wait.log"
+    why="no output for $((stall / 60)) minutes and no test running: stopped the build as hung"
+  elif grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then why="the Kotlin daemon was lost mid-compile"
+  elif grep -q 'Gradle build daemon disappeared unexpectedly' "$out"; then why="the Gradle daemon was lost"
+  else return 1; fi
+}
+run "$@"
+again=
+if broken; then
+  echo "gradle-slot: $why: running once more" >&2
+  again=1
+  run "$@"
+fi
+# Stale Kotlin incremental caches ("Incremental compilation failed", or compile errors after a compile was cut off) say
+# nothing about the change: cleared, and the build runs once more, as the merge gate does (workers lost hours to it, 2026-12-24).
+if [ "$rc" != 0 ] && ! broken && { grep -q 'Incremental compilation failed' "$out" || { [ -n "$again" ] && grep -q '^e: ' "$out"; }; }; then
+  echo "gradle-slot: stale Kotlin build cache: clearing build/kotlin and build/classes and running once more" >&2
+  find . \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
+  run "$@"
+fi
+if broken; then
+  echo "gradle-slot: $why again: failing" >&2
+  [ "$rc" != 0 ] || rc=1
+fi
+# shellcheck disable=SC2046
+stop $(kotlin_daemon "$slot")
+rm -f "$out" "$out.hung" "$out.pipe"
+exit "$rc"

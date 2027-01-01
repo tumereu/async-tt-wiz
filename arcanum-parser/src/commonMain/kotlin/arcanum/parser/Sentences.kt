@@ -7030,6 +7030,15 @@ internal class Sentences(
             context.copied = true
             return listOf(Step.May(listOf(Step.Do(Effect.CopySpell(Objects.Self, controller = player, newTargets = true))), player = player))
         }
+        // dka chunk 02: "Each other player may copy that spell and may choose new targets for the copy they control." (a cast trigger's spell: each decides in
+        // turn order, CR 101.4, and controls their own copy, CR 707.10, 707.10c)
+        Dka.EACH_MAY_COPY_THAT_SPELL.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let { m ->
+            val players = playersIn(m.groupValues[1], context) as? Players.Each ?: return null
+            val who = Players.Bound("player")
+            context.copied = true
+            return listOf(Step.ForEach(arcanum.api.Each.Players(players), bind = "player", together = true, steps = listOf(
+                Step.May(listOf(Step.Do(Effect.CopySpell(Objects.EventObject(EventRole.Object), controller = who, newTargets = true))), player = who))))
+        }
         // vcube chunk 08: Memory Jar: every hand at once, face down for everyone (CR 406.3, 608.2f), then the draws, in turn order (CR 121.2c)
         Vcube.EACH_PLAYER_EXILES_HAND_DRAWS.matchEntire(sentence)?.let { m ->
             return listOf(
@@ -16833,6 +16842,10 @@ internal class Sentences(
                 "into your graveyard" -> Destination(Zone.Graveyard)
                 // isd chunk 07: "onto the battlefield attached to target player" (a Curse; not cast, so it doesn't target, CR 303.4f)
                 "onto the battlefield attached to target player" -> Destination(Zone.Battlefield, attachedTo = Recipients(players = context.targetPlayer()))
+                // dka chunk 02: "a Curse card that … a Curse attached to enchanted player, put it onto the battlefield attached to that player": the player
+                // those words name, never the event's (CR 608.2c, 303.4f)
+                "onto the battlefield attached to that player" -> Destination(Zone.Battlefield,
+                    attachedTo = Recipients(players = Players.AttachedTo(Objects.Self).takeIf { m.groupValues[1].endsWith(" attached to enchanted player") } ?: return null))
                 // neo chunk 08: "onto the battlefield attached to Light-Paws" (put there attached, not cast: no target, CR 303.4f)
                 else -> if (m.groupValues[3].startsWith("onto the battlefield attached to ")) {
                     if (!isSelf(m.groupValues[3].removePrefix("onto the battlefield attached to "))) return null
@@ -26270,7 +26283,7 @@ internal class Sentences(
         val DESTROY_TARGET = Regex("""Destroy target (.+)\.""")
         val REVEAL_FROM_YOUR_HAND = Regex("""Reveal an? (.+?) from your hand\.""")
         val SAME_NAME_AS_THAT_CARD = Regex("""(.+?) with the same name as that (?:card|creature|permanent)""") // neo chunk 09: creature
-        val SEARCH_PUT_SHUFFLE = Regex("""Search your library for (.+?)(, reveal (?:it|that card))?, put (?:it|that card) (onto the battlefield(?: tapped)?(?: attached to (?:target player|[A-Z][^,]+))?|into your hand|into your graveyard)(, discard a card at random)?(?: with (\w+) (\S+) counters? on it)?, then shuffle\.""") // isd chunk 07: attached to
+        val SEARCH_PUT_SHUFFLE = Regex("""Search your library for (.+?)(, reveal (?:it|that card))?, put (?:it|that card) (onto the battlefield(?: tapped)?(?: attached to (?:target player|that player|[A-Z][^,]+))?|into your hand|into your graveyard)(, discard a card at random)?(?: with (\w+) (\S+) counters? on it)?, then shuffle\.""") // isd chunk 07: attached to
         val SEARCH_TO_TOP = Regex("""Search your library for (.+?), (reveal it, )?then shuffle and put (?:it|that card|the card) on top\.""")
         // dmr chunk 07: also "… on the bottom of your library" (CR 401.4: in an order of their choice)
         val PUT_FROM_HAND_ON_TOP = Regex("""Put (\w+) cards? from your hand on (top|the bottom) of your library(?: in any order)?\.""")
@@ -32124,7 +32137,10 @@ internal class Sentences(
         // otj chunk 11: "Whenever a player casts a noncreature spell, this creature deals damage to that player equal to the number of noncreature
         // spells they've cast this turn." (that player: the event's)
         Otj.DEALS_DAMAGE_TO_THAT_PLAYER_EQUAL_TO.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) && context.event != null }?.let { m ->
-            val amount = Values.value(m.groupValues[2]) ?: return null
+            // dka chunk 02: "… equal to the number of Curses attached to them": to that same player, counted as it resolves (CR 608.2h)
+            val amount = Dka.NUMBER_ATTACHED_TO_THEM.matchEntire(m.groupValues[2])?.let { n ->
+                Value.Count(Objects.Each(Filters.all(Filters.noun(n.groupValues[1]) ?: return null, ObjectFilter.Attached(toPlayers = Players.EventPlayer))))
+            } ?: Values.value(m.groupValues[2]) ?: return null
             return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.EventPlayer), amount, source = Objects.Self)))
         }
         // otj chunk 08: "for as long as this Equipment remains attached to it, that creature becomes a copy of a creature card exiled with this
@@ -46070,9 +46086,14 @@ internal class Sentences(
         // mom chunk 11: "Each player can't cast more than one non-Phyrexian spell each turn." (each player's own spells count, CR 101.2)
         Mh2.CANT_CAST_MORE_THAN_ONE_SPELL_EACH_TURN.matchEntire(line)?.let { m ->
             val kind = if (m.groupValues[2].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[2]) ?: return@let
-            val each = m.groupValues[1] == "Each player"
-            return Ability.Static(listOf(Mechanic.CantCast(kind)), affects = Affected.Players(if (each) Players.Each(PlayerFilter.Any) else Players.You),
-                condition = arcanum.api.Condition.HappenedThisTurn(EventPattern.Cast(kind, if (each) PlayerFilter.Is(Players.Affected) else PlayerFilter.You),
+            // dka chunk 02: "Enchanted player can't cast more than one spell each turn." (a Curse's player, CR 303.4b)
+            val players = when (m.groupValues[1]) {
+                "Each player" -> Players.Each(PlayerFilter.Any)
+                "Enchanted player" -> Players.AttachedTo(Objects.Self)
+                else -> Players.You
+            }
+            return Ability.Static(listOf(Mechanic.CantCast(kind)), affects = Affected.Players(players),
+                condition = arcanum.api.Condition.HappenedThisTurn(EventPattern.Cast(kind, if (players == Players.You) PlayerFilter.You else PlayerFilter.Is(Players.Affected)),
                     atLeast = 1, measure = arcanum.api.Measure.Events))
         }
         // mh2 chunk 12: "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types." (works in every other

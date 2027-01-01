@@ -8067,6 +8067,14 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustAttack(Recipients(objects = Objects.Self))), Affected.Objects(creature),
                 arcanum.api.Duration.DuringNextTurnOf(Players.ControllerOf(creature)))))
         }
+        // m12 chunk 03a: Gideon Jura: every creature that player controls while that turn lasts, later ones too: a rule, not a change of characteristics
+        // (CR 611.2c, 508.1d)
+        Ori.DURING_TARGETS_NEXT_TURN_CREATURES_ATTACK_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+            val noun = Filters.noun(m.groupValues[2]) ?: return@let
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustAttack(Recipients(objects = Objects.Self))),
+                Affected.Objects(Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player))))), arcanum.api.Duration.DuringNextTurnOf(player))))
+        }
         // chunk 03: Liliana, Heretical Healer: the token only when she was there to be exiled and returned (CR 608.2c)
         Ori.EXILE_THEN_RETURN_IF_YOU_DO.matchEntire(sentence)?.let { m ->
             val done = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return@let
@@ -19395,6 +19403,12 @@ internal class Sentences(
             // earlier target, not an attacker of an event (CR 509.1c)
             // eld chunk 04b: "Target creature blocks this creature this turn if able." (Maraleaf Rider's activated ability: the requirement is to block
             // this object, the ability's source, CR 509.1c)
+            // m12 chunk 03a: Alluring Siren: "Target creature an opponent controls attacks you this turn if able.": only the player counts, not a
+            // planeswalker of theirs (CR 508.1d, 109.5)
+            if (m.groupValues[3] == " you") {
+                if (m.groupValues[2] != "attacks") return null
+                return listOf(apply(listOf(Mechanic.MustAttack(Recipients(players = Players.You))), objects, duration))
+            }
             if (m.groupValues[3] == " this creature") {
                 if (mustAttack.isNotEmpty()) return null
                 return listOf(apply(listOf(Mechanic.MustBlock(ObjectFilter.Is(Objects.Self))), objects, duration))
@@ -26281,7 +26295,7 @@ internal class Sentences(
         val DISCARD_UNLESS_ATTACKED = Regex("""Discard (a|one|two) cards? unless you attacked this turn\.""")
         val SCRY_OR_SURVEIL = Regex("""(?:You (?=scry|surveil))?([Ss]cry|[Ss]urveil) (\d+|X)\.""") // trk chunk 06: "you surveil 1" after "and"
         val TARGET_PLAYER_MILLS = Regex("""Target player mills (\w+)( times X)? cards?\.""")
-        val PLAYERS_MILL = Regex("""([A-Za-z ]+?) mills? (that many|\w+) cards?\.""")
+        val PLAYERS_MILL = Regex("""([A-Za-z' ]+?) mills? (that many|\w+) cards?\.""") // m12 chunk 03a: "that source's controller mills that many cards."
         val LOOK_PUT_BACK = Regex("""Look at the top (\w+) cards of your library, then put them back in any order\.""")
         val TARGET_GETS_UNTIL_EOT = Regex("""Target (.+) gets ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn\.""")
         val RETURN_UP_TO_FROM_GRAVEYARD_TO_HAND = Regex("""Return (?:up to (\w+)|(X)) target (.+) from your graveyard to your hand\.""")
@@ -26525,7 +26539,7 @@ internal class Sentences(
         val UNTAP_TARGET = Regex("""Untap target (.+)\.""")
         val UNTAP_ALL = Regex("""Untap all (.+)\.""")
         // dmr chunk 07: also "If it isn't a land card, …"
-        val IF_ITS_A = Regex("""If it(?:'s| (isn't)) an? (.+?), (.+)""")
+        val IF_ITS_A = Regex("""If it(?:'s| (isn't)) an? ((?:non\w+, (?=non))*.+?), (.+)""") // m12 chunk 03a: "a noncreature, nonland card"
         // eld chunk 01a: also "those cards" (as "them")
         val PUT_IT_INTO = Regex("""(?:Put|Return) (it|them|that card|those cards) (?:into|to) (?:your|its owner's|their owner's|their owners'|their) (hand|graveyard)s?\.""")
         val ADD_AS_SACRIFICED_COULD = Regex("""Add one mana of any type (?:the sacrificed \w+|that (an? .+?)) could produce\.""")
@@ -32663,7 +32677,7 @@ internal class Sentences(
         // lci chunk 05: "Whenever you cast an instant spell from your hand, it gains rebound." (the cast spell, for as long as it is that object on
         // the Stack, CR 400.7, 611.2c)
         Lci.IT_GAINS_KEYWORD.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let { m ->
-            val keywords = sosKeywords(m.groupValues[1]) ?: return null
+            val keywords = sosKeywords(m.groupValues[1]) ?: return@let
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords)), Affected.Objects(Objects.EventObject(EventRole.Object)),
                 arcanum.api.Duration.Indefinitely)))
         }

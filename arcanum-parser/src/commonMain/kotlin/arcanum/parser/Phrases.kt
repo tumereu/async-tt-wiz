@@ -2050,14 +2050,15 @@ internal object Conditions {
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.Category(arcanum.api.ObjectCategory.Token)))
         }
         // blb chunk 12: "an opponent controls more lands than you", "an opponent has more life than you", "… more cards in hand
-        // than you": some opponent compared with you (CR 102.3)
+        // than you": some opponent compared with you (CR 102.3); m12 chunk 03a: the same said of you, "you control fewer creatures than an opponent",
+        // "you have less life than an opponent"
         OPPONENT_CONTROLS_MORE.matchEntire(text)?.let { m ->
-            val noun = Filters.noun(m.groupValues[1]) ?: return null
+            val noun = Filters.noun(m.groupValues[1].ifEmpty { m.groupValues[2] }) ?: return null
             fun count(of: PlayerFilter) = Value.Count(Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(of))))
             return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(Condition.Compare(
                 count(PlayerFilter.Is(Players.Tested)), Comparison.Greater, count(PlayerFilter.You))))), atLeast = 1)
         }
-        if (text == "an opponent has more life than you")
+        if (text == "an opponent has more life than you" || text == "you have less life than an opponent")
             return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Life(Comparison.Greater, Value.LifeOf(Players.You)))), atLeast = 1)
         // dmr chunk 01: "a player has more life than each other player" (CR 102.1): exactly one player has the greatest life total
         if (text == "a player has more life than each other player") return Condition.Compare(
@@ -2643,7 +2644,7 @@ internal object Conditions {
     private val GTC_ISNT_A_TOKEN = Regex("""(.+) isn't a token""")
     // mkm chunk 05: "this creature is suspected", "it's not suspected", "this creature isn't prepared" (a mark, [ActionWordings.mark])
     private val MARKED = Regex("""(.+?)(?: is|'s)(n't| not)? (\w+)""")
-    private val OPPONENT_CONTROLS_MORE = Regex("""an opponent controls more (.+) than you""")
+    private val OPPONENT_CONTROLS_MORE = Regex("""an opponent controls more (.+) than you|you control fewer (.+) than an opponent""")
     private val TOTAL_POWER = Regex("""(.+) have total power (\d+) or greater""")
     private val SELF_POWER_AT_LEAST = Regex("""(.+)'s power is (\d+) or greater""")
     // blb chunk 09

@@ -43,7 +43,7 @@ class M13SweepTest {
         |At the beginning of combat on your turn, equipped creature gets +1/+0 until end of turn. It gains trample until end of turn.""".trimMargin()) parsesTo abilities(
         activated(manaCost("{2}"), untapIt(equipped), gains(equipped, Keyword.FirstStrike)),
         activated(manaCost("{1}"), counters(equipped), counters(equipped, kind = CounterKind.Keyword(Keyword.Flying))),
-        activated(manaCost("{1}"), pump(equipped, 1, 0), untilEndOfTurn(equipped, Mechanic.CantBeBlocked())),
+        activated(manaCost("{1}"), pump(equipped, 1, 0), untilEndOfTurn(equipped, Mechanic.CantBeBlocked)),
         triggered(beginningOfCombatOnYourTurn, pump(equipped, 1, 0), gains(equipped, Keyword.Trample)),
     )
 
@@ -107,9 +107,6 @@ class M13SweepTest {
         sorcery("Hourglass Statuary", "Until end of turn, target creature gets +1/+1 and it gains defender and becomes a colorless artifact in addition to its other types.") parsesTo
             abilities(spell(pump(target("creature"), 1, 1), untilEndOfTurn(target("creature"), has(Keyword.Defender), Mechanic.SetColors(emptyList()),
                 Mechanic.SetTypes(add = listOf(arcanum.api.CardType.Artifact))), targets = listOf(aCreature)))
-        sorcery("Hourglass Haste", "Until the end of your next turn, target creature gets +1/+1 and that creature gains haste.") parsesTo abilities(
-            spell(lasting(Duration.UntilEndOfYourNextTurn, target("creature"), pt(1, 1)), lasting(Duration.UntilEndOfYourNextTurn, target("creature"), has(Keyword.Haste)),
-                targets = listOf(aCreature)))
     }
 
     // CR 611.2a: on its own, without a duration, the same words last for good

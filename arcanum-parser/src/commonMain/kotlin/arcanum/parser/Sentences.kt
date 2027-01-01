@@ -37893,8 +37893,15 @@ internal class Sentences(
         }
         // mh3 chunk 07: "Until end of turn, double target creature's power and it gains first strike." (both last until end of turn, CR 611.2a)
         Mh3.UNTIL_EOT_AND_IT_GAINS.matchEntire(sentence)?.let { m ->
+            val targetsBefore = context.targets.size
             val first = effect("${m.groupValues[1].replaceFirstChar { it.uppercase() }} until end of turn.", context) ?: return@let
-            return first + (effect("It ${m.groupValues[2]} until end of turn.", context) ?: return@let)
+            // m13 sweep: "Until end of turn, equipped creature gets +1/+1 and it gains trample.": that creature, never the Equipment or Aura (CR 608.2c)
+            val outer = context.it
+            val attached = attachedNamed(m.groupValues[1], context, targetsBefore)
+            if (attached != null) context.it = attached
+            val second = effect("It ${m.groupValues[2]} until end of turn.", context)
+            if (attached != null && context.it == attached) context.it = outer
+            return first + (second ?: return@let)
         }
         // mh3 chunk 07: "target opponent exiles the top card of their library, a card at random from their graveyard, and a card at random from
         // their hand." (the player chooses nothing, CR 701.13a); "cards exiled this way" are all of them

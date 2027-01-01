@@ -67,7 +67,11 @@ class M13SweepScenariosTest {
         alice.activates(renewal)
         val ability = state.stack.last()
         alice.activates(mirror)
-        if (pending is Decision.Targets) answer(Answer.Targets(listOf(TargetRef.Object(ability))))
+        while (pending != null) when (val d = pending) {
+            is Decision.Targets -> answer(Answer.Targets(listOf(TargetRef.Object(ability))))
+            is Decision.ManaPayment -> answer(Answer.ManaPayment(d.suggestion))
+            else -> error("unexpected $d")
+        }
         resolveAll()
         repeat(2) {
             alice.casts(Plain.doom, target = Plain.bear)

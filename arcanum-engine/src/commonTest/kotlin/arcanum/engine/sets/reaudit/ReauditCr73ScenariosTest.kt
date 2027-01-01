@@ -53,7 +53,7 @@ class ReauditCr73ScenariosTest {
     """, "2/2")
     private val hulk = Cards.invent("Clockwork Hulk C73", "{7}", "Artifact Creature — Construct", "Prototype {1}{B}{B} — 3/3", "6/6")
     private val sage = Cards.inventFaces("Adventure",
-        face("Trail Sage C73", "{5}{G}", "Creature — Elf Druid", "", "4", "4", null),
+        face("Trail Sage C73", "{5}{G}", "Creature — Elf Druid", "", "4/4", null, null),
         face("Quick Lesson C73", "{1}{U}", "Sorcery — Adventure", "Draw a card.", null, null, null),
     )
 
@@ -398,6 +398,6 @@ class ReauditCr73ScenariosTest {
     }
 
     private companion object {
-        const val POCKET = "Exile the top card of target opponent's library. You may cast that card this turn, and mana of any type can be spent to cast it."
+        const val POCKET = "Target opponent exiles the top three cards of their library. Until the end of your next turn, you may play those cards. If you cast a spell this way, mana of any type can be spent to cast it."
     }
 }

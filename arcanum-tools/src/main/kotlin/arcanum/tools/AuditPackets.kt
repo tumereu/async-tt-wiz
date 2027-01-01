@@ -2,6 +2,10 @@ package arcanum.tools
 
 import arcanum.api.CardDefinition
 import java.util.Random
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.descriptors.elementDescriptors
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -108,7 +112,8 @@ private fun otherCardType(filter: JsonObject): JsonObject? {
 
 /**
  * A model as a person reads it: the fields of no meaning gone (printed text, positions), `name(args)` for every object. The defaults
- * are already gone in the JSON. A literal or a type is written bare. Keeps what differs apart: equal renderings mean equal meanings.
+ * are already gone in the JSON. A literal or a type is written bare. Keeps what differs apart: equal renderings mean equal meanings, so
+ * a lone field loses its name only when no other could stand there alone ([alwaysThere]).
  */
 internal fun renderModel(e: JsonElement): String = when (e) {
     is JsonArray -> e.joinToString(", ", "[", "]", transform = ::renderModel)
@@ -123,10 +128,33 @@ internal fun renderModel(e: JsonElement): String = when (e) {
             type == "do" && fields.keys == setOf("effect") -> renderModel(fields.getValue("effect"))
             type == null && fields.keys == setOf("name") -> renderModel(fields.getValue("name"))
             fields.isEmpty() -> type ?: "{}"
-            fields.size == 1 && type != null -> renderModel(fields.values.single()).let { if (it.startsWith("(")) type + it else "$type($it)" }
+            fields.size == 1 && type != null && alwaysThere(type, fields.keys.single()) -> renderModel(fields.values.single()).let { if (it.startsWith("(")) type + it else "$type($it)" }
             else -> (type ?: "") + fields.entries.joinToString(", ", "(", ")") { (k, v) -> "$k=${renderModel(v)}" }
         }
     }
+}
+
+/**
+ * Whether [field] stands in every [type] written to JSON: it has no default, or it is the type's only field with a meaning. "Isn't a
+ * creature" (`types` with only `remove`) and "is a creature" (only `add`) differ by the name of the field alone.
+ */
+private fun alwaysThere(type: String, field: String): Boolean = MODEL_TYPES[type].orEmpty()
+    .filter { d -> field in d.elementNames }
+    .let { described ->
+        described.isNotEmpty() && described.all { d ->
+            !d.isElementOptional(d.getElementIndex(field)) || d.elementNames.none { it != field && it !in NO_MEANING }
+        }
+    }
+
+/** Every type of a card definition by its name in the JSON; two families may use one name. */
+private val MODEL_TYPES: Map<String, List<SerialDescriptor>> by lazy {
+    val seen = mutableSetOf<SerialDescriptor>()
+    val open = ArrayDeque(listOf(CardDefinition.serializer().descriptor))
+    while (open.isNotEmpty()) {
+        val next = open.removeFirst()
+        if (seen.add(next)) open += next.elementDescriptors
+    }
+    seen.filter { it.kind == StructureKind.CLASS }.groupBy { it.serialName }
 }
 
 /** An activated ability's usual rules: any time, by its controller. */

@@ -40,14 +40,20 @@ internal object Texts {
      * The words of [creator] (the spell or ability creating a delayed triggered ability, CR 603.7a) that say the delayed
      * trigger with [trigger]: the sentence of its effect naming a step ("at the beginning of the next end step", "at end of combat") for a
      * step's trigger, else one saying "when", "whenever" or "the next time"; the whole effect when no sentence does. Its own trigger
-     * condition (a triggered ability's "When …, ") and an activated ability's cost are left out. Null without printed text.
+     * condition (a triggered ability's "When …, ") and an activated ability's cost are left out. Of a modal one the [modes] chosen (their indexes) say it,
+     * not another; of several sentences naming a step the one naming the trigger's. Null without printed text.
      */
-    fun delayedTrigger(creator: Ability?, trigger: arcanum.api.Trigger): String? {
+    fun delayedTrigger(creator: Ability?, trigger: arcanum.api.Trigger, modes: List<Int> = emptyList()): String? {
         val printed = of(creator)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val effect = creator?.let(::effectText) ?: printed
-        val all = sentences(effect)
-        val step = (trigger as? arcanum.api.Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.StepBegins }
-        val found = all.firstOrNull { (if (step) STEP_WORDS else EVENT_WORDS).containsMatchIn(it) }
+        val options = instructionsOf(creator)?.modes?.options.orEmpty()
+        val chosen = modes.distinct().mapNotNull { options.getOrNull(it)?.text }.flatMap(::sentences)
+        val other = options.mapNotNull { it.text }.flatMap(::sentences).toSet() - chosen.toSet()
+        val all = (chosen + sentences(effect).filter { modes.isEmpty() || it !in other }).distinct()
+        val begins = (trigger as? arcanum.api.Trigger.On)?.events.orEmpty().filterIsInstance<arcanum.api.EventPattern.StepBegins>()
+        val step = begins.isNotEmpty()
+        val found = all.firstOrNull { said -> STEP_WORDS.containsMatchIn(said) && begins.any { b -> STEP_NAMES[b.step]?.let { said.contains(it, ignoreCase = true) } == true } }
+            ?: all.firstOrNull { (if (step) STEP_WORDS else EVENT_WORDS).containsMatchIn(it) }
             ?: all.firstOrNull { STEP_WORDS.containsMatchIn(it) || EVENT_WORDS.containsMatchIn(it) }
         return (found ?: effect).replaceFirstChar { it.uppercase() }.takeIf { it.isNotEmpty() }
     }
@@ -91,6 +97,10 @@ internal object Texts {
 
     /** A triggered ability's own condition in front of its effect ("When this creature enters, "; an ability word before it). */
     private val OWN_CONDITION = Regex("^(?:[^—\\n]+ — )?(?:When|Whenever|At)\\b[^,]*,\\s*")
+    /** A chapter ability's numbers ("I, II — "): what follows is all its effect, a delayed trigger's "Whenever …" too (CR 715.2b). */
+    private val CHAPTER = Regex("^[IVX]+(?:, [IVX]+)* — ")
+    private val STEP_NAMES = mapOf(arcanum.api.TurnStep.Upkeep to "upkeep", arcanum.api.TurnStep.Draw to "draw step", arcanum.api.TurnStep.End to "end step",
+        arcanum.api.TurnStep.EndOfCombat to "end of combat", arcanum.api.TurnStep.Cleanup to "cleanup step", arcanum.api.TurnStep.Untap to "untap step")
     private val STEP_WORDS = Regex("\\bat the beginning of\\b|\\bat (?:this turn's next )?end of combat\\b", RegexOption.IGNORE_CASE)
     private val EVENT_WORDS = Regex("\\b(?:when|whenever|the next time)\\b", RegexOption.IGNORE_CASE)
 
@@ -115,7 +125,7 @@ internal object Texts {
     /** What [ability]'s printed text has it do: without its trigger condition or its cost. */
     private fun effectText(ability: Ability): String? = of(ability)?.trim()?.let { printed ->
         when (ability) {
-            is Ability.Triggered -> printed.replaceFirst(OWN_CONDITION, "")
+            is Ability.Triggered -> CHAPTER.find(printed)?.let { printed.substring(it.value.length) } ?: printed.replaceFirst(OWN_CONDITION, "")
             is Ability.Activated -> printed.substringAfter(": ", printed)
             else -> printed
         }.trim()
